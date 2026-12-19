@@ -129,6 +129,23 @@ impl JobKind {
         }
     }
 
+    /// Work the local AI may do (D-001, D-007): it writes meeting summaries, nothing else. A run
+    /// for any other kind of job, or for no job, never reaches it, whatever the settings choose:
+    /// questions, correlations, action checks and project statuses stay with the cloud agents.
+    /// A later use (rewriting a note, #1084) is added here, by kind, so that it opens nothing else.
+    pub(crate) const fn runs_on_the_local_ai(self) -> bool {
+        match self {
+            JobKind::Report => true,
+            JobKind::Request
+            | JobKind::Correlate
+            | JobKind::CheckActions
+            | JobKind::ProjectStatus
+            | JobKind::Diarize
+            | JobKind::Control
+            | JobKind::Export => false,
+        }
+    }
+
     /// A job that only a core with a live session can run, because it reaches the audio sidecar:
     /// a core without one (the CLI) leaves it pending for the app.
     pub const fn needs_the_sidecar(self) -> bool {
@@ -210,5 +227,12 @@ mod tests {
         }
         assert_eq!(CheckStatus::parse("uncertain"), None);
         assert_eq!(JobKind::parse("Report"), None);
+    }
+
+    /// The local AI writes summaries only (D-001, D-007): no other kind reaches it.
+    #[test]
+    fn only_summaries_run_on_the_local_ai() {
+        let local: Vec<JobKind> = JobKind::ALL.into_iter().filter(|k| k.runs_on_the_local_ai()).collect();
+        assert_eq!(local, [JobKind::Report]);
     }
 }

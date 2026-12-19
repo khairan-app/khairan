@@ -130,6 +130,50 @@ impl Db {
         })
     }
 
+    /// Queues a job of `kind` that belongs to the note `memo_id` (`jobs.memo_id`), unless one of
+    /// that kind is already pending or running for it. Refused for an unknown note, and for a
+    /// confidential one (its flag or its project's): no AI reads it (D-013, point 4), the local AI
+    /// included until a decision says otherwise. Returns the new job's id, `None` when one was
+    /// already queued.
+    #[cfg_attr(not(test), expect(dead_code, reason = "groundwork for the note jobs of #1084 and #1101 (#1146)"))]
+    pub(crate) fn enqueue_memo_job(&self, kind: JobKind, memo_id: i64, payload: &serde_json::Value) -> Result<Option<i64>> {
+        self.try_tx(|t| {
+            let secret = t
+                .query_row(&format!("SELECT {} FROM memos WHERE id=?1", super::links::MEMO_CONFIDENTIAL), [memo_id], |r| {
+                    r.get::<_, bool>(0)
+                })
+                .optional()?;
+            match secret {
+                None => bail!("note introuvable"),
+                Some(true) => bail!("note confidentielle : aucun appel IA"),
+                Some(false) => {}
+            }
+            let n = t.execute(
+                "INSERT INTO jobs (type, memo_id, payload, status, attempts, created_at) SELECT ?1, ?2, ?3, 'pending', 0, ?4 \
+                 WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE memo_id=?2 AND type=?1 AND status IN ('pending','running'))",
+                params![kind, memo_id, payload.to_string(), now_iso()],
+            )?;
+            Ok((n > 0).then(|| t.last_insert_rowid()))
+        })
+    }
+
+    /// Cancels the note's pending and running jobs (all kinds); returns how many. Its runs in
+    /// flight are stopped by the core (`RunScope::notes`).
+    #[cfg_attr(not(test), expect(dead_code, reason = "groundwork for the note jobs of #1084 and #1101 (#1146)"))]
+    pub(crate) fn cancel_memo_jobs(&self, memo_id: i64) -> Result<usize> {
+        self.with(|c| c.execute("UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND status IN ('pending','running')", [memo_id]))
+    }
+
+    /// The jobs of a note, oldest first.
+    #[cfg(test)]
+    pub(crate) fn memo_jobs(&self, memo_id: i64) -> Result<Vec<Job>> {
+        self.with(|c| {
+            let mut st = c.prepare(&format!("SELECT {JOB_COLS} FROM jobs WHERE memo_id=?1 ORDER BY id"))?;
+            let rows = st.query_map([memo_id], job_row)?;
+            rows.collect()
+        })
+    }
+
     /// Tâche qui ne démarrera pas avant `not_before` (UTC, RFC 3339).
     pub fn enqueue_job_at(
         &self,

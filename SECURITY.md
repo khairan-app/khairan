@@ -120,14 +120,17 @@ tag or the latest `main`.
   meeting's runs (the session id Sténo recorded, or the meeting's run folder recorded as their
   working directory), never a symbolic link. It is best effort: other files of the CLI (indexes,
   debug logs), the other agents' history, a meeting made confidential or whose transcript the
-  retention deleted are not cleaned; the CLI's own retention applies (see `docs/adapters.md`).
+  retention deleted are not cleaned, nor the runs that could read a note later made confidential
+  or deleted (Sténo only stops resuming those sessions, next point); the CLI's own retention
+  applies (see `docs/adapters.md`).
 - **Summaries written by the local AI** (optional, Settings → AI agent → Local AI): the model
   runs in a separate helper process (`steno-llm`, llama.cpp) started by the core at a lower
   priority. It gets the same text a cloud agent would get for the summary, has no tool, no
   connector, no shell and no network access, and its answer goes back to the core only. Nothing
   leaves the computer. It writes summaries only: the core refuses to run it for anything else
   (questions, correlation, action checks, project status), whatever asks (app, menu bar panel,
-  CLI, HTTP backend).
+  CLI, HTTP backend). The rule is on the kind of job a run is for (only a summary job), not on the
+  settings: a new use has to be added to it explicitly. It never reads a confidential note.
   - The helper holds no network code (CI checks its symbols and libraries), receives the request
     on its standard input (no file keeps it), runs at a lower priority and is the first process
     the kernel stops when memory runs out (Linux). Text written in a transcript, a title or a
@@ -179,6 +182,19 @@ tag or the latest `main`.
   That id says nothing of the note: not its title, text, tags or project, nor whether it was
   deleted or is confidential (both answer the same); ids follow creation order, so at most it
   was created between its neighbours. `steno mcp` runs on this computer and only reads.
+  **When a note turns confidential or is deleted** (its switch, its project made confidential,
+  a move or a merge into a confidential project, a reference that became confidential, a `.steno`
+  import), in the same transaction: the AI jobs that belong to it are cancelled (removed with a
+  deleted note), and the runs about it are stopped and their result dropped, even if it comes
+  anyway; this holds for the local AI too, since no AI reads a confidential note. A run with
+  `steno` among its connectors could read any public note, and which ones it read is not known: it
+  is stopped when any note turns confidential or is deleted. A question's answer written by such a
+  run is then no longer sent to an agent again (follow-up questions, summaries) nor returned by
+  `steno mcp` (`get_meeting`); you still see it in the app. The agent sessions of the meetings
+  where such an answer was given are no longer resumed. Not covered yet: what a correlation or an
+  action check wrote with `steno` ticked (the correlation section of a summary, an action's
+  evidence) stays as written. What the agent already read went to its vendor: Sténo
+  cannot take it back. The quota backup agent is never handed a job of a confidential note.
 - **What this does not cover: an agent that can read your disk.** The rule above is about the
   runs Sténo makes **for** a confidential meeting. A run for another, ordinary meeting is given
   nothing of it, but some agents can read any file your account can, including Sténo's database,

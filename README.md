@@ -705,7 +705,10 @@ The interface language and the consent message are shared when the file has them
   `steno mcp`, read-only. A note that cites confidential content (a meeting, an extract, a
   project, another note…) becomes confidential, and says which reference is the reason; only you
   make it public again, once no confidential reference is left. Exports and `steno mcp` show a
-  cited person as typed in the note, never looked up.
+  cited person as typed in the note, never looked up. With `steno` ticked as a connector of
+  Sténo's searches, your agent may read any public note while it answers: once a note turns
+  confidential or is deleted, a search still running is stopped, and the answers that may quote a
+  note are no longer sent to an agent again nor returned by `steno mcp` (you still see them).
 - **Everything is stored locally**: database `~/Library/Application Support/Steno/steno.db` on
   macOS, `~/.local/share/Steno/steno.db` on Linux (mode 600). No Sténo server, no telemetry,
   no account. Every file and folder Sténo keeps, and the ones you can add to customise it:

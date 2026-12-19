@@ -257,6 +257,7 @@ static TABLE: &[(&str, &str)] = &[
     ("une réunion du projet est en cours", "a meeting of the project is in progress"),
     ("Vérification des actions impossible : {}", "Cannot check the actions: {}"),
     ("projet confidentiel : aucun appel IA", "confidential project: no AI calls"),
+    ("note confidentielle : aucun appel IA", "confidential note: no AI calls"),
     ("État du projet impossible : {}", "Cannot write the project status: {}"),
     ("aucun compte rendu dans ce projet", "no summary in this project"),
     ("l'agent n'a pas rédigé d'état du projet", "the agent did not write a project status"),

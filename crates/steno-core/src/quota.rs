@@ -10,7 +10,8 @@
 //! chosen behind their back: a job is handed to another one (payload `agent`) only when the user
 //! picks it for this summary (`Core::retry_with_agent`), or when they turned on a backup agent in
 //! Settings (`agent.quota_backup`, off by default). Never for a confidential meeting or project, and
-//! under the same read-only policy as any run.
+//! under the same read-only policy as any run. Nor for a job of a confidential note: no AI reads
+//! one (D-013).
 
 use crate::agents::AgentError;
 use crate::core::Inner;
@@ -78,10 +79,16 @@ pub(crate) fn job_agent() -> Option<String> {
     JOB_AGENT.try_with(Clone::clone).ok()
 }
 
-/// Whether the job works on a confidential meeting or project. Fails closed: what cannot be read
-/// counts as confidential.
+/// Whether the job works on a confidential meeting, project or note. Fails closed: what cannot be
+/// read counts as confidential, a deleted note included.
 fn confidential(inner: &Inner, job: &Job) -> bool {
     let read = || -> Result<bool> {
+        // A note's job: its flag and its project's (what it cites is carried by its flag).
+        if let Some(id) = job.memo_id
+            && inner.db.public_memo(id)?.is_none()
+        {
+            return Ok(true);
+        }
         let meeting = job.meeting_id.as_deref().map(|m| inner.db.get_meeting(m)).transpose()?.flatten();
         if meeting.as_ref().is_some_and(|m| m.confidential) {
             return Ok(true);

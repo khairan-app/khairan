@@ -254,7 +254,7 @@ fn memos_are_listed_by_tag_and_lose_their_tags_with_them() {
     assert!(db.set_memo_tags(a, &many).is_err());
     assert_eq!(db.memo(a).unwrap().unwrap().tags.len(), 2);
 
-    assert!(db.delete_memo(a).unwrap());
+    assert!(db.delete_memo(a).unwrap().is_some());
     let left: i64 = db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_tags WHERE memo_id=?1", [a], |r| r.get(0))).unwrap();
     assert_eq!(left, 0);
 }

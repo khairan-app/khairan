@@ -110,8 +110,9 @@ impl Core {
             confidential: input.confidential.unwrap_or(false),
             source: "typed",
         })?;
+        self.inner.stop_runs(&inserted.withdrawn);
         self.emit_memo(inserted.memo.id, MemoChangeKind::Body, write_id, inserted.cites);
-        if inserted.flagged_others {
+        if !inserted.withdrawn.memos.is_empty() {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         }
         Ok(inserted.memo)
@@ -165,6 +166,8 @@ impl Core {
             base_revision,
         };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
+        // The runs about the notes it made confidential stop now (their jobs went with the change).
+        self.inner.stop_runs(&write.withdrawn);
         if write.changed {
             let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
             let links_changed = write.links_changed;
@@ -176,19 +179,20 @@ impl Core {
         Ok(summary)
     }
 
-    /// Deletes a note, its tags and its attachments (their files removed at once when no other
-    /// attachment has the same content), and marks the backups outdated (as deleting a meeting does):
-    /// within a minute none of them still holds the note, pre-migration copies included (#1150).
-    /// A note emptied and left by its editor is deleted here too, and its earlier text goes the
-    /// same way.
+    /// Deletes a note, its tags, its attachments (their files removed at once when no other
+    /// attachment has the same content) and its jobs, stops its runs, and marks the backups
+    /// outdated (as deleting a meeting does): within a minute none of them still holds the note,
+    /// pre-migration copies included (#1150). A note emptied and left by its editor is deleted here
+    /// too, and its earlier text goes the same way.
     ///
     /// # Errors
     ///
     /// Refused for an unknown note.
     pub fn delete_memo(&self, id: i64) -> Result<()> {
-        let Some(files) = self.inner.db.delete_memo_with_files(id)? else { bail!("note introuvable") };
+        let Some(deleted) = self.inner.db.delete_memo_with_files(id)? else { bail!("note introuvable") };
+        self.inner.stop_runs(&deleted.withdrawn);
         // Its attachments went with it: their files are removed unless another note has the same.
-        crate::memo_files::release(&self.inner.db, &files);
+        crate::memo_files::release(&self.inner.db, &deleted.files);
         crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(())

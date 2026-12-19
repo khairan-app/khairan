@@ -672,6 +672,9 @@ pub struct Job {
     #[serde(rename = "type")]
     pub kind: JobKind,
     pub meeting_id: Option<String>,
+    /// Note outside meetings the job belongs to (`jobs.memo_id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memo_id: Option<i64>,
     pub payload: serde_json::Value,
     pub status: String,
     pub attempts: i64,

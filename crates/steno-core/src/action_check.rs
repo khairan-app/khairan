@@ -143,6 +143,7 @@ pub(crate) async fn run(inner: &Inner, project_id: i64) -> Result<()> {
         tools: ToolAccess::ReadOnly { connectors: sources.connectors.clone() },
         budget,
         repos: Some(sources.repo_paths()),
+        job: Some(JobKind::CheckActions),
         ..AgentCall::new(None, Tier::Search, prompt)
     };
     let scope = call.scope();

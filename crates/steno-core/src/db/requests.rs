@@ -8,6 +8,17 @@ use crate::now_iso;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
+/// `requests.notes_rev` (migration 039), or `NULL` in a database `steno mcp` opened read-only
+/// before the app migrated it: no answer there was written with the notes' revision.
+fn notes_rev_col(c: &rusqlite::Connection) -> rusqlite::Result<&'static str> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok("r.notes_rev");
+    }
+    let has: bool =
+        c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('requests') WHERE name = 'notes_rev')", [], |r| r.get(0))?;
+    Ok(if has { "r.notes_rev" } else { "NULL" })
+}
+
 impl Db {
     // ---------------------------------------------------------------- demandes
 
@@ -102,10 +113,11 @@ impl Db {
         let tools = serde_json::to_string(tools_used)?;
         self.try_tx(|t| {
             super::privacy::require_readable(t, scope)?;
+            // The notes' revision it may quote (checked just above): see `replayable_requests`.
             let n = t.execute(
-                "UPDATE requests SET status='done', finished_at=?2, summary=?3, answer_md=?4, tools_used=?5, error=NULL \
+                "UPDATE requests SET status='done', finished_at=?2, summary=?3, answer_md=?4, tools_used=?5, error=NULL, notes_rev=?6 \
                  WHERE id=?1 AND status IN ('queued','running')",
-                params![id, now_iso(), summary, answer_md, tools],
+                params![id, now_iso(), summary, answer_md, tools, scope.notes_rev],
             )?;
             Ok(n > 0)
         })
@@ -121,16 +133,20 @@ impl Db {
         Ok(())
     }
 
-    /// Requests of a meeting as they may be sent to an agent again: without the answers that may
-    /// quote what its project withdrew since.
+    /// Requests of a meeting as they may be sent to an agent again, or read by `steno mcp`: without
+    /// the answers that may quote what its project withdrew since, nor those that may quote a note
+    /// turned confidential or deleted since (`notes_rev`, for a run that could read notes).
     pub fn replayable_requests(&self, meeting_id: &str) -> Result<Vec<Request>> {
         let stale: Vec<String> = self.with(|c| {
-            let mut st = c.prepare(
+            let notes_rev = super::privacy::notes_rev(c)?;
+            let answer_rev = notes_rev_col(c)?;
+            let mut st = c.prepare(&format!(
                 "SELECT r.id FROM requests r JOIN meetings m ON m.id = r.meeting_id \
-                 WHERE r.meeting_id=?1 AND r.context_project IS NOT NULL AND NOT EXISTS (SELECT 1 FROM projects p \
-                   WHERE p.id = r.context_project AND p.id = m.project_id AND p.source_rev = r.context_rev)",
-            )?;
-            let rows = st.query_map([meeting_id], |r| r.get(0))?;
+                 WHERE r.meeting_id=?1 AND ((r.context_project IS NOT NULL AND NOT EXISTS (SELECT 1 FROM projects p \
+                   WHERE p.id = r.context_project AND p.id = m.project_id AND p.source_rev = r.context_rev)) \
+                   OR ({answer_rev} IS NOT NULL AND {answer_rev} <> ?2))"
+            ))?;
+            let rows = st.query_map(params![meeting_id, notes_rev], |r| r.get(0))?;
             rows.collect()
         })?;
         let mut list = self.requests(meeting_id)?;

@@ -21,6 +21,8 @@ mod memos;
 #[cfg(test)]
 mod memos_tests;
 #[cfg(test)]
+mod note_runs_tests;
+#[cfg(test)]
 mod notepad_tests;
 mod people;
 #[cfg(test)]
@@ -48,7 +50,7 @@ mod tags_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub(crate) use agent_run::AgentCall;
+pub(crate) use agent_run::{AgentCall, reads_notes};
 pub use bulk::{BulkOutcome, MAX_BULK_IDS, SkipReason, Skipped};
 pub(crate) use bulk::{checked_meeting_ids, checked_project_ids};
 pub(crate) use capabilities::LOCAL_ONLY;
@@ -166,11 +168,13 @@ impl Inner {
         let _ = self.events.send(e);
     }
 
-    /// Tells the lists of notes to read again ([`crate::events::MemosChanged::many`]) when a write
-    /// made notes confidential: a meeting or a project created already confidential that notes
-    /// cited ahead (`db::links::spread`). Nothing when none was.
-    pub(crate) fn notes_flagged(&self, flagged: bool) {
-        if flagged {
+    /// After a write that made notes confidential, `flagged` (a meeting or a project created
+    /// already confidential that notes cited ahead, `db::links::spread`): stops their runs and tells
+    /// the lists of notes to read again ([`crate::events::MemosChanged::many`]). Nothing when none
+    /// was.
+    pub(crate) fn notes_flagged(&self, flagged: Vec<i64>) {
+        if !flagged.is_empty() {
+            self.stop_runs(&crate::db::Withdrawn::notes(flagged, Vec::new()));
             self.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
         }
     }
