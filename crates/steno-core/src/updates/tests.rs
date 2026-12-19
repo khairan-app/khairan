@@ -739,7 +739,7 @@ fn signing_script_replaces_the_old_identity_once() {
     let (id, log) = run_signing_script(d.path());
     assert_eq!(id, "Steno Local Signing 2");
     assert!(log.contains("security delete-identity -Z OLDHASH"), "{log}");
-    assert!(log.contains("tccutil reset All app.getsteno.steno"), "{log}");
+    assert!(log.contains("tccutil reset All app.khairan.app"), "{log}");
     let import = log.lines().find(|l| l.starts_with("security import")).unwrap();
     assert!(!import.contains("-T") && !import.contains("-A"), "{import}");
     assert!(!keychain.join("Steno Local Signing").exists());
@@ -1404,10 +1404,10 @@ fn windows_installer_is_per_user_unsigned_and_bootstraps_webview2() {
     assert!(hooks.contains("!macro NSIS_HOOK_PREINSTALL\n  ${If} $INSTDIR == \"$LOCALAPPDATA\\${PRODUCTNAME}\"\n"), "{hooks}");
     assert!(hooks.contains("StrCpy $INSTDIR \"$LOCALAPPDATA\\Programs\\${PRODUCTNAME}\"\n    SetOutPath $INSTDIR\n"), "{hooks}");
     let product: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.conf.json")).unwrap();
-    assert_eq!(product["productName"], "Steno", "PRODUCTNAME names the data folder the hook keeps the programs out of");
+    assert_eq!(product["productName"], "Khairan", "PRODUCTNAME names the data folder the hook keeps the programs out of");
     let release = include_str!("../../../../.github/workflows/release.yml");
     let smoke = workflow_job(release, "windows");
-    assert!(smoke.contains("DIR=\"$LOCAL/Programs/Steno\"") && smoke.contains("the silent uninstall touched the data folder"), "{smoke}");
+    assert!(smoke.contains("DIR=\"$LOCAL/Programs/Khairan\"") && smoke.contains("the silent uninstall touched the data folder"), "{smoke}");
 }
 
 /// Runs `Assert-Release` of `scripts/install.ps1` (dot-sourced) on `work`, trying the ssh-keygen

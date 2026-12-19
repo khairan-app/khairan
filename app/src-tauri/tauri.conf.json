@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Steno",
+  "productName": "Khairan",
   "version": "1.2.0",
-  "identifier": "app.getsteno.steno",
+  "identifier": "app.khairan.app",
   "build": {
     "beforeDevCommand": "npm --prefix ../ui run dev",
     "devUrl": "http://localhost:5173",
@@ -71,7 +71,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Notes and meetings, on your computer",
-    "homepage": "https://getsteno.app",
+    "homepage": "https://khairan.app",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -86,14 +86,14 @@
     "resources": [],
     "fileAssociations": [
       {
-        "ext": ["steno"],
-        "name": "Sténo meeting",
-        "description": "Sténo meeting",
+        "ext": ["khairan", "steno"],
+        "name": "Khairan file",
+        "description": "Khairan meeting or project",
         "role": "Viewer",
         "rank": "Owner",
-        "mimeType": "application/x-steno",
+        "mimeType": "application/x-khairan",
         "exportedType": {
-          "identifier": "app.getsteno.steno.meeting",
+          "identifier": "app.khairan.file",
           "conformsTo": ["public.data"]
         }
       }
@@ -107,8 +107,8 @@
       "signingIdentity": "-",
       "entitlements": "macos/Steno.entitlements"
     },
-    "copyright": "© 2026 The Sténo contributors — MIT License",
-    "publisher": "The Sténo contributors <contact@getsteno.app>",
+    "copyright": "© 2026 The Khairan contributors — MIT License",
+    "publisher": "The Khairan contributors <contact@khairan.app>",
     "linux": {
       "deb": {
         "depends": [
@@ -132,6 +132,6 @@
         }
       }
     },
-    "longDescription": "Sténo keeps your notes, transcribes your calls (Teams, Slack, Zoom, Meet…)\nand in-person meetings, writes sourced summaries and answers your spoken\nquestions with the AI agent you already use. Transcription runs on this\ncomputer: no audio ever leaves it. Audio capture needs PipeWire (with\npipewire-pulse) or PulseAudio."
+    "longDescription": "Khairan keeps your notes, transcribes your calls (Teams, Slack, Zoom, Meet…)\nand in-person meetings, writes sourced summaries and answers your spoken\nquestions with the AI agent you already use. Transcription runs on this\ncomputer: no audio ever leaves it. Audio capture needs PipeWire (with\npipewire-pulse) or PulseAudio."
   }
 }

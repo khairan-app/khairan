@@ -216,13 +216,13 @@ describe('sharing a project as a .steno file', () => {
       button('Télécharger')!.click();
       await settle();
       expect(mocks.exportProjectFile).toHaveBeenCalledWith(7, false);
-      expect(downloads).toEqual(['revision-ete-2026.steno']);
+      expect(downloads).toEqual(['revision-ete-2026.khairan']);
       expect(await created.mock.calls[0][0].text()).toBe('PK synthetic');
     } finally {
       click.mockRestore();
       Object.assign(URL, { createObjectURL: original.create, revokeObjectURL: original.revoke });
     }
-    expect(projectFileName({ id: 5, name: '« »' })).toBe('projet-5.steno');
+    expect(projectFileName({ id: 5, name: '« »' })).toBe('projet-5.khairan');
   });
 });
 

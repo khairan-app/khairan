@@ -61,8 +61,12 @@ pub const VERSION: u32 = 1;
 pub const KIND_MEETING: &str = "meeting";
 /// `kind` of a file holding a project: its template and its meetings.
 pub const KIND_PROJECT: &str = "project";
-/// Extension of the files.
-pub const EXTENSION: &str = "steno";
+/// Extension of the files written by Khairan.
+pub const EXTENSION: &str = "khairan";
+/// Legacy extension still read everywhere for compatibility with earlier installs.
+pub const LEGACY_EXTENSION: &str = "steno";
+/// All accepted share-file extensions (current first, legacy second).
+pub const EXTENSIONS: &[&str] = &[EXTENSION, LEGACY_EXTENSION];
 
 /// Largest plain file read (bytes).
 pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
@@ -583,7 +587,7 @@ pub fn decode_base64(data: &str) -> Result<Vec<u8>> {
 /// The path names a `.steno` file: its extension is `steno`, whatever the case.
 #[must_use]
 pub fn has_extension(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+    path.extension().is_some_and(|e| EXTENSIONS.iter().any(|ext| e.eq_ignore_ascii_case(ext)))
 }
 
 /// Reads the `.steno` file at `path` (a path the OS or the user gave: untrusted), with a bound

@@ -25,7 +25,7 @@
 set -eu
 NAME="Steno Local Signing 2"
 OLD_NAME="Steno Local Signing"
-BUNDLE_ID="app.getsteno.steno"
+BUNDLE_ID="app.khairan.app"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 # `find-certificate -c` matches a substring: "Steno Local Signing" would also find the new one.

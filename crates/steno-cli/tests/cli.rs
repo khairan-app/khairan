@@ -165,7 +165,7 @@ fn steno_file_to_another_install() {
     let out = steno(h).args(["export", &id, "--format", "steno", "--transcript", "--out", dir.to_str().unwrap()]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(out.stdout.is_empty(), "nothing on the standard output");
-    let file = dir.join(format!("{id}.steno"));
+    let file = dir.join(format!("{id}.khairan"));
     assert!(std::fs::read(&file).unwrap().starts_with(b"PK"), "a zip archive");
 
     let other = std::env::temp_dir().join(format!("steno-cli-import-{}", std::process::id()));
@@ -215,7 +215,7 @@ fn protected_steno_file_to_another_install() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let file = out_dir.join(format!("{id}.steno"));
+    let file = out_dir.join(format!("{id}.khairan"));
     let bytes = std::fs::read(&file).unwrap();
     assert!(bytes.starts_with(b"STENOENC\x01"), "a protected file");
     assert!(!bytes.windows(11).any(|w| w == b"Daily CYGNE"), "nothing readable");
@@ -283,7 +283,7 @@ fn project_steno_file_to_another_install() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let sender = dir.join("sender");
     std::fs::create_dir_all(&sender).unwrap();
-    let out = steno(&sender).args(["import", dir.join(format!("{id}.steno")).to_str().unwrap()]).output().unwrap();
+    let out = steno(&sender).args(["import", dir.join(format!("{id}.khairan")).to_str().unwrap()]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let secret = "2026-11-24-1500-synthetic-budget";
     {
@@ -319,7 +319,7 @@ fn project_steno_file_to_another_install() {
     assert!(out.status.success(), "{stderr}");
     assert!(out.stdout.is_empty(), "nothing on the standard output");
     assert!(stderr.contains(secret) && stderr.contains("Synthetic budget review"), "the meeting left out is named: {stderr}");
-    let file = out_dir.join("synthetic-project.steno");
+    let file = out_dir.join("synthetic-project.khairan");
     assert!(stderr.contains(&file.display().to_string()), "{stderr}");
     assert!(std::fs::read(&file).unwrap().starts_with(b"PK"), "a zip archive");
 
@@ -374,7 +374,7 @@ fn steno_file_merged_into_a_meeting_of_another_install() {
     std::fs::create_dir_all(&dir).unwrap();
     let out = steno(h).args(["export", &id, "--format", "steno", "--transcript", "--out", dir.to_str().unwrap()]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let file = dir.join(format!("{id}.steno"));
+    let file = dir.join(format!("{id}.khairan"));
 
     // The recipient's own recording of the daily: a sentence the daily has too, and one of its own,
     // at the times the daily was recorded (a sentence is matched by the wall clock).
@@ -499,7 +499,7 @@ fn selection_archive_to_another_install() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let sender = dir.join("sender");
     std::fs::create_dir_all(&sender).unwrap();
-    let out = steno(&sender).args(["import", dir.join(format!("{id}.steno")).to_str().unwrap()]).output().unwrap();
+    let out = steno(&sender).args(["import", dir.join(format!("{id}.khairan")).to_str().unwrap()]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let daily = String::from_utf8_lossy(&out.stdout).split_whitespace().last().unwrap().to_string();
     let secret = "2026-11-24-1500-synthetic-budget";
@@ -546,11 +546,11 @@ fn selection_archive_to_another_install() {
     assert!(out.status.success(), "{stderr}");
     assert!(out.stdout.is_empty(), "nothing on the standard output");
     assert!(stderr.contains(secret) && stderr.contains("Synthetic budget review") && stderr.contains("confidentielle"), "named: {stderr}");
-    let archive = only_file(&meetings_dir, "steno-reunions-", ".zip");
+    let archive = only_file(&meetings_dir, "khairan-reunions-", ".zip");
     assert!(stderr.contains(&archive.display().to_string()), "{stderr}");
     let bytes = std::fs::read(&archive).unwrap();
     assert!(bytes.starts_with(b"PK"), "a zip archive");
-    let inner = format!("{daily}.steno");
+    let inner = format!("{daily}.khairan");
     assert!(bytes.windows(inner.len()).any(|w| w == inner.as_bytes()), "one file named after the meeting");
     assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "nothing of the confidential meeting");
 
@@ -577,13 +577,13 @@ fn selection_archive_to_another_install() {
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     assert!(out.status.success(), "{stderr}");
     assert!(stderr.contains("404") && stderr.contains("introuvable"), "{stderr}");
-    let archive = only_file(&projects_dir, "steno-projets-", ".zip");
+    let archive = only_file(&projects_dir, "khairan-projets-", ".zip");
     let fresh = dir.join("recipient-projects");
     std::fs::create_dir_all(&fresh).unwrap();
     let out = steno(&fresh).args(["import", archive.to_str().unwrap()]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let printed = String::from_utf8_lossy(&out.stdout).to_string();
-    assert!(printed.starts_with("Projet importé : ") && printed.contains("(synthetic-project.steno) — 1 importée(s)"), "{printed}");
+    assert!(printed.starts_with("Projet importé : ") && printed.contains("(synthetic-project.khairan) — 1 importée(s)"), "{printed}");
 
     // A password protects each file: the archive is refused without it, imported with it.
     let password = dir.join("password.txt");
@@ -602,7 +602,7 @@ fn selection_archive_to_another_install() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let locked = only_file(&locked_dir, "steno-reunions-", ".zip");
+    let locked = only_file(&locked_dir, "khairan-reunions-", ".zip");
     assert!(std::fs::read(&locked).unwrap().windows(9).any(|w| w == b"STENOENC\x01"), "the file inside is protected");
     let third = dir.join("recipient-locked");
     std::fs::create_dir_all(&third).unwrap();
@@ -621,12 +621,12 @@ fn selection_archive_to_another_install() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let mut damaged = std::fs::read(only_file(&dir.join("two"), "steno-reunions-", ".zip")).unwrap();
+    let mut damaged = std::fs::read(only_file(&dir.join("two"), "khairan-reunions-", ".zip")).unwrap();
     // The first entry's local header: its name and extra field lengths, then its content.
     assert!(damaged.starts_with(b"PK\x03\x04"));
     let name_len = usize::from(u16::from_le_bytes([damaged[26], damaged[27]]));
     let extra_len = usize::from(u16::from_le_bytes([damaged[28], damaged[29]]));
-    assert_eq!(&damaged[30..30 + name_len], format!("{retro}.steno").as_bytes());
+    assert_eq!(&damaged[30..30 + name_len], format!("{retro}.khairan").as_bytes());
     damaged[30 + name_len + extra_len + 40] ^= 0xff;
     let damaged_file = dir.join("damaged.zip");
     std::fs::write(&damaged_file, &damaged).unwrap();
@@ -635,7 +635,7 @@ fn selection_archive_to_another_install() {
     let out = steno(&fourth).args(["import", damaged_file.to_str().unwrap()]).output().unwrap();
     assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
     let printed = String::from_utf8_lossy(&out.stdout).to_string();
-    assert!(printed.contains(&format!("Non importé : {retro}.steno — fichier endommagé dans l'archive")), "{printed}");
+    assert!(printed.contains(&format!("Non importé : {retro}.khairan — fichier endommagé dans l'archive")), "{printed}");
     assert!(printed.contains(&format!("({inner})")) && printed.contains("1 fichier(s) importé(s) sur 2."), "{printed}");
     let list = String::from_utf8_lossy(&steno(&fourth).args(["meetings"]).output().unwrap().stdout).to_string();
     assert!(list.contains("Daily CYGNE") && !list.contains("Synthetic retro"), "{list}");

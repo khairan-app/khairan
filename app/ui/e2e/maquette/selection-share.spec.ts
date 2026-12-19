@@ -26,10 +26,10 @@ test('partager deux réunions en une archive, puis l’ouvrir', async ({ page })
   await expect(left).toContainText('confidentielle');
   await share.getByRole('checkbox', { name: /Inclure les transcriptions/ }).check();
   const [download] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: 'Télécharger' }).click()]);
-  expect(download.suggestedFilename()).toMatch(/^steno-reunions-\d{4}-\d{2}-\d{2}\.zip$/);
+  expect(download.suggestedFilename()).toMatch(/^khairan-reunions-\d{4}-\d{2}-\d{2}\.zip$/);
   await expect(share).toBeHidden();
   const archive = JSON.parse((await content(download)).toString('utf8')) as MockArchive;
-  expect(archive.files.map((f) => f.name)).toEqual(['daily-cygne.steno']);
+  expect(archive.files.map((f) => f.name)).toEqual(['daily-cygne.khairan']);
 
   // Received from someone else: the daily, as a new meeting, and the user's own copy of it.
   const inner = JSON.parse(Buffer.from(archive.files[0].data, 'base64').toString('utf8')) as Record<string, unknown>;

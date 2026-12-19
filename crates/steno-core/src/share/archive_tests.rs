@@ -99,10 +99,10 @@ fn three_meetings_shared_at_once_the_confidential_one_left_out_and_named() {
 
     let archive = sender.export_selection_archive(&selection, true, None).unwrap();
     assert_eq!(archive.share, expected, "the same answer once written");
-    assert!(archive.name.starts_with("steno-reunions-") && archive.name.ends_with(".zip"), "{}", archive.name);
+    assert!(archive.name.starts_with("khairan-reunions-") && archive.name.ends_with(".zip"), "{}", archive.name);
     let files = entries(&archive.bytes);
     let names: Vec<&str> = files.iter().map(|(n, _, _)| n.as_str()).collect();
-    assert_eq!(names, [format!("{ID}.steno"), format!("{LATER}.steno")], "one file per meeting, in the order given, each once");
+    assert_eq!(names, [format!("{ID}.khairan"), format!("{LATER}.khairan")], "one file per meeting, in the order given, each once");
     for (name, method, data) in &files {
         assert_eq!(*method, zip::CompressionMethod::Stored, "{name}: stored as it is");
         // Each one is a `.steno` file, read as one received alone.
@@ -154,10 +154,10 @@ fn two_projects_shared_at_once_each_with_its_meetings() {
 
     let archive = sender.export_selection_archive(&selection, false, None).unwrap();
     assert_eq!(archive.share, expected);
-    assert!(archive.name.starts_with("steno-projets-"), "{}", archive.name);
+    assert!(archive.name.starts_with("khairan-projets-"), "{}", archive.name);
     let files = entries(&archive.bytes);
     let names: Vec<&str> = files.iter().map(|(n, _, _)| n.as_str()).collect();
-    assert_eq!(names, ["nova.steno", "cygne.steno"]);
+    assert_eq!(names, ["nova.khairan", "cygne.khairan"]);
     let shown: Vec<(String, Vec<String>, bool)> = files
         .iter()
         .map(|(_, _, d)| {
@@ -186,7 +186,7 @@ fn file_names_are_given_once_whatever_their_case() {
     let archive = sender.export_selection_archive(&Selection::Projects(projects), false, None).unwrap();
     let files = entries(&archive.bytes);
     let names: Vec<&str> = files.iter().map(|(n, _, _)| n.as_str()).collect();
-    assert_eq!(names, ["nova.steno", "nova-2.steno", "nova-3.steno"]);
+    assert_eq!(names, ["nova.khairan", "nova-2.khairan", "nova-3.khairan"]);
     let projects: Vec<String> = files.iter().map(|(_, _, d)| read(d).unwrap().project.unwrap().template.name).collect();
     assert_eq!(projects, ["Nova", "NOVA !", "Nova"], "each file its own project");
 
@@ -286,7 +286,7 @@ fn an_archive_imported_on_another_install_skips_what_is_already_there() {
 
     let preview = recipient.inspect_archive(&archive.bytes, None).unwrap();
     let names: Vec<&str> = preview.files.iter().map(|f| f.name.as_str()).collect();
-    assert_eq!(names, [format!("{ID}.steno"), format!("{LATER}.steno")]);
+    assert_eq!(names, [format!("{ID}.khairan"), format!("{LATER}.khairan")]);
     let p0 = preview.files[0].preview.as_ref().unwrap();
     assert_eq!(p0.existing.as_ref().map(|e| e.meeting_id.as_str()), Some(alone.meeting_id.as_str()), "already here");
     let p1 = preview.files[1].preview.as_ref().unwrap();
@@ -521,7 +521,7 @@ async fn api_shares_a_selection_and_opens_its_archive() {
     );
     let out = dispatch(&sender, "export_selection_archive", asked).await.unwrap();
     assert_eq!((&out["files"], &out["left_out"]), (&preview["files"], &preview["left_out"]));
-    assert!(out["name"].as_str().unwrap().starts_with("steno-reunions-"));
+    assert!(out["name"].as_str().unwrap().starts_with("khairan-reunions-"));
     let data = out["data"].as_str().unwrap().to_string();
     assert_eq!(dispatch(&sender, "save_selection_archive", json!({ "meetingIds": [ID] })).await.unwrap(), json!(null), "app only");
     let nova = sender.create_project("Nova").unwrap().project.id;
@@ -530,7 +530,7 @@ async fn api_shares_a_selection_and_opens_its_archive() {
 
     let recipient = english(core_of("Hugo Petit"));
     let preview = dispatch(&recipient, "inspect_archive", json!({ "data": data })).await.unwrap();
-    assert_eq!(preview["files"][0]["name"], format!("{ID}.steno"));
+    assert_eq!(preview["files"][0]["name"], format!("{ID}.khairan"));
     assert_eq!((preview["files"][1]["preview"]["kind"].as_str(), &preview["files"][1]["error"]), (Some("meeting"), &json!(null)));
     let out = dispatch(&recipient, "import_archive", json!({ "data": data, "confidential": true })).await.unwrap();
     for f in out["files"].as_array().unwrap() {

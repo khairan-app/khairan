@@ -408,10 +408,10 @@ fn what_a_project_file_leaves_out() {
     let out = import_new(&recipient, &file.bytes);
     assert!(out.project_created && out.meetings.is_empty());
     assert_eq!(recipient.db().get_project(out.project_id).unwrap().unwrap().name, "Vide");
-    assert_eq!(core.project_file_name(empty).unwrap(), "vide.steno");
+    assert_eq!(core.project_file_name(empty).unwrap(), "vide.khairan");
     assert_eq!(
         project_file_name(&Project { name: "« »".into(), ..recipient.db().get_project(out.project_id).unwrap().unwrap() }),
-        format!("projet-{}.steno", out.project_id)
+        format!("projet-{}.khairan", out.project_id)
     );
 }
 
@@ -609,7 +609,7 @@ fn a_saved_project_file_is_opened_from_its_path() {
     let sender = core_of("Camille Durand");
     let p = project_sample(&sender);
     let path = dir.path().join(sender.project_file_name(p).unwrap());
-    assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("nova.steno"));
+    assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("nova.khairan"));
     let left_out = sender.write_project_file(p, false, None, &path).unwrap();
     assert_eq!(left_out.len(), 1);
     let recipient = core_of("Hugo Petit");

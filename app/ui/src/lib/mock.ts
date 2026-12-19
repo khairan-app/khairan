@@ -3055,10 +3055,10 @@ export function createMockBackend(): Backend {
         const plain = utf8Base64(JSON.stringify(file));
         files.push({ name: uniqueName(name, taken), data: typeof a.password === 'string' ? await lockStenoFile(plain, a.password) : plain });
       };
-      for (const s of kept) await add(`${s.meeting.id}.steno`, mockMeetingFile(s, !!a.transcript, exportedAt));
+      for (const s of kept) await add(`${s.meeting.id}.khairan`, mockMeetingFile(s, !!a.transcript, exportedAt));
       for (const p of keptProjects) await add(mockProjectFileName(p), mockProjectFile(p, projectFileMeetings(p).kept, !!a.transcript, exportedAt));
       const archive: MockArchive = { format: 'steno-mock-archive', files };
-      const name = `steno-${a.meetingIds ? 'reunions' : 'projets'}-${exportedAt.slice(0, 10)}.zip`;
+      const name = `khairan-${a.meetingIds ? 'reunions' : 'projets'}-${exportedAt.slice(0, 10)}.zip`;
       return { ...share, data: utf8Base64(JSON.stringify(archive)), name } satisfies SelectionArchive;
     },
     // The save window: app only (the page downloads the archive).

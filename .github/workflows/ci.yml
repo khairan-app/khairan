@@ -589,9 +589,9 @@ jobs:
           SETUP=(target/debug/bundle/nsis/*-setup.exe)
           test "${#SETUP[@]}" = 1 && test -f "${SETUP[0]}" || { echo "::error::expected one NSIS installer, found: ${SETUP[*]}"; exit 1; }
           LOCAL="$(cygpath -u "$LOCALAPPDATA")"
-          # Sténo's data folder (paths.rs) with a user's file in it.
-          DATA="$LOCAL/Steno"
-          DIR="$LOCAL/Programs/Steno"
+          # Khairan's data folder (paths.rs) with a user's file in it.
+          DATA="$LOCAL/Khairan"
+          DIR="$LOCAL/Programs/Khairan"
           test ! -e "$DIR" || { echo "::error::$DIR exists before the install"; exit 1; }
           mkdir -p "$DATA/models"
           echo "planted by the CI installer test" > "$DATA/models/keep-me.txt"

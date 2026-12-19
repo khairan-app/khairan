@@ -900,7 +900,9 @@ async fn run() -> Result<ExitCode> {
                 return Ok(ExitCode::from(INTERRUPTED));
             }
         }
-        Cmd::Export { id, all, format, transcript, password_file, out } if format == steno_core::share::EXTENSION => {
+        Cmd::Export { id, all, format, transcript, password_file, out }
+            if steno_core::share::EXTENSIONS.iter().any(|e| format.eq_ignore_ascii_case(e)) =>
+        {
             // A binary file: written to a folder (the current one by default), never to stdout.
             if all {
                 bail!("--format steno exporte une seule réunion : précisez son identifiant");
