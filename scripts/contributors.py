@@ -78,7 +78,7 @@ def render(people: list, avatars: bool) -> str:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--repo", default="GetSteno/Steno")
+    p.add_argument("--repo", default="khairan-app/khairan")
     p.add_argument("--input", help="contributors JSON (GitHub API shape) instead of calling the API")
     p.add_argument("--out", required=True)
     p.add_argument("--no-avatars", action="store_true", help="initials instead of avatars (offline)")

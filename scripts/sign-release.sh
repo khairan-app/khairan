@@ -23,7 +23,7 @@
 # sha256sum. Works on macOS and Linux.
 set -eu
 
-REPO=GetSteno/Steno
+REPO=khairan-app/khairan
 NAMESPACE=steno-release
 
 say() { printf '%s\n' "$*"; }

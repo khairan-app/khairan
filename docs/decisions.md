@@ -720,3 +720,50 @@ and package metadata, CLI help) opened on meetings.
 ### Related
 
 #1104 (tracking), #1109, #1112, #1113; extends D-013. Decided by the maintainer.
+
+---
+
+## D-015 — The product is renamed to Khairan
+
+- **Date**: 2026-12-19
+- **Status**: implemented (#1192, #1193, #1194, and this PR; internal crate rename follows)
+- **Replaces**: point 3 of D-014 ("The name Sténo stays"). Nothing else in D-014, `PLAN.md` or
+  `AGENTS.md` changes.
+
+### Context
+
+The name "Sténo" collides with existing tools and common French vocabulary, making it harder to
+discover and distinguish as a standalone product. The project also grew beyond meeting
+transcription into a local-first notes and meetings app (D-013, D-014).
+
+### Decision
+
+1. The application is renamed to **Khairan** (`khairan.app`, GitHub repository
+   `khairan-app/khairan`, bundle identifier `app.khairan.app`).
+2. The visual identity uses a new symmetric logo mark (two open pages framing a fountain-pen nib
+   in negative space) and a "Sage & Forest" default palette (#1192).
+3. **Backward compatibility for existing users**:
+   - New installs store data in `Khairan/`; existing installs keep reading an existing `Steno/`
+     data folder automatically when `Khairan/` does not exist yet (#1194).
+   - `KHAIRAN_HOME` (and `KHAIRAN_MODELS_DIR`) take precedence, with automatic fallback to
+     `STENO_HOME` (and `STENO_MODELS_DIR`) (#1194).
+   - Shared files export as `.khairan` while `.steno` files and archives remain readable everywhere
+     (#1194).
+   - Saved settings (including a previously saved wake word `"Sténo"`, theme and icon choices)
+     survive unchanged (#1193).
+   - Source clones and prebuilt updates migrate seamlessly from `GetSteno/Steno` (and
+     `NakileSolutions/Steno`) to `khairan-app/khairan`.
+4. No non-negotiable rule changes: privacy, read-only policy and listening that never starts or
+   stops on its own remain unchanged.
+
+### Consequences
+
+- macOS TCC treats `app.khairan.app` as a new app bundle, so users re-grant Microphone, System
+  Audio and Calendar permissions once after installing Khairan.
+- The rebrand lands in focused pull requests: visual identity (#1192), user-facing copy (#1193),
+  app identity and compatibility (#1194), updates/scripts/docs (this PR), and internal crate
+  names (follow-up PR).
+
+### Related
+
+#1192, #1193, #1194; replaces point 3 of D-014. Decided by the maintainer.

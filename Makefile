@@ -1,6 +1,6 @@
 # Sténo — local build (PLAN §14). Main targets:
 #   make install    builds everything and installs the app, the CLI and the audio models
-#                   (macOS: signed Steno.app; Linux: ~/.local, desktop entry, no sudo)
+#                   (macOS: signed Khairan.app; Linux: ~/.local, desktop entry, no sudo)
 #   make deps       Linux: installs the build packages (apt, asks for sudo)
 #   make deb        Linux: Debian/Ubuntu package (target/release/bundle/deb/)
 #   make test       all tests: Rust (unit, functional, acceptance, perf), UI, e2e
@@ -230,16 +230,16 @@ endif
 install: check-no-package app cli models
 ifeq ($(UNAME),Darwin)
 	mkdir -p $(APP_DIR)
-	rm -rf "$(APP_DIR)/Steno.app"
-	cp -R target/release/bundle/macos/Steno.app "$(APP_DIR)/"
+	rm -rf "$(APP_DIR)/Khairan.app"
+	cp -R target/release/bundle/macos/Khairan.app "$(APP_DIR)/"
 	# Sign with the local "Steno Local Signing 2" identity (created once in the keychain,
 	# see scripts/local-signing.sh): the app keeps the same identity across versions and
 	# macOS keeps its permissions. Otherwise, ad hoc signing. The sidecar is signed with the app.
 	# The script's messages (key access prompt, replaced identity) are shown.
 	# Hardened runtime: another program cannot load its code into Sténo and use its permissions.
 	@ID=$$(scripts/local-signing.sh) || ID=-; \
-	  codesign --force --deep $(CODESIGN_HARDENED) --sign "$$ID" "$(APP_DIR)/Steno.app" 2>/dev/null \
-	    || { ID=-; codesign --force --deep $(CODESIGN_HARDENED) --sign - "$(APP_DIR)/Steno.app"; }; \
+	  codesign --force --deep $(CODESIGN_HARDENED) --sign "$$ID" "$(APP_DIR)/Khairan.app" 2>/dev/null \
+	    || { ID=-; codesign --force --deep $(CODESIGN_HARDENED) --sign - "$(APP_DIR)/Khairan.app"; }; \
 	  if [ "$$ID" = "-" ]; then echo "Ad hoc signature (macOS will ask for permissions again after each update)."; \
 	  else echo "Signed with $$ID: permissions are kept across versions."; fi
 else
@@ -277,7 +277,7 @@ endif
 uninstall:
 	-@[ -x "$(BIN_DIR)/steno" ] && "$(BIN_DIR)/steno" skill uninstall
 ifeq ($(UNAME),Darwin)
-	rm -rf "$(APP_DIR)/Steno.app"
+	rm -rf "$(APP_DIR)/Khairan.app"
 	rm -f "$(BIN_DIR)/steno"
 else
 	rm -f "$(LIB_DIR)/steno-app" "$(LIB_DIR)/steno-audio" "$(LIB_DIR)/steno-llm"
