@@ -3685,6 +3685,7 @@ export function createMockBackend(): Backend {
       if (!w) return { accepted: [], rejected: [] };
       const cands = new Set<string>([w, w.replace(/e$/, ''), w.replace(/c/g, 'k'), w + 's', w.replace(/i/g, 'y')]);
       if (w === 'steno') ['stenos', 'esteno', 'stenau', 'stenot', 'creneau', 'scenario', 'stylo'].forEach((x) => cands.add(x));
+      if (w === 'khairan') ['kairan', 'khairane', 'kairane', 'creneau', 'scenario'].forEach((x) => cands.add(x));
       return checkVariants(w, [...cands]);
     },
     check_variants: (a) => checkVariants(String(a.word), (a.variants as string[]) ?? []),

@@ -544,7 +544,7 @@ export function defaultSettings(): Settings {
       wake_word: 'Khairan',
       strict: false,
       prefixes: ['ok', 'dis', 'hey'],
-      variants: ['steno', 'stenau', 'stenot'],
+      variants: ['kairan', 'khairane', 'kairane'],
       // Copy of the core's `default_verbs()` (`settings/voice.rs`), French then English; `wake.test.ts` checks it.
       verbs: {
         search: ['cherche', 'recherche', 'regarde', 'trouve', 'search', 'find', 'look up', 'look for'],

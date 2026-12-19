@@ -743,14 +743,14 @@ test.describe('réglages', () => {
   test('voice: changing the wake word flags the old one’s variants and removes them in one click (#480)', async ({ page }) => {
     await open(page, '/settings?section=voice');
     const variants = page.getByRole('group', { name: 'Variantes', exact: true });
-    await expect(variants.getByRole('button', { name: 'Retirer stenau', exact: true })).toBeVisible();
+    await expect(variants.getByRole('button', { name: 'Retirer khairane', exact: true })).toBeVisible();
     const remove = page.getByRole('button', { name: 'Retirer les variantes de « Khairan »' });
     await expect(remove).toHaveCount(0);
 
     await page.locator('#wake').fill('Ada');
-    await expect(page.getByText('Ces variantes de « Khairan » déclenchent toujours les commandes : steno, stenau, stenot.')).toBeVisible();
+    await expect(page.getByText('Ces variantes de « Khairan » déclenchent toujours les commandes : kairan, khairane, kairane.')).toBeVisible();
     await remove.click();
-    for (const v of ['steno', 'stenau', 'stenot']) await expect(variants.getByRole('button', { name: `Retirer ${v}`, exact: true })).toHaveCount(0);
+    for (const v of ['kairan', 'khairane', 'kairane']) await expect(variants.getByRole('button', { name: `Retirer ${v}`, exact: true })).toHaveCount(0);
     await expect(remove).toHaveCount(0);
   });
 
