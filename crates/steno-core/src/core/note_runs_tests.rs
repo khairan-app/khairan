@@ -288,6 +288,53 @@ async fn an_answer_that_could_quote_a_note_is_not_replayed_once_it_is_withdrawn(
     assert_eq!(core.db().get_meeting("m1").unwrap().unwrap().agent_session_id, None, "its session is not resumed");
 }
 
+/// Only a note an agent could have read makes answers stale: deleting an empty note (the editor
+/// deletes those it leaves, all the time) or a note that was confidential already, or making an
+/// empty note confidential, neither stops a question running with `steno` ticked nor drops an
+/// answer; deleting a public note with text does.
+#[tokio::test]
+async fn only_a_note_an_agent_could_read_makes_answers_stale() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    meeting(&core, "m1");
+    tick_connector(&core, "steno");
+    let emptied = |core: &Core| {
+        let id = note(core, "brouillon", None);
+        core.update_memo(id, MemoInput { title: Some(String::new()), body: Some(" \n ".into()), ..Default::default() }).unwrap();
+        id
+    };
+    let (empty, empty_made_secret) = (emptied(&core), emptied(&core));
+    let switched = note(&core, "Salaires", None);
+    set_confidential(&core, switched, true);
+    let secret_project = core.create_project("Cygne").unwrap().project.id;
+    core.set_project_settings(secret_project, &secret_settings()).unwrap();
+    let in_secret_project = note(&core, "Entretiens", Some(secret_project));
+    let public = note(&core, "Budget Hublot : 40 k€", None);
+    let rev = core.db().notes_rev().unwrap();
+
+    let r = core.ask("que disent mes notes ?", Some("m1"), "text").unwrap();
+    let jobs = run_jobs(&core);
+    let run = agent.run().await;
+    // While it runs: none of these could have been read.
+    core.delete_memo(empty).unwrap();
+    core.delete_memo(switched).unwrap();
+    core.delete_memo(in_secret_project).unwrap();
+    set_confidential(&core, empty_made_secret, true);
+    assert_eq!(core.db().notes_rev().unwrap(), rev, "the notes' revision stays");
+    run.answer("TL;DR: 40 k€ selon la note Budget Hublot");
+    ended(jobs).await;
+    assert_eq!(core.db().get_request(&r.id).unwrap().unwrap().status, "done", "not stopped");
+    let replayed = || core.db().replayable_requests("m1").unwrap()[0].answer_md.clone();
+    assert!(replayed().is_some());
+    core.delete_memo(empty_made_secret).unwrap();
+    assert!(replayed().is_some(), "an empty confidential note deleted");
+    assert!(core.db().get_meeting("m1").unwrap().unwrap().agent_session_id.is_some());
+
+    core.delete_memo(public).unwrap();
+    assert_eq!(replayed(), None, "a public note with text deleted");
+    assert_eq!(core.db().get_meeting("m1").unwrap().unwrap().agent_session_id, None);
+}
+
 /// Without Sténo's server among its connectors, a run reads no note: its answer stays whatever
 /// happens to notes.
 #[tokio::test]

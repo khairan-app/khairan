@@ -258,9 +258,11 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   project (made confidential, or one it moves or is merged into), or what it cites (`links::spread`,
   run by every write that can change it, the creation of a confidential meeting or project
   included); or it is deleted. In the transaction of that change (`privacy::memos_withdrawn`): the
-  note's jobs (`jobs.memo_id`) are cancelled, of every kind, or removed with a deleted note; the
-  `runtime` key `notes_rev` goes up by one; and the agent sessions of the meetings that have a
-  request with a `notes_rev` are forgotten. The write returns the ids of the notes it made
+  note's jobs (`jobs.memo_id`) are cancelled, of every kind, or removed with a deleted note; and,
+  when one of the notes could have been read by an agent before the change (not confidential yet,
+  and with a title or a body that is not blank: the empty notes the editor deletes never count),
+  the `runtime` key `notes_rev` goes up by one and the agent sessions of the meetings that have a
+  request with a `notes_rev` are forgotten (`Withdrawn::notes_rev_raised`). The write returns the ids of the notes it made
   confidential or deleted (`Withdrawn::memos`, `Withdrawn::deleted_memos`), and the core stops the
   runs about them (`RunScope::notes`) once it is committed. A note's job is queued at most once per
   type while one is `pending` or `running`, never for a confidential or unknown note. A run about a
@@ -268,7 +270,7 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   or gone, **the local AI included**: no decision lets any AI read a confidential note (D-013,
   point 4). A run with `steno` among its connectors (its name, accents and case aside) could read
   any public note through `list_notes` and `get_note`: it carries the `notes_rev` it started at, is
-  stopped when any note is withdrawn, and a question's answer is saved with it
+  stopped when that revision goes up, and a question's answer is saved with it
   (`requests.notes_rev`). `replayable_requests` (the follow-up prompts, the summary's prompt and
   `steno mcp` `get_meeting`) leaves out the summary and the answer of a request whose `notes_rev`
   is no longer the current one; the user's own lists keep them. What a correlation or an action check

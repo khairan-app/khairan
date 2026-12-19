@@ -174,7 +174,8 @@ impl Inner {
     /// was.
     pub(crate) fn notes_flagged(&self, flagged: Vec<i64>) {
         if !flagged.is_empty() {
-            self.stop_runs(&crate::db::Withdrawn::notes(flagged, Vec::new()));
+            // They were public and cite something: their withdrawal raised the notes' revision.
+            self.stop_runs(&crate::db::Withdrawn::notes(flagged, Vec::new(), true));
             self.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
         }
     }

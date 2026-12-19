@@ -35,6 +35,10 @@ pub(crate) struct Withdrawn {
     pub memos: Vec<i64>,
     /// Notes deleted by the change, with their jobs.
     pub deleted_memos: Vec<i64>,
+    /// One of the notes withdrawn could have been read by an agent (public and not empty before the
+    /// change): the notes' revision went up ([`memos_withdrawn`]), and the runs that could read any
+    /// note stop (`RunScope::notes_rev`).
+    pub notes_rev_raised: bool,
     /// Notes holding a reference the change flagged itself (to an extract of a meeting made
     /// confidential, deleted with it): the spread starts from them too.
     pub(super) citers: Vec<i64>,
@@ -49,9 +53,10 @@ pub(crate) struct Attached {
 }
 
 impl Withdrawn {
-    /// What a change of notes alone withdrew: the notes it made confidential and those it deleted.
-    pub(crate) fn notes(confidential: Vec<i64>, deleted: Vec<i64>) -> Withdrawn {
-        Withdrawn { memos: confidential, deleted_memos: deleted, ..Default::default() }
+    /// What a change of notes alone withdrew: the notes it made confidential and those it deleted,
+    /// and whether that raised the notes' revision.
+    pub(crate) fn notes(confidential: Vec<i64>, deleted: Vec<i64>, notes_rev_raised: bool) -> Withdrawn {
+        Withdrawn { memos: confidential, deleted_memos: deleted, notes_rev_raised, ..Default::default() }
     }
 
     fn member_lost(&mut self, project_id: i64) {
@@ -179,29 +184,57 @@ pub(super) fn notes_rev(c: &Connection) -> rusqlite::Result<i64> {
 
 /// [`spread`] from `seeds`, then [`memos_withdrawn`] for the notes it flagged, which it returns:
 /// for a write that can only make notes confidential through what they cite (a meeting or a project
-/// created confidential).
+/// created confidential). The notes it flags were public.
 pub(super) fn spread_withdrawing(c: &Connection, seeds: &Seeds) -> rusqlite::Result<Vec<i64>> {
     let flagged = spread(c, seeds)?;
-    memos_withdrawn(c, &flagged, &[])?;
+    memos_withdrawn(c, &flagged, &[], &[])?;
     Ok(flagged)
+}
+
+/// Whether the memo has text an agent could quote: a title, or a body that is not only blank.
+/// Reads the body of one note, only for a note being withdrawn.
+pub(super) fn memo_has_text(c: &Connection, id: i64) -> rusqlite::Result<bool> {
+    Ok(c.prepare_cached(
+        "SELECT trim(title, char(32, 9, 10, 13)) <> '' \
+           OR EXISTS (SELECT 1 FROM memo_bodies b WHERE b.memo_id = memos.id AND trim(b.body, char(32, 9, 10, 13)) <> '') \
+         FROM memos WHERE id=?1",
+    )?
+    .query_row([id], |r| r.get::<_, bool>(0))
+    .optional()?
+    .unwrap_or(false))
 }
 
 /// What notes turning confidential (`confidential`) or deleted (`deleted`) take away, in the
 /// transaction of the change: the confidential ones' queued and running jobs are cancelled and the
 /// deleted ones' are removed (every kind: a confidential note is read by no AI, local included,
-/// D-013 point 4); the notes' revision ([`NOTES_REV_KEY`]) goes up, so that an answer that could
-/// quote any note is no longer sent to an agent again; and the agent sessions of the meetings where
-/// such an answer was given are forgotten (resuming one would send it again). Nothing when both are
-/// empty: a note write that withdraws nothing costs nothing more.
-pub(super) fn memos_withdrawn(t: &Connection, confidential: &[i64], deleted: &[i64]) -> rusqlite::Result<()> {
+/// D-013 point 4). When one of them could have been read by an agent before the change, the notes'
+/// revision ([`NOTES_REV_KEY`]) goes up, so that an answer that could quote any note is no longer
+/// sent to an agent again, and the agent sessions of the meetings where such an answer was given
+/// are forgotten (resuming one would send it again). A note could not have been read when it is in
+/// `unread` (the caller knows it was confidential before the change, or empty before its deletion)
+/// or, for a confidential one, has no text ([`memo_has_text`]): the editor deletes the empty notes
+/// it leaves all the time, and that never makes an answer stale. Nothing when both lists are empty:
+/// a note write that withdraws nothing costs nothing more. Returns whether the revision went up.
+pub(super) fn memos_withdrawn(t: &Connection, confidential: &[i64], deleted: &[i64], unread: &[i64]) -> rusqlite::Result<bool> {
     if confidential.is_empty() && deleted.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     for &id in confidential {
         t.prepare_cached("UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND status IN ('pending','running')")?.execute([id])?;
     }
     for &id in deleted {
         t.prepare_cached("DELETE FROM jobs WHERE memo_id=?1")?.execute([id])?;
+    }
+    // Stops at the first note that could have been read.
+    let mut readable = deleted.iter().any(|id| !unread.contains(id));
+    for &id in confidential {
+        if readable {
+            break;
+        }
+        readable = !unread.contains(&id) && memo_has_text(t, id)?;
+    }
+    if !readable {
+        return Ok(false);
     }
     t.prepare_cached(
         "INSERT INTO runtime (key, value, updated_at) VALUES (?1, '1', ?2) \
@@ -213,7 +246,7 @@ pub(super) fn memos_withdrawn(t: &Connection, confidential: &[i64], deleted: &[i
          AND id IN (SELECT meeting_id FROM requests WHERE notes_rev IS NOT NULL)",
     )?
     .execute([])?;
-    Ok(())
+    Ok(true)
 }
 
 /// Refuses a write whose content comes from a run that may no longer be used.
@@ -484,7 +517,8 @@ impl Db {
             w.memos.extend(spread(t, &seeds)?);
             w.memos.sort_unstable();
             w.memos.dedup();
-            memos_withdrawn(t, &w.memos, &w.deleted_memos)?;
+            // Each of them was public: made confidential by this change.
+            w.notes_rev_raised = memos_withdrawn(t, &w.memos, &w.deleted_memos, &[])?;
             Ok((r, w))
         })
     }

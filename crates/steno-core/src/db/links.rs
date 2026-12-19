@@ -1071,7 +1071,7 @@ fn reindex_step(t: &Transaction<'_>, batch: usize) -> rusqlite::Result<(usize, b
         // A body that already cites confidential content makes its note confidential now, not at
         // the next save; what that withdraws goes with it.
         let flagged = spread_all(t)?;
-        super::privacy::memos_withdrawn(t, &flagged, &[])?;
+        super::privacy::memos_withdrawn(t, &flagged, &[], &[])?;
     }
     for key in [INDEXED_KEY, LINKS_INDEXED_KEY, PLAIN_LINES_KEY] {
         t.execute(
@@ -1098,7 +1098,7 @@ fn reindex_all(t: &Transaction<'_>) -> rusqlite::Result<()> {
     // A body that already cites confidential content makes its note confidential now, not at the
     // next save; what that withdraws goes with it.
     let flagged = spread_all(t)?;
-    super::privacy::memos_withdrawn(t, &flagged, &[])?;
+    super::privacy::memos_withdrawn(t, &flagged, &[], &[])?;
     Ok(())
 }
 

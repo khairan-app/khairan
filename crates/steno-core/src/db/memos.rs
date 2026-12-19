@@ -4,7 +4,7 @@ use super::Db;
 use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, PLAIN_LINES_KEY, Seeds, reindex_links, spread};
 use super::memo_files::shas_of_memo;
 use super::memo_lines::{memo_lines, memo_title_key};
-use super::privacy::{Withdrawn, attach_memo, memos_withdrawn, project_flags, set_memo_confidential};
+use super::privacy::{Withdrawn, attach_memo, memo_has_text, memos_withdrawn, project_flags, set_memo_confidential};
 use super::search::fts_query;
 use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
 use crate::inbound::links::search_text;
@@ -352,7 +352,7 @@ impl Db {
     /// public).
     pub(crate) fn insert_memo_flagging(&self, m: &NewMemo<'_>) -> Result<MemoInserted> {
         let now = now_iso();
-        let (id, others, cites) = self.try_tx(|t| {
+        let (id, others, cites, raised) = self.try_tx(|t| {
             let in_secret_project = match m.project_id {
                 Some(p) => {
                     let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
@@ -382,13 +382,13 @@ impl Db {
             // confidential changes no flag.
             let flagged = if links.any_confidential || confidential { spread(t, &Seeds::memo(id))? } else { Vec::new() };
             let others: Vec<i64> = flagged.into_iter().filter(|&f| f != id).collect();
-            memos_withdrawn(t, &others, &[])?;
-            Ok((id, others, links.changed))
+            let raised = memos_withdrawn(t, &others, &[], &[])?;
+            Ok((id, others, links.changed, raised))
         })?;
         Ok(MemoInserted {
             memo: self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?,
             cites,
-            withdrawn: Withdrawn::notes(others, Vec::new()),
+            withdrawn: Withdrawn::notes(others, Vec::new(), raised),
         })
     }
 
@@ -495,7 +495,16 @@ impl Db {
             if became_secret && !made.contains(&id) {
                 made.push(id);
             }
-            memos_withdrawn(t, &made, &[])?;
+            // This note could not have been read by an agent if it was confidential already (its
+            // project's flag included), or had no text before the change (it may have just got some).
+            let unread = if made.contains(&id)
+                && (before.secret || (before.title.trim().is_empty() && before.first_line.is_empty() && !memo_has_text(t, id)?))
+            {
+                vec![id]
+            } else {
+                Vec::new()
+            };
+            let raised = memos_withdrawn(t, &made, &[], &unread)?;
             Ok((
                 summary,
                 MemoWrite {
@@ -503,7 +512,7 @@ impl Db {
                     body_changed,
                     flagged_others,
                     links_changed: refs_changed,
-                    withdrawn: Withdrawn::notes(made, Vec::new()),
+                    withdrawn: Withdrawn::notes(made, Vec::new(), raised),
                 },
             ))
         })
@@ -515,12 +524,18 @@ impl Db {
     /// runs), `None` when it did not exist.
     pub(crate) fn delete_memo_with_files(&self, id: i64) -> Result<Option<MemoDeleted>> {
         self.tx(|t| {
+            // Read before it goes: an empty note (the editor deletes those it leaves) or a
+            // confidential one could not have been read by an agent.
+            let readable = t
+                .prepare_cached(&format!("SELECT NOT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
+                .query_row([id], |r| r.get::<_, bool>(0))
+                .optional()?;
+            let Some(public) = readable else { return Ok(None) };
+            let unread = if public && memo_has_text(t, id)? { Vec::new() } else { vec![id] };
             let shas = shas_of_memo(t, id)?;
-            if t.execute("DELETE FROM memos WHERE id=?1", [id])? == 0 {
-                return Ok(None);
-            }
-            memos_withdrawn(t, &[], &[id])?;
-            Ok(Some(MemoDeleted { files: shas, withdrawn: Withdrawn::notes(Vec::new(), vec![id]) }))
+            t.execute("DELETE FROM memos WHERE id=?1", [id])?;
+            let raised = memos_withdrawn(t, &[], &[id], &unread)?;
+            Ok(Some(MemoDeleted { files: shas, withdrawn: Withdrawn::notes(Vec::new(), vec![id], raised) }))
         })
     }
 

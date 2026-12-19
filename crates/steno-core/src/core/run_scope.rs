@@ -32,8 +32,9 @@ pub(crate) struct RunScope {
     pub notes: Vec<i64>,
     /// The notes' revision when the run was prepared (`Db::notes_rev`), for a run that could read
     /// any public note: Sténo's own MCP server (`steno mcp`, `list_notes` and `get_note`) is ticked
-    /// as one of its connectors. Any note turning confidential or deleted withdraws it, since
-    /// which notes the agent read is not known.
+    /// as one of its connectors. Any note an agent could have read (public, with text) turning
+    /// confidential or deleted withdraws it (`Withdrawn::notes_rev_raised`), since which notes the
+    /// agent read is not known.
     pub notes_rev: Option<i64>,
     /// A run of the local AI that never leaves the computer (D-001): a confidential meeting or
     /// project may be read by it, and becoming confidential does not withdraw it.
@@ -52,7 +53,7 @@ impl RunScope {
                     || w.moved.iter().any(|(id, from)| *from == p && reads(id))
             })
             || self.notes.iter().any(note_gone)
-            || (self.notes_rev.is_some() && !(w.memos.is_empty() && w.deleted_memos.is_empty()))
+            || (self.notes_rev.is_some() && w.notes_rev_raised)
     }
 }
 
@@ -310,7 +311,7 @@ mod tests {
     }
 
     /// A note's run is touched by its own note only, local or not; a run that could read any note
-    /// by any note withdrawn; neither by a meeting or a project.
+    /// by any note withdrawn that an agent could have read; neither by a meeting or a project.
     #[test]
     fn a_note_run_is_touched_by_its_note() {
         let rewrite = RunScope { notes: vec![7], ..Default::default() };
@@ -318,10 +319,13 @@ mod tests {
         let reader = RunScope { meeting: Some("m1".into()), notes_rev: Some(3), ..Default::default() };
         let all = [&rewrite, &local, &reader];
         let touched = |w: &Withdrawn| all.map(|s| s.touched_by(w));
-        assert_eq!(touched(&Withdrawn::notes(vec![7], vec![])), [true; 3]);
-        assert_eq!(touched(&Withdrawn::notes(vec![], vec![7])), [true; 3]);
-        assert_eq!(touched(&Withdrawn::notes(vec![8], vec![])), [false, false, true]);
-        assert_eq!(touched(&Withdrawn::notes(vec![], vec![])), [false; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![7], vec![], true)), [true; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![], vec![7], true)), [true; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![8], vec![], true)), [false, false, true]);
+        // A note no agent could have read (empty, or confidential already): only its own runs.
+        assert_eq!(touched(&Withdrawn::notes(vec![], vec![7], false)), [true, true, false]);
+        assert_eq!(touched(&Withdrawn::notes(vec![8], vec![], false)), [false; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![], vec![], false)), [false; 3]);
         assert_eq!(touched(&withdrawn(|w| w.projects.push(1))), [false; 3]);
     }
 

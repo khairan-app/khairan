@@ -188,12 +188,13 @@ tag or the latest `main`.
   deleted note), and the runs about it are stopped and their result dropped, even if it comes
   anyway; this holds for the local AI too, since no AI reads a confidential note. A run with
   `steno` among its connectors could read any public note, and which ones it read is not known: it
-  is stopped when any note turns confidential or is deleted. A question's answer written by such a
-  run is then no longer sent to an agent again (follow-up questions, summaries) nor returned by
+  is stopped when any note it could have read (public and not empty) turns confidential or is
+  deleted; an empty note, or one that was confidential already, changes nothing. A question's
+  answer written by such a run is then no longer sent to an agent again (follow-up questions, summaries) nor returned by
   `steno mcp` (`get_meeting`); you still see it in the app. The agent sessions of the meetings
   where such an answer was given are no longer resumed. Not covered yet: what a correlation or an
   action check wrote with `steno` ticked (the correlation section of a summary, an action's
-  evidence) stays as written. What the agent already read went to its vendor: Sténo
+  evidence) stays as written (#1191). What the agent already read went to its vendor: Sténo
   cannot take it back. The quota backup agent is never handed a job of a confidential note.
 - **What this does not cover: an agent that can read your disk.** The rule above is about the
   runs Sténo makes **for** a confidential meeting. A run for another, ordinary meeting is given
