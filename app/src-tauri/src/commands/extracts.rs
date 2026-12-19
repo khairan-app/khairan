@@ -4,7 +4,7 @@
 
 use super::{R, e, er, main_window_only};
 use crate::AppState;
-use steno_core::model::{Chapter, Extract, ExtractSuggestion};
+use khairan_core::model::{Chapter, Extract, ExtractSuggestion};
 use tauri::{AppHandle, State};
 
 #[tauri::command(async)]
@@ -23,8 +23,8 @@ pub(crate) fn create_extract(
 ) -> R<Extract> {
     main_window_only(&window)?;
     let ids = segment_ids.unwrap_or_default();
-    if ids.len() > steno_core::db::MAX_EXTRACT_SENTENCES {
-        return Err(e(format!("un extrait a au plus {} phrases", steno_core::db::MAX_EXTRACT_SENTENCES)));
+    if ids.len() > khairan_core::db::MAX_EXTRACT_SENTENCES {
+        return Err(e(format!("un extrait a au plus {} phrases", khairan_core::db::MAX_EXTRACT_SENTENCES)));
     }
     st.core.create_extract(&meeting_id, &ids, note_id, title.as_deref()).map_err(er)
 }
@@ -97,12 +97,12 @@ pub(crate) async fn save_extract(
     format: String,
 ) -> R<Option<String>> {
     main_window_only(&window)?;
-    if !steno_core::core::EXTRACT_FORMATS.contains(&format.as_str()) {
+    if !khairan_core::core::EXTRACT_FORMATS.contains(&format.as_str()) {
         return Err(e(format!("format d'export inconnu : {format}")));
     }
-    let ext = steno_core::export::extension(&format).map_err(er)?;
+    let ext = khairan_core::export::extension(&format).map_err(er)?;
     let name = st.core.extract_file_name(id, &format).map_err(er)?;
-    let title = steno_core::i18n::tr(st.core.settings().lang(), "Enregistrer l'extrait", "Save the extract");
+    let title = khairan_core::i18n::tr(st.core.settings().lang(), "Enregistrer l'extrait", "Save the extract");
     let Some(path) = save_path(&app, title, name, &ext.to_uppercase(), ext).await? else { return Ok(None) };
     st.core.write_extract_export(id, &format, &path).map_err(er)?;
     Ok(Some(path.display().to_string()))
@@ -117,11 +117,11 @@ pub(crate) async fn export_extract_file(
     id: i64,
     password: Option<String>,
 ) -> R<String> {
-    let password = password.map(steno_core::share::Password::new);
+    let password = password.map(khairan_core::share::Password::new);
     main_window_only(&window)?;
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        core.export_extract_file(id, password.as_ref().map(|p| p.as_str())).map(|b| steno_core::share::encode_base64(&b))
+        core.export_extract_file(id, password.as_ref().map(|p| p.as_str())).map(|b| khairan_core::share::encode_base64(&b))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -138,16 +138,16 @@ pub(crate) async fn save_extract_file(
     id: i64,
     password: Option<String>,
 ) -> R<Option<String>> {
-    let password = password.map(steno_core::share::Password::new);
+    let password = password.map(khairan_core::share::Password::new);
     main_window_only(&window)?;
     let name = st.core.extract_file_name(id, "steno").map_err(er)?;
     // A password the core would refuse: said before the save window opens.
     if let Some(p) = &password {
-        steno_core::share::crypt::check_password(p).map_err(er)?;
+        khairan_core::share::crypt::check_password(p).map_err(er)?;
     }
     let title =
-        steno_core::i18n::tr(st.core.settings().lang(), "Partager l'extrait en fichier Khairan", "Share the extract as a Khairan file");
-    let Some(path) = save_path(&app, title, name, "Khairan", steno_core::share::EXTENSION).await? else { return Ok(None) };
+        khairan_core::i18n::tr(st.core.settings().lang(), "Partager l'extrait en fichier Khairan", "Share the extract as a Khairan file");
+    let Some(path) = save_path(&app, title, name, "Khairan", khairan_core::share::EXTENSION).await? else { return Ok(None) };
     let core = st.core.clone();
     let target = path.clone();
     tauri::async_runtime::spawn_blocking(move || core.write_extract_file(id, password.as_ref().map(|p| p.as_str()), &target))
@@ -171,7 +171,7 @@ pub(crate) async fn save_extract_audio(
     main_window_only(&window)?;
     let name = st.core.extract_audio_file_name(id).map_err(er)?;
     let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_string()).unwrap_or_default();
-    let title = steno_core::i18n::tr(st.core.settings().lang(), "Exporter l'audio de l'extrait", "Export the extract's audio");
+    let title = khairan_core::i18n::tr(st.core.settings().lang(), "Exporter l'audio de l'extrait", "Export the extract's audio");
     let Some(path) = save_path(&app, title, name, "Audio", &ext).await? else { return Ok(None) };
     let core = st.core.clone();
     let target = path.clone();

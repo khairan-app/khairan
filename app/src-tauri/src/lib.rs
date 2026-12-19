@@ -24,13 +24,13 @@ mod window_commands;
 mod windows;
 
 use anyhow::Context;
-use steno_core::core::Core;
-use steno_core::core::CoreOptions;
-use steno_core::db::Db;
-use steno_core::events::CoreEvent;
-use steno_core::i18n::tr;
-use steno_core::live::SidecarSpec;
-use steno_core::settings::Settings;
+use khairan_core::core::Core;
+use khairan_core::core::CoreOptions;
+use khairan_core::db::Db;
+use khairan_core::events::CoreEvent;
+use khairan_core::i18n::tr;
+use khairan_core::live::SidecarSpec;
+use khairan_core::settings::Settings;
 use tauri::{Emitter, Manager, WindowEvent};
 
 #[derive(Debug)]
@@ -50,19 +50,19 @@ fn sidecar_spec() -> SidecarSpec {
     }
     let next_to_exe = std::env::current_exe()
         .ok()
-        .and_then(|e| e.parent().map(|d| d.join(steno_core::paths::exe_name("steno-audio"))))
+        .and_then(|e| e.parent().map(|d| d.join(khairan_core::paths::exe_name("steno-audio"))))
         .filter(|p| p.exists());
     SidecarSpec { program: next_to_exe.map(|p| p.display().to_string()).unwrap_or_else(|| "steno-audio".into()), args: vec![] }
 }
 
 fn init_logs() {
     // Avant toute création de dossier : reprise des données de l'ancien nom (« Scribe »).
-    let _ = steno_core::paths::migrate_legacy();
-    let dir = steno_core::paths::logs_dir();
+    let _ = khairan_core::paths::migrate_legacy();
+    let dir = khairan_core::paths::logs_dir();
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("steno.log");
     // Bounded log: above the limit, the previous run's file becomes `steno.log.1`.
-    let rotated = steno_core::paths::rotate_log(&path, steno_core::paths::LOG_ROTATE_BYTES);
+    let rotated = khairan_core::paths::rotate_log(&path, khairan_core::paths::LOG_ROTATE_BYTES);
     let file = std::fs::OpenOptions::new().create(true).append(true).open(&path);
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     match file {
@@ -74,7 +74,7 @@ fn init_logs() {
         }
     }
     match rotated {
-        Ok(true) => tracing::info!("previous log moved to steno.log.1 (over {} bytes)", steno_core::paths::LOG_ROTATE_BYTES),
+        Ok(true) => tracing::info!("previous log moved to steno.log.1 (over {} bytes)", khairan_core::paths::LOG_ROTATE_BYTES),
         Ok(false) => {}
         Err(e) => tracing::warn!("log rotation failed: {e}"),
     }
@@ -118,8 +118,8 @@ fn play_feedback(core: &Core) {
     {
         // « headset » : le son système sort par la sortie par défaut, c'est-à-dire le casque
         // pendant un appel ; il n'est jamais injecté dans l'audio de Teams.
-        let afplay = steno_core::paths::resolve_program("afplay").map_err(std::io::Error::other);
-        match afplay.and_then(|p| steno_core::paths::command(p).args(["-v", "0.4", "/System/Library/Sounds/Tink.aiff"]).spawn()) {
+        let afplay = khairan_core::paths::resolve_program("afplay").map_err(std::io::Error::other);
+        match afplay.and_then(|p| khairan_core::paths::command(p).args(["-v", "0.4", "/System/Library/Sounds/Tink.aiff"]).spawn()) {
             // Reap `afplay` off the event loop so no zombie process is left behind.
             Ok(mut child) => {
                 std::thread::spawn(move || {
@@ -139,8 +139,8 @@ fn play_feedback(core: &Core) {
             if prog == "paplay" && !std::path::Path::new(SOUND).exists() {
                 continue;
             }
-            if let Ok(path) = steno_core::paths::resolve_program(prog)
-                && let Ok(mut child) = steno_core::paths::command(path)
+            if let Ok(path) = khairan_core::paths::resolve_program(prog)
+                && let Ok(mut child) = khairan_core::paths::command(path)
                     .args(args)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
@@ -401,7 +401,7 @@ fn startup_error_message(lang: &str, error: &str, logs_dir: &std::path::Path) ->
 /// read (it may only be too new, or need a migration that failed), otherwise the system
 /// language.
 fn startup_lang() -> &'static str {
-    Db::open_read_only(&steno_core::paths::db_path()).and_then(|db| Settings::load(&db)).unwrap_or_default().lang()
+    Db::open_read_only(&khairan_core::paths::db_path()).and_then(|db| Settings::load(&db)).unwrap_or_default().lang()
 }
 
 /// Startup failed: logs the whole cause, shows it in a native dialog, then exits with
@@ -413,8 +413,8 @@ fn startup_failed(app: &tauri::AppHandle, error: &anyhow::Error) {
     eprintln!("Khairan: startup failed: {error:#}");
     app.manage(StartupFailed);
     let lang = startup_lang();
-    let cause = steno_core::i18n_messages::localize(lang, &format!("{error:#}"));
-    let text = startup_error_message(lang, &cause, &steno_core::paths::logs_dir());
+    let cause = khairan_core::i18n_messages::localize(lang, &format!("{error:#}"));
+    let text = startup_error_message(lang, &cause, &khairan_core::paths::logs_dir());
     // An accessory app has no Dock icon and its dialog may stay behind other windows.
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
@@ -445,10 +445,10 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     }
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-    steno_core::paths::ensure_dirs().context("création des dossiers de données")?;
+    khairan_core::paths::ensure_dirs().context("création des dossiers de données")?;
     // Asks the login shell for its PATH now, off the main thread, rather than at the first
-    // program lookup (see `steno_core::paths::effective_path`).
-    std::thread::spawn(|| tracing::info!("PATH: {} directories", std::env::split_paths(&steno_core::paths::effective_path()).count()));
+    // program lookup (see `khairan_core::paths::effective_path`).
+    std::thread::spawn(|| tracing::info!("PATH: {} directories", std::env::split_paths(&khairan_core::paths::effective_path()).count()));
     let db = Db::open_default().context("ouverture de la base de données")?;
     let core = Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar: Some(sidecar_spec()) })
         .context("chargement des réglages")?;
@@ -877,7 +877,7 @@ mod tests {
         let mut registered: Vec<&str> =
             src[start..end].split("commands::").skip(1).map(|s| s.trim().trim_end_matches(',').trim()).collect();
         registered.sort();
-        let mut contract: Vec<&str> = steno_core::api::COMMANDS.to_vec();
+        let mut contract: Vec<&str> = khairan_core::api::COMMANDS.to_vec();
         contract.sort();
         assert_eq!(registered, contract);
     }
@@ -932,7 +932,7 @@ mod tests {
             }
         }
         // Every module is scanned: the commands found are the commands registered.
-        let mut registered: Vec<&str> = steno_core::api::COMMANDS.to_vec();
+        let mut registered: Vec<&str> = khairan_core::api::COMMANDS.to_vec();
         registered.sort();
         found.sort();
         assert_eq!(found, registered);
@@ -1017,9 +1017,9 @@ mod tests {
     /// (made confidential, deleted, all data deleted), not on every event.
     #[test]
     fn answers_refresh_on_finished_request_and_meetings_change() {
-        use steno_core::events::CoreEvent;
+        use khairan_core::events::CoreEvent;
         let request = |status: &str| {
-            CoreEvent::Request(steno_core::model::Request {
+            CoreEvent::Request(khairan_core::model::Request {
                 id: "r1".into(),
                 meeting_id: Some("m1".into()),
                 created_at: "2026-11-30T10:00:00+01:00".into(),
@@ -1072,7 +1072,7 @@ mod tests {
     /// failed), they end it at once.
     #[test]
     fn app_ends_only_once_the_core_wound_down() {
-        use steno_core::model::JobKind;
+        use khairan_core::model::JobKind;
         use tauri::async_runtime::block_on;
         let core = super::Core::new(super::Db::open_in_memory().unwrap(), Default::default()).unwrap();
         core.db().enqueue_job(JobKind::Export, Some("m1"), &serde_json::json!({})).unwrap();

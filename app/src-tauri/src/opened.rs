@@ -59,7 +59,7 @@ pub(crate) fn steno_paths<'a>(items: impl IntoIterator<Item = &'a str>, cwd: &Pa
         }
         let Some(path) = item_path(item, cwd) else { continue };
         let regular = std::fs::metadata(&path).is_ok_and(|m| m.is_file());
-        if steno_core::share::has_extension(&path) && regular && !out.contains(&path) {
+        if khairan_core::share::has_extension(&path) && regular && !out.contains(&path) {
             out.push(path);
         }
     }

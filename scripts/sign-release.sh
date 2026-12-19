@@ -7,7 +7,7 @@
 #   scripts/sign-release.sh 0.8.0 --yes           # publish without asking
 #
 # Steps (nothing is uploaded until every check passes):
-#   1. the tag vX.Y.Z is signed by a key from crates/steno-core/release-signers (read from main);
+#   1. the tag vX.Y.Z is signed by a key from crates/khairan-core/release-signers (read from main);
 #   2. the release is still a draft and holds both packages and their attestations (and the
 #      Windows installer's, when the draft has it: repository variable WINDOWS_RELEASE);
 #   3. each package was built by .github/workflows/release.yml from this tag (attestation);
@@ -67,9 +67,9 @@ trap 'rm -rf "$TMP"' EXIT
 say "Fetching main and ${TAG}…"
 git fetch --quiet --force origin "+refs/heads/main:refs/remotes/origin/main" "refs/tags/$TAG:refs/tags/$TAG" \
   || fail "could not fetch main and $TAG from origin."
-git show origin/main:crates/steno-core/release-signers > "$TMP/release-signers"
+git show origin/main:crates/khairan-core/release-signers > "$TMP/release-signers"
 grep -v '^#' "$TMP/release-signers" | grep "namespaces=" | grep -q "$NAMESPACE" \
-  || fail "crates/steno-core/release-signers on main does not allow the \"$NAMESPACE\" namespace."
+  || fail "crates/khairan-core/release-signers on main does not allow the \"$NAMESPACE\" namespace."
 git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen \
     -c gpg.ssh.allowedSignersFile="$TMP/release-signers" -c gpg.ssh.revocationFile= \
     -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \

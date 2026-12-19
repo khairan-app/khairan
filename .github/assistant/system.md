@@ -53,8 +53,8 @@ Check these, in this order; stop at what the diff touches.
 
 1. **Sensitive files.** Changes to `.github/` (workflows, actions, this assistant),
    `scripts/` (install, release, signing), the updates and their signatures
-   (`crates/steno-core/src/updates/`), what Sténo sends out (`crates/steno-core/src/share/`),
-   the agent's read-only policy (`crates/steno-core/src/policy/`, `agent/policy.toml`,
+   (`crates/khairan-core/src/updates/`), what Sténo sends out (`crates/khairan-core/src/share/`),
+   the agent's read-only policy (`crates/khairan-core/src/policy/`, `agent/policy.toml`,
    `agent/INSTRUCTIONS.md`), `deny.toml`, or a file's executable bit: name each one and say that
    a maintainer must
    check it closely. Point out anything that downloads or runs code, sends data out of the

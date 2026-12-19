@@ -2,7 +2,7 @@
 
 use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
-use steno_core::model::*;
+use khairan_core::model::*;
 use tauri::{AppHandle, State};
 
 #[tauri::command(async)]
@@ -59,7 +59,7 @@ pub(crate) async fn preview_delete_projects(
     st: State<'_, AppState>,
     ids: Vec<i64>,
     delete_meetings: Option<bool>,
-) -> R<steno_core::core::BulkOutcome<i64>> {
+) -> R<khairan_core::core::BulkOutcome<i64>> {
     main_window_only(&window)?;
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || core.preview_delete_projects(&ids, delete_meetings.unwrap_or(false)))
@@ -75,7 +75,7 @@ pub(crate) async fn delete_projects(
     st: State<'_, AppState>,
     ids: Vec<i64>,
     delete_meetings: Option<bool>,
-) -> R<steno_core::core::BulkOutcome<i64>> {
+) -> R<khairan_core::core::BulkOutcome<i64>> {
     main_window_only(&window)?;
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || core.delete_projects(&ids, delete_meetings.unwrap_or(false)))
@@ -161,7 +161,7 @@ pub(crate) fn import_project(window: tauri::WebviewWindow, st: State<'_, AppStat
 
 /// What the project's `.steno` file would hold now (how many meetings, those left out). Read-only.
 #[tauri::command(async)]
-pub(crate) fn preview_project_file(st: State<'_, AppState>, id: i64) -> R<steno_core::share::ProjectFilePreview> {
+pub(crate) fn preview_project_file(st: State<'_, AppState>, id: i64) -> R<khairan_core::share::ProjectFilePreview> {
     st.core.preview_project_file(id).map_err(er)
 }
 
@@ -175,13 +175,13 @@ pub(crate) async fn export_project_file(
     id: i64,
     transcript: Option<bool>,
     password: Option<String>,
-) -> R<steno_core::share::EncodedProjectFile> {
-    let password = password.map(steno_core::share::Password::new);
+) -> R<khairan_core::share::EncodedProjectFile> {
+    let password = password.map(khairan_core::share::Password::new);
     main_window_only(&window)?;
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || {
         core.export_project_file(id, transcript.unwrap_or(false), password.as_ref().map(|p| p.as_str()))
-            .map(steno_core::share::ProjectFileExport::encoded)
+            .map(khairan_core::share::ProjectFileExport::encoded)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -201,22 +201,22 @@ pub(crate) async fn save_project_file(
     transcript: Option<bool>,
     password: Option<String>,
 ) -> R<Option<String>> {
-    let password = password.map(steno_core::share::Password::new);
+    let password = password.map(khairan_core::share::Password::new);
     main_window_only(&window)?;
     use tauri_plugin_dialog::DialogExt;
     let name = st.core.project_file_name(id).map_err(er)?;
     // A password the core would refuse: said before the save window opens.
     if let Some(p) = &password {
-        steno_core::share::crypt::check_password(p).map_err(er)?;
+        khairan_core::share::crypt::check_password(p).map_err(er)?;
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
     let title =
-        steno_core::i18n::tr(st.core.settings().lang(), "Partager le projet en fichier Khairan", "Share the project as a Khairan file");
+        khairan_core::i18n::tr(st.core.settings().lang(), "Partager le projet en fichier Khairan", "Share the project as a Khairan file");
     let mut dialog = app.dialog().file().set_title(title).set_file_name(name);
     if let Some(dl) = dirs::download_dir().filter(|d| d.is_dir()) {
         dialog = dialog.set_directory(dl);
     }
-    dialog.add_filter("Khairan", &[steno_core::share::EXTENSION]).save_file(move |f| {
+    dialog.add_filter("Khairan", &[khairan_core::share::EXTENSION]).save_file(move |f| {
         let _ = tx.send(f);
     });
     let Some(path) = rx.await.map_err(e)?.and_then(|p| p.into_path().ok()) else { return Ok(None) };
@@ -242,17 +242,18 @@ pub(crate) async fn import_project_file(
     project_id: Option<i64>,
     confidential: Option<bool>,
     update: Option<bool>,
-) -> Result<steno_core::share::ProjectImportOutcome, CodedError> {
-    let password = password.map(steno_core::share::Password::new);
+) -> Result<khairan_core::share::ProjectImportOutcome, CodedError> {
+    let password = password.map(khairan_core::share::Password::new);
     main_window_only(&window)?;
     let core = st.core.clone();
-    let options = steno_core::share::ProjectImportOptions {
-        target: project_id.map_or(steno_core::share::ProjectTarget::New, steno_core::share::ProjectTarget::Existing),
+    let options = khairan_core::share::ProjectImportOptions {
+        target: project_id.map_or(khairan_core::share::ProjectTarget::New, khairan_core::share::ProjectTarget::Existing),
         confidential: confidential.unwrap_or(false),
         update: update.unwrap_or(false),
     };
     tauri::async_runtime::spawn_blocking(move || {
-        steno_core::share::decode_base64(&data).and_then(|b| core.import_project_file(&b, password.as_ref().map(|p| p.as_str()), &options))
+        khairan_core::share::decode_base64(&data)
+            .and_then(|b| core.import_project_file(&b, password.as_ref().map(|p| p.as_str()), &options))
     })
     .await
     .map_err(|e| e.to_string())?

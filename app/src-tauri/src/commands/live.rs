@@ -2,8 +2,8 @@
 
 use super::{R, e, er, main_window_only};
 use crate::AppState;
-use steno_core::events::LiveState;
-use steno_core::model::{Meeting, Request, RequestScope};
+use khairan_core::events::LiveState;
+use khairan_core::model::{Meeting, Request, RequestScope};
 use tauri::State;
 
 #[tauri::command(async)]

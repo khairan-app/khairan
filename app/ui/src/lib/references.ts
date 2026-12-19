@@ -1,5 +1,5 @@
 // `steno:` references in note bodies: the TypeScript mirror of the core's grammar and scanner
-// (`crates/steno-core/src/inbound/links.rs`, `docs/contracts.md` §9). Both pass the shared tables
+// (`crates/khairan-core/src/inbound/links.rs`, `docs/contracts.md` §9). Both pass the shared tables
 // in `fixtures/references/`. Offsets are UTF-16 (JavaScript strings); the length limits are in
 // UTF-8 bytes, as in the core.
 import { extractRouteOf } from './extracts';

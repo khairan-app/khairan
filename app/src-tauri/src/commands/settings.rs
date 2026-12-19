@@ -2,10 +2,10 @@
 
 use super::{R, e, er, main_window_only};
 use crate::AppState;
-use steno_core::model::{Connector, Repo, TestAgentResult, WakeDetect, WakeText};
-use steno_core::settings::Settings;
-use steno_core::wake::check::WakeCheck;
-use steno_core::wake::variants::VariantCheck;
+use khairan_core::model::{Connector, Repo, TestAgentResult, WakeDetect, WakeText};
+use khairan_core::settings::Settings;
+use khairan_core::wake::check::WakeCheck;
+use khairan_core::wake::variants::VariantCheck;
 use tauri::{AppHandle, State};
 
 #[tauri::command(async)]
@@ -34,17 +34,17 @@ pub(crate) fn import_settings(window: tauri::WebviewWindow, st: State<'_, AppSta
 }
 
 #[tauri::command]
-pub(crate) async fn detect_agents(st: State<'_, AppState>) -> R<Vec<steno_core::agents::AgentInfo>> {
+pub(crate) async fn detect_agents(st: State<'_, AppState>) -> R<Vec<khairan_core::agents::AgentInfo>> {
     Ok(st.core.detect_agents().await)
 }
 
 #[tauri::command(async)]
-pub(crate) fn list_audio_devices(st: State<'_, AppState>) -> steno_core::sidecar::AudioDevices {
+pub(crate) fn list_audio_devices(st: State<'_, AppState>) -> khairan_core::sidecar::AudioDevices {
     st.core.audio_devices()
 }
 
 #[tauri::command]
-pub(crate) async fn list_models(st: State<'_, AppState>, provider: String) -> R<Vec<steno_core::agents::ModelInfo>> {
+pub(crate) async fn list_models(st: State<'_, AppState>, provider: String) -> R<Vec<khairan_core::agents::ModelInfo>> {
     st.core.list_models(&provider).await.map_err(er)
 }
 
@@ -120,7 +120,7 @@ pub(crate) fn remove_repo(window: tauri::WebviewWindow, st: State<'_, AppState>,
 
 /// Title of the folder dialog that adds a repository (onboarding, Settings).
 fn repo_picker_title(lang: &str) -> String {
-    steno_core::i18n::tr(lang, "Choisir un dépôt", "Choose a repository")
+    khairan_core::i18n::tr(lang, "Choisir un dépôt", "Choose a repository")
 }
 
 #[tauri::command]
@@ -137,7 +137,7 @@ pub(crate) async fn pick_folder(window: tauri::WebviewWindow, app: AppHandle, st
 }
 
 #[tauri::command]
-pub(crate) async fn steno_skill_status(st: State<'_, AppState>) -> R<steno_core::agents::skill::SkillStatus> {
+pub(crate) async fn steno_skill_status(st: State<'_, AppState>) -> R<khairan_core::agents::skill::SkillStatus> {
     Ok(st.core.steno_skill_status().await)
 }
 
@@ -145,7 +145,7 @@ pub(crate) async fn steno_skill_status(st: State<'_, AppState>) -> R<steno_core:
 pub(crate) async fn install_steno_skill(
     window: tauri::WebviewWindow,
     st: State<'_, AppState>,
-) -> R<steno_core::agents::skill::SkillStatus> {
+) -> R<khairan_core::agents::skill::SkillStatus> {
     main_window_only(&window)?;
     st.core.install_steno_skill().await.map_err(er)
 }
@@ -179,13 +179,13 @@ pub(crate) async fn wake_test_record(window: tauri::WebviewWindow, st: State<'_,
 
 /// Read-only: what the agents of the settings can do (the local model only writes summaries).
 #[tauri::command(async)]
-pub(crate) fn agent_capabilities(st: State<'_, AppState>) -> steno_core::core::AgentCapabilities {
+pub(crate) fn agent_capabilities(st: State<'_, AppState>) -> khairan_core::core::AgentCapabilities {
     st.core.agent_capabilities()
 }
 
 /// Read-only (reads the model file and the machine's memory, off the main thread).
 #[tauri::command]
-pub(crate) async fn local_model_status(st: State<'_, AppState>) -> R<steno_core::local_model::LocalModelStatus> {
+pub(crate) async fn local_model_status(st: State<'_, AppState>) -> R<khairan_core::local_model::LocalModelStatus> {
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || core.local_model_status()).await.map_err(e)
 }
@@ -196,7 +196,7 @@ pub(crate) async fn download_local_model(
     window: tauri::WebviewWindow,
     st: State<'_, AppState>,
     id: String,
-) -> R<steno_core::local_model::LocalModelStatus> {
+) -> R<khairan_core::local_model::LocalModelStatus> {
     main_window_only(&window)?;
     st.core.download_local_model(&id).map_err(er)
 }
@@ -206,7 +206,7 @@ pub(crate) async fn delete_local_model(
     window: tauri::WebviewWindow,
     st: State<'_, AppState>,
     id: String,
-) -> R<steno_core::local_model::LocalModelStatus> {
+) -> R<khairan_core::local_model::LocalModelStatus> {
     main_window_only(&window)?;
     st.core.delete_local_model(&id).map_err(er)
 }

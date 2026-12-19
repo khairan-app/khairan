@@ -1,5 +1,5 @@
 // Rules for the global shortcuts (`audio.shortcuts`), a port of
-// `crates/steno-core/src/settings/shortcut.rs`: `fixtures/shortcuts/rules.json` keeps the two
+// `crates/khairan-core/src/settings/shortcut.rs`: `fixtures/shortcuts/rules.json` keeps the two
 // identical. Two forms are accepted: one or two different modifiers with exactly one other key
 // (`Ctrl+Alt+D`), or the same modifier twice (`Alt+Alt`, a double press, watched by the audio
 // sidecar). An empty text is a shortcut that is off.

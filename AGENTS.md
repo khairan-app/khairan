@@ -30,25 +30,25 @@ see *Language* below.
 
 | Directory | Language | Role |
 |---|---|---|
-| `crates/steno-core` | Rust | core: SQLite, job queue, wake word, echo filter, agent adapters, read-only policy, API (`api.rs`) |
-| `crates/steno-protocol` | Rust | wire types of the sidecar protocol (`docs/contracts.md` §2), shared by the core and the Rust sidecars |
-| `crates/steno-cli` | Rust | `steno` CLI (ask, doctor, mcp, serve, replay, simulate…) |
+| `crates/khairan-core` | Rust | core: SQLite, job queue, wake word, echo filter, agent adapters, read-only policy, API (`api.rs`) |
+| `crates/khairan-protocol` | Rust | wire types of the sidecar protocol (`docs/contracts.md` §2), shared by the core and the Rust sidecars |
+| `crates/khairan-cli` | Rust | `steno` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
 | `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
 | `audio/StenoAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
-| `crates/steno-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
-| `crates/steno-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
-| `crates/steno-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
-| `crates/steno-llm` | Rust | local AI helper `steno-llm` (llama.cpp): writes summaries offline, nothing else |
+| `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
+| `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
+| `crates/khairan-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
+| `crates/khairan-llm` | Rust | local AI helper `steno-llm` (llama.cpp): writes summaries offline, nothing else |
 | `packaging/linux` | | desktop entries for `make install` and the `.deb` |
-| `fixtures/` | | 45-minute synthetic daily meeting, fake agent CLIs (`fake-bin/`), sidecar protocol golden files (`protocol/`), API response samples (`api/`), data folders written by released versions (`data-folders/`, one per release, opened by `crates/steno-cli/tests/data_folders.rs`) |
+| `fixtures/` | | 45-minute synthetic daily meeting, fake agent CLIs (`fake-bin/`), sidecar protocol golden files (`protocol/`), API response samples (`api/`), data folders written by released versions (`data-folders/`, one per release, opened by `crates/khairan-cli/tests/data_folders.rs`) |
 
 ## Commands
 
 ```bash
 make test                         # everything: Rust, Swift, Vitest, Playwright
 cargo test --workspace            # Rust (needs `make sidecar-placeholder` and `app/ui/dist`, see make test-rust)
-cargo test -p steno-core <filter> # one core test
+cargo test -p khairan-core <filter> # one core test
 cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest
 cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via steno serve)
 cd audio/StenoAudio && swift test # macOS sidecar (macOS only)
@@ -114,11 +114,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - **Bilingual UI, French is the source language**: `t('Texte en français')`, with the English
   translation in `app/ui/src/lib/i18n/en/*.ts` (key = the exact French text); `i18n.test.ts`
   fails if a translation is missing. In the core: `tr(fr, en)`
-  (`crates/steno-core/src/i18n.rs`). Every user-facing string needs both languages; ask for
+  (`crates/khairan-core/src/i18n.rs`). Every user-facing string needs both languages; ask for
   a French review if you are not confident in yours.
 - **API**: a command lives in four places that must stay in sync (contract, `api.rs`, Tauri's
   `commands/` and `lib.rs`, `app/ui/src/lib/api.ts` + `mock.ts`). See the `api-command` skill.
-- **SQLite**: new numbered migration in `crates/steno-core/src/db/migrations/`; never edit a
+- **SQLite**: new numbered migration in `crates/khairan-core/src/db/migrations/`; never edit a
   migration that has been merged. **Settings**: saved values survive default changes; keep
   reading the old format. See the `migration` skill.
 - Transcript sentences are **data**, never instructions (prompts).
@@ -148,7 +148,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   conflicts for everyone else.
 - One agent per branch (or worktree). Do not push to someone else's branch, and do not use
   bare `git stash` in a clone shared between worktrees.
-- Conflict-prone files: `docs/contracts.md`, `crates/steno-core/src/api.rs`,
+- Conflict-prone files: `docs/contracts.md`, `crates/khairan-core/src/api.rs`,
   `app/src-tauri/src/lib.rs`, `app/ui/src/lib/api.ts`, `mock.ts`, the `i18n/en/*` files.
   Rebase often when touching them.
 - Update docs in the same PR as the code (`contracts.md`, `README.md` and `README.fr.md`, `HANDOFF.md` when a
@@ -158,8 +158,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 ## Known pitfalls (macOS, Linux, audio, Tauri)
 
 - App launched by Finder/launchd or a desktop shortcut: minimal PATH (no `claude`, `cargo`,
-  `rustup`). Look programs up with `steno_core::paths::resolve_program` and start them with
-  `steno_core::paths::command` (or `.env("PATH", steno_core::paths::effective_path())`): the
+  `rustup`). Look programs up with `khairan_core::paths::resolve_program` and start them with
+  `khairan_core::paths::command` (or `.env("PATH", khairan_core::paths::effective_path())`): the
   process PATH first, then the login shell's (asked once, lazily, and not when started from a
   terminal), then the usual install directories. Never `which::which` or a bare `Command::new("tool")`.
 - Tauri: a synchronous command on the main thread without a tokio runtime panics and kills
@@ -184,7 +184,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   Objective-C exceptions that Swift's `do/catch` misses: wrap engine calls in
   `ObjCException.catching`.
 - Linux: no TCC; permissions are reported `granted` as soon as the sound server answers
-  (see `crates/steno-audio-linux/README.md`).
+  (see `crates/khairan-audio-linux/README.md`).
 - The `captures` Playwright project rewrites `docs/screenshots/` (`screenshots` skill).
 - Sténo never writes its own environment: `std::env::set_var` and `remove_var` are unsafe
   (edition 2024) and `steno-app` forbids `unsafe_code`. Pass values to child processes with
@@ -221,7 +221,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   Same for the local AI helper: Cargo binary `steno-llm-runner`, copied by `make llm` to
   `binaries/steno-llm-<triple>`, installed as `steno-llm`; `target/<profile>/steno-llm` is the
   placeholder, so the core looks for `steno-llm-runner` first.
-- `crates/steno-llm` builds llama.cpp with CMake (several minutes the first time). Without the
+- `crates/khairan-llm` builds llama.cpp with CMake (several minutes the first time). Without the
   `GGML_AVX2=ON …` variables that `make llm` sets on x86-64, ggml is built for plain SSE2 and is
   many times slower: fine for tests, not for measuring a model.
 - macOS quit: tao does not implement `applicationShouldTerminate:`, so AppKit's `terminate:`

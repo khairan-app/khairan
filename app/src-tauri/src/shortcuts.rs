@@ -13,11 +13,11 @@
 //! `lib.rs`).
 
 use crate::actions::Action;
+use khairan_core::core::Core;
+use khairan_core::i18n::tr;
+use khairan_core::permissions::AppShortcuts;
+use khairan_core::settings::{ShortcutKind, Shortcuts, parse_shortcut};
 use std::sync::Mutex;
-use steno_core::core::Core;
-use steno_core::i18n::tr;
-use steno_core::permissions::AppShortcuts;
-use steno_core::settings::{ShortcutKind, Shortcuts, parse_shortcut};
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -63,7 +63,7 @@ pub(crate) fn cli_action(args: &[String]) -> Option<CliAction> {
 /// The cleaned value of the first `--title=` argument; an invalid one is logged and ignored.
 fn title_arg(args: &[String]) -> Option<String> {
     let raw = args.iter().skip(1).find_map(|a| a.strip_prefix("--title="))?;
-    match steno_core::meeting_title_arg(raw) {
+    match khairan_core::meeting_title_arg(raw) {
         Ok(title) => title,
         Err(err) => {
             tracing::warn!("--title ignored: {err:#}");
@@ -213,7 +213,7 @@ pub(crate) enum Which {
 }
 
 impl Which {
-    /// The shortcut with this id (`steno_core::settings::SHORTCUT_IDS`), when the app acts on it.
+    /// The shortcut with this id (`khairan_core::settings::SHORTCUT_IDS`), when the app acts on it.
     pub(crate) fn from_id(id: &str) -> Option<Which> {
         match id {
             "aside" => Some(Which::Aside),
@@ -311,7 +311,7 @@ fn newly_refused(previous: &[Refused], current: &[Refused]) -> Vec<Refused> {
 
 /// The rule every shortcut follows, as the settings screen words it.
 fn rule_text(lang: &str) -> String {
-    steno_core::i18n_messages::localize(lang, steno_core::settings::ShortcutError::Invalid.message())
+    khairan_core::i18n_messages::localize(lang, khairan_core::settings::ShortcutError::Invalid.message())
 }
 
 /// Notification (title, body) naming the refused shortcuts and pointing to Settings. A value the
@@ -411,7 +411,7 @@ fn register(app: &AppHandle, core: &Core, sc: &Shortcuts) {
         let r = gs.on_shortcut(accel.as_str(), move |app, _s, ev| act(app, &c, which, ev.state() == ShortcutState::Pressed));
         r.map_err(|e| e.to_string())
     });
-    let wayland = steno_core::permissions::session_type().as_deref() == Some("wayland");
+    let wayland = khairan_core::permissions::session_type().as_deref() == Some("wayland");
     if wayland {
         tracing::info!(
             "session Wayland : raccourcis globaux indisponibles ; lier « {} --toggle | --aside | --note | --mark » à des raccourcis du bureau",
@@ -419,7 +419,7 @@ fn register(app: &AppHandle, core: &Core, sc: &Shortcuts) {
         );
     }
     let state = AppShortcuts { global: now_refused.is_empty() && !wayland, command: app_command() };
-    if let Err(e) = steno_core::permissions::record_app_shortcuts(core.db(), &state) {
+    if let Err(e) = khairan_core::permissions::record_app_shortcuts(core.db(), &state) {
         tracing::warn!("état des raccourcis : {e:#}");
     }
     let (new, toggle_changed) = {

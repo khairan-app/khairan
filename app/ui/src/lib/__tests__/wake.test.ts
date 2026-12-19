@@ -74,7 +74,7 @@ describe('default voice verbs (#443)', () => {
 
   /** Lists of the core's `default_verbs()` (`settings/voice.rs`), read from its string literals. */
   function coreDefaultVerbs(): Record<string, string[]> {
-    const rs = fs.readFileSync(path.join(repo, 'crates/steno-core/src/settings/voice.rs'), 'utf8');
+    const rs = fs.readFileSync(path.join(repo, 'crates/khairan-core/src/settings/voice.rs'), 'utf8');
     const start = rs.indexOf('fn default_verbs()');
     expect(start).toBeGreaterThan(-1);
     const body = rs.slice(start, rs.indexOf('\n}\n', start));

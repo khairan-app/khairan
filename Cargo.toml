@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/steno-protocol", "crates/steno-core", "crates/steno-cli", "crates/steno-audio-common", "crates/steno-audio-linux", "crates/steno-audio-windows", "crates/steno-llm", "app/src-tauri"]
-default-members = ["crates/steno-protocol", "crates/steno-core", "crates/steno-cli", "crates/steno-audio-common", "crates/steno-audio-linux", "crates/steno-audio-windows", "crates/steno-llm", "app/src-tauri"]
+members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-llm", "app/src-tauri"]
+default-members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-llm", "app/src-tauri"]
 
 [workspace.package]
 version = "1.2.0"
@@ -29,9 +29,9 @@ unicode-normalization = "0.1"
 dirs = "7"
 which = "8"
 clap = { version = "4", features = ["derive"] }
-steno-core = { path = "crates/steno-core" }
-steno-protocol = { path = "crates/steno-protocol" }
-steno-audio-common = { path = "crates/steno-audio-common" }
+khairan-core = { path = "crates/khairan-core" }
+khairan-protocol = { path = "crates/khairan-protocol" }
+khairan-audio-common = { path = "crates/khairan-audio-common" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -10,9 +10,9 @@ import { describe, expect, it } from 'vitest';
 const root = path.resolve(__dirname, '../../../../..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
-/** `COMMANDS` of `crates/steno-core/src/api.rs` (tested there against the contract and Tauri). */
+/** `COMMANDS` of `crates/khairan-core/src/api.rs` (tested there against the contract and Tauri). */
 function coreCommands(): string[] {
-  const list = read('crates/steno-core/src/api.rs').match(/pub const COMMANDS: &\[&str\] = &\[([\s\S]*?)\n\];/);
+  const list = read('crates/khairan-core/src/api.rs').match(/pub const COMMANDS: &\[&str\] = &\[([\s\S]*?)\n\];/);
   expect(list, 'COMMANDS in api.rs').not.toBeNull();
   const code = list![1].replace(/\/\/.*$/gm, '');
   return [...code.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
@@ -77,7 +77,7 @@ describe('commands', () => {
 });
 
 /**
- * `fixtures/api/samples.json` (written by `crates/steno-core/tests/api_samples.rs`) as a module:
+ * `fixtures/api/samples.json` (written by `crates/khairan-core/tests/api_samples.rs`) as a module:
  * each sample is an object literal of the type of `types.ts` it is keyed by, so a missing field,
  * an extra one, an unexpected `null` and an unknown value are all type errors.
  */

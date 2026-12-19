@@ -2,8 +2,8 @@
 
 use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
-use steno_core::core::MemoInput;
-use steno_core::model::{
+use khairan_core::core::MemoInput;
+use khairan_core::model::{
     BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary,
     ResolvedLink,
 };
@@ -133,7 +133,7 @@ pub(crate) async fn delete_memo_file(window: tauri::WebviewWindow, st: State<'_,
 pub(crate) async fn save_memo_file(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>, id: i64) -> R<Option<String>> {
     main_window_only(&window)?;
     let name = st.core.memo_file(id).map_err(er)?.name;
-    let title = steno_core::i18n::tr(st.core.settings().lang(), "Enregistrer la pièce jointe", "Save the attachment");
+    let title = khairan_core::i18n::tr(st.core.settings().lang(), "Enregistrer la pièce jointe", "Save the attachment");
     let Some(path) = save_dialog(&app, title, &name).await? else { return Ok(None) };
     let (core, target) = (st.core.clone(), path.clone());
     tauri::async_runtime::spawn_blocking(move || core.save_memo_file(id, &target)).await.map_err(|e| e.to_string())?.map_err(er)?;
@@ -160,7 +160,7 @@ pub(crate) async fn save_memo_archive(window: tauri::WebviewWindow, app: AppHand
     main_window_only(&window)?;
     let name = st.core.memo_archive_name(id).map_err(er)?;
     let title =
-        steno_core::i18n::tr(st.core.settings().lang(), "Exporter la note et ses pièces jointes", "Export the note and its attachments");
+        khairan_core::i18n::tr(st.core.settings().lang(), "Exporter la note et ses pièces jointes", "Export the note and its attachments");
     let Some(path) = save_dialog(&app, title, &name).await? else { return Ok(None) };
     let (core, target) = (st.core.clone(), path.clone());
     tauri::async_runtime::spawn_blocking(move || core.save_memo_archive(id, &target)).await.map_err(|e| e.to_string())?.map_err(er)?;

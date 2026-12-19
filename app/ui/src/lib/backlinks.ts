@@ -1,6 +1,6 @@
 // « Cité dans » (#1094): the notes that cite a note, a meeting, a person, a project or an extract
 // (`list_backlinks`). What reloads an open list, what is remembered of it, and the snippet rule the
-// fake backend shares with the core (`crates/steno-core/src/core/backlinks.rs`).
+// fake backend shares with the core (`crates/khairan-core/src/core/backlinks.rs`).
 import { memoListLabel } from './memos';
 import { plainLine } from './plainLine';
 import type { ScannedReference } from './references';

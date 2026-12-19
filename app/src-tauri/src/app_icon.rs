@@ -108,7 +108,7 @@ mod tests {
         for id in ["theme", "classic"] {
             assert!(super::variant(id).is_none());
         }
-        for id in steno_core::settings::APP_ICONS.iter().filter(|i| !["theme", "classic"].contains(*i)) {
+        for id in khairan_core::settings::APP_ICONS.iter().filter(|i| !["theme", "classic"].contains(*i)) {
             let png = super::variant(id).unwrap_or_else(|| panic!("no image for `{id}`"));
             assert_eq!(&png[1..4], b"PNG", "{id}");
         }

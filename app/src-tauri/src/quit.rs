@@ -64,12 +64,12 @@ fn lang(app: &AppHandle) -> &'static str {
 /// Only the macOS app menu has this item (the tray menu has its own label, `tray.rs`).
 #[cfg(any(target_os = "macos", test))]
 fn quit_label(lang: &str) -> String {
-    steno_core::i18n::tr(lang, "Quitter Khairan", "Quit Khairan")
+    khairan_core::i18n::tr(lang, "Quitter Khairan", "Quit Khairan")
 }
 
 /// Texts of the confirmation: message, confirm button, cancel button.
 fn confirm_texts(lang: &str) -> (String, String, String) {
-    let tr = |fr: &str, en: &str| steno_core::i18n::tr(lang, fr, en);
+    let tr = |fr: &str, en: &str| khairan_core::i18n::tr(lang, fr, en);
     (
         tr(
             "Une écoute est en cours. Quitter Khairan arrête l'écoute et termine la réunion.",
@@ -87,7 +87,7 @@ pub(crate) fn meeting_live(app: &AppHandle) -> bool {
 }
 
 /// Same, read from `db`.
-fn live_in(db: &steno_core::db::Db) -> bool {
+fn live_in(db: &khairan_core::db::Db) -> bool {
     match db.live_meeting() {
         Ok(m) => m.is_some(),
         Err(e) => {
@@ -187,8 +187,8 @@ mod tests {
     /// Only a live meeting asks first; a database that cannot be read counts as one.
     #[test]
     fn a_failed_read_counts_as_a_live_meeting() {
-        use steno_core::db::Db;
-        use steno_core::model::Meeting;
+        use khairan_core::db::Db;
+        use khairan_core::model::Meeting;
         let meeting = |id: &str, status: &str| Meeting {
             id: id.into(),
             title: Some("Synthetic weekly sync".into()),

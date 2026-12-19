@@ -2,7 +2,7 @@
 # its SHA-256 is listed in the release's SHA256SUMS, signed with the release key. The maintainer
 # signs on their own computer (scripts/sign-release.sh), after checking that each package was
 # built by this repository's Release workflow from the matching tag. Same checks as
-# scripts/install.sh; the in-app update does them in Rust (crates/steno-core/src/updates/windows.rs).
+# scripts/install.sh; the in-app update does them in Rust (crates/khairan-core/src/updates/windows.rs).
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1            # latest release
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Version 0.12.0
@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'khairan-app/khairan'
-# Release keys: the key lines of crates/steno-core/release-signers (a test keeps them identical).
+# Release keys: the key lines of crates/khairan-core/release-signers (a test keeps them identical).
 $ReleaseSigners = 'contact@getsteno.app namespaces="git,steno-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMAIevH2R7H67cal0qhf8Mq2mCukK9br0G6TkfNgHbws'
 $Namespace = 'steno-release'
 

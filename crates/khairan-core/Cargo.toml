@@ -1,0 +1,72 @@
+[package]
+name = "khairan-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tokio-util.workspace = true
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
+serde.workspace = true
+khairan-protocol.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tracing.workspace = true
+jiff.workspace = true
+uuid.workspace = true
+regex.workspace = true
+unicode-normalization.workspace = true
+dirs.workspace = true
+which.workspace = true
+base64 = "0.23"
+pdf-extract = "0.12"
+# Already in the tree through pdf-extract (lopdf) and zip: decode PDF streams with a bound
+# before lopdf decodes them without one.
+flate2 = "1"
+weezl = "0.2"
+calamine = "0.39.0"
+# Extraction du texte des documents Word (docx) et OpenDocument (odt) sans outil externe.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+sha2 = "0.10"
+# Password-protected `.steno` files (issue #539): XChaCha20-Poly1305, its random salt and nonce
+# from the OS (`getrandom`, already in the tree through uuid), and an Argon2id key. No PHC string
+# API (`password-hash`): the parameters are written in the file's own header.
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+# Already in the tree through zip and chacha20: wipes the password and the key after use.
+zeroize = "1"
+# Release signatures (SSHSIG, Ed25519) checked in Rust instead of `ssh-keygen -Y verify` (issue
+# #969, `updates/sshsig.rs` parses the format itself). No default features: verification only.
+ed25519-dalek = { version = "3.0.0", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# Already in the tree (tokio, which, tempfile…): the Win32 calls std has no API for (the user's
+# PATH in the registry, whether a process still runs, Job Objects for agent processes, owner-only
+# access lists, memory and free disk space, the user's locale).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

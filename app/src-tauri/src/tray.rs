@@ -8,8 +8,8 @@
 //! que propose le panneau rapide (`#/tray`) doit donc aussi être dans le menu.
 
 use crate::actions::Action;
+use khairan_core::events::LiveState;
 use std::sync::atomic::{AtomicBool, Ordering};
-use steno_core::events::LiveState;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Wry};
@@ -109,7 +109,7 @@ pub(crate) fn relabel(app: &AppHandle) {
 const RECENT_ANSWERS: i64 = 5;
 
 /// Route de l'interface qui affiche une demande (même règle que la notification).
-pub(crate) fn request_route(r: &steno_core::model::Request) -> String {
+pub(crate) fn request_route(r: &khairan_core::model::Request) -> String {
     match &r.meeting_id {
         Some(m) => format!("/meetings/{m}?tab=requests&request={}", r.id),
         None => format!("/search?request={}", r.id),
@@ -117,7 +117,7 @@ pub(crate) fn request_route(r: &steno_core::model::Request) -> String {
 }
 
 /// Libellé court d'une réponse dans le menu.
-fn answer_label(r: &steno_core::model::Request) -> String {
+fn answer_label(r: &khairan_core::model::Request) -> String {
     let base = r.summary.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| r.query.clone());
     let icon = match r.status.as_str() {
         "done" => "",
@@ -183,7 +183,7 @@ pub(crate) fn refresh_answers(app: &AppHandle) {
 
 /// Texte du menu dans la langue des réglages.
 fn l(lang: &str, fr: &str, en: &str) -> String {
-    steno_core::i18n::tr(lang, fr, en)
+    khairan_core::i18n::tr(lang, fr, en)
 }
 
 /// Libellés selon l'état, en français (fonction pure, testée).
@@ -289,8 +289,8 @@ pub(crate) fn menu_bar_title(st: &LiveState) -> Option<&'static str> {
 
 /// Shortcut shown next to "Start listening": none under Wayland, where the app's global
 /// shortcuts do nothing, nor when the shortcut could not be registered.
-fn toggle_hint(core: &steno_core::core::Core) -> String {
-    let wayland = steno_core::permissions::session_type().as_deref() == Some("wayland");
+fn toggle_hint(core: &khairan_core::core::Core) -> String {
+    let wayland = khairan_core::permissions::session_type().as_deref() == Some("wayland");
     menu_hint(&core.settings().audio.shortcuts.toggle, wayland, crate::shortcuts::toggle_registered())
 }
 
@@ -579,7 +579,7 @@ pub(crate) fn show_main(app: &AppHandle, route: Option<&str>) {
         let _ = w.unminimize();
         let _ = w.set_focus();
         if let (false, Some(r)) = (created, route) {
-            let _ = app.emit_to("main", "steno://navigate", steno_core::events::Navigate { route: r.into() });
+            let _ = app.emit_to("main", "steno://navigate", khairan_core::events::Navigate { route: r.into() });
         }
     }
 }
@@ -620,7 +620,7 @@ fn core_lang(app: &AppHandle) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use steno_core::events::CallState;
+    use khairan_core::events::CallState;
 
     #[test]
     fn menu_shows_the_toggle_shortcut_only_when_it_works() {
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(labels(&st, "").0, "Appel détecté dans le navigateur : Huddle #flotte");
         st.call.title = None;
         assert_eq!(labels(&st, "").0, "Appel détecté dans le navigateur : sans titre");
-        st.meeting = Some(steno_core::model::Meeting {
+        st.meeting = Some(khairan_core::model::Meeting {
             id: "m".into(),
             title: Some("Daily".into()),
             title_source: None,
@@ -665,8 +665,8 @@ mod tests {
         assert_eq!(pause_label(&st, "en"), "Resume listening");
     }
 
-    fn meeting(title: &str) -> steno_core::model::Meeting {
-        steno_core::model::Meeting {
+    fn meeting(title: &str) -> khairan_core::model::Meeting {
+        khairan_core::model::Meeting {
             id: "m".into(),
             title: Some(title.into()),
             title_source: None,

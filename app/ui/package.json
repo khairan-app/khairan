@@ -11,11 +11,11 @@
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p tsconfig.e2e.json",
     "test": "npm run test:unit && npm run test:e2e:maquette",
     "test:unit": "vitest run",
-    "test:e2e": "vite build && cargo build -p steno-cli --manifest-path ../../Cargo.toml && playwright test --project=maquette --project=reel",
+    "test:e2e": "vite build && cargo build -p khairan-cli --manifest-path ../../Cargo.toml && playwright test --project=maquette --project=reel",
     "test:e2e:maquette": "vite build && playwright test --project=maquette",
-    "test:e2e:reel": "vite build && cargo build -p steno-cli --manifest-path ../../Cargo.toml && playwright test --project=reel",
+    "test:e2e:reel": "vite build && cargo build -p khairan-cli --manifest-path ../../Cargo.toml && playwright test --project=reel",
     "icons": "node scripts/app-icons.mjs",
-    "captures": "vite build && cargo build -p steno-cli --manifest-path ../../Cargo.toml && playwright test --project=captures"
+    "captures": "vite build && cargo build -p khairan-cli --manifest-path ../../Cargo.toml && playwright test --project=captures"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

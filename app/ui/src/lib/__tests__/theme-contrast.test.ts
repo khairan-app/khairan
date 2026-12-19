@@ -44,7 +44,7 @@ const colour = (v: string) => {
 
 describe('colour themes', () => {
   it('are the same list, with the same icons, in the core, the interface and app.css', () => {
-    const core = readFileSync(join(root, 'crates/steno-core/src/settings/mod.rs'), 'utf8');
+    const core = readFileSync(join(root, 'crates/khairan-core/src/settings/mod.rs'), 'utf8');
     const list = core.match(/pub const COLOR_THEMES: &\[\(&str, &str\)\] = &\[([^\]]*)\]/)?.[1] ?? '';
     const pairs = [...list.matchAll(/\("([\w-]+)",\s*"([\w-]+)"\)/g)].map((m) => [m[1], m[2]]);
     expect(pairs).toEqual(COLOR_THEMES.map((th) => [th.id, th.icon]));

@@ -16,7 +16,7 @@ name: Release
 # output; a separate job, which checks out and builds nothing, attests it and attaches it.
 # This workflow holds no signing key and never publishes. Once the draft is complete, the
 # maintainer runs scripts/sign-release.sh X.Y.Z on their own computer: it checks the tag and
-# each attestation, signs SHA256SUMS with the release key (crates/steno-core/release-signers,
+# each attestation, signs SHA256SUMS with the release key (crates/khairan-core/release-signers,
 # namespace "steno-release"), attaches SHA256SUMS and SHA256SUMS.sig, then publishes. Installers
 # (scripts/install.sh, the in-app update) check that signature before installing anything.
 # Releases are immutable once published (repository setting). A failed job leaves an
@@ -61,7 +61,7 @@ jobs:
           git cat-file tag "refs/tags/$GITHUB_REF_NAME" | sed '/^$/q' | grep -qFx "tag $GITHUB_REF_NAME" || { echo "::error::tag header carries another name"; exit 1; }
           git merge-base --is-ancestor "refs/tags/$GITHUB_REF_NAME^{commit}" origin/main || { echo "::error::tagged commit is not on main"; exit 1; }
           # Keys from main, never from the tagged commit: a side commit could add its own key.
-          git show origin/main:crates/steno-core/release-signers > "$RUNNER_TEMP/release-signers"
+          git show origin/main:crates/khairan-core/release-signers > "$RUNNER_TEMP/release-signers"
           git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen \
               -c gpg.ssh.allowedSignersFile="$RUNNER_TEMP/release-signers" \
               -c gpg.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
@@ -276,7 +276,7 @@ jobs:
           node-version: 26
           check-latest: true
       # The Makefile's targets (Git Bash), so that the build flags live in one place. `make
-      # sidecar` builds crates/steno-audio-windows with +crt-static and an explicit `--target`
+      # sidecar` builds crates/khairan-audio-windows with +crt-static and an explicit `--target`
       # (sherpa-onnx's Windows libraries use the static C runtime; the flag stays off the build
       # scripts and the rest of the workspace) into binaries/steno-audio-<triple>.exe; `make llm`
       # builds the local AI helper for AVX2 CPUs (2013 and later) into
@@ -284,7 +284,7 @@ jobs:
       - name: Build the audio sidecar, the local AI helper and the CLI
         run: |
           make sidecar llm PROFILE=release
-          cargo build --release -p steno-cli --locked
+          cargo build --release -p khairan-cli --locked
       - name: Build the installer
         run: |
           (cd app/ui && npm ci)
