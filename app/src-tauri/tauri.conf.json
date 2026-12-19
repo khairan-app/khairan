@@ -108,7 +108,7 @@
       "entitlements": "macos/Steno.entitlements"
     },
     "copyright": "© 2026 The Khairan contributors — MIT License",
-    "publisher": "The Khairan contributors",
+    "publisher": "The Khairan contributors <contact@khairan.app>",
     "linux": {
       "deb": {
         "depends": [
