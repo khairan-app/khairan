@@ -307,15 +307,15 @@ jobs:
           test "${#SETUP[@]}" = 1 && test -f "${SETUP[0]}" || { echo "::error::expected one NSIS installer, found: ${SETUP[*]}"; exit 1; }
           cp "${SETUP[0]}" "$FILE"
           LOCAL="$(cygpath -u "$LOCALAPPDATA")"
-          # Sténo's data folder (paths.rs) with a user's file in it: no install, update or
+          # Khairan's data folder (paths.rs) with a user's file in it: no install, update or
           # uninstall may touch it (app/src-tauri/windows/installer-hooks.nsh).
-          DATA="$LOCAL/Steno"
+          DATA="$LOCAL/Khairan"
           mkdir -p "$DATA/models"
           echo "planted by the release smoke test" > "$DATA/models/keep-me.txt"
           PLANTED=$(sha256sum "$DATA/models/keep-me.txt")
           # As install.ps1 and the in-app update run it: silent, per user, no administrator.
           "./$FILE" /S
-          DIR="$LOCAL/Programs/Steno"
+          DIR="$LOCAL/Programs/Khairan"
           for F in steno-app.exe steno-audio.exe steno-llm.exe steno.exe uninstall.exe LICENSE NOTICE.md; do
             test -f "$DIR/$F" || { echo "::error::$F is missing from the installed app ($DIR)"; exit 1; }
             test ! -e "$DATA/$F" || { echo "::error::$F was installed into the data folder ($DATA)"; exit 1; }

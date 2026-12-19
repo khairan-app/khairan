@@ -180,7 +180,7 @@
     // as from the OS.
     const unImport = initRecordingImport();
     const unDrop = initRecordingDrop((paths) => {
-      for (const p of paths.filter((x) => /\.(steno|zip)$/i.test(x))) void openStenoPath(p);
+      for (const p of paths.filter((x) => /\.(khairan|steno|zip)$/i.test(x))) void openStenoPath(p);
       const transcript = paths.find(isTranscriptPath);
       if (transcript) void openTranscriptPath(transcript);
       const granola = paths.find(isGranolaExportPath);

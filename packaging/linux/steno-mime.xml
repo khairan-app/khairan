@@ -3,9 +3,15 @@
      installed in mime/packages/ (`make install`, the .deb), then `update-mime-database`. The
      desktop entry declares `MimeType=application/x-steno;`, so a double-click opens Sténo. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-khairan">
+    <comment>Khairan file</comment>
+    <comment xml:lang="fr">Fichier Khairan</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.khairan"/>
+  </mime-type>
   <mime-type type="application/x-steno">
-    <comment>Sténo meeting</comment>
-    <comment xml:lang="fr">Réunion Sténo</comment>
+    <comment>Khairan file (legacy .steno)</comment>
+    <comment xml:lang="fr">Fichier Khairan (.steno)</comment>
     <sub-class-of type="application/zip"/>
     <glob pattern="*.steno"/>
   </mime-type>

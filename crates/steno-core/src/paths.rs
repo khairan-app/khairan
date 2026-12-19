@@ -8,15 +8,34 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-/// Dossier des données : `~/Library/Application Support/Steno` sur macOS,
-/// `~/.local/share/Steno` sous Linux (`$XDG_DATA_HOME/Steno`), `%LOCALAPPDATA%\Steno` on Windows.
+/// Environment override for the data folder: `KHAIRAN_HOME` first, then `STENO_HOME` for
+/// compatibility with earlier installs and scripts.
+fn env_home() -> Option<PathBuf> {
+    env_home_from(std::env::var("KHAIRAN_HOME").ok().as_deref(), std::env::var("STENO_HOME").ok().as_deref())
+}
+
+fn env_home_from(khairan: Option<&str>, steno: Option<&str>) -> Option<PathBuf> {
+    khairan.filter(|h| !h.is_empty()).or_else(|| steno.filter(|h| !h.is_empty())).map(PathBuf::from)
+}
+
+/// Resolves the app folder under `parent`: `Khairan` by default, falling back to an existing
+/// `Steno` folder when `Khairan` does not exist yet so earlier installs keep their data untouched.
+fn resolve_app_dir(parent: Option<PathBuf>) -> PathBuf {
+    let base = parent.unwrap_or_else(|| PathBuf::from("."));
+    let khairan = base.join("Khairan");
+    let legacy = base.join("Steno");
+    if !khairan.exists() && legacy.exists() { legacy } else { khairan }
+}
+
+/// Dossier des données : `~/Library/Application Support/Khairan` sur macOS,
+/// `~/.local/share/Khairan` sous Linux (`$XDG_DATA_HOME/Khairan`), `%LOCALAPPDATA%\Khairan` on
+/// Windows (falling back to an existing `Steno` folder if present).
 pub(crate) fn home() -> PathBuf {
     // Unit tests keep to their own folders, whatever the environment (see `user_dir`).
     if !cfg!(test)
-        && let Ok(h) = std::env::var("STENO_HOME")
-        && !h.is_empty()
+        && let Some(h) = env_home()
     {
-        return PathBuf::from(h);
+        return h;
     }
     user_dir("data", data_parent())
 }
@@ -32,7 +51,7 @@ fn data_parent() -> Option<PathBuf> {
 /// Khairan's folder in one of the user's own (`kind`: `data` or `cache`).
 #[cfg(not(test))]
 fn user_dir(_kind: &str, parent: Option<PathBuf>) -> PathBuf {
-    parent.unwrap_or_else(|| PathBuf::from(".")).join("Steno")
+    resolve_app_dir(parent)
 }
 
 /// Unit tests never read, write or delete the user's own folders: each one has its own (it runs on
@@ -97,11 +116,12 @@ pub fn db_path() -> PathBuf {
     home().join("steno.db")
 }
 
-/// Tampons audio temporaires : `~/Library/Caches/Steno` sur macOS, `~/.cache/Steno` sous Linux,
-/// `%LOCALAPPDATA%\Steno\cache` on Windows (the system's cache folder there is `%LOCALAPPDATA%`
-/// itself, which already holds the data folder).
+/// Tampons audio temporaires : `~/Library/Caches/Khairan` sur macOS, `~/.cache/Khairan` sous
+/// Linux (with fallback to an existing `Steno` folder), `%LOCALAPPDATA%\Khairan\cache` on Windows
+/// (the system's cache folder there is `%LOCALAPPDATA%` itself, which already holds the data
+/// folder).
 pub(crate) fn cache_dir() -> PathBuf {
-    if !cfg!(test) && (cfg!(windows) || std::env::var("STENO_HOME").map(|h| !h.is_empty()).unwrap_or(false)) {
+    if !cfg!(test) && (cfg!(windows) || env_home().is_some()) {
         return home().join("cache");
     }
     user_dir("cache", dirs::cache_dir())
@@ -174,12 +194,18 @@ pub fn rotate_log(path: &Path, max_bytes: u64) -> std::io::Result<bool> {
     Ok(true)
 }
 
-/// Modèles audio du sidecar Linux (Parakeet, Silero…) : `STENO_MODELS_DIR`, sinon
-/// `$STENO_HOME/models` si `STENO_HOME` est fixé, sinon `~/.local/share/Steno/models`.
+/// Modèles audio du sidecar Linux (Parakeet, Silero…) : `KHAIRAN_MODELS_DIR` / `STENO_MODELS_DIR`,
+/// sinon `$KHAIRAN_HOME/models` / `$STENO_HOME/models`, sinon `~/.local/share/Khairan/models`
+/// (avec repli sur `Steno/models` si le dossier existe déjà).
 /// (Sur macOS, le sidecar Swift range ses modèles lui-même, via FluidAudio.)
 #[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "only the Linux sidecar has a models folder"))]
 pub(crate) fn models_dir() -> PathBuf {
-    models_dir_from(std::env::var("STENO_MODELS_DIR").ok().as_deref(), std::env::var("STENO_HOME").ok().as_deref(), data_parent())
+    let models = std::env::var("KHAIRAN_MODELS_DIR")
+        .ok()
+        .filter(|m| !m.is_empty())
+        .or_else(|| std::env::var("STENO_MODELS_DIR").ok().filter(|m| !m.is_empty()));
+    let home_env = env_home().map(|p| p.to_string_lossy().into_owned());
+    models_dir_from(models.as_deref(), home_env.as_deref(), data_parent())
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "only the Linux sidecar has a models folder"))]
@@ -190,16 +216,16 @@ fn models_dir_from(models: Option<&str>, steno_home: Option<&str>, data: Option<
     if let Some(h) = steno_home.filter(|h| !h.is_empty()) {
         return PathBuf::from(h).join("models");
     }
-    data.unwrap_or_else(|| PathBuf::from(".")).join("Steno").join("models")
+    resolve_app_dir(data).join("models")
 }
 
 /// Reprend les données de l'ancien nom de l'app (« Scribe ») : dossiers des données et des
 /// tampons, et base `scribe.db` → `steno.db` (avec ses fichiers WAL). Sans effet si les
-/// nouveaux emplacements existent déjà ou si `STENO_HOME` est fixé.
+/// nouveaux emplacements existent déjà ou si `KHAIRAN_HOME` / `STENO_HOME` est fixé.
 pub fn migrate_legacy() -> std::io::Result<()> {
     // Unit tests never move the user's own folders (see `user_dir`).
     // The former name never shipped on Windows: a `Scribe` folder there belongs to another app.
-    if cfg!(test) || cfg!(windows) || std::env::var("STENO_HOME").map(|h| !h.is_empty()).unwrap_or(false) {
+    if cfg!(test) || cfg!(windows) || env_home().is_some() {
         return Ok(());
     }
     for (base, new) in [(data_parent(), home()), (dirs::cache_dir(), cache_dir())] {
@@ -719,7 +745,7 @@ mod tests {
         let data = Some(PathBuf::from("/home/u/.local/share"));
         assert_eq!(models_dir_from(Some("/m"), Some("/h"), data.clone()), PathBuf::from("/m"));
         assert_eq!(models_dir_from(Some(""), Some("/h"), data.clone()), PathBuf::from("/h/models"));
-        assert_eq!(models_dir_from(None, None, data), PathBuf::from("/home/u/.local/share/Steno/models"));
+        assert_eq!(models_dir_from(None, None, data), PathBuf::from("/home/u/.local/share/Khairan/models"));
     }
 
     #[test]
@@ -1047,5 +1073,26 @@ mod tests {
         std::fs::remove_file(&exe).unwrap();
         assert_eq!(find("made-up-agent", ".native"), shim);
         assert_eq!(find(shim.to_str().unwrap(), ".native"), shim);
+    }
+
+    #[test]
+    fn app_dir_prefers_khairan_and_falls_back_to_existing_steno() {
+        let parent = tempfile::tempdir().unwrap();
+        // Fresh install: uses Khairan.
+        assert_eq!(resolve_app_dir(Some(parent.path().to_path_buf())), parent.path().join("Khairan"));
+        // Existing Steno install: keeps reading Steno automatically.
+        std::fs::create_dir(parent.path().join("Steno")).unwrap();
+        assert_eq!(resolve_app_dir(Some(parent.path().to_path_buf())), parent.path().join("Steno"));
+        // Once Khairan exists, Khairan wins even if Steno is still present.
+        std::fs::create_dir(parent.path().join("Khairan")).unwrap();
+        assert_eq!(resolve_app_dir(Some(parent.path().to_path_buf())), parent.path().join("Khairan"));
+    }
+
+    #[test]
+    fn khairan_home_takes_precedence_over_steno_home() {
+        assert_eq!(env_home_from(Some("/a"), Some("/b")), Some(PathBuf::from("/a")));
+        assert_eq!(env_home_from(Some(""), Some("/b")), Some(PathBuf::from("/b")));
+        assert_eq!(env_home_from(None, Some("/b")), Some(PathBuf::from("/b")));
+        assert_eq!(env_home_from(None, None), None);
     }
 }

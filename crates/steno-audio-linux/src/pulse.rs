@@ -366,10 +366,10 @@ fn session(rx: &Receiver<Req>, events: &Sender<PulseEvent>, waker: &Waker, conne
     // Requests are answered with an error until the connection is ready (`run` does the same
     // between connections), so the thread does not need waking up before.
     let mut pl = Proplist::new().ok_or_else(|| anyhow!("proplist"))?;
-    let _ = pl.set_str("application.name", "Sténo");
-    let _ = pl.set_str("application.id", "app.getsteno.steno");
+    let _ = pl.set_str("application.name", "Khairan");
+    let _ = pl.set_str("application.id", "app.khairan.app");
     let _ = pl.set_str("application.icon_name", "steno");
-    let ctx = Rc::new(RefCell::new(Context::new_with_proplist(&ml, "Sténo", &pl).ok_or_else(|| anyhow!("contexte PulseAudio"))?));
+    let ctx = Rc::new(RefCell::new(Context::new_with_proplist(&ml, "Khairan", &pl).ok_or_else(|| anyhow!("contexte PulseAudio"))?));
     ctx.borrow_mut().connect(None, CtxFlags::NOFLAGS, None).map_err(|e| anyhow!("connexion : {e}"))?;
     let started = std::time::Instant::now();
     loop {
@@ -749,9 +749,9 @@ fn open_record(
     ended: Rc<RefCell<Vec<u64>>>,
 ) -> Result<(Rc<RefCell<Stream>>, String)> {
     let name = match source {
-        RecordSource::Source(_) => "Sténo — micro",
-        RecordSource::SinkInput { .. } => "Sténo — son de l'appel",
-        RecordSource::Monitor(_) => "Sténo — son du système",
+        RecordSource::Source(_) => "Khairan — micro",
+        RecordSource::SinkInput { .. } => "Khairan — son de l'appel",
+        RecordSource::Monitor(_) => "Khairan — son du système",
     };
     let mut pl = Proplist::new().ok_or_else(|| anyhow!("proplist"))?;
     let _ = pl.set_str("media.role", "phone");
@@ -815,7 +815,7 @@ fn open_record(
 fn play(ctx: &Rc<RefCell<Context>>, device: Option<&str>, samples: Vec<f32>, rate: u32) -> Result<Rc<RefCell<Stream>>> {
     let mut pl = Proplist::new().ok_or_else(|| anyhow!("proplist"))?;
     let _ = pl.set_str("media.role", "event");
-    let stream = Stream::new_with_proplist(&mut ctx.borrow_mut(), "Sténo — signal", &spec(rate), None, &mut pl)
+    let stream = Stream::new_with_proplist(&mut ctx.borrow_mut(), "Khairan — signal", &spec(rate), None, &mut pl)
         .ok_or_else(|| anyhow!("création du flux"))?;
     let stream = Rc::new(RefCell::new(stream));
     let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();

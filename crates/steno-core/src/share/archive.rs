@@ -319,7 +319,7 @@ pub(crate) struct OpenedEntry {
 /// (any case) and has something before it, it is not a folder, and it is not one of the copies
 /// macOS adds (`__MACOSX/`, `._<name>`).
 pub(crate) fn is_steno_entry(name: &str) -> bool {
-    file_name(name).is_some_and(|f| has_extension(f, super::EXTENSION))
+    file_name(name).is_some_and(|f| super::EXTENSIONS.iter().any(|ext| has_extension(f, ext)))
 }
 
 /// The entry named `name` is an archive (`*.zip`), not one of the copies macOS adds.

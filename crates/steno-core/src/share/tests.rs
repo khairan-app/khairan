@@ -1157,7 +1157,7 @@ fn base64_and_file_name() {
     assert_eq!(decode_base64(&format!(" {}\n", encode_base64(&valid))).unwrap(), valid);
     assert!(error(decode_base64("@@@")).starts_with("contenu du fichier illisible (base64 attendu)"));
     assert_eq!(error(decode_base64(&"A".repeat(MAX_INPUT_BYTES / 3 * 4 + 65))), "fichier Khairan trop volumineux (plus de 32 Mo)");
-    assert_eq!(file_name(&meeting(ID, "Revue Nova", "done")), "2026-11-24-1000-revue-nova.steno");
+    assert_eq!(file_name(&meeting(ID, "Revue Nova", "done")), "2026-11-24-1000-revue-nova.khairan");
 }
 
 /// Through the API, as the interface and `steno serve` call it: base64 both ways, camelCase options.
@@ -1200,7 +1200,7 @@ fn a_saved_file_is_opened_from_its_path_and_imported_as_previewed() {
     let path = dir.path().join(file_name(&meeting(ID, "Revue Nova", "done")));
     let sender = core_of("Camille Durand");
     sample(&sender);
-    assert_eq!(sender.meeting_file_name(ID).unwrap(), format!("{ID}.steno"));
+    assert_eq!(sender.meeting_file_name(ID).unwrap(), format!("{ID}.khairan"));
     sender.write_meeting_file(ID, false, None, &path).unwrap();
     let written = std::fs::read(&path).unwrap();
     assert!(written.starts_with(b"PK"), "a zip archive");

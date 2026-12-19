@@ -190,7 +190,7 @@ impl Core {
             Selection::Projects(_) => self.inner.tr("projets", "projects"),
         };
         let day = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system()).date();
-        format!("steno-{what}-{day}.{}", archive::ARCHIVE_EXTENSION)
+        format!("khairan-{what}-{day}.{}", archive::ARCHIVE_EXTENSION)
     }
 
     /// Writes the archive of the selection at `path`, chosen by the user in the save window (the

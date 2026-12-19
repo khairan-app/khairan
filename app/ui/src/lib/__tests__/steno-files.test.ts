@@ -197,7 +197,7 @@ describe('sharing a meeting as a .steno file', () => {
       await settle();
       expect(mocks.exportMeetingFile).toHaveBeenCalledWith(meeting.id, false);
       expect(mocks.saveMeetingFile).not.toHaveBeenCalled();
-      expect(downloads).toEqual([`${meeting.id}.steno`]);
+      expect(downloads).toEqual([`${meeting.id}.khairan`]);
       expect(await created.mock.calls[0][0].text()).toBe('PK synthetic');
     } finally {
       click.mockRestore();

@@ -40,7 +40,7 @@ test.describe('fichiers .steno', () => {
     await expect(share.getByRole('checkbox', { name: /Inclure la transcription/ })).not.toBeChecked();
     await share.getByRole('checkbox', { name: /Inclure la transcription/ }).check();
     const [download] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: 'Télécharger' }).click()]);
-    expect(download.suggestedFilename()).toBe('daily-cygne.steno');
+    expect(download.suggestedFilename()).toBe('daily-cygne.khairan');
     await expect(share).toBeHidden();
     const file = await content(download);
     const json = JSON.parse(file.toString('utf8')) as { transcript: boolean; sender: string; segments: unknown[] };
@@ -163,7 +163,7 @@ test.describe('fichiers .steno', () => {
     await expect(leftOut).toContainText('confidentielle');
     await share.getByRole('checkbox', { name: /Inclure les transcriptions/ }).check();
     const [download] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: 'Télécharger' }).click()]);
-    expect(download.suggestedFilename()).toBe('cygne.steno');
+    expect(download.suggestedFilename()).toBe('cygne.khairan');
     await expect(share).toBeHidden();
     const file = await content(download);
     const json = JSON.parse(file.toString('utf8')) as { kind: string; project: { name: string }; meetings: { meeting: { id: string }; segments: unknown[] }[] };

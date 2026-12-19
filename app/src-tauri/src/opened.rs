@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn only_existing_steno_files_are_kept() {
         let dir = TempDir::new();
-        let meeting = dir.path().join("2026-11-24-1000-synthetic-review.steno");
+        let meeting = dir.path().join("2026-11-24-1000-synthetic-review.khairan");
         std::fs::write(&meeting, b"PK").unwrap();
         let upper = dir.path().join("Synthetic Review.STENO");
         std::fs::write(&upper, b"PK").unwrap();
