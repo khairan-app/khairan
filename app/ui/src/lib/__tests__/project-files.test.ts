@@ -120,7 +120,7 @@ describe('sharing a project as a .steno file', () => {
     target.querySelector<HTMLButtonElement>('button[aria-haspopup]')!.click();
     flushSync();
     const entry = target.querySelector<HTMLButtonElement>('[role=menuitem]')!;
-    expect(entry.textContent).toContain('Partager le projet (fichier Sténo)…');
+    expect(entry.textContent).toContain('Partager le projet (fichier Khairan)…');
     expect(entry.disabled).toBe(true);
     expect(entry.title).toBe('Projet confidentiel : partage impossible.');
     entry.click();
@@ -135,7 +135,7 @@ describe('sharing a project as a .steno file', () => {
     projectShareItem(nova).action();
     flushSync();
     expect(stenoFiles.shareProject?.id).toBe(7);
-    expect(target.querySelector('h2')?.textContent).toBe('Partager le projet en fichier Sténo');
+    expect(target.querySelector('h2')?.textContent).toBe('Partager le projet en fichier Khairan');
     expect(mocks.previewProjectFile).toHaveBeenCalledWith(7);
     // Until the core says what is left out, nothing can be written.
     expect(button('Enregistrer…')!.disabled).toBe(true);
@@ -160,7 +160,7 @@ describe('sharing a project as a .steno file', () => {
     await settle();
     expect(mocks.saveProjectFile).toHaveBeenCalledWith(7, true);
     expect(stenoFiles.shareProject).toBeNull();
-    expect(toasts.list.map((x) => x.text)).toContain('Fichier Sténo enregistré : synthetic-nova.steno');
+    expect(toasts.list.map((x) => x.text)).toContain('Fichier Khairan enregistré : synthetic-nova.steno');
     expect(mocks.exportProjectFile).not.toHaveBeenCalled();
   });
 

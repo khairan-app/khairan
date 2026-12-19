@@ -1,5 +1,5 @@
-//! `.steno` files: a meeting, or a whole project, shared with another Sténo user (issue #539).
-//! Sténo only writes and reads the file; the user passes it on as they like, nothing is sent
+//! `.steno` files: a meeting, or a whole project, shared with another Khairan user (issue #539).
+//! Khairan only writes and reads the file; the user passes it on as they like, nothing is sent
 //! anywhere.
 //!
 //! Format, version 1: a zip archive (deflate) holding
@@ -132,7 +132,7 @@ pub struct Manifest {
     pub kind: String,
     /// When the file was written (RFC 3339, UTC): the revision of what it holds.
     pub exported_at: String,
-    /// Version of Sténo that wrote it.
+    /// Version of Khairan that wrote it.
     #[serde(default)]
     pub app_version: String,
     /// Name of the person who shared it (`profile.name`), if they gave one.
@@ -179,7 +179,7 @@ pub struct SharedMeeting {
     pub decisions: Vec<SharedDecision>,
     #[serde(default, deserialize_with = "items")]
     pub actions: Vec<SharedAction>,
-    /// Display names by label. Sténo writes none: the names are already those of the sentences
+    /// Display names by label. Khairan writes none: the names are already those of the sentences
     /// (`SharedSegment::speaker`). Read from a file, they rename those labels.
     #[serde(default, deserialize_with = "people")]
     pub speakers: Vec<SharedSpeaker>,
@@ -598,15 +598,15 @@ pub fn has_extension(path: &Path) -> bool {
 /// cannot be read, and a file over [`MAX_INPUT_BYTES`].
 pub fn read_file(path: &Path) -> Result<Vec<u8>> {
     if !has_extension(path) {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     }
     if !std::fs::metadata(path).with_context(|| format!("impossible de lire {}", path.display()))?.is_file() {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     }
     let file = std::fs::File::open(path).with_context(|| format!("impossible de lire {}", path.display()))?;
     // Checked again on the opened file: the path may have been replaced in between.
     if !file.metadata().is_ok_and(|m| m.is_file()) {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     }
     inbound::bytes::read_bounded(file, MAX_INPUT_BYTES as u64).map_err(|e| match inbound::refusal(&e) {
         Some(Refusal::TooLarge { .. }) => too_large(),
@@ -616,7 +616,7 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
 
 /// The file is over [`MAX_FILE_BYTES`] (plain) or [`MAX_INPUT_BYTES`] (protected).
 fn too_large() -> anyhow::Error {
-    anyhow!("fichier Sténo trop volumineux (plus de {} Mo)", MAX_FILE_BYTES / 1024 / 1024)
+    anyhow!("fichier Khairan trop volumineux (plus de {} Mo)", MAX_FILE_BYTES / 1024 / 1024)
 }
 
 /// The plain file (the zip) that `bytes` hold: `bytes` themselves when the file is not protected
@@ -634,7 +634,7 @@ pub fn unlock<'a>(bytes: &'a [u8], password: Option<&str>) -> Result<Cow<'a, [u8
     }
     let plain = crypt::decrypt(bytes, password)?;
     if crypt::is_protected(&plain) {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     }
     Ok(Cow::Owned(plain))
 }
@@ -659,21 +659,21 @@ pub(crate) fn write(manifest: &Manifest, project: Option<&SharedProject>, meetin
         zip.write_all(&json)?;
         Ok(())
     };
-    add("manifest.json".into(), serde_json::to_vec_pretty(manifest)?).context("écriture du fichier Sténo")?;
+    add("manifest.json".into(), serde_json::to_vec_pretty(manifest)?).context("écriture du fichier Khairan")?;
     if let Some(p) = project {
-        add("project.json".into(), serde_json::to_vec_pretty(p)?).context("écriture du fichier Sténo")?;
+        add("project.json".into(), serde_json::to_vec_pretty(p)?).context("écriture du fichier Khairan")?;
     }
     for m in meetings {
-        add(format!("meetings/{}.json", m.share_id), serde_json::to_vec(m)?).context("écriture du fichier Sténo")?;
+        add(format!("meetings/{}.json", m.share_id), serde_json::to_vec(m)?).context("écriture du fichier Khairan")?;
     }
-    Ok(zip.finish().context("écriture du fichier Sténo")?.into_inner())
+    Ok(zip.finish().context("écriture du fichier Khairan")?.into_inner())
 }
 
 /// Reads and checks a `.steno` file (untrusted input): see the module's documentation.
 ///
 /// # Errors
 ///
-/// Fails when the bytes are not a Sténo file, when it comes from a newer version of Sténo or holds
+/// Fails when the bytes are not a Khairan file, when it comes from a newer version of Khairan or holds
 /// another kind of content, when it is too large (as is or once decompressed) or has too many
 /// entries, when a meeting it lists is missing or listed twice, when a `project` file has no
 /// `project.json`, and when one of the fields is invalid.
@@ -696,7 +696,7 @@ pub(crate) fn read_counted(bytes: &[u8], now: jiff::Timestamp) -> (Result<Shared
     let limits = Limits { max_entries: MAX_ENTRIES, max_total_unzipped: MAX_UNZIPPED_BYTES, max_entry: MAX_UNZIPPED_BYTES };
     let mut zip = match inbound::zip::open(bytes, limits, NotZip::Refuse) {
         Ok(Some(zip)) => zip,
-        Ok(None) => return (Err(anyhow!("ce fichier n'est pas un fichier Sténo")), 0),
+        Ok(None) => return (Err(anyhow!("ce fichier n'est pas un fichier Khairan")), 0),
         Err(e) => return (Err(archive_refused(e)), 0),
     };
     let file = read_entries(&mut zip, now);
@@ -706,22 +706,22 @@ pub(crate) fn read_counted(bytes: &[u8], now: jiff::Timestamp) -> (Result<Shared
 /// The content of a `.steno` file opened by [`read_counted`], checked.
 fn read_entries(zip: &mut inbound::zip::Archive<'_>, now: jiff::Timestamp) -> Result<SharedFile> {
     let Some(raw) = entry(zip, "manifest.json", MAX_MANIFEST_BYTES)? else {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     };
-    // Format, version and kind first: another program's `manifest.json`, or a newer Sténo's,
+    // Format, version and kind first: another program's `manifest.json`, or a newer Khairan's,
     // is told apart from a damaged file.
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&raw) else {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     };
     if value.get("format").and_then(serde_json::Value::as_str) != Some(FORMAT) {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     }
     let Some(version) = value.get("version").and_then(serde_json::Value::as_u64).filter(|v| *v >= 1) else {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     };
     inbound::version::check_format_version(version, VERSION)?;
     if !matches!(value.get("kind").and_then(serde_json::Value::as_str), Some(KIND_MEETING | KIND_PROJECT)) {
-        bail!("ce type de fichier Sténo n'est pas encore pris en charge");
+        bail!("ce type de fichier Khairan n'est pas encore pris en charge");
     }
     let manifest = checked_manifest(serde_json::from_value(value).map_err(|e| unreadable("manifest.json", e))?, now)?;
     let project = if manifest.kind == KIND_PROJECT {
@@ -754,17 +754,17 @@ fn entry(zip: &mut inbound::zip::Archive<'_>, name: &str, limit: u64) -> Result<
 /// A refusal of the archive reader, worded for a `.steno` file.
 fn archive_refused(e: anyhow::Error) -> anyhow::Error {
     match inbound::refusal(&e) {
-        Some(Refusal::NotZip) => anyhow!("ce fichier n'est pas un fichier Sténo"),
-        Some(Refusal::TooManyEntries { count }) => anyhow!("fichier Sténo trop complexe ({count} fichiers internes)"),
+        Some(Refusal::NotZip) => anyhow!("ce fichier n'est pas un fichier Khairan"),
+        Some(Refusal::TooManyEntries { count }) => anyhow!("fichier Khairan trop complexe ({count} fichiers internes)"),
         Some(Refusal::TooLarge { max }) => {
-            anyhow!("fichier Sténo trop volumineux une fois décompressé (plus de {} Mo)", max.div_ceil(1024 * 1024))
+            anyhow!("fichier Khairan trop volumineux une fois décompressé (plus de {} Mo)", max.div_ceil(1024 * 1024))
         }
         None => e,
     }
 }
 
 fn invalid(detail: String) -> anyhow::Error {
-    anyhow!("fichier Sténo invalide : {detail}")
+    anyhow!("fichier Khairan invalide : {detail}")
 }
 
 /// A field check's refusal (it names the field), as an invalid file.

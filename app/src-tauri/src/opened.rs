@@ -1,5 +1,5 @@
-//! `.steno` files the OS asks Sténo to open: a double-click in the Finder or a file manager,
-//! "Open with Sténo", or `steno-app <file.steno>`.
+//! `.steno` files the OS asks Khairan to open: a double-click in the Finder or a file manager,
+//! "Open with Khairan", or `steno-app <file.steno>`.
 //!
 //! macOS sends them as `file://` URLs (`RunEvent::Opened`, at launch too); Linux passes them as
 //! arguments (`Exec=steno-app %f` in the desktop entry), and so does Windows (the NSIS file

@@ -127,7 +127,7 @@
       <li>
         <div class="meta">
           <button class="tbtn" aria-label={t('Voir la transcription à {time}', { time: time(n.ts) })} onclick={(e) => openTranscript({ at: n.ts }, e.currentTarget)}>{time(n.ts)}</button>
-          {#if n.source === 'voice'}<span class="src" title={t('Dictée à Sténo')}><Icon name="mic" size={11} /></span>{/if}
+          {#if n.source === 'voice'}<span class="src" title={t('Dictée à Khairan')}><Icon name="mic" size={11} /></span>{/if}
           {#if n.kind === 'mark'}<span class="src" title={t('Moment marqué')}><Icon name="clock" size={11} /></span>{/if}
           {#if n.private}<span class="src" title={t('Notée pendant un aparté : exclue du compte rendu')}><Icon name="lock" size={11} /></span>{/if}
         </div>

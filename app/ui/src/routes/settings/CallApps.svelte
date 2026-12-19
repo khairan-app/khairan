@@ -68,7 +68,7 @@
   <label class="arow">
     <span class="grow">
       <span class="an">{t('Proposer de démarrer l’écoute quand un appel commence')}</span>
-      <span class="sub small faint">{t('Une notification seulement : l’appel reste aussi signalé dans Sténo.')}</span>
+      <span class="sub small faint">{t('Une notification seulement : l’appel reste aussi signalé dans Khairan.')}</span>
     </span>
     <input class="switch" type="checkbox" role="switch" bind:checked={settings.audio.auto_detect_calls} />
   </label>

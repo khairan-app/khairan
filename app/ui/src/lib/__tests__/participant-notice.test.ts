@@ -10,7 +10,7 @@ const root = join(__dirname, '../../../../..');
 const defaults = { audio_retention_days: 0, transcript_retention_days: null };
 
 describe('participant notice', () => {
-  it('says what Sténo does and how to ask for deletion, in both languages', () => {
+  it('says what Khairan does and how to ask for deletion, in both languages', () => {
     const fr = participantNotice('fr', defaults);
     expect(fr).toContain('l’audio ne le quitte jamais');
     expect(fr).toContain('uniquement à l’assistant IA que j’ai choisi');

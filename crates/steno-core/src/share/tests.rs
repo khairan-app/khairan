@@ -522,7 +522,7 @@ fn hostile_files_are_refused() {
             }
         })
     };
-    let not_steno = "ce fichier n'est pas un fichier Sténo";
+    let not_steno = "ce fichier n'est pas un fichier Khairan";
     assert_eq!(error(read(b"PK not really a zip")), not_steno);
     assert_eq!(error(read(&[])), not_steno);
     assert_eq!(error(read(&zip_of(&[("readme.txt", b"hello".to_vec())]))), not_steno);
@@ -531,45 +531,45 @@ fn hostile_files_are_refused() {
     assert_eq!(error(read(&manifest(&|m| m["version"] = 0.into()))), not_steno);
     assert_eq!(
         error(read(&manifest(&|m| m["version"] = 2.into()))),
-        "ce fichier vient d'une version plus récente de Sténo : mettez Sténo à jour"
+        "ce fichier vient d'une version plus récente de Khairan : mettez Khairan à jour"
     );
     assert_eq!(
         crate::i18n_messages::localize("en", &error(read(&manifest(&|m| m["version"] = 2.into())))),
-        "this file was made by a newer version of Sténo: update Sténo"
+        "this file was made by a newer version of Khairan: update Khairan"
     );
     // Kinds this version does not know (a later one may add some): refused as such.
     for kind in ["folder", "Meeting", ""] {
         assert_eq!(
             error(read(&manifest(&|m| m["kind"] = kind.into()))),
-            "ce type de fichier Sténo n'est pas encore pris en charge",
+            "ce type de fichier Khairan n'est pas encore pris en charge",
             "{kind}"
         );
     }
     let missing = uuid::Uuid::new_v4().to_string();
     assert_eq!(
         error(read(&manifest(&|m| m["meetings"] = serde_json::json!([missing])))),
-        format!("fichier Sténo invalide : réunion {missing} absente")
+        format!("fichier Khairan invalide : réunion {missing} absente")
     );
     assert_eq!(
         error(read(&manifest(&|m| m["meetings"] = serde_json::json!(["../../etc/passwd"])))),
-        "fichier Sténo invalide : identifiant de partage invalide"
+        "fichier Khairan invalide : identifiant de partage invalide"
     );
     assert_eq!(
         crate::i18n_messages::localize("en", &error(read(&manifest(&|m| m["meetings"] = serde_json::json!(["x"]))))),
-        "invalid Sténo file: invalid share identifier"
+        "invalid Khairan file: invalid share identifier"
     );
     assert_eq!(
         error(read(&manifest(&|m| m["meetings"] = serde_json::json!([])))),
-        "fichier Sténo invalide : un fichier de réunion contient une seule réunion"
+        "fichier Khairan invalide : un fichier de réunion contient une seule réunion"
     );
-    assert_eq!(error(read(&manifest(&|m| m["exported_at"] = "hier".into()))), "fichier Sténo invalide : date invalide dans exported_at");
+    assert_eq!(error(read(&manifest(&|m| m["exported_at"] = "hier".into()))), "fichier Khairan invalide : date invalide dans exported_at");
     // Raw size.
-    assert_eq!(error(read(&vec![0; MAX_FILE_BYTES + 1])), "fichier Sténo trop volumineux (plus de 32 Mo)");
+    assert_eq!(error(read(&vec![0; MAX_FILE_BYTES + 1])), "fichier Khairan trop volumineux (plus de 32 Mo)");
     // Too many entries.
     let many: Vec<(String, Vec<u8>)> = (0..=MAX_ENTRIES).map(|i| (format!("x/{i}"), vec![])).collect();
     assert_eq!(
         error(read(&zip_of(&many.iter().map(|(n, d)| (n.as_str(), d.clone())).collect::<Vec<_>>()))),
-        format!("fichier Sténo trop complexe ({} fichiers internes)", MAX_ENTRIES + 1)
+        format!("fichier Khairan trop complexe ({} fichiers internes)", MAX_ENTRIES + 1)
     );
 }
 
@@ -611,34 +611,34 @@ fn meeting_fields_are_checked_and_cleaned() {
     let invalid = |edit: &dyn Fn(&mut serde_json::Value)| error(read(&meeting(edit)));
     assert_eq!(
         invalid(&|m| m["share_id"] = uuid::Uuid::new_v4().to_string().into()),
-        "fichier Sténo invalide : identifiant de partage invalide"
+        "fichier Khairan invalide : identifiant de partage invalide"
     );
-    assert_eq!(invalid(&|m| m["started_at"] = "2026-11-24 10h".into()), "fichier Sténo invalide : date invalide dans started_at");
-    assert_eq!(invalid(&|m| m["segments"][0]["ts"] = "".into()), "fichier Sténo invalide : date invalide dans segments");
-    assert_eq!(invalid(&|m| m["title"] = "x".repeat(501).into()), "fichier Sténo invalide : title trop long (plus de 500 caractères)");
+    assert_eq!(invalid(&|m| m["started_at"] = "2026-11-24 10h".into()), "fichier Khairan invalide : date invalide dans started_at");
+    assert_eq!(invalid(&|m| m["segments"][0]["ts"] = "".into()), "fichier Khairan invalide : date invalide dans segments");
+    assert_eq!(invalid(&|m| m["title"] = "x".repeat(501).into()), "fichier Khairan invalide : title trop long (plus de 500 caractères)");
     assert_eq!(
         invalid(&|m| m["segments"][0]["text"] = "x".repeat(20_001).into()),
-        "fichier Sténo invalide : segment trop long (plus de 20000 caractères)"
+        "fichier Khairan invalide : segment trop long (plus de 20000 caractères)"
     );
     assert_eq!(
         invalid(&|m| m["actions"] = serde_json::json!([{ "owner": "x".repeat(201), "text": "Publier" }])),
-        "fichier Sténo invalide : owner trop long (plus de 200 caractères)"
+        "fichier Khairan invalide : owner trop long (plus de 200 caractères)"
     );
     assert_eq!(
         invalid(&|m| m["decisions"] = serde_json::json!(vec![serde_json::json!({ "text": "Oui" }); MAX_ITEMS + 1])),
-        "fichier Sténo invalide : trop d'éléments dans decisions (plus de 5000)"
+        "fichier Khairan invalide : trop d'éléments dans decisions (plus de 5000)"
     );
     assert_eq!(
         invalid(&|m| m["summary"] = serde_json::json!({ "markdown": "x".repeat(MAX_SUMMARY_BYTES + 1) })),
-        "fichier Sténo invalide : summary trop long (plus de 2097152 octets)"
+        "fichier Khairan invalide : summary trop long (plus de 2097152 octets)"
     );
-    assert!(invalid(&|m| m["title"] = 42.into()).starts_with("fichier Sténo invalide : contenu de meetings/"));
+    assert!(invalid(&|m| m["title"] = 42.into()).starts_with("fichier Khairan invalide : contenu de meetings/"));
     // A cause that quotes the file is cut short and kept on one line.
     let quoted = invalid(&|m| m["segments"][0]["t0"] = format!("{}\n{}", "x".repeat(10_000), "forged line").into());
     assert!(quoted.chars().count() < 500 && !quoted.contains('\n'), "{quoted}");
     assert_eq!(
         crate::i18n_messages::localize("en", &invalid(&|m| m["title"] = "x".repeat(501).into())),
-        "invalid Sténo file: title too long (over 500 characters)"
+        "invalid Khairan file: title too long (over 500 characters)"
     );
 }
 
@@ -677,7 +677,7 @@ fn sentence_offsets_are_checked() {
         assert!(with(t0.clone(), t1.clone()).is_ok(), "{t0} {t1}");
     }
     for (t0, t1) in [(json!(-1.0), json!(2.0)), (json!(1.0), json!(-0.5)), (json!(5.0), json!(4.0)), (json!(-3), json!(null))] {
-        assert_eq!(error(with(t0, t1)), "fichier Sténo invalide : horodatage invalide dans segments");
+        assert_eq!(error(with(t0, t1)), "fichier Khairan invalide : horodatage invalide dans segments");
     }
     // JSON cannot carry a value that is not finite; the check stands anyway.
     assert!(offsets(Some(f64::NAN), None).is_err());
@@ -685,7 +685,7 @@ fn sentence_offsets_are_checked() {
     assert!(offsets(Some(1.0), Some(f64::NEG_INFINITY)).is_err());
     assert_eq!(
         crate::i18n_messages::localize("en", &error(with(json!(5.0), json!(4.0)))),
-        "invalid Sténo file: invalid timestamp in segments"
+        "invalid Khairan file: invalid timestamp in segments"
     );
 }
 
@@ -695,14 +695,14 @@ fn sentence_offsets_are_checked() {
 fn dates_in_the_future_and_meetings_ending_before_they_start_are_refused() {
     let valid = small_file();
     let now: jiff::Timestamp = "2026-12-02T12:00:00Z".parse().unwrap();
-    let future = "fichier Sténo invalide : date d'export dans le futur";
+    let future = "fichier Khairan invalide : date d'export dans le futur";
     assert!(read_at(&written_at(&valid, "2026-12-03T11:59:59Z"), now).is_ok(), "less than a day ahead: clocks drift");
     assert_eq!(error(read_at(&written_at(&valid, "2026-12-03T12:00:01Z"), now)), future);
     assert_eq!(error(read_at(&written_at(&valid, "2026-12-03T14:00:01+02:00"), now)), future);
     assert!(read_at(&written_at(&valid, "2001-01-01T00:00:00Z"), now).is_ok());
     // With the real clock.
     assert_eq!(error(read(&written_at(&valid, "2999-01-01T00:00:00Z"))), future);
-    assert_eq!(crate::i18n_messages::localize("en", future), "invalid Sténo file: export date in the future");
+    assert_eq!(crate::i18n_messages::localize("en", future), "invalid Khairan file: export date in the future");
 
     // The meeting starts at 2026-11-24T10:00:00+01:00; instants are compared, not texts.
     let ends = |end: &str| {
@@ -712,12 +712,12 @@ fn dates_in_the_future_and_meetings_ending_before_they_start_are_refused() {
             }
         }))
     };
-    let before = "fichier Sténo invalide : fin de réunion avant son début";
+    let before = "fichier Khairan invalide : fin de réunion avant son début";
     assert_eq!(error(ends("2026-11-24T09:59:59+01:00")), before);
     assert_eq!(error(ends("2026-11-24T08:59:59Z")), before);
     assert!(ends("2026-11-24T10:00:00+01:00").is_ok());
     assert!(ends("2026-11-24T09:30:00+00:00").is_ok(), "09:30 UTC is after 10:00 in UTC+1");
-    assert_eq!(crate::i18n_messages::localize("en", before), "invalid Sténo file: meeting ends before it starts");
+    assert_eq!(crate::i18n_messages::localize("en", before), "invalid Khairan file: meeting ends before it starts");
 }
 
 /// What the recipient would refuse in the sender's own data (an end of meeting before its start,
@@ -957,20 +957,20 @@ fn hostile_references_and_checks_are_refused() {
     );
     assert_eq!(m.actions[0].check.as_ref().map(|c| (c.evidence.as_deref(), c.url.as_deref())), Some((Some("Brouillon relu"), None)));
 
-    let bad_link = "fichier Sténo invalide : lien invalide dans refs";
+    let bad_link = "fichier Khairan invalide : lien invalide dans refs";
     for url in
         ["javascript:alert(1)", "http://tickets.example.test/NOVA-12", "https://user@tickets.example.test/NOVA-12", "file:///etc/hosts", ""]
     {
         assert_eq!(error(read_at(&with(link(url), json!([])), now)), bad_link, "{url}");
     }
     assert!(
-        error(read_at(&with(json!([{ "kind": "ticket" }]), json!([])), now)).starts_with("fichier Sténo invalide : contenu de meetings/")
+        error(read_at(&with(json!([{ "kind": "ticket" }]), json!([])), now)).starts_with("fichier Khairan invalide : contenu de meetings/")
     );
     let one = json!({ "url": "https://tickets.example.test/NOVA-12" });
     assert!(read_at(&with(json!(vec![one.clone(); MAX_REFS]), json!([])), now).is_ok());
     assert_eq!(
         error(read_at(&with(json!(vec![one; MAX_REFS + 1]), json!([])), now)),
-        "fichier Sténo invalide : trop d'éléments dans refs (plus de 500)"
+        "fichier Khairan invalide : trop d'éléments dans refs (plus de 500)"
     );
     for (field, max) in [("kind", MAX_REF_KEY), ("ref", MAX_REF_KEY), ("title", MAX_REF_TITLE), ("note", MAX_NOTE)] {
         let mut r = json!({ "url": "https://tickets.example.test/NOVA-12" });
@@ -979,7 +979,7 @@ fn hostile_references_and_checks_are_refused() {
         r[field] = "é".repeat(max + 1).into();
         assert_eq!(
             error(read_at(&with(json!([r]), json!([])), now)),
-            format!("fichier Sténo invalide : refs.{field} trop long (plus de {max} caractères)")
+            format!("fichier Khairan invalide : refs.{field} trop long (plus de {max} caractères)")
         );
     }
 
@@ -995,27 +995,27 @@ fn hostile_references_and_checks_are_refused() {
     for status in ["done", "in_progress", "not_started", "unknown"] {
         assert!(checked(&|c| c["status"] = status.into()).is_ok(), "{status}");
     }
-    assert_eq!(error(checked(&|c| c["status"] = "maybe".into())), "fichier Sténo invalide : statut inconnu dans check");
-    assert_eq!(error(checked(&|c| c["status"] = "Done".into())), "fichier Sténo invalide : statut inconnu dans check");
+    assert_eq!(error(checked(&|c| c["status"] = "maybe".into())), "fichier Khairan invalide : statut inconnu dans check");
+    assert_eq!(error(checked(&|c| c["status"] = "Done".into())), "fichier Khairan invalide : statut inconnu dans check");
     assert_eq!(
         error(checked(&|c| c["url"] = "http://tickets.example.test/NOVA-12".into())),
-        "fichier Sténo invalide : lien invalide dans check"
+        "fichier Khairan invalide : lien invalide dans check"
     );
     assert_eq!(
         error(checked(&|c| c["evidence"] = "é".repeat(MAX_NOTE + 1).into())),
-        "fichier Sténo invalide : check.evidence trop long (plus de 600 caractères)"
+        "fichier Khairan invalide : check.evidence trop long (plus de 600 caractères)"
     );
-    assert_eq!(error(checked(&|c| c["checked_at"] = "hier".into())), "fichier Sténo invalide : date invalide dans check.checked_at");
+    assert_eq!(error(checked(&|c| c["checked_at"] = "hier".into())), "fichier Khairan invalide : date invalide dans check.checked_at");
     // A day ahead of the reader's clock at most, as the export date.
-    let late = "fichier Sténo invalide : date trop tardive dans check.checked_at";
+    let late = "fichier Khairan invalide : date trop tardive dans check.checked_at";
     assert!(checked(&|c| c["checked_at"] = "2026-12-03T12:00:00Z".into()).is_ok());
     assert_eq!(error(checked(&|c| c["checked_at"] = "2026-12-03T12:00:01Z".into())), late);
     assert_eq!(error(checked(&|c| c["checked_at"] = "2999-01-01T00:00:00Z".into())), late);
     // Translated.
     let en = |msg: &str| crate::i18n_messages::localize("en", msg);
-    assert_eq!(en(bad_link), "invalid Sténo file: invalid link in refs");
-    assert_eq!(en("fichier Sténo invalide : statut inconnu dans check"), "invalid Sténo file: unknown status in check");
-    assert_eq!(en(late), "invalid Sténo file: date too late in check.checked_at");
+    assert_eq!(en(bad_link), "invalid Khairan file: invalid link in refs");
+    assert_eq!(en("fichier Khairan invalide : statut inconnu dans check"), "invalid Khairan file: unknown status in check");
+    assert_eq!(en(late), "invalid Khairan file: date too late in check.checked_at");
 }
 
 /// A newer export replaces the meeting's references with its own, and gives each action the file's
@@ -1134,10 +1134,10 @@ fn zip_bomb_is_refused() {
     let bomb = vec![b' '; usize::try_from(MAX_UNZIPPED_BYTES).unwrap() + 1];
     let file = zip_of(&[("manifest.json", entries[0].1.clone().into_bytes()), (entries[1].0.as_str(), bomb)]);
     assert!(file.len() < MAX_FILE_BYTES, "small once compressed: {}", file.len());
-    assert_eq!(error(read(&file)), "fichier Sténo trop volumineux une fois décompressé (plus de 128 Mo)");
+    assert_eq!(error(read(&file)), "fichier Khairan trop volumineux une fois décompressé (plus de 128 Mo)");
     // The manifest has its own, smaller, bound.
     let large = zip_of(&[("manifest.json", vec![b' '; usize::try_from(MAX_MANIFEST_BYTES).unwrap() + 1])]);
-    assert_eq!(error(read(&large)), "fichier Sténo trop volumineux une fois décompressé (plus de 1 Mo)");
+    assert_eq!(error(read(&large)), "fichier Khairan trop volumineux une fois décompressé (plus de 1 Mo)");
 }
 
 /// A list longer than its limit is not kept whole while it is read.
@@ -1156,7 +1156,7 @@ fn base64_and_file_name() {
     let valid = small_file();
     assert_eq!(decode_base64(&format!(" {}\n", encode_base64(&valid))).unwrap(), valid);
     assert!(error(decode_base64("@@@")).starts_with("contenu du fichier illisible (base64 attendu)"));
-    assert_eq!(error(decode_base64(&"A".repeat(MAX_INPUT_BYTES / 3 * 4 + 65))), "fichier Sténo trop volumineux (plus de 32 Mo)");
+    assert_eq!(error(decode_base64(&"A".repeat(MAX_INPUT_BYTES / 3 * 4 + 65))), "fichier Khairan trop volumineux (plus de 32 Mo)");
     assert_eq!(file_name(&meeting(ID, "Revue Nova", "done")), "2026-11-24-1000-revue-nova.steno");
 }
 
@@ -1188,7 +1188,7 @@ async fn api_round_trip() {
     let again = dispatch(&recipient, "import_meeting_file", json!({ "data": data })).await.unwrap();
     assert_eq!((again["status"].as_str(), again["meeting_id"].as_str()), (Some("existing"), Some(id)));
     let err = dispatch(&recipient, "inspect_meeting_file", json!({ "data": encode_base64(b"hello") })).await.unwrap_err();
-    assert_eq!(err, crate::api::ApiError::Failed("ce fichier n'est pas un fichier Sténo".into()));
+    assert_eq!(err, crate::api::ApiError::Failed("ce fichier n'est pas un fichier Khairan".into()));
 }
 
 /// A file saved by the sender (`write_meeting_file`, the app's save window) and opened by the
@@ -1246,7 +1246,7 @@ fn a_meeting_that_cannot_be_shared_is_not_saved() {
 fn a_path_is_read_only_when_it_is_a_steno_file_within_the_bound() {
     let dir = tempfile::tempdir().unwrap();
     let core = core();
-    let not_steno = "ce fichier n'est pas un fichier Sténo";
+    let not_steno = "ce fichier n'est pas un fichier Khairan";
     // Another extension, even holding a valid file.
     let zip = dir.path().join("revue.zip");
     std::fs::write(&zip, small_file()).unwrap();
@@ -1267,12 +1267,12 @@ fn a_path_is_read_only_when_it_is_a_steno_file_within_the_bound() {
     // One byte over the bound (a protected file's): refused without being read whole (a sparse file).
     let big = dir.path().join("big.steno");
     std::fs::File::create(&big).unwrap().set_len(MAX_INPUT_BYTES as u64 + 1).unwrap();
-    assert_eq!(error(read_file(&big)), "fichier Sténo trop volumineux (plus de 32 Mo)");
-    assert_eq!(error(core.open_meeting_file(&big, None)), "fichier Sténo trop volumineux (plus de 32 Mo)");
+    assert_eq!(error(read_file(&big)), "fichier Khairan trop volumineux (plus de 32 Mo)");
+    assert_eq!(error(core.open_meeting_file(&big, None)), "fichier Khairan trop volumineux (plus de 32 Mo)");
     // At the bound: read, then refused as a plain file over its own bound.
     std::fs::File::create(&big).unwrap().set_len(MAX_INPUT_BYTES as u64).unwrap();
     assert_eq!(read_file(&big).unwrap().len(), MAX_INPUT_BYTES);
-    assert_eq!(error(core.open_meeting_file(&big, None)), "fichier Sténo trop volumineux (plus de 32 Mo)");
+    assert_eq!(error(core.open_meeting_file(&big, None)), "fichier Khairan trop volumineux (plus de 32 Mo)");
     // At a plain file's bound: read, then refused by the format check.
     std::fs::File::create(&big).unwrap().set_len(MAX_FILE_BYTES as u64).unwrap();
     assert_eq!(read_file(&big).unwrap().len(), MAX_FILE_BYTES);
@@ -1287,7 +1287,7 @@ fn a_device_named_steno_is_not_read() {
     let dir = tempfile::tempdir().unwrap();
     let link = dir.path().join("endless.steno");
     std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
-    assert_eq!(error(read_file(&link)), "ce fichier n'est pas un fichier Sténo");
+    assert_eq!(error(read_file(&link)), "ce fichier n'est pas un fichier Khairan");
     // A link to a real file is followed.
     let target = dir.path().join("target.steno");
     std::fs::write(&target, small_file()).unwrap();
@@ -1312,7 +1312,7 @@ async fn api_open_from_a_path() {
     let out = dispatch(&core, "import_meeting_file", json!({ "data": opened["data"] })).await.unwrap();
     assert_eq!(out["status"], "created");
     let err = dispatch(&core, "open_meeting_file", json!({ "path": dir.path().join("notes.txt") })).await.unwrap_err();
-    assert_eq!(err, crate::api::ApiError::Failed("ce fichier n'est pas un fichier Sténo".into()));
+    assert_eq!(err, crate::api::ApiError::Failed("ce fichier n'est pas un fichier Khairan".into()));
     assert!(matches!(dispatch(&core, "open_meeting_file", json!({})).await, Err(crate::api::ApiError::InvalidArgument(_))));
     assert_eq!(dispatch(&core, "take_opened_files", json!({})).await.unwrap(), json!([]));
     assert_eq!(dispatch(&core, "save_meeting_file", json!({ "id": ID })).await.unwrap(), json!(null));
@@ -1369,7 +1369,7 @@ async fn api_protected_file_with_the_export_costs() {
     let recipient = english(core_of("Hugo Petit"));
     for cmd in ["inspect_meeting_file", "import_meeting_file"] {
         let err = dispatch(&recipient, cmd, json!({ "data": data })).await.unwrap_err();
-        assert_eq!(err, ApiError::PasswordRequired("this Sténo file is protected by a password".into()), "{cmd}");
+        assert_eq!(err, ApiError::PasswordRequired("this Khairan file is protected by a password".into()), "{cmd}");
         assert_eq!(err.code(), Some("password_required"));
     }
     let err = dispatch(&recipient, "inspect_meeting_file", json!({ "data": data, "password": "another password" })).await.unwrap_err();
@@ -1451,7 +1451,7 @@ fn a_protected_file_opens_only_with_its_password_and_unchanged() {
     let wrong = "mot de passe incorrect ou fichier endommagé";
     let none = core.inspect_meeting_file(&locked, None).unwrap_err();
     assert!(PasswordRequired::find(&none), "{none:#}");
-    assert_eq!(format!("{none:#}"), "ce fichier Sténo est protégé par un mot de passe");
+    assert_eq!(format!("{none:#}"), "ce fichier Khairan est protégé par un mot de passe");
     assert!(PasswordRequired::find(&core.import_meeting_file(&locked, None, &ImportOptions::default()).unwrap_err()));
     let other = core.import_meeting_file(&locked, Some("pas le bon mot"), &ImportOptions::default()).unwrap_err();
     assert_eq!(format!("{other:#}"), wrong);
@@ -1470,13 +1470,13 @@ fn a_protected_file_opens_only_with_its_password_and_unchanged() {
     }
     let mut magic = locked.clone();
     magic[0] ^= 1;
-    assert_eq!(error(core.inspect_meeting_file(&magic, Some(PASSWORD))), "ce fichier n'est pas un fichier Sténo");
+    assert_eq!(error(core.inspect_meeting_file(&magic, Some(PASSWORD))), "ce fichier n'est pas un fichier Khairan");
     assert_eq!((count(core.db(), "meetings"), count(core.db(), "meeting_shares")), (0, 0), "nothing written");
     let done = core.import_meeting_file(&locked, Some(PASSWORD), &ImportOptions::default()).unwrap();
     assert_eq!(done.status, ImportStatus::Created, "the untouched file still opens");
     let localize = |fr: &str| crate::i18n_messages::localize("en", fr);
     assert_eq!(localize(wrong), "wrong password or damaged file");
-    assert_eq!(localize(&format!("{none:#}")), "this Sténo file is protected by a password");
+    assert_eq!(localize(&format!("{none:#}")), "this Khairan file is protected by a password");
 }
 
 /// The costs a header asks for are checked before anything is derived, and before the password
@@ -1485,7 +1485,7 @@ fn a_protected_file_opens_only_with_its_password_and_unchanged() {
 #[test]
 fn costs_outside_the_bounds_are_refused_before_any_derivation() {
     let locked = protected(&small_file(), PASSWORD);
-    let refused = "fichier Sténo invalide : paramètres de chiffrement hors limites";
+    let refused = "fichier Khairan invalide : paramètres de chiffrement hors limites";
     let started = std::time::Instant::now();
     for (memory_kib, iterations, lanes) in [
         (4 * 1024 * 1024, 3, 1),
@@ -1505,7 +1505,7 @@ fn costs_outside_the_bounds_are_refused_before_any_derivation() {
         assert_eq!(error(unlock(&crafted, None)), refused, "{costs}: before the password is asked for");
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(2), "nothing derived: {:?}", started.elapsed());
-    assert_eq!(crate::i18n_messages::localize("en", refused), "invalid Sténo file: encryption parameters out of bounds");
+    assert_eq!(crate::i18n_messages::localize("en", refused), "invalid Khairan file: encryption parameters out of bounds");
     // The bounds themselves, and the export's costs, are accepted.
     for p in [crypt::KdfParams::MIN, crypt::KdfParams::EXPORT, crypt::KdfParams::MAX] {
         assert!(p.within_bounds(), "{p:?}");
@@ -1514,28 +1514,28 @@ fn costs_outside_the_bounds_are_refused_before_any_derivation() {
     assert_eq!(crypt::KdfParams::MAX, crypt::KdfParams { memory_kib: 256 * 1024, iterations: 10, parallelism: 4 });
 }
 
-/// The container's version is read first: an unknown one is refused with « update Sténo » (its
+/// The container's version is read first: an unknown one is refused with « update Khairan » (its
 /// header may differ), before the password is asked for. Version 0, a truncated file and an
 /// oversized one are refused too, and what a file decrypts to is never read as protected again.
 #[test]
 fn protected_file_versions_and_sizes() {
-    let update = "ce fichier vient d'une version plus récente de Sténo : mettez Sténo à jour";
+    let update = "ce fichier vient d'une version plus récente de Khairan : mettez Khairan à jour";
     let newer = [&b"STENOENC\x02"[..], &[0; 100]].concat();
     assert_eq!(error(unlock(&newer, Some(PASSWORD))), update);
     assert_eq!(error(core().inspect_meeting_file(&newer, None)), update);
     assert_eq!(error(unlock(b"STENOENC\xff", None)), update, "nothing after the version byte");
     let zero = [&b"STENOENC\x00"[..], &[0; 100]].concat();
-    assert_eq!(error(unlock(&zero, Some(PASSWORD))), "ce fichier n'est pas un fichier Sténo");
+    assert_eq!(error(unlock(&zero, Some(PASSWORD))), "ce fichier n'est pas un fichier Khairan");
     let locked = protected(&small_file(), PASSWORD);
     for len in [8, crypt::HEADER_LEN, crypt::OVERHEAD - 1] {
-        assert_eq!(error(unlock(&locked[..len], Some(PASSWORD))), "fichier Sténo invalide : fichier chiffré tronqué", "{len} bytes");
+        assert_eq!(error(unlock(&locked[..len], Some(PASSWORD))), "fichier Khairan invalide : fichier chiffré tronqué", "{len} bytes");
     }
     let mut big = locked.clone();
     big.resize(MAX_INPUT_BYTES + 1, 0);
-    assert_eq!(error(unlock(&big, Some(PASSWORD))), "fichier Sténo trop volumineux (plus de 32 Mo)");
+    assert_eq!(error(unlock(&big, Some(PASSWORD))), "fichier Khairan trop volumineux (plus de 32 Mo)");
     assert_eq!(MAX_INPUT_BYTES, MAX_FILE_BYTES + 77);
     let twice = protected(&locked, PASSWORD);
-    assert_eq!(error(unlock(&twice, Some(PASSWORD))), "ce fichier n'est pas un fichier Sténo");
+    assert_eq!(error(unlock(&twice, Some(PASSWORD))), "ce fichier n'est pas un fichier Khairan");
 }
 
 /// A password has 8 to 1,024 characters (not bytes), any Unicode, and is used as typed. At export,
@@ -1637,11 +1637,11 @@ fn chapters_of_a_file_are_checked() {
     let past = file.meetings[0].segments.len();
     assert_eq!(
         error(read(&with(serde_json::json!([{ "segment": past, "title": "Ailleurs" }])))),
-        "fichier Sténo invalide : chapitre hors de la transcription"
+        "fichier Khairan invalide : chapitre hors de la transcription"
     );
     assert_eq!(
         crate::i18n_messages::localize("en", &error(read(&with(serde_json::json!([{ "segment": past, "title": "Ailleurs" }]))))),
-        "invalid Sténo file: chapter outside the transcript"
+        "invalid Khairan file: chapter outside the transcript"
     );
 }
 

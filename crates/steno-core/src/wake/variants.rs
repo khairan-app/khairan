@@ -223,20 +223,20 @@ mod tests {
     #[test]
     fn steno_neighbours_are_forbidden() {
         for w in ["créneau", "creneaux", "scénario", "stylo", "ténor", "stéréo", "sténographie", "sténotypie"] {
-            assert!(conflict("Sténo", w, &[], "fr").is_some(), "{w} should be refused");
+            assert!(conflict("Khairan", w, &[], "fr").is_some(), "{w} should be refused");
         }
         // One letter away from a forbidden word.
-        assert!(conflict("Sténo", "stenor", &[], "fr").is_some());
-        assert!(conflict("Sténo", "scenarion", &[], "fr").is_some());
+        assert!(conflict("Khairan", "stenor", &[], "fr").is_some());
+        assert!(conflict("Khairan", "scenarion", &[], "fr").is_some());
     }
 
     #[test]
     fn steno_variants_stay_usable() {
-        let g = generate("Sténo");
-        let c = check("Sténo", &g, &[], "fr");
+        let g = generate("Khairan");
+        let c = check("Khairan", &g, &[], "fr");
         assert!(c.rejected.is_empty(), "variants of the default wake word refused: {c:?}");
         for v in ["stenos", "esteno", "stenau", "stenot"] {
-            assert!(conflict("Sténo", v, &[], "fr").is_none(), "{v} should stay usable");
+            assert!(conflict("Khairan", v, &[], "fr").is_none(), "{v} should stay usable");
         }
     }
 

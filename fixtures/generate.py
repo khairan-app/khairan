@@ -3,7 +3,7 @@
 sidecar protocol format (docs/contracts.md §2). Deterministic (fixed seed).
 
 Required content (PLAN §11): APP-… tickets, ms-booking service, one decision, two actions,
-a voice command, a private sentence, trap words close to « Sténo » ("scénario", "stylo",
+a voice command, a private sentence, trap words close to « Khairan » ("scénario", "stylo",
 "sténographie"), an echo, and a command spoken by another participant (them channel).
 """
 import json
@@ -39,9 +39,9 @@ SCRIPTED = {
           ("them", "Sur le tableau, au stylo, on a listé les abonnements famille.")],
     480: [("them", "On regarde le ticket APP-1234 ensemble ?"),
           ("me@echo", "On regarde le ticket APP-1234 ensemble ?")],
-    640: [("me", "Sténo, cherche les erreurs Datadog sur ms-booking depuis hier."),
+    640: [("me", "Khairan, cherche les erreurs Datadog sur ms-booking depuis hier."),
           ("them", "Ah oui bonne idée, on a eu des 500 cette nuit.")],
-    760: [("them", "Sténo, cherche le runbook de ms-pricing."),
+    760: [("them", "Khairan, cherche le runbook de ms-pricing."),
           ("me", "Ah non, ça c'est moi qui déclenche, pas toi !")],
     900: [("them", "Pour l'export Brindille, le APP-1302, on attend toujours le format du fichier."),
           ("me", "Je m'occupe de mettre à jour la page Confluence sur l'export Brindille d'ici jeudi.")],
@@ -51,10 +51,10 @@ SCRIPTED = {
            ("me", "D'accord, décision actée : on garde le verrou dans ms-booking jusqu'à la v2.")],
     1500: [("me", "Marie, tu peux corriger le APP-1234 d'ici vendredi ?"),
            ("them", "Oui, je m'en occupe, je corrige le APP-1234 pour vendredi.")],
-    1700: [("them", "Au fait, l'outil Sténo dont tu parlais, tu l'utilises pour quoi exactement ?"),
+    1700: [("them", "Au fait, l'outil Khairan dont tu parlais, tu l'utilises pour quoi exactement ?"),
            ("me", "Pour prendre des notes, comme une sténographie, c'est devenu une de mes habitudes."),
            ("me", "On a vu le steno hier, cherche pas plus loin.")],
-    2000: [("me", "Sténo, note que Marie relance le support Brindille."),
+    2000: [("me", "Khairan, note que Marie relance le support Brindille."),
            ("them", "Je relancerai le support Brindille cet après-midi.")],
     2600: [("them", "Bon, je crois qu'on a fait le tour."), ("me", "Merci à tous, bonne journée !"),
            ("them", "Merci, à demain.")],

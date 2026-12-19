@@ -615,8 +615,8 @@ fn project_template_round_trip() {
     let toml = core.export_project(p).unwrap();
     assert!(toml.contains("Client Acme") && toml.contains("language = \"en\"") && toml.contains("codex"));
     assert!(!toml.contains("repo_ids") && !toml.contains("connectors"), "{toml}");
-    assert!(toml.starts_with("# Modèle de projet Sténo (sans dépôts, connecteurs, documents ni réunions)\n# Exporté le "), "{toml}");
-    // The format version is the first key; an earlier Sténo reads the template as before.
+    assert!(toml.starts_with("# Modèle de projet Khairan (sans dépôts, connecteurs, documents ni réunions)\n# Exporté le "), "{toml}");
+    // The format version is the first key; an earlier Khairan reads the template as before.
     assert_eq!(toml.lines().find(|l| !l.starts_with('#') && !l.trim().is_empty()), Some("steno_format = 1"), "{toml}");
     let earlier: ProjectTemplate = toml::from_str(&toml).unwrap();
     assert_eq!((earlier.name.as_str(), earlier.language.as_deref()), ("Acme", Some("en")));
@@ -650,7 +650,7 @@ fn project_template_round_trip() {
     assert_eq!(core.list_projects(true).unwrap().len(), before, "a refused import leaves nothing behind");
 }
 
-/// A template is read within its bounds: refused over its size or from a newer Sténo (nothing
+/// A template is read within its bounds: refused over its size or from a newer Khairan (nothing
 /// is created), its name kept on one line and its context without control characters.
 #[test]
 fn imported_template_is_bounded_and_cleaned() {
@@ -662,7 +662,7 @@ fn imported_template_is_bounded_and_cleaned() {
     assert_eq!(crate::i18n_messages::localize("en", &e), "project template too large (over 256 KB)");
     for newer in ["steno_format = 2\nname = \"Nova\"\n", "steno_format = 99\nname = \"Nova\"\n"] {
         let e = core.import_project(newer).unwrap_err().to_string();
-        assert_eq!(e, "ce fichier vient d'une version plus récente de Sténo : mettez Sténo à jour", "{newer}");
+        assert_eq!(e, "ce fichier vient d'une version plus récente de Khairan : mettez Khairan à jour", "{newer}");
     }
     let e = core.import_project("steno_format = 0\nname = \"Nova\"\n").unwrap_err().to_string();
     assert_eq!(e, "version de format invalide (steno_format)");
@@ -1218,7 +1218,7 @@ fn project_exported_as_markdown() {
     core.save_settings(s).unwrap();
     let md = core.export_project_markdown(p).unwrap();
     for part in [
-        "_Exported from Sténo on ",
+        "_Exported from Khairan on ",
         "## Base context\n\nRefonte de l'export.",
         "## Project status (",
         "## Pending actions\n\n- **Léa** — Publier la note — 2026-12-04 (2026-11-24)\n  - Agent check: not started — [",
@@ -1229,7 +1229,7 @@ fn project_exported_as_markdown() {
     ] {
         assert!(md.contains(part), "missing {part:?} in:\n{md}");
     }
-    assert!(core.export_project(p).unwrap().starts_with("# Sténo project template (no repositories"));
+    assert!(core.export_project(p).unwrap().starts_with("# Khairan project template (no repositories"));
     assert_eq!(core.export_project_markdown(9999).unwrap_err().to_string(), "projet introuvable");
 
     // A confidential meeting (with a local summary, D-001) is left out of the export: its

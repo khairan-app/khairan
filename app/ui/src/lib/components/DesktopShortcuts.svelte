@@ -1,6 +1,6 @@
 <script lang="ts">
   // Linux (Wayland) : les raccourcis globaux de l'app ne fonctionnent pas. Les mêmes actions
-  // existent en ligne de commande, transmises à Sténo déjà lancé : on affiche les commandes à
+  // existent en ligne de commande, transmises à Khairan déjà lancé : on affiche les commandes à
   // lier dans les raccourcis personnalisés du bureau (GNOME : Paramètres › Clavier).
   // Affiché seulement quand les raccourcis globaux sont indisponibles, sauf `always`.
   // With `always` (Settings → Permissions), an X11 session whose shortcuts work is told so (#418).
@@ -25,7 +25,7 @@
     { flag: '--aside', label: tk('Aparté (activer / désactiver)'), key: 'aside' },
     { flag: '--note', label: tk('Note rapide'), key: 'quick_note' },
     { flag: '--mark', label: tk('Marquer ce moment'), key: 'mark' },
-    { flag: '--show', label: tk('Afficher Sténo'), key: null },
+    { flag: '--show', label: tk('Afficher Khairan'), key: null },
   ] as const;
 
   const visible = $derived(isLinux && !!perms && (always || !globalShortcutsUsable(perms)));
@@ -41,11 +41,11 @@
     <p class="small">
       <Icon name="info" size={13} />
       {#if perms?.session === 'wayland'}
-        {t('Session Wayland : les raccourcis globaux de Sténo ne fonctionnent pas. Créez-les dans Paramètres › Clavier › Raccourcis personnalisés, avec ces commandes (Sténo doit être lancé) :')}
+        {t('Session Wayland : les raccourcis globaux de Khairan ne fonctionnent pas. Créez-les dans Paramètres › Clavier › Raccourcis personnalisés, avec ces commandes (Khairan doit être lancé) :')}
       {:else if perms?.global_shortcuts === true}
-        {t('Les raccourcis globaux de Sténo fonctionnent. Vous pouvez aussi lier ces commandes dans les raccourcis personnalisés du bureau, par exemple pour utiliser d’autres touches, mais pas celles de Sténo (les deux raccourcis se gêneraient) :')}
+        {t('Les raccourcis globaux de Khairan fonctionnent. Vous pouvez aussi lier ces commandes dans les raccourcis personnalisés du bureau, par exemple pour utiliser d’autres touches, mais pas celles de Khairan (les deux raccourcis se gêneraient) :')}
       {:else}
-        {t('Raccourcis globaux indisponibles. Créez-les dans les raccourcis personnalisés du bureau, avec ces commandes (Sténo doit être lancé) :')}
+        {t('Raccourcis globaux indisponibles. Créez-les dans les raccourcis personnalisés du bureau, avec ces commandes (Khairan doit être lancé) :')}
       {/if}
     </p>
     <ul>

@@ -149,7 +149,7 @@ const MAX_USER_POLICY_BYTES: u64 = 256 * 1024;
 const MAX_USER_POLICY_ENTRIES: usize = 1_000;
 /// Longest entry of a user's `policy.toml`, in characters.
 const MAX_USER_POLICY_ENTRY_CHARS: usize = 200;
-/// Largest policy file read by `policy-hook`, in bytes. Sténo writes it for each run: the user's
+/// Largest policy file read by `policy-hook`, in bytes. Khairan writes it for each run: the user's
 /// policy, the readable folders and their exclusions.
 const MAX_RUN_POLICY_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -326,7 +326,7 @@ impl ReadOnlyPolicy {
         if let Some(rest) = tool_name.strip_prefix("mcp__") {
             let (server, tool) = rest.split_once("__").unwrap_or((rest, ""));
             if server.is_empty() || !self.allowed_mcp_servers.iter().any(|s| mcp_server_id(s) == server) {
-                return Decision::Deny(format!("connecteur « {server} » non activé dans Sténo"));
+                return Decision::Deny(format!("connecteur « {server} » non activé dans Khairan"));
             }
             if let Some(r) = self.mcp_tool_denied(server, tool) {
                 return Decision::Deny(r);

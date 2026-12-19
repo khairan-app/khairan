@@ -25,7 +25,7 @@
 //!
 //! A password is used as typed: 8 to 1,024 characters, any Unicode, neither trimmed nor
 //! normalized. The derived key is wiped from memory once used, and so are the password buffers
-//! Sténo owns ([`Password`]).
+//! Khairan owns ([`Password`]).
 
 use super::{MAX_FILE_BYTES, invalid, too_large};
 use crate::inbound;
@@ -80,7 +80,7 @@ impl PasswordRequired {
 
 impl fmt::Display for PasswordRequired {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ce fichier Sténo est protégé par un mot de passe")
+        f.write_str("ce fichier Khairan est protégé par un mot de passe")
     }
 }
 
@@ -198,7 +198,7 @@ pub(crate) fn encrypt_with(plain: &[u8], password: &str, params: KdfParams) -> R
     let cipher = cipher(password, &salt, params)?;
     let sealed = cipher
         .encrypt(&nonce, Payload { msg: plain, aad: &out })
-        .map_err(|_too_long| anyhow!("chiffrement du fichier Sténo impossible"))?;
+        .map_err(|_too_long| anyhow!("chiffrement du fichier Khairan impossible"))?;
     out.extend_from_slice(&sealed);
     Ok(out)
 }
@@ -220,7 +220,7 @@ fn header(bytes: &[u8]) -> Result<Header> {
         return Err(invalid("fichier chiffré tronqué".into()));
     };
     if version == 0 {
-        bail!("ce fichier n'est pas un fichier Sténo");
+        bail!("ce fichier n'est pas un fichier Khairan");
     }
     // A newer container may have another header: its version first.
     inbound::version::check_format_version(u64::from(version), u32::from(VERSION))?;

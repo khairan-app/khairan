@@ -183,7 +183,7 @@
     </li>
   {/each}
 </ul>
-<p class="small faint">{t('Sous Linux, aucune autorisation n’est à accorder : Sténo capte le micro et le son des apps par le serveur son.')}</p>
+<p class="small faint">{t('Sous Linux, aucune autorisation n’est à accorder : Khairan capte le micro et le son des apps par le serveur son.')}</p>
 {:else if windows}
 <ul class="perms">
   {#each WINDOWS_ROWS as r (r.kind)}
@@ -208,7 +208,7 @@
     </li>
   {/each}
 </ul>
-<p class="small faint">{t('Sous Windows, seul le micro demande une autorisation : Sténo capte le son des apps de l’appel sans autorisation.')}</p>
+<p class="small faint">{t('Sous Windows, seul le micro demande une autorisation : Khairan capte le son des apps de l’appel sans autorisation.')}</p>
 {:else}
 <ul class="perms">
   {#each ROWS as r (r.kind)}
@@ -223,9 +223,9 @@
         </p>
         <p class="small muted">{t(r.why)}</p>
         {#if v === 'denied'}
-          <p class="small hint">{t('macOS ne redemandera pas : cochez Sténo dans Réglages Système → Confidentialité et sécurité → {pane}.', { pane: t(r.pane) })}</p>
+          <p class="small hint">{t('macOS ne redemandera pas : cochez Khairan dans Réglages Système → Confidentialité et sécurité → {pane}.', { pane: t(r.pane) })}</p>
         {:else if v === 'unknown' && asked[r.kind]}
-          <p class="small hint">{t('Aucune fenêtre ? Ouvrez les Réglages Système et cochez Sténo dans « {pane} ».', { pane: t(r.pane) })}</p>
+          <p class="small hint">{t('Aucune fenêtre ? Ouvrez les Réglages Système et cochez Khairan dans « {pane} ».', { pane: t(r.pane) })}</p>
         {/if}
       </div>
       <div class="acts">

@@ -1,5 +1,5 @@
 //! A page per participant (issue #1035): the meetings a person was in, the actions they still
-//! owe and the decisions of those meetings, gathered from what Sténo already stores (calendar
+//! owe and the decisions of those meetings, gathered from what Khairan already stores (calendar
 //! guests, named speakers, action owners). No AI call, no lookup elsewhere (no photo, contact or
 //! company), nothing sent: the page stays on the computer, so it lists confidential meetings too,
 //! and `steno mcp` never reads it. A person is a name compared without case, accents and

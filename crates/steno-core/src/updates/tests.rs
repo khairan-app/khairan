@@ -673,7 +673,7 @@ const SIGNING_SCRIPT: &str = include_str!("../../../../scripts/local-signing.sh"
 
 #[test]
 fn signing_key_is_never_usable_without_a_prompt() {
-    // macOS grants Sténo's permissions to any app with its identifier signed with this key:
+    // macOS grants Khairan's permissions to any app with its identifier signed with this key:
     // no program may use the key silently, and install.sh never runs an older script that did.
     assert!(!SIGNING_SCRIPT.contains("-T /usr/bin/codesign") && !SIGNING_SCRIPT.contains("security import \"$TMP/identity.p12\" -A"));
     assert!(INSTALL_SCRIPT.contains("if grep -q -- '-T /usr/bin/codesign' \"$TMP/pkg/local-signing.sh\"; then"));
@@ -831,7 +831,7 @@ fn official_repository() {
     }
 }
 
-/// A clone of the repository Sténo lived in up to 1.0.1 moves to GetSteno with the same
+/// A clone of the repository Khairan lived in up to 1.0.1 moves to GetSteno with the same
 /// protocol, user, port and suffix (D-010); any other address stays as it is.
 #[test]
 fn a_clone_of_the_legacy_repository_moves_to_getsteno() {
@@ -1102,7 +1102,7 @@ fn tag_signed_by_a_release_key() {
     assert!(verify_tag(&repo, "v9.9.9", &only_checksums).unwrap_err().to_string().contains("aucune clé"));
     assert!(verify_tag(&repo, "v9.9.8", &signers).unwrap_err().to_string().contains("signé"));
     assert!(verify_tag(&repo, "v9.9.7", &signers).unwrap_err().to_string().contains("n'est pas signé"));
-    assert!(verify_tag(&repo, "v9.9.9", RELEASE_SIGNERS).is_err(), "key unknown to Sténo: refused");
+    assert!(verify_tag(&repo, "v9.9.9", RELEASE_SIGNERS).is_err(), "key unknown to Khairan: refused");
     assert!(verify_tag(&repo, "v0.0.0", &signers).is_err());
     let e = verify_tag(&repo, "v9.9.6", &signers).unwrap_err().to_string();
     assert!(e.contains("renommé"), "old signed tag published again under another name: {e}");
@@ -1297,7 +1297,7 @@ fn release(tag: &str) -> Release {
 
 /// An update installed and waiting for a restart (as `install` leaves it).
 fn installed(inner: &Inner, version: &str) -> Option<String> {
-    let message = Some(format!("Sténo {version} est installé : redémarrez pour l'utiliser."));
+    let message = Some(format!("Khairan {version} est installé : redémarrez pour l'utiliser."));
     let mut u = inner.update.lock().unwrap();
     u.latest = Some(version.into());
     u.available = true;

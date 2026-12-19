@@ -289,7 +289,7 @@ describe('cleanSnippet', () => {
 
 describe('stripLeadingIcon', () => {
   it('retire le pictogramme de tête', () => {
-    expect(stripLeadingIcon('⚠️ « Sténo » n’a qu’une syllabe')).toBe('« Sténo » n’a qu’une syllabe');
+    expect(stripLeadingIcon('⚠️ « Khairan » n’a qu’une syllabe')).toBe('« Khairan » n’a qu’une syllabe');
     expect(stripLeadingIcon('Sans icône')).toBe('Sans icône');
   });
 });

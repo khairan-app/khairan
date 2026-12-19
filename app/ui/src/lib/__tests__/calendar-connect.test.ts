@@ -118,7 +118,7 @@ describe('connecting the calendar', () => {
     expect(mocks.openPermissionSettings).toHaveBeenCalledWith('calendar');
     expect(mocks.requestPermission).toHaveBeenCalledTimes(1);
 
-    // The user turns Sténo on in System Settings and comes back.
+    // The user turns Khairan on in System Settings and comes back.
     calendar = 'granted';
     await settle(1000);
     expect(events()).toEqual(['Revue Nova']);

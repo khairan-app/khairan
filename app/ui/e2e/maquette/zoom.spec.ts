@@ -183,7 +183,7 @@ test('narrow window: listening can be stopped, and the requests panel can be scr
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
   await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toBeInViewport();
   await expect(live.getByRole('region', { name: 'Transcription en direct' })).toBeInViewport();
-  const ask = live.getByLabel('Demander à Sténo');
+  const ask = live.getByLabel('Demander à Khairan');
   await ask.scrollIntoViewIfNeeded();
   await expect(ask).toBeInViewport();
 });

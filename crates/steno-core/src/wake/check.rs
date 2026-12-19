@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn default_wake_word_is_accepted() {
-        let c = check_wake_word("Sténo", false, None, "fr").unwrap();
+        let c = check_wake_word("Khairan", false, None, "fr").unwrap();
         assert!(c.errors.is_empty(), "{c:?}");
         assert!(c.warnings.is_empty(), "{c:?}");
         let c = check_wake_word("Créneau", false, None, "fr").unwrap();

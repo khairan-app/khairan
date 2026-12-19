@@ -48,7 +48,7 @@ pub(super) fn fail_closed(f: impl FnOnce() -> i32) -> i32 {
         Ok(0) => 0,
         Ok(_) => 2,
         Err(_) => {
-            let _ = writeln!(std::io::stderr(), "Refusé par Sténo (lecture seule) : erreur interne du crochet");
+            let _ = writeln!(std::io::stderr(), "Refusé par Khairan (lecture seule) : erreur interne du crochet");
             2
         }
     }
@@ -74,7 +74,7 @@ pub(super) fn within(time: std::time::Duration, f: impl FnOnce() -> i32 + Send +
     match spawned.ok().and_then(|_| rx.recv_timeout(time).ok()) {
         Some(code) => code,
         None => {
-            let _ = writeln!(std::io::stderr(), "Refusé par Sténo (lecture seule) : le crochet n'a pas pu répondre à temps");
+            let _ = writeln!(std::io::stderr(), "Refusé par Khairan (lecture seule) : le crochet n'a pas pu répondre à temps");
             2
         }
     }
@@ -87,7 +87,7 @@ pub fn hook_entry(policy_path: &Path) -> i32 {
     let policy_path = policy_path.to_path_buf();
     let code = within(ANSWER_WITHIN, move || {
         let Ok(buf) = crate::inbound::bytes::read_bounded(std::io::stdin(), MAX_TOOL_CALL_BYTES) else {
-            let _ = writeln!(std::io::stderr(), "Sténo : appel d'outil illisible, refusé");
+            let _ = writeln!(std::io::stderr(), "Khairan : appel d'outil illisible, refusé");
             return 2;
         };
         hook_main(&policy_path, &String::from_utf8_lossy(&buf))
@@ -106,12 +106,12 @@ pub(crate) fn hook_main(policy_path: &Path, stdin: &str) -> i32 {
         let policy = match ReadOnlyPolicy::read_from(policy_path) {
             Ok(p) => p,
             Err(e) => {
-                let _ = writeln!(std::io::stderr(), "Sténo : politique illisible ({e}), outil refusé");
+                let _ = writeln!(std::io::stderr(), "Khairan : politique illisible ({e}), outil refusé");
                 return 2;
             }
         };
         let Ok(v) = serde_json::from_str::<serde_json::Value>(stdin) else {
-            let _ = writeln!(std::io::stderr(), "Sténo : appel d'outil illisible, refusé");
+            let _ = writeln!(std::io::stderr(), "Khairan : appel d'outil illisible, refusé");
             return 2;
         };
         let tool = v.get("tool_name").and_then(|t| t.as_str()).unwrap_or("");
@@ -131,7 +131,7 @@ pub(crate) fn hook_main(policy_path: &Path, stdin: &str) -> i32 {
         match decision {
             Decision::Allow => 0,
             Decision::Deny(reason) => {
-                let _ = writeln!(std::io::stderr(), "Refusé par Sténo (lecture seule) : {reason}");
+                let _ = writeln!(std::io::stderr(), "Refusé par Khairan (lecture seule) : {reason}");
                 2
             }
         }

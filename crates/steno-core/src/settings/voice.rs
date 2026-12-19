@@ -42,7 +42,7 @@ pub(crate) fn default_verbs() -> BTreeMap<String, Vec<String>> {
 impl Default for VoiceSettings {
     fn default() -> Self {
         VoiceSettings {
-            wake_word: "Sténo".into(),
+            wake_word: "Khairan".into(),
             strict: false,
             prefixes: vec!["ok".into(), "dis".into(), "hey".into()],
             variants: vec![],

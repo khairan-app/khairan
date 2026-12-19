@@ -251,7 +251,7 @@ describe('sharing the meetings or projects checked in a list', () => {
     expect(mocks.previewShareSelection).toHaveBeenCalledWith({ projectIds: [1, 2, 5] });
     const d = shareDialog();
     expect(d.querySelector('h2')?.textContent).toBe('Partager 3 projets');
-    expect(d.textContent).toContain('Chaque projet devient un fichier Sténo');
+    expect(d.textContent).toContain('Chaque projet devient un fichier Khairan');
     expect(d.querySelector('[aria-label="Éléments laissés de côté"]')?.textContent).toContain('Secret — confidentiel');
     const meetingsLeft = d.querySelector('[aria-label="Réunions laissées de côté"]')!;
     expect(meetingsLeft.textContent).toContain('1 réunion de ces projets laissée de côté :');
@@ -264,14 +264,14 @@ describe('sharing the meetings or projects checked in a list', () => {
   });
 });
 
-describe('opening an archive of Sténo files', () => {
+describe('opening an archive of Khairan files', () => {
   const archive: ArchivePreview = {
     files: [
       { name: 'a.steno', preview: meetingPreview(1), error: null },
       { name: 'b.steno', preview: meetingPreview(2, { existing: { meeting_id: 'mine', newer: false, from: null, merged: false } }), error: null },
       { name: 'c.steno', preview: meetingPreview(3, { existing: { meeting_id: 'older', newer: true, from: 'Inès', merged: false } }), error: null },
       { name: 'nova.steno', preview: projectPreview, error: null },
-      { name: 'broken.steno', preview: null, error: 'Ce fichier n’est pas un fichier Sténo.' },
+      { name: 'broken.steno', preview: null, error: 'Ce fichier n’est pas un fichier Khairan.' },
     ],
   };
   const outcome: ArchiveImportOutcome = {
@@ -283,7 +283,7 @@ describe('opening an archive of Sténo files', () => {
         name: 'nova.steno', meeting: null, error: null,
         project: { project_id: 9, project_created: false, meetings: [{ meeting_id: 'new-4', status: 'created' }, { meeting_id: 'new-5', status: 'created' }] },
       },
-      { name: 'broken.steno', meeting: null, project: null, error: 'Ce fichier n’est pas un fichier Sténo.' },
+      { name: 'broken.steno', meeting: null, project: null, error: 'Ce fichier n’est pas un fichier Khairan.' },
     ],
   };
 
@@ -299,8 +299,8 @@ describe('opening an archive of Sténo files', () => {
     expect(d.querySelector('h2')?.textContent).toBe('Importer une archive');
     const text = d.textContent ?? '';
     for (const fact of [
-      '5 fichiers Sténo', '1 illisible', 'Transcriptions incluses', 'Envoyée par Camille Durand', 'Nom saisi par l’expéditeur, non vérifié.',
-      'Synthetic review 1', 'Synthetic Nova', '2 réunions', 'broken.steno', 'Ce fichier n’est pas un fichier Sténo.',
+      '5 fichiers Khairan', '1 illisible', 'Transcriptions incluses', 'Envoyée par Camille Durand', 'Nom saisi par l’expéditeur, non vérifié.',
+      'Synthetic review 1', 'Synthetic Nova', '2 réunions', 'broken.steno', 'Ce fichier n’est pas un fichier Khairan.',
       'Chaque projet devient un nouveau projet, ou rejoint celui déjà importé',
     ]) {
       expect(text).toContain(fact);
@@ -329,13 +329,13 @@ describe('opening an archive of Sténo files', () => {
     expect(router.route.path).toBe('/meetings');
     const said = toasts.list.map((x) => x.text);
     expect(said).toContain('Archive importée : 3 réunions importées, 1 déjà présente, 1 mise à jour.');
-    expect(said).toContain('Non importé : broken.steno (Ce fichier n’est pas un fichier Sténo.)');
+    expect(said).toContain('Non importé : broken.steno (Ce fichier n’est pas un fichier Khairan.)');
   });
 
   it('asks for the password of a protected archive, then imports with it; refuses a too large one before reading it', async () => {
     const PASSWORD = 'synthétique-42';
     mocks.inspectArchive.mockImplementation(async (_data: string, password?: string) => {
-      if (password === undefined) throw new ApiError('Ce fichier Sténo est protégé par un mot de passe.', 'password_required');
+      if (password === undefined) throw new ApiError('Ce fichier Khairan est protégé par un mot de passe.', 'password_required');
       if (password !== PASSWORD) throw new ApiError('Mot de passe incorrect ou fichier endommagé.');
       return { files: [archive.files[0]] };
     });

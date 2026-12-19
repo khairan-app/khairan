@@ -1,5 +1,5 @@
 // Detailed notice for meeting participants (#1009): longer than the consent message copied into the
-// call's chat, meant for a meeting invitation. It says what Sténo does with their words, how long
+// call's chat, meant for a meeting invitation. It says what Khairan does with their words, how long
 // it is kept (from the user's retention settings) and how to ask for deletion. The README's
 // "Telling participants" section shows the same text: keep both in sync. Not legal advice.
 
@@ -19,7 +19,7 @@ function fr(p: Retention): string {
   return [
     'Information : transcription de cette réunion',
     '',
-    'J’utilise Sténo, un assistant de réunion, pour transcrire cette réunion et en préparer le compte rendu.',
+    'J’utilise Khairan, un assistant de réunion, pour transcrire cette réunion et en préparer le compte rendu.',
     '',
     '- La transcription se fait sur mon ordinateur : l’audio ne le quitte jamais.',
     '- Seul le texte est envoyé, et uniquement à l’assistant IA que j’ai choisi, pour rédiger le compte rendu.',
@@ -41,7 +41,7 @@ function en(p: Retention): string {
   return [
     'Notice: this meeting is transcribed',
     '',
-    'I use Sténo, a meeting assistant, to transcribe this meeting and prepare its minutes.',
+    'I use Khairan, a meeting assistant, to transcribe this meeting and prepare its minutes.',
     '',
     '- Transcription runs on my computer: the audio never leaves it.',
     '- Only text is sent, and only to the AI assistant I chose, to write the minutes.',

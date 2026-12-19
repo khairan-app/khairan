@@ -1,7 +1,7 @@
 <script lang="ts">
   // Extracts of a meeting or of a project (issue #947): each one's title or times, its first
   // sentences, a link to the transcript at its first sentence, and its menu (copy, save, share as a
-  // Sténo file, export the audio when the meeting's is kept, rename, delete). Keyboard: the link and the menu button are Tab stops; the menu
+  // Khairan file, export the audio when the meeting's is kept, rename, delete). Keyboard: the link and the menu button are Tab stops; the menu
   // follows the WAI-ARIA menu button pattern.
   import type { Extract, Meeting, MeetingAudio } from '../types';
   import { href } from '../router.svelte';

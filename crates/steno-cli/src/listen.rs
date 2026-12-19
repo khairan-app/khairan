@@ -26,7 +26,7 @@ const IF_RUNNING: &str = "--if-running";
 const APP_NOT_RUNNING: i32 = 3;
 
 /// The answer when the app is not running.
-const NOT_OPEN: &str = "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.";
+const NOT_OPEN: &str = "Khairan n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.";
 
 /// Arguments handed to the app, always with `--if-running`. The title is one argument (`--title=<title>`), so that a title
 /// that looks like a flag or a path is never read as one.
@@ -143,9 +143,9 @@ pub(crate) fn switch(
         }
         if Instant::now() >= deadline {
             if starting {
-                bail!("Sténo n'a pas démarré l'écoute (voir sa notification).");
+                bail!("Khairan n'a pas démarré l'écoute (voir sa notification).");
             }
-            bail!("Sténo n'a pas arrêté l'écoute (voir sa notification).");
+            bail!("Khairan n'a pas arrêté l'écoute (voir sa notification).");
         }
         std::thread::sleep(wait.poll);
     }
@@ -163,17 +163,17 @@ pub(crate) fn launch_app(app: &std::path::Path, args: &[String], deadline: Insta
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| anyhow::anyhow!("impossible de lancer l'application Sténo ({}) : {e}", app.display()))?;
+        .map_err(|e| anyhow::anyhow!("impossible de lancer l'application Khairan ({}) : {e}", app.display()))?;
     loop {
         match child.try_wait()? {
             Some(status) if status.success() => return Ok(()),
             Some(status) if status.code() == Some(APP_NOT_RUNNING) => bail!(NOT_OPEN),
-            Some(status) => bail!("l'application Sténo a refusé la demande ({status})"),
+            Some(status) => bail!("l'application Khairan a refusé la demande ({status})"),
             None if Instant::now() >= deadline => {
                 // Killed, then reaped; both may fail if it just exited.
                 let _ = child.kill();
                 let _ = child.wait();
-                bail!("Sténo n'a pas pris la demande en compte.");
+                bail!("Khairan n'a pas pris la demande en compte.");
             }
             None => std::thread::sleep(poll),
         }

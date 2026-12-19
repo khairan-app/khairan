@@ -82,19 +82,19 @@ test.describe('navigation', () => {
 
   test('a change of screen titles the window and focuses the new heading', async ({ page }) => {
     await open(page);
-    await expect(page).toHaveTitle('Réunions — Sténo');
+    await expect(page).toHaveTitle('Réunions — Khairan');
     await page.locator('body').press('ControlOrMeta+4');
-    await expect(page).toHaveTitle('Projets — Sténo');
+    await expect(page).toHaveTitle('Projets — Khairan');
     await expect(main(page).getByRole('heading', { level: 1, name: 'Projets', exact: true })).toBeFocused();
 
     // From the sidebar too, with the settings page named after the page shown.
     await nav(page).getByRole('link', { name: 'Réglages', exact: true }).click();
-    await expect(page).toHaveTitle('Agent IA — Sténo');
+    await expect(page).toHaveTitle('Agent IA — Khairan');
     await expect(main(page).getByRole('heading', { level: 1, name: 'Agent IA', exact: true })).toBeFocused();
 
     // Search keeps the focus in its field.
     await page.goto('/#/search');
-    await expect(page).toHaveTitle('Recherche — Sténo');
+    await expect(page).toHaveTitle('Recherche — Khairan');
     await expect(main(page).locator('[data-search]')).toBeFocused();
   });
 });
@@ -316,7 +316,7 @@ test.describe('réunions', () => {
     await transcript.click();
     await expect(page).toHaveURL(/tab=transcript/);
     await expect(detail.locator('#transcript-panel')).toBeVisible();
-    await expect(detail.getByText('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier soir.')).toBeVisible();
+    await expect(detail.getByText('Khairan, cherche les erreurs Datadog sur ms-booking depuis hier soir.')).toBeVisible();
     // L'aparté est masqué par défaut.
     await expect(detail.getByText('Il faut que je pense à relancer Thomas')).toHaveCount(0);
     await detail.getByLabel(/Afficher les phrases privées/).check();
@@ -480,12 +480,12 @@ test.describe('écoute', () => {
 
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
     await expect(live.getByRole('heading', { name: 'Refinement CYGNE — sprint 48' })).toBeVisible();
-    await expect(live.getByText('Pour arrêter : bouton, ⌃⌥S, ou dites « Sténo, arrête l’écoute »')).toBeVisible();
+    await expect(live.getByText('Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »')).toBeVisible();
     await expect(nav(page).getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
     await expect(live.getByText('On attaque le ticket APP-1260')).toBeVisible({ timeout: 8000 });
 
-    // « Sténo, arrête l'écoute » : la réunion se termine, puis la fenêtre propose le compte rendu.
-    await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Sténo, arrête l’écoute.'));
+    // « Khairan, arrête l'écoute » : la réunion se termine, puis la fenêtre propose le compte rendu.
+    await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Khairan, arrête l’écoute.'));
     await expect(stopWindow(page)).toBeVisible();
     await expect(page).toHaveURL(/#\/meetings\/./);
     await stopWindow(page).getByRole('button', { name: 'Plus tard' }).click();
@@ -506,7 +506,7 @@ test.describe('écoute', () => {
     const live = main(page);
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
     await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
-    await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Sténo, arrête l’écoute.'));
+    await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Khairan, arrête l’écoute.'));
     await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveCount(0);
     await expect(live.locator('.sr-only[role="status"]:not([data-request-status])')).toHaveText('Écoute arrêtée.');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -517,7 +517,7 @@ test.describe('écoute', () => {
     await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
     const live = main(page);
     await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
-    await live.getByLabel('Demander à Sténo').fill('Poste ça sur Slack');
+    await live.getByLabel('Demander à Khairan').fill('Poste ça sur Slack');
     await live.getByRole('button', { name: 'Envoyer' }).click();
     const card = live.locator('article.req', { hasText: 'Poste ça sur Slack' });
     await expect(card.getByText('Refusée', { exact: true })).toBeVisible();
@@ -572,13 +572,13 @@ test.describe('écoute', () => {
     await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
     const status = live.getByRole('status').and(live.locator('[data-request-status]'));
     await expect(status).toHaveText('');
-    await live.getByLabel('Demander à Sténo').fill('Qu’a-t-on décidé pour la démo ?');
-    await live.getByLabel('Demander à Sténo').press('Enter');
+    await live.getByLabel('Demander à Khairan').fill('Qu’a-t-on décidé pour la démo ?');
+    await live.getByLabel('Demander à Khairan').press('Enter');
     await expect(live.locator('article.req', { hasText: 'Qu’a-t-on décidé pour la démo ?' })).toBeVisible();
     await expect(status).toHaveText('');
     await expect(status).toHaveText('Réponse prête pour « Qu’a-t-on décidé pour la démo ? » : Deux tickets proches, rien dans le code.', { timeout: 10_000 });
     // Polite: the focus stays where it was.
-    await expect(live.getByLabel('Demander à Sténo')).toBeFocused();
+    await expect(live.getByLabel('Demander à Khairan')).toBeFocused();
     await live.getByRole('button', { name: 'Arrêter l’écoute' }).click();
   });
 
@@ -587,7 +587,7 @@ test.describe('écoute', () => {
     await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
     const live = main(page);
     await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
-    await live.getByLabel('Demander à Sténo').fill('Où en est le ticket APP-1234 ?');
+    await live.getByLabel('Demander à Khairan').fill('Où en est le ticket APP-1234 ?');
     await live.getByRole('button', { name: 'Envoyer' }).click();
     const card = live.locator('article.req', { hasText: 'Où en est le ticket APP-1234 ?' });
     await expect(card.getByText('Terminée', { exact: true })).toBeVisible({ timeout: 8000 });
@@ -620,7 +620,7 @@ test.describe('écoute', () => {
     await expect(
       nav(page).getByRole('list', { name: 'Récents' }).getByRole('link', { name: /Réunion en cours/ }),
     ).toHaveCount(1);
-    await live.getByLabel('Demander à Sténo').fill('Qu’a-t-on décidé pour la démo ?');
+    await live.getByLabel('Demander à Khairan').fill('Qu’a-t-on décidé pour la démo ?');
     await live.getByRole('button', { name: 'Envoyer' }).click();
     await expect(nav(page).getByRole('link', { name: /^En direct.*1 demande en cours/ })).toContainText('1 demande en cours');
     await live.getByRole('button', { name: 'Arrêter l’écoute' }).click();
@@ -706,14 +706,14 @@ test.describe('réglages', () => {
   test('voix : avertissements, variantes et verbe d’arrêt', async ({ page }) => {
     await open(page, '/settings?section=voice');
     const wake = page.locator('#wake');
-    await expect(wake).toHaveValue('Sténo');
-    // « Sténo » apparaît une fois dans l'historique sans être une commande.
+    await expect(wake).toHaveValue('Khairan');
+    // « Khairan » apparaît une fois dans l'historique sans être une commande.
     await expect(page.getByText(/Ce mot apparaît 1 fois/)).toBeVisible();
     await wake.fill('Bonjour');
     await expect(page.getByText('Mot très courant en français')).toBeVisible();
     await wake.fill('Scribouillard');
     await expect(page.getByText('Aucun risque repéré.')).toBeVisible();
-    await wake.fill('Sténo');
+    await wake.fill('Khairan');
     await expect(page.getByText(/Ce mot apparaît 1 fois/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Générer les variantes' }).click();
@@ -743,14 +743,14 @@ test.describe('réglages', () => {
   test('voice: changing the wake word flags the old one’s variants and removes them in one click (#480)', async ({ page }) => {
     await open(page, '/settings?section=voice');
     const variants = page.getByRole('group', { name: 'Variantes', exact: true });
-    await expect(variants.getByRole('button', { name: 'Retirer stenau', exact: true })).toBeVisible();
-    const remove = page.getByRole('button', { name: 'Retirer les variantes de « Sténo »' });
+    await expect(variants.getByRole('button', { name: 'Retirer khairane', exact: true })).toBeVisible();
+    const remove = page.getByRole('button', { name: 'Retirer les variantes de « Khairan »' });
     await expect(remove).toHaveCount(0);
 
     await page.locator('#wake').fill('Ada');
-    await expect(page.getByText('Ces variantes de « Sténo » déclenchent toujours les commandes : steno, stenau, stenot.')).toBeVisible();
+    await expect(page.getByText('Ces variantes de « Khairan » déclenchent toujours les commandes : kairan, khairane, kairane.')).toBeVisible();
     await remove.click();
-    for (const v of ['steno', 'stenau', 'stenot']) await expect(variants.getByRole('button', { name: `Retirer ${v}`, exact: true })).toHaveCount(0);
+    for (const v of ['kairan', 'khairane', 'kairane']) await expect(variants.getByRole('button', { name: `Retirer ${v}`, exact: true })).toHaveCount(0);
     await expect(remove).toHaveCount(0);
   });
 
@@ -854,7 +854,7 @@ test.describe('réglages', () => {
   test('agent IA : modèle et réflexion par usage, enregistrés', async ({ page }) => {
     await open(page, '/settings?section=agent');
     // Version and link to the project's website, discreet, at the bottom of Settings.
-    await expect(page.getByText(/^Sténo \d+\.\d+\.\d+ ·/)).toBeVisible();
+    await expect(page.getByText(/^Khairan \d+\.\d+\.\d+ ·/)).toBeVisible();
     await expect(page.getByRole('link', { name: 'getsteno.app' })).toHaveAttribute('href', 'https://getsteno.app');
     await expect(page.getByText('Modèle par niveau')).toHaveCount(0);
 
@@ -1080,7 +1080,7 @@ test('assistant de premier lancement', async ({ page }) => {
   await expect(perms.locator('li.denied').getByRole('button', { name: 'Ouvrir les Réglages Système' })).toBeVisible();
   await expect(perms.locator('li.unknown').getByRole('button', { name: 'Autoriser' })).toBeVisible();
   // Launch at login is asked here, ticked by default (#406).
-  await expect(page.getByRole('switch', { name: 'Ouvrir Sténo à l’ouverture de session' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Ouvrir Khairan à l’ouverture de session' })).toBeChecked();
   await page.getByRole('button', { name: 'Suivant' }).click();
   await expect(page.getByRole('heading', { name: 'Agent IA' })).toBeVisible();
   // Changing step moves the focus to the new step's heading (#298), even when the button pressed
@@ -1124,7 +1124,7 @@ test('assistant de premier lancement', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
   await page.getByRole('button', { name: 'Suivant' }).click();
   await page.getByRole('button', { name: 'Terminer' }).click();
-  await expect(page.getByText('Sténo est prêt.')).toBeVisible();
+  await expect(page.getByText('Khairan est prêt.')).toBeVisible();
   await expect(page).toHaveURL(/#\/today/);
 });
 
@@ -1139,7 +1139,7 @@ test.describe('panneau de barre de menu', () => {
     await expect(page.getByText('Dernières réponses')).toBeVisible();
     await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
     await expect(page.getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
-    await expect(page.getByText('Pour arrêter : bouton, ⌃⌥S, ou dites « Sténo, arrête l’écoute »')).toBeVisible();
+    await expect(page.getByText('Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »')).toBeVisible();
     await expect(page.getByText('Appel Teams détecté :')).toHaveCount(0);
 
     await page.getByLabel('Demande rapide').fill('cherche le runbook de ms-pricing');
@@ -1149,7 +1149,7 @@ test.describe('panneau de barre de menu', () => {
     await page.getByRole('button', { name: 'Arrêter l’écoute' }).click();
     await expect(page.getByText('Fin de l’écoute…')).toBeVisible();
     // The main window did not exist at the stop: it shows the window once it opens.
-    await page.getByRole('button', { name: 'Ouvrir Sténo' }).click();
+    await page.getByRole('button', { name: 'Ouvrir Khairan' }).click();
     await expect(stopWindow(page)).toBeVisible();
     await expect(page).toHaveURL(/#\/meetings\/./);
   });
@@ -1315,7 +1315,7 @@ test('réglages : formats de compte rendu perso', async ({ page }) => {
 
 test('mises à jour : nouvelle version signalée, installée puis redémarrage', async ({ page }) => {
   await open(page, '/meetings');
-  const badge = nav(page).getByRole('link', { name: 'Sténo 0.2.0 est disponible' });
+  const badge = nav(page).getByRole('link', { name: 'Khairan 0.2.0 est disponible' });
   await expect(badge).toBeVisible();
   await badge.click();
   await expect(page.getByText('Version installée :')).toContainText('0.1.0');
@@ -1330,7 +1330,7 @@ test('mises à jour : nouvelle version signalée, installée puis redémarrage',
 
 test('Settings → Profile: launch at login can be turned off', async ({ page }) => {
   await open(page, '/settings?section=profile');
-  const login = page.getByRole('switch', { name: 'Ouvrir Sténo à l’ouverture de session' });
+  const login = page.getByRole('switch', { name: 'Ouvrir Khairan à l’ouverture de session' });
   await expect(login).toBeChecked();
   await login.uncheck();
   await page.getByRole('button', { name: 'Enregistrer' }).click();
@@ -1338,7 +1338,7 @@ test('Settings → Profile: launch at login can be turned off', async ({ page })
   // Read back from the backend.
   await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
   await open(page, '/settings?section=profile');
-  await expect(page.getByRole('switch', { name: 'Ouvrir Sténo à l’ouverture de session' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Ouvrir Khairan à l’ouverture de session' })).not.toBeChecked();
 });
 
 test('interface en anglais : Réglages → Profil → Langue', async ({ page }) => {
@@ -1367,8 +1367,8 @@ test('English interface: the stop hint and the voice stop command are in English
   await page.goto('/#/live');
   const live = main(page);
   await live.getByRole('button', { name: 'Start listening' }).click();
-  await expect(live.getByText('To stop: button, ⌃⌥S, or say “Sténo, stop listening”')).toBeVisible();
-  await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Sténo, stop listening.'));
+  await expect(live.getByText('To stop: button, ⌃⌥S, or say “Khairan, stop listening”')).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Khairan, stop listening.'));
   await expect(live.getByRole('button', { name: 'Stop listening' })).toHaveCount(0);
 });
 
@@ -1524,7 +1524,7 @@ test.describe('Linux', () => {
 
   test('settings: on X11, Permissions says the global shortcuts work (#418)', async ({ page }) => {
     await page.goto('/?platform=linux&session=x11#/settings?section=permissions');
-    await expect(page.getByText(/Les raccourcis globaux de Sténo fonctionnent\./)).toBeVisible();
+    await expect(page.getByText(/Les raccourcis globaux de Khairan fonctionnent\./)).toBeVisible();
     await expect(page.getByText(/Raccourcis globaux indisponibles/)).toHaveCount(0);
     await expect(page.getByText('/usr/bin/steno-app --toggle')).toBeVisible();
   });
@@ -1599,12 +1599,12 @@ test.describe('Linux : panneau de la barre d’état', () => {
   test('Wayland: the stop hint does not name the global shortcut', async ({ page }) => {
     await page.goto('/?platform=linux#/tray');
     await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
-    await expect(page.getByText('Pour arrêter : bouton, ou dites « Sténo, arrête l’écoute »', { exact: true })).toBeVisible();
+    await expect(page.getByText('Pour arrêter : bouton, ou dites « Khairan, arrête l’écoute »', { exact: true })).toBeVisible();
     await expect(page.getByText(/Ctrl\+Alt\+S/)).toHaveCount(0);
   });
 });
 
-test('Sténo dans votre agent : la raison d’un échec de déclaration du serveur MCP est affichée', async ({ page }) => {
+test('Khairan dans votre agent : la raison d’un échec de déclaration du serveur MCP est affichée', async ({ page }) => {
   await page.goto('/?mcpError#/settings?section=agent');
   await page.getByRole('button', { name: 'Installer', exact: true }).click();
   await expect(page.getByText('Claude Code a répondu : error: unknown option \'--scope\'')).toBeVisible();
@@ -1612,7 +1612,7 @@ test('Sténo dans votre agent : la raison d’un échec de déclaration du serve
   await expect(page.getByText('à jour').first()).toBeVisible();
 });
 
-test('Sténo dans votre agent : un serveur MCP qui lance une ancienne CLI est réparé, OpenCode à la main', async ({ page }) => {
+test('Khairan dans votre agent : un serveur MCP qui lance une ancienne CLI est réparé, OpenCode à la main', async ({ page }) => {
   await page.goto('/?mcpStale#/settings?section=agent');
   await expect(page.getByText('déclaré avec une autre commande')).toBeVisible();
   await expect(page.getByText('Il lance « /opt/old/steno mcp » au lieu de « ~/.local/bin/steno mcp »')).toBeVisible();
@@ -1914,7 +1914,7 @@ test.describe('modèles de projet', () => {
     await expect(checks).toHaveCount(2);
     const done = checks.filter({ hasText: 'Semble faite' });
     await expect(done).toContainText('src/export.rs:12');
-    // Sténo ne ferme rien seul : l'action reste à faire tant qu'on ne confirme pas.
+    // Khairan ne ferme rien seul : l'action reste à faire tant qu'on ne confirme pas.
     await expect(detail.getByLabel('Fait : Ajouter la reprise sur erreur dans ms-booking')).not.toBeChecked();
     await done.getByRole('button', { name: 'Marquer faite' }).click();
     await expect(detail.getByLabel('Fait : Ajouter la reprise sur erreur dans ms-booking')).toHaveCount(0);

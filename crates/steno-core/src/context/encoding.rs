@@ -66,7 +66,7 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
 }
 
 /// The `charset=` an HTML file declares in its first kilobyte (`<meta charset="…">` or
-/// `<meta http-equiv="Content-Type" content="text/html; charset=…">`), when Sténo reads it.
+/// `<meta http-equiv="Content-Type" content="text/html; charset=…">`), when Khairan reads it.
 /// ISO-8859-1 and ASCII are read as Windows-1252, as browsers do; a declared UTF-16 without a
 /// byte order mark is read as UTF-8, as the HTML standard says. Any other charset is guessed.
 fn declared_charset(bytes: &[u8]) -> Option<Charset> {

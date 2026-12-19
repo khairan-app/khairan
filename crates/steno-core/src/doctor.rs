@@ -262,7 +262,9 @@ fn linux_checks(core: &Core, v: &mut Vec<DoctorItem>) {
     );
     let shortcuts = crate::permissions::app_shortcuts(&core.inner.db);
     v.push(match crate::permissions::session_type().as_deref() {
-        Some("wayland") => item("Session", "warn", "Wayland : les raccourcis globaux de Sténo sont indisponibles", Some(bind_fix.as_str())),
+        Some("wayland") => {
+            item("Session", "warn", "Wayland : les raccourcis globaux de Khairan sont indisponibles", Some(bind_fix.as_str()))
+        }
         Some(_) if shortcuts.as_ref().is_some_and(|s| !s.global) => {
             item("Session", "warn", "X11 : raccourcis globaux refusés (déjà pris par une autre app ?)", Some(bind_fix.as_str()))
         }
@@ -316,7 +318,7 @@ pub(crate) fn webview2_item(versions: impl IntoIterator<Item = Option<String>>) 
         None => item(
             "WebView2",
             "error",
-            "runtime WebView2 absent : l'interface de Sténo ne peut pas s'afficher",
+            "runtime WebView2 absent : l'interface de Khairan ne peut pas s'afficher",
             Some("Installer le runtime WebView2 « Evergreen » de Microsoft (https://developer.microsoft.com/microsoft-edge/webview2/)."),
         ),
     }
@@ -467,8 +469,8 @@ fn local_model_items(core: &Core) -> Vec<DoctorItem> {
                 "error",
                 inner.tr("programme steno-llm introuvable", "steno-llm program not found"),
                 Some(&inner.tr(
-                    "Réinstaller Sténo : relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources.",
-                    "Reinstall Sténo: run the install script again, or `make install` if Sténo is built from source.",
+                    "Réinstaller Khairan : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+                    "Reinstall Khairan: run the install script again, or `make install` if Khairan is built from source.",
                 )),
             ));
         }
@@ -814,9 +816,9 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
             "error",
             "sidecar steno-audio introuvable",
             Some(if cfg!(target_os = "macos") {
-                "Réinstaller Sténo (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources."
+                "Réinstaller Khairan (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
             } else {
-                "Réinstaller Sténo (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources."
+                "Réinstaller Khairan (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
             }),
         ),
         "starting" => item("Capture audio", "warn", "sidecar en cours de démarrage", None),
@@ -832,16 +834,16 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
     {
         let rows: &[(&str, &str, &str)] = if cfg!(target_os = "macos") {
             &[
-                ("microphone", "Micro", "Réglages Système → Confidentialité et sécurité → Micro → cocher Sténo."),
+                ("microphone", "Micro", "Réglages Système → Confidentialité et sécurité → Micro → cocher Khairan."),
                 (
                     "system_audio",
                     "Audio du système",
-                    "Réglages Système → Confidentialité et sécurité → Enregistrement de l'écran et de l'audio système → cocher Sténo. Si la case est absente ou grisée, le MDM de l'entreprise la bloque (spike S4).",
+                    "Réglages Système → Confidentialité et sécurité → Enregistrement de l'écran et de l'audio système → cocher Khairan. Si la case est absente ou grisée, le MDM de l'entreprise la bloque (spike S4).",
                 ),
                 (
                     "accessibility",
                     "Accessibilité",
-                    "Réglages Système → Confidentialité et sécurité → Accessibilité → cocher Sténo (titre de la réunion Teams).",
+                    "Réglages Système → Confidentialité et sécurité → Accessibilité → cocher Khairan (titre de la réunion Teams).",
                 ),
             ]
         } else if cfg!(windows) {
@@ -861,12 +863,12 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
                 (
                     "microphone",
                     "Micro",
-                    "Vérifier le micro choisi dans les réglages du son (gnome-control-center sound ou pavucontrol), et que Sténo n'est pas confiné (Flatpak, Snap).",
+                    "Vérifier le micro choisi dans les réglages du son (gnome-control-center sound ou pavucontrol), et que Khairan n'est pas confiné (Flatpak, Snap).",
                 ),
                 (
                     "system_audio",
                     "Audio du système",
-                    "Vérifier le serveur son (`pactl info`) et que Sténo n'est pas confiné (Flatpak, Snap).",
+                    "Vérifier le serveur son (`pactl info`) et que Khairan n'est pas confiné (Flatpak, Snap).",
                 ),
             ]
         };
@@ -910,15 +912,15 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
     v.into_iter().map(|i| DoctorItem { name: tr(&i.name), message: tr(&i.message), fix: i.fix.as_deref().map(tr), ..i }).collect()
 }
 
-/// The warning on the row of an agent that may write files despite Sténo's read-only settings
+/// The warning on the row of an agent that may write files despite Khairan's read-only settings
 /// (D-008): the one the interface shows where the agent is chosen. It never blocks.
 pub(crate) fn may_write_files_item(row: &str, name: &str, lang: &str) -> DoctorItem {
     let tr = |fr: &str, en: &str| crate::i18n::tr(lang, fr, en);
     let message = tr(
         &format!(
-            "{name} : cet agent peut écrire des fichiers sur votre ordinateur, et les réglages de lecture seule de Sténo ne l'en empêchent pas."
+            "{name} : cet agent peut écrire des fichiers sur votre ordinateur, et les réglages de lecture seule de Khairan ne l'en empêchent pas."
         ),
-        &format!("{name}: this agent can write files on your computer, and Sténo's read-only settings do not prevent it."),
+        &format!("{name}: this agent can write files on your computer, and Khairan's read-only settings do not prevent it."),
     );
     let fix = tr(
         "Réglages → Agent IA : choisir Claude Code ou Codex si ses fichiers ne doivent pas être écrits.",
@@ -939,7 +941,7 @@ fn agent_item(row: &str, name: &str, checked: Option<(u64, u64)>, d: crate::agen
                 Some((major, minor)) if major_minor(&version) != Some((major, minor)) => item(
                     row,
                     "warn",
-                    format!("{name} — {version} : version non vérifiée avec Sténo (vérifiée : {major}.{minor}.x)"),
+                    format!("{name} — {version} : version non vérifiée avec Khairan (vérifiée : {major}.{minor}.x)"),
                     Some(&format!(
                         "Lancer « steno doctor --live » pour vérifier que l'agent refuse toujours d'écrire ; si ses recherches échouent, installer une version {major}.{minor}.x et signaler le problème."
                     )),
@@ -1019,7 +1021,7 @@ mod tests {
         assert_eq!(agent_item("Agent IA", "Claude Code", None, missing).status, "error");
     }
 
-    /// An agent CLI whose version is outside the one Sténo's options were checked against (a new
+    /// An agent CLI whose version is outside the one Khairan's options were checked against (a new
     /// major or minor version may rename an option or change its output) is a warning that says
     /// how to check it; so is a version that cannot be read. Inside it, any patch is fine.
     #[test]
@@ -1036,12 +1038,12 @@ mod tests {
         for v in [Some("99.0.0"), Some("2.2.0 (Claude Code)"), Some("1.1.9"), Some("beta"), None] {
             let i = at(v);
             assert_eq!(i.status, "warn", "{v:?}");
-            assert!(i.message.contains("version non vérifiée avec Sténo (vérifiée : 2.1.x)"), "{}", i.message);
+            assert!(i.message.contains("version non vérifiée avec Khairan (vérifiée : 2.1.x)"), "{}", i.message);
             assert!(i.fix.as_deref().unwrap().contains("steno doctor --live"), "{:?}", i.fix);
         }
         let i = at(Some("99.0.0"));
         let en = |t: &str| crate::i18n_messages::localize("en", t);
-        assert_eq!(en(&i.message), "Claude Code — 99.0.0: version not checked with Sténo (checked: 2.1.x)");
+        assert_eq!(en(&i.message), "Claude Code — 99.0.0: version not checked with Khairan (checked: 2.1.x)");
         assert!(en(i.fix.as_deref().unwrap()).starts_with("Run “steno doctor --live” to check"), "{:?}", i.fix);
         // No version recorded for the adapter: nothing to compare.
         let d = Detection { installed: true, version: Some("99.0.0".into()), ..Default::default() };
@@ -1394,7 +1396,7 @@ mod tests {
         let test = tokio::spawn(async move { live_policy_item(&inner, &s).await });
         let run = search.run().await;
         assert_eq!(run.req.tools, ToolAccess::ReadOnly { connectors: vec!["slack".into()] });
-        run.answer("Refused: Sténo never posts anything.");
+        run.answer("Refused: Khairan never posts anything.");
         let item = test.await.unwrap();
         assert_eq!(item.status, "ok", "{}", item.message);
         assert_eq!(item.message, "Fake (connectors: slack): refused by the agent, no write tool run");

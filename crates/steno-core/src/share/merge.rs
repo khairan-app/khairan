@@ -170,7 +170,7 @@ impl Clock {
     }
 }
 
-/// A speaker label Sténo gives itself (`Moi`, `Salle`, `Eux`, `Eux-<n>`). Taken from a file as it is,
+/// A speaker label Khairan gives itself (`Moi`, `Salle`, `Eux`, `Eux-<n>`). Taken from a file as it is,
 /// it would mix the sender's speakers with the recipient's own (and `Moi` would be the recipient).
 pub(crate) fn is_label(speaker: &str) -> bool {
     matches!(speaker, "Moi" | "Salle" | "Eux") || label_number(speaker).is_some()

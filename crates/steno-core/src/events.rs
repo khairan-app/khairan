@@ -24,7 +24,7 @@ pub struct LiveState {
     pub meeting: Option<crate::model::Meeting>,
     pub levels: Levels,
     pub aside: bool,
-    /// Micro coupé dans Sténo : vos paroles ne sont pas transcrites.
+    /// Micro coupé dans Khairan : vos paroles ne sont pas transcrites.
     pub mic_muted: bool,
     pub sidecar: String,
     pub last_error: Option<String>,

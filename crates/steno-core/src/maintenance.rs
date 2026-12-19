@@ -139,7 +139,7 @@ fn record_backup_failure(inner: &Inner, error: &anyhow::Error) -> Result<()> {
     inner.db.set_runtime(BACKUP_FAILURE, &serde_json::to_string(&failure)?)?;
     if notify {
         inner.emit(CoreEvent::Notify {
-            title: inner.tr("Sauvegarde de Sténo impossible", "Sténo could not back up its data"),
+            title: inner.tr("Sauvegarde de Khairan impossible", "Khairan could not back up its data"),
             body: inner.tr(
                 "La sauvegarde quotidienne de la base échoue (disque plein ?). Lancez « steno doctor » pour en voir la cause.",
                 "The daily backup of the database is failing (disk full?). Run “steno doctor” to see why.",

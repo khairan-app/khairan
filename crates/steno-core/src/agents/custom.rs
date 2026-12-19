@@ -200,7 +200,7 @@ fn program(template: &str) -> Option<String> {
 }
 
 /// Why the custom command is off on Windows: it runs through `sh -c`, which Windows does not
-/// have, and Sténo cannot check what the command it starts may do there (`docs/spikes.md`, S6).
+/// have, and Khairan cannot check what the command it starts may do there (`docs/spikes.md`, S6).
 const UNAVAILABLE_ON_WINDOWS: &str = "la commande personnalisée n'est pas disponible sous Windows (elle passe par sh -c) : choisissez un autre agent dans Réglages → Agent IA";
 
 /// `sh -c <line>` command started in the run folder, with the whole environment: the user

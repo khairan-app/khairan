@@ -65,7 +65,7 @@ fn small_meeting_file() -> Vec<u8> {
     core.export_meeting_file(ID, true, None).unwrap()
 }
 
-/// An archive written by Sténo holding `files` (name, content).
+/// An archive written by Khairan holding `files` (name, content).
 fn archive_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut w = Writer::new();
     for (name, data) in files {
@@ -381,15 +381,15 @@ fn hostile_archives_are_refused_or_their_bad_files_listed() {
     let many: Vec<(String, Vec<u8>)> = (0..=MAX_ARCHIVE_ENTRIES).map(|i| (format!("notes/{i}.txt"), vec![])).collect();
     let many = zip_of(&many.iter().map(|(n, d)| (n.as_str(), d.clone())).collect::<Vec<_>>());
     assert_eq!(error(inspect(&many)), format!("archive trop complexe ({} fichiers internes)", MAX_ARCHIVE_ENTRIES + 1));
-    // Too many Sténo files, within the entries.
+    // Too many Khairan files, within the entries.
     let files: Vec<(String, Vec<u8>)> = (0..=MAX_ARCHIVE_FILES).map(|i| (format!("{i}.steno"), b"x".to_vec())).collect();
     let files = zip_of(&files.iter().map(|(n, d)| (n.as_str(), d.clone())).collect::<Vec<_>>());
-    assert_eq!(error(inspect(&files)), "trop de fichiers Sténo dans l'archive (plus de 500)");
+    assert_eq!(error(inspect(&files)), "trop de fichiers Khairan dans l'archive (plus de 500)");
     // An archive inside the archive.
     let nested = zip_of(&[("a.steno", file.clone()), ("dossier/plus.ZIP", zip_of(&[("b.steno", file.clone())]))]);
-    assert_eq!(error(inspect(&nested)), "archive dans l'archive : décompressez-la, puis ouvrez ses fichiers Sténo");
+    assert_eq!(error(inspect(&nested)), "archive dans l'archive : décompressez-la, puis ouvrez ses fichiers Khairan");
 
-    // What is not a Sténo file is ignored: a note, a folder, the copies macOS adds.
+    // What is not a Khairan file is ignored: a note, a folder, the copies macOS adds.
     let others = zip_of(&[
         ("lisez-moi.txt", b"Ouvrez les fichiers dans Steno.".to_vec()),
         ("dossier/", vec![]),
@@ -421,8 +421,8 @@ fn hostile_archives_are_refused_or_their_bad_files_listed() {
     assert_eq!(
         shown,
         [
-            ("broken.steno", Some("ce fichier n'est pas un fichier Sténo"), false),
-            ("big.steno", Some("fichier Sténo trop volumineux (plus de 32 Mo)"), false),
+            ("broken.steno", Some("ce fichier n'est pas un fichier Khairan"), false),
+            ("big.steno", Some("fichier Khairan trop volumineux (plus de 32 Mo)"), false),
             ("good.steno", None, true),
         ]
     );
@@ -432,10 +432,10 @@ fn hostile_archives_are_refused_or_their_bad_files_listed() {
     assert_eq!(done, [(false, true), (false, true), (true, false)]);
     assert_eq!(count(recipient.db(), "meetings"), 1, "only the good file");
 
-    // Not an archive, an empty one, a Sténo file given as an archive, one too large: refused.
-    assert_eq!(error(inspect(b"not a zip archive")), "ce fichier n'est pas une archive de fichiers Sténo");
-    assert_eq!(error(inspect(&zip_of(&[]))), "aucun fichier Sténo dans cette archive");
-    assert_eq!(error(inspect(&file)), "ce fichier est un fichier Sténo, pas une archive : renommez-le en .steno pour l'ouvrir");
+    // Not an archive, an empty one, a Khairan file given as an archive, one too large: refused.
+    assert_eq!(error(inspect(b"not a zip archive")), "ce fichier n'est pas une archive de fichiers Khairan");
+    assert_eq!(error(inspect(&zip_of(&[]))), "aucun fichier Khairan dans cette archive");
+    assert_eq!(error(inspect(&file)), "ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l'ouvrir");
     assert_eq!(error(inspect(&vec![0; MAX_ARCHIVE_BYTES + 1])), "archive trop volumineuse (plus de 32 Mo)");
     assert_eq!(error(decode_archive(&"A".repeat(MAX_ARCHIVE_BYTES / 3 * 4 + 100))), "archive trop volumineuse (plus de 32 Mo)");
     assert_eq!(count(recipient.db(), "meetings"), 1);
@@ -542,7 +542,7 @@ async fn api_shares_a_selection_and_opens_its_archive() {
     let locked = encode_base64(&archive_of(&[("a.steno", &protected(&small_meeting_file(), PASSWORD))]));
     for cmd in ["inspect_archive", "import_archive"] {
         let err = dispatch(&recipient, cmd, json!({ "data": locked })).await.unwrap_err();
-        assert_eq!(err, ApiError::PasswordRequired("this Sténo file is protected by a password".into()), "{cmd}");
+        assert_eq!(err, ApiError::PasswordRequired("this Khairan file is protected by a password".into()), "{cmd}");
         assert_eq!(err.code(), Some("password_required"));
     }
     let err = dispatch(&recipient, "inspect_archive", json!({ "data": locked, "password": "another password" })).await.unwrap_err();
@@ -552,9 +552,9 @@ async fn api_shares_a_selection_and_opens_its_archive() {
     // A file that cannot be read is named in the interface's language too.
     let broken = encode_base64(&zip_of(&[("broken.steno", b"nope".to_vec())]));
     let preview = dispatch(&recipient, "inspect_archive", json!({ "data": broken })).await.unwrap();
-    assert_eq!(preview["files"][0]["error"], "this file is not a Sténo file");
+    assert_eq!(preview["files"][0]["error"], "this file is not a Khairan file");
     let err = dispatch(&recipient, "inspect_archive", json!({ "data": encode_base64(&zip_of(&[])) })).await.unwrap_err();
-    assert_eq!(err, ApiError::Failed("no Sténo file in this archive".into()));
+    assert_eq!(err, ApiError::Failed("no Khairan file in this archive".into()));
     let err = dispatch(&recipient, "import_archive", json!({ "data": data, "projectId": 4242 })).await.unwrap_err();
     assert_eq!(err, ApiError::Failed("project not found".into()));
 }

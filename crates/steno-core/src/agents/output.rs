@@ -1,4 +1,4 @@
-//! What Sténo keeps of an agent CLI's output once an adapter has parsed it (docs/contracts.md §9,
+//! What Khairan keeps of an agent CLI's output once an adapter has parsed it (docs/contracts.md §9,
 //! Agent outputs): the answer, the session id, the tools called and the model of a run, and the
 //! lists of models and connectors a CLI prints. Every adapter's result goes through here before
 //! it reaches the database, the interface, the log or a later prompt; how the output itself is
@@ -28,7 +28,7 @@ pub(crate) const MODEL_NAME_MAX_CHARS: usize = 200;
 pub(crate) const SERVERS_MAX: usize = 200;
 pub(crate) const SERVER_NAME_MAX_CHARS: usize = 200;
 
-/// The result of a run of `agent` (display name), as Sténo keeps it:
+/// The result of a run of `agent` (display name), as Khairan keeps it:
 /// - the answer as a multi-line text (line breaks written `\n`, no control character other than
 ///   `\n` and `\t`), refused as too large over [`ANSWER_MAX_BYTES`];
 /// - the session id only when it can only name a session (`valid_session_id`): it goes back to the

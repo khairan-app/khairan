@@ -152,7 +152,7 @@
   <LiveAnnouncer />
   <header class="th">
     <span class="tlogo"><Logo size={16} /></span>
-    <span class="name">Sténo</span>
+    <span class="name">Khairan</span>
     <span class="grow"></span>
     <span class="state {s.state}">
       <span class="dot {s.state === 'listening' ? 'live' : s.state === 'idle' ? '' : s.state}"></span>
@@ -199,8 +199,8 @@
             class:on={s.mic_muted}
             aria-pressed={s.mic_muted}
             onclick={() => api.setMicMuted(!s.mic_muted).catch(toastError)}
-            title={s.mic_muted ? t('Rétablir votre micro dans Sténo') : t('Couper votre micro dans Sténo')}
-            aria-label={s.mic_muted ? t('Rétablir votre micro dans Sténo') : t('Couper votre micro dans Sténo')}
+            title={s.mic_muted ? t('Rétablir votre micro dans Khairan') : t('Couper votre micro dans Khairan')}
+            aria-label={s.mic_muted ? t('Rétablir votre micro dans Khairan') : t('Couper votre micro dans Khairan')}
           ><Icon name={s.mic_muted ? 'micoff' : 'mic'} size={15} /></button>
           <label class="check small conf" title={t('Aucun appel à l’IA pour cette réunion')}>
             <input class="switch" type="checkbox" role="switch" checked={!!m.confidential} onchange={(e) => { const input = e.currentTarget; api.setLiveConfidential(input.checked).catch((err) => { input.checked = !!live.s.meeting?.confidential; toastError(err); }); }} />
@@ -215,12 +215,12 @@
           <span class="to-ic"><Icon name="phone" size={15} /></span>
           <div class="grow">
             <p class="to-title">{offer.heading}{t(' : ')}<strong>{offer.title}</strong></p>
-            <p class="to-sub">{t('Sténo n’écoute pas encore.')}{#if offer.browser}{' '}{t('Tout le son du navigateur sera capté.')}{/if}</p>
+            <p class="to-sub">{t('Khairan n’écoute pas encore.')}{#if offer.browser}{' '}{t('Tout le son du navigateur sera capté.')}{/if}</p>
           </div>
         </div>
       {:else}
         <div class="quiet">
-          <p class="mt">{t('Sténo n’écoute pas')}</p>
+          <p class="mt">{t('Khairan n’écoute pas')}</p>
           <p class="faint small">{t('L’écoute ne démarre que sur votre demande.')}</p>
         </div>
       {/if}
@@ -246,7 +246,7 @@
     <Icon name="ask" size={15} />
     <AgentGate block align="start">
       {#snippet children(off)}
-        <input data-search bind:value={query} disabled={off} readonly={sending} aria-busy={sending} placeholder={t('Demander à Sténo…')} aria-label={t('Demande rapide')} />
+        <input data-search bind:value={query} disabled={off} readonly={sending} aria-busy={sending} placeholder={t('Demander à Khairan…')} aria-label={t('Demande rapide')} />
       {/snippet}
     </AgentGate>
     <kbd>↩</kbd>
@@ -279,7 +279,7 @@
   <footer class="tf row">
     <button class="btn ghost sm" onclick={() => openMain('/settings')}><Icon name="settings" size={14} />{t('Réglages')}</button>
     <span class="grow"></span>
-    <button class="btn sm" onclick={() => openMain()}>{t('Ouvrir Sténo')}<Icon name="external" size={12} /></button>
+    <button class="btn sm" onclick={() => openMain()}>{t('Ouvrir Khairan')}<Icon name="external" size={12} /></button>
   </footer>
 </div>
 

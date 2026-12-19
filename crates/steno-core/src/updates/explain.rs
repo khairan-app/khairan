@@ -7,7 +7,7 @@ use std::ffi::OsStr;
 /// Raison pour laquelle les sources ne peuvent pas être mises à jour automatiquement.
 pub(crate) fn install_blocker(dir: Option<&Path>) -> Option<String> {
     let Some(dir) = dir else {
-        return Some("dossier des sources introuvable (Sténo a-t-il été installé avec `make install` ?)".into());
+        return Some("dossier des sources introuvable (Khairan a-t-il été installé avec `make install` ?)".into());
     };
     // `make install` does not build on Windows: a build from source is replaced by the verified
     // prebuilt release, after the user confirms (`prebuilt_fallback`).
@@ -70,7 +70,7 @@ pub(super) const FAILURE_CAUSES: &[(&[&str], &str)] = &[
     (
         // install.sh's glibc check, or apt refusing the package's libc6 dependency.
         &["the prebuilt package needs a newer system", "Depends: libc6 (>="],
-        "Installation en échec : cette version précompilée demande un système plus récent (glibc), rien n'a été installé. Mettez à jour le système, ou installez Sténo depuis les sources (README) (journal : {})",
+        "Installation en échec : cette version précompilée demande un système plus récent (glibc), rien n'a été installé. Mettez à jour le système, ou installez Khairan depuis les sources (README) (journal : {})",
     ),
     (
         &["Not authorized", "Request dismissed", "Error executing command as another user"],

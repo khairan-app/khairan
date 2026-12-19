@@ -44,7 +44,7 @@ pub struct Quality {
     pub measured_on: String,
 }
 
-/// A model Sténo can download and run.
+/// A model Khairan can download and run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CatalogModel {
     pub id: String,
@@ -185,12 +185,12 @@ pub fn verify_installed(id: &str) -> Result<bool> {
     Ok(true)
 }
 
-/// The catalogue comes from the data folder (`agent/local-models.json`), not from Sténo.
+/// The catalogue comes from the data folder (`agent/local-models.json`), not from Khairan.
 pub(crate) fn catalog_overridden() -> bool {
     std::fs::read_to_string(crate::paths::home().join("agent").join("local-models.json")).ok().and_then(|t| parse_catalog(&t)).is_some()
 }
 
-/// The helper program, as installed with Sténo: `steno-llm` next to the running program (app
+/// The helper program, as installed with Khairan: `steno-llm` next to the running program (app
 /// bundle, Linux install folder, `.deb`), or in the app's install folders (the CLI in
 /// `~/.local/bin`). A development build (debug assertions on) also takes `STENO_LLM`, the Cargo
 /// binary `steno-llm-runner` next to it, and the `PATH`: a release build never runs a helper
@@ -346,7 +346,7 @@ pub struct LocalModelStatus {
     pub helper: bool,
     pub machine: Machine,
     pub download: Option<Download>,
-    /// The catalogue is the data folder's `agent/local-models.json`, not Sténo's own.
+    /// The catalogue is the data folder's `agent/local-models.json`, not Khairan's own.
     pub catalog_overridden: bool,
 }
 

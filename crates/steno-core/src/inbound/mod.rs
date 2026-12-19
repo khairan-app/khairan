@@ -1,4 +1,4 @@
-//! Checks of the data that reaches Sténo from outside: files the user picks or receives, protocol
+//! Checks of the data that reaches Khairan from outside: files the user picks or receives, protocol
 //! lines, outputs of the user's agent, API requests. Every input path uses these helpers rather
 //! than a variant of its own; each input's contract (source, format and version, limits, what is
 //! refused, what is cleaned, where it is checked) is written in `docs/contracts.md` (§9, Inputs).

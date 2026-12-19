@@ -52,7 +52,7 @@
         <label class="col"><span class="small muted">{t('Date')}</span><input class="input" type="date" bind:value={date} aria-label={t('Date de la réunion')} /></label>
         <label class="col"><span class="small muted">{t('Heure')}</span><input class="input" type="time" bind:value={hour} aria-label={t('Heure de la réunion')} /></label>
       </div>
-      <p class="faint small">{t('Quand vous démarrerez l’écoute à cette heure-là, Sténo reprendra cette réunion avec son contexte.')}</p>
+      <p class="faint small">{t('Quand vous démarrerez l’écoute à cette heure-là, Khairan reprendra cette réunion avec son contexte.')}</p>
       <div class="row actions">
         <button type="button" class="btn" onclick={() => (open = false)}>{t('Annuler')}</button>
         <button type="submit" class="btn primary" disabled={busy || !title.trim()}>{t('Prévoir')}</button>

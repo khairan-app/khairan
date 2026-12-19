@@ -1,5 +1,5 @@
 // WCAG check shared by `theme-contrast.test.ts` and the script that tunes the themes. The default
-// theme (Sténo) is checked pairing by pairing by the other contrast tests (buttons, segmented
+// theme (Khairan) is checked pairing by pairing by the other contrast tests (buttons, segmented
 // controls, sidebar, search marks…). A theme replaces the colour tokens below, so it is enough
 // that every pairing involving one of them keeps, in every theme and appearance, the WCAG level
 // the default theme reaches: 4.5:1 (text), 3:1 (large text, focus rings, borders, icons) or

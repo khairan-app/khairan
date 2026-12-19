@@ -55,8 +55,8 @@ afterEach(async () => {
 describe('DesktopShortcuts', () => {
   it('says the shortcuts work on X11 when they are registered (always shown)', async () => {
     const text = await render(linux({ session: 'x11', global_shortcuts: true }), true);
-    expect(text).toContain('Les raccourcis globaux de Sténo fonctionnent.');
-    expect(text).toContain('mais pas celles de Sténo');
+    expect(text).toContain('Les raccourcis globaux de Khairan fonctionnent.');
+    expect(text).toContain('mais pas celles de Khairan');
     expect(text).not.toContain('indisponibles');
     expect(text).not.toContain('Wayland');
     expect(text).toContain('/usr/bin/steno-app --toggle');

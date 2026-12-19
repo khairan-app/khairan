@@ -61,12 +61,12 @@ pub struct Capabilities {
     pub read_only_files: bool,
     pub tool_deny_list: bool,
     pub extra_dirs: bool,
-    /// Sténo does not limit which files this agent reads: it can reach Sténo's own data,
+    /// Khairan does not limit which files this agent reads: it can reach Khairan's own data,
     /// confidential meetings included. The interface warns when such an agent is chosen
     /// (D-002); the "agent only reads" table of `SECURITY.md` says why for each one.
     pub reads_any_file: bool,
-    /// The agent can write files on the computer although Sténo asks it to be read-only, and
-    /// nothing Sténo sets stops it (D-008). The interface and `steno doctor` warn when it is
+    /// The agent can write files on the computer although Khairan asks it to be read-only, and
+    /// nothing Khairan sets stops it (D-008). The interface and `steno doctor` warn when it is
     /// chosen; this never blocks it.
     pub may_write_files: bool,
 }
@@ -205,7 +205,7 @@ pub(crate) trait AgentAdapter: Send + Sync {
     fn display_name(&self) -> &'static str;
     fn support(&self) -> Support;
     async fn detect(&self) -> Detection;
-    /// The CLI version Sténo's options and output parsing were checked against, as
+    /// The CLI version Khairan's options and output parsing were checked against, as
     /// `(major, minor)`: any patch of it. `steno doctor` warns about an installed version outside
     /// it, since a new version may rename an option or change its output (PLAN §13). Mirrored by
     /// the "Version checked" column of `docs/adapters.md`. Default: no version checked yet.
@@ -229,7 +229,7 @@ pub(crate) trait AgentAdapter: Send + Sync {
     async fn sync_instructions(&self, run_dir: &Path, instructions: &Instructions) -> Result<()>;
     async fn apply_policy(&self, policy: &ReadOnlyPolicy, run_dir: &Path) -> Result<()>;
     async fn run(&self, req: RunRequest, events: mpsc::Sender<AgentEvent>, cancel: CancellationToken) -> Result<RunResult>;
-    /// What the agent's process gets of the API keys found in Sténo's environment. `run` strips
+    /// What the agent's process gets of the API keys found in Khairan's environment. `run` strips
     /// them with [`strip_env`] from this value, and `steno doctor` reports on the same one.
     fn api_keys(&self) -> ApiKeys;
     /// Removes what the CLI kept of these runs in its own session history, where its location is
@@ -474,7 +474,7 @@ pub(crate) const SECRET_ENV: &[&str] = &[
     "XAI_API_KEY",
 ];
 
-/// What an agent's process gets of the API keys found in Sténo's environment.
+/// What an agent's process gets of the API keys found in Khairan's environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ApiKeys {
     /// Removed unless the settings allow them: these keys of the CLI's own, plus [`SECRET_ENV`].
@@ -482,7 +482,7 @@ pub(crate) enum ApiKeys {
     /// Passed with the whole environment: the custom command, which may call a tool that reads
     /// its own key.
     Passed,
-    /// No API is called (Sténo's local model).
+    /// No API is called (Khairan's local model).
     Unused,
 }
 
@@ -646,7 +646,7 @@ pub(crate) async fn run_mcp_list(bin: &str, args: &[&str]) -> Result<Vec<McpServ
 mod tests {
     use super::*;
 
-    /// D-002: the agents the interface warns about are those whose reads Sténo does not limit
+    /// D-002: the agents the interface warns about are those whose reads Khairan does not limit
     /// (`SECURITY.md`, "an agent that can read your disk"). A new adapter has to be placed here.
     #[test]
     fn only_claude_code_and_the_local_ai_do_not_read_any_file() {
@@ -654,7 +654,7 @@ mod tests {
         assert_eq!(limited, ["claude-code", "local"]);
     }
 
-    /// D-008: only Antigravity may write files despite Sténo's read-only settings, and it is the
+    /// D-008: only Antigravity may write files despite Khairan's read-only settings, and it is the
     /// only one the interface and `steno doctor` warn about for writes. Its `read_only_files` says
     /// so too. A new adapter that can write has to be placed here.
     #[test]

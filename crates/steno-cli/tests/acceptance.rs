@@ -4,8 +4,8 @@
 //!
 //! Windows: the fake CLIs are Python scripts, which Windows cannot start; the tests put copies
 //! of a small launcher named after them in the `PATH` instead (`support/fake_bin.rs`), never an
-//! npm-style `.cmd` wrapper, which would put `cmd.exe` between Sténo and the fake agent. The
-//! fake `claude` calls the hook in the exec form Sténo uses there.
+//! npm-style `.cmd` wrapper, which would put `cmd.exe` between Khairan and the fake agent. The
+//! fake `claude` calls the hook in the exec form Khairan uses there.
 #![cfg(test)]
 
 #[path = "support/fake_bin.rs"]
@@ -219,31 +219,31 @@ fn mot_d_appel_detection_et_pieges() {
     let _ = env();
     let det = steno_core::wake::Detector::new(&steno_core::settings::VoiceSettings::default());
     let cmds = [
-        ("Sténo, cherche les erreurs Datadog sur ms-booking depuis hier.", "search"),
-        ("Sténo cherche le ticket APP-1234", "search"),
-        ("Sténo, recherche la page Confluence sur l'export Brindille", "search"),
-        ("Sténo, regarde les logs de ms-pricing cette nuit", "search"),
-        ("Sténo, trouve la MR qui a touché au verrou de créneau", "search"),
-        ("Sténo, vérifie que le APP-1302 est bien en recette", "check"),
-        ("Sténo, confirme que le monitor de latence est vert", "check"),
-        ("Sténo, note que Paul prend la démo", "note"),
-        ("Sténo, ajoute une action pour Marie : corriger le APP-1234", "note"),
-        ("Sténo, retiens qu'on livre jeudi", "note"),
-        ("Sténo, résume", "recap"),
-        ("Sténo, récap de la réunion", "recap"),
-        ("Sténo, annule", "cancel"),
-        ("Sténo, cherche qui a créé le ticket APP-77", "search"),
-        ("Bon, Sténo, cherche le runbook de ms-parts", "search"),
-        ("OK Sténo, vérifie la config de prod de ms-booking", "check"),
-        ("Sténo, tu peux chercher les incidents de la semaine ?", "search"),
-        ("Sténo, les erreurs 500 sur le gateway hier soir", "search"),
-        ("Sténo, cherches les tickets ouverts sur le module tarification", "search"),
-        ("Sténo, note : relancer le support Brindille", "note"),
+        ("Khairan, cherche les erreurs Datadog sur ms-booking depuis hier.", "search"),
+        ("Khairan cherche le ticket APP-1234", "search"),
+        ("Khairan, recherche la page Confluence sur l'export Brindille", "search"),
+        ("Khairan, regarde les logs de ms-pricing cette nuit", "search"),
+        ("Khairan, trouve la MR qui a touché au verrou de créneau", "search"),
+        ("Khairan, vérifie que le APP-1302 est bien en recette", "check"),
+        ("Khairan, confirme que le monitor de latence est vert", "check"),
+        ("Khairan, note que Paul prend la démo", "note"),
+        ("Khairan, ajoute une action pour Marie : corriger le APP-1234", "note"),
+        ("Khairan, retiens qu'on livre jeudi", "note"),
+        ("Khairan, résume", "recap"),
+        ("Khairan, récap de la réunion", "recap"),
+        ("Khairan, annule", "cancel"),
+        ("Khairan, cherche qui a créé le ticket APP-77", "search"),
+        ("Bon, Khairan, cherche le runbook de ms-parts", "search"),
+        ("OK Khairan, vérifie la config de prod de ms-booking", "check"),
+        ("Khairan, tu peux chercher les incidents de la semaine ?", "search"),
+        ("Khairan, les erreurs 500 sur le gateway hier soir", "search"),
+        ("Khairan, cherches les tickets ouverts sur le module tarification", "search"),
+        ("Khairan, note : relancer le support Brindille", "note"),
     ];
     let ok = cmds.iter().filter(|(t, i)| det.detect(t).map(|d| d.intent.as_str() == *i).unwrap_or(false)).count();
     assert!(ok >= 18, "seulement {ok}/20 commandes détectées");
 
-    // Trap text, words that sound like « Sténo »: 0 triggers.
+    // Trap text, words that sound like « Khairan »: 0 triggers.
     let trap = [
         "Le scénario de migration cherche les doublons dans la table.",
         "Sur le tableau, au stylo, on cherche encore la cause.",
@@ -256,7 +256,7 @@ fn mot_d_appel_detection_et_pieges() {
         "Le steno de l'équipe, c'est toi cette semaine, cherche les notes.",
         "Tu as noté au stylo hier ? Cherche dedans.",
         "Prends un créneau pour vérifier les scénarios.",
-        "Sténographie ça proprement, on vérifie après.",
+        "Khairangraphie ça proprement, on vérifie après.",
     ];
     for t in trap {
         assert!(det.detect(t).is_none(), "faux déclenchement : {t}");
@@ -270,7 +270,7 @@ fn mot_d_appel_detection_et_pieges() {
         if let Some(text) = v["text"].as_str() {
             // (le canal `them` n'est jamais analysé ; on vérifie ici que les mots pièges ne
             // déclencheraient pas même s'ils l'étaient, sauf la commande volontaire)
-            if !text.starts_with("Sténo,") {
+            if !text.starts_with("Khairan,") {
                 assert!(det.detect(text).is_none(), "faux déclenchement : {text}");
             }
         }
@@ -402,7 +402,7 @@ fn install_test_model() {
         serde_json::json!({
             "id": id, "name": "Modèle d'essai", "size_class": "fast", "file": format!("{id}.gguf"),
             "url": format!("https://example.test/{id}.gguf"), "sha256": "f84c5e79871e45fe275ee4afda10b07fc30fb4aa30206f1ceab85197d7e01ff4", "size": 5, "license": "MIT",
-            "author": "Sténo", "languages": ["fr", "en"], "params_b": 1.0, "min_ram_gb": 1, "n_ctx": 32768, "quality": null })
+            "author": "Khairan", "languages": ["fr", "en"], "params_b": 1.0, "min_ram_gb": 1, "n_ctx": 32768, "quality": null })
     };
     let catalogue = serde_json::json!({ "version": 1, "default": "essai", "models": [entry("essai"), entry("essai-2")] });
     std::fs::write(agent_dir.join("local-models.json"), catalogue.to_string()).unwrap();
@@ -643,7 +643,7 @@ async fn local_ai_writes_the_summary_and_nothing_else() {
     // #1030: its topics are the chapters, from the same run.
     assert_said_chapters(&c, &id, &["Ouverture", "Verrou de créneau"]);
     assert!(!job["user"].as_str().unwrap().contains("entretien annuel"), "asides never reach the model");
-    assert!(job["system"].as_str().unwrap().contains("Sténo"), "the instructions come as the system prompt");
+    assert!(job["system"].as_str().unwrap().contains("Khairan"), "the instructions come as the system prompt");
     // The request goes on stdin, never into a file left behind; ggml never starts a debugger.
     assert_eq!((job["_job_on_stdin"].as_bool(), job["_no_backtrace"].as_str()), (Some(true), Some("1")));
 
@@ -701,7 +701,7 @@ async fn exclusions_et_confidentialite() {
     s.voice.wake_word = "Greffier".into();
     c.save_settings(s).unwrap();
     assert!(c.wake_detect("Greffier, cherche le ticket APP-1").is_some());
-    assert!(c.wake_detect("Sténo, cherche le ticket APP-1").is_none());
+    assert!(c.wake_detect("Khairan, cherche le ticket APP-1").is_none());
     c.shutdown();
 }
 
@@ -947,13 +947,13 @@ async fn appel_teams_propose_sans_demarrer_et_arret_a_la_voix() {
     if run_in_child("appel_teams_propose_sans_demarrer_et_arret_a_la_voix") {
         return;
     }
-    // Petit rejeu : appel Teams, quelques phrases, puis « Sténo, arrête l'écoute. ».
+    // Petit rejeu : appel Teams, quelques phrases, puis « Khairan, arrête l'écoute. ».
     let file = env().join("arret-voix.jsonl");
     let lines = [
         r#"{"type":"teams_call","active":true,"title":"Point rapide"}"#,
         r#"{"type":"segment","ts":"2026-11-26T10:00:03+01:00","t0":1.0,"t1":3.0,"channel":"them","text":"On fait vite aujourd'hui.","private":false}"#,
         r#"{"type":"segment","ts":"2026-11-26T10:00:06+01:00","t0":4.0,"t1":6.0,"channel":"me","text":"D'accord, on garde le verrou de créneau.","private":false}"#,
-        r#"{"type":"segment","ts":"2026-11-26T10:00:10+01:00","t0":8.0,"t1":10.0,"channel":"me","text":"Sténo, arrête l'écoute.","private":false}"#,
+        r#"{"type":"segment","ts":"2026-11-26T10:00:10+01:00","t0":8.0,"t1":10.0,"channel":"me","text":"Khairan, arrête l'écoute.","private":false}"#,
         // 2 s after the stop at speed 4: past the stop command's echo guard (STOP_FLUSH_AFTER).
         r#"{"type":"segment","ts":"2026-11-26T10:00:18+01:00","t0":16.0,"t1":18.0,"channel":"them","text":"Après l'arrêt : ne doit pas être enregistré.","private":false}"#,
     ];
@@ -994,14 +994,14 @@ async fn stop_heard_from_the_loudspeakers_does_not_stop_listening() {
     if run_in_child("stop_heard_from_the_loudspeakers_does_not_stop_listening") {
         return;
     }
-    // A remote participant says « Sténo, arrête l'écoute. »; without hardware echo cancellation
+    // A remote participant says « Khairan, arrête l'écoute. »; without hardware echo cancellation
     // the microphone picks it up, and its `them` copy is transcribed a little later.
     let file = env().join("echo-stop.jsonl");
     let lines = [
         r#"{"type":"teams_call","active":true,"title":"Point écho"}"#,
         r#"{"type":"segment","ts":"2026-11-26T10:00:06+01:00","t0":4.0,"t1":6.0,"channel":"me","text":"D'accord, on garde le verrou de créneau.","private":false}"#,
-        r#"{"type":"segment","ts":"2026-11-26T10:00:10+01:00","t0":8.0,"t1":10.0,"channel":"me","text":"Sténo, arrête l'écoute.","private":false}"#,
-        r#"{"type":"segment","ts":"2026-11-26T10:00:10+01:00","t0":7.9,"t1":10.4,"channel":"them","text":"Sténo, arrête l'écoute.","private":false}"#,
+        r#"{"type":"segment","ts":"2026-11-26T10:00:10+01:00","t0":8.0,"t1":10.0,"channel":"me","text":"Khairan, arrête l'écoute.","private":false}"#,
+        r#"{"type":"segment","ts":"2026-11-26T10:00:10+01:00","t0":7.9,"t1":10.4,"channel":"them","text":"Khairan, arrête l'écoute.","private":false}"#,
         r#"{"type":"segment","ts":"2026-11-26T10:00:18+01:00","t0":16.0,"t1":18.0,"channel":"them","text":"On continue, la réunion n'est pas finie.","private":false}"#,
     ];
     std::fs::write(&file, lines.join("\n") + "\n").unwrap();
@@ -1174,7 +1174,7 @@ fn last_codex_call(needle: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[cfg_attr(windows, ignore = "Codex is off on Windows until Sténo can check its sandbox (agents::codex, #967)")]
+#[cfg_attr(windows, ignore = "Codex is off on Windows until Khairan can check its sandbox (agents::codex, #967)")]
 async fn codex_agent_runs_read_only_with_its_model_and_effort() {
     if run_in_child("codex_agent_runs_read_only_with_its_model_and_effort") {
         return;

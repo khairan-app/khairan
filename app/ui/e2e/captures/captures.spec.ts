@@ -61,11 +61,11 @@ test('captures', async ({ page, browser }) => {
   const live = main(page);
   await expect(live.getByText('Appel Teams détecté : Daily CYGNE')).toBeVisible();
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
-  const feed = live.getByRole('complementary', { name: 'Demandes à Sténo' });
-  await live.getByLabel('Demander à Sténo').fill('Où en est le ticket APP-1234 ?');
+  const feed = live.getByRole('complementary', { name: 'Demandes à Khairan' });
+  await live.getByLabel('Demander à Khairan').fill('Où en est le ticket APP-1234 ?');
   await live.getByRole('button', { name: 'Envoyer' }).click();
-  await expect(live.getByLabel('Demander à Sténo')).toHaveValue('');
-  await live.getByLabel('Demander à Sténo').fill('Poste ça sur Slack');
+  await expect(live.getByLabel('Demander à Khairan')).toHaveValue('');
+  await live.getByLabel('Demander à Khairan').fill('Poste ça sur Slack');
   await live.getByRole('button', { name: 'Envoyer' }).click();
   const voice = feed.locator('article.req', { hasText: 'les erreurs Datadog sur ms-booking' });
   await expect(voice.getByText('Terminée', { exact: true })).toBeVisible({ timeout: 90_000 });
@@ -113,7 +113,7 @@ test('captures', async ({ page, browser }) => {
   await expect(page.getByRole('button', { name: 'Afficher la barre latérale' })).toBeVisible();
   await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
   await expect(detail.locator('ol.segs li').first()).toBeVisible();
-  await detail.getByText('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier.').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await detail.getByText('Khairan, cherche les erreurs Datadog sur ms-booking depuis hier.').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(400);
   await shot(page, 'detail-transcription');
   await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
@@ -168,7 +168,7 @@ test('captures', async ({ page, browser }) => {
   await shot(page, 'actions');
 
   await go(page, '/settings?section=voice');
-  // "Sténo" yields no rejected variant: wait for the generation answer instead.
+  // "Khairan" yields no rejected variant: wait for the generation answer instead.
   const generated = page.waitForResponse((r) => r.url().includes('/api/invoke/generate_variants'));
   await page.getByRole('button', { name: 'Générer les variantes' }).click();
   await generated;

@@ -809,9 +809,12 @@ async fn run_request(inner: &Inner, job: &Job) -> Result<()> {
                 Some(m) => format!("/meetings/{m}?tab=requests&request={rid}"),
                 None => format!("/search?request={rid}"),
             };
-            let body =
-                if aside { inner.tr("Réponse d'aparté disponible dans Sténo.", "Private answer available in Sténo.") } else { summary };
-            inner.emit(CoreEvent::Notify { title: "✅ Sténo".into(), body, route: Some(route) });
+            let body = if aside {
+                inner.tr("Réponse d'aparté disponible dans Khairan.", "Private answer available in Khairan.")
+            } else {
+                summary
+            };
+            inner.emit(CoreEvent::Notify { title: "✅ Khairan".into(), body, route: Some(route) });
             Ok(())
         }
         Err(e) => fail_request(inner, &rid, e),
@@ -1020,7 +1023,7 @@ fn run_control(inner: &Inner, job: &Job) -> Result<()> {
     };
     inner.db.finish_request(&rid, "done", Some(&summary), Some(&answer), &[], None)?;
     emit_request(inner, &rid);
-    inner.emit(CoreEvent::Notify { title: "Sténo".into(), body: summary, route: None });
+    inner.emit(CoreEvent::Notify { title: "Khairan".into(), body: summary, route: None });
     Ok(())
 }
 

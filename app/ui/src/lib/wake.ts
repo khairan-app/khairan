@@ -1,5 +1,5 @@
 // Détection du mot d'appel côté interface (faux backend et aperçus) : même règle que le cœur,
-// en plus simple. Précédé d'un préfixe (« OK Sténo »), le mot d'appel est reconnu n'importe où
+// en plus simple. Précédé d'un préfixe (« OK Khairan »), le mot d'appel est reconnu n'importe où
 // dans la phrase ; seul (hors mode strict), en premier mot. Le verbe qui suit détermine
 // l'intention (recherche par défaut).
 // The bare wake word as the second word counts only after a short interjection (`OPENERS`, as in
@@ -83,7 +83,7 @@ export function staleVariants(variants: string[], previous: string, current: str
 
 /**
  * Text the wake word test asks the user to read aloud: words that sound like the default wake
- * word (« Sténo »), none of which should trigger. Shown in the interface language with `t()`.
+ * word (« Khairan »), none of which should trigger. Shown in the interface language with `t()`.
  */
 // One string literal: the translation coverage test only reads the first literal of `tk(…)`.
 export const WAKE_TEST_TRAP = tk(

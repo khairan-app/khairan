@@ -1,5 +1,5 @@
 //! The island (macOS, #535): while listening, a small black island at the top centre of the
-//! screen with the menu bar. It shows that Sténo is listening (a small waveform and the elapsed
+//! screen with the menu bar. It shows that Khairan is listening (a small waveform and the elapsed
 //! time); on hover it expands with the last sentences, Stop and Ask (`#/island`,
 //! `app/ui/src/routes/Island.svelte`).
 //!
@@ -109,11 +109,11 @@ pub(crate) fn setup(app: &AppHandle) {
 }
 
 /// Creates the hidden island window. Main thread only. The notch goes in the page's address: an
-/// event sent while the page is still loading would be lost. Not fatal: Sténo works without the
+/// event sent while the page is still loading would be lost. Not fatal: Khairan works without the
 /// island.
 fn create(app: &AppHandle, notch: Option<Notch>) -> Option<tauri::WebviewWindow> {
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page(notch).into()))
-        .title("Sténo")
+        .title("Khairan")
         .inner_size(WIDTH, HEIGHT)
         .resizable(false)
         .decorations(false)

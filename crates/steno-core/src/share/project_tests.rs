@@ -425,11 +425,11 @@ fn each_kind_by_its_own_import() {
     let recipient = core();
     assert_eq!(
         error(recipient.import_meeting_file(&project, None, &ImportOptions::default())),
-        "ce fichier Sténo contient un projet, pas une réunion"
+        "ce fichier Khairan contient un projet, pas une réunion"
     );
     assert_eq!(
         error(recipient.import_project_file(&meeting, None, &ProjectImportOptions::default())),
-        "ce fichier Sténo contient une réunion, pas un projet"
+        "ce fichier Khairan contient une réunion, pas un projet"
     );
     assert_eq!(count(recipient.db(), "meetings"), 0);
     let preview = recipient.inspect_meeting_file(&meeting, None).unwrap();
@@ -440,7 +440,7 @@ fn each_kind_by_its_own_import() {
     let both = zip_of(&entries.iter().map(|(n, d)| (n.as_str(), d.clone())).collect::<Vec<_>>());
     assert_eq!(read(&both).unwrap().project, None);
     let localize = |fr: &str| crate::i18n_messages::localize("en", fr);
-    assert_eq!(localize("ce fichier Sténo contient un projet, pas une réunion"), "this Sténo file holds a project, not a meeting");
+    assert_eq!(localize("ce fichier Khairan contient un projet, pas une réunion"), "this Khairan file holds a project, not a meeting");
 }
 
 #[test]
@@ -453,28 +453,31 @@ fn hostile_project_files_are_refused() {
     let without: Vec<(String, Vec<u8>)> =
         unzip(&valid).into_iter().filter(|(n, _)| n != "project.json").map(|(n, t)| (n, t.into_bytes())).collect();
     let without = zip_of(&without.iter().map(|(n, d)| (n.as_str(), d.clone())).collect::<Vec<_>>());
-    assert_eq!(invalid(&without), "fichier Sténo invalide : project.json absent");
-    assert_eq!(crate::i18n_messages::localize("en", &invalid(&without)), "invalid Sténo file: project.json missing");
+    assert_eq!(invalid(&without), "fichier Khairan invalide : project.json absent");
+    assert_eq!(crate::i18n_messages::localize("en", &invalid(&without)), "invalid Khairan file: project.json missing");
     assert_eq!(
         invalid(&with_project(&valid, |p| p["share_id"] = "../projet".into())),
-        "fichier Sténo invalide : identifiant de partage invalide"
+        "fichier Khairan invalide : identifiant de partage invalide"
     );
-    assert_eq!(invalid(&with_project(&valid, |p| p["template"]["name"] = " \n\t ".into())), "fichier Sténo invalide : nom du projet vide");
+    assert_eq!(
+        invalid(&with_project(&valid, |p| p["template"]["name"] = " \n\t ".into())),
+        "fichier Khairan invalide : nom du projet vide"
+    );
     assert_eq!(
         invalid(&with_project(&valid, |p| p["template"]["name"] = "x".repeat(121).into())),
-        "fichier Sténo invalide : name trop long (plus de 120 caractères)"
+        "fichier Khairan invalide : name trop long (plus de 120 caractères)"
     );
     assert_eq!(
         invalid(&with_project(&valid, |p| p["template"]["context"] = "x".repeat(60_001).into())),
-        "fichier Sténo invalide : context trop long (plus de 60000 caractères)"
+        "fichier Khairan invalide : context trop long (plus de 60000 caractères)"
     );
     assert_eq!(
         invalid(&with_project(&valid, |p| p["template"]["agent"] = serde_json::json!({ "search": { "model": "m".repeat(201) } }))),
-        "fichier Sténo invalide : model trop long (plus de 200 caractères)"
+        "fichier Khairan invalide : model trop long (plus de 200 caractères)"
     );
     assert!(
         invalid(&with_project(&valid, |p| p["template"] = serde_json::json!("Nova")))
-            .starts_with("fichier Sténo invalide : contenu de project.json illisible")
+            .starts_with("fichier Khairan invalide : contenu de project.json illisible")
     );
     assert!(
         invalid(&with_project(&valid, |p| *p = serde_json::json!({ "share_id": uuid::Uuid::new_v4().to_string() })))
@@ -488,27 +491,27 @@ fn hostile_project_files_are_refused() {
     let too_many: Vec<String> = (0..=MAX_PROJECT_MEETINGS).map(|_| uuid::Uuid::new_v4().to_string()).collect();
     assert_eq!(
         invalid(&with_manifest(&valid, |m| m["meetings"] = serde_json::json!(too_many))),
-        "fichier Sténo invalide : trop d'éléments dans meetings (plus de 2000)"
+        "fichier Khairan invalide : trop d'éléments dans meetings (plus de 2000)"
     );
     assert_eq!(
         invalid(&with_manifest(&valid, |m| m["meetings"] = serde_json::json!([id, id]))),
-        format!("fichier Sténo invalide : réunion {id} listée deux fois")
+        format!("fichier Khairan invalide : réunion {id} listée deux fois")
     );
     assert_eq!(crate::i18n_messages::localize("en", "réunion x listée deux fois"), "meeting x listed twice");
     let missing = uuid::Uuid::new_v4().to_string();
     assert_eq!(
         invalid(&with_manifest(&valid, |m| m["meetings"] = serde_json::json!([id, missing]))),
-        format!("fichier Sténo invalide : réunion {missing} absente")
+        format!("fichier Khairan invalide : réunion {missing} absente")
     );
     let renamed = edited(&valid, |name, json| {
         if name.starts_with("meetings/") {
             json["share_id"] = uuid::Uuid::new_v4().to_string().into();
         }
     });
-    assert_eq!(invalid(&renamed), "fichier Sténo invalide : identifiant de partage invalide");
+    assert_eq!(invalid(&renamed), "fichier Khairan invalide : identifiant de partage invalide");
     assert_eq!(
         invalid(&with_manifest(&valid, |m| m["meetings"] = serde_json::json!(["x"]))),
-        "fichier Sténo invalide : identifiant de partage invalide"
+        "fichier Khairan invalide : identifiant de partage invalide"
     );
     // Entries the manifest does not list are never read.
     let mut extra: Vec<(String, Vec<u8>)> = unzip(&valid).into_iter().map(|(n, t)| (n, t.into_bytes())).collect();
@@ -546,7 +549,7 @@ fn the_entry_limit_holds_the_largest_project_file() {
     assert_eq!(preview.meetings.len(), MAX_PROJECT_MEETINGS);
     files.extend((files.len()..=MAX_ENTRIES).map(|i| (format!("x/{i}"), vec![])));
     let crowded = zip_of(&files.iter().map(|(n, d)| (n.as_str(), d.clone())).collect::<Vec<_>>());
-    assert_eq!(error(read(&crowded)), format!("fichier Sténo trop complexe ({} fichiers internes)", MAX_ENTRIES + 1));
+    assert_eq!(error(read(&crowded)), format!("fichier Khairan trop complexe ({} fichiers internes)", MAX_ENTRIES + 1));
 }
 
 /// Through the API, as the interface and `steno serve` call it: the preview, the export (base64 and
@@ -587,7 +590,7 @@ async fn api_project_round_trip() {
     assert_eq!(again["project_created"], true, "without `projectId`: a new project");
     // Each kind by its own import, refused in the interface language; a protected file is typed.
     let err = dispatch(&recipient, "import_meeting_file", json!({ "data": data })).await.unwrap_err();
-    assert_eq!(err, ApiError::Failed("this Sténo file holds a project, not a meeting".into()));
+    assert_eq!(err, ApiError::Failed("this Khairan file holds a project, not a meeting".into()));
     let locked = encode_base64(&protected(&decode_base64(&data).unwrap(), PASSWORD));
     let err = dispatch(&recipient, "import_project_file", json!({ "data": locked })).await.unwrap_err();
     assert_eq!(err.code(), Some("password_required"));

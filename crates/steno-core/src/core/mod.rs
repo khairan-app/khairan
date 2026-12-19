@@ -151,7 +151,7 @@ pub(crate) struct Inner {
     pub shutdown: CancellationToken,
     /// Cancelled by `Core::shutdown_and_wait` when jobs are still running at its deadline: their
     /// tasks drop what they were doing, so an agent run kills its process group instead of
-    /// outliving Sténo, and the job stays `running` for the next start (`recover_jobs`).
+    /// outliving Khairan, and the job stays `running` for the next start (`recover_jobs`).
     pub(crate) stop_jobs: CancellationToken,
     /// Owner of the background loops and of the job tasks, awaited by `Core::shutdown_and_wait`.
     pub(crate) tasks: TaskTracker,
@@ -263,7 +263,7 @@ impl Inner {
             tracing::info!("this process now owns the heartbeat and runs the job queue");
             self.jobs_notify.notify_one();
         } else if !owner && was {
-            tracing::warn!("another Sténo process took the heartbeat over; this one stops claiming jobs");
+            tracing::warn!("another Khairan process took the heartbeat over; this one stops claiming jobs");
         }
     }
 
@@ -470,7 +470,7 @@ impl Inner {
     }
 }
 
-/// Cœur de Sténo (clonable).
+/// Cœur de Khairan (clonable).
 #[derive(Clone)]
 pub struct Core {
     pub(crate) inner: Arc<Inner>,
@@ -562,7 +562,7 @@ impl Core {
         if owner {
             self.inner.recover_jobs();
         } else {
-            tracing::info!("another Sténo process owns the heartbeat and runs the job queue; this one waits until it stops");
+            tracing::info!("another Khairan process owns the heartbeat and runs the job queue; this one waits until it stops");
         }
         crate::jobs::spawn_runner(self.inner.clone(), owner);
         // Before the heartbeat task, which tells the session when to close a meeting left live.

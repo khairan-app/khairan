@@ -94,7 +94,7 @@
       <h2 id="archive-import-title">{t('Importer une archive')}</h2>
       <div class="card">
         <ul class="facts small">
-          <li>{tn(files.length, '{n} fichier Sténo', '{n} fichiers Sténo')}</li>
+          <li>{tn(files.length, '{n} fichier Khairan', '{n} fichiers Khairan')}</li>
           {#if unreadable}<li class="err">{tn(unreadable, '{n} illisible', '{n} illisibles')}</li>{/if}
           <li>{transcript ? t('Transcriptions incluses') : t('Sans transcription')}</li>
         </ul>

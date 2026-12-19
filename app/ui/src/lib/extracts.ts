@@ -106,7 +106,7 @@ export function extractAudioBlocked(
   audio: MeetingAudio | null | undefined,
   meeting?: Pick<Meeting, 'confidential'>,
 ): string | null {
-  if (isHttp) return t('Seulement dans l’application Sténo.');
+  if (isHttp) return t('Seulement dans l’application Khairan.');
   if (meeting?.confidential) return t('Réunion confidentielle : son audio n’est jamais conservé.');
   if (!audio || audio.meeting_id !== e.meeting_id || audio.state !== 'kept') return t('L’audio de cette réunion n’est pas conservé sur cet ordinateur.');
   if (!e.sentences.length) return t('Ce passage n’est plus dans la transcription.');
@@ -186,12 +186,12 @@ export function extractMenu(
     { label: t('Enregistrer en texte…'), icon: 'download', hint: '.txt', action: () => save(e, 'txt'), separatorBefore: true },
     { label: t('Enregistrer en Markdown…'), icon: 'download', hint: '.md', action: () => save(e, 'markdown') },
     {
-      label: t('Partager en fichier Sténo…'),
+      label: t('Partager en fichier Khairan…'),
       icon: 'share',
       hint: '.steno',
       action: () => void (stenoFiles.shareExtract = e),
       disabled: !!blocked || empty,
-      title: blocked ?? (empty ? t('Ce passage n’est plus dans la transcription.') : t('Pour une personne qui utilise Sténo : elle l’ouvre comme une courte réunion.')),
+      title: blocked ?? (empty ? t('Ce passage n’est plus dans la transcription.') : t('Pour une personne qui utilise Khairan : elle l’ouvre comme une courte réunion.')),
     },
     {
       label: t('Exporter l’audio…'),

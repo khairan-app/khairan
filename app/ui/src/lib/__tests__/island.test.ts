@@ -181,7 +181,7 @@ describe('island', () => {
     await tick();
     expect(mocks.ask).toHaveBeenCalledWith('What did we decide?', meeting.id);
     await tick();
-    expect(target.textContent).toContain('Sténo cherche…');
+    expect(target.textContent).toContain('Khairan cherche…');
     await emit('steno://request', { id: 'r1', status: 'done', summary: 'Synthetic answer', answer_md: null, error: null });
     expect(target.textContent).toContain('Synthetic answer');
 

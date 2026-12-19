@@ -1,7 +1,7 @@
 //! Guard for `capabilities/*.json`: the Tauri permissions each WebView holds (#416).
 //!
 //! A capability is the reviewable statement of what a window's web page may ask the Tauri
-//! runtime for, on top of Sténo's own commands. It must describe what the interface really
+//! runtime for, on top of Khairan's own commands. It must describe what the interface really
 //! does, no more: no `core:default` (it brings `emit` / `emit_to`, with which one window could
 //! send another `steno://navigate` or a fake `steno://live`), no window control the page never
 //! uses (showing, focusing and un-minimising the main window is done in Rust, `open_main`).

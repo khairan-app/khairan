@@ -1,6 +1,6 @@
-//! "Quit Sténo" while a meeting is live: ask first, then end the meeting properly (#409).
+//! "Quit Khairan" while a meeting is live: ask first, then end the meeting properly (#409).
 //!
-//! Covered: the menu bar menu's "Quit Sténo" and, on macOS, ⌘Q while a Sténo window is in
+//! Covered: the menu bar menu's "Quit Khairan" and, on macOS, ⌘Q while a Khairan window is in
 //! front (the app menu's Quit item is replaced by one of ours: AppKit's `terminate:` would
 //! quit without asking, tao does not implement `applicationShouldTerminate:`). Dock → Quit,
 //! logout and Mac restart still go through `RunEvent::Exit`: the meeting left live is closed
@@ -64,7 +64,7 @@ fn lang(app: &AppHandle) -> &'static str {
 /// Only the macOS app menu has this item (the tray menu has its own label, `tray.rs`).
 #[cfg(any(target_os = "macos", test))]
 fn quit_label(lang: &str) -> String {
-    steno_core::i18n::tr(lang, "Quitter Sténo", "Quit Sténo")
+    steno_core::i18n::tr(lang, "Quitter Khairan", "Quit Khairan")
 }
 
 /// Texts of the confirmation: message, confirm button, cancel button.
@@ -72,8 +72,8 @@ fn confirm_texts(lang: &str) -> (String, String, String) {
     let tr = |fr: &str, en: &str| steno_core::i18n::tr(lang, fr, en);
     (
         tr(
-            "Une écoute est en cours. Quitter Sténo arrête l'écoute et termine la réunion.",
-            "Sténo is listening. Quitting stops listening and ends the meeting.",
+            "Une écoute est en cours. Quitter Khairan arrête l'écoute et termine la réunion.",
+            "Khairan is listening. Quitting stops listening and ends the meeting.",
         ),
         tr("Arrêter et quitter", "Stop and quit"),
         tr("Annuler", "Cancel"),
@@ -97,7 +97,7 @@ fn live_in(db: &steno_core::db::Db) -> bool {
     }
 }
 
-/// "Quit Sténo" (menu bar menu, ⌘Q): asks first while a meeting is live, then quits. Called on
+/// "Quit Khairan" (menu bar menu, ⌘Q): asks first while a meeting is live, then quits. Called on
 /// the main thread: the database is read in the background (not queued behind a menu action).
 pub(crate) fn request_quit(app: &AppHandle) {
     let app = app.clone();
@@ -117,7 +117,7 @@ fn ask_then_quit(app: &AppHandle) {
     let handle = app.clone();
     app.dialog()
         .message(text)
-        .title("Sténo")
+        .title("Khairan")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(confirm, cancel))
         .show(move |ok| {
@@ -165,10 +165,10 @@ mod tests {
     fn confirmation_in_both_languages() {
         let (fr, fr_ok, fr_cancel) = confirm_texts("fr");
         let (en, en_ok, en_cancel) = confirm_texts("en");
-        assert!(fr.starts_with("Une écoute est en cours") && en.starts_with("Sténo is listening"));
+        assert!(fr.starts_with("Une écoute est en cours") && en.starts_with("Khairan is listening"));
         assert_eq!((fr_ok.as_str(), fr_cancel.as_str()), ("Arrêter et quitter", "Annuler"));
         assert_eq!((en_ok.as_str(), en_cancel.as_str()), ("Stop and quit", "Cancel"));
-        assert_eq!((quit_label("fr").as_str(), quit_label("en").as_str()), ("Quitter Sténo", "Quit Sténo"));
+        assert_eq!((quit_label("fr").as_str(), quit_label("en").as_str()), ("Quitter Khairan", "Quit Khairan"));
     }
 
     /// A quit waits for the main window's answer, and only for the quit under way.
@@ -209,7 +209,7 @@ mod tests {
         assert!(!live_in(&db), "only an ended meeting");
         db.insert_meeting(&meeting("m2", "live")).unwrap();
         assert!(live_in(&db));
-        // An empty database without Sténo's tables: the read fails.
+        // An empty database without Khairan's tables: the read fails.
         let unreadable = Db::open_read_only(std::path::Path::new(":memory:")).unwrap();
         assert!(unreadable.live_meeting().is_err());
         assert!(live_in(&unreadable));

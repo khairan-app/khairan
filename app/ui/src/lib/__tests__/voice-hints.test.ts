@@ -65,7 +65,7 @@ afterEach(async () => {
   component = undefined;
   target.remove();
   live.s = { ...live.s, meeting: null, state: 'idle' };
-  prefs.wake = 'Sténo';
+  prefs.wake = 'Khairan';
   prefs.searchVerbs = [];
   prefs.noteVerbs = [];
   setLang('fr');
@@ -148,16 +148,16 @@ describe('sentences with markup are translated whole', () => {
       await settle();
     }
     const lead = target.querySelector('main p.lead')!;
-    expect([...lead.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['Sténo', 'Sténo']);
+    expect([...lead.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['Khairan', 'Khairan']);
     expect(lead.textContent).toBe(
-      'Pendant l’écoute, dites « Sténo, cherche… » pour lancer une recherche, et « Sténo, arrête l’écoute » pour terminer la réunion. Seul votre micro peut le déclencher.',
+      'Pendant l’écoute, dites « Khairan, cherche… » pour lancer une recherche, et « Khairan, arrête l’écoute » pour terminer la réunion. Seul votre micro peut le déclencher.',
     );
     // Saving each step applies the saved language: switch afterwards.
     setLang('en');
     flushSync();
-    expect([...lead.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['Sténo', 'Sténo']);
+    expect([...lead.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['Khairan', 'Khairan']);
     expect(lead.textContent).toBe(
-      'While listening, say “Sténo, search…” to run a search, and “Sténo, stop listening” to end the meeting. Only your microphone can trigger it.',
+      'While listening, say “Khairan, search…” to run a search, and “Khairan, stop listening” to end the meeting. Only your microphone can trigger it.',
     );
   });
 });

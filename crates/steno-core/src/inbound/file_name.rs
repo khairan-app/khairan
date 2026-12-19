@@ -1,7 +1,7 @@
 //! Names of the files attached to notes (`docs/contracts.md` §9, "Note attachments"): given by
 //! the interface (`add_memo_file`) or read from a dropped file's path (`add_memo_file_path`). The
 //! name is shown, searched, written into exports and used for the temporary copy a file is opened
-//! from: it never decides where Sténo writes (files are stored under their SHA-256), and every
+//! from: it never decides where Khairan writes (files are stored under their SHA-256), and every
 //! name written to disk goes through [`disk_name`].
 
 use anyhow::{Result, bail};
@@ -29,7 +29,7 @@ fn invisible(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }
 
-/// The name of an attachment as Sténo keeps it: the last part of what is given (anything up to a
+/// The name of an attachment as Khairan keeps it: the last part of what is given (anything up to a
 /// `/` or a `\` is a path and is dropped), control and invisible characters removed, runs of white
 /// space made one space, both ends trimmed of spaces and dots.
 ///

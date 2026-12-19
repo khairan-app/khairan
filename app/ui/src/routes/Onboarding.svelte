@@ -64,7 +64,7 @@
     loading = true;
     try {
       settings = await api.getSettings();
-      // Asked here, ticked by default: saving this step registers Sténo to start at login.
+      // Asked here, ticked by default: saving this step registers Khairan to start at login.
       settings.profile.launch_at_login ??= true;
       loadError = null;
     } catch (e) {
@@ -162,7 +162,7 @@
       if (step < STEPS.length - 1) await goTo(step + 1);
       else {
         await api.completeOnboarding();
-        toast(t('Sténo est prêt.'));
+        toast(t('Khairan est prêt.'));
         navigate('/today');
       }
     } catch (e) {
@@ -213,7 +213,7 @@
 
 <div class="ob">
   <aside class="rail">
-    <div class="brand"><span class="btile"><Logo size={40} tile icon={prefs.appIcon} /></span><div><strong>Sténo</strong><p class="tiny">{t('Premier lancement')}</p></div></div>
+    <div class="brand"><span class="btile"><Logo size={40} tile icon={prefs.appIcon} /></span><div><strong>Khairan</strong><p class="tiny">{t('Premier lancement')}</p></div></div>
     <div class="prog" role="progressbar" aria-label={t('Progression')} aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}>
       <span style="width: {((step + 1) / STEPS.length) * 100}%"></span>
     </div>
@@ -238,24 +238,24 @@
 
         {#if STEPS[step].id === 'permissions' && isLinux}
           <h1>{t('Son et raccourcis')}</h1>
-          <p class="lead">{t('Sténo capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…) par le serveur son, sans autorisation à accorder. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
+          <p class="lead">{t('Khairan capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…) par le serveur son, sans autorisation à accorder. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
           <Permissions />
           <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
           <p class="small faint">{t('Vous retrouverez ces informations dans Réglages → Son et raccourcis.')}</p>
         {:else if STEPS[step].id === 'permissions' && isWindows}
           <h1>{t('Micro et son')}</h1>
-          <p class="lead">{t('Sténo capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…). Windows demande seulement que les applications de bureau aient accès au micro. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
+          <p class="lead">{t('Khairan capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…). Windows demande seulement que les applications de bureau aient accès au micro. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
           <Permissions />
           <p class="small faint">{t('Vous retrouverez ces informations dans Réglages → Micro et son.')}</p>
         {:else if STEPS[step].id === 'permissions'}
           <h1>{t('Permissions macOS')}</h1>
-          <p class="lead">{t('Sténo a besoin du micro et de l’audio du système (pour entendre l’app de l’appel : Teams, Slack, Zoom…) ; l’accessibilité lui permet de lire le titre de l’appel. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
+          <p class="lead">{t('Khairan a besoin du micro et de l’audio du système (pour entendre l’app de l’appel : Teams, Slack, Zoom…) ; l’accessibilité lui permet de lire le titre de l’appel. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
           <Permissions />
           <p class="small faint">{t('Vous retrouverez ces droits dans Réglages → Permissions.')}</p>
 
         {:else if STEPS[step].id === 'agent'}
           <h1>{t('Agent IA')}</h1>
-          <p class="lead">{t('Choisissez le CLI d’agent déjà connecté à votre abonnement. Sténo ne l’appelle que sur demande et en fin de réunion.')}</p>
+          <p class="lead">{t('Choisissez le CLI d’agent déjà connecté à votre abonnement. Khairan ne l’appelle que sur demande et en fin de réunion.')}</p>
           <div class="choices" role="radiogroup" aria-label={t('Agent IA')}>
             {#each obAgents as a (a.id)}
               <label class="choice" class:sel={settings.agent.provider === a.id} class:off={!a.installed || !!a.error}>
@@ -320,7 +320,7 @@
 
         {:else}
           <h1>{t('Corrélation')}</h1>
-          <p class="lead">{t('Après le compte rendu, Sténo peut le croiser avec le code et les connecteurs pour repérer les contradictions.')}</p>
+          <p class="lead">{t('Après le compte rendu, Khairan peut le croiser avec le code et les connecteurs pour repérer les contradictions.')}</p>
           <div class="choices" role="radiogroup" aria-label={t('Mode de corrélation')}>
             {#each [['off', t('Désactivée'), t('Jamais.')], ['on_demand', t('À la demande'), t('Bouton « Corréler » sur chaque compte rendu. Recommandé.')], ['auto', t('Automatique'), t('Après chaque réunion. Consomme davantage de quota.')]] as [v, l, h]}
               <label class="choice" class:sel={settings.correlation.mode === v}>
@@ -332,7 +332,7 @@
         {/if}
         {#if STEPS[step].id === 'permissions'}
           <label class="check toggle login">
-            <span>{t('Ouvrir Sténo à l’ouverture de session')}<span class="faint small block">{isLinux ? t('Sténo démarre dans la barre d’état, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : isWindows ? t('Sténo démarre dans la zone de notification, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : t('Sténo démarre dans la barre des menus, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.')}</span></span>
+            <span>{t('Ouvrir Khairan à l’ouverture de session')}<span class="faint small block">{isLinux ? t('Khairan démarre dans la barre d’état, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : isWindows ? t('Khairan démarre dans la zone de notification, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : t('Khairan démarre dans la barre des menus, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.')}</span></span>
             <input class="switch" type="checkbox" role="switch" bind:checked={settings.profile.launch_at_login} />
           </label>
         {/if}

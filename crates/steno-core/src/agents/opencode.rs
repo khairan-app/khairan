@@ -65,13 +65,13 @@ pub(crate) fn config() -> Value {
         "agent": {
             AGENT_READ: {
                 "mode": "primary",
-                "description": "Sténo : lecture seule des dépôts",
+                "description": "Khairan : lecture seule des dépôts",
                 "tools": read,
                 "permission": permission,
             },
             AGENT_NO_TOOLS: {
                 "mode": "primary",
-                "description": "Sténo : aucun outil",
+                "description": "Khairan : aucun outil",
                 "tools": none,
                 "permission": permission,
             },

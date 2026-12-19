@@ -184,7 +184,7 @@ final class WireFixtureTests: XCTestCase {
             .call(active: true, app: "teams", title: "Daily flotte"),
             .call(active: false, app: "zoom", title: nil),
             .segment(SegmentPayload(ts: "2026-11-26T10:41:12+01:00", t0: 668.2, t1: 672.91, channel: .me,
-                                    text: "Sténo, cherche les erreurs du service de réservation", isPrivate: false)),
+                                    text: "Khairan, cherche les erreurs du service de réservation", isPrivate: false)),
             .segment(SegmentPayload(ts: "2026-11-26T10:41:20+01:00", t0: 673.5, t1: 675.25, channel: .them,
                                     text: "On regarde ça demain.", isPrivate: true, speaker: "S2")),
             .hotkey(id: "aside", pressed: true),
@@ -201,7 +201,7 @@ final class WireFixtureTests: XCTestCase {
             .state(.listening),
             .state(.paused),
             .state(.stopped),
-            .wakeTest(text: "Sténo, ouvre le tableau des tâches"),
+            .wakeTest(text: "Khairan, ouvre le tableau des tâches"),
             .diarization(meetingId: "2026-11-26-daily", turns: [
                 DiarizationTurn(t0: 0, t1: 12.5, speaker: "S1"),
                 DiarizationTurn(t0: 12.5, t1: 30.25, speaker: "S2"),

@@ -226,7 +226,7 @@ impl Core {
         Ok(())
     }
 
-    /// Coupe ou rétablit le micro dans Sténo (indépendant du micro de l'app de visio).
+    /// Coupe ou rétablit le micro dans Khairan (indépendant du micro de l'app de visio).
     pub fn set_mic_muted(&self, on: bool) {
         self.inner.send_live(LiveCmd::Mute(on));
     }

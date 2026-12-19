@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Warnings shown next to a chosen agent: one when its file reads Sténo does not limit (D-002),
-  // one when it may write files although Sténo asks for read-only (D-008). Which agents these are
+  // Warnings shown next to a chosen agent: one when its file reads Khairan does not limit (D-002),
+  // one when it may write files although Khairan asks for read-only (D-008). Which agents these are
   // comes from the core (`capabilities`). They never block.
   import { agentName } from '../agents';
   import { t } from '../i18n.svelte';
@@ -15,7 +15,7 @@
 </script>
 
 <!-- Always in the page, so that the warning appearing in it is announced. -->
-<div class="disk-read" aria-live="polite">{#if reads}<p class="small" data-disk-warning={agent}><Icon name="warn" size={13} /><span>{t('{agent} : cet agent peut lire les fichiers de votre ordinateur, y compris les données de Sténo avec vos réunions confidentielles.', { agent: agentName(agent, agents) })}</span></p>{/if}{#if writes}<p class="small" data-write-warning={agent}><Icon name="warn" size={13} /><span>{t('{agent} : cet agent peut écrire des fichiers sur votre ordinateur, et les réglages de lecture seule de Sténo ne l’en empêchent pas.', { agent: agentName(agent, agents) })}</span></p>{/if}</div>
+<div class="disk-read" aria-live="polite">{#if reads}<p class="small" data-disk-warning={agent}><Icon name="warn" size={13} /><span>{t('{agent} : cet agent peut lire les fichiers de votre ordinateur, y compris les données de Khairan avec vos réunions confidentielles.', { agent: agentName(agent, agents) })}</span></p>{/if}{#if writes}<p class="small" data-write-warning={agent}><Icon name="warn" size={13} /><span>{t('{agent} : cet agent peut écrire des fichiers sur votre ordinateur, et les réglages de lecture seule de Khairan ne l’en empêchent pas.', { agent: agentName(agent, agents) })}</span></p>{/if}</div>
 
 <style>
   /* Empty, it takes no room (nor a gap) in the flex or grid that holds it. */

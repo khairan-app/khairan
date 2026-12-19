@@ -29,22 +29,22 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
   await expect(live.getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
-  await expect(live.getByText(/Pour arrêter : bouton, ⌃⌥S, ou dites « Sténo, arrête l’écoute »/)).toBeVisible();
+  await expect(live.getByText(/Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »/)).toBeVisible();
 
   // La transcription défile.
   const tx = live.getByRole('region', { name: 'Transcription en direct' });
   await expect(tx.getByText('Bonjour à tous, on commence la daily ?')).toBeAttached({ timeout: 20_000 });
   await expect(tx.getByText('le verrou de créneau côté ms-booking').first()).toBeAttached({ timeout: 20_000 });
 
-  // Demande vocale : « Sténo, cherche les erreurs Datadog sur ms-booking… ».
-  const feed = live.getByRole('complementary', { name: 'Demandes à Sténo' });
+  // Demande vocale : « Khairan, cherche les erreurs Datadog sur ms-booking… ».
+  const feed = live.getByRole('complementary', { name: 'Demandes à Khairan' });
   const voice = feed.locator('article.req', { hasText: 'les erreurs Datadog sur ms-booking' });
   await expect(voice).toBeVisible({ timeout: 30_000 });
   await expect(voice.getByText('Terminée', { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(voice).toContainText('src/SlotLock.kt:42');
 
   // Demande tapée.
-  const ask = live.getByLabel('Demander à Sténo');
+  const ask = live.getByLabel('Demander à Khairan');
   await ask.fill('Où est géré le verrou de créneau ?');
   await live.getByRole('button', { name: 'Envoyer' }).click();
   const typed = feed.locator('article.req', { hasText: 'Où est géré le verrou de créneau ?' });

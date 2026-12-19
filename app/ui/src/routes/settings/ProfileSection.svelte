@@ -62,7 +62,7 @@
       {/each}
     </div>
 </SettingsRow>
-<SettingsRow label={t('Icône de l’app')} hint={isLinux ? t('Sur les fenêtres de Sténo, selon le bureau (GNOME sous Wayland garde l’icône d’origine).') : isWindows ? t('Sur les fenêtres de Sténo, tant qu’il est ouvert. Le menu Démarrer garde l’icône d’origine.') : t('Dans le Dock, tant que Sténo est ouvert. Le Finder garde l’icône d’origine.')}>
+<SettingsRow label={t('Icône de l’app')} hint={isLinux ? t('Sur les fenêtres de Khairan, selon le bureau (GNOME sous Wayland garde l’icône d’origine).') : isWindows ? t('Sur les fenêtres de Khairan, tant qu’il est ouvert. Le menu Démarrer garde l’icône d’origine.') : t('Dans le Dock, tant que Khairan est ouvert. Le Finder garde l’icône d’origine.')}>
     <div class="choices" role="radiogroup" aria-label={t('Icône de l’app')} use:roving>
       {#each [{ id: THEME_ICON, label: 'Assortie au thème' }, ...APP_ICONS] as i (i.id)}
         {@const on = (settings.profile.app_icon ?? THEME_ICON) === i.id}
@@ -74,8 +74,8 @@
     </div>
 </SettingsRow>
 
-<SettingsRow label={t('Ouverture de session')} hint={isLinux ? t('Sténo démarre dans la barre d’état, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : isWindows ? t('Sténo démarre dans la zone de notification, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : t('Sténo démarre dans la barre des menus, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.')}>
-    <label class="check toggle"><span>{t('Ouvrir Sténo à l’ouverture de session')}</span><input class="switch" type="checkbox" role="switch" checked={settings.profile.launch_at_login ?? true} onchange={(e) => (settings.profile.launch_at_login = e.currentTarget.checked)} /></label>
+<SettingsRow label={t('Ouverture de session')} hint={isLinux ? t('Khairan démarre dans la barre d’état, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : isWindows ? t('Khairan démarre dans la zone de notification, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : t('Khairan démarre dans la barre des menus, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.')}>
+    <label class="check toggle"><span>{t('Ouvrir Khairan à l’ouverture de session')}</span><input class="switch" type="checkbox" role="switch" checked={settings.profile.launch_at_login ?? true} onchange={(e) => (settings.profile.launch_at_login = e.currentTarget.checked)} /></label>
 </SettingsRow>
 
 <SettingsRow label={t('Raccourci de recherche')} hint={t('Sans modificateur : désactivez-le si vous tapez « / » par erreur ou utilisez la dictée vocale (Contrôle vocal…).')}>

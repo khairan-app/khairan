@@ -12,7 +12,7 @@ export const RECORDING_EXTENSIONS = [
   'wav', 'wave', 'mp3', 'm4a', 'm4b', 'aac', 'mp4', 'm4v', 'mov', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'caf', 'webm', 'mkv',
 ];
 
-/** Whether `path` names a recording Sténo imports (by its extension). */
+/** Whether `path` names a recording Khairan imports (by its extension). */
 export function isRecordingPath(path: string): boolean {
   const name = path.split(/[\\/]/).pop() ?? '';
   const dot = name.lastIndexOf('.');

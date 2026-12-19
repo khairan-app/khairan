@@ -3,7 +3,7 @@
 // texte français exact). Un texte sans traduction reste en français ; le test
 // `i18n.test.ts` vérifie que chaque `t('…')` du code a sa traduction.
 //
-// Variables : `t('Sténo {v} est disponible', { v: '0.2.0' })` (mêmes `{noms}` dans les deux langues).
+// Variables : `t('Khairan {v} est disponible', { v: '0.2.0' })` (mêmes `{noms}` dans les deux langues).
 // Pluriel : `tn(n, '{n} demande', '{n} demandes')`.
 // Markup inside a sentence (`<kbd>`, `<strong>`): translate the whole sentence with `{markers}`
 // and render it with `<Translated text={t('…')}>` (`components/Translated.svelte`).

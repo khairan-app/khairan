@@ -37,7 +37,7 @@ const FILLERS: &[&str] = &[
 ];
 
 /// Short interjections that may open a sentence before the bare wake word, with no pause
-/// (« Bon Sténo, cherche… », "So Sténo, search…"), in normalized form. Any other word in that
+/// (« Bon Khairan, cherche… », "So Khairan, search…"), in normalized form. Any other word in that
 /// place (« La sténo note… ») means the wake word is just part of the sentence.
 const OPENERS: &[&str] = &[
     "bon", "alors", "euh", "bah", "ben", "eh", "oh", "ah", "hum", "ok", "okay", "ouais", "allez", "tiens", "so", "well", "um", "uh",
@@ -126,7 +126,7 @@ pub struct Detector {
     strict: bool,
     prefixes: Vec<Vec<String>>,
     /// Préfixe et mot d'appel collés en un seul mot par la transcription
-    /// (« OKSténo » ; « Describe » pour « Dis Scribe » avec le mot d’appel « Scribe ») : valent « préfixe + mot d'appel ».
+    /// (« OKKhairan » ; « Describe » pour « Dis Scribe » avec le mot d’appel « Scribe ») : valent « préfixe + mot d'appel ».
     glued: Vec<String>,
     verbs: Vec<(Intent, Vec<String>)>,
     fillers: Vec<Vec<String>>,
@@ -204,7 +204,7 @@ impl Detector {
     /// - « préfixe + mot d'appel » (ou leur collage) : reconnu n'importe où dans la phrase,
     ///   car la transcription colle souvent la commande à ce qui la précède ;
     /// - mot d'appel seul (hors mode strict) : en début de phrase, juste après une pause, ou en
-    ///   deuxième mot après une courte interjection (`OPENERS` : « Bon Sténo, cherche… »).
+    ///   deuxième mot après une courte interjection (`OPENERS` : « Bon Khairan, cherche… »).
     fn wake_at(&self, toks: &[Tok], at: usize) -> Option<usize> {
         if self.glued.iter().any(|g| toks[at].norm == *g) {
             return Some(at + 1);
@@ -324,7 +324,7 @@ impl Detector {
 
     /// Détecte une commande dans un énoncé (mode à voix haute).
     /// Le mot d'appel peut arriver en pleine phrase : on essaie chaque occurrence,
-    /// la dernière l'emportant (« … okay Sténo, cherche… » après une longue phrase).
+    /// la dernière l'emportant (« … okay Khairan, cherche… » après une longue phrase).
     pub fn detect(&self, text: &str) -> Option<Detection> {
         let toks = tokenize(text);
         self.wake_ends(&toks).into_iter().rev().find_map(|end| {

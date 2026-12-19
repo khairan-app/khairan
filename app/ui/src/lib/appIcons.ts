@@ -37,7 +37,7 @@ export interface AppIconStyle {
 
 /** Each icon, the app bundle's own first. */
 export const APP_ICONS: readonly AppIconStyle[] = [
-  { id: 'classic', label: 'Sténo', top: '#f4f7f2', bottom: '#dde8df', stroke: '#135842', stroke2: '#1d7055', edge: '#c6d6ca' },
+  { id: 'classic', label: 'Khairan', top: '#f4f7f2', bottom: '#dde8df', stroke: '#135842', stroke2: '#1d7055', edge: '#c6d6ca' },
   { id: 'paper', label: 'Papier', top: '#f3e6cc', bottom: '#d8c39e', stroke: '#1f2433', edge: '#cbb690' },
   { id: 'ocean', label: 'Océan', top: '#1f6396', bottom: '#103e66', stroke: '#f1f0ec' },
   { id: 'lagoon', label: 'Lagon', top: '#167370', bottom: '#0b4847', stroke: '#f1f0ec' },

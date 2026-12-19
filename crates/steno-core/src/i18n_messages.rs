@@ -32,12 +32,12 @@ static TABLE: &[(&str, &str)] = &[
     ("agent inconnu", "unknown agent"),
     // `steno listen`.
     ("projet introuvable ou archivé : {}", "project not found or archived: {}"),
-    ("Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.", "Sténo is not open: open it to start or stop listening."),
-    ("Sténo n'a pas démarré l'écoute (voir sa notification).", "Sténo did not start listening (see its notification)."),
-    ("Sténo n'a pas arrêté l'écoute (voir sa notification).", "Sténo did not stop listening (see its notification)."),
-    ("Sténo n'a pas pris la demande en compte.", "Sténo did not take the request."),
-    ("impossible de lancer l'application Sténo ({}) : {}", "cannot start the Sténo app ({}): {}"),
-    ("l'application Sténo a refusé la demande ({})", "the Sténo app refused the request ({})"),
+    ("Khairan n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute.", "Khairan is not open: open it to start or stop listening."),
+    ("Khairan n'a pas démarré l'écoute (voir sa notification).", "Khairan did not start listening (see its notification)."),
+    ("Khairan n'a pas arrêté l'écoute (voir sa notification).", "Khairan did not stop listening (see its notification)."),
+    ("Khairan n'a pas pris la demande en compte.", "Khairan did not take the request."),
+    ("impossible de lancer l'application Khairan ({}) : {}", "cannot start the Khairan app ({}): {}"),
+    ("l'application Khairan a refusé la demande ({})", "the Khairan app refused the request ({})"),
     // `steno listen start --project`, `steno import --project`.
     ("plusieurs projets s'appellent « {} » : précisez son identifiant", "several projects are named “{}”: give its id"),
     // `steno mcp call`.
@@ -50,8 +50,8 @@ static TABLE: &[(&str, &str)] = &[
     ("création de l'icône de la barre des menus", "creating the menu bar icon"),
     ("création de l'icône de la zone de notification", "creating the notification area icon"),
     (
-        "la base de données {} a été écrite par une version plus récente de Sténo (schéma {}, cette version connaît jusqu'au {}) : vos données sont intactes ; réinstallez la version plus récente pour les retrouver",
-        "the database {} was written by a newer version of Sténo (schema version {}, this version knows up to {}): your data is unchanged; install the newer version again to use it",
+        "la base de données {} a été écrite par une version plus récente de Khairan (schéma {}, cette version connaît jusqu'au {}) : vos données sont intactes ; réinstallez la version plus récente pour les retrouver",
+        "the database {} was written by a newer version of Khairan (schema version {}, this version knows up to {}): your data is unchanged; install the newer version again to use it",
     ),
     ("agent inconnu : {}", "unknown agent: {}"),
     ("aucun nom de fichier libre pour l'export automatique de la réunion {}", "no free file name for the automatic export of meeting {}"),
@@ -100,8 +100,8 @@ static TABLE: &[(&str, &str)] = &[
     ("impossible d'écrire l'archive de la note", "cannot write the note's archive"),
     ("impossible d'écrire {}", "cannot write {}"),
     (
-        "ce type de fichier ne s'ouvre pas depuis Sténo : enregistrez-le pour l'ouvrir",
-        "this type of file does not open from Sténo: save it to open it",
+        "ce type de fichier ne s'ouvre pas depuis Khairan : enregistrez-le pour l'ouvrir",
+        "this type of file does not open from Khairan: save it to open it",
     ),
     ("ce passage n'est plus dans la transcription", "this passage is no longer in the transcript"),
     ("titre de l'extrait trop long (plus de {} caractères)", "extract title too long (over {} characters)"),
@@ -143,8 +143,8 @@ static TABLE: &[(&str, &str)] = &[
     ("exemple trop court : collez un compte rendu complet", "example too short: paste a complete summary"),
     ("l'agent n'a pas proposé de format", "the agent did not suggest a format"),
     (
-        "CLI « steno » introuvable : réinstallez Sténo (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-        "“steno” CLI not found: reinstall Sténo (install script, or “make install” if it is built from source)",
+        "CLI « steno » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+        "“steno” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
     ),
     ("aucun agent compatible trouvé (Claude Code, Codex…)", "no compatible agent found (Claude Code, Codex…)"),
     ("nom de fichier manquant", "missing file name"),
@@ -194,7 +194,7 @@ static TABLE: &[(&str, &str)] = &[
     ("format de fichier non pris en charge", "unsupported file format"),
     ("ce fichier est vide", "this file is empty"),
     ("enregistrement trop volumineux (plus de 20 Go)", "recording too large (over 20 GB)"),
-    ("moteur audio introuvable : réinstallez Sténo", "audio engine not found: reinstall Sténo"),
+    ("moteur audio introuvable : réinstallez Khairan", "audio engine not found: reinstall Khairan"),
     ("un enregistrement est déjà en cours d'import", "a recording is already being imported"),
     // Transcript import (issue #1049).
     ("chemin de la transcription invalide", "invalid transcript path"),
@@ -284,16 +284,16 @@ static TABLE: &[(&str, &str)] = &[
     ("date trop tardive dans {}", "date too late in {}"),
     ("version de format invalide ({})", "invalid format version ({})"),
     // ------------------------------------------------------------ share/, core/share.rs (.steno files)
-    ("ce fichier n'est pas un fichier Sténo", "this file is not a Sténo file"),
+    ("ce fichier n'est pas un fichier Khairan", "this file is not a Khairan file"),
     (
-        "ce fichier vient d'une version plus récente de Sténo : mettez Sténo à jour",
-        "this file was made by a newer version of Sténo: update Sténo",
+        "ce fichier vient d'une version plus récente de Khairan : mettez Khairan à jour",
+        "this file was made by a newer version of Khairan: update Khairan",
     ),
-    ("ce type de fichier Sténo n'est pas encore pris en charge", "this kind of Sténo file is not supported yet"),
-    ("fichier Sténo trop volumineux (plus de {} Mo)", "Sténo file too large (over {} MB)"),
-    ("fichier Sténo trop complexe ({} fichiers internes)", "Sténo file too complex ({} internal files)"),
-    ("fichier Sténo trop volumineux une fois décompressé (plus de {} Mo)", "Sténo file too large once decompressed (over {} MB)"),
-    ("fichier Sténo invalide : {}", "invalid Sténo file: {}"),
+    ("ce type de fichier Khairan n'est pas encore pris en charge", "this kind of Khairan file is not supported yet"),
+    ("fichier Khairan trop volumineux (plus de {} Mo)", "Khairan file too large (over {} MB)"),
+    ("fichier Khairan trop complexe ({} fichiers internes)", "Khairan file too complex ({} internal files)"),
+    ("fichier Khairan trop volumineux une fois décompressé (plus de {} Mo)", "Khairan file too large once decompressed (over {} MB)"),
+    ("fichier Khairan invalide : {}", "invalid Khairan file: {}"),
     ("un fichier de réunion contient une seule réunion", "a meeting file holds exactly one meeting"),
     ("réunion {} absente", "meeting {} missing"),
     ("contenu de {} illisible ({})", "unreadable content of {} ({})"),
@@ -316,18 +316,18 @@ static TABLE: &[(&str, &str)] = &[
     ("identifiant invalide dans {} : « {} »", "invalid identifier in {}: “{}”"),
     ("{} trop long (plus de {} caractères)", "{} too long (over {} characters)"),
     ("{} trop long (plus de {} octets)", "{} too long (over {} bytes)"),
-    ("écriture du fichier Sténo", "writing the Sténo file"),
+    ("écriture du fichier Khairan", "writing the Khairan file"),
     ("réunion confidentielle : partage impossible", "confidential meeting: it cannot be shared"),
     ("cette réunion n'a pas encore eu lieu", "this meeting has not taken place yet"),
     ("impossible de lire {}", "cannot read {}"),
-    ("ce fichier Sténo est protégé par un mot de passe", "this Sténo file is protected by a password"),
+    ("ce fichier Khairan est protégé par un mot de passe", "this Khairan file is protected by a password"),
     ("mot de passe incorrect ou fichier endommagé", "wrong password or damaged file"),
     ("mot de passe trop court (au moins {} caractères)", "password too short (at least {} characters)"),
     ("mot de passe trop long (plus de {} caractères)", "password too long (over {} characters)"),
     ("fichier chiffré tronqué", "truncated encrypted file"),
     ("paramètres de chiffrement hors limites", "encryption parameters out of bounds"),
     ("générateur aléatoire du système indisponible", "the system's random generator is unavailable"),
-    ("chiffrement du fichier Sténo impossible", "cannot encrypt the Sténo file"),
+    ("chiffrement du fichier Khairan impossible", "cannot encrypt the Khairan file"),
     ("dérivation de la clé impossible : {}", "cannot derive the key: {}"),
     ("fichier de mot de passe illisible ({} n'est pas en UTF-8)", "unreadable password file ({} is not UTF-8)"),
     ("réunion {} listée deux fois", "meeting {} listed twice"),
@@ -336,13 +336,13 @@ static TABLE: &[(&str, &str)] = &[
     ("projet confidentiel : partage impossible", "confidential project: it cannot be shared"),
     ("trop de références à la fois (500 au plus)", "too many references at once (500 at most)"),
     ("référence invalide", "invalid reference"),
-    ("trop de réunions pour un seul fichier Sténo (plus de {})", "too many meetings for one Sténo file (over {})"),
+    ("trop de réunions pour un seul fichier Khairan (plus de {})", "too many meetings for one Khairan file (over {})"),
     (
         "une réunion du projet est devenue confidentielle pendant l'écriture du fichier : recommencez",
         "a meeting of the project became confidential while the file was being written: try again",
     ),
-    ("ce fichier Sténo contient un projet, pas une réunion", "this Sténo file holds a project, not a meeting"),
-    ("ce fichier Sténo contient une réunion, pas un projet", "this Sténo file holds a meeting, not a project"),
+    ("ce fichier Khairan contient un projet, pas une réunion", "this Khairan file holds a project, not a meeting"),
+    ("ce fichier Khairan contient une réunion, pas un projet", "this Khairan file holds a meeting, not a project"),
     ("ce fichier est déjà cette réunion", "this file already is this meeting"),
     ("ce fichier est déjà une autre réunion : ouvrez-la", "this file already is another meeting: open it"),
     ("ce fichier a déjà été fusionné dans une autre réunion", "this file was already merged into another meeting"),
@@ -358,18 +358,18 @@ static TABLE: &[(&str, &str)] = &[
         "archive trop volumineuse (plus de {} Mo) : partagez moins d'éléments à la fois, ou sans les transcriptions",
         "archive too large (over {} MB): share fewer items at a time, or without the transcripts",
     ),
-    ("trop de fichiers Sténo dans l'archive (plus de {})", "too many Sténo files in the archive (over {})"),
+    ("trop de fichiers Khairan dans l'archive (plus de {})", "too many Khairan files in the archive (over {})"),
     ("archive trop volumineuse (plus de {} Mo)", "archive too large (over {} MB)"),
-    ("ce fichier n'est pas une archive de fichiers Sténo", "this file is not an archive of Sténo files"),
+    ("ce fichier n'est pas une archive de fichiers Khairan", "this file is not an archive of Khairan files"),
     (
-        "archive dans l'archive : décompressez-la, puis ouvrez ses fichiers Sténo",
-        "archive inside the archive: unzip it, then open its Sténo files",
+        "archive dans l'archive : décompressez-la, puis ouvrez ses fichiers Khairan",
+        "archive inside the archive: unzip it, then open its Khairan files",
     ),
     (
-        "ce fichier est un fichier Sténo, pas une archive : renommez-le en .steno pour l'ouvrir",
-        "this file is a Sténo file, not an archive: rename it to .steno to open it",
+        "ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l'ouvrir",
+        "this file is a Khairan file, not an archive: rename it to .steno to open it",
     ),
-    ("aucun fichier Sténo dans cette archive", "no Sténo file in this archive"),
+    ("aucun fichier Khairan dans cette archive", "no Khairan file in this archive"),
     ("fichier endommagé dans l'archive", "damaged file in the archive"),
     ("archive trop volumineuse une fois décompressée (plus de {} Mo)", "archive too large once decompressed (over {} MB)"),
     (
@@ -387,8 +387,8 @@ static TABLE: &[(&str, &str)] = &[
     ("une installation est déjà en cours", "an installation is already in progress"),
     ("dossier des sources introuvable", "source folder not found"),
     (
-        "dossier des sources introuvable (Sténo a-t-il été installé avec `make install` ?)",
-        "source folder not found (was Sténo installed with `make install`?)",
+        "dossier des sources introuvable (Khairan a-t-il été installé avec `make install` ?)",
+        "source folder not found (was Khairan installed with `make install`?)",
     ),
     (
         "outils manquants pour compiler : {} — installez-les, ou mettez à jour à la main (README)",
@@ -398,15 +398,15 @@ static TABLE: &[(&str, &str)] = &[
     ("les sources sont sur la branche « {} » : mettez à jour à la main", "the sources are on branch “{}”: update manually"),
     ("sources illisibles : {}", "unreadable sources: {}"),
     ("Vérification impossible : {}", "Check failed: {}"),
-    ("Installation de Sténo {}… (quelques minutes)", "Installing Sténo {}… (a few minutes)"),
-    ("Sténo {} est installé : redémarrez pour l'utiliser.", "Sténo {} is installed: restart to use it."),
+    ("Installation de Khairan {}… (quelques minutes)", "Installing Khairan {}… (a few minutes)"),
+    ("Khairan {} est installé : redémarrez pour l'utiliser.", "Khairan {} is installed: restart to use it."),
     // Windows installer (updates/windows.rs, issue #971).
-    ("Sténo {} est prêt : redémarrez Sténo pour l'installer.", "Sténo {} is ready: restart Sténo to install it."),
+    ("Khairan {} est prêt : redémarrez Khairan pour l'installer.", "Khairan {} is ready: restart Khairan to install it."),
     (
         "mise à jour depuis les sources impossible sous Windows : installez la version précompilée",
         "updating from source is not possible on Windows: install the prebuilt version",
     ),
-    ("SHA256SUMS n'est pas signé par une clé de publication de Sténo", "SHA256SUMS is not signed by a Sténo release key"),
+    ("SHA256SUMS n'est pas signé par une clé de publication de Khairan", "SHA256SUMS is not signed by a Khairan release key"),
     ("SHA256SUMS illisible", "unreadable SHA256SUMS"),
     ("{} figure plusieurs fois dans SHA256SUMS", "{} is listed more than once in SHA256SUMS"),
     ("empreinte de {} illisible dans SHA256SUMS", "unreadable hash of {} in SHA256SUMS"),
@@ -443,8 +443,8 @@ static TABLE: &[(&str, &str)] = &[
         "Installation failed: the downloaded version did not pass the origin check, nothing was installed. Try again later; if it keeps happening, report it on GitHub (log: {})",
     ),
     (
-        "Installation en échec : cette version précompilée demande un système plus récent (glibc), rien n'a été installé. Mettez à jour le système, ou installez Sténo depuis les sources (README) (journal : {})",
-        "Installation failed: this prebuilt version needs a newer system (glibc), nothing was installed. Update the system, or install Sténo from source (README) (log: {})",
+        "Installation en échec : cette version précompilée demande un système plus récent (glibc), rien n'a été installé. Mettez à jour le système, ou installez Khairan depuis les sources (README) (journal : {})",
+        "Installation failed: this prebuilt version needs a newer system (glibc), nothing was installed. Update the system, or install Khairan from source (README) (log: {})",
     ),
     (
         "Installation en échec : l'autorisation administrateur a été refusée ou annulée. Réessayez et validez la demande de mot de passe (journal : {})",
@@ -496,7 +496,7 @@ static TABLE: &[(&str, &str)] = &[
         "les sources ne correspondent pas exactement au tag {} : installation annulée",
         "the sources do not exactly match tag {}: installation cancelled",
     ),
-    ("le tag {} n'est pas signé par une clé de publication de Sténo", "tag {} is not signed by a Sténo release key"),
+    ("le tag {} n'est pas signé par une clé de publication de Khairan", "tag {} is not signed by a Khairan release key"),
     ("signature du tag {} invalide ou inconnue : {}", "invalid or unknown signature on tag {}: {}"),
     ("le tag {} n'est pas sur la branche main du dépôt officiel", "tag {} is not on the main branch of the official repository"),
     // ------------------------------------------------------------ updates/sshsig.rs
@@ -528,20 +528,20 @@ static TABLE: &[(&str, &str)] = &[
         "the custom command is not available on Windows (it runs through sh -c): choose another agent in Settings → AI agent",
     ),
     (
-        "Codex est désactivé sous Windows : son bac à sable sans élévation ne bloque pas l'accès au réseau, et Sténo ne sait pas encore vérifier que le bac à sable MXC ou élevé est utilisé ; choisissez un autre agent dans Réglages → Agent IA",
-        "Codex is turned off on Windows: its unelevated sandbox does not block network access, and Sténo cannot check yet that the MXC or elevated sandbox is used; choose another agent in Settings → AI agent",
+        "Codex est désactivé sous Windows : son bac à sable sans élévation ne bloque pas l'accès au réseau, et Khairan ne sait pas encore vérifier que le bac à sable MXC ou élevé est utilisé ; choisissez un autre agent dans Réglages → Agent IA",
+        "Codex is turned off on Windows: its unelevated sandbox does not block network access, and Khairan cannot check yet that the MXC or elevated sandbox is used; choose another agent in Settings → AI agent",
     ),
     (
-        "Claude Code {} est trop ancien pour appliquer la politique de Sténo sous Windows : installez la version {} ou plus récente",
-        "Claude Code {} is too old to enforce Sténo's policy on Windows: install version {} or later",
+        "Claude Code {} est trop ancien pour appliquer la politique de Khairan sous Windows : installez la version {} ou plus récente",
+        "Claude Code {} is too old to enforce Khairan's policy on Windows: install version {} or later",
     ),
     (
-        "version de Claude Code illisible : sous Windows, Sténo a besoin de la version {} ou plus récente pour appliquer sa politique",
-        "unreadable Claude Code version: on Windows, Sténo needs version {} or later to enforce its policy",
+        "version de Claude Code illisible : sous Windows, Khairan a besoin de la version {} ou plus récente pour appliquer sa politique",
+        "unreadable Claude Code version: on Windows, Khairan needs version {} or later to enforce its policy",
     ),
     (
-        "« {} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Sténo sans risque ; installez la version native (.exe) de ce CLI",
-        "“{}” is a .cmd or .bat script (installed by npm): Windows cannot pass Sténo's arguments to it safely; install the native (.exe) version of this CLI",
+        "« {} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de ce CLI",
+        "“{}” is a .cmd or .bat script (installed by npm): Windows cannot pass Khairan's arguments to it safely; install the native (.exe) version of this CLI",
     ),
     // ------------------------------------------------------------ local model (local_model.rs, agents/local.rs)
     (
@@ -553,7 +553,7 @@ static TABLE: &[(&str, &str)] = &[
         "the local AI only writes summaries: choose another agent for questions and searches",
     ),
     ("Le modèle local", "The local model"),
-    ("programme steno-llm introuvable : réinstallez Sténo", "steno-llm program not found: reinstall Sténo"),
+    ("programme steno-llm introuvable : réinstallez Khairan", "steno-llm program not found: reinstall Khairan"),
     ("modèle local non téléchargé : Réglages → Agent IA → Modèle local", "local model not downloaded: Settings → AI agent → Local model"),
     ("ce processeur ne peut pas faire tourner le modèle local (AVX2 requis)", "this processor cannot run the local model (AVX2 required)"),
     ("le modèle local n'a accès à aucun outil", "the local model has no access to any tool"),
@@ -707,7 +707,7 @@ static TABLE: &[(&str, &str)] = &[
     ("le micro n'a rien renvoyé à temps", "the microphone returned nothing in time"),
     ("commande inconnue : {}", "unknown command: {}"),
     ("une réunion est en cours : redémarrez après la réunion", "a meeting is in progress: restart after the meeting"),
-    ("commande réservée à la fenêtre principale de Sténo", "command reserved for Sténo's main window"),
+    ("commande réservée à la fenêtre principale de Khairan", "command reserved for Khairan's main window"),
     // ------------------------------------------------------------ doctor.rs : noms
     ("Apps de visio", "Video call apps"),
     ("Système", "System"),
@@ -729,7 +729,7 @@ static TABLE: &[(&str, &str)] = &[
     ("macOS {} : les process taps Core Audio demandent macOS 14.2+", "macOS {}: Core Audio process taps require macOS 14.2+"),
     ("version inconnue", "unknown version"),
     ("{} — version inconnue", "{} — unknown version"),
-    ("{} — {} : version non vérifiée avec Sténo (vérifiée : {})", "{} — {}: version not checked with Sténo (checked: {})"),
+    ("{} — {} : version non vérifiée avec Khairan (vérifiée : {})", "{} — {}: version not checked with Khairan (checked: {})"),
     (
         "Lancer « steno doctor --live » pour vérifier que l'agent refuse toujours d'écrire ; si ses recherches échouent, installer une version {} et signaler le problème.",
         "Run “steno doctor --live” to check that the agent still refuses to write; if its searches fail, install a {} version and report the problem.",
@@ -747,7 +747,7 @@ static TABLE: &[(&str, &str)] = &[
         "PipeWire is running without pipewire-pulse: app audio cannot be captured",
     ),
     ("aucun serveur son PulseAudio ou PipeWire joignable", "no PulseAudio or PipeWire sound server reachable"),
-    ("Wayland : les raccourcis globaux de Sténo sont indisponibles", "Wayland: Sténo's global shortcuts are unavailable"),
+    ("Wayland : les raccourcis globaux de Khairan sont indisponibles", "Wayland: Khairan's global shortcuts are unavailable"),
     ("X11 : raccourcis globaux refusés (déjà pris par une autre app ?)", "X11: global shortcuts refused (already taken by another app?)"),
     ("X11 : raccourcis globaux disponibles", "X11: global shortcuts available"),
     ("aucune session graphique détectée", "no graphical session detected"),
@@ -757,8 +757,8 @@ static TABLE: &[(&str, &str)] = &[
         "build {}: per-app audio capture requires build {} or later (Windows 11)",
     ),
     (
-        "runtime WebView2 absent : l'interface de Sténo ne peut pas s'afficher",
-        "WebView2 runtime missing: Sténo's interface cannot be shown",
+        "runtime WebView2 absent : l'interface de Khairan ne peut pas s'afficher",
+        "WebView2 runtime missing: Khairan's interface cannot be shown",
     ),
     ("steno-audio.exe introuvable : aucune capture audio", "steno-audio.exe not found: no audio capture"),
     ("base en mémoire", "in-memory database"),
@@ -796,14 +796,14 @@ static TABLE: &[(&str, &str)] = &[
     ),
     ("Réglages → Audio & transcription → Apps de visio.", "Settings → Audio & transcription → Video call apps."),
     (
-        "Réinstaller Sténo (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources.",
-        "Reinstall Sténo (steno-audio is bundled in Steno.app): run the install script again, or `make install` if Sténo is built from source.",
+        "Réinstaller Khairan (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+        "Reinstall Khairan (steno-audio is bundled in Steno.app): run the install script again, or `make install` if Khairan is built from source.",
     ),
     ("Voir les journaux dans {}.", "See the logs in {}."),
     ("Libérer de l'espace disque et vérifier que {} est accessible en écriture.", "Free up disk space and check that {} is writable."),
     (
-        "Réinstaller Sténo (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources.",
-        "Reinstall Sténo (steno-audio must be next to steno-app): run the install script again, or `make install` if Sténo is built from source.",
+        "Réinstaller Khairan (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+        "Reinstall Khairan (steno-audio must be next to steno-app): run the install script again, or `make install` if Khairan is built from source.",
     ),
     (
         "Installer pipewire-pulse (`sudo apt install pipewire-pulse`), puis se reconnecter.",
@@ -826,24 +826,24 @@ static TABLE: &[(&str, &str)] = &[
         "Run `{}` (downloads the audio models, ≈ 700 MB, only once), or set their folder with STENO_MODELS_DIR.",
     ),
     (
-        "Vérifier le micro choisi dans les réglages du son (gnome-control-center sound ou pavucontrol), et que Sténo n'est pas confiné (Flatpak, Snap).",
-        "Check the selected microphone in the sound settings (gnome-control-center sound or pavucontrol), and that Sténo is not sandboxed (Flatpak, Snap).",
+        "Vérifier le micro choisi dans les réglages du son (gnome-control-center sound ou pavucontrol), et que Khairan n'est pas confiné (Flatpak, Snap).",
+        "Check the selected microphone in the sound settings (gnome-control-center sound or pavucontrol), and that Khairan is not sandboxed (Flatpak, Snap).",
     ),
     (
-        "Vérifier le serveur son (`pactl info`) et que Sténo n'est pas confiné (Flatpak, Snap).",
-        "Check the sound server (`pactl info`) and that Sténo is not sandboxed (Flatpak, Snap).",
+        "Vérifier le serveur son (`pactl info`) et que Khairan n'est pas confiné (Flatpak, Snap).",
+        "Check the sound server (`pactl info`) and that Khairan is not sandboxed (Flatpak, Snap).",
     ),
     (
-        "Réglages Système → Confidentialité et sécurité → Micro → cocher Sténo.",
-        "System Settings → Privacy & Security → Microphone → turn on Sténo.",
+        "Réglages Système → Confidentialité et sécurité → Micro → cocher Khairan.",
+        "System Settings → Privacy & Security → Microphone → turn on Khairan.",
     ),
     (
-        "Réglages Système → Confidentialité et sécurité → Enregistrement de l'écran et de l'audio système → cocher Sténo. Si la case est absente ou grisée, le MDM de l'entreprise la bloque (spike S4).",
-        "System Settings → Privacy & Security → Screen & System Audio Recording → turn on Sténo. If the option is missing or greyed out, your company's MDM blocks it (spike S4).",
+        "Réglages Système → Confidentialité et sécurité → Enregistrement de l'écran et de l'audio système → cocher Khairan. Si la case est absente ou grisée, le MDM de l'entreprise la bloque (spike S4).",
+        "System Settings → Privacy & Security → Screen & System Audio Recording → turn on Khairan. If the option is missing or greyed out, your company's MDM blocks it (spike S4).",
     ),
     (
-        "Réglages Système → Confidentialité et sécurité → Accessibilité → cocher Sténo (titre de la réunion Teams).",
-        "System Settings → Privacy & Security → Accessibility → turn on Sténo (Teams meeting title).",
+        "Réglages Système → Confidentialité et sécurité → Accessibilité → cocher Khairan (titre de la réunion Teams).",
+        "System Settings → Privacy & Security → Accessibility → turn on Khairan (Teams meeting title).",
     ),
     (
         "Installer le CLI de l'agent et s'y connecter, ou en choisir un autre dans Réglages → Agent IA.",
@@ -870,8 +870,8 @@ static TABLE: &[(&str, &str)] = &[
     ("Retranscription impossible : {}", "Retranscription failed: {}"),
     ("Transcription impossible : {}", "Transcription failed: {}"),
     (
-        "Accès au micro refusé : autorisez Sténo dans Réglages Système › Confidentialité et sécurité › Micro.",
-        "Microphone access denied: allow Sténo in System Settings › Privacy & Security › Microphone.",
+        "Accès au micro refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Micro.",
+        "Microphone access denied: allow Khairan in System Settings › Privacy & Security › Microphone.",
     ),
     (
         "Micro indisponible après un changement de périphérique ({}). Nouvel essai toutes les 5 s.",
@@ -887,8 +887,8 @@ static TABLE: &[(&str, &str)] = &[
         "No audio process for {}: the app is not running or has not opened audio yet. The microphone is recorded; the other participants will be as soon as {} appears.",
     ),
     (
-        "Accès à l'audio système refusé : autorisez Sténo dans Réglages Système › Confidentialité et sécurité › Enregistrement audio du système.",
-        "System audio access denied: allow Sténo in System Settings › Privacy & Security › System Audio Recording.",
+        "Accès à l'audio système refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Enregistrement audio du système.",
+        "System audio access denied: allow Khairan in System Settings › Privacy & Security › System Audio Recording.",
     ),
     ("Capture du son du Mac impossible ({}). Nouvel essai en cours.", "Could not capture the Mac's audio ({}). Retrying."),
     ("Capture du son de {} impossible ({}). Nouvel essai en cours.", "Could not capture audio from {} ({}). Retrying."),
@@ -970,8 +970,8 @@ static TABLE: &[(&str, &str)] = &[
     ("--password-file ne s'applique qu'au format steno", "--password-file only applies to the steno format"),
     ("format non pris en charge : {} (md, txt, srt, vtt ou steno)", "unsupported format: {} (md, txt, srt, vtt or steno)"),
     ("--all demande --out <dossier>", "--all needs --out <folder>"),
-    ("base Sténo introuvable ({}) : lancez Sténo une première fois", "Sténo database not found ({}): start Sténo once first"),
-    ("l'app Sténo tourne : c'est elle qui traite la file", "the Sténo app is running: it processes the queue"),
+    ("base Khairan introuvable ({}) : lancez Khairan une première fois", "Khairan database not found ({}): start Khairan once first"),
+    ("l'app Khairan tourne : c'est elle qui traite la file", "the Khairan app is running: it processes the queue"),
     ("demande introuvable", "request not found"),
     ("{} n'est pas un fichier texte (UTF-8)", "{} is not a text file (UTF-8)"),
     ("lecture de {}", "reading {}"),
@@ -1125,14 +1125,14 @@ pub(crate) mod tests {
     #[test]
     fn steno_listen_messages_are_translated() {
         assert_eq!(localize("en", "projet introuvable ou archivé : Atlas"), "project not found or archived: Atlas");
-        assert_eq!(localize("en", "Sténo n'a pas pris la demande en compte."), "Sténo did not take the request.");
+        assert_eq!(localize("en", "Khairan n'a pas pris la demande en compte."), "Khairan did not take the request.");
         assert_eq!(
-            localize("en", "Sténo n'a pas démarré l'écoute (voir sa notification)."),
-            "Sténo did not start listening (see its notification)."
+            localize("en", "Khairan n'a pas démarré l'écoute (voir sa notification)."),
+            "Khairan did not start listening (see its notification)."
         );
         assert_eq!(
-            localize("en", "Sténo n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute."),
-            "Sténo is not open: open it to start or stop listening."
+            localize("en", "Khairan n'est pas ouvert : ouvrez-le pour démarrer ou arrêter l'écoute."),
+            "Khairan is not open: open it to start or stop listening."
         );
         assert_eq!(
             localize("en", "plusieurs projets s'appellent « Nova » : précisez son identifiant"),
@@ -1459,16 +1459,16 @@ pub(crate) mod tests {
                 "Check the Internet connection, then start listening (the model downloads at that point), or set the models folder with STENO_MODELS_DIR.",
             ),
             (
-                "Réinstaller Sténo (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources.",
-                "Reinstall Sténo (steno-audio is bundled in Steno.app): run the install script again, or `make install` if Sténo is built from source.",
+                "Réinstaller Khairan (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+                "Reinstall Khairan (steno-audio is bundled in Steno.app): run the install script again, or `make install` if Khairan is built from source.",
             ),
             (
-                "Réinstaller Sténo (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources.",
-                "Reinstall Sténo (steno-audio must be next to steno-app): run the install script again, or `make install` if Sténo is built from source.",
+                "Réinstaller Khairan (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+                "Reinstall Khairan (steno-audio must be next to steno-app): run the install script again, or `make install` if Khairan is built from source.",
             ),
             (
-                "CLI « steno » introuvable : réinstallez Sténo (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-                "“steno” CLI not found: reinstall Sténo (install script, or “make install” if it is built from source)",
+                "CLI « steno » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+                "“steno” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
             ),
         ] {
             assert_eq!(localize("en", fr), en);
@@ -1479,13 +1479,13 @@ pub(crate) mod tests {
             "Lancer `make install`",
             "Recompiler avec `make install`",
             "Réinstaller avec `make install`",
-            "Réinstaller Sténo (`make install`)",
+            "Réinstaller Khairan (`make install`)",
         ] {
             assert!(!doctor.contains(old), "doctor.rs still says: {old}");
         }
-        assert!(doctor.contains("relancer le script d'installation, ou `make install` si Sténo est compilé depuis les sources"));
+        assert!(doctor.contains("relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources"));
         let skill = std::fs::read_to_string(root.join("src/agents/skill.rs")).unwrap();
-        assert!(!skill.contains("installez Sténo avec « make install »"), "skill.rs still says: make install");
+        assert!(!skill.contains("installez Khairan avec « make install »"), "skill.rs still says: make install");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! windows on Linux (window lists and docks that read the window's own icon, under X11; GNOME
 //! under Wayland shows the icon of the desktop entry instead). The images are made by
 //! `app/ui/scripts/app-icons.mjs`. The bundle's own icon is still the one macOS shows while
-//! Sténo is not running, in the Finder and in notifications: an app cannot change it.
+//! Khairan is not running, in the Finder and in notifications: an app cannot change it.
 
 use std::sync::Mutex;
 use tauri::AppHandle;

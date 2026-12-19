@@ -99,7 +99,7 @@
   ];
 </script>
 
-<SettingsRow label={t('Mot d’appel')} hint={t('Seul, en début de phrase ou après une pause ; précédé d’un préfixe (« OK Sténo »), n’importe où dans la phrase. Micro uniquement.')} for="wake">
+<SettingsRow label={t('Mot d’appel')} hint={t('Seul, en début de phrase ou après une pause ; précédé d’un préfixe (« OK Khairan »), n’importe où dans la phrase. Micro uniquement.')} for="wake">
     <div class="row">
       <input id="wake" aria-describedby="wake-desc" class="input lg wake" maxlength="60" bind:value={settings.voice.wake_word} autocomplete="off" spellcheck="false" />
       <button class="btn" onclick={openTest} disabled={!!check?.errors.length}><Icon name="mic" size={14} />{t('Tester…')}</button>

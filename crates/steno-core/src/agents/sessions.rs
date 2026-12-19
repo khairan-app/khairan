@@ -2,7 +2,7 @@
 //! removed when the meeting is deleted (`AgentAdapter::forget_sessions`).
 //!
 //! Best effort and conservative: an adapter only removes, inside its CLI's own session folder,
-//! regular files that are unambiguously one of these runs (the session id Sténo recorded, or the
+//! regular files that are unambiguously one of these runs (the session id Khairan recorded, or the
 //! run folder the CLI itself recorded as its working directory). Symbolic links are neither
 //! followed nor removed, and a failure is logged, never returned: deleting a meeting does not
 //! depend on it.
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 pub(crate) struct RunTrace {
     /// The run folder (`runs/<meeting>`), still on disk: its resolved path is read too.
     pub run_dir: PathBuf,
-    /// Session Sténo recorded for it: agent id, session id.
+    /// Session Khairan recorded for it: agent id, session id.
     pub session: Option<(String, String)>,
 }
 

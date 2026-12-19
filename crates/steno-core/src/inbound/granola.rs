@@ -3,7 +3,7 @@
 //! are not documented: they are found by their header, case and punctuation ignored, and a file
 //! without a title and either a transcript or a summary column is refused. Each row becomes a
 //! [`Transcript`]: its transcript read as text (`Me:` / `Them:` / names), its notes and summary as the
-//! meeting's notes, its attendees as participants. Sténo never reads Granola's own storage, which is
+//! meeting's notes, its attendees as participants. Khairan never reads Granola's own storage, which is
 //! encrypted (its key is in the system keychain, for Granola's app only), and never calls its
 //! servers: only what the user exported is read.
 
@@ -17,7 +17,7 @@ pub(crate) const MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// Most rows read from one export; more are left out (and said).
 pub(crate) const MAX_ROWS: usize = 5_000;
 
-/// Headers of each column Sténo reads, normalized (lowercase, runs of other characters made `_`).
+/// Headers of each column Khairan reads, normalized (lowercase, runs of other characters made `_`).
 const TITLE: &[&str] = &["title", "note_title", "meeting_title", "name", "meeting"];
 const DATE: &[&str] =
     &["created_at", "created", "date", "meeting_date", "start", "start_time", "started_at", "event_start", "calendar_event_start"];

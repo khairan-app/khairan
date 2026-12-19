@@ -26,7 +26,7 @@ const PREVIEW_SPEAKERS: usize = 20;
 /// Longest note made of a Markdown file's block: what a prompt takes of one note.
 const MAX_NOTE_CHARS: usize = 5_000;
 
-/// Whether `path` names a transcript Sténo imports (by its extension).
+/// Whether `path` names a transcript Khairan imports (by its extension).
 pub fn is_transcript_path(path: &std::path::Path) -> bool {
     Format::of(path).is_some()
 }
@@ -159,7 +159,7 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// Refused when the file is not a transcript Sténo imports, cannot be read, or holds nothing to
+    /// Refused when the file is not a transcript Khairan imports, cannot be read, or holds nothing to
     /// import (see `inbound::transcript`).
     pub fn inspect_transcript(&self, path: &str) -> Result<TranscriptPreview> {
         let file = transcript::checked(path)?;
@@ -196,7 +196,7 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// Refused, writing nothing, when the file is not a transcript Sténo imports or holds nothing to
+    /// Refused, writing nothing, when the file is not a transcript Khairan imports or holds nothing to
     /// import, the date is not RFC 3339, or the project does not exist or is archived.
     pub fn import_transcript(&self, request: &TranscriptImportRequest) -> Result<TranscriptImported> {
         let file = transcript::checked(&request.path)?;

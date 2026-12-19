@@ -44,25 +44,25 @@ fn agent_choice<'a>(agents: &[(&'a str, &str)], answer: &str) -> Option<&'a str>
     agents.iter().find(|(id, name)| id.eq_ignore_ascii_case(answer) || name.to_lowercase() == answer.to_lowercase()).map(|(id, _)| *id)
 }
 
-/// The warning of `DiskReadWarning.svelte`, for an agent whose file reads Sténo does not limit.
+/// The warning of `DiskReadWarning.svelte`, for an agent whose file reads Khairan does not limit.
 fn disk_read_warning(lang: &str, name: &str) -> String {
     tr(
         lang,
         &format!(
-            "   ⚠️  {name} : cet agent peut lire les fichiers de votre ordinateur, y compris les données de Sténo avec vos réunions confidentielles."
+            "   ⚠️  {name} : cet agent peut lire les fichiers de votre ordinateur, y compris les données de Khairan avec vos réunions confidentielles."
         ),
-        &format!("   ⚠️  {name}: this agent can read files on your computer, including Sténo's data with your confidential meetings."),
+        &format!("   ⚠️  {name}: this agent can read files on your computer, including Khairan's data with your confidential meetings."),
     )
 }
 
-/// The warning of an agent that may write files despite Sténo's read-only settings (D-008).
+/// The warning of an agent that may write files despite Khairan's read-only settings (D-008).
 fn disk_write_warning(lang: &str, name: &str) -> String {
     tr(
         lang,
         &format!(
-            "   ⚠️  {name} : cet agent peut écrire des fichiers sur votre ordinateur, et les réglages de lecture seule de Sténo ne l'en empêchent pas."
+            "   ⚠️  {name} : cet agent peut écrire des fichiers sur votre ordinateur, et les réglages de lecture seule de Khairan ne l'en empêchent pas."
         ),
-        &format!("   ⚠️  {name}: this agent can write files on your computer, and Sténo's read-only settings do not prevent it."),
+        &format!("   ⚠️  {name}: this agent can write files on your computer, and Khairan's read-only settings do not prevent it."),
     )
 }
 
@@ -98,8 +98,8 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
     outln!(
         "{}\n",
         tr(
-            "Bienvenue dans Sténo. Six étapes, toutes modifiables ensuite dans l'app.",
-            "Welcome to Sténo. Six steps, all of which can be changed later in the app."
+            "Bienvenue dans Khairan. Six étapes, toutes modifiables ensuite dans l'app.",
+            "Welcome to Khairan. Six steps, all of which can be changed later in the app."
         )
     )?;
 
@@ -358,10 +358,10 @@ mod tests {
     fn write_warning_names_the_agent_in_both_languages() {
         let fr = disk_write_warning("fr", "Antigravity");
         assert!(fr.contains("Antigravity : cet agent peut écrire des fichiers sur votre ordinateur"), "{fr}");
-        assert!(fr.contains("réglages de lecture seule de Sténo ne l'en empêchent pas"), "{fr}");
+        assert!(fr.contains("réglages de lecture seule de Khairan ne l'en empêchent pas"), "{fr}");
         let en = disk_write_warning("en", "Antigravity");
         assert!(en.contains("Antigravity: this agent can write files on your computer"), "{en}");
-        assert!(en.contains("Sténo's read-only settings do not prevent it"), "{en}");
+        assert!(en.contains("Khairan's read-only settings do not prevent it"), "{en}");
     }
 
     #[test]

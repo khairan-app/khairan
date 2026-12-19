@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 /// template whose base context is at its limit (`MAX_CONTEXT_CHARS`, 60,000 characters) fits,
 /// whatever its script.
 pub(super) const MAX_TEMPLATE_BYTES: usize = 256 * 1024;
-/// Format version of the project template this Sténo writes and reads (`steno_format`, see
+/// Format version of the project template this Khairan writes and reads (`steno_format`, see
 /// `inbound::version::TOML_KEY`).
 const TEMPLATE_FORMAT: u32 = 1;
 
@@ -72,12 +72,12 @@ impl Core {
     /// meetings and dates stay on this computer.
     pub fn export_project(&self, id: i64) -> Result<String> {
         let t = self.project_template(id)?;
-        // The format version comes first (`steno_format = 1`): earlier versions of Sténo ignore it.
+        // The format version comes first (`steno_format = 1`): earlier versions of Khairan ignore it.
         Ok(format!(
             "# {}\n# {} {}\n\n{} = {TEMPLATE_FORMAT}\n{}",
             self.inner.tr(
-                "Modèle de projet Sténo (sans dépôts, connecteurs, documents ni réunions)",
-                "Sténo project template (no repositories, connectors, documents or meetings)"
+                "Modèle de projet Khairan (sans dépôts, connecteurs, documents ni réunions)",
+                "Khairan project template (no repositories, connectors, documents or meetings)"
             ),
             self.inner.tr("Exporté le", "Exported on"),
             jiff::ZonedDateTime::now().strftime("%Y-%m-%d"),
@@ -94,7 +94,7 @@ impl Core {
     /// efforts, are dropped instead of failing.
     ///
     /// The text is refused over 256 KB before it is parsed, and when its format
-    /// version (`steno_format`, version 1 when absent) is newer than this Sténo's. Unknown keys are
+    /// version (`steno_format`, version 1 when absent) is newer than this Khairan's. Unknown keys are
     /// ignored.
     pub fn import_project(&self, input: &str) -> Result<ProjectDetail> {
         crate::inbound::bytes::check_size(input.as_bytes(), MAX_TEMPLATE_BYTES as u64)

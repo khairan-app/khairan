@@ -1,4 +1,4 @@
-// The app is quitting (⌘Q, the menu bar's « Quitter Sténo », a restart after an update): the main
+// The app is quitting (⌘Q, the menu bar's « Quitter Khairan », a restart after an update): the main
 // window writes what was typed in its open notes (and the home's draft) at once, then tells the
 // app, which waits for that answer, a short while at most, before it exits (#1124).
 import { api, onEvent } from './api';

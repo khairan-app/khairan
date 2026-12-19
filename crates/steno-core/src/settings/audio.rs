@@ -131,7 +131,7 @@ const WINDOWS_BUNDLES: [(&str, &[&str]); 6] = [
     ("browser", &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe", "opera.exe"]),
 ];
 
-/// Identifiers of the browsers Sténo knows, macOS bundles and Linux executables or app ids:
+/// Identifiers of the browsers Khairan knows, macOS bundles and Linux executables or app ids:
 /// every browser of the default catalogs, and other common ones.
 const BROWSER_BUNDLES: &[&str] = &[
     "com.google.Chrome",

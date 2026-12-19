@@ -229,7 +229,7 @@ final class CaptureSession {
     /// `inputDevice`: microphone UID (nil = system default).
     func startMic(permission micPermission: PermissionValue, inputDevice: String?) {
         if micPermission == .denied {
-            reportError(.micDenied, "Accès au micro refusé : autorisez Sténo dans Réglages Système › Confidentialité et sécurité › Micro.", recoverable: false)
+            reportError(.micDenied, "Accès au micro refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Micro.", recoverable: false)
         } else {
             let mic = MicCapture(voiceProcessing: !config.room, inputDevice: inputDevice) { [weak self] samples, rate in
                 self?.handleMicSamples(samples, sampleRate: rate)
@@ -453,7 +453,7 @@ final class CaptureSession {
         start.addingTimeInterval(utterance.t1 + utterance.clockShift)
     }
 
-    private static let systemAudioDeniedMessage = "Accès à l'audio système refusé : autorisez Sténo dans Réglages Système › Confidentialité et sécurité › Enregistrement audio du système."
+    private static let systemAudioDeniedMessage = "Accès à l'audio système refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Enregistrement audio du système."
 
     private func reportError(_ code: ErrorCode, _ message: String, recoverable: Bool) {
         guard errorLimiter.allow(code.rawValue) else { return }

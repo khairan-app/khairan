@@ -37,7 +37,7 @@
       <Icon name="ask" size={16} />
       <AgentGate block align="start">
         {#snippet children(off)}
-          <input class="grow" bind:value={query} disabled={off} placeholder={t('Poser une question sur cette réunion…')} aria-label={t('Demander à Sténo à propos de cette réunion')} />
+          <input class="grow" bind:value={query} disabled={off} placeholder={t('Poser une question sur cette réunion…')} aria-label={t('Demander à Khairan à propos de cette réunion')} />
           <button class="btn sm primary" disabled={off || !query.trim() || sending}>{t('Demander')}</button>
         {/snippet}
       </AgentGate>

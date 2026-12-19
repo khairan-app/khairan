@@ -70,7 +70,7 @@ pub(crate) fn ask(window: tauri::WebviewWindow, st: State<'_, AppState>, query: 
     if window.label() != "main" && meeting_id.is_some() {
         let live = st.core.db().live_meeting().map_err(er)?.map(|m| m.id);
         if live != meeting_id {
-            return Err(e("commande réservée à la fenêtre principale de Sténo"));
+            return Err(e("commande réservée à la fenêtre principale de Khairan"));
         }
     }
     st.core.ask(&query, meeting_id.as_deref(), "text").map_err(er)

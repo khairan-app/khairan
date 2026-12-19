@@ -4,17 +4,17 @@ import { t } from './i18n.svelte';
 import type { Route } from './router.svelte';
 import { ALL_SECTIONS, SETTINGS_SECTIONS } from './sections';
 
-/** Window title of a route: `<view> — Sténo`, translated. Unknown sections show the home. */
+/** Window title of a route: `<view> — Khairan`, translated. Unknown sections show the home. */
 export function documentTitle(route: Route): string {
   const id = route.parts[0];
-  if (id === 'people') return `${t('Personne')} — Sténo`;
+  if (id === 'people') return `${t('Personne')} — Khairan`;
   const main = ALL_SECTIONS.find((s) => s.id === id) ?? ALL_SECTIONS[0];
   let label: string = main.label;
   if (main.id === 'settings') {
     const sub = route.query.section ?? 'agent';
     label = SETTINGS_SECTIONS.find((s) => s.id === sub)?.label ?? label;
   }
-  return `${t(label)} — Sténo`;
+  return `${t(label)} — Khairan`;
 }
 
 function editable(el: Element | null): boolean {

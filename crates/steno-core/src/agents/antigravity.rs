@@ -1,5 +1,5 @@
 //! Adaptateur Antigravity CLI (`agy -p`), expérimental. Ce CLI peut écrire des fichiers même
-//! quand Sténo le demande en lecture seule (D-008) : voir `may_write_files` et l'avertissement.
+//! quand Khairan le demande en lecture seule (D-008) : voir `may_write_files` et l'avertissement.
 //! Doc : <https://antigravity.google/docs/cli/reference/> et /docs/cli/headless/.
 //!
 //! - Non interactif : `agy -p "<invite>" --output-format json` → objet `{conversation_id,

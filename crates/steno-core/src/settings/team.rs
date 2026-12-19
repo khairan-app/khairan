@@ -32,7 +32,7 @@ pub(super) const PERSONAL_FIELDS: &[(&str, &str)] = &[
     // The colour theme and the app icon: a taste of this user.
     ("profile", "color_theme"),
     ("profile", "app_icon"),
-    // Whether this computer starts Sténo at login.
+    // Whether this computer starts Khairan at login.
     ("profile", "launch_at_login"),
     // Whether the `/` key searches: an accessibility choice of this user.
     ("profile", "slash_search"),
@@ -47,13 +47,13 @@ fn remove_personal_fields(settings: &mut toml::Table) {
     }
 }
 
-/// Format version of the team TOML this Sténo writes and reads (`steno_format`, see
+/// Format version of the team TOML this Khairan writes and reads (`steno_format`, see
 /// `inbound::version::TOML_KEY`).
 const TEAM_TOML_FORMAT: u32 = 1;
 
 impl Settings {
     /// Export TOML pour l'équipe : sans chemin ni donnée personnelle (`PERSONAL_FIELDS`). Its first
-    /// key is the format version (`steno_format = 1`), which earlier versions of Sténo ignore.
+    /// key is the format version (`steno_format = 1`), which earlier versions of Khairan ignore.
     pub(crate) fn to_team_toml(&self) -> Result<String> {
         let mut table = toml::Table::try_from(self)?;
         remove_personal_fields(&mut table);
@@ -62,8 +62,8 @@ impl Settings {
             "# {}\n# {} {}\n\n{} = {TEAM_TOML_FORMAT}\n\n{}",
             crate::i18n::tr(
                 self.lang(),
-                "Réglages de départ Sténo (sans chemins ni données personnelles)",
-                "Sténo starter settings (no paths or personal data)"
+                "Réglages de départ Khairan (sans chemins ni données personnelles)",
+                "Khairan starter settings (no paths or personal data)"
             ),
             crate::i18n::tr(self.lang(), "Exporté le", "Exported on"),
             jiff::ZonedDateTime::now().strftime("%Y-%m-%d"),
@@ -87,7 +87,7 @@ impl Settings {
     /// A model that is not a valid identifier is left out.
     ///
     /// The text is refused over `MAX_TEAM_TOML_BYTES` before it is parsed, and when its format
-    /// version (`steno_format`, version 1 when absent) is newer than this Sténo's; the version is
+    /// version (`steno_format`, version 1 when absent) is newer than this Khairan's; the version is
     /// never kept in the settings. Unknown keys are ignored. Texts and lists are cleaned and cut
     /// by `validated`, as on every save.
     pub(crate) fn merge_team_toml(&self, input: &str) -> Result<Settings> {

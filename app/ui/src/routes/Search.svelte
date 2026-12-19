@@ -199,7 +199,7 @@
       {/if}
       <AgentGate align="end">
         {#snippet children(off)}
-          <button type="button" class="btn aibtn" onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Sténo')}>
+          <button type="button" class="btn aibtn" onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan')}>
             <Icon name="ask" size={15} />{t('Demander à l’IA')}
           </button>
         {/snippet}

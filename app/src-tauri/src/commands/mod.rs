@@ -72,7 +72,7 @@ fn coded(err: anyhow::Error) -> CodedError {
 
 /// Error of a command called by a window that may not call it.
 pub(crate) fn reserved_to_main_window() -> String {
-    e("commande réservée à la fenêtre principale de Sténo")
+    e("commande réservée à la fenêtre principale de Khairan")
 }
 
 /// Commands that change data, export, save or administer: reserved for the main window. Second

@@ -44,13 +44,13 @@ pub(crate) const REPORT_HEADINGS: [(&str, &str); 9] = [
 pub(crate) fn report_language(lang: &str) -> std::borrow::Cow<'static, str> {
     if lang != "en" && lang != "fr" && !lang.is_empty() {
         // Another language set on the project: same structure, headings translated, each followed
-        // by its English heading in a comment so that Sténo can read the summary back (#230).
+        // by its English heading in a comment so that Khairan can read the summary back (#230).
         let markers = REPORT_HEADINGS.iter().map(|(_, en)| format!("`<!-- {en} -->`")).collect::<Vec<_>>().join(", ");
         return format!(
             "\n\n**Langue** : rédige tout le compte rendu dans la langue de code ISO 639-1 « {lang} », \
              en traduisant aussi les titres de la procédure. Termine chaque titre `##` de la procédure par \
              son repère anglais en commentaire HTML, sur la même ligne et tel quel : \
-             `## <titre traduit> <!-- Summary -->`. Le lecteur ne le voit pas ; Sténo s'en sert pour relire \
+             `## <titre traduit> <!-- Summary -->`. Le lecteur ne le voit pas ; Khairan s'en sert pour relire \
              le compte rendu. Repères : {markers}. Le bloc ```json``` final ne change pas."
         )
         .into();

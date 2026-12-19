@@ -337,7 +337,7 @@ fn the_same_file_opened_again_opens_the_merged_meeting() {
     let p = sender.create_project("Nova").unwrap().project.id;
     sender.set_meeting_project(ID, Some(p)).unwrap();
     let project = sender.export_project_file(p, true, None).unwrap().bytes;
-    assert_eq!(error(recipient.merge_meeting_file(&project, None, TARGET)), "ce fichier Sténo contient un projet, pas une réunion");
+    assert_eq!(error(recipient.merge_meeting_file(&project, None, TARGET)), "ce fichier Khairan contient un projet, pas une réunion");
 }
 
 /// A newer export of the merged file merges again: only what the meeting does not have yet is added

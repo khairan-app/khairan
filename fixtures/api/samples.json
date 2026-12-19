@@ -974,7 +974,7 @@
         "auto_export_vault": false,
         "auto_export_wikilinks": true,
         "confidential_local_summary": true,
-        "consent_message": "Pour information : j'utilise Sténo pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
+        "consent_message": "Pour information : j'utilise Khairan pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
         "consent_reminder": true,
         "excluded_titles": [],
         "keep_meeting_audio": false,
@@ -1061,7 +1061,7 @@
             "end the meeting"
           ]
         },
-        "wake_word": "Sténo"
+        "wake_word": "Khairan"
       }
     }
   ],
@@ -3352,7 +3352,7 @@
         "auto_export_vault": false,
         "auto_export_wikilinks": true,
         "confidential_local_summary": true,
-        "consent_message": "Pour information : j'utilise Sténo pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
+        "consent_message": "Pour information : j'utilise Khairan pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
         "consent_reminder": true,
         "excluded_titles": [],
         "keep_meeting_audio": false,
@@ -3439,7 +3439,7 @@
             "end the meeting"
           ]
         },
-        "wake_word": "Sténo"
+        "wake_word": "Khairan"
       }
     },
     {
@@ -3523,7 +3523,7 @@
         "auto_export_vault": false,
         "auto_export_wikilinks": true,
         "confidential_local_summary": true,
-        "consent_message": "Pour information : j'utilise Sténo pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
+        "consent_message": "Pour information : j'utilise Khairan pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
         "consent_reminder": true,
         "excluded_titles": [],
         "keep_meeting_audio": false,
@@ -3610,7 +3610,7 @@
             "end the meeting"
           ]
         },
-        "wake_word": "Sténo"
+        "wake_word": "Khairan"
       }
     }
   ],

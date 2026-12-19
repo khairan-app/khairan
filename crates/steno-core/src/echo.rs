@@ -105,8 +105,8 @@ mod tests {
     #[test]
     fn echo_apres_them() {
         let mut f = EchoFilter::new();
-        assert!(f.add_them(10.0, 13.0, "Sténo, cherche les erreurs sur ms-booking").is_empty());
-        assert!(f.check_me(1, 10.4, 13.5, "Sténo cherche les erreurs sur MS booking"));
+        assert!(f.add_them(10.0, 13.0, "Khairan, cherche les erreurs sur ms-booking").is_empty());
+        assert!(f.check_me(1, 10.4, 13.5, "Khairan cherche les erreurs sur MS booking"));
         assert!(!f.check_me(2, 10.4, 13.5, "Je pense qu'on devrait livrer jeudi"));
     }
 

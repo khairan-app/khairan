@@ -59,7 +59,7 @@ pub(crate) enum LiveCmd {
     Aside(bool),
     /// Flips the session's own aside flag (`steno-app --aside`); ignored outside a meeting.
     ToggleAside,
-    /// Coupe (ou rétablit) le micro dans Sténo.
+    /// Coupe (ou rétablit) le micro dans Khairan.
     Mute(bool),
     /// Pause / reprise de l'écoute (la réunion continue, rien n'est transcrit).
     Pause(bool),

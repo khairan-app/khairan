@@ -43,7 +43,7 @@
 </script>
 
 <div class="row top">
-  <p class="muted grow">{t('Serveurs MCP configurés dans l’agent choisi. Sténo ne les utilise qu’en')} <strong>{t('lecture seule')}</strong>. {t('Exception : un outil de requête (SQL…) s’exécute sans que Sténo lise la requête. Ne cochez un tel connecteur que si son compte est en lecture seule.')} {t('Enregistré automatiquement.')}</p>
+  <p class="muted grow">{t('Serveurs MCP configurés dans l’agent choisi. Khairan ne les utilise qu’en')} <strong>{t('lecture seule')}</strong>. {t('Exception : un outil de requête (SQL…) s’exécute sans que Khairan lise la requête. Ne cochez un tel connecteur que si son compte est en lecture seule.')} {t('Enregistré automatiquement.')}</p>
   <button class="btn" onclick={refresh} disabled={refreshing}><Icon name="refresh" size={14} />{refreshing ? t('Détection…') : t('Rafraîchir')}</button>
 </div>
 

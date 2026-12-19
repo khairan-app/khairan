@@ -44,7 +44,7 @@
   <TagInput bind:values={settings.audio.vocabulary} label={t('Vocabulaire')} placeholder="ms-booking, CYGNE…" />
 </SettingsRow>
 {#if isMac}
-  <SettingsRow label={t('Île pendant l’écoute')} hint={t('En haut au centre de l’écran, fondue dans l’encoche de la caméra (sinon juste sous la barre de menus) : l’écoute en cours et sa durée. Au survol : les dernières phrases, Arrêter et Demander à Sténo. Masquée quand la fenêtre de Sténo est au premier plan ; aucun texte en aparté ni en réunion confidentielle.')}>
+  <SettingsRow label={t('Île pendant l’écoute')} hint={t('En haut au centre de l’écran, fondue dans l’encoche de la caméra (sinon juste sous la barre de menus) : l’écoute en cours et sa durée. Au survol : les dernières phrases, Arrêter et Demander à Khairan. Masquée quand la fenêtre de Khairan est au premier plan ; aucun texte en aparté ni en réunion confidentielle.')}>
       <label class="check toggle"><span>{t('Afficher l’île')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.audio.island} /></label>
   </SettingsRow>
 {/if}

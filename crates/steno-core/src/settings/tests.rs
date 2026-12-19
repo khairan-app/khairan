@@ -153,7 +153,7 @@ fn team_toml_exports_only_shared_fields() {
 #[test]
 fn team_toml_shares_consent_message_and_language() {
     let mut s = Settings::default();
-    s.privacy.consent_message = "Cette réunion est transcrite avec Sténo, sur l’ordinateur.".into();
+    s.privacy.consent_message = "Cette réunion est transcrite avec Khairan, sur l’ordinateur.".into();
     s.profile.language = "en".into();
     let t = s.to_team_toml().unwrap();
     let m = Settings::default().merge_team_toml(&t).unwrap();
@@ -179,7 +179,7 @@ aside = "Ctrl+Shift+F10"
 quick_note = "Ctrl+Shift+F11"
 [privacy]
 auto_export_dir = "/home/robin/notes"
-consent_message = "Cette réunion est transcrite avec Sténo, sur l’ordinateur."
+consent_message = "Cette réunion est transcrite avec Khairan, sur l’ordinateur."
 [profile]
 name = "Robin Exemple"
 role = "Lead dev, équipe Cygne"
@@ -213,7 +213,7 @@ language = "en"
         assert_eq!(m.audio.shortcuts, cur.audio.shortcuts);
         assert_eq!(m.privacy.auto_export_dir, cur.privacy.auto_export_dir);
         // Shared with the team: the consent message and the language come from the file.
-        assert_eq!(m.privacy.consent_message, "Cette réunion est transcrite avec Sténo, sur l’ordinateur.");
+        assert_eq!(m.privacy.consent_message, "Cette réunion est transcrite avec Khairan, sur l’ordinateur.");
         assert_eq!(m.profile, ProfileSettings { team: "Cygne".into(), language: "en".into(), ..cur.profile.clone() });
     }
     // The personal fields of a full export do not reach the importer either.
@@ -1139,14 +1139,14 @@ fn team_toml_carries_its_format_version() {
     let first_key = t.lines().find(|l| !l.starts_with('#') && !l.trim().is_empty()).unwrap();
     assert_eq!(first_key, "steno_format = 1", "{t}");
     assert_eq!(Settings::default().merge_team_toml(&t).unwrap().voice.wake_word, "Greffier");
-    // Read as an earlier Sténo reads it (TOML merged into the settings, unknown keys ignored).
+    // Read as an earlier Khairan reads it (TOML merged into the settings, unknown keys ignored).
     let earlier: Settings = serde_json::from_value(serde_json::to_value(toml::from_str::<toml::Table>(&t).unwrap()).unwrap()).unwrap();
     assert_eq!(earlier.voice.wake_word, "Greffier");
     // No version: an export from before it existed.
     assert_eq!(Settings::default().merge_team_toml("[voice]\nwake_word = \"Greffier\"\n").unwrap().voice.wake_word, "Greffier");
     // A newer version is refused, and so is a value that is not a version.
     let e = Settings::default().merge_team_toml("steno_format = 2\n[voice]\nwake_word = \"Greffier\"\n").unwrap_err().to_string();
-    assert_eq!(e, "ce fichier vient d'une version plus récente de Sténo : mettez Sténo à jour");
+    assert_eq!(e, "ce fichier vient d'une version plus récente de Khairan : mettez Khairan à jour");
     let e = Settings::default().merge_team_toml("steno_format = \"1\"\n").unwrap_err().to_string();
     assert_eq!(e, "version de format invalide (steno_format)");
 }
@@ -1214,7 +1214,7 @@ fn word_lists_are_cleaned_and_bounded_on_save_and_import() {
     }
 }
 
-/// `voice.verbs` keeps the keys it does not know (intents of a newer Sténo), within bounds: keys on
+/// `voice.verbs` keeps the keys it does not know (intents of a newer Khairan), within bounds: keys on
 /// one line of at most `MAX_VERB_KEY_CHARS` characters, at most `MAX_VERB_KEYS` keys, the known
 /// intents always among them.
 #[test]
@@ -1307,8 +1307,8 @@ fn wake_word_is_kept_on_one_line_within_its_limit() {
 #[test]
 fn consent_message_keeps_its_lines_within_its_limit() {
     let mut s = Settings::default();
-    s.privacy.consent_message = "  Bonjour,\r\nSténo transcrit cette réunion.\u{1b}[2J\u{0}\n\n\tMerci ! ".into();
-    assert_eq!(s.clone().validated().unwrap().privacy.consent_message, "Bonjour,\nSténo transcrit cette réunion.[2J\n\n\tMerci !");
+    s.privacy.consent_message = "  Bonjour,\r\nKhairan transcrit cette réunion.\u{1b}[2J\u{0}\n\n\tMerci ! ".into();
+    assert_eq!(s.clone().validated().unwrap().privacy.consent_message, "Bonjour,\nKhairan transcrit cette réunion.[2J\n\n\tMerci !");
     s.privacy.consent_message = "m".repeat(MAX_CONSENT_MESSAGE_CHARS + 50);
     assert_eq!(s.clone().validated().unwrap().privacy.consent_message, "m".repeat(MAX_CONSENT_MESSAGE_CHARS));
     // Nothing left once cleaned: the default message.

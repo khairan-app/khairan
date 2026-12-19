@@ -116,7 +116,7 @@ test.describe('meeting page as one document', () => {
     await expect(panel(page)).toBeVisible();
     await expect(page).toHaveURL(/tab=transcript/);
     await expect(panel(page).getByRole('heading', { name: 'Transcription', exact: true })).toBeFocused();
-    await expect(panel(page).getByText('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier soir.')).toBeVisible();
+    await expect(panel(page).getByText('Khairan, cherche les erreurs Datadog sur ms-booking depuis hier soir.')).toBeVisible();
 
     await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
     await expect(panel(page)).toHaveCount(0);

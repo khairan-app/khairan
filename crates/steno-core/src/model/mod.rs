@@ -15,7 +15,7 @@ pub enum Tier {
 }
 
 impl Intent {
-    /// The intent is answered by the agent (the others are handled by Sténo itself).
+    /// The intent is answered by the agent (the others are handled by Khairan itself).
     pub(crate) fn needs_agent(self) -> bool {
         matches!(self, Intent::Search | Intent::Check | Intent::Recap | Intent::History)
     }
@@ -39,7 +39,7 @@ pub enum Intent {
     Note,
     Recap,
     Cancel,
-    /// Arrêter l'écoute (« Sténo, arrête l'écoute »).
+    /// Arrêter l'écoute (« Khairan, arrête l'écoute »).
     Stop,
     /// Question sur l'historique des réunions (écran Recherche, `steno ask`).
     History,
@@ -303,7 +303,7 @@ pub struct Note {
     pub ts: String,
     /// Markdown kept as typed: a `#` heading or a `-` list item keeps the user's outline.
     pub text: String,
-    /// `user` (typed), `voice` (dictated to Sténo), `shared` (from a `.steno` file).
+    /// `user` (typed), `voice` (dictated to Khairan), `shared` (from a `.steno` file).
     pub source: String,
     /// Seconds on the transcript's timeline (the base of `Segment::t0`) when the note was started
     /// while listening; `None` for a note added after the meeting. With `meeting_id`, it addresses
@@ -992,7 +992,7 @@ pub struct MemoFile {
     pub memo_id: i64,
     /// The file's name as given, cleaned (`inbound::file_name::checked`).
     pub name: String,
-    /// The media type Sténo found: an image type only when the content is one.
+    /// The media type Khairan found: an image type only when the content is one.
     pub mime: String,
     /// Bytes.
     pub size: i64,

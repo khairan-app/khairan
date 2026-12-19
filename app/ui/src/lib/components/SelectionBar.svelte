@@ -1,6 +1,6 @@
 <script lang="ts">
   // Actions on the rows checked in a list (meetings, projects), shown while some are: "select
-  // all" for the rows shown, how many are checked, Tags (meetings only), Share (one archive of Sténo
+  // all" for the rows shown, how many are checked, Tags (meetings only), Share (one archive of Khairan
   // files), Delete, and clearing (Escape too).
   import Icon from './Icon.svelte';
   import { t } from '../i18n.svelte';
@@ -47,7 +47,7 @@
   <span class="count grow" aria-live="polite">{label}</span>
   <span class="acts">
     {#if ontag}<button class="btn sm icon" onclick={ontag} title={t('Ajouter ou retirer une étiquette sur chaque réunion sélectionnée')} aria-label={t('Étiquettes…')}><Icon name="tag" size={13} /></button>{/if}
-    <button class="btn sm" onclick={onshare} title={t('Un fichier Sténo par élément, réunis dans une archive .zip')}><Icon name="share" size={13} />{t('Partager…')}</button>
+    <button class="btn sm" onclick={onshare} title={t('Un fichier Khairan par élément, réunis dans une archive .zip')}><Icon name="share" size={13} />{t('Partager…')}</button>
     <button class="btn sm danger" onclick={ondelete}><Icon name="trash" size={13} />{t('Supprimer…')}</button>
     <button class="btn ghost sm icon" onclick={onclear} title={t('Annuler la sélection (Échap)')} aria-label={t('Annuler la sélection')}><Icon name="x" size={13} /></button>
   </span>

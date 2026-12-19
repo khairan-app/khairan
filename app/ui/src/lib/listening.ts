@@ -253,10 +253,10 @@ export function normalizeLiveState(input: LiveState): LiveState {
 /** Réglages d'un cœur plus ancien (`auto_detect_teams`, sans `call_apps`) ramenés au contrat actuel. */
 /** Message d'information par défaut (identique au cœur : `DEFAULT_CONSENT_MESSAGE`). */
 export const DEFAULT_CONSENT_MESSAGE =
-  "Pour information : j\'utilise Sténo pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s\'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.";
+  "Pour information : j\'utilise Khairan pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s\'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.";
 /** English version of `DEFAULT_CONSENT_MESSAGE`. */
 export const DEFAULT_CONSENT_MESSAGE_EN =
-  'For your information: I am using Sténo to transcribe this meeting and prepare its minutes. The transcript stays on my computer; an AI assistant uses it to write the minutes. Let me know if you would rather I did not transcribe.';
+  'For your information: I am using Khairan to transcribe this meeting and prepare its minutes. The transcript stays on my computer; an AI assistant uses it to write the minutes. Let me know if you would rather I did not transcribe.';
 
 /** Default consent message in the interface language. */
 export function defaultConsentMessage(lang: string = i18n.lang): string {
@@ -410,7 +410,7 @@ export function formatShortcut(accel: string | null | undefined, p: Platform = c
 }
 
 /**
- * Voice stop phrase: « Sténo, arrête l’écoute » / "Sténo, stop listening". Among the configured
+ * Voice stop phrase: « Khairan, arrête l’écoute » / "Khairan, stop listening". Among the configured
  * stop verbs, a built-in one of the interface language comes first (the default list holds both
  * languages, French first); otherwise the first configured verb, then the language's default.
  */
@@ -418,18 +418,18 @@ export function stopPhrase(wakeWord: string | null | undefined, verbs?: Partial<
   return voicePhrase(wakeWord, verbs?.stop, STOP_VERBS);
 }
 
-/** Voice search phrase: « Sténo, cherche » / "Sténo, search", chosen like `stopPhrase`. */
+/** Voice search phrase: « Khairan, cherche » / "Khairan, search", chosen like `stopPhrase`. */
 export function searchPhrase(wakeWord: string | null | undefined, verbs?: Partial<VoiceVerbs> | null): string {
   return voicePhrase(wakeWord, verbs?.search, SEARCH_VERBS);
 }
 
-/** Voice note phrase: « Sténo, note » / "Sténo, take a note", chosen like `stopPhrase`. */
+/** Voice note phrase: « Khairan, note » / "Khairan, take a note", chosen like `stopPhrase`. */
 export function notePhrase(wakeWord: string | null | undefined, verbs?: Partial<VoiceVerbs> | null): string {
   return voicePhrase(wakeWord, verbs?.note, NOTE_VERBS);
 }
 
 function voicePhrase(wakeWord: string | null | undefined, verbs: string[] | undefined, builtin: Record<Lang, string[]>): string {
-  const w = wakeWord?.trim() || 'Sténo';
+  const w = wakeWord?.trim() || 'Khairan';
   const configured = (verbs ?? []).map((x) => x.trim().replace(/'/g, '’')).filter(Boolean);
   const own = builtin[i18n.lang];
   const v = configured.find((x) => own.includes(x.toLowerCase())) ?? configured[0] ?? own[0];

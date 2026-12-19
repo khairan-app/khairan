@@ -15,9 +15,9 @@
 // stays with the file only until the confirmation window, or the update banner, is closed.
 //
 // Several meetings or projects shared at once travel as a `.zip` of `.steno` files: the selection
-// bar of the lists opens the share window for them, and a `.zip` picked in "Open a Sténo file…"
+// bar of the lists opens the share window for them, and a `.zip` picked in "Open a Khairan file…"
 // always leads to its own confirmation window (every file it holds, imported in one click; never
-// merged). The OS never hands Sténo a `.zip`: the system's archive tool keeps them.
+// merged). The OS never hands Khairan a `.zip`: the system's archive tool keeps them.
 
 import { api, fileBase64, isTauri, onEvent } from './api';
 import { PASSWORD_REQUIRED, apiError, errorCode } from './errors';
@@ -116,17 +116,17 @@ export function askShare(m: Meeting): void {
   if (!shareBlocked(m)) stenoFiles.share = m;
 }
 
-/** The "Share as a Sténo file" entry of an export menu: unavailable, with the reason, when the meeting cannot be shared. */
+/** The "Share as a Khairan file" entry of an export menu: unavailable, with the reason, when the meeting cannot be shared. */
 export function stenoShareItem(m: Meeting): MenuItem {
   const blocked = shareBlocked(m);
   return {
-    label: t('Partager en fichier Sténo…'),
+    label: t('Partager en fichier Khairan…'),
     icon: 'share',
     hint: '.steno',
     action: () => askShare(m),
     separatorBefore: true,
     disabled: !!blocked,
-    title: blocked ?? t('Pour une personne qui utilise Sténo : elle l’ouvre et retrouve la réunion.'),
+    title: blocked ?? t('Pour une personne qui utilise Khairan : elle l’ouvre et retrouve la réunion.'),
   };
 }
 
@@ -157,11 +157,11 @@ export function askShareProject(p: SharedProjectRef): void {
 export function projectShareItem(p: SharedProjectRef): MenuItem {
   const blocked = projectShareBlocked(p);
   return {
-    label: t('Partager le projet (fichier Sténo)…'),
+    label: t('Partager le projet (fichier Khairan)…'),
     icon: 'share',
     action: () => askShareProject(p),
     disabled: !!blocked,
-    title: blocked ?? t('Pour une personne qui utilise Sténo : elle retrouve le projet et ses réunions non confidentielles.'),
+    title: blocked ?? t('Pour une personne qui utilise Khairan : elle retrouve le projet et ses réunions non confidentielles.'),
   };
 }
 
@@ -312,7 +312,7 @@ export function cancelPassword(): void {
 export function openStenoBlob(file: Blob): Promise<void> {
   if (file instanceof File && isArchiveName(file.name)) return openArchiveBlob(file);
   return enqueue(async () => {
-    if (file.size > MAX_FILE_BYTES) throw new Error(t('Fichier Sténo trop volumineux (plus de 32 Mo).'));
+    if (file.size > MAX_FILE_BYTES) throw new Error(t('Fichier Khairan trop volumineux (plus de 32 Mo).'));
     const data = await fileBase64(file);
     const received = await withPassword(async (password) =>
       password ? { data, preview: await api.inspectMeetingFile(data, password), password } : { data, preview: await api.inspectMeetingFile(data) },
@@ -343,7 +343,7 @@ export function openStenoPath(path: string): Promise<void> {
   });
 }
 
-/** "Open a Sténo file…": the file picker, filtered on `.steno` and archives of them (`.zip`). */
+/** "Open a Khairan file…": the file picker, filtered on `.steno` and archives of them (`.zip`). */
 export function pickStenoFile(): void {
   const input = document.createElement('input');
   input.type = 'file';

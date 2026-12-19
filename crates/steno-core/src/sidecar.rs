@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn protocole() {
-        let e = parse_line(r#"{"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Sténo, cherche…","private":false,"extra":1}"#).unwrap();
+        let e = parse_line(r#"{"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Khairan, cherche…","private":false,"extra":1}"#).unwrap();
         assert!(matches!(e, SidecarEvent::Segment { ref channel, .. } if channel == "me"));
         assert_eq!(parse_line(r#"{"type":"nouveau_type","x":1}"#), Some(SidecarEvent::Unknown));
         assert_eq!(

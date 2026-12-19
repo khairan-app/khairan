@@ -1,6 +1,6 @@
 // Traductions anglaises : textes partagés (lib/*.ts, état, formats).
 const en: Record<string, string> = {
-  'Sténo {v} est disponible': 'Sténo {v} is available',
+  'Khairan {v} est disponible': 'Khairan {v} is available',
   '{n} demande': '{n} request',
   '{n} demandes': '{n} requests',
   "Aujourd'hui": 'Today',
@@ -101,8 +101,8 @@ const en: Record<string, string> = {
   'Installation de la mise à jour…': 'Installing the update…',
   'Confirmer': 'Confirm',
   'Enregistrer': 'Save',
-  'Erreur {status} du serveur Sténo.': 'Sténo server error {status}.',
-  'Serveur Sténo injoignable.': 'Can’t reach the Sténo server.',
+  'Erreur {status} du serveur Khairan.': 'Khairan server error {status}.',
+  'Serveur Khairan injoignable.': 'Can’t reach the Khairan server.',
   // A document over the core's size limit, refused before it is read (`api.ts`, as the core words it).
   '« {name} » dépasse {n} Mo': '“{name}” exceeds {n} MB',
   // A meeting file merged into an existing meeting (`stenoFiles.svelte.ts`).

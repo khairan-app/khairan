@@ -1,4 +1,4 @@
-//! Which window may call which of Sténo's own commands (#410): one table, checked once for every
+//! Which window may call which of Khairan's own commands (#410): one table, checked once for every
 //! call before the command runs.
 //!
 //! The main window may call every command of `generate_handler!`. The other windows may only call

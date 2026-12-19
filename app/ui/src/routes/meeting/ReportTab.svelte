@@ -553,7 +553,7 @@
     {#if detail.drafts.length}
       <section class="block">
         <h3 class="bh">{t('Brouillons')}</h3>
-        <p class="faint small">{t('Jamais publiés par Sténo : copiez-les si vous voulez les utiliser.')}</p>
+        <p class="faint small">{t('Jamais publiés par Khairan : copiez-les si vous voulez les utiliser.')}</p>
         {#each detail.drafts as d (d.id)}
           <div class="draft card">
             <div class="row">

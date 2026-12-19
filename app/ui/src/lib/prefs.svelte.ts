@@ -9,7 +9,7 @@ import { setLang, t } from './i18n.svelte';
 import { applyTheme, shownAppIcon } from './themes';
 
 export const prefs = $state({
-  wake: 'Sténo',
+  wake: 'Khairan',
   /** Configured stop verbs (empty: the interface language's default, see `stopPhrase`). */
   stopVerbs: [] as string[],
   /** Configured search and note verbs, for the voice hints (`searchVoice`, `noteVoice`). */
@@ -37,7 +37,7 @@ export const prefs = $state({
 export function setPrefs(s: Settings): void {
   setLang(s.profile?.language ?? 'auto');
   applyTheme(s.profile?.color_theme);
-  prefs.wake = s.voice.wake_word || 'Sténo';
+  prefs.wake = s.voice.wake_word || 'Khairan';
   prefs.stopVerbs = [...(s.voice.verbs.stop ?? [])];
   prefs.searchVerbs = [...(s.voice.verbs.search ?? [])];
   prefs.noteVerbs = [...(s.voice.verbs.note ?? [])];
@@ -87,7 +87,7 @@ export function toggleShortcut(): string {
   return prefs.globalShortcuts ? formatShortcut(prefs.toggle) : '';
 }
 
-/** « Pour arrêter : bouton, ⌃⌥S, ou dites « Sténo, arrête l’écoute » ». */
+/** « Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute » ». */
 export function stopHint(): string {
   const sc = toggleShortcut();
   const phrase = stopPhrase(prefs.wake, { stop: prefs.stopVerbs });
@@ -96,12 +96,12 @@ export function stopHint(): string {
     : t('Pour arrêter : bouton, ou dites « {phrase} »', { phrase });
 }
 
-/** « Sténo, cherche » with the configured wake word and search verb, for the voice hints. */
+/** « Khairan, cherche » with the configured wake word and search verb, for the voice hints. */
 export function searchVoice(): string {
   return searchPhrase(prefs.wake, { search: prefs.searchVerbs });
 }
 
-/** « Sténo, note » with the configured wake word and note verb, for the voice hints. */
+/** « Khairan, note » with the configured wake word and note verb, for the voice hints. */
 export function noteVoice(): string {
   return notePhrase(prefs.wake, { note: prefs.noteVerbs });
 }

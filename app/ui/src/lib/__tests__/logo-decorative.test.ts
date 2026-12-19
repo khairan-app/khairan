@@ -28,11 +28,11 @@ describe('Logo (issue #302)', () => {
   }
 
   it('is an image named by its title where it stands alone', () => {
-    component = mount(Logo, { target, props: { title: 'Sténo' } });
+    component = mount(Logo, { target, props: { title: 'Khairan' } });
     flushSync();
     const svg = target.querySelector('svg')!;
     expect(svg.getAttribute('role')).toBe('img');
-    expect(svg.getAttribute('aria-label')).toBe('Sténo');
+    expect(svg.getAttribute('aria-label')).toBe('Khairan');
     expect(svg.hasAttribute('aria-hidden')).toBe(false);
   });
 });

@@ -4,7 +4,7 @@
 //! exported. Each file or row becomes an ended meeting, as one transcript does
 //! (`Core::import_transcript`), and is recognised when imported again by the id it gives.
 //!
-//! Sténo never reads Granola's own files (encrypted since 2026) and never calls its service: only
+//! Khairan never reads Granola's own files (encrypted since 2026) and never calls its service: only
 //! what the user exported is read, here, on this computer.
 
 use std::path::{Path, PathBuf};

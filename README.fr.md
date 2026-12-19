@@ -861,7 +861,7 @@ remplacent pas les règles de votre organisation.
 ```text
 Information : transcription de cette réunion
 
-J’utilise Sténo, un assistant de réunion, pour transcrire cette réunion et en préparer le compte rendu.
+J’utilise Khairan, un assistant de réunion, pour transcrire cette réunion et en préparer le compte rendu.
 
 - La transcription se fait sur mon ordinateur : l’audio ne le quitte jamais.
 - Seul le texte est envoyé, et uniquement à l’assistant IA que j’ai choisi, pour rédiger le compte rendu.
@@ -873,7 +873,7 @@ J’utilise Sténo, un assistant de réunion, pour transcrire cette réunion et 
 ```text
 Notice: this meeting is transcribed
 
-I use Sténo, a meeting assistant, to transcribe this meeting and prepare its minutes.
+I use Khairan, a meeting assistant, to transcribe this meeting and prepare its minutes.
 
 - Transcription runs on my computer: the audio never leaves it.
 - Only text is sent, and only to the AI assistant I chose, to write the minutes.

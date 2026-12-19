@@ -31,7 +31,7 @@
   }
   onMount(detect);
 
-  // Skill « Sténo » dans les agents de l'utilisateur (hors de l'app).
+  // Skill « Khairan » dans les agents de l'utilisateur (hors de l'app).
   let skill = $state<SkillStatus | null>(null);
   let installing = $state(false);
   onMount(async () => {
@@ -107,7 +107,7 @@
         <span
           class="badge {SUPPORT[a.support]?.[1] ?? ''}"
           title={a.capabilities.may_write_files
-            ? t('Peut écrire des fichiers sur l’ordinateur : les réglages de lecture seule de Sténo ne l’en empêchent pas')
+            ? t('Peut écrire des fichiers sur l’ordinateur : les réglages de lecture seule de Khairan ne l’en empêchent pas')
             : a.support === 'experimental'
               ? t('Pas encore vérifié de bout en bout avec une vraie installation de ce CLI : sa lecture seule n’est pas garantie')
               : undefined}
@@ -150,7 +150,7 @@
 
 {#if localOnly}
   <p class="notice small" role="note" data-local-only>
-    <Icon name="info" size={13} />{t('Avec l’IA locale comme agent par défaut, Sténo ne rédige que les comptes rendus : questions, recherches, corrélation, vérification des actions, état des projets et préparation des réunions sont indisponibles. Choisissez un agent IA pour « Recherches et corrélation » et « Notes et récapitulatifs » ci-dessous pour les garder.')}
+    <Icon name="info" size={13} />{t('Avec l’IA locale comme agent par défaut, Khairan ne rédige que les comptes rendus : questions, recherches, corrélation, vérification des actions, état des projets et préparation des réunions sont indisponibles. Choisissez un agent IA pour « Recherches et corrélation » et « Notes et récapitulatifs » ci-dessous pour les garder.')}
   </p>
 {/if}
 
@@ -199,7 +199,7 @@
     <label class="check toggle"><span>{t('Utiliser mes skills')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.agent.use_skills} /></label>
 </SettingsRow>
 
-<SettingsRow label={t('Sténo dans votre agent')} hint={t('Donne à votre agent (Claude Code, Codex…) un skill et un accès en lecture seule à vos réunions : « refais le compte rendu d’hier au format client », « quelles sont mes actions ouvertes ? ».')}>
+<SettingsRow label={t('Khairan dans votre agent')} hint={t('Donne à votre agent (Claude Code, Codex…) un skill et un accès en lecture seule à vos réunions : « refais le compte rendu d’hier au format client », « quelles sont mes actions ouvertes ? ».')}>
     {#if skill}
       {#if skill.targets.length === 0 && skill.mcp.length === 0 && skill.manual.length === 0}
         <p class="faint small">{t('Aucun agent compatible trouvé (Claude Code, Codex…).')}</p>
@@ -218,7 +218,7 @@
           {#each skill.manual as agent (agent)}
             <li>
               <span class="muted">{t('Serveur MCP « steno » dans {agent}', { agent })}</span> · {t('à ajouter à la main')}
-              <p class="faint small">{t('Son CLI ne sait pas encore le déclarer pour Sténo : ajoutez un serveur MCP local qui lance « {cmd} » à sa configuration.', { cmd: `${skill.cli ?? 'steno'} mcp` })}</p>
+              <p class="faint small">{t('Son CLI ne sait pas encore le déclarer pour Khairan : ajoutez un serveur MCP local qui lance « {cmd} » à sa configuration.', { cmd: `${skill.cli ?? 'steno'} mcp` })}</p>
             </li>
           {/each}
         </ul>
@@ -235,7 +235,7 @@
 
 <SettingsRow label={t('Clé API')}>
     <label class="check toggle"><span>{t('Autoriser l’utilisation d’une clé API')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.agent.allow_api_key} /></label>
-    <p class="faint small">{t('Désactivé par défaut : Sténo n’utilise que l’abonnement connecté dans le CLI. Une clé API peut entraîner une facturation.')}</p>
+    <p class="faint small">{t('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans le CLI. Une clé API peut entraîner une facturation.')}</p>
 </SettingsRow>
 
 <style>

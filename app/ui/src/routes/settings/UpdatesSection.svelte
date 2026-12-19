@@ -34,7 +34,7 @@
     const ok = await confirmDialog({
       title: t('Installer la version précompilée ?'),
       message: t(
-        'Vos sources ne peuvent pas être mises à jour. Sténo peut installer à la place la version précompilée {v}, après avoir vérifié son origine. Elle remplace la version que vous avez compilée, et les mises à jour suivantes passeront aussi par la version précompilée. Vos réunions et vos réglages sont conservés.',
+        'Vos sources ne peuvent pas être mises à jour. Khairan peut installer à la place la version précompilée {v}, après avoir vérifié son origine. Elle remplace la version que vous avez compilée, et les mises à jour suivantes passeront aussi par la version précompilée. Vos réunions et vos réglages sont conservés.',
         { v: s?.latest ?? '' },
       ),
       confirm: t('Installer'),
@@ -44,7 +44,7 @@
   const restart = () => run(() => api.restartApp());
 </script>
 
-<p class="intro muted">{t('Sténo vérifie sur GitHub si une nouvelle version est publiée (aucune donnée n’est envoyée). Compilé sur cet ordinateur, il se met à jour depuis vos sources (récupération de la version, puis')} <code>make install</code>{t(') ; sinon, il installe la version précompilée après avoir vérifié son origine. Vos données ne sont pas touchées.')}</p>
+<p class="intro muted">{t('Khairan vérifie sur GitHub si une nouvelle version est publiée (aucune donnée n’est envoyée). Compilé sur cet ordinateur, il se met à jour depuis vos sources (récupération de la version, puis')} <code>make install</code>{t(') ; sinon, il installe la version précompilée après avoir vérifié son origine. Vos données ne sont pas touchées.')}</p>
 
 <div class="card upd" aria-live="polite">
   {#if !s}
@@ -63,7 +63,7 @@
         </p>
       </div>
       {#if s.state === 'installed'}
-        <button class="btn primary" onclick={restart} disabled={busy}><Icon name="refresh" size={14} />{t('Redémarrer Sténo')}</button>
+        <button class="btn primary" onclick={restart} disabled={busy}><Icon name="refresh" size={14} />{t('Redémarrer Khairan')}</button>
       {:else if s.state === 'installing'}
         <span class="badge"><span class="spin" aria-hidden="true"></span>{t('Installation…')}</span>
       {:else if s.available}

@@ -123,7 +123,7 @@ done
     }
 }
 
-/// A pause and Sténo's mic mute survive a sidecar restart: the new process gets `start`, then
+/// A pause and Khairan's mic mute survive a sidecar restart: the new process gets `start`, then
 /// `mute` and `pause` again, and the live state stays paused even when the new process reports
 /// `listening`. The mute is lifted when the meeting ends (#231).
 #[cfg(unix)]
@@ -1459,7 +1459,7 @@ async fn microphone_notifications_are_in_the_interface_language() {
     let mut events = core.subscribe();
     let errors = [
         ("device_missing", "Micro « Casque USB » introuvable : micro par défaut utilisé.", true),
-        ("mic_denied", "Accès au micro refusé : autorisez Sténo dans Réglages Système › Confidentialité et sécurité › Micro.", false),
+        ("mic_denied", "Accès au micro refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Micro.", false),
     ];
     for (code, message, recoverable) in errors {
         session.on_event(SidecarEvent::Error { code: code.into(), message: message.into(), recoverable }).await;
@@ -1571,8 +1571,8 @@ async fn untitled_meeting_started_in_english_is_called_meeting() {
 async fn call_detected_notification_follows_the_interface_language() {
     let tray = if cfg!(target_os = "macos") { ("barre de menus", "menu bar") } else { ("zone de notification", "system tray") };
     for (lang, title, body) in [
-        ("en", "Zoom call detected", format!("“Weekly sync”. Start listening: Sténo icon in the {} or Alt+Cmd+S.", tray.1)),
-        ("fr", "Appel Zoom détecté", format!("« Weekly sync ». Démarrer l'écoute : icône Sténo dans la {} ou Alt+Cmd+S.", tray.0)),
+        ("en", "Zoom call detected", format!("“Weekly sync”. Start listening: Khairan icon in the {} or Alt+Cmd+S.", tray.1)),
+        ("fr", "Appel Zoom détecté", format!("« Weekly sync ». Démarrer l'écoute : icône Khairan dans la {} ou Alt+Cmd+S.", tray.0)),
     ] {
         let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
         let mut s = core.settings();
@@ -1623,7 +1623,7 @@ async fn call_detected_notification_names_the_shortcut_only_when_it_works() {
         let bodies: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
             .filter_map(|e| if let CoreEvent::Notify { body, .. } = e { Some(body) } else { None })
             .collect();
-        assert_eq!(bodies, vec![format!("Start listening: Sténo icon in the {tray}.")], "{recorded:?}");
+        assert_eq!(bodies, vec![format!("Start listening: Khairan icon in the {tray}.")], "{recorded:?}");
     }
 }
 
@@ -1631,11 +1631,11 @@ async fn call_detected_notification_names_the_shortcut_only_when_it_works() {
 pub(super) fn start_listening_hint_drops_a_missing_or_empty_shortcut() {
     assert_eq!(
         events::start_listening_hint("fr", false, Some("Ctrl+Alt+S")),
-        "Démarrer l'écoute : icône Sténo dans la zone de notification ou Ctrl+Alt+S."
+        "Démarrer l'écoute : icône Khairan dans la zone de notification ou Ctrl+Alt+S."
     );
-    assert_eq!(events::start_listening_hint("en", true, Some("  ")), "Start listening: Sténo icon in the menu bar.");
-    assert_eq!(events::start_listening_hint("fr", true, None), "Démarrer l'écoute : icône Sténo dans la barre de menus.");
-    assert_eq!(events::start_listening_hint("en", false, None), "Start listening: Sténo icon in the system tray.");
+    assert_eq!(events::start_listening_hint("en", true, Some("  ")), "Start listening: Khairan icon in the menu bar.");
+    assert_eq!(events::start_listening_hint("fr", true, None), "Démarrer l'écoute : icône Khairan dans la barre de menus.");
+    assert_eq!(events::start_listening_hint("en", false, None), "Start listening: Khairan icon in the system tray.");
 }
 
 /// The wake-word test asks the sidecar to transcribe in the language live transcription uses,

@@ -19,7 +19,7 @@
 //!   and `Content-Security-Policy: sandbox; default-src 'none'` ([`ServedFile::headers`]).
 //! - **Opening.** A temporary copy in a private folder of the cache, under a cleaned name, opened
 //!   by the app in the system's default app, only for documents and media
-//!   (`crate::inbound::file_name::openable`); the copies are removed when Sténo quits.
+//!   (`crate::inbound::file_name::openable`); the copies are removed when Khairan quits.
 //! - **Never** in the database backups (only the rows are), never sent to an agent, never read by
 //!   `steno mcp` (which lists a public note's attachments by name and size only).
 
@@ -83,7 +83,7 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// The media type Sténo records for a file: an inline image type only when its content is one,
+/// The media type Khairan records for a file: an inline image type only when its content is one,
 /// else a type from its extension (shown in lists, never trusted to serve it), else
 /// `application/octet-stream`.
 fn media_type(name: &str, bytes: &[u8]) -> &'static str {
@@ -111,7 +111,7 @@ fn media_type(name: &str, bytes: &[u8]) -> &'static str {
     }
 }
 
-/// The text of a file, as a meeting's documents have it, when its format is one Sténo reads; empty
+/// The text of a file, as a meeting's documents have it, when its format is one Khairan reads; empty
 /// for any other file and for one it cannot read (an image, a scanned PDF).
 fn extracted_text(name: &str, bytes: &[u8]) -> (String, bool) {
     if crate::context::kind_of(name).is_err() {
@@ -180,7 +180,7 @@ fn stale(entry: &std::fs::DirEntry) -> bool {
 /// Maintenance: removes the stored files no attachment names (a crash between a deletion and the
 /// removal of its file, a database restored from a backup older than the files), the temporary
 /// files of `files/` older than an hour (a crash while a file was written), and the opened copies
-/// older than an hour (a crash before Sténo could remove them when quitting).
+/// older than an hour (a crash before Khairan could remove them when quitting).
 pub(crate) fn sweep(inner: &crate::core::Inner) -> Result<()> {
     let dir = crate::paths::files_dir();
     match std::fs::read_dir(&dir) {
@@ -192,7 +192,7 @@ pub(crate) fn sweep(inner: &crate::core::Inner) -> Result<()> {
                 for entry in std::fs::read_dir(&dir)?.flatten() {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     let keep = if stored_name(&name) { named.contains(&name) } else { !stale(&entry) };
-                    // A folder is never Sténo's: left alone.
+                    // A folder is never Khairan's: left alone.
                     if keep || entry.file_type().is_ok_and(|t| t.is_dir()) {
                         continue;
                     }
@@ -215,7 +215,7 @@ pub(crate) fn sweep(inner: &crate::core::Inner) -> Result<()> {
 /// The folders of the copies this process opened ([`Core::memo_file_copy_to_open`]).
 static OPENED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
-/// Removes the temporary copies this process opened in other apps (when Sténo quits): another
+/// Removes the temporary copies this process opened in other apps (when Khairan quits): another
 /// process of the computer (the `steno` CLI) never removes those of the app.
 pub(crate) fn remove_own_opened_copies() {
     let dirs = std::mem::take(&mut *OPENED.lock().unwrap_or_else(|e| e.into_inner()));
@@ -504,7 +504,7 @@ impl Core {
         let (file, path) = self.stored_file(id)?;
         let name = file_name::disk_name(&file.name);
         if !file_name::openable(&name) {
-            bail!("ce type de fichier ne s'ouvre pas depuis Sténo : enregistrez-le pour l'ouvrir");
+            bail!("ce type de fichier ne s'ouvre pas depuis Khairan : enregistrez-le pour l'ouvrir");
         }
         let dir = crate::paths::opened_files_dir().join(uuid::Uuid::new_v4().to_string());
         crate::paths::create_private_dir(&crate::paths::opened_files_dir())?;

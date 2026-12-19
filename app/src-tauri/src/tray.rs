@@ -68,7 +68,7 @@ fn static_labels(lang: &str, local_only: bool) -> StaticLabels {
         aside: l(lang, "Aparté (hors compte rendu)", "Aside (left out of the summary)"),
         confidential: l(lang, "Réunion confidentielle (aucune IA)", "Confidential meeting (no AI)"),
         room: l(lang, "Démarrer une réunion en présentiel", "Start an in-person meeting"),
-        mute: l(lang, "Couper mon micro dans Sténo", "Mute my mic in Sténo"),
+        mute: l(lang, "Couper mon micro dans Khairan", "Mute my mic in Khairan"),
         answers: l(lang, "Dernières réponses", "Latest answers"),
         quick: if local_only {
             l(lang, "Panneau rapide (questions indisponibles avec l'IA locale)…", "Quick panel (no questions with the local AI)…")
@@ -76,9 +76,9 @@ fn static_labels(lang: &str, local_only: bool) -> StaticLabels {
             l(lang, "Demande rapide…", "Quick request…")
         },
         live: l(lang, "Voir la transcription en direct", "Show live transcript"),
-        open: l(lang, "Ouvrir Sténo", "Open Sténo"),
+        open: l(lang, "Ouvrir Khairan", "Open Khairan"),
         settings: l(lang, "Réglages…", "Settings…"),
-        quit: l(lang, "Quitter Sténo", "Quit Sténo"),
+        quit: l(lang, "Quitter Khairan", "Quit Khairan"),
     }
 }
 
@@ -251,9 +251,9 @@ fn tooltip(st: &LiveState, status: &str) -> String {
         Some(e) => {
             let short: String = e.chars().take(80).collect();
             let more = if e.chars().count() > 80 { "…" } else { "" };
-            format!("Sténo — {status}\n{}{more}", short.trim_end())
+            format!("Khairan — {status}\n{}{more}", short.trim_end())
         }
-        None => format!("Sténo — {status}"),
+        None => format!("Khairan — {status}"),
     }
 }
 
@@ -386,7 +386,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id("steno")
         .icon_templated(tauri::image::Image::from_bytes(tray_icon(false))?)
-        .tooltip("Sténo")
+        .tooltip("Khairan")
         .menu(&menu)
         // Convention macOS : un clic sur l'icône ouvre le menu (sous Linux, c'est toujours le cas).
         .show_menu_on_left_click(true)
@@ -722,15 +722,15 @@ mod tests {
             last_error: Some("\nAudio helper exited (code 1)\ndetails".into()),
             ..LiveState::default()
         };
-        assert_eq!(tooltip(&st, "⚠️ Audio capture unavailable"), "Sténo — ⚠️ Audio capture unavailable\nAudio helper exited (code 1)");
+        assert_eq!(tooltip(&st, "⚠️ Audio capture unavailable"), "Khairan — ⚠️ Audio capture unavailable\nAudio helper exited (code 1)");
         st.last_error = Some("é".repeat(100));
-        assert_eq!(tooltip(&st, "x"), format!("Sténo — x\n{}…", "é".repeat(80)));
+        assert_eq!(tooltip(&st, "x"), format!("Khairan — x\n{}…", "é".repeat(80)));
         st.last_error = None;
-        assert_eq!(tooltip(&st, "x"), "Sténo — x");
+        assert_eq!(tooltip(&st, "x"), "Khairan — x");
         // Running audio: an old error is not shown.
         st.sidecar = "running".into();
         st.last_error = Some("old".into());
-        assert_eq!(tooltip(&st, "Idle — not listening"), "Sténo — Idle — not listening");
+        assert_eq!(tooltip(&st, "Idle — not listening"), "Khairan — Idle — not listening");
     }
 
     #[test]
@@ -831,8 +831,8 @@ mod tests {
 
     #[test]
     fn fixed_labels_follow_settings_language() {
-        assert_eq!(static_labels("fr", false).quit, "Quitter Sténo");
-        assert_eq!(static_labels("en", false).quit, "Quit Sténo");
+        assert_eq!(static_labels("fr", false).quit, "Quitter Khairan");
+        assert_eq!(static_labels("en", false).quit, "Quit Khairan");
         assert_eq!(static_labels("en", false).settings, "Settings…");
     }
 

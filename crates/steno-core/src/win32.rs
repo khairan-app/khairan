@@ -13,10 +13,10 @@ use windows_sys::Win32::Security::{
     PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
 };
 
-/// Access list of Sténo's folders, in SDDL: protected (nothing inherited from the parent folder),
+/// Access list of Khairan's folders, in SDDL: protected (nothing inherited from the parent folder),
 /// full control for the user (`user_sid`), `SYSTEM` (`SY`) and the administrators (`BA`), passed
 /// down to every file and folder inside (`OICI`). The same three as the user's profile folder
-/// gives, whatever folder Sténo is pointed at (`STENO_HOME`). The user is named by SID, not as
+/// gives, whatever folder Khairan is pointed at (`STENO_HOME`). The user is named by SID, not as
 /// the folder's owner: a folder created from an elevated prompt belongs to the administrators.
 pub(crate) fn owner_only_sddl(user_sid: &str) -> String {
     format!("D:P(A;OICI;FA;;;{user_sid})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
@@ -41,7 +41,7 @@ impl Drop for Descriptor {
 }
 
 /// Gives `dir` the owner-only access list ([`owner_only_sddl`]) unless its access list is
-/// already protected (set by Sténo before, or on purpose by the user): Windows then passes it
+/// already protected (set by Khairan before, or on purpose by the user): Windows then passes it
 /// down to what the folder holds once, not at every start.
 pub(crate) fn make_owner_only(dir: &Path) -> std::io::Result<()> {
     let name = wide(dir.as_os_str());

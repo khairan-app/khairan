@@ -17,25 +17,25 @@ describe('fold', () => {
 
 describe('detectWake', () => {
   it('détecte une recherche et extrait la requête', () => {
-    expect(detectWake('Sténo, cherche les erreurs Datadog sur ms-booking depuis hier.', voice())).toEqual({
+    expect(detectWake('Khairan, cherche les erreurs Datadog sur ms-booking depuis hier.', voice())).toEqual({
       detected: true, intent: 'search', query: 'les erreurs Datadog sur ms-booking depuis hier',
     });
   });
 
   it('reconnaît l’arrêt de l’écoute, avec ou sans accents ni apostrophe typographique', () => {
-    for (const t of ["Sténo, arrête l'écoute.", 'Sténo arrête l’écoute', 'steno, ARRETE L’ECOUTE !', 'Sténo, termine la réunion.', 'Sténo, fin de la réunion']) {
+    for (const t of ["Khairan, arrête l'écoute.", 'Khairan arrête l’écoute', 'khairan, ARRETE L’ECOUTE !', 'Khairan, termine la réunion.', 'Khairan, fin de la réunion']) {
       expect(detectWake(t, voice()).intent, t).toBe('stop');
     }
-    expect(detectWake("Sténo, arrête l'écoute.", voice()).query).toBeNull();
+    expect(detectWake("Khairan, arrête l'écoute.", voice()).query).toBeNull();
   });
 
   it('préfère le verbe le plus long (« ajoute une action » plutôt qu’une recherche)', () => {
-    expect(detectWake('Sténo, ajoute une action relancer Marie', voice())).toEqual({ detected: true, intent: 'note', query: 'relancer Marie' });
+    expect(detectWake('Khairan, ajoute une action relancer Marie', voice())).toEqual({ detected: true, intent: 'note', query: 'relancer Marie' });
   });
 
   it('accepte le mot d’appel en deuxième position et les variantes', () => {
-    expect(detectWake('Ok Sténo, résume', voice()).intent).toBe('recap');
-    expect(detectWake('Sténau, note : vérifier le quota', voice()).intent).toBe('note');
+    expect(detectWake('Ok Khairan, résume', voice()).intent).toBe('recap');
+    expect(detectWake('Khairane, note : vérifier le quota', voice()).intent).toBe('note');
   });
 
   it('ne garde aucune variante de l’ancien nom « Scribe » dans les réglages par défaut', () => {
@@ -44,7 +44,7 @@ describe('detectWake', () => {
   });
 
   it('ignore le mot d’appel au-delà des deux premiers mots et les mots pièges', () => {
-    expect(detectWake("Au fait, l'outil Sténo dont tu parlais", voice()).detected).toBe(false);
+    expect(detectWake("Au fait, l'outil Khairan dont tu parlais", voice()).detected).toBe(false);
     expect(detectWake('Le script de migration plante', voice()).detected).toBe(false);
     expect(detectWake("Thomas s'est inscrit à la revue", voice()).detected).toBe(false);
   });
@@ -52,19 +52,19 @@ describe('detectWake', () => {
   it('takes the bare wake word as the second word only after an interjection (#232)', () => {
     expect(detectWake("La sténo note tout ce qu'on dit", voice()).detected).toBe(false);
     expect(detectWake('Le sténo cherche les erreurs', voice()).detected).toBe(false);
-    expect(detectWake('Bon Sténo cherche les erreurs', voice())).toEqual({ detected: true, intent: 'search', query: 'les erreurs' });
-    expect(detectWake('Euh, Sténo, résume', voice()).intent).toBe('recap');
+    expect(detectWake('Bon Khairan cherche les erreurs', voice())).toEqual({ detected: true, intent: 'search', query: 'les erreurs' });
+    expect(detectWake('Euh, Khairan, résume', voice()).intent).toBe('recap');
   });
 
   it('exige un préfixe en mode strict', () => {
     const v = voice({ strict: true });
-    expect(detectWake('Sténo, cherche APP-1234', v).detected).toBe(false);
-    expect(detectWake('Dis Sténo, cherche APP-1234', v)).toEqual({ detected: true, intent: 'search', query: 'APP-1234' });
+    expect(detectWake('Khairan, cherche APP-1234', v).detected).toBe(false);
+    expect(detectWake('Dis Khairan, cherche APP-1234', v)).toEqual({ detected: true, intent: 'search', query: 'APP-1234' });
   });
 
   it('sans verbe connu : recherche avec toute la phrase', () => {
-    expect(detectWake('Sténo, le runbook de ms-pricing', voice())).toEqual({ detected: true, intent: 'search', query: 'le runbook de ms-pricing' });
-    expect(detectWake('Sténo.', voice())).toEqual({ detected: true, intent: 'search', query: null });
+    expect(detectWake('Khairan, le runbook de ms-pricing', voice())).toEqual({ detected: true, intent: 'search', query: 'le runbook de ms-pricing' });
+    expect(detectWake('Khairan.', voice())).toEqual({ detected: true, intent: 'search', query: null });
   });
 });
 
@@ -101,11 +101,11 @@ describe('default voice verbs (#443)', () => {
 
   it('let the English interface show and accept an English stop command', () => {
     setLang('en');
-    expect(stopPhrase(voice().wake_word, voice().verbs)).toBe('Sténo, stop listening');
-    expect(detectWake('Sténo, stop listening.', voice())).toEqual({ detected: true, intent: 'stop', query: null });
-    expect(detectWake('Sténo, end the meeting', voice()).intent).toBe('stop');
-    expect(detectWake('Sténo, look up the ms-pricing runbook', voice())).toEqual({ detected: true, intent: 'search', query: 'the ms-pricing runbook' });
-    expect(detectWake('Sténo, take a note call the platform team', voice())).toEqual({ detected: true, intent: 'note', query: 'call the platform team' });
+    expect(stopPhrase(voice().wake_word, voice().verbs)).toBe('Khairan, stop listening');
+    expect(detectWake('Khairan, stop listening.', voice())).toEqual({ detected: true, intent: 'stop', query: null });
+    expect(detectWake('Khairan, end the meeting', voice()).intent).toBe('stop');
+    expect(detectWake('Khairan, look up the ms-pricing runbook', voice())).toEqual({ detected: true, intent: 'search', query: 'the ms-pricing runbook' });
+    expect(detectWake('Khairan, take a note call the platform team', voice())).toEqual({ detected: true, intent: 'note', query: 'call the platform team' });
   });
 });
 
@@ -114,17 +114,17 @@ describe('wake word test', () => {
 
   it('asks for a search command in the interface language', () => {
     setLang('fr');
-    expect(wakeTestPhrase(voice())).toBe('Sténo, cherche quelque chose');
+    expect(wakeTestPhrase(voice())).toBe('Khairan, cherche quelque chose');
     expect(detectWake(wakeTestPhrase(voice()), voice())).toEqual({ detected: true, intent: 'search', query: 'quelque chose' });
     setLang('en');
-    expect(wakeTestPhrase(voice())).toBe('Sténo, search for something');
+    expect(wakeTestPhrase(voice())).toBe('Khairan, search for something');
     expect(detectWake(wakeTestPhrase(voice()), voice())).toEqual({ detected: true, intent: 'search', query: 'for something' });
   });
 
   it('starts with the first prefix in strict mode', () => {
     setLang('en');
     const v = voice({ strict: true, prefixes: ['hey', 'ok'] });
-    expect(wakeTestPhrase(v)).toBe('hey Sténo, search for something');
+    expect(wakeTestPhrase(v)).toBe('hey Khairan, search for something');
     expect(detectWake(wakeTestPhrase(v), v).detected).toBe(true);
   });
 

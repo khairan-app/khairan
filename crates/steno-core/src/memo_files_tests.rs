@@ -219,7 +219,7 @@ fn the_cleanup_removes_what_no_row_names_and_old_temporary_files() {
     let long_ago = SystemTime::now() - Duration::from_secs(2 * 3600);
     File::options().write(true).open(&old_temp).unwrap().set_modified(long_ago).unwrap();
     std::fs::create_dir(dir.join("dossier")).unwrap();
-    // A copy opened two hours ago (a crash before Sténo quit), and one just opened.
+    // A copy opened two hours ago (a crash before Khairan quit), and one just opened.
     let opened = crate::paths::opened_files_dir();
     std::fs::create_dir_all(opened.join("ancienne")).unwrap();
     std::fs::create_dir_all(opened.join("recente")).unwrap();
@@ -270,7 +270,7 @@ fn only_documents_and_media_open_from_a_private_copy() {
         let f = core.add_memo_file(a, name, &b64(name.as_bytes())).unwrap();
         assert_eq!(
             core.memo_file_copy_to_open(f.id).unwrap_err().to_string(),
-            "ce type de fichier ne s'ouvre pas depuis Sténo : enregistrez-le pour l'ouvrir",
+            "ce type de fichier ne s'ouvre pas depuis Khairan : enregistrez-le pour l'ouvrir",
             "{name}"
         );
     }

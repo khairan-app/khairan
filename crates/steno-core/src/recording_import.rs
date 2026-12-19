@@ -37,7 +37,7 @@ pub fn is_recording_path(path: &std::path::Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTENSIONS.contains(&e.to_lowercase().as_str()))
 }
 
-/// The audio sidecar installed with Sténo, for a recording imported from the CLI: next to the
+/// The audio sidecar installed with Khairan, for a recording imported from the CLI: next to the
 /// running program (the `.deb`, the macOS app), where `make install` puts it, in the macOS app,
 /// then in the PATH.
 pub fn installed_sidecar() -> Option<PathBuf> {
@@ -184,8 +184,8 @@ impl Failure {
                 "file_damaged" => tr(lang, "Ce fichier est endommagé ou incomplet.", "This file is damaged or incomplete."),
                 "file_protected" => tr(
                     lang,
-                    "Ce fichier est protégé (DRM) : Sténo ne peut pas lire son audio.",
-                    "This file is protected (DRM): Sténo cannot read its audio.",
+                    "Ce fichier est protégé (DRM) : Khairan ne peut pas lire son audio.",
+                    "This file is protected (DRM): Khairan cannot read its audio.",
                 ),
                 "file_empty" => tr(lang, "Ce fichier n'a pas de son exploitable.", "This file has no usable sound."),
                 "file_cancelled" => tr(lang, "Import annulé.", "Import cancelled."),
@@ -391,7 +391,7 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// When the path is not that of a recording Sténo imports (`inbound::recording::checked`).
+    /// When the path is not that of a recording Khairan imports (`inbound::recording::checked`).
     pub fn inspect_recording(&self, path: &str) -> Result<RecordingPreview> {
         let f = crate::inbound::recording::checked(path)?;
         let tz = jiff::tz::TimeZone::system();
@@ -416,7 +416,7 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// Refused, starting nothing, when the file is not a recording Sténo imports, the date is not
+    /// Refused, starting nothing, when the file is not a recording Khairan imports, the date is not
     /// RFC 3339, the project does not exist or is archived, the audio engine is missing, or an
     /// import is already running.
     pub fn import_recording(&self, request: &RecordingImportRequest) -> Result<RecordingImport> {
@@ -425,7 +425,7 @@ impl Core {
             bail!("une réunion est en cours d'écoute : importez l'enregistrement une fois l'écoute arrêtée");
         }
         let file = crate::inbound::recording::checked(&request.path)?;
-        let spec = inner.sidecar_spec.clone().context("moteur audio introuvable : réinstallez Sténo")?;
+        let spec = inner.sidecar_spec.clone().context("moteur audio introuvable : réinstallez Khairan")?;
         sweep_leftovers();
         let settings = self.settings();
         let title = request

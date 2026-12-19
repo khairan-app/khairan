@@ -26,4 +26,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The logos remain trademarks of their owners (Anthropic, OpenAI, Google, xAI…); they only
-identify the agent CLI chosen in Sténo.
+identify the agent CLI chosen in Khairan.

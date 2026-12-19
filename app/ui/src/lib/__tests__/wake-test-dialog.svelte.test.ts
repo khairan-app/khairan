@@ -30,13 +30,13 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
     this.open = true;
   };
-  heard = ['Sténo cherche le budget', 'nothing', 'Sténo cherche le planning', 'Sténo cherche la note', 'Sténo cherche le devis', 'Une phrase sans rapport.'];
+  heard = ['Khairan cherche le budget', 'nothing', 'Khairan cherche le planning', 'Khairan cherche la note', 'Khairan cherche le devis', 'Une phrase sans rapport.'];
   mocks.wakeTestRecord.mockImplementation(async () => {
     // A browser drops the focus of a button once it is disabled (while listening).
     (document.activeElement as HTMLElement | null)?.blur();
     return { text: heard.shift() ?? '' };
   });
-  mocks.wakeDetect.mockImplementation(async (text: string) => ({ detected: text.startsWith('Sténo'), intent: text.startsWith('Sténo') ? 'search' : null }));
+  mocks.wakeDetect.mockImplementation(async (text: string) => ({ detected: text.startsWith('Khairan'), intent: text.startsWith('Khairan') ? 'search' : null }));
 });
 afterEach(async () => {
   if (component) await unmount(component);

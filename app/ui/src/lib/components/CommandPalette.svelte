@@ -105,7 +105,7 @@
     }
   }
 
-  /** Nouvelle demande : pendant l'écoute, champ « Demander à Sténo » ; sinon, recherche dans l'historique. */
+  /** Nouvelle demande : pendant l'écoute, champ « Demander à Khairan » ; sinon, recherche dans l'historique. */
   async function newRequest(q: string) {
     if (isListening(live.s) && live.s.meeting) {
       navigate('/live');
@@ -137,7 +137,7 @@
       },
       {
         id: 'ask',
-        title: t('Nouvelle demande à Sténo'),
+        title: t('Nouvelle demande à Khairan'),
         keywords: t('question agent ia demander chercher'),
         icon: 'ask',
         run: () => newRequest(''),
@@ -167,7 +167,7 @@
       })),
       {
         id: 'open-steno',
-        title: t('Ouvrir un fichier Sténo…'),
+        title: t('Ouvrir un fichier Khairan…'),
         keywords: t('importer réunion projet reçu partagé steno'),
         icon: 'file',
         run: pickStenoFile,
@@ -228,14 +228,14 @@
     ]);
   });
 
-  /** Replis proposés pour toute requête : la poser à Sténo, ou la chercher partout. */
+  /** Replis proposés pour toute requête : la poser à Khairan, ou la chercher partout. */
   const fallback = $derived.by((): Item[] => {
     const q = query.trim();
     if (!q) return [];
     return [
       {
         id: 'ask-q',
-        title: t('Demander à Sténo : « {q} »', { q }),
+        title: t('Demander à Khairan : « {q} »', { q }),
         subtitle: listening ? t('Demande pendant la réunion en cours') : t('Question sur l’historique des réunions'),
         icon: 'ask',
         run: () => newRequest(q),
@@ -256,7 +256,7 @@
   const optId = (it: Item) => `cmdk-${it.id.replace(/[^\w-]/g, '_')}`;
 
   // Said by screen readers once typing paused: the list changes on every keystroke. The two
-  // fallbacks ("Demander à Sténo", "Rechercher partout") are offered for any query, so they are
+  // fallbacks ("Demander à Khairan", "Rechercher partout") are offered for any query, so they are
   // not counted as results.
   const resultsSummary = $derived.by(() => {
     const q = query.trim();
@@ -377,7 +377,7 @@
         <span><kbd>↵</kbd> {t('ouvrir')}</span>
         <span><kbd>{t('échap')}</kbd> {t('fermer')}</span>
         <span class="grow"></span>
-        <span class="brand">Sténo</span>
+        <span class="brand">Khairan</span>
       </footer>
     </div>
   {/if}

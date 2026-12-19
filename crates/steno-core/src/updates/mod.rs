@@ -2,7 +2,7 @@
 //!
 //! On lit la dernière version publiée (API GitHub, sans authentification ni donnée envoyée),
 //! puis, à la demande ou automatiquement, on l'installe de l'une de deux façons :
-//! - **depuis les sources**, si Sténo a été compilé ici (`make install`) et que le clone est
+//! - **depuis les sources**, si Khairan a été compilé ici (`make install`) et que le clone est
 //!   utilisable : on l'amène sur le tag de la version et on relance `make install` ;
 //! - sinon, **version précompilée** : `scripts/install.sh` (embarqué dans ce binaire, donc la
 //!   version installée, déjà vérifiée) télécharge le paquet de la release, vérifie son
@@ -42,7 +42,7 @@ use std::time::Duration;
 
 /// Public repository whose releases are followed.
 pub(crate) const REPO: &str = "GetSteno/Steno";
-/// Where Sténo was published up to 1.0.1 (`docs/decisions.md`, D-010 and D-011). It stays frozen
+/// Where Khairan was published up to 1.0.1 (`docs/decisions.md`, D-010 and D-011). It stays frozen
 /// at 1.0.2, a copy of the release that moves installs to [`REPO`]: older apps find that version
 /// there, an app that cannot reach [`REPO`] still checks it, and a source clone that fetches from
 /// it is moved to [`REPO`] at its next update.
@@ -125,7 +125,7 @@ pub struct UpdateStatus {
     pub source_dir: Option<String>,
     /// L'installation depuis l'app est possible (sources trouvées et propres).
     pub can_install: bool,
-    /// Sténo was built here but its sources cannot be updated (local changes, other branch,
+    /// Khairan was built here but its sources cannot be updated (local changes, other branch,
     /// missing tools): the verified prebuilt release can replace it instead. Only after the
     /// user confirms; never automatically.
     #[serde(default)]
@@ -368,7 +368,11 @@ fn finish_check(inner: &Inner, res: Result<Option<Release>>, here: InstallHere) 
                 if seen.as_deref() != Some(v) && !was_installed {
                     let _ = inner.db.set_runtime("update_notified", v);
                     inner.emit(CoreEvent::Notify {
-                        title: if inner.lang() == "en" { format!("Sténo {v} is available") } else { format!("Sténo {v} est disponible") },
+                        title: if inner.lang() == "en" {
+                            format!("Khairan {v} is available")
+                        } else {
+                            format!("Khairan {v} est disponible")
+                        },
                         body: inner.tr(
                             "Cliquez pour voir les nouveautés et installer la mise à jour.",
                             "Click to see what’s new and install the update.",

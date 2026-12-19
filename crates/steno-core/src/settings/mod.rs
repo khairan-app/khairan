@@ -169,7 +169,7 @@ pub struct PrivacySettings {
 
 /// Message d'information par défaut : honnête sur ce qui sort de l'ordinateur (le compte rendu passe
 /// par un assistant IA).
-pub(crate) const DEFAULT_CONSENT_MESSAGE: &str = "Pour information : j'utilise Sténo pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.";
+pub(crate) const DEFAULT_CONSENT_MESSAGE: &str = "Pour information : j'utilise Khairan pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.";
 
 impl Default for PrivacySettings {
     fn default() -> Self {
@@ -315,8 +315,8 @@ pub const MAX_TEAM_TOML_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_LIST_ENTRIES: usize = 500;
 /// Longest entry of a word list (characters, on one line): a longer entry is dropped, never cut.
 pub(crate) const MAX_ENTRY_CHARS: usize = 100;
-/// Keys kept in `voice.verbs`: every intent Sténo knows, then the other keys (intents of a newer
-/// Sténo) in their order, up to this count.
+/// Keys kept in `voice.verbs`: every intent Khairan knows, then the other keys (intents of a newer
+/// Khairan) in their order, up to this count.
 pub(crate) const MAX_VERB_KEYS: usize = 50;
 /// Longest key of `voice.verbs` (characters, on one line): a longer key, or one on several lines,
 /// is dropped with its list.
@@ -341,7 +341,7 @@ fn word_list(list: &[String]) -> Vec<String> {
     crate::inbound::list::single_lines(list, MAX_LIST_ENTRIES, MAX_ENTRY_CHARS)
 }
 
-/// Verbs by intent as they are kept. A key Sténo does not know stays (a newer Sténo may have
+/// Verbs by intent as they are kept. A key Khairan does not know stays (a newer Khairan may have
 /// added that intent: saving here must not lose it), within bounds: keys on one line of at most
 /// [`MAX_VERB_KEY_CHARS`] characters, the known intents always, the others in their order up to
 /// [`MAX_VERB_KEYS`] keys in all. Each list is a word list.

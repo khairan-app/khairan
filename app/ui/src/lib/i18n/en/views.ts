@@ -7,7 +7,7 @@ const en: Record<string, string> = {
   'Rechercher ({k})': 'Search ({k})',
   'Réunion en cours : {state}': 'Meeting in progress: {state}',
   'Réunion sans titre': 'Untitled meeting',
-  '{label}. Sténo n’écoute pas encore.': '{label}. Sténo isn’t listening yet.',
+  '{label}. Khairan n’écoute pas encore.': '{label}. Khairan isn’t listening yet.',
   'Navigation principale': 'Main navigation',
   'Replier la barre latérale ({k})': 'Collapse sidebar ({k})',
   'Replier la barre latérale': 'Collapse sidebar',
@@ -18,7 +18,7 @@ const en: Record<string, string> = {
   'Sections des réglages': 'Settings sections',
   'Récents': 'Recent',
   'Sans titre': 'Untitled',
-  'Redémarrer Sténo pour utiliser la nouvelle version': 'Restart Sténo to use the new version',
+  'Redémarrer Khairan pour utiliser la nouvelle version': 'Restart Khairan to use the new version',
   'Arrêter l’écoute': 'Stop listening',
   'Démarrer l’écoute': 'Start listening',
 
@@ -59,9 +59,9 @@ const en: Record<string, string> = {
   'Audio rétabli.': 'Audio restored.',
   'Micro choisi débranché : micro par défaut utilisé.': 'Chosen microphone disconnected: using the default microphone.',
   'Durée {d}': 'Duration {d}',
-  'Rétablir votre micro dans Sténo': 'Unmute your microphone in Sténo',
-  'Couper votre micro dans Sténo : vos paroles ne sont plus transcrites (le son de l’appel, si)':
-    'Mute your microphone in Sténo: your speech is no longer transcribed (the call audio still is)',
+  'Rétablir votre micro dans Khairan': 'Unmute your microphone in Khairan',
+  'Couper votre micro dans Khairan : vos paroles ne sont plus transcrites (le son de l’appel, si)':
+    'Mute your microphone in Khairan: your speech is no longer transcribed (the call audio still is)',
   'Micro coupé': 'Mic muted',
   'Couper mon micro': 'Mute my mic',
   'Maintenir pour parler en aparté, ou l’activer une fois pour le verrouiller (lecteur d’écran, Contrôle vocal) : vos phrases sont privées et exclues du compte rendu':
@@ -91,8 +91,8 @@ const en: Record<string, string> = {
   // « Annuler » alone is already "Cancel": this key is the toast's undo button.
   'Annuler la suppression': 'Undo',
   'Revenir au direct': 'Back to live',
-  'Demandes à Sténo': 'Requests to Sténo',
-  'Demander à Sténo': 'Ask Sténo',
+  'Demandes à Khairan': 'Requests to Khairan',
+  'Demander à Khairan': 'Ask Khairan',
   'Confidentielle : notes seulement': 'Confidential: notes only',
   'Votre question…': 'Your question…',
   'Envoyer': 'Send',
@@ -102,13 +102,13 @@ const en: Record<string, string> = {
   'Fin de l’écoute…': 'Ending…',
   'L’écoute est arrêtée, la transcription se termine. La réunion sera dans « Réunions ».': 'Listening has stopped, the transcription is finishing. The meeting will be in “Meetings”.',
   ' : ': ': ',
-  'Sténo n’écoute pas encore : rien n’est transcrit tant que vous ne l’avez pas décidé.':
-    'Sténo isn’t listening yet: nothing is transcribed until you decide.',
+  'Khairan n’écoute pas encore : rien n’est transcrit tant que vous ne l’avez pas décidé.':
+    'Khairan isn’t listening yet: nothing is transcribed until you decide.',
   'Attention : tout le son du navigateur sera capté, y compris les autres onglets.':
     'Note: all browser audio will be captured, including other tabs.',
   'Sans app de visio : seul le micro de l’ordinateur est écouté': 'No call app: only the computer’s microphone is used',
   'Plutôt une réunion en présentiel': 'In-person meeting instead',
-  'Sténo n’écoute pas': 'Sténo isn’t listening',
+  'Khairan n’écoute pas': 'Khairan isn’t listening',
   'L’écoute démarre et s’arrête uniquement sur votre demande.': 'Listening starts and stops only when you ask.',
   'Titre de la réunion (facultatif)': 'Meeting title (optional)',
   'Titre de la réunion': 'Meeting title',
@@ -126,16 +126,16 @@ const en: Record<string, string> = {
   'Reprendre l’écoute': 'Resume listening',
   'La même réunion continue : possible pendant 15 minutes après l’arrêt, tant qu’aucune autre n’a commencé.': 'The same meeting goes on: possible for 15 minutes after the stop, as long as no other one has started.',
   'Mettre l’écoute en pause': 'Pause listening',
-  'Couper votre micro dans Sténo': 'Mute your microphone in Sténo',
-  'Sténo n’écoute pas encore.': 'Sténo isn’t listening yet.',
+  'Couper votre micro dans Khairan': 'Mute your microphone in Khairan',
+  'Khairan n’écoute pas encore.': 'Khairan isn’t listening yet.',
   'Tout le son du navigateur sera capté.': 'All browser audio will be captured.',
   'L’écoute ne démarre que sur votre demande.': 'Listening only starts when you ask.',
-  'Demander à Sténo…': 'Ask Sténo…',
+  'Demander à Khairan…': 'Ask Khairan…',
   'Demande rapide': 'Quick request',
   'Dernières réponses': 'Latest answers',
   'Aucune demande récente.': 'No recent requests.',
   'Réglages': 'Settings',
-  'Ouvrir Sténo': 'Open Sténo',
+  'Ouvrir Khairan': 'Open Khairan',
 
   // Détail d'une réunion
   'Compte rendu': 'Summary',
@@ -247,8 +247,8 @@ const en: Record<string, string> = {
   'Transcriptions, comptes rendus, notes et extraits de toutes vos réunions.': 'Transcripts, summaries, notes and extracts from all your meetings.',
   'Mot, ticket (APP-1234), service, personne…': 'Word, ticket (APP-1234), service, person…',
   'Rechercher dans toutes les réunions': 'Search all meetings',
-  'Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Sténo':
-    'Ask the AI agent, which reads your history through the Sténo MCP server',
+  'Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan':
+    'Ask the AI agent, which reads your history through the Khairan MCP server',
   'Demander à l’IA': 'Ask AI',
   'Réponse de l’IA': 'AI answer',
   'Fermer la réponse': 'Close answer',
@@ -295,16 +295,16 @@ const en: Record<string, string> = {
   'Dépôts': 'Repositories',
   'Connecteurs': 'Connectors',
   'Mot d’appel': 'Wake word',
-  'Sténo est prêt.': 'Sténo is ready.',
+  'Khairan est prêt.': 'Khairan is ready.',
   'Premier lancement': 'First launch',
   'Progression': 'Progress',
   'Tout reste sur cet ordinateur. Vous pourrez tout modifier dans les Réglages.': 'Everything stays on this computer. You can change it all later in Settings.',
   'Étape {n} sur {total}': 'Step {n} of {total}',
-  'Sténo a besoin du micro et de l’audio du système (pour entendre l’app de l’appel : Teams, Slack, Zoom…) ; l’accessibilité lui permet de lire le titre de l’appel. Il n’écoute que lorsque vous démarrez l’écoute.':
-    'Sténo needs the microphone and system audio (to hear the call app: Teams, Slack, Zoom…); Accessibility lets it read the call title. It only listens when you start listening.',
+  'Khairan a besoin du micro et de l’audio du système (pour entendre l’app de l’appel : Teams, Slack, Zoom…) ; l’accessibilité lui permet de lire le titre de l’appel. Il n’écoute que lorsque vous démarrez l’écoute.':
+    'Khairan needs the microphone and system audio (to hear the call app: Teams, Slack, Zoom…); Accessibility lets it read the call title. It only listens when you start listening.',
   'Vous retrouverez ces droits dans Réglages → Permissions.': 'You’ll find these permissions in Settings → Permissions.',
-  'Choisissez le CLI d’agent déjà connecté à votre abonnement. Sténo ne l’appelle que sur demande et en fin de réunion.':
-    'Choose the agent CLI already signed in to your subscription. Sténo only calls it on request and at the end of a meeting.',
+  'Choisissez le CLI d’agent déjà connecté à votre abonnement. Khairan ne l’appelle que sur demande et en fin de réunion.':
+    'Choose the agent CLI already signed in to your subscription. Khairan only calls it on request and at the end of a meeting.',
   'installé': 'installed',
   'non installé': 'not installed',
   'Supporté': 'Supported',
@@ -329,8 +329,8 @@ const en: Record<string, string> = {
     'While listening, say “{word}, search…” to run a search, and “{word}, stop listening” to end the meeting. Only your microphone can trigger it.',
   'Tester…': 'Test…',
   'Mode strict (exiger « OK {w} »)': 'Strict mode (require “OK {w}”)',
-  'Après le compte rendu, Sténo peut le croiser avec le code et les connecteurs pour repérer les contradictions.':
-    'After the summary, Sténo can cross-check it against your code and connectors to spot contradictions.',
+  'Après le compte rendu, Khairan peut le croiser avec le code et les connecteurs pour repérer les contradictions.':
+    'After the summary, Khairan can cross-check it against your code and connectors to spot contradictions.',
   'Mode de corrélation': 'Correlation mode',
   'Désactivée': 'Off',
   'Jamais.': 'Never.',
@@ -345,7 +345,7 @@ const en: Record<string, string> = {
   'Réessayez, ou passez l’assistant : il ne se rouvrira pas et rien ne sera enregistré. Tout se règle ensuite dans les Réglages.':
     'Try again, or skip the assistant: it won’t open again and nothing will be saved. Everything can be set later in Settings.',
   'Réessayer': 'Try again',
-  'Impossible de charger la transcription et les demandes de cette réunion. Sténo réessaie tout seul.': 'Could not load this meeting’s transcript and requests. Sténo keeps trying on its own.',
+  'Impossible de charger la transcription et les demandes de cette réunion. Khairan réessaie tout seul.': 'Could not load this meeting’s transcript and requests. Khairan keeps trying on its own.',
   'Passer l’assistant': 'Skip the assistant',
   '{n} connecteur masqué : l’agent ne sait pas bloquer leurs outils d’écriture.':
     '{n} connector hidden: the agent can’t block its write tools.',
@@ -354,7 +354,7 @@ const en: Record<string, string> = {
 
   // Onglet Demandes
   'Poser une question sur cette réunion…': 'Ask a question about this meeting…',
-  'Demander à Sténo à propos de cette réunion': 'Ask Sténo about this meeting',
+  'Demander à Khairan à propos de cette réunion': 'Ask Khairan about this meeting',
   'Demander': 'Ask',
   'Aucune demande': 'No requests',
   'Pendant une réunion, dites « {phrase}… » ou tapez votre question.': 'During a meeting, say “{phrase}…” or type your question.',
@@ -454,7 +454,7 @@ const en: Record<string, string> = {
   'Non vérifié : à confirmer': 'Not verified: to be confirmed',
   'Supposé': 'Assumed',
   'Brouillons': 'Drafts',
-  'Jamais publiés par Sténo : copiez-les si vous voulez les utiliser.': 'Never posted by Sténo: copy them if you want to use them.',
+  'Jamais publiés par Khairan : copiez-les si vous voulez les utiliser.': 'Never posted by Khairan: copy them if you want to use them.',
   'Commentaire Jira': 'Jira comment',
   'Brouillon copié.': 'Draft copied.',
   'Copier': 'Copy',
@@ -514,7 +514,7 @@ const en: Record<string, string> = {
   'Moment marqué dans les notes.': 'Moment marked in the notes.',
   '(aparté : hors du compte rendu)': '(aside: left out of the summary)',
   'Ajouter aux notes de la réunion': 'Add to the meeting’s notes',
-  'Dictée à Sténo': 'Dictated to Sténo',
+  'Dictée à Khairan': 'Dictated to Khairan',
   'Note de {time}': 'Note from {time}',
   'Supprimer la note': 'Delete note',
   'Ajouter une note…  ({k} pour enregistrer)': 'Add a note…  ({k} to save)',
@@ -553,11 +553,11 @@ const en: Record<string, string> = {
   'En présentiel': 'In person',
   // Linux : serveur son, raccourcis du bureau.
   'Son et raccourcis': 'Sound and shortcuts',
-  'Sténo capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…) par le serveur son, sans autorisation à accorder. Il n’écoute que lorsque vous démarrez l’écoute.': 'Sténo records your microphone and the call app’s audio (Teams, Slack, Zoom…) through the sound server, with nothing to allow. It only listens when you start listening.',
+  'Khairan capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…) par le serveur son, sans autorisation à accorder. Il n’écoute que lorsque vous démarrez l’écoute.': 'Khairan records your microphone and the call app’s audio (Teams, Slack, Zoom…) through the sound server, with nothing to allow. It only listens when you start listening.',
   'Vous retrouverez ces informations dans Réglages → Son et raccourcis.': 'You’ll find this again in Settings → Sound and shortcuts.',
   'Micro et son': 'Microphone and sound',
-  'Sténo capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…). Windows demande seulement que les applications de bureau aient accès au micro. Il n’écoute que lorsque vous démarrez l’écoute.':
-    'Sténo records your microphone and the call app’s audio (Teams, Slack, Zoom…). Windows only needs desktop apps to have microphone access. It only listens when you start listening.',
+  'Khairan capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…). Windows demande seulement que les applications de bureau aient accès au micro. Il n’écoute que lorsque vous démarrez l’écoute.':
+    'Khairan records your microphone and the call app’s audio (Teams, Slack, Zoom…). Windows only needs desktop apps to have microphone access. It only listens when you start listening.',
   'Vous retrouverez ces informations dans Réglages → Micro et son.': 'You’ll find this again in Settings → Microphone and sound.',
 
   // Projets
@@ -630,10 +630,10 @@ const en: Record<string, string> = {
   'Utilisé pour les réunions du projet qui n’ont pas de format choisi.': 'Used for the project’s meetings that have no format of their own.',
   '« {name} » et sa réunion (transcription, compte rendu, notes de réunion) seront supprimés définitivement.': '“{name}” and its meeting (transcript, summary, meeting notes) will be permanently deleted.',
   '« {name} » et ses {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimés définitivement.': '“{name}” and its {n} meetings (transcripts, summaries, meeting notes) will be permanently deleted.',
-  'Sa note reste dans Sténo, sans projet.': 'Its note stays in Sténo, without a project.',
-  'Ses {n} notes restent dans Sténo, sans projet.': 'Its {n} notes stay in Sténo, without a project.',
-  'Sa réunion reste dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.': 'Its meeting stays in Sténo, without a project. The project’s context and documents are deleted.',
-  'Ses {n} réunions restent dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.': 'Its {n} meetings stay in Sténo, without a project. The project’s context and documents are deleted.',
+  'Sa note reste dans Khairan, sans projet.': 'Its note stays in Khairan, without a project.',
+  'Ses {n} notes restent dans Khairan, sans projet.': 'Its {n} notes stay in Khairan, without a project.',
+  'Sa réunion reste dans Khairan, sans projet. Le contexte et les documents du projet sont supprimés.': 'Its meeting stays in Khairan, without a project. The project’s context and documents are deleted.',
+  'Ses {n} réunions restent dans Khairan, sans projet. Le contexte et les documents du projet sont supprimés.': 'Its {n} meetings stay in Khairan, without a project. The project’s context and documents are deleted.',
 
   'Projets suggérés': 'Suggested projects',
   'Suggérés d’après vos réunions': 'Suggested from your meetings',
@@ -656,7 +656,7 @@ const en: Record<string, string> = {
   'Rendre le projet confidentiel ?': 'Make the project confidential?',
   "Ses réunions deviennent confidentielles : aucun appel à une IA qui quitte l’ordinateur (ni corrélation, ni demande ; un compte rendu par l’IA locale seulement), et elles restent confidentielles si vous changez d’avis.": "Its meetings become confidential: no call to an AI that leaves the computer (no correlation, no request; a summary by the local AI only), and they stay confidential if you change your mind.",
   'Rendre confidentiel': 'Make confidential',
-  'Ces réglages restreignent ceux de Sténo pour les réunions du projet : ils n’ajoutent jamais un dépôt, un connecteur ni une durée de conservation.': 'These settings narrow Sténo’s for the project’s meetings: they never add a repository, a connector or a longer retention.',
+  'Ces réglages restreignent ceux de Khairan pour les réunions du projet : ils n’ajoutent jamais un dépôt, un connecteur ni une durée de conservation.': 'These settings narrow Khairan’s for the project’s meetings: they never add a repository, a connector or a longer retention.',
   'Dossiers lisibles': 'Readable folders',
   'Tous ceux cochés dans les réglages': 'All those checked in Settings',
   'Seulement ceux-ci :': 'Only these:',
@@ -766,14 +766,14 @@ const en: Record<string, string> = {
   "Générer le compte rendu avec l’IA locale": "Write the summary with the local AI",
   "Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande. Le compte rendu existant, déjà rédigé par votre agent IA, reste consultable ; une nouvelle version ne pourra l’être que par l’IA locale.": "No more calls to an AI that leaves the computer for this meeting: no correlation, no request. The existing summary, already written by your AI agent, stays available; a new version can only be written by the local AI.",
   // Island (macOS, top centre of the screen while listening)
-  'Sténo : {state}': 'Sténo: {state}',
+  'Khairan : {state}': 'Khairan: {state}',
   'Aparté : rien de ce qui est dit n’est affiché.': 'Aside: nothing that is said is shown.',
   'Réunion confidentielle : rien de ce qui est dit n’est affiché.': 'Confidential meeting: nothing that is said is shown.',
   'Ouvrir la transcription en direct': 'Open the live transcript',
   'Les dernières phrases s’afficheront ici.': 'The latest sentences will show here.',
-  'Sténo cherche…': 'Sténo is looking…',
+  'Khairan cherche…': 'Khairan is looking…',
   // Meetings received as `.steno` files.
-  'Ouvrir une réunion, un projet ou une archive reçus en fichiers Sténo (.steno, .zip)': 'Open a meeting, a project or an archive received as Sténo files (.steno, .zip)',
+  'Ouvrir une réunion, un projet ou une archive reçus en fichiers Khairan (.steno, .zip)': 'Open a meeting, a project or an archive received as Khairan files (.steno, .zip)',
   'Réunion mise à jour.': 'Meeting updated.',
   'Cette réunion est déjà à jour.': 'This meeting is already up to date.',
   'Importée de {sender} le {date} (exportée le {exported})': 'Imported from {sender} on {date} (exported on {exported})',
@@ -808,7 +808,7 @@ const en: Record<string, string> = {
   'Écouter à partir d’ici ({offset} depuis le début)': 'Play from here ({offset} from the start)',
   'Écouter à partir de {time}': 'Play from {time}',
   'Pas d’audio pour ce passage': 'No audio for this passage',
-  'Phrase reçue dans un fichier Sténo fusionné : elle n’a pas été enregistrée sur cet ordinateur.': 'Sentence received in a merged Sténo file: it was not recorded on this computer.',
+  'Phrase reçue dans un fichier Khairan fusionné : elle n’a pas été enregistrée sur cet ordinateur.': 'Sentence received in a merged Khairan file: it was not recorded on this computer.',
   // Extracts (issue #947).
   '{n} phrase choisie': '{n} sentence chosen',
   '{n} phrases choisies': '{n} sentences chosen',

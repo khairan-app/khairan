@@ -450,7 +450,7 @@ fn a_refused_settings_import_changes_nothing() {
     let newer = "steno_format = 2\n[voice]\nwake_word = \"Jarvis\"\n";
     assert_eq!(
         core.import_settings(newer).unwrap_err().to_string(),
-        "ce fichier vient d'une version plus récente de Sténo : mettez Sténo à jour"
+        "ce fichier vient d'une version plus récente de Khairan : mettez Khairan à jour"
     );
     assert_eq!((core.settings(), stored(&core)), (before, rows), "nothing changed");
 
@@ -552,7 +552,7 @@ async fn expired_meeting_session_retries_once_with_a_new_session() {
             _ => None,
         })
         .collect();
-    assert_eq!(notified, ["✅ Sténo"], "answered, never reported as failed");
+    assert_eq!(notified, ["✅ Khairan"], "answered, never reported as failed");
     assert_eq!(saved_session(&core), Some(new_id), "the next question resumes the new session");
 }
 

@@ -1,4 +1,4 @@
-//! Skill « Sténo » pour l'agent de l'utilisateur, hors de l'app : `agent/skills/steno/SKILL.md`
+//! Skill « Khairan » pour l'agent de l'utilisateur, hors de l'app : `agent/skills/steno/SKILL.md`
 //! copié dans les dossiers de skills des CLI, et serveur MCP `steno mcp` (lecture seule)
 //! déclaré dans leur configuration. Rien n'est installé sans une action de l'utilisateur
 //! (`steno skill install` ou bouton des réglages).
@@ -19,7 +19,7 @@ const SETTINGS_MAX_BYTES: u64 = 4 * 1024 * 1024;
 /// Finds a program (`paths::resolve_program`; fake CLIs in tests).
 type Resolve<'a> = dyn Fn(&str) -> Option<PathBuf> + Sync + 'a;
 
-/// Un dossier de skills et l'état du skill Sténo dedans.
+/// Un dossier de skills et l'état du skill Khairan dedans.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SkillTarget {
     /// Agents qui lisent ce dossier.
@@ -85,13 +85,13 @@ pub(crate) fn steno_cli(home: &Path) -> Option<PathBuf> {
     crate::paths::resolve_program("steno").ok()
 }
 
-/// How Sténo finds the command an agent runs for the `steno` server.
+/// How Khairan finds the command an agent runs for the `steno` server.
 enum Lookup {
     /// `<cli> mcp get steno`: `Command: …` and `Args: …` (Claude Code), `command: …` and
     /// `args: …` (Codex).
     McpGet,
     /// No `mcp get`: `mcpServers.steno.command` and `args` in this settings file (Gemini CLI's
-    /// user settings, the scope Sténo declares it in).
+    /// user settings, the scope Khairan declares it in).
     Settings(PathBuf),
 }
 
@@ -274,7 +274,7 @@ pub async fn install() -> Result<SkillStatus> {
     let home = dirs::home_dir().unwrap_or_default();
     let Some(cli) = steno_cli(&home) else {
         bail!(
-            "CLI « steno » introuvable : réinstallez Sténo (script d'installation, ou « make install » s'il est compilé depuis les sources)"
+            "CLI « steno » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)"
         );
     };
     install_in(&home, &cli, &resolve_program).await
@@ -319,9 +319,9 @@ async fn install_in(home: &Path, cli: &Path, resolve: &Resolve<'_>) -> Result<Sk
     Ok(st)
 }
 
-/// Undoes [`install`]: removes the skill from both skills folders (the `SKILL.md` Sténo wrote,
+/// Undoes [`install`]: removes the skill from both skills folders (the `SKILL.md` Khairan wrote,
 /// then its folder if nothing else is in it) and the `steno` MCP server from the agent CLIs that
-/// declare it, whatever command it runs. For uninstalling Sténo: otherwise each agent session
+/// declare it, whatever command it runs. For uninstalling Khairan: otherwise each agent session
 /// keeps starting a server whose binary may be gone. OpenCode's server, added by hand, is left
 /// for the user to remove (`manual`).
 pub async fn uninstall() -> Result<SkillStatus> {

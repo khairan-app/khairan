@@ -162,7 +162,7 @@
   style:--notch-w={notch ? `${notch.width}px` : null}
   style:--notch-h={notch ? `${notch.height}px` : null}
   role="status"
-  aria-label={t('Sténo : {state}', { state: t(STATE_LABEL[s.state]) })}
+  aria-label={t('Khairan : {state}', { state: t(STATE_LABEL[s.state]) })}
   onmouseenter={() => hover(true)}
   onmouseleave={() => hover(false)}
 >
@@ -193,7 +193,7 @@
 
       {#if asked}
         <p class="answer" class:pending={asked.status !== 'done'}>
-          {asked.status === 'done' ? plainText(asked.summary || asked.answer_md) : asked.status === 'error' ? (asked.error ?? '') : t('Sténo cherche…')}
+          {asked.status === 'done' ? plainText(asked.summary || asked.answer_md) : asked.status === 'error' ? (asked.error ?? '') : t('Khairan cherche…')}
         </p>
       {/if}
       {#if error}<p class="answer error">{error}</p>{/if}
@@ -208,7 +208,7 @@
       <div class="actions">
         {#if canAsk}
           <form class="ask" onsubmit={ask}>
-            <input class="input" bind:value={query} placeholder={t('Demander à Sténo…')} aria-label={t('Demander à Sténo')} />
+            <input class="input" bind:value={query} placeholder={t('Demander à Khairan…')} aria-label={t('Demander à Khairan')} />
           </form>
         {/if}
         <button class="stop" onclick={stop}><Icon name="stop" size={12} />{t('Arrêter l’écoute')}</button>

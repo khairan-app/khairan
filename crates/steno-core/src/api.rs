@@ -965,8 +965,8 @@ mod tests {
         let unknown = unknown.to_string();
         assert!(unknown.contains("inconnue") || unknown.contains("unknown command"), "{unknown}");
         let s = dispatch(&core, "get_settings", Value::Null).await.unwrap();
-        assert_eq!(s["voice"]["wake_word"], "Sténo");
-        let d = dispatch(&core, "wake_detect", json!({"text": "Sténo, arrête l'écoute"})).await.unwrap();
+        assert_eq!(s["voice"]["wake_word"], "Khairan");
+        let d = dispatch(&core, "wake_detect", json!({"text": "Khairan, arrête l'écoute"})).await.unwrap();
         assert_eq!(d["intent"], "stop");
     }
 

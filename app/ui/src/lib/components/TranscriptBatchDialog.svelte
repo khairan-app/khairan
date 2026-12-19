@@ -1,7 +1,7 @@
 <script lang="ts">
   // Batch window (issue #1050): many transcripts at once, from a folder of transcript files or
   // from the CSV file Granola exports. First how to get one (Granola's own files are encrypted:
-  // Sténo reads only what the user exported), then what the core read in it, one line per
+  // Khairan reads only what the user exported), then what the core read in it, one line per
   // file or row, each with a checkbox; the project and confidentiality apply to all. Nothing is
   // written before « Importer ». Items already imported, or that cannot be, are not selectable.
   import { api, isTauri } from '../api';
@@ -114,7 +114,7 @@
       {:else if !preview}
         <p class="small">{t('Un dossier de transcriptions (VTT, SRT, texte, Markdown), comme ceux qu’écrivent les outils d’export de Granola, ou le fichier CSV que Granola exporte. Chaque fichier ou ligne devient une réunion.')}</p>
         <p class="small muted">{t('Depuis Granola : Réglages → Profil → « Generate CSV », puis enregistrez le fichier reçu par e-mail.')}</p>
-        <p class="faint small">{t('Expérimental : Granola ne documente pas son export. Sténo ne lit pas les fichiers de Granola (chiffrés) et ne se connecte pas à son service : seulement ce que vous avez exporté, sur cet ordinateur.')}</p>
+        <p class="faint small">{t('Expérimental : Granola ne documente pas son export. Khairan ne lit pas les fichiers de Granola (chiffrés) et ne se connecte pas à son service : seulement ce que vous avez exporté, sur cet ordinateur.')}</p>
         {#if isTauri}
           <div class="row actions">
             <button type="button" class="btn" onclick={closeTranscriptBatch}>{t('Annuler')}</button>

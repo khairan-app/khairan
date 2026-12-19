@@ -107,10 +107,10 @@ fn check_exec_hook_support(version: Option<&str>) -> Result<()> {
     match version.and_then(semver) {
         Some(v) if v >= EXEC_HOOK_MIN_VERSION => Ok(()),
         Some((a, b, c)) => anyhow::bail!(
-            "Claude Code {a}.{b}.{c} est trop ancien pour appliquer la politique de Sténo sous Windows : installez la version {major}.{minor}.{patch} ou plus récente"
+            "Claude Code {a}.{b}.{c} est trop ancien pour appliquer la politique de Khairan sous Windows : installez la version {major}.{minor}.{patch} ou plus récente"
         ),
         None => anyhow::bail!(
-            "version de Claude Code illisible : sous Windows, Sténo a besoin de la version {major}.{minor}.{patch} ou plus récente pour appliquer sa politique"
+            "version de Claude Code illisible : sous Windows, Khairan a besoin de la version {major}.{minor}.{patch} ou plus récente pour appliquer sa politique"
         ),
     }
 }
@@ -163,12 +163,12 @@ fn git_bash_in(over: Option<PathBuf>, git: Option<PathBuf>, roots: &[PathBuf], e
 }
 
 /// `steno doctor` row for Git Bash (Windows): without it, Claude Code has no shell to search
-/// with, since Sténo turns its PowerShell tool off.
+/// with, since Khairan turns its PowerShell tool off.
 pub(crate) fn git_bash_item(lang: &str) -> crate::doctor::DoctorItem {
     let tr = |fr: &str, en: &str| crate::i18n::tr(lang, fr, en);
     let fix = tr(
-        "Installer Git for Windows, ou indiquer le chemin de bash.exe dans la variable CLAUDE_CODE_GIT_BASH_PATH, puis relancer Sténo.",
-        "Install Git for Windows, or set the CLAUDE_CODE_GIT_BASH_PATH variable to the path of bash.exe, then restart Sténo.",
+        "Installer Git for Windows, ou indiquer le chemin de bash.exe dans la variable CLAUDE_CODE_GIT_BASH_PATH, puis relancer Khairan.",
+        "Install Git for Windows, or set the CLAUDE_CODE_GIT_BASH_PATH variable to the path of bash.exe, then restart Khairan.",
     );
     let (status, message, fix) = match git_bash() {
         GitBash::Found(p) => ("ok", format!("Git Bash — {}", p.display()), None),
@@ -315,7 +315,7 @@ impl StreamParser {
                         && c.get("is_error").and_then(|e| e.as_bool()) == Some(true)
                     {
                         let content = c.get("content").map(|x| x.to_string()).unwrap_or_default();
-                        if (content.contains("Sténo") || content.to_lowercase().contains("permission") || content.contains("denied"))
+                        if (content.contains("Khairan") || content.to_lowercase().contains("permission") || content.contains("denied"))
                             && let Some(name) = c.get("tool_use_id").and_then(|i| i.as_str()).and_then(|i| self.tool_ids.get(i))
                         {
                             self.denied.push(name.clone());
@@ -378,8 +378,8 @@ fn project_folder_name(cwd: &str) -> Option<String> {
 
 /// Removes the sessions Claude Code kept of these runs under `config/projects/<run folder>/`:
 /// `<session>.jsonl` and its `<session>/` folder (subagents, tool results), when the session is
-/// the one Sténo recorded, or when the file records the run folder as its working directory
-/// (sessions Sténo no longer knows the id of). Runs without a session pass
+/// the one Khairan recorded, or when the file records the run folder as its working directory
+/// (sessions Khairan no longer knows the id of). Runs without a session pass
 /// `--no-session-persistence` and leave nothing.
 pub(crate) fn forget_sessions_in(config: &Path, runs: &[RunTrace]) -> usize {
     let mut removed = 0;
@@ -646,7 +646,7 @@ mod tests {
         assert!(old.contains("2.1.295"), "{old}");
         assert_eq!(
             crate::i18n_messages::localize("en", &old),
-            "Claude Code 2.1.294 is too old to enforce Sténo's policy on Windows: install version 2.1.295 or later"
+            "Claude Code 2.1.294 is too old to enforce Khairan's policy on Windows: install version 2.1.295 or later"
         );
         assert!(check_exec_hook_support(Some("2.0.99")).is_err());
         for unreadable in [None, Some(""), Some("Claude Code"), Some("2.1")] {
@@ -711,7 +711,7 @@ mod tests {
         let other_folder = config.join("projects").join(project_folder_name(other_run.to_str().unwrap()).unwrap());
         std::fs::create_dir_all(folder.join("s-known/subagents")).unwrap();
         std::fs::create_dir_all(&other_folder).unwrap();
-        // The session Sténo recorded, with its folder, and an older one it no longer knows.
+        // The session Khairan recorded, with its folder, and an older one it no longer knows.
         std::fs::write(folder.join("s-known.jsonl"), "{}\n").unwrap();
         std::fs::write(folder.join("s-known/subagents/a.jsonl"), "{}\n").unwrap();
         std::fs::write(folder.join("s-older.jsonl"), session_lines(&run, "s-older")).unwrap();
@@ -760,7 +760,7 @@ mod tests {
             r#"{"type":"system","subtype":"init","session_id":"s-1","model":"m-1","tools":["Read"]}"#,
             r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql","input":{}}]},"session_id":"s-1"}"#,
             r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"mcp__slack__send_message","input":{}}]},"session_id":"s-1"}"#,
-            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Refusé par Sténo (lecture seule)"}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Refusé par Khairan (lecture seule)"}]}}"#,
             r#"{"type":"result","subtype":"success","is_error":false,"result":"TL;DR: trouvé.","session_id":"s-1"}"#,
         ];
         for l in lines {

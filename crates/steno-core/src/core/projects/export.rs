@@ -54,7 +54,7 @@ impl ProjectExport {
     }
 
     fn markdown(&self, today: &str) -> String {
-        let mut out = format!("# {}\n\n_{} {today}_\n", self.project.name, self.tr("Exporté de Sténo le", "Exported from Sténo on"));
+        let mut out = format!("# {}\n\n_{} {today}_\n", self.project.name, self.tr("Exporté de Khairan le", "Exported from Khairan on"));
         let context = self.project.context.trim();
         if !context.is_empty() {
             out.push_str(&format!("\n## {}\n\n{context}\n", self.tr("Contexte de base", "Base context")));

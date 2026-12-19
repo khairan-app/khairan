@@ -1,7 +1,7 @@
 //! Several meetings or projects shared at once (issue #552): a `.zip` holding one `.steno` file per
 //! meeting, or per project with its meetings. Each file is exactly the one shared alone (same
 //! format, same optional password, each file protected on its own), so that each one can also be
-//! opened on its own once the archive is unzipped. Sténo writes the files at the top of the archive,
+//! opened on its own once the archive is unzipped. Khairan writes the files at the top of the archive,
 //! stored as they are (they are compressed already, or encrypted), each name used once.
 //!
 //! The archive comes from someone else: `read_within` bounds its size, its number of entries and
@@ -268,12 +268,12 @@ pub fn decode_base64(data: &str) -> Result<Vec<u8>> {
 pub fn read_file(path: &std::path::Path) -> Result<Vec<u8>> {
     let cannot_read = || format!("impossible de lire {}", path.display());
     if !std::fs::metadata(path).with_context(cannot_read)?.is_file() {
-        bail!("ce fichier n'est pas une archive de fichiers Sténo");
+        bail!("ce fichier n'est pas une archive de fichiers Khairan");
     }
     let file = std::fs::File::open(path).with_context(cannot_read)?;
     // Checked again on the opened file: the path may have been replaced in between.
     if !file.metadata().is_ok_and(|m| m.is_file()) {
-        bail!("ce fichier n'est pas une archive de fichiers Sténo");
+        bail!("ce fichier n'est pas une archive de fichiers Khairan");
     }
     inbound::bytes::read_bounded(file, MAX_ARCHIVE_BYTES as u64).map_err(|e| match inbound::refusal(&e) {
         Some(Refusal::TooLarge { .. }) => too_large_to_read(),
@@ -295,7 +295,7 @@ fn too_large_to_write() -> anyhow::Error {
 }
 
 fn too_many_files() -> anyhow::Error {
-    anyhow!("trop de fichiers Sténo dans l'archive (plus de {MAX_ARCHIVE_FILES})")
+    anyhow!("trop de fichiers Khairan dans l'archive (plus de {MAX_ARCHIVE_FILES})")
 }
 
 /// A `.steno` entry of an archive, as [`read_within`] gives it.
@@ -377,10 +377,10 @@ pub(crate) fn read_within(bytes: &[u8], bounds: Bounds) -> Result<Vec<Entry>> {
     };
     let mut zip = match inbound::zip::open(bytes, limits, NotZip::Refuse) {
         Ok(Some(zip)) => zip,
-        Ok(None) => bail!("ce fichier n'est pas une archive de fichiers Sténo"),
+        Ok(None) => bail!("ce fichier n'est pas une archive de fichiers Khairan"),
         Err(e) => {
             return Err(match inbound::refusal(&e) {
-                Some(Refusal::NotZip) => anyhow!("ce fichier n'est pas une archive de fichiers Sténo"),
+                Some(Refusal::NotZip) => anyhow!("ce fichier n'est pas une archive de fichiers Khairan"),
                 _ => e,
             });
         }
@@ -388,7 +388,7 @@ pub(crate) fn read_within(bytes: &[u8], bounds: Bounds) -> Result<Vec<Entry>> {
     // Every name first: nothing is decompressed from an archive that is refused.
     let names: Vec<Option<String>> = (0..zip.len()).map(|i| zip.name(i)).collect();
     if names.iter().flatten().any(|n| is_nested_archive(n)) {
-        bail!("archive dans l'archive : décompressez-la, puis ouvrez ses fichiers Sténo");
+        bail!("archive dans l'archive : décompressez-la, puis ouvrez ses fichiers Khairan");
     }
     let files: Vec<(usize, String)> =
         names.iter().enumerate().filter_map(|(i, n)| n.as_ref().filter(|n| is_steno_entry(n)).map(|n| (i, n.clone()))).collect();
@@ -397,9 +397,9 @@ pub(crate) fn read_within(bytes: &[u8], bounds: Bounds) -> Result<Vec<Entry>> {
     }
     if files.is_empty() {
         if names.iter().flatten().any(|n| n == "manifest.json") {
-            bail!("ce fichier est un fichier Sténo, pas une archive : renommez-le en .steno pour l'ouvrir");
+            bail!("ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l'ouvrir");
         }
-        bail!("aucun fichier Sténo dans cette archive");
+        bail!("aucun fichier Khairan dans cette archive");
     }
     let mut out = Vec::with_capacity(files.len());
     for (index, name) in files {

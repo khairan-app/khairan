@@ -1,6 +1,6 @@
 //! Emplacements des fichiers. `STENO_HOME` remplace tout (tests, Linux, dev).
 //!
-//! Also where the programs Sténo starts are looked up ([`effective_path`]): Sténo never writes
+//! Also where the programs Khairan starts are looked up ([`effective_path`]): Khairan never writes
 //! its own environment, it hands the completed `PATH` to each lookup and each child process.
 
 use std::ffi::{OsStr, OsString};
@@ -21,7 +21,7 @@ pub(crate) fn home() -> PathBuf {
     user_dir("data", data_parent())
 }
 
-/// The user's folder that holds Sténo's data folder: `dirs::data_dir()` on macOS and Linux, the
+/// The user's folder that holds Khairan's data folder: `dirs::data_dir()` on macOS and Linux, the
 /// local `%LOCALAPPDATA%` on Windows rather than the roaming `%APPDATA%` that `dirs::data_dir()`
 /// names there: the database, the kept audio and the models (about 700 MB) belong to this
 /// computer and must not follow a roaming profile to a server.
@@ -29,7 +29,7 @@ fn data_parent() -> Option<PathBuf> {
     if cfg!(windows) { dirs::data_local_dir() } else { dirs::data_dir() }
 }
 
-/// Sténo's folder in one of the user's own (`kind`: `data` or `cache`).
+/// Khairan's folder in one of the user's own (`kind`: `data` or `cache`).
 #[cfg(not(test))]
 fn user_dir(_kind: &str, parent: Option<PathBuf>) -> PathBuf {
     parent.unwrap_or_else(|| PathBuf::from(".")).join("Steno")
@@ -139,7 +139,7 @@ pub(crate) fn files_dir() -> PathBuf {
 }
 
 /// Temporary copies of attached files opened in another app, one private folder each, removed
-/// when Sténo quits (and by the cleanup at its next start after a crash).
+/// when Khairan quits (and by the cleanup at its next start after a crash).
 pub(crate) fn opened_files_dir() -> PathBuf {
     cache_dir().join("opened")
 }
@@ -299,7 +299,7 @@ const PATH_MARKER: &str = "__STENO_PATH__";
 #[cfg_attr(windows, allow(dead_code, reason = "no login shell on Windows"))]
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// `PATH` for the programs Sténo looks up and starts (agent CLIs, document converters, build
+/// `PATH` for the programs Khairan looks up and starts (agent CLIs, document converters, build
 /// tools, the sidecar).
 ///
 /// Started from the Finder, the Dock, a desktop shortcut or the session (launchd on macOS, the
@@ -320,7 +320,7 @@ pub fn effective_path() -> OsString {
 }
 
 /// File name of the program `name` on this system: `name.exe` on Windows, `name` elsewhere. For
-/// the programs installed with Sténo and looked up by path (the audio sidecar, `steno-llm`);
+/// the programs installed with Khairan and looked up by path (the audio sidecar, `steno-llm`);
 /// [`resolve_program`] adds the suffix by itself.
 pub fn exe_name(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
@@ -333,7 +333,7 @@ pub fn resolve_program(bin: impl AsRef<OsStr>) -> Result<PathBuf, which::Error> 
 }
 
 /// `std::process::Command` for `program`, whose `PATH` is [`effective_path`]: a script it runs
-/// (`#!/usr/bin/env node`) finds its interpreter the same way Sténo found the script.
+/// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script.
 pub fn command(program: impl AsRef<OsStr>) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     cmd.env("PATH", effective_path());
@@ -355,7 +355,7 @@ fn resolve_in(bin: impl AsRef<OsStr>, path: &OsStr) -> Result<PathBuf, which::Er
 ///
 /// On Windows (`native` = `.exe`), npm installs each CLI as a `.cmd` shim, which Windows runs
 /// through `cmd.exe`: Rust then refuses the arguments it cannot quote safely for it, and the
-/// shim adds a `cmd.exe` between Sténo and the agent. When the same CLI also has a native
+/// shim adds a `cmd.exe` between Khairan and the agent. When the same CLI also has a native
 /// `.exe` (Claude Code's installer, WinGet, Scoop), that one wins even when the shim's folder
 /// comes first in the `PATH`. Elsewhere `native` is empty and this is a plain lookup.
 fn resolve_preferring(bin: &OsStr, path: &OsStr, native: &str) -> Result<PathBuf, which::Error> {
@@ -455,7 +455,7 @@ fn merge_paths(lists: &[&OsStr], extra: &[PathBuf]) -> OsString {
 ///
 /// Not asked when the process has a controlling terminal: it was started from a shell, whose
 /// `PATH` it already has, and an interactive shell would take over the terminal's foreground
-/// process group (Ctrl-C would reach the shell, not Sténo).
+/// process group (Ctrl-C would reach the shell, not Khairan).
 fn login_shell_path() -> &'static OsStr {
     LOGIN_PATH.get_or_init(ask_login_shell)
 }

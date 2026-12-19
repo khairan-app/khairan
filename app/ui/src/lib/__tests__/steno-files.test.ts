@@ -140,7 +140,7 @@ describe('sharing a meeting as a .steno file', () => {
     target.querySelector<HTMLButtonElement>('button[aria-haspopup]')!.click();
     flushSync();
     const entry = target.querySelector<HTMLButtonElement>('[role=menuitem]')!;
-    expect(entry.textContent).toContain('Partager en fichier Sténo…');
+    expect(entry.textContent).toContain('Partager en fichier Khairan…');
     expect(entry.disabled).toBe(true);
     expect(entry.title).toBe('La réunion est encore en cours.');
     entry.click();
@@ -620,7 +620,7 @@ describe('protecting a shared file with a password', () => {
 
 describe('opening a protected file', () => {
   const PASSWORD = 'synthétique-42';
-  const required = () => new ApiError('Ce fichier Sténo est protégé par un mot de passe.', 'password_required');
+  const required = () => new ApiError('Ce fichier Khairan est protégé par un mot de passe.', 'password_required');
   const prompt = () => target.querySelector<HTMLDialogElement>('dialog[aria-labelledby=password-title]')!;
   const promptButton = (text: string) => [...prompt().querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
 
@@ -706,12 +706,12 @@ describe('opening a protected file', () => {
   });
 
   it('asks for no password when the file is refused for another reason', async () => {
-    mocks.inspectMeetingFile.mockRejectedValue(new ApiError('Ce fichier n’est pas un fichier Sténo.'));
+    mocks.inspectMeetingFile.mockRejectedValue(new ApiError('Ce fichier n’est pas un fichier Khairan.'));
     keep(mount(PasswordDialog, { target }));
     await openStenoBlob(new Blob(['not a steno file']));
     flushSync();
     expect(stenoFiles.locked).toBeNull();
     expect(prompt().open).toBe(false);
-    expect(toasts.list.map((t) => t.text)).toContain('Ce fichier n’est pas un fichier Sténo.');
+    expect(toasts.list.map((t) => t.text)).toContain('Ce fichier n’est pas un fichier Khairan.');
   });
 });

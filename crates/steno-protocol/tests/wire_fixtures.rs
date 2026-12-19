@@ -244,7 +244,7 @@ fn expected_events() -> Vec<SidecarEvent> {
             t0: Some(668.2),
             t1: Some(672.91),
             channel: s("me"),
-            text: s("Sténo, cherche les erreurs du service de réservation"),
+            text: s("Khairan, cherche les erreurs du service de réservation"),
             private: false,
             speaker: None,
         },
@@ -270,7 +270,7 @@ fn expected_events() -> Vec<SidecarEvent> {
         SidecarEvent::State { state: s("listening") },
         SidecarEvent::State { state: s("paused") },
         SidecarEvent::State { state: s("stopped") },
-        SidecarEvent::WakeTest { text: s("Sténo, ouvre le tableau des tâches") },
+        SidecarEvent::WakeTest { text: s("Khairan, ouvre le tableau des tâches") },
         SidecarEvent::Diarization {
             meeting_id: s("2026-11-26-daily"),
             turns: vec![Turn { t0: 0.0, t1: 12.5, speaker: s("S1") }, Turn { t0: 12.5, t1: 30.25, speaker: s("S2") }],

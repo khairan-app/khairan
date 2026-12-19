@@ -40,7 +40,7 @@ afterEach(() => setLang('fr'));
 describe('i18n', () => {
   it('traduit, garde le français en repli et remplit les variables', () => {
     setLang('fr');
-    expect(t('Sténo {v} est disponible', { v: '0.2.0' })).toBe('Sténo 0.2.0 est disponible');
+    expect(t('Khairan {v} est disponible', { v: '0.2.0' })).toBe('Khairan 0.2.0 est disponible');
     setLang('en');
     expect(i18n.lang).toBe('en');
     expect(t('Texte sans traduction')).toBe('Texte sans traduction');

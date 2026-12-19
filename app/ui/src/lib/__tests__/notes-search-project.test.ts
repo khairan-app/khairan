@@ -132,14 +132,14 @@ describe('Project deletion dialog', () => {
     await deleteFromMenu('Supprimer le projet et ses réunions…');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
     expect(asked.message).toContain('notes de réunion');
-    expect(asked.message).toContain('Ses 2 notes restent dans Sténo, sans projet.');
+    expect(asked.message).toContain('Ses 2 notes restent dans Khairan, sans projet.');
   });
 
   it('counts all the project\'s notes, not only the page loaded', async () => {
     mocks.listMemoSummaries.mockResolvedValue(page([memo(1, 'Pistes export'), memo(2, 'Point individuel')], 130));
     await deleteFromMenu('Supprimer le projet');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
-    expect(asked.message).toContain('Ses 130 notes restent dans Sténo, sans projet.');
+    expect(asked.message).toContain('Ses 130 notes restent dans Khairan, sans projet.');
     expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('130');
   });
 

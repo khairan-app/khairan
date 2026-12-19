@@ -207,7 +207,7 @@
               <p class="muted">{t('Accès au micro et capture du son des apps. Sous Windows, seul le micro demande une autorisation, dans les Paramètres Windows.')}</p>
               <Permissions />
             {:else}
-              <p class="muted">{t('Droits accordés à Sténo par macOS. Un droit refusé ne peut être rétabli que dans les Réglages Système.')}</p>
+              <p class="muted">{t('Droits accordés à Khairan par macOS. Un droit refusé ne peut être rétabli que dans les Réglages Système.')}</p>
               <Permissions />
             {/if}
           </section>
@@ -222,8 +222,8 @@
         </div>
       {/if}
       <p class="credit">
-        Sténo {version} ·
-        <a href={SITE} onclick={(e) => { e.preventDefault(); openExternal(SITE); }} title={t('Site de Sténo')}>getsteno.app</a>
+        Khairan {version} ·
+        <a href={SITE} onclick={(e) => { e.preventDefault(); openExternal(SITE); }} title={t('Site de Khairan')}>getsteno.app</a>
       </p>
     </div>
   </div>

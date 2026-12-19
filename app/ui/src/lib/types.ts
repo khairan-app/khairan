@@ -592,7 +592,7 @@ export type LiveState = {
   meeting: Meeting | null;
   levels: { me: number; them: number };
   aside: boolean;
-  /** Micro coupé dans Sténo : vos paroles ne sont pas transcrites. */
+  /** Micro coupé dans Khairan : vos paroles ne sont pas transcrites. */
   mic_muted: boolean;
   sidecar: 'running' | 'starting' | 'stopped' | 'missing' | 'error';
   last_error: string | null;
@@ -635,9 +635,9 @@ export type AgentInfo = {
     read_only_files: boolean;
     tool_deny_list: boolean;
     extra_dirs: boolean;
-    /** Sténo ne limite pas les fichiers lus par cet agent : un avertissement s’affiche quand on le choisit. */
+    /** Khairan ne limite pas les fichiers lus par cet agent : un avertissement s’affiche quand on le choisit. */
     reads_any_file: boolean;
-    /** L’agent peut écrire des fichiers malgré la lecture seule demandée par Sténo (D-008) : avertissement, sans blocage. */
+    /** L’agent peut écrire des fichiers malgré la lecture seule demandée par Khairan (D-008) : avertissement, sans blocage. */
     may_write_files: boolean;
   };
   /** Niveaux de réflexion acceptés par le CLI (ex. low…max) ; vide = non réglable. */
@@ -694,7 +694,7 @@ export type WakeDetect = { detected: boolean; intent: string | null; query: stri
 /** What `wake_test_record` heard. */
 export type WakeText = { text: string };
 
-/** Droits demandés par Sténo (macOS ; sous Linux, seul l'état de la capture micro / audio des apps compte). */
+/** Droits demandés par Khairan (macOS ; sous Linux, seul l'état de la capture micro / audio des apps compte). */
 export type PermissionKind = 'microphone' | 'system_audio' | 'accessibility' | 'calendar';
 export type PermissionValue = 'granted' | 'denied' | 'unknown';
 export type Permissions = Record<PermissionKind, PermissionValue> & {
@@ -847,7 +847,7 @@ export type ReportSettings = { default_template: string; ask_context_on_stop: bo
 
 /** Format de compte rendu : intégré (`builtin`) ou perso. */
 export type ReportTemplate = { id: string; name: string; description: string; instructions: string; builtin: boolean };
-/** Skill « Sténo » et serveur MCP dans les agents de l'utilisateur. */
+/** Skill « Khairan » et serveur MCP dans les agents de l'utilisateur. */
 export type SkillStatus = {
   targets: { agents: string; path: string; state: 'missing' | 'current' | 'outdated' }[];
   /** `error` : ce que le CLI de l'agent a répondu au dernier essai de déclaration, s'il a échoué.
@@ -949,7 +949,7 @@ export type UpcomingEvent = {
   meeting_id: string | null;
 };
 
-/** Réunions à venir : prévues dans Sténo, et événements du calendrier (selon la permission). */
+/** Réunions à venir : prévues dans Khairan, et événements du calendrier (selon la permission). */
 export type Upcoming = { planned: Meeting[]; events: UpcomingEvent[]; calendar: 'granted' | 'denied' | 'unknown' | 'unavailable' | string };
 
 export type PrepAnswer = { question: string; answer: string };
@@ -1135,7 +1135,7 @@ export type LocalModelStatus = {
   helper: boolean;
   machine: { ram_gb: number | null; cores: number; apple_silicon: boolean; cpu_supported: boolean };
   download: LocalDownload | null;
-  /** Le catalogue vient de `agent/local-models.json` du dossier des données, pas de Sténo. */
+  /** Le catalogue vient de `agent/local-models.json` du dossier des données, pas de Khairan. */
   catalog_overridden: boolean;
 };
 

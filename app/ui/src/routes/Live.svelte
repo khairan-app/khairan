@@ -477,7 +477,7 @@
             class:on={s.mic_muted}
             aria-pressed={s.mic_muted}
             onclick={() => api.setMicMuted(!s.mic_muted).catch(toastError)}
-            title={s.mic_muted ? t('Rétablir votre micro dans Sténo') : t('Couper votre micro dans Sténo : vos paroles ne sont plus transcrites (le son de l’appel, si)')}
+            title={s.mic_muted ? t('Rétablir votre micro dans Khairan') : t('Couper votre micro dans Khairan : vos paroles ne sont plus transcrites (le son de l’appel, si)')}
           >
             <Icon name={s.mic_muted ? 'micoff' : 'mic'} size={15} />
             {s.mic_muted ? t('Micro coupé') : t('Couper mon micro')}
@@ -516,7 +516,7 @@
           <div class="loaderr" role="alert">
             <Icon name="warn" size={15} />
             <div class="grow">
-              <p>{t('Impossible de charger la transcription et les demandes de cette réunion. Sténo réessaie tout seul.')}</p>
+              <p>{t('Impossible de charger la transcription et les demandes de cette réunion. Khairan réessaie tout seul.')}</p>
               <p class="mono tiny">{loadFailed}</p>
             </div>
             <button class="btn sm" onclick={retryLoad}>{t('Réessayer')}</button>
@@ -559,10 +559,10 @@
         {/if}
       </section>
 
-      <aside class="side" aria-label={t('Demandes à Sténo')}>
+      <aside class="side" aria-label={t('Demandes à Khairan')}>
         {#if s.state !== 'processing'}<LiveNotepad meetingId={meeting.id} loaded={notes} aside={s.aside} />{/if}
         <form class="ask" onsubmit={ask}>
-          <label class="label" for="live-ask">{t('Demander à Sténo')}</label>
+          <label class="label" for="live-ask">{t('Demander à Khairan')}</label>
           <AgentGate block align="start">
             {#snippet children(off)}
               <div class="askbox">
@@ -606,14 +606,14 @@
           <span class="to-ic"><Icon name="phone" size={18} /></span>
           <div class="grow">
             <p class="to-title">{offer.heading}{t(' : ')}<strong>{offer.title}</strong></p>
-            <p class="to-sub">{t('Sténo n’écoute pas encore : rien n’est transcrit tant que vous ne l’avez pas décidé.')}{#if offer.browser}{' '}{t('Attention : tout le son du navigateur sera capté, y compris les autres onglets.')}{/if}</p>
+            <p class="to-sub">{t('Khairan n’écoute pas encore : rien n’est transcrit tant que vous ne l’avez pas décidé.')}{#if offer.browser}{' '}{t('Attention : tout le son du navigateur sera capté, y compris les autres onglets.')}{/if}</p>
           </div>
         </div>
         <button class="btn primary go" onclick={() => start()} disabled={busy}><Icon name="play" size={15} stroke={2} />{t('Démarrer l’écoute')}</button>
         <button class="btn room" onclick={() => start(true)} disabled={busy} title={t('Sans app de visio : seul le micro de l’ordinateur est écouté')}><Icon name="user" size={15} />{t('Plutôt une réunion en présentiel')}</button>
       {:else}
         <span class="hic"><Logo size={56} tile icon={prefs.appIcon} /></span>
-        <h2>{t('Sténo n’écoute pas')}</h2>
+        <h2>{t('Khairan n’écoute pas')}</h2>
         <p class="lead">{t('L’écoute démarre et s’arrête uniquement sur votre demande.')}</p>
         <form class="start" onsubmit={(e) => { e.preventDefault(); start(); }}>
           <input class="input lg" bind:value={newTitle} placeholder={t('Titre de la réunion (facultatif)')} aria-label={t('Titre de la réunion')} />

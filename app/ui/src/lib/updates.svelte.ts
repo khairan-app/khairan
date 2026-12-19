@@ -19,6 +19,6 @@ export function updateBadge(s: UpdateStatus | null): { kind: 'available' | 'inst
   if (!s) return null;
   if (s.state === 'installed') return { kind: 'installed', label: s.latest ? t('Redémarrer pour passer à {v}', { v: s.latest }) : t('Redémarrer pour passer à la nouvelle version') };
   if (s.state === 'installing') return { kind: 'installing', label: s.latest ? t('Installation de {v}…', { v: s.latest }) : t('Installation de la mise à jour…') };
-  if (s.available && s.latest) return { kind: 'available', label: t('Sténo {v} est disponible', { v: s.latest }) };
+  if (s.available && s.latest) return { kind: 'available', label: t('Khairan {v} est disponible', { v: s.latest }) };
   return null;
 }

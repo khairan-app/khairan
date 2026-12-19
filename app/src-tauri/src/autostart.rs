@@ -18,7 +18,7 @@ enum Step {
 }
 
 /// The choice to follow: the saved one, else, for an install that predates the setting, what
-/// the system holds today (Sténo used to register itself at first run, and the user may have
+/// the system holds today (Khairan used to register itself at first run, and the user may have
 /// removed the entry by hand since). Nothing on a first run: the first-launch assistant asks,
 /// and saving its answer applies it. `registered` is `None` when the system could not say.
 fn wanted(setting: Option<bool>, first_run: bool, registered: Option<bool>) -> Option<bool> {

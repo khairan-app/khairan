@@ -1,6 +1,6 @@
 <script lang="ts">
-  // "Share as a Sténo file", for a meeting, a whole project, or several meetings or projects checked
-  // in their list (one Sténo file each, all in one `.zip`): the sender chooses whether the
+  // "Share as a Khairan file", for a meeting, a whole project, or several meetings or projects checked
+  // in their list (one Khairan file each, all in one `.zip`): the sender chooses whether the
   // transcript goes in. The summary, decisions, actions and their links always do; never the audio,
   // the asides or the notes. For a project, its template goes too, and the meetings left out
   // (confidential, being listened to) are named before anything is written; for a selection, so are
@@ -134,7 +134,7 @@
       }
       const where = m ? await saveMeetingFile(m, transcript, pw) : p ? await saveProjectFile(p, transcript, pw) : ex ? await saveExtractFile(ex, pw) : null;
       close();
-      if (where) toast(t('Fichier Sténo enregistré : {file}', { file: where.split(/[\\/]/).pop() ?? '' }));
+      if (where) toast(t('Fichier Khairan enregistré : {file}', { file: where.split(/[\\/]/).pop() ?? '' }));
     } catch (e) {
       toastError(e);
     } finally {
@@ -150,8 +150,8 @@
         <h2 id="share-title">{projectsSel ? tn(selCount, 'Partager {n} projet', 'Partager {n} projets') : tn(selCount, 'Partager {n} réunion', 'Partager {n} réunions')}</h2>
         <p class="small muted">
           {projectsSel
-            ? t('Chaque projet devient un fichier Sténo, avec son modèle et ses réunions, et tous vont dans une archive .zip. Jamais l’audio, les apartés ni vos notes. La personne qui la reçoit l’ouvre dans Sténo.')
-            : t('Chaque réunion devient un fichier Sténo (compte rendu, décisions, actions et leurs liens), et tous vont dans une archive .zip. Jamais l’audio, les apartés ni vos notes. La personne qui la reçoit l’ouvre dans Sténo.')}
+            ? t('Chaque projet devient un fichier Khairan, avec son modèle et ses réunions, et tous vont dans une archive .zip. Jamais l’audio, les apartés ni vos notes. La personne qui la reçoit l’ouvre dans Khairan.')
+            : t('Chaque réunion devient un fichier Khairan (compte rendu, décisions, actions et leurs liens), et tous vont dans une archive .zip. Jamais l’audio, les apartés ni vos notes. La personne qui la reçoit l’ouvre dans Khairan.')}
         </p>
         {#if planError}
           <p class="err small" role="alert">{planError}</p>
@@ -186,8 +186,8 @@
           {/if}
         {/if}
       {:else if p}
-        <h2 id="share-title">{t('Partager le projet en fichier Sténo')}</h2>
-        <p class="small muted">{t('Le fichier contient le modèle du projet (contexte, format, langue, réglages ; ni dépôts, ni connecteurs, ni documents) et ses réunions : comptes rendus, décisions, actions et leurs liens. Jamais l’audio, les apartés ni vos notes. La personne qui le reçoit l’ouvre dans Sténo.')}</p>
+        <h2 id="share-title">{t('Partager le projet en fichier Khairan')}</h2>
+        <p class="small muted">{t('Le fichier contient le modèle du projet (contexte, format, langue, réglages ; ni dépôts, ni connecteurs, ni documents) et ses réunions : comptes rendus, décisions, actions et leurs liens. Jamais l’audio, les apartés ni vos notes. La personne qui le reçoit l’ouvre dans Khairan.')}</p>
         {#if planError}
           <p class="err small" role="alert">{planError}</p>
         {:else if !plan}
@@ -211,12 +211,12 @@
           {/if}
         {/if}
       {:else if ex}
-        <h2 id="share-title">{t('Partager l’extrait en fichier Sténo')}</h2>
+        <h2 id="share-title">{t('Partager l’extrait en fichier Khairan')}</h2>
         <p class="small"><strong>{extractLabel(ex)}</strong></p>
-        <p class="small muted">{t('Le fichier contient seulement les phrases de l’extrait, sans les apartés : ni compte rendu, ni décisions, ni actions, ni notes, ni audio. La personne qui le reçoit l’ouvre dans Sténo comme une courte réunion.')}</p>
+        <p class="small muted">{t('Le fichier contient seulement les phrases de l’extrait, sans les apartés : ni compte rendu, ni décisions, ni actions, ni notes, ni audio. La personne qui le reçoit l’ouvre dans Khairan comme une courte réunion.')}</p>
       {:else}
-        <h2 id="share-title">{t('Partager en fichier Sténo')}</h2>
-        <p class="small muted">{t('Le fichier contient le compte rendu, les décisions, les actions et leurs liens. Jamais l’audio, les apartés ni vos notes. La personne qui le reçoit l’ouvre dans Sténo.')}</p>
+        <h2 id="share-title">{t('Partager en fichier Khairan')}</h2>
+        <p class="small muted">{t('Le fichier contient le compte rendu, les décisions, les actions et leurs liens. Jamais l’audio, les apartés ni vos notes. La personne qui le reçoit l’ouvre dans Khairan.')}</p>
       {/if}
       {#if !ex}
         <label class="check">

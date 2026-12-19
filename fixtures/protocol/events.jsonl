@@ -2,7 +2,7 @@
 {"type":"permissions","microphone":"granted","system_audio":"denied","accessibility":"unknown","calendar":"granted"}
 {"type":"call","active":true,"app":"teams","title":"Daily flotte"}
 {"type":"call","active":false,"app":"zoom","title":null}
-{"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.91,"channel":"me","text":"Sténo, cherche les erreurs du service de réservation","private":false}
+{"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.91,"channel":"me","text":"Khairan, cherche les erreurs du service de réservation","private":false}
 {"type":"segment","ts":"2026-11-26T10:41:20+01:00","t0":673.5,"t1":675.25,"channel":"them","text":"On regarde ça demain.","private":true,"speaker":"S2"}
 {"type":"hotkey","id":"aside","state":"pressed"}
 {"type":"hotkey","id":"aside","state":"released"}
@@ -11,7 +11,7 @@
 {"type":"state","state":"listening"}
 {"type":"state","state":"paused"}
 {"type":"state","state":"stopped"}
-{"type":"wake_test","text":"Sténo, ouvre le tableau des tâches"}
+{"type":"wake_test","text":"Khairan, ouvre le tableau des tâches"}
 {"type":"diarization","meeting_id":"2026-11-26-daily","turns":[{"t0":0,"t1":12.5,"speaker":"S1"},{"t0":12.5,"t1":30.25,"speaker":"S2"}]}
 {"type":"calendar","events":[{"id":"evt-1","title":"Point d'équipe","start":"2026-11-27T09:30:00+01:00","end":"2026-11-27T10:00:00+01:00","all_day":false,"location":"Salle Hublot","url":"https://visio.exemple.org/point","notes":"Ordre du jour : livraison du module de cartes.","calendar":"Travail","attendees":[{"name":"Alex Martin","email":"alex.martin@exemple.org","status":"accepted","organizer":true,"me":false},{"email":"moi@exemple.org","status":"pending","organizer":false,"me":true}],"series":"serie-point-hebdo"},{"id":"evt-2","title":"Congé","start":"2026-11-30T00:00:00+01:00","end":"2026-12-01T00:00:00+01:00","all_day":true,"attendees":[]}]}
 {"type":"retranscription","meeting_id":"2026-11-26-daily","items":[{"id":12,"text":"On livre le module vendredi."},{"id":13,"text":""}]}

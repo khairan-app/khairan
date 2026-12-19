@@ -29,8 +29,8 @@ const API_KEY_ENV: &[&str] = &["OPENAI_API_KEY", "CODEX_API_KEY"];
 /// Why Codex is off on Windows (`docs/adapters.md`, `codex`): its read-only sandbox only keeps
 /// the shell off the network in the MXC or elevated implementation; the unelevated one, which
 /// Codex falls back to, has weaker network isolation, so a shell command could reach the network
-/// with the user's credentials. Sténo has no tested way yet to require one of the strong ones.
-const UNAVAILABLE_ON_WINDOWS: &str = "Codex est désactivé sous Windows : son bac à sable sans élévation ne bloque pas l'accès au réseau, et Sténo ne sait pas encore vérifier que le bac à sable MXC ou élevé est utilisé ; choisissez un autre agent dans Réglages → Agent IA";
+/// with the user's credentials. Khairan has no tested way yet to require one of the strong ones.
+const UNAVAILABLE_ON_WINDOWS: &str = "Codex est désactivé sous Windows : son bac à sable sans élévation ne bloque pas l'accès au réseau, et Khairan ne sait pas encore vérifier que le bac à sable MXC ou élevé est utilisé ; choisissez un autre agent dans Réglages → Agent IA";
 
 #[derive(Default)]
 pub(crate) struct Codex;
@@ -94,9 +94,9 @@ fn sessions_home() -> Option<PathBuf> {
 }
 
 /// Removes the session logs Codex kept of these runs: `rollout-<time>-<thread>.jsonl` under
-/// `sessions/<year>/<month>/<day>/` and `archived_sessions/`, when the thread is the one Sténo
+/// `sessions/<year>/<month>/<day>/` and `archived_sessions/`, when the thread is the one Khairan
 /// recorded, or when the log's first line (`session_meta`) records one of the run folders as its
-/// working directory. `codex exec` logs every run, summaries included, whose thread Sténo does
+/// working directory. `codex exec` logs every run, summaries included, whose thread Khairan does
 /// not record.
 pub(crate) fn forget_sessions_in(home: &Path, runs: &[RunTrace]) -> usize {
     let known: Vec<String> = runs.iter().filter_map(|r| r.session_of("codex")).map(|id| format!("-{id}.jsonl")).collect();

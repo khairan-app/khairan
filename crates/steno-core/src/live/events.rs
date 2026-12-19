@@ -197,8 +197,8 @@ impl Session {
         if self.capturing && !self.ending {
             let title = self.inner.tr("⚠️ Capture audio interrompue", "⚠️ Audio capture interrupted");
             let body = self.inner.tr(
-                "La capture audio s'est arrêtée : rien n'est transcrit pour le moment. La réunion continue et Sténo relance la capture.",
-                "Audio capture stopped: nothing is being transcribed for now. The meeting goes on and Sténo is restarting the capture.",
+                "La capture audio s'est arrêtée : rien n'est transcrit pour le moment. La réunion continue et Khairan relance la capture.",
+                "Audio capture stopped: nothing is being transcribed for now. The meeting goes on and Khairan is restarting the capture.",
             );
             self.report_capture_failure(title, body);
         }
@@ -477,17 +477,19 @@ pub(super) fn start_listening_hint(lang: &str, macos: bool, shortcut: Option<&st
     match (macos, shortcut) {
         (true, Some(k)) => tr(
             lang,
-            &format!("Démarrer l'écoute : icône Sténo dans la barre de menus ou {k}."),
-            &format!("Start listening: Sténo icon in the menu bar or {k}."),
+            &format!("Démarrer l'écoute : icône Khairan dans la barre de menus ou {k}."),
+            &format!("Start listening: Khairan icon in the menu bar or {k}."),
         ),
-        (true, None) => tr(lang, "Démarrer l'écoute : icône Sténo dans la barre de menus.", "Start listening: Sténo icon in the menu bar."),
+        (true, None) => {
+            tr(lang, "Démarrer l'écoute : icône Khairan dans la barre de menus.", "Start listening: Khairan icon in the menu bar.")
+        }
         (false, Some(k)) => tr(
             lang,
-            &format!("Démarrer l'écoute : icône Sténo dans la zone de notification ou {k}."),
-            &format!("Start listening: Sténo icon in the system tray or {k}."),
+            &format!("Démarrer l'écoute : icône Khairan dans la zone de notification ou {k}."),
+            &format!("Start listening: Khairan icon in the system tray or {k}."),
         ),
         (false, None) => {
-            tr(lang, "Démarrer l'écoute : icône Sténo dans la zone de notification.", "Start listening: Sténo icon in the system tray.")
+            tr(lang, "Démarrer l'écoute : icône Khairan dans la zone de notification.", "Start listening: Khairan icon in the system tray.")
         }
     }
 }

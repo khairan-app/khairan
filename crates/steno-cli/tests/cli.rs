@@ -226,7 +226,7 @@ fn protected_steno_file_to_another_install() {
     let out = import(&[]);
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("--password-file") && err.contains("ce fichier Sténo est protégé par un mot de passe"), "{err}");
+    assert!(err.contains("--password-file") && err.contains("ce fichier Khairan est protégé par un mot de passe"), "{err}");
     let missing = dir.join("missing.txt");
     let out = import(&["--password-file", missing.to_str().unwrap()]);
     assert!(!out.status.success());
@@ -653,7 +653,7 @@ fn import_reads_a_bounded_amount() {
     let out = steno(&h).args(["import", "/dev/zero"]).output().unwrap();
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("fichier Sténo trop volumineux (plus de 32 Mo)"), "{err}");
+    assert!(err.contains("fichier Khairan trop volumineux (plus de 32 Mo)"), "{err}");
     let _ = std::fs::remove_dir_all(&h);
 }
 
@@ -793,7 +793,7 @@ fn simulate_at_a_real_pace_records_segments_after_a_long_pause() {
     let _ = std::fs::remove_dir_all(&h);
 }
 
-/// Back on an older Sténo after a migration: the CLI says, in the user's language, that the
+/// Back on an older Khairan after a migration: the CLI says, in the user's language, that the
 /// database comes from a newer version and that the data is intact, not a migration library error.
 #[test]
 fn newer_database_is_explained_in_the_user_language() {
@@ -817,7 +817,7 @@ fn newer_database_is_explained_in_the_user_language() {
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{err}");
-    assert!(err.contains("was written by a newer version of Sténo (schema version 99"), "{err}");
+    assert!(err.contains("was written by a newer version of Khairan (schema version 99"), "{err}");
     assert!(err.contains("your data is unchanged"), "{err}");
     assert!(!err.contains("rusqlite_migration") && !err.contains("version plus récente"), "{err}");
     assert_eq!(std::fs::read(&db).unwrap(), before, "the database must not be touched");
@@ -1007,8 +1007,8 @@ fn jobs_run_leaves_diarizations_to_the_app() {
     let out = steno(&h).args(["jobs", "--run"]).output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).to_string(), String::from_utf8_lossy(&out.stderr).to_string());
     assert!(out.status.success(), "{stderr}");
-    assert!(stdout.contains("diarize ended-call") && stdout.contains("attend l'app Sténo"), "{stdout}");
-    assert!(stderr.contains("0 tâche(s) exécutée(s)") && stderr.contains("1 tâche(s) laissée(s) à l'app Sténo"), "{stderr}");
+    assert!(stdout.contains("diarize ended-call") && stdout.contains("attend l'app Khairan"), "{stdout}");
+    assert!(stderr.contains("0 tâche(s) exécutée(s)") && stderr.contains("1 tâche(s) laissée(s) à l'app Khairan"), "{stderr}");
     let jobs = db.pending_jobs().unwrap();
     assert_eq!(jobs.len(), 1, "no summary queued: {jobs:?}");
     assert_eq!((jobs[0].kind, jobs[0].status.as_str()), (steno_core::model::JobKind::Diarize, "pending"));
@@ -1173,7 +1173,7 @@ fn crochet_de_politique() {
     assert_eq!(run(serde_json::json!({"tool_name":"mcp__atlassian__getJiraIssue","tool_input":{},"cwd":cwd})).0, 0);
     let (code, err) = run(serde_json::json!({"tool_name":"mcp__slack__slack_send_message","tool_input":{},"cwd":cwd}));
     assert_eq!(code, 2);
-    assert!(err.contains("Refusé par Sténo"));
+    assert!(err.contains("Refusé par Khairan"));
     assert_eq!(run(serde_json::json!({"tool_name":"Bash","tool_input":{"command":"git push"},"cwd":cwd})).0, 2);
     assert_eq!(run(serde_json::json!({"tool_name":"Write","tool_input":{"file_path":"/tmp/x"},"cwd":cwd})).0, 2);
 }
@@ -1188,7 +1188,7 @@ fn reglages_d_equipe_sans_donnees_perso() {
     let h = &home();
     let out = steno(h).args(["settings", "export"]).output().unwrap();
     let t = String::from_utf8_lossy(&out.stdout);
-    assert!(t.contains("wake_word = \"Sténo\""));
+    assert!(t.contains("wake_word = \"Khairan\""));
     assert!(!t.contains(h.to_str().unwrap()));
     let f = h.join("equipe.toml");
     std::fs::write(&f, "[voice]\nwake_word = \"Greffier\"\n[audio]\nvocabulary = [\"ms-booking\"]\n").unwrap();
@@ -1663,7 +1663,7 @@ fn init_and_errors_follow_the_interface_language() {
 ",
     );
     assert!(!ok);
-    assert!(out.contains("Welcome to Sténo.") && out.contains("2/6 — AI agent"), "{out}");
+    assert!(out.contains("Welcome to Khairan.") && out.contains("2/6 — AI agent"), "{out}");
     assert!(out.contains("unknown agent: claud. Accepted answers:"), "{out}");
     assert!(err.contains("Error: input ended: wizard stopped"), "{err}");
     assert_eq!(export_error().trim(), "Error: give a meeting id or --all");
@@ -1673,7 +1673,7 @@ fn init_and_errors_follow_the_interface_language() {
         &h, &home, "claud
 ",
     );
-    assert!(out.contains("Bienvenue dans Sténo.") && out.contains("agent inconnu : claud"), "{out}");
+    assert!(out.contains("Bienvenue dans Khairan.") && out.contains("agent inconnu : claud"), "{out}");
     assert!(err.contains("Error: entrée terminée : assistant interrompu"), "{err}");
     assert_eq!(export_error().trim(), "Error: précisez un identifiant de réunion ou --all");
     let _ = std::fs::remove_dir_all(&base);
@@ -1740,7 +1740,7 @@ fn help_is_in_english_with_a_line_for_every_option() {
     };
     let main = help(&[]);
     assert!(
-        main.contains("Sténo — Notes and meetings, on your computer") && main.contains("Asks a question about past meetings"),
+        main.contains("Khairan — Notes and meetings, on your computer") && main.contains("Asks a question about past meetings"),
         "{main}"
     );
     let ask = help(&["ask"]);
@@ -1913,7 +1913,7 @@ fn ctrl_c_on_jobs_run_stops_the_agent() {
     db.execute("INSERT INTO runtime (key, value, updated_at) VALUES ('app_heartbeat', '1', ?1)", [steno_core::now_iso()]).unwrap();
     let out =
         steno(&h).env("PATH", &path).args(["ask", "--croisee", "--timeout", "0", "où en est le verrou de créneau ?"]).output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stderr).contains("L'app Sténo traite la demande"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("L'app Khairan traite la demande"), "{}", String::from_utf8_lossy(&out.stderr));
     db.execute("DELETE FROM runtime WHERE key='app_heartbeat'", []).unwrap();
 
     ctrl_c_stops_the_agent_in(&h, &path, &["jobs", "--run"], "");

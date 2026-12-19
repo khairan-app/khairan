@@ -19,7 +19,7 @@ export type ThemePreview = { side: string; bg: string; surface: string; line: st
 export const COLOR_THEMES: readonly { id: ColorTheme; label: string; icon: AppIcon; preview: Record<'light' | 'dark', ThemePreview> }[] = [
   {
     id: 'steno',
-    label: 'Sténo',
+    label: 'Khairan',
     icon: 'classic',
     preview: {
       light: { side: '#123c2f', bg: '#fbfcf9', surface: '#ffffff', line: '#dee0df', accent: '#135842' },

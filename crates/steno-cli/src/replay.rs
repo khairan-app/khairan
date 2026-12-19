@@ -180,7 +180,7 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
             // Micro coupé : sans effet sur un rejeu (les phrases du fichier sont déjà écrites).
             c if is_ignored(c) => {}
             "devices" => emit(&fake_devices()),
-            "wake_test" => emit(&json!({"type": "wake_test", "text": "Sténo, cherche quelque chose."})),
+            "wake_test" => emit(&json!({"type": "wake_test", "text": "Khairan, cherche quelque chose."})),
             // The core recognises the failure by its code, whatever the message says.
             "diarize" => emit(&json!({"type": "error", "code": steno_protocol::ErrorCode::DiarizeFailed.as_str(),
                                       "message": "Diarization is not available in the simulation", "recoverable": true})),
@@ -299,11 +299,11 @@ mod tests {
     fn replayed_lines_are_dated_when_sent() {
         let now = "2026-12-05T14:03:09+01:00";
         let mut segment = json!({"type": "segment", "ts": "2026-11-26T10:40:44+01:00", "t0": 641.1, "t1": 644.6,
-                                 "channel": "me", "text": "Sténo, cherche les erreurs.", "private": false});
+                                 "channel": "me", "text": "Khairan, cherche les erreurs.", "private": false});
         dated(&mut segment, now);
         assert_eq!(segment["ts"], "2026-12-05T14:03:09+01:00");
         assert_eq!((segment["t0"].as_f64(), segment["t1"].as_f64()), (Some(641.1), Some(644.6)));
-        assert_eq!(segment["text"], "Sténo, cherche les erreurs.");
+        assert_eq!(segment["text"], "Khairan, cherche les erreurs.");
         let mut call = json!({"type": "teams_call", "active": true, "title": "Daily CYGNE"});
         dated(&mut call, now);
         assert!(call.get("ts").is_none());

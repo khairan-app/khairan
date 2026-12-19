@@ -177,7 +177,7 @@ pub(crate) fn add_note(window: tauri::WebviewWindow, st: State<'_, AppState>, me
     if window.label() != "main" {
         let live = st.core.db().live_meeting().map_err(er)?.map(|m| m.id);
         if live.as_deref() != Some(meeting_id.as_str()) {
-            return Err(e("commande réservée à la fenêtre principale de Sténo"));
+            return Err(e("commande réservée à la fenêtre principale de Khairan"));
         }
     }
     st.core.add_note(&meeting_id, &text).map_err(er)
@@ -486,12 +486,12 @@ pub(crate) async fn save_meeting_file(
         steno_core::share::crypt::check_password(p).map_err(er)?;
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let title = steno_core::i18n::tr(st.core.settings().lang(), "Partager en fichier Sténo", "Share as a Sténo file");
+    let title = steno_core::i18n::tr(st.core.settings().lang(), "Partager en fichier Khairan", "Share as a Khairan file");
     let mut dialog = app.dialog().file().set_title(title).set_file_name(name);
     if let Some(dl) = dirs::download_dir().filter(|d| d.is_dir()) {
         dialog = dialog.set_directory(dl);
     }
-    dialog.add_filter("Sténo", &[steno_core::share::EXTENSION]).save_file(move |f| {
+    dialog.add_filter("Khairan", &[steno_core::share::EXTENSION]).save_file(move |f| {
         let _ = tx.send(f);
     });
     let Some(path) = rx.await.map_err(e)?.and_then(|p| p.into_path().ok()) else { return Ok(None) };
@@ -526,7 +526,7 @@ pub(crate) async fn open_meeting_file(
         .map_err(coded)
 }
 
-/// The `.steno` files the OS asked Sténo to open since the last call (`crate::opened`); the list
+/// The `.steno` files the OS asked Khairan to open since the last call (`crate::opened`); the list
 /// is emptied. A path that is not valid UTF-8 cannot reach the interface and is left out.
 #[tauri::command]
 pub(crate) async fn take_opened_files(window: tauri::WebviewWindow, files: State<'_, crate::opened::OpenedFiles>) -> R<Vec<String>> {
@@ -615,8 +615,11 @@ pub(crate) async fn save_selection_archive(
         steno_core::share::crypt::check_password(p).map_err(er)?;
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let title =
-        steno_core::i18n::tr(st.core.settings().lang(), "Partager la sélection en fichiers Sténo", "Share the selection as Sténo files");
+    let title = steno_core::i18n::tr(
+        st.core.settings().lang(),
+        "Partager la sélection en fichiers Khairan",
+        "Share the selection as Khairan files",
+    );
     let mut dialog = app.dialog().file().set_title(title).set_file_name(st.core.selection_archive_name(&selection));
     if let Some(dl) = dirs::download_dir().filter(|d| d.is_dir()) {
         dialog = dialog.set_directory(dl);

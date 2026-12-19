@@ -11,7 +11,7 @@ import type { TranscriptBatchPreview, TranscriptPreview } from './types';
 /** Extensions offered for import (as `inbound::transcript::EXTENSIONS` in the core). */
 export const TRANSCRIPT_EXTENSIONS = ['vtt', 'srt', 'txt', 'md', 'markdown'];
 
-/** Whether `path` names a transcript Sténo imports (by its extension). */
+/** Whether `path` names a transcript Khairan imports (by its extension). */
 export function isTranscriptPath(path: string): boolean {
   const name = path.split(/[\\/]/).pop() ?? '';
   const dot = name.lastIndexOf('.');

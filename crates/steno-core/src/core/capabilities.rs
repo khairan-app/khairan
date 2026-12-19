@@ -242,7 +242,7 @@ mod tests {
                 "id": id, "name": id, "size_class": "fast", "file": format!("{id}.gguf"),
                 "url": format!("https://example.test/{id}.gguf"),
                 "sha256": "f84c5e79871e45fe275ee4afda10b07fc30fb4aa30206f1ceab85197d7e01ff4", "size": 5,
-                "license": "MIT", "author": "Sténo", "languages": ["fr"], "params_b": 1.0, "min_ram_gb": 1,
+                "license": "MIT", "author": "Khairan", "languages": ["fr"], "params_b": 1.0, "min_ram_gb": 1,
                 "n_ctx": 8192, "quality": null
             })
         };

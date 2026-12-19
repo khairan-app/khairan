@@ -1,4 +1,4 @@
-//! Cœur de Sténo : base SQLite, réglages, file de tâches, adaptateurs d'agent,
+//! Cœur de Khairan : base SQLite, réglages, file de tâches, adaptateurs d'agent,
 //! détection du mot d'appel, compte rendu et corrélation.
 //!
 //! Aucun nom de fournisseur d'IA ne doit apparaître hors de `agents/`.

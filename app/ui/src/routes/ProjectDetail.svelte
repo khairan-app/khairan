@@ -614,7 +614,7 @@
     if (!project) return;
     const n = pastCount + planned.length;
     // Its notes outside meetings are never deleted with it: they lose their project.
-    const notesKept = notesTotal ? ` ${tn(notesTotal, 'Sa note reste dans Sténo, sans projet.', 'Ses {n} notes restent dans Sténo, sans projet.')}` : '';
+    const notesKept = notesTotal ? ` ${tn(notesTotal, 'Sa note reste dans Khairan, sans projet.', 'Ses {n} notes restent dans Khairan, sans projet.')}` : '';
     const ok = await confirmDialog(
       withMeetings
         ? {
@@ -627,7 +627,7 @@
         : {
             title: t('Supprimer ce projet ?'),
             message: (n
-              ? tn(n, 'Sa réunion reste dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.', 'Ses {n} réunions restent dans Sténo, sans projet. Le contexte et les documents du projet sont supprimés.')
+              ? tn(n, 'Sa réunion reste dans Khairan, sans projet. Le contexte et les documents du projet sont supprimés.', 'Ses {n} réunions restent dans Khairan, sans projet. Le contexte et les documents du projet sont supprimés.')
               : t('Le contexte et les documents du projet sont supprimés.')) + notesKept,
             confirm: t('Supprimer le projet'),
             danger: true,
@@ -789,7 +789,7 @@
   }
 
   // Check of the open actions by the agent (read-only): a suggestion per action, which the
-  // user confirms (« Marquer faite ») or dismisses. Sténo never closes an action by itself.
+  // user confirms (« Marquer faite ») or dismisses. Khairan never closes an action by itself.
   const CHECK_LABEL: Record<ActionCheck['status'], string> = {
     done: tk('Semble faite'),
     in_progress: tk('En cours'),
@@ -1122,7 +1122,7 @@
         {/if}
       {:else if tab === 'settings'}
         <div class="ctx">
-          <p class="faint small">{t('Ces réglages restreignent ceux de Sténo pour les réunions du projet : ils n’ajoutent jamais un dépôt, un connecteur ni une durée de conservation.')}</p>
+          <p class="faint small">{t('Ces réglages restreignent ceux de Khairan pour les réunions du projet : ils n’ajoutent jamais un dépôt, un connecteur ni une durée de conservation.')}</p>
 
           <span class="lbl">{t('Dossiers lisibles')}</span>
           <label class="check small"><input type="radio" name="prepos-{id}" checked={project.repo_ids == null} onchange={(e) => saveCheck(e, { repoIds: null }, (s) => s.repoIds == null)} /> {t('Tous ceux cochés dans les réglages')}</label>

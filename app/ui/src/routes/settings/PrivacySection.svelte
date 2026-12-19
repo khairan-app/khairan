@@ -45,7 +45,7 @@
   async function wipe() {
     if (!(await confirmDialog({
       title: t('Tout supprimer ?'),
-      message: t('Toutes les réunions, transcriptions, comptes rendus, demandes, notes et projets, les dépôts et connecteurs enregistrés, ainsi que les sauvegardes et les journaux de Sténo, seront effacés de cet ordinateur. Les réglages sont conservés, comme l’historique que votre agent IA garde de son côté. Cette action est irréversible.'),
+      message: t('Toutes les réunions, transcriptions, comptes rendus, demandes, notes et projets, les dépôts et connecteurs enregistrés, ainsi que les sauvegardes et les journaux de Khairan, seront effacés de cet ordinateur. Les réglages sont conservés, comme l’historique que votre agent IA garde de son côté. Cette action est irréversible.'),
       confirm: t('Continuer'),
       danger: true,
     }))) return;
@@ -101,7 +101,7 @@
     <label class="check toggle"><span>{t('Le rappeler au début de chaque écoute')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.privacy.consent_reminder} /></label>
     <textarea id="consent-msg" aria-describedby="consent-msg-desc" class="input" rows="4" maxlength="2000" bind:value={settings.privacy.consent_message}></textarea>
     <button class="btn sm ghost" type="button" onclick={() => (settings.privacy.consent_message = defaultConsentMessage())}>{t('Revenir au message par défaut')}</button>
-    <p class="small faint">{t('Avis détaillé pour une invitation : ce que fait Sténo, la durée de conservation réglée ci-dessus et comment demander la suppression. Ce n’est pas un avis juridique.')}</p>
+    <p class="small faint">{t('Avis détaillé pour une invitation : ce que fait Khairan, la durée de conservation réglée ci-dessus et comment demander la suppression. Ce n’est pas un avis juridique.')}</p>
     <div class="row">
       <button class="btn sm" type="button" onclick={() => copyNotice('fr')}><Icon name="copy" size={13} />{t('Copier l’avis en français')}</button>
       <button class="btn sm" type="button" onclick={() => copyNotice('en')}><Icon name="copy" size={13} />{t('Copier l’avis en anglais')}</button>
@@ -115,7 +115,7 @@
     <p class="small faint">{t('Rédigé sur cet ordinateur par l’IA locale, jamais par l’agent IA choisi. Il faut un modèle téléchargé (Réglages → Agent IA → IA locale) ; sinon, pas de compte rendu.')}</p>
 </SettingsRow>
 <SettingsRow label={t('Tout supprimer')} class="danger-zone">
-    <p class="muted small">{t('Efface toutes les données de Sténo sur cet ordinateur. Les réglages sont conservés.')}</p>
+    <p class="muted small">{t('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')}</p>
     <div><button class="btn danger" onclick={wipe}><Icon name="trash" size={14} />{t('Tout supprimer…')}</button></div>
 </SettingsRow>
 

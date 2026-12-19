@@ -96,7 +96,7 @@
       <p class="warnline small" role="status"><Icon name="warn" size={13} />{t('Catalogue des modèles remplacé par agent/local-models.json du dossier des données : vérifiez d’où viennent ces modèles.')}</p>
     {/if}
     {#if !status.helper}
-      <p class="warnline small" role="status"><Icon name="warn" size={13} />{t('Programme steno-llm introuvable : réinstallez Sténo pour utiliser l’IA locale.')}</p>
+      <p class="warnline small" role="status"><Icon name="warn" size={13} />{t('Programme steno-llm introuvable : réinstallez Khairan pour utiliser l’IA locale.')}</p>
     {/if}
     <div class="models" role="radiogroup" aria-label={t('Modèle local utilisé')}>
       {#each families as family (family)}

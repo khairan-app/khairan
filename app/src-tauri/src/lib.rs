@@ -1,4 +1,4 @@
-//! App de bureau Sténo (Tauri 2) : barre de menu, fenêtre principale, notifications,
+//! App de bureau Khairan (Tauri 2) : barre de menu, fenêtre principale, notifications,
 //! raccourcis globaux. Toute la logique est dans `steno-core`.
 //!
 //! `unsafe` is denied (workspace lint), except in `island::native::raise`, which turns the raw
@@ -134,7 +134,7 @@ fn play_feedback(core: &Core) {
         // Thème sonore freedesktop : libcanberra d'abord (suit le thème du bureau), sinon paplay.
         const SOUND: &str = "/usr/share/sounds/freedesktop/stereo/message.oga";
         let candidates: [(&str, &[&str]); 2] =
-            [("canberra-gtk-play", &["-i", "message", "-d", "Sténo"]), ("paplay", &["--volume=26000", SOUND])];
+            [("canberra-gtk-play", &["-i", "message", "-d", "Khairan"]), ("paplay", &["--volume=26000", SOUND])];
         for (prog, args) in candidates {
             if prog == "paplay" && !std::path::Path::new(SOUND).exists() {
                 continue;
@@ -176,7 +176,7 @@ const QUIT_GRACE: std::time::Duration = std::time::Duration::from_millis(600);
 /// hand over its last sentences, then the meeting gets its real end and the sidecar stops.
 const QUIT_MEETING_GRACE: std::time::Duration = std::time::Duration::from_secs(8);
 
-/// Grace period of "Quit Sténo", depending on whether a meeting is live.
+/// Grace period of "Quit Khairan", depending on whether a meeting is live.
 fn quit_grace(meeting_live: bool) -> std::time::Duration {
     if meeting_live { QUIT_MEETING_GRACE } else { QUIT_GRACE }
 }
@@ -193,7 +193,7 @@ pub fn shutdown_core(app: &tauri::AppHandle) -> bool {
     true
 }
 
-/// "Quit Sténo": shuts the core down, then exits once its background work is over, or after
+/// "Quit Khairan": shuts the core down, then exits once its background work is over, or after
 /// `QUIT_GRACE` at the latest (`QUIT_MEETING_GRACE` during a meeting). The menus go through
 /// `quit::request_quit`, which asks first during a meeting.
 pub fn quit(app: &tauri::AppHandle) {
@@ -205,7 +205,7 @@ pub fn quit(app: &tauri::AppHandle) {
     });
 }
 
-/// "Restart" after an update: same wind-down as "Quit Sténo" (refused during a meeting, so
+/// "Restart" after an update: same wind-down as "Quit Khairan" (refused during a meeting, so
 /// `QUIT_GRACE`), then restarts. `request_restart` from the async runtime goes through
 /// `ExitRequested` / `Exit`, unlike `AppHandle::restart` on the main thread, which restarts at
 /// once and would leave the agent runs of this process behind.
@@ -387,11 +387,11 @@ fn startup_error_message(lang: &str, error: &str, logs_dir: &std::path::Path) ->
     tr(
         lang,
         &format!(
-            "Sténo n'a pas pu démarrer.\n\n{error}\n\nSi le disque est plein, libérez de l'espace puis relancez Sténo. \
+            "Khairan n'a pas pu démarrer.\n\n{error}\n\nSi le disque est plein, libérez de l'espace puis relancez Khairan. \
              Si vous êtes revenu à une version plus ancienne, réinstallez la plus récente.\n\nDétails dans le journal : {log}"
         ),
         &format!(
-            "Sténo could not start.\n\n{error}\n\nIf the disk is full, free some space and start Sténo again. \
+            "Khairan could not start.\n\n{error}\n\nIf the disk is full, free some space and start Khairan again. \
              If you went back to an older version, install the latest one again.\n\nDetails in the log: {log}"
         ),
     )
@@ -410,7 +410,7 @@ fn startup_lang() -> &'static str {
 fn startup_failed(app: &tauri::AppHandle, error: &anyhow::Error) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     tracing::error!("startup failed: {error:#}");
-    eprintln!("Sténo: startup failed: {error:#}");
+    eprintln!("Khairan: startup failed: {error:#}");
     app.manage(StartupFailed);
     let lang = startup_lang();
     let cause = steno_core::i18n_messages::localize(lang, &format!("{error:#}"));
@@ -422,7 +422,7 @@ fn startup_failed(app: &tauri::AppHandle, error: &anyhow::Error) {
     // Not `blocking_show`: setup runs on the main thread, which must keep running the dialog.
     app.dialog()
         .message(text)
-        .title("Sténo")
+        .title("Khairan")
         .kind(MessageDialogKind::Error)
         .buttons(MessageDialogButtons::Ok)
         .show(move |_| handle.exit(STARTUP_FAILURE_EXIT_CODE));
@@ -470,7 +470,7 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     tray?;
     island::setup(app.handle());
     windows::start_sweeping(app.handle());
-    // ⌘Q asks first during a meeting, like the menu bar menu's "Quit Sténo".
+    // ⌘Q asks first during a meeting, like the menu bar menu's "Quit Khairan".
     #[cfg(target_os = "macos")]
     if let Err(e) = quit::take_over_app_menu_quit(app.handle()) {
         tracing::warn!("app menu Quit item: {e}");
@@ -776,7 +776,7 @@ pub fn run() {
         Err(e) => {
             // No runtime, so no dialog either: what failed is usually the windowing system itself.
             tracing::error!("startup failed: {e}");
-            eprintln!("Sténo: startup failed: {e}");
+            eprintln!("Khairan: startup failed: {e}");
             std::process::exit(STARTUP_FAILURE_EXIT_CODE);
         }
     };
@@ -806,7 +806,7 @@ pub fn run() {
         // déjà (dans la barre de menu) : macOS envoie « reopen », pas un second lancement.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } if app.try_state::<StartupFailed>().is_none() => tray::show_main(app, None),
-        // A `.steno` file double-clicked in the Finder, or "Open with Sténo": macOS sends its
+        // A `.steno` file double-clicked in the Finder, or "Open with Khairan": macOS sends its
         // `file://` URL, at launch as well as while the app runs.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Opened { urls } if app.try_state::<StartupFailed>().is_none() => {
@@ -999,14 +999,14 @@ mod tests {
     #[test]
     fn startup_error_message_has_cause_and_log() {
         let logs = std::path::Path::new("/tmp/steno-home/logs");
-        let error = "opening the database: the database was written by a newer version of Sténo";
+        let error = "opening the database: the database was written by a newer version of Khairan";
         // The log's path as the system writes it (`logs\steno.log` on Windows).
         let log = logs.join("steno.log").display().to_string();
         let fr = super::startup_error_message("fr", error, logs);
-        assert!(fr.starts_with("Sténo n'a pas pu démarrer."), "{fr}");
+        assert!(fr.starts_with("Khairan n'a pas pu démarrer."), "{fr}");
         assert!(fr.contains(error) && fr.contains(&format!("Détails dans le journal : {log}")), "{fr}");
         let en = super::startup_error_message("en", error, logs);
-        assert!(en.starts_with("Sténo could not start."), "{en}");
+        assert!(en.starts_with("Khairan could not start."), "{en}");
         assert!(en.contains(error) && en.contains(&format!("Details in the log: {log}")), "{en}");
         // A very long cause is cut at a character boundary.
         let long = "é".repeat(super::STARTUP_ERROR_MAX);
@@ -1067,7 +1067,7 @@ mod tests {
         assert!(super::QUIT_GRACE < super::QUIT_MEETING_GRACE);
     }
 
-    /// "Quit Sténo" and "Restart" end the app only once the core has wound down: shut down (no
+    /// "Quit Khairan" and "Restart" end the app only once the core has wound down: shut down (no
     /// job starts any more), its work over or stopped at the deadline. Without a core (startup
     /// failed), they end it at once.
     #[test]

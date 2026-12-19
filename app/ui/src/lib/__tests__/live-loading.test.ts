@@ -63,7 +63,7 @@ describe('Live screen before the live state is known', () => {
 
     // Not read yet: neither "not listening" with its form, nor a call offer.
     expect(titleField()).toBeNull();
-    expect(text()).not.toContain('Sténo n’écoute pas');
+    expect(text()).not.toContain('Khairan n’écoute pas');
 
     live.s = idle(teamsCall);
     live.ready = true;
@@ -79,7 +79,7 @@ describe('Live screen before the live state is known', () => {
     live.ready = true;
     await settle();
 
-    expect(text()).toContain('Sténo n’écoute pas');
+    expect(text()).toContain('Khairan n’écoute pas');
     expect(titleField()).not.toBeNull();
   });
 

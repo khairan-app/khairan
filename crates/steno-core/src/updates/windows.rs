@@ -9,8 +9,8 @@
 //! 2. it lists the installer's file name on exactly one line;
 //! 3. the downloaded installer has that SHA-256.
 //!
-//! Only then is the installer kept, in Sténo's own data folder, as the *staged* update. It runs
-//! (`/S`, silent; `/R` also starts the new version) when the user quits or restarts Sténo: the
+//! Only then is the installer kept, in Khairan's own data folder, as the *staged* update. It runs
+//! (`/S`, silent; `/R` also starts the new version) when the user quits or restarts Khairan: the
 //! NSIS installer cannot replace the files of a running app. Its hash is checked again just
 //! before it starts. The installer carries no Authenticode signature (`docs/decisions.md`,
 //! D-005): nothing here checks one, and nothing skips the checks above.
@@ -81,7 +81,7 @@ pub(super) fn file_sha256(path: &Path) -> Result<[u8; 32]> {
 /// `sums` (by a key of `signers`), then the line for `file`, then the hash of `installer`. The
 /// installer is not even read when the signature or the line is wrong. Returns its SHA-256.
 pub(super) fn verify_download(signers: &str, sums: &[u8], sig: &[u8], file: &str, installer: &Path) -> Result<[u8; 32]> {
-    sshsig::verify(signers, NAMESPACE, sums, sig).context("SHA256SUMS n'est pas signé par une clé de publication de Sténo")?;
+    sshsig::verify(signers, NAMESPACE, sums, sig).context("SHA256SUMS n'est pas signé par une clé de publication de Khairan")?;
     let sums = std::str::from_utf8(sums).context("SHA256SUMS illisible")?;
     let expected = listed_hash(sums, file)?;
     let got = file_sha256(installer)?;
@@ -101,7 +101,7 @@ pub(super) struct Staged {
 /// The staged update of this process, if any.
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
 
-/// Folder where the installer of `version` is downloaded and kept: inside Sténo's data folder,
+/// Folder where the installer of `version` is downloaded and kept: inside Khairan's data folder,
 /// which only this user can read or write (`paths`).
 fn staging_dir(version: &str) -> PathBuf {
     crate::paths::home().join("updates").join(version)
@@ -171,7 +171,7 @@ pub(super) fn stage(version: &str, log: &Path) -> Result<()> {
         Ok(sha256) => {
             writeln!(f, "verified: SHA256SUMS signed by a release key, {file} matches it")?;
             *STAGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Staged { path: dir.join(&file), sha256 });
-            writeln!(f, "=== staged: runs when Sténo quits or restarts ===")?;
+            writeln!(f, "=== staged: runs when Khairan quits or restarts ===")?;
             Ok(())
         }
         Err(e) => {

@@ -115,7 +115,7 @@ async fn stop_core(core: &Core) {
 }
 
 #[derive(Parser)]
-#[command(name = "steno", version, about = "Sténo — Notes and meetings, on your computer", long_about = None)]
+#[command(name = "steno", version, about = "Khairan — Notes and meetings, on your computer", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -175,7 +175,7 @@ enum Cmd {
         /// Every meeting (needs --out).
         #[arg(long)]
         all: bool,
-        /// md (or markdown), txt, srt, vtt, or steno: a `<id>.steno` file that another Sténo user
+        /// md (or markdown), txt, srt, vtt, or steno: a `<id>.steno` file that another Khairan user
         /// imports with `steno import` (one meeting, never to the standard output).
         #[arg(long, default_value = "md")]
         format: String,
@@ -192,7 +192,7 @@ enum Cmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Exports a project as a `.steno` file that another Sténo user imports with `steno import`:
+    /// Exports a project as a `.steno` file that another Khairan user imports with `steno import`:
     /// its template (no repositories, connectors, documents) and its meetings, confidential ones
     /// left out (and named on the standard error).
     ExportProject {
@@ -211,7 +211,7 @@ enum Cmd {
         out: Option<PathBuf>,
     },
     /// Shares several meetings, or several projects, at once: a `.zip` holding one `.steno` file per
-    /// meeting (or per project, with its meetings) that another Sténo user imports with `steno
+    /// meeting (or per project, with its meetings) that another Khairan user imports with `steno
     /// import`. What cannot be shared (confidential, planned or live meetings, confidential projects)
     /// is left out and named on the standard error.
     ExportSelection {
@@ -233,7 +233,7 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         password_file: Option<PathBuf>,
     },
-    /// Imports a `.steno` file (a meeting or a project another Sténo user exported). A meeting
+    /// Imports a `.steno` file (a meeting or a project another Khairan user exported). A meeting
     /// already there is left as it is, unless the file is a newer export of it and --update is given.
     /// A project file creates a new project from its template, or adds its meetings to the project
     /// already imported from a file of the same project, or to --project. With --merge-into, a
@@ -288,7 +288,7 @@ enum Cmd {
         #[command(subcommand)]
         action: ListenCmd,
     },
-    /// The "Sténo" skill for your agent (Claude Code, Codex…): meetings, summaries, decisions and
+    /// The "Khairan" skill for your agent (Claude Code, Codex…): meetings, summaries, decisions and
     /// actions through `steno mcp`.
     Skill {
         #[command(subcommand)]
@@ -370,7 +370,7 @@ enum SkillCmd {
     /// Shows where the skill and the MCP server are installed.
     Status,
     /// Removes the skill from the skills folders and the `steno` MCP server from the agents
-    /// (before uninstalling Sténo).
+    /// (before uninstalling Khairan).
     Uninstall,
 }
 
@@ -434,7 +434,7 @@ fn project_id(core: &Core, project: Option<&str>) -> Result<Option<i64>> {
 async fn import_recording(mut request: steno_core::recording_import::RecordingImportRequest, project: Option<String>) -> Result<ExitCode> {
     use steno_core::events::CoreEvent;
     let stop = shutdown_signal()?;
-    let spec = recording_sidecar().context("moteur audio introuvable : réinstallez Sténo")?;
+    let spec = recording_sidecar().context("moteur audio introuvable : réinstallez Khairan")?;
     let core = open_core(Some(spec))?;
     request.project_id = project_id(&core, project.as_deref())?;
     let lang = core.settings().lang();
@@ -635,7 +635,7 @@ async fn wait_request(core: &Core, id: &str, timeout: u64) -> Result<Option<sten
 fn run_listen(action: ListenCmd) -> Result<()> {
     let path = steno_core::paths::db_path();
     if !path.exists() {
-        bail!("base Sténo introuvable ({}) : lancez Sténo une première fois", path.display());
+        bail!("base Khairan introuvable ({}) : lancez Khairan une première fois", path.display());
     }
     let db = Db::open_read_only(&path)?;
     let want = match action {
@@ -659,8 +659,8 @@ fn run_listen(action: ListenCmd) -> Result<()> {
             let recorded = steno_core::permissions::app_shortcuts(&db).map(|s| s.command);
             let app = listen::find_app(recorded.as_deref()).context(steno_core::i18n::tr(
                 lang,
-                "Application Sténo introuvable",
-                "Sténo app not found",
+                "Application Khairan introuvable",
+                "Khairan app not found",
             ))?;
             listen::launch_app(&app, args, deadline, listen::Wait::APP.poll)
         },
@@ -668,8 +668,8 @@ fn run_listen(action: ListenCmd) -> Result<()> {
     )?;
     if outcome == listen::Outcome::AlreadyThere {
         let msg = match want {
-            listen::Want::Stop => steno_core::i18n::tr(lang, "Sténo n'écoute pas.", "Sténo is not listening."),
-            listen::Want::Start { .. } => steno_core::i18n::tr(lang, "Sténo écoute déjà.", "Sténo is already listening."),
+            listen::Want::Stop => steno_core::i18n::tr(lang, "Khairan n'écoute pas.", "Khairan is not listening."),
+            listen::Want::Start { .. } => steno_core::i18n::tr(lang, "Khairan écoute déjà.", "Khairan is already listening."),
         };
         eprintln!("{msg}");
     }
@@ -775,8 +775,8 @@ async fn run() -> Result<ExitCode> {
                         "{}",
                         steno_core::i18n::tr(
                             core.settings().lang(),
-                            "L'app Sténo traite la demande…",
-                            "The Sténo app is handling the request…"
+                            "L'app Khairan traite la demande…",
+                            "The Khairan app is handling the request…"
                         )
                     );
                     wait_request(&core, &r.id, timeout).await?.context("délai dépassé ; la demande continue dans l'app")?
@@ -841,7 +841,7 @@ async fn run() -> Result<ExitCode> {
                             )
                         )?;
                         core.install_update_now(prebuilt).await?;
-                        outln!("{}", tr("Installé : relancez Sténo.", "Installed: restart Sténo."))?;
+                        outln!("{}", tr("Installé : relancez Khairan.", "Installed: restart Khairan."))?;
                     } else if let Some(why) = &st.message {
                         outln!(
                             "{}",
@@ -963,7 +963,7 @@ async fn run() -> Result<ExitCode> {
             if steno_core::recording_import::is_recording_path(&file) =>
         {
             if update || merge_into.is_some() || password_file.is_some() {
-                bail!("--update, --merge-into et --password-file ne s'appliquent qu'aux fichiers Sténo");
+                bail!("--update, --merge-into et --password-file ne s'appliquent qu'aux fichiers Khairan");
             }
             let request = steno_core::recording_import::RecordingImportRequest {
                 path: std::path::absolute(&file).with_context(|| format!("impossible de lire {}", file.display()))?.display().to_string(),
@@ -979,7 +979,7 @@ async fn run() -> Result<ExitCode> {
             if steno_core::transcript_import::is_transcript_path(&file) =>
         {
             if update || merge_into.is_some() || password_file.is_some() {
-                bail!("--update, --merge-into et --password-file ne s'appliquent qu'aux fichiers Sténo");
+                bail!("--update, --merge-into et --password-file ne s'appliquent qu'aux fichiers Khairan");
             }
             let core = open_core(None)?;
             let lang = core.settings().lang();
@@ -1067,7 +1067,7 @@ async fn run() -> Result<ExitCode> {
                 .and_then(|f| f.take(steno_core::share::MAX_INPUT_BYTES as u64 + 1).read_to_end(&mut bytes))
                 .with_context(|| format!("impossible de lire {}", file.display()))?;
             if bytes.len() > steno_core::share::MAX_INPUT_BYTES {
-                bail!("fichier Sténo trop volumineux (plus de {} Mo)", steno_core::share::MAX_FILE_BYTES / 1024 / 1024);
+                bail!("fichier Khairan trop volumineux (plus de {} Mo)", steno_core::share::MAX_FILE_BYTES / 1024 / 1024);
             }
             let password = password_file.as_deref().map(steno_core::share::crypt::read_password_file).transpose()?;
             let core = open_core(None)?;
@@ -1141,7 +1141,7 @@ async fn run() -> Result<ExitCode> {
             // Read-only: no migration, no database creation, no write.
             let path = steno_core::paths::db_path();
             if !path.exists() {
-                bail!("base Sténo introuvable ({}) : lancez Sténo une première fois", path.display());
+                bail!("base Khairan introuvable ({}) : lancez Khairan une première fois", path.display());
             }
             let db = Db::open_read_only(&path)?;
             match action {
@@ -1229,7 +1229,7 @@ async fn run() -> Result<ExitCode> {
                         let at = local_time(at, now, lang);
                         tr(&format!(" — prévue {at}"), &format!(" — scheduled {at}"))
                     }
-                    None if for_the_app(&j) => tr(" — attend l'app Sténo", " — waiting for the Sténo app"),
+                    None if for_the_app(&j) => tr(" — attend l'app Khairan", " — waiting for the Khairan app"),
                     None => String::new(),
                 };
                 let about = match (&j.meeting_id, j.payload.get("project_id").and_then(|p| p.as_i64())) {
@@ -1242,7 +1242,7 @@ async fn run() -> Result<ExitCode> {
             }
             if run {
                 if core.db().app_is_running()? {
-                    bail!("l'app Sténo tourne : c'est elle qui traite la file");
+                    bail!("l'app Khairan tourne : c'est elle qui traite la file");
                 }
                 // Before the first job starts: a signal received from then on stops it.
                 let stop = shutdown_signal()?;
@@ -1259,8 +1259,8 @@ async fn run() -> Result<ExitCode> {
                     eprintln!(
                         "{}",
                         tr(
-                            &format!("{left} tâche(s) laissée(s) à l'app Sténo (diarisation) : elle les exécutera à son lancement."),
-                            &format!("{left} job(s) left to the Sténo app (diarization): it runs them when it starts.")
+                            &format!("{left} tâche(s) laissée(s) à l'app Khairan (diarisation) : elle les exécutera à son lancement."),
+                            &format!("{left} job(s) left to the Khairan app (diarization): it runs them when it starts.")
                         )
                     );
                 }
@@ -1308,8 +1308,8 @@ async fn run() -> Result<ExitCode> {
                 "{}",
                 steno_core::i18n::tr(
                     lang,
-                    "Sténo tourne sans interface (Ctrl+C pour arrêter).",
-                    "Sténo runs without a window (Ctrl+C to stop)."
+                    "Khairan tourne sans interface (Ctrl+C pour arrêter).",
+                    "Khairan runs without a window (Ctrl+C to stop)."
                 )
             );
             // A closed stdout ends the loop like a stop signal: the core still stops cleanly.

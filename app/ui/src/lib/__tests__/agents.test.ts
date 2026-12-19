@@ -38,7 +38,7 @@ describe('agent par défaut', () => {
 });
 
 describe('agentName', () => {
-  // The core names the custom command in French: Sténo's own name, translated here (issue #363).
+  // The core names the custom command in French: Khairan's own name, translated here (issue #363).
   const agents = [{ id: 'custom', name: 'Commande personnalisée' }, { id: 'local', name: 'IA locale (comptes rendus)' }];
   it('names the custom command and the local AI in the interface language', () => {
     try {

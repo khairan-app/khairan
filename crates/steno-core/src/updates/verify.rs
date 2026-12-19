@@ -69,7 +69,7 @@ pub(crate) fn verify_tag(dir: &Path, tag: &str, signers: &str) -> Result<String>
     }
     let start = signature_start(&raw).filter(|&s| s > header_len);
     let Some(start) = start.filter(|&s| raw[s..].starts_with(b"-----BEGIN SSH SIGNATURE-----\n")) else {
-        bail!("le tag {} n'est pas signé par une clé de publication de Sténo", tag);
+        bail!("le tag {} n'est pas signé par une clé de publication de Khairan", tag);
     };
     if sshsig::allowed_fingerprints(signers, "git").is_empty() {
         bail!("aucune clé de publication connue");

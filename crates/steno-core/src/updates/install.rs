@@ -6,7 +6,7 @@ use super::*;
 
 /// How an update gets installed.
 pub(super) enum Method {
-    /// Sténo was built here: move the clone to the tag, then `make install`.
+    /// Khairan was built here: move the clone to the tag, then `make install`.
     Source(PathBuf),
     /// Verified prebuilt package of the release.
     Prebuilt,
@@ -48,7 +48,7 @@ pub(crate) async fn install(inner: Arc<Inner>, prebuilt: bool) -> Result<()> {
         };
         let previous = (u.state.clone(), u.message.clone(), u.log_path.clone());
         u.state = "installing".into();
-        u.message = Some(format!("Installation de Sténo {version}… (quelques minutes)"));
+        u.message = Some(format!("Installation de Khairan {version}… (quelques minutes)"));
         u.log_path = Some(log.display().to_string());
         (version, previous)
     };
@@ -98,26 +98,26 @@ pub(crate) async fn install(inner: Arc<Inner>, prebuilt: bool) -> Result<()> {
     .context("installation interrompue")?;
     match res {
         Ok(()) => {
-            // Windows: the verified installer is staged, and runs when Sténo quits or restarts.
+            // Windows: the verified installer is staged, and runs when Khairan quits or restarts.
             let staged = cfg!(windows);
             i.set_update(|u| {
                 u.state = "installed".into();
                 u.message = Some(if staged {
-                    format!("Sténo {version} est prêt : redémarrez Sténo pour l'installer.")
+                    format!("Khairan {version} est prêt : redémarrez Khairan pour l'installer.")
                 } else {
-                    format!("Sténo {version} est installé : redémarrez pour l'utiliser.")
+                    format!("Khairan {version} est installé : redémarrez pour l'utiliser.")
                 });
             });
             let title = match (i.lang() == "en", staged) {
-                (true, true) => format!("Sténo {version} is ready to install"),
-                (true, false) => format!("Sténo {version} is installed"),
-                (false, true) => format!("Sténo {version} est prêt à installer"),
-                (false, false) => format!("Sténo {version} est installé"),
+                (true, true) => format!("Khairan {version} is ready to install"),
+                (true, false) => format!("Khairan {version} is installed"),
+                (false, true) => format!("Khairan {version} est prêt à installer"),
+                (false, false) => format!("Khairan {version} est installé"),
             };
             let body = if staged {
-                i.tr("Redémarrez Sténo pour installer la nouvelle version.", "Restart Sténo to install the new version.")
+                i.tr("Redémarrez Khairan pour installer la nouvelle version.", "Restart Khairan to install the new version.")
             } else {
-                i.tr("Redémarrez Sténo pour utiliser la nouvelle version.", "Restart Sténo to use the new version.")
+                i.tr("Redémarrez Khairan pour utiliser la nouvelle version.", "Restart Khairan to use the new version.")
             };
             i.emit(CoreEvent::Notify { title, body, route: Some("/settings?section=updates".into()) });
             Ok(())

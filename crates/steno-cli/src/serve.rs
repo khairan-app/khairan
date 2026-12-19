@@ -344,11 +344,11 @@ pub(crate) async fn run(core: Core, port: u16, ui: Option<PathBuf>, stop: impl F
         steno_core::i18n::tr(
             core.settings().lang(),
             &format!(
-                "Sténo sert l'API sur http://{addr}/api (en-tête X-Steno-Token : {token}) ; \
+                "Khairan sert l'API sur http://{addr}/api (en-tête X-Steno-Token : {token}) ; \
                  interface : http://{addr}/?backend=http&token={token}"
             ),
             &format!(
-                "Sténo serves the API on http://{addr}/api (X-Steno-Token header: {token}); interface: http://{addr}/?backend=http&token={token}"
+                "Khairan serves the API on http://{addr}/api (X-Steno-Token header: {token}); interface: http://{addr}/?backend=http&token={token}"
             )
         )
     );
@@ -572,13 +572,13 @@ mod tests {
         let error: Value = serde_json::from_str(&answer).unwrap();
         assert_eq!(
             (error["code"].as_str(), error["error"].as_str()),
-            (Some("password_required"), Some("ce fichier Sténo est protégé par un mot de passe"))
+            (Some("password_required"), Some("ce fichier Khairan est protégé par un mot de passe"))
         );
         let body = json!({ "data": steno_core::share::encode_base64(b"hello") }).to_string();
         let (status, answer) = call(port, token, "inspect_meeting_file", body.as_bytes()).await;
         assert_eq!(status, 400, "{answer}");
         let error: Value = serde_json::from_str(&answer).unwrap();
-        assert_eq!(error, json!({ "error": "ce fichier n'est pas un fichier Sténo" }));
+        assert_eq!(error, json!({ "error": "ce fichier n'est pas un fichier Khairan" }));
         server.abort();
     }
 

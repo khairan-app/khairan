@@ -1,7 +1,7 @@
-//! System notifications. A click opens Sténo, on the notification's route when it has one
+//! System notifications. A click opens Khairan, on the notification's route when it has one
 //! (answer ready, summary…).
 //!
-//! - macOS: `tauri-plugin-notification` does not report clicks. Sténo delivers its notifications
+//! - macOS: `tauri-plugin-notification` does not report clicks. Khairan delivers its notifications
 //!   itself (`NSUserNotificationCenter`) and installs one delegate at start-up, which AppKit calls
 //!   on the main thread when a notification is clicked: nothing waits for a click, so an ignored
 //!   notification costs nothing and any number of them stay clickable (#1000). Without a bundle
@@ -12,7 +12,7 @@
 
 use tauri::AppHandle;
 
-/// Click handler for notifications: opens Sténo, on the notification's route if it has one.
+/// Click handler for notifications: opens Khairan, on the notification's route if it has one.
 /// Called once, on the main thread, at start-up.
 pub(crate) fn init(app: &AppHandle) {
     #[cfg(not(target_os = "macos"))]
@@ -59,7 +59,7 @@ pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>
 /// Routes of the notifications delivered by this process, by notification identifier, so a click
 /// can open the right page. Notification Center never says when a notification is removed without
 /// a click, so only the most recent [`Routes::CAPACITY`] are kept: a click on an older one opens
-/// Sténo on its home page.
+/// Khairan on its home page.
 #[cfg(any(target_os = "macos", test))]
 struct Routes {
     next: u64,
@@ -185,7 +185,7 @@ mod mac {
     }
 
     /// A notification was clicked (main thread): removes it from Notification Center and opens
-    /// Sténo on its route.
+    /// Khairan on its route.
     fn clicked(center: &NSUserNotificationCenter, notification: &NSUserNotification) {
         let route = notification.identifier().and_then(|id| ROUTES.lock().ok().and_then(|mut r| r.take(&id.to_string())));
         center.removeDeliveredNotification(notification);

@@ -1,4 +1,4 @@
-// Several meetings checked in the list and shared at once (one archive of Sténo files), then the
+// Several meetings checked in the list and shared at once (one archive of Khairan files), then the
 // archive opened, against the fake backend (mock.ts, whose archives hold JSON instead of a zip).
 import { expect, test, type Download } from '@playwright/test';
 
@@ -38,10 +38,10 @@ test('partager deux réunions en une archive, puis l’ouvrir', async ({ page })
     ...archive,
     files: [...archive.files, { name: 'revue-recue.steno', data: Buffer.from(JSON.stringify(received), 'utf8').toString('base64') }],
   };
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Ouvrir un fichier Sténo…' }).click()]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Ouvrir un fichier Khairan…' }).click()]);
   await chooser.setFiles({ name: 'reunions.zip', mimeType: 'application/zip', buffer: Buffer.from(JSON.stringify(sent), 'utf8') });
   const dialog = page.getByRole('dialog', { name: 'Importer une archive' });
-  await expect(dialog).toContainText('2 fichiers Sténo');
+  await expect(dialog).toContainText('2 fichiers Khairan');
   await expect(dialog).toContainText('Revue reçue');
   await expect(dialog.getByRole('list', { name: 'Fichiers de l’archive' }).getByText('déjà présente', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'Projet des réunions importées' })).toHaveValue('');

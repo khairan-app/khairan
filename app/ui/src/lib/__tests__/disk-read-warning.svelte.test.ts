@@ -1,4 +1,4 @@
-// D-002: choosing an agent whose file reads Sténo does not limit shows a warning, wherever it is
+// D-002: choosing an agent whose file reads Khairan does not limit shows a warning, wherever it is
 // chosen; Claude Code and the local AI show none. Which agents these are comes from the core.
 // D-008: an agent that may write files despite the read-only settings (Antigravity) shows a second
 // warning, and no other agent does.
@@ -89,7 +89,7 @@ describe('warning for an agent that may write files (D-008)', () => {
     await settle();
     expect(writeWarnings()).toEqual(['antigravity']);
     expect(target.textContent).toContain('Antigravity : cet agent peut écrire des fichiers sur votre ordinateur');
-    expect(target.textContent).toContain('les réglages de lecture seule de Sténo ne l’en empêchent pas');
+    expect(target.textContent).toContain('les réglages de lecture seule de Khairan ne l’en empêchent pas');
   });
 
   it.each(['codex', 'grok', 'claude-code', 'local', '', 'unknown'])('does not show for “%s”', async (agent) => {

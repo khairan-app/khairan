@@ -145,8 +145,9 @@ pub(crate) async fn save_extract_file(
     if let Some(p) = &password {
         steno_core::share::crypt::check_password(p).map_err(er)?;
     }
-    let title = steno_core::i18n::tr(st.core.settings().lang(), "Partager l'extrait en fichier Sténo", "Share the extract as a Sténo file");
-    let Some(path) = save_path(&app, title, name, "Sténo", steno_core::share::EXTENSION).await? else { return Ok(None) };
+    let title =
+        steno_core::i18n::tr(st.core.settings().lang(), "Partager l'extrait en fichier Khairan", "Share the extract as a Khairan file");
+    let Some(path) = save_path(&app, title, name, "Khairan", steno_core::share::EXTENSION).await? else { return Ok(None) };
     let core = st.core.clone();
     let target = path.clone();
     tauri::async_runtime::spawn_blocking(move || core.write_extract_file(id, password.as_ref().map(|p| p.as_str()), &target))

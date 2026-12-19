@@ -25,7 +25,7 @@ pub(crate) async fn install_update(window: tauri::WebviewWindow, st: State<'_, A
 
 /// Redémarre l'app (nouvelle version installée par `make install`).
 /// Asynchronous: the restart waits for the core to wind down on Tauri's runtime, as "Quit
-/// Sténo" does (`crate::restart`); the answer comes back before the app restarts.
+/// Khairan" does (`crate::restart`); the answer comes back before the app restarts.
 #[tauri::command]
 pub(crate) async fn restart_app(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>) -> R<()> {
     main_window_only(&window)?;

@@ -277,7 +277,7 @@
     {#if isTauri}<div class="drag" data-tauri-drag-region></div>{/if}
     <div class="brand">
       <span class="logo"><Logo size={20} /></span>
-      <span class="name">Sténo</span>
+      <span class="name">Khairan</span>
       <button
         class="collapse"
         bind:this={sideBtn}
@@ -312,7 +312,7 @@
         </span>
       </a>
     {:else if offer}
-      <a class="live-card offer" href={href('/live')} title={t('{label}. Sténo n’écoute pas encore.', { label: offer.label })}>
+      <a class="live-card offer" href={href('/live')} title={t('{label}. Khairan n’écoute pas encore.', { label: offer.label })}>
         <span class="lc-ic"><Icon name="phone" size={14} /></span>
         <span class="grow">
           <span class="lc-state">{offer.heading}</span>
@@ -387,7 +387,7 @@
     <div class="foot">
       {#if badge}
         {#if badge.kind === 'installed'}
-          <button class="upd installed" onclick={restart} title={t('Redémarrer Sténo pour utiliser la nouvelle version')}><Icon name="refresh" size={13} /><span class="ellipsis">{badge.label}</span></button>
+          <button class="upd installed" onclick={restart} title={t('Redémarrer Khairan pour utiliser la nouvelle version')}><Icon name="refresh" size={13} /><span class="ellipsis">{badge.label}</span></button>
         {:else}
           <a class="upd {badge.kind}" href={href('/settings?section=updates')} title={rail ? badge.label : undefined}>
             {#if badge.kind === 'installing'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="download" size={13} />{/if}

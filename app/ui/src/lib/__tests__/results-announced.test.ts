@@ -200,7 +200,7 @@ describe('the command palette announces its results', () => {
 
     typeIn(box, 'zzzintrouvable');
     await settle(700);
-    // Only "Ask Sténo" and "Search everywhere" are left: no meeting nor command matches.
+    // Only "Ask Khairan" and "Search everywhere" are left: no meeting nor command matches.
     expect(said()).toBe('Aucun résultat pour « zzzintrouvable ».');
   });
 

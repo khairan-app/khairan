@@ -251,12 +251,12 @@ describe('formatShortcut', () => {
 
 describe('stopPhrase', () => {
   it('compose le mot d’appel et le premier verbe d’arrêt', () => {
-    expect(stopPhrase('Sténo', { stop: ["arrête l'écoute", 'termine la réunion'] })).toBe('Sténo, arrête l’écoute');
+    expect(stopPhrase('Khairan', { stop: ["arrête l'écoute", 'termine la réunion'] })).toBe('Khairan, arrête l’écoute');
     expect(stopPhrase('Jarvis', { stop: ['  ', 'stop'] })).toBe('Jarvis, stop');
   });
   it('a des valeurs par défaut', () => {
-    expect(stopPhrase('', null)).toBe('Sténo, arrête l’écoute');
-    expect(stopPhrase('Sténo', { stop: [] })).toBe('Sténo, arrête l’écoute');
+    expect(stopPhrase('', null)).toBe('Khairan, arrête l’écoute');
+    expect(stopPhrase('Khairan', { stop: [] })).toBe('Khairan, arrête l’écoute');
   });
 });
 
@@ -274,8 +274,8 @@ describe('searchPhrase and notePhrase', () => {
   });
   it('fall back on the first configured verb, then on the default', () => {
     expect(searchPhrase('Ada', { search: ['  ', 'fouille'] })).toBe('Ada, fouille');
-    expect(searchPhrase('', null)).toBe('Sténo, cherche');
-    expect(notePhrase(' ', { note: [] })).toBe('Sténo, note');
+    expect(searchPhrase('', null)).toBe('Khairan, cherche');
+    expect(notePhrase(' ', { note: [] })).toBe('Khairan, note');
     setLang('en');
     expect(searchPhrase('Ada', null)).toBe('Ada, search');
     expect(notePhrase('Ada', { note: ['retiens'] })).toBe('Ada, retiens');
@@ -288,12 +288,12 @@ describe('English interface defaults', () => {
 
   it('stopPhrase picks a built-in verb of the interface language', () => {
     setLang('en');
-    expect(stopPhrase('Sténo', { stop: builtinStop })).toBe('Sténo, stop listening');
-    expect(stopPhrase('', null)).toBe('Sténo, stop listening');
-    expect(stopPhrase('Sténo', { stop: ["arrête l'écoute", 'halt'] })).toBe('Sténo, arrête l’écoute');
+    expect(stopPhrase('Khairan', { stop: builtinStop })).toBe('Khairan, stop listening');
+    expect(stopPhrase('', null)).toBe('Khairan, stop listening');
+    expect(stopPhrase('Khairan', { stop: ["arrête l'écoute", 'halt'] })).toBe('Khairan, arrête l’écoute');
     setLang('fr');
-    expect(stopPhrase('Sténo', { stop: ['stop listening', "arrête l'écoute"] })).toBe('Sténo, arrête l’écoute');
-    expect(stopPhrase('Sténo', { stop: ['stop listening'] })).toBe('Sténo, stop listening');
+    expect(stopPhrase('Khairan', { stop: ['stop listening', "arrête l'écoute"] })).toBe('Khairan, arrête l’écoute');
+    expect(stopPhrase('Khairan', { stop: ['stop listening'] })).toBe('Khairan, stop listening');
   });
 
   it('a never-edited consent message follows the interface language', () => {

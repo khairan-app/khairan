@@ -1,4 +1,4 @@
-//! Permissions demandées par Sténo et informations système utiles à l'interface.
+//! Permissions demandées par Khairan et informations système utiles à l'interface.
 //!
 //! macOS : micro, audio du système, accessibilité, calendriers. L'état est remonté par le
 //! sidecar (`permissions`) et gardé dans `runtime.permissions`. Le sidecar sait aussi déclencher

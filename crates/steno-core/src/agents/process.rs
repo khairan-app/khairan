@@ -72,7 +72,7 @@ impl ProcOutput {
         self.failure_as(agent, false, AgentError::exited)
     }
 
-    /// [`ProcOutput::failure`] of a command whose output Sténo cannot read (the custom command):
+    /// [`ProcOutput::failure`] of a command whose output Khairan cannot read (the custom command):
     /// never told apart as a lost session or an exhausted quota, and the end of stdout when
     /// stderr is empty (its output format is unknown).
     pub(crate) fn generic_failure(&self, agent: &'static str) -> AgentError {
@@ -134,7 +134,7 @@ fn kill_group(_pid: Option<u32>, _signal: GroupSignal) {}
 /// Windows: the agent and every process it starts belong to a Job Object created for the run,
 /// which plays the part of the Unix process group. Terminating the job kills them all, and so
 /// does closing its last handle (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), so none outlives the run
-/// even when Sténo itself is killed. There is no SIGTERM for a console program without a
+/// even when Khairan itself is killed. There is no SIGTERM for a console program without a
 /// console: the job is terminated at once, timeout and cancellation included.
 ///
 /// The agent is put in the job right after it starts: a process it started in between (in the
@@ -351,7 +351,7 @@ impl AgentGroup {
     }
 
     /// Kills what is left of the group, reaps the agent and returns its exit status with the
-    /// stderr tail. Bounded so that a process stuck in the kernel cannot hang Sténo.
+    /// stderr tail. Bounded so that a process stuck in the kernel cannot hang Khairan.
     async fn finish(mut self) -> (Option<ExitStatus>, String) {
         self.kill_group_now();
         let status = match tokio::time::timeout(KILL_GRACE, self.child.wait()).await {
@@ -433,7 +433,7 @@ fn spawn_error(program: &std::ffi::OsStr, e: std::io::Error) -> anyhow::Error {
     if cfg!(windows) && e.kind() == std::io::ErrorKind::InvalidInput && is_batch_script(std::path::Path::new(program)) {
         let name = std::path::Path::new(program).file_name().unwrap_or(program).to_string_lossy().into_owned();
         return anyhow::Error::new(e).context(format!(
-            "« {name} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Sténo sans risque ; installez la version native (.exe) de ce CLI"
+            "« {name} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de ce CLI"
         ));
     }
     anyhow::Error::new(e).context("impossible de lancer l'agent")

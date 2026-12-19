@@ -536,7 +536,7 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <p class="text" class:playable={canPlay(meetingId, s.t0, s.private, s.id)} lang={transcriptLang(m.project_id)} onclick={(e) => playSentence(e, s)}>
             {#if s.private}<span class="priv" title={t('Aparté : exclu du compte rendu')}><Icon name="lock" size={11} /> {t('Privé')}</span>{/if}
-            {#if hasNoAudio(meetingId, s.id)}<span class="noaudio" title={t('Phrase reçue dans un fichier Sténo fusionné : elle n’a pas été enregistrée sur cet ordinateur.')}>{t('Pas d’audio pour ce passage')}</span>{/if}
+            {#if hasNoAudio(meetingId, s.id)}<span class="noaudio" title={t('Phrase reçue dans un fichier Khairan fusionné : elle n’a pas été enregistrée sur cet ordinateur.')}>{t('Pas d’audio pour ce passage')}</span>{/if}
             {s.text}
             {#if s.request_id}
               <button class="cmd" onclick={() => setQuery({ tab: 'requests', request: s.request_id })} title={t('Voir la demande')}>

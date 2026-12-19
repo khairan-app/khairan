@@ -50,7 +50,7 @@ fn manifest(kind: &str, sender: &Sender, transcript: bool, meetings: Vec<String>
     })
 }
 
-/// The file written (`plain`), read back as the recipient's Sténo will (what it would refuse is not
+/// The file written (`plain`), read back as the recipient's Khairan will (what it would refuse is not
 /// shared), then protected by `password` when there is one.
 fn finished(plain: Vec<u8>, password: Option<&str>) -> Result<Vec<u8>> {
     share::read(&plain)?;
@@ -145,7 +145,7 @@ impl Core {
         Ok(bytes)
     }
 
-    /// The sender of the files this Sténo writes: the user's name, if they gave one.
+    /// The sender of the files this Khairan writes: the user's name, if they gave one.
     fn share_sender(&self) -> Sender {
         let name = Some(self.settings().profile.name.trim().to_string()).filter(|n| !n.is_empty());
         let me = name.clone().unwrap_or_else(|| crate::i18n::tr(self.inner.lang(), "Expéditeur", "Sender"));
@@ -246,7 +246,7 @@ impl Core {
                 speaker: if own_voice(&s) {
                     sender.me.clone()
                 } else {
-                    // Not renamed: the label itself (`Eux-3`), which the recipient's Sténo shows in
+                    // Not renamed: the label itself (`Eux-3`), which the recipient's Khairan shows in
                     // its own language.
                     names.get(&s.speaker).cloned().unwrap_or_else(|| s.speaker.clone())
                 },
@@ -461,9 +461,9 @@ impl Core {
     pub fn merge_meeting_file(&self, bytes: &[u8], password: Option<&str>, target: &str) -> Result<MergeOutcome> {
         let file = share::read(&share::unlock(bytes, password)?)?;
         if file.project.is_some() {
-            bail!("ce fichier Sténo contient un projet, pas une réunion");
+            bail!("ce fichier Khairan contient un projet, pas une réunion");
         }
-        let meeting = file.meetings.first().context("ce fichier n'est pas un fichier Sténo")?;
+        let meeting = file.meetings.first().context("ce fichier n'est pas un fichier Khairan")?;
         let confidential = self.settings().privacy.title_excluded(&meeting.title);
         let counts = self.inner.db.merge_shared_meeting(&MergedMeeting { manifest: &file.manifest, meeting, target, confidential })?;
         tracing::info!("a .steno file was merged into meeting {target}");
@@ -527,9 +527,9 @@ impl Core {
     /// caller tells them once).
     pub(super) fn import_read_meeting(&self, file: &share::SharedFile, options: &ImportOptions) -> Result<ImportOutcome> {
         if file.project.is_some() {
-            bail!("ce fichier Sténo contient un projet, pas une réunion");
+            bail!("ce fichier Khairan contient un projet, pas une réunion");
         }
-        let meeting = file.meetings.first().context("ce fichier n'est pas un fichier Sténo")?;
+        let meeting = file.meetings.first().context("ce fichier n'est pas un fichier Khairan")?;
         let s = self.settings();
         let fallback_title = crate::i18n::tr(s.lang(), "Réunion importée", "Imported meeting");
         let (outcome, flagged) = self.inner.db.import_shared_meeting(&ImportedMeeting {
@@ -595,7 +595,7 @@ impl Core {
             left_out.push(LeftOutMeeting { meeting_id: m.id, title: m.title, started_at: m.started_at, reason });
         }
         if kept.len() > share::MAX_PROJECT_MEETINGS {
-            bail!("trop de réunions pour un seul fichier Sténo (plus de {})", share::MAX_PROJECT_MEETINGS);
+            bail!("trop de réunions pour un seul fichier Khairan (plus de {})", share::MAX_PROJECT_MEETINGS);
         }
         Ok((kept, left_out))
     }
@@ -703,7 +703,7 @@ impl Core {
     /// caller tells them once).
     pub(super) fn import_read_project(&self, file: &share::SharedFile, options: &ProjectImportOptions) -> Result<ProjectImportOutcome> {
         let Some(project) = &file.project else {
-            bail!("ce fichier Sténo contient une réunion, pas un projet");
+            bail!("ce fichier Khairan contient une réunion, pas un projet");
         };
         let s = self.settings();
         let narrowed;

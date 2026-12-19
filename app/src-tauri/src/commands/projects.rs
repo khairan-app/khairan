@@ -210,12 +210,13 @@ pub(crate) async fn save_project_file(
         steno_core::share::crypt::check_password(p).map_err(er)?;
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let title = steno_core::i18n::tr(st.core.settings().lang(), "Partager le projet en fichier Sténo", "Share the project as a Sténo file");
+    let title =
+        steno_core::i18n::tr(st.core.settings().lang(), "Partager le projet en fichier Khairan", "Share the project as a Khairan file");
     let mut dialog = app.dialog().file().set_title(title).set_file_name(name);
     if let Some(dl) = dirs::download_dir().filter(|d| d.is_dir()) {
         dialog = dialog.set_directory(dl);
     }
-    dialog.add_filter("Sténo", &[steno_core::share::EXTENSION]).save_file(move |f| {
+    dialog.add_filter("Khairan", &[steno_core::share::EXTENSION]).save_file(move |f| {
         let _ = tx.send(f);
     });
     let Some(path) = rx.await.map_err(e)?.and_then(|p| p.into_path().ok()) else { return Ok(None) };

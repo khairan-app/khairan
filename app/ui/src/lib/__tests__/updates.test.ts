@@ -9,7 +9,7 @@ const base: UpdateStatus = {
 
 describe('updateBadge', () => {
   it('signale une nouvelle version, l’installation puis le redémarrage', () => {
-    expect(updateBadge(base)).toEqual({ kind: 'available', label: 'Sténo 0.2.0 est disponible' });
+    expect(updateBadge(base)).toEqual({ kind: 'available', label: 'Khairan 0.2.0 est disponible' });
     expect(updateBadge({ ...base, state: 'installing' })?.kind).toBe('installing');
     expect(updateBadge({ ...base, state: 'installed' })).toEqual({ kind: 'installed', label: 'Redémarrer pour passer à 0.2.0' });
   });

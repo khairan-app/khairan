@@ -511,9 +511,9 @@ fn newer_schema_is_refused() {
     let newer = i64::try_from(MIGRATIONS.len()).unwrap() + 1;
     Db::open(&p).unwrap().with(|c| c.pragma_update(None, "user_version", newer)).unwrap();
     let err = format!("{:#}", Db::open(&p).unwrap_err());
-    assert!(err.contains("version plus récente de Sténo"), "{err}");
+    assert!(err.contains("version plus récente de Khairan"), "{err}");
     assert!(err.contains(&format!("schéma {newer}")), "{err}");
-    // Says the data is still there, so nobody deletes the file to get Sténo to start.
+    // Says the data is still there, so nobody deletes the file to get Khairan to start.
     assert!(err.contains("vos données sont intactes"), "{err}");
     assert!(!err.contains("rusqlite_migration"), "{err}");
     // The startup dialog shows it in English too, with the context the app adds.

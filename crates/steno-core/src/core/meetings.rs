@@ -121,7 +121,7 @@ impl Core {
         Ok(())
     }
 
-    /// Deletes a meeting and what Sténo kept of it elsewhere (run and cache folders, the agent's
+    /// Deletes a meeting and what Khairan kept of it elsewhere (run and cache folders, the agent's
     /// session, its automatic export; the backups are marked outdated), without telling the
     /// windows: the caller emits `MeetingsChanged`, once for a bulk deletion.
     pub(super) fn remove_meeting(&self, id: &str) -> Result<()> {
@@ -305,7 +305,7 @@ impl Core {
     }
 
     /// Modèles de compte rendu (intégrés puis perso).
-    /// Skill « Sténo » et serveur MCP dans les agents de l'utilisateur.
+    /// Skill « Khairan » et serveur MCP dans les agents de l'utilisateur.
     pub async fn steno_skill_status(&self) -> agents::skill::SkillStatus {
         agents::skill::status().await
     }

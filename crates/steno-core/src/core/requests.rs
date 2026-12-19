@@ -231,8 +231,8 @@ pub(crate) fn create_request_in(
             route: None,
         });
     } else if let Some(sum) = &r.summary {
-        let body = if aside { inner.tr("Aparté traité dans Sténo.", "Private request handled in Sténo.") } else { sum.clone() };
-        inner.emit(CoreEvent::Notify { title: "Sténo".into(), body, route: None });
+        let body = if aside { inner.tr("Aparté traité dans Khairan.", "Private request handled in Khairan.") } else { sum.clone() };
+        inner.emit(CoreEvent::Notify { title: "Khairan".into(), body, route: None });
     }
     Ok(r)
 }

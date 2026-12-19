@@ -1,4 +1,4 @@
-//! `local`: Sténo's own local model (`steno-llm`, llama.cpp), for the summaries only.
+//! `local`: Khairan's own local model (`steno-llm`, llama.cpp), for the summaries only.
 //!
 //! No tool, no connector, no session, no network: the request goes in, Markdown comes out. The
 //! helper runs as a separate process at a lower priority, so a crash or an out-of-memory error
@@ -72,7 +72,7 @@ pub(crate) async fn generate(
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<String> {
-    let helper = local_model::helper().context("programme steno-llm introuvable : réinstallez Sténo")?;
+    let helper = local_model::helper().context("programme steno-llm introuvable : réinstallez Khairan")?;
     if !local_model::installed(m) {
         anyhow::bail!("modèle local non téléchargé : Réglages → Agent IA → Modèle local");
     }
@@ -139,7 +139,7 @@ impl AgentAdapter for Local {
         let helper = local_model::helper();
         let installed = local_model::catalog().1.into_iter().find(local_model::installed);
         let error = if helper.is_none() {
-            Some("programme steno-llm introuvable : réinstallez Sténo".to_string())
+            Some("programme steno-llm introuvable : réinstallez Khairan".to_string())
         } else if installed.is_none() {
             Some("modèle local non téléchargé : Réglages → Agent IA → Modèle local".to_string())
         } else {

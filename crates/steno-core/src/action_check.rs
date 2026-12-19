@@ -1,6 +1,6 @@
 //! Check of a project's open actions by the agent (issue #116), read-only: for each action,
 //! the agent looks through the project's readable sources (repositories, connectors) and
-//! proposes a status with its evidence. Sténo never closes an action by itself: the user
+//! proposes a status with its evidence. Khairan never closes an action by itself: the user
 //! confirms or dismisses each suggestion.
 
 use crate::agents::ToolAccess;

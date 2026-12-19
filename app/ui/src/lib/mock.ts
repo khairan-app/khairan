@@ -31,7 +31,7 @@ import { linkKey, linkScore } from './editor/linkMatch';
 import { LINK_KINDS, referenceText, scanReferences } from './references';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
-// Skill « Sténo » simulé : pas encore installé.
+// Skill « Khairan » simulé : pas encore installé.
 // `?mcpStale`: Claude Code runs a former `steno` (moved or deleted), and OpenCode is present.
 const mcpStale = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mcpStale');
 const skillStatus: SkillStatus = {
@@ -89,7 +89,7 @@ function silentWavUrl(seconds: number): string {
 }
 
 // Excerpt of the core list (`crates/steno-core/src/wake/forbidden_fr.txt`): neighbours of
-// « Sténo », then of « Scribe » (the former default, still a possible wake word).
+// « Khairan », then of « Scribe » (the former default, still a possible wake word).
 const BANNED_VARIANTS: Record<string, string> = {
   stenographie: 'Mot courant en français (liste intégrée).',
   creneau: 'Mot courant en réunion de dev (liste intégrée).',
@@ -609,7 +609,7 @@ export function createMockBackend(): Backend {
     // Politique lecture seule : toute demande de publication est refusée.
     if (/\b(poste|publie|envoie|partage)\b/i.test(q) && it !== 'note') {
       req.status = 'refused';
-      req.error = 'Demande refusée : Sténo ne publie rien à l’extérieur (lecture seule).';
+      req.error = 'Demande refusée : Khairan ne publie rien à l’extérieur (lecture seule).';
       req.finished_at = iso(new Date());
       setTimeout(() => { emit('steno://request', req); emitLive(); }, 50);
       return clone(req);
@@ -639,7 +639,7 @@ export function createMockBackend(): Backend {
         req.summary = 'Note ajoutée.';
         if (store) liveNote(store, q.replace(/^note\s*:?\s*/i, ''), 'text').source = 'voice';
       } else if (it === 'history') {
-        req.answer_md = `D'après vos réunions des 30 derniers jours :\n\n- **Daily CYGNE** (aujourd'hui) : pagination par 500 pour le batch de stations (APP-1251).\n- **Revue d'architecture** (hier) : export Brindille par fichier SFTP quotidien.\n\n_Recherche effectuée via le serveur MCP Sténo._`;
+        req.answer_md = `D'après vos réunions des 30 derniers jours :\n\n- **Daily CYGNE** (aujourd'hui) : pagination par 500 pour le batch de stations (APP-1251).\n- **Revue d'architecture** (hier) : export Brindille par fichier SFTP quotidien.\n\n_Recherche effectuée via le serveur MCP Khairan._`;
         req.summary = 'Deux réunions pertinentes trouvées.';
         req.tools_used = ['steno.search_meetings', 'steno.get_report'];
       } else if (/numéro de cadre/i.test(q)) {
@@ -665,7 +665,7 @@ export function createMockBackend(): Backend {
     const seg = pushSegment(store, speaker, text, priv);
     const det = speaker === 'Moi' && !priv ? wakeDetect(text) : null;
     if (det?.detected && det.intent === 'stop') {
-      // « Sténo, arrête l'écoute » : seule façon, avec le bouton et le raccourci, de terminer.
+      // « Khairan, arrête l'écoute » : seule façon, avec le bouton et le raccourci, de terminer.
       const now = iso(new Date());
       const req: Request = {
         id: `req-${++reqSeq}`, meeting_id: store.meeting.id, created_at: now, origin: 'voice', intent: 'stop',
@@ -869,7 +869,7 @@ export function createMockBackend(): Backend {
 
   // --- Mini TOML (import/export des réglages) ---
   function toToml(s: Settings): string {
-    const out: string[] = ['# Réglages Sténo — sans chemins ni données personnelles', ''];
+    const out: string[] = ['# Réglages Khairan — sans chemins ni données personnelles', ''];
     const val = (v: unknown): string =>
       Array.isArray(v) ? `[${v.map(val).join(', ')}]` : typeof v === 'string' ? JSON.stringify(v) : String(v);
     const isTableArray = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((x) => x !== null && typeof x === 'object');
@@ -1224,7 +1224,7 @@ export function createMockBackend(): Backend {
     } catch {
       // Not base64 or not JSON: not a file of this fake backend.
     }
-    throw 'Ce fichier n’est pas un fichier Sténo.';
+    throw 'Ce fichier n’est pas un fichier Khairan.';
   }
   // A file protected by a password: the fake backend keeps the inner file as is (base64) with the
   // SHA-256 of the password, and answers like the core (the code `password_required` without a
@@ -1251,7 +1251,7 @@ export function createMockBackend(): Backend {
       // Not a protected file of this fake backend: read as a plain one.
     }
     if (!locked) return data;
-    if (typeof password !== 'string') throw { message: 'Ce fichier Sténo est protégé par un mot de passe.', code: 'password_required' };
+    if (typeof password !== 'string') throw { message: 'Ce fichier Khairan est protégé par un mot de passe.', code: 'password_required' };
     checkPassword(password);
     if ((await sha256(password)) !== locked.check) throw 'Mot de passe incorrect ou fichier endommagé.';
     return locked.file;
@@ -1362,9 +1362,9 @@ export function createMockBackend(): Backend {
     }
     if (json?.format === 'steno-mock-archive') return json as MockArchive;
     if (json?.format === 'steno-mock' || json?.format === 'steno-mock-locked') {
-      throw 'Ce fichier est un fichier Sténo, pas une archive : renommez-le en .steno pour l’ouvrir.';
+      throw 'Ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l’ouvrir.';
     }
-    throw 'Ce fichier n’est pas une archive de fichiers Sténo.';
+    throw 'Ce fichier n’est pas une archive de fichiers Khairan.';
   }
   const isLocked = (data: string) => {
     try {
@@ -2867,7 +2867,7 @@ export function createMockBackend(): Backend {
     },
     import_meeting_file: async (a) => {
       const file = readStenoFile(await unlockStenoFile(a.data as string, a.password));
-      if (file.kind === 'project') throw 'Ce fichier Sténo contient un projet, pas une réunion.';
+      if (file.kind === 'project') throw 'Ce fichier Khairan contient un projet, pas une réunion.';
       const out = importMockMeeting(file, a.projectId ? Number(a.projectId) : null, !!a.confidential, !!a.update);
       if (out.status !== 'existing') emit('steno://meetings', null);
       return out;
@@ -2875,7 +2875,7 @@ export function createMockBackend(): Backend {
     // Merged into one of the user's meetings (as the core does: what it does not have yet is added).
     merge_meeting_file: async (a) => {
       const file = readStenoFile(await unlockStenoFile(a.data as string, a.password));
-      if (file.kind === 'project') throw 'Ce fichier Sténo contient un projet, pas une réunion.';
+      if (file.kind === 'project') throw 'Ce fichier Khairan contient un projet, pas une réunion.';
       const s = find(a.meetingId as string);
       if (s.meeting.status === 'live') throw 'La réunion est encore en cours.';
       if (s.meeting.status === 'planned') throw 'Cette réunion n’a pas encore eu lieu.';
@@ -2902,13 +2902,13 @@ export function createMockBackend(): Backend {
     },
     import_project_file: async (a) => {
       const file = readStenoFile(await unlockStenoFile(a.data as string, a.password));
-      if (file.kind !== 'project') throw 'Ce fichier Sténo contient une réunion, pas un projet.';
+      if (file.kind !== 'project') throw 'Ce fichier Khairan contient une réunion, pas un projet.';
       let project: ProjectDetail;
       if (a.projectId) {
         project = findProject(a.projectId);
         if (project.archived) throw 'Ce projet est archivé.';
       } else {
-        // As `import_project`: the template's format only when this Sténo knows it.
+        // As `import_project`: the template's format only when this Khairan knows it.
         const tpl = file.project.template && templatesList().some((x) => x.id === file.project.template) ? file.project.template : null;
         project = handlers.create_project({ name: file.project.name }) as ProjectDetail;
         project = handlers.update_project({ id: project.id, name: file.project.name, context: file.project.context, template: tpl, language: file.project.language }) as ProjectDetail;
@@ -3065,9 +3065,9 @@ export function createMockBackend(): Backend {
     save_selection_archive: () => null,
     inspect_archive: async (a) => {
       const archive = readMockArchive(a.data as string);
-      if (!archive.files.length) throw 'Aucun fichier Sténo dans cette archive.';
+      if (!archive.files.length) throw 'Aucun fichier Khairan dans cette archive.';
       if (archive.files.some((f) => isLocked(f.data)) && typeof a.password !== 'string') {
-        throw { message: 'Ce fichier Sténo est protégé par un mot de passe.', code: 'password_required' };
+        throw { message: 'Ce fichier Khairan est protégé par un mot de passe.', code: 'password_required' };
       }
       // The password must open the first protected file; a later one it does not open is listed.
       let unlocked = false;
@@ -3300,7 +3300,7 @@ export function createMockBackend(): Backend {
       const p = findProject(a.id);
       const q = (v: string) => JSON.stringify(v);
       return [
-        '# Modèle de projet Sténo (sans dépôts, connecteurs, documents ni réunions)',
+        '# Modèle de projet Khairan (sans dépôts, connecteurs, documents ni réunions)',
         `name = ${q(p.name)}`, `context = ${q(p.context)}`,
         ...(p.template ? [`template = ${q(p.template)}`] : []), ...(p.language ? [`language = ${q(p.language)}`] : []),
         ...(p.correlation ? [`correlation = ${q(p.correlation)}`] : []), `confidential = ${!!p.confidential}`,
@@ -3347,7 +3347,7 @@ export function createMockBackend(): Backend {
       const acts = ms.flatMap((m) => m.actions);
       const line = (x: Action) => `- ${x.owner ? `**${x.owner}** — ` : ''}${x.text}`;
       return [
-        `# ${p.name}`, '', '_Exporté de Sténo_',
+        `# ${p.name}`, '', '_Exporté de Khairan_',
         ...(p.context ? ['', '## Contexte de base', '', p.context] : []),
         '', '## Actions en attente', '', ...acts.filter((x) => x.status === 'open').map(line),
         '', '## Décisions', '', ...ms.flatMap((m) => m.decisions).filter((d) => !d.replaced_in).map((d) => `- ${d.text}`),
@@ -3685,6 +3685,7 @@ export function createMockBackend(): Backend {
       if (!w) return { accepted: [], rejected: [] };
       const cands = new Set<string>([w, w.replace(/e$/, ''), w.replace(/c/g, 'k'), w + 's', w.replace(/i/g, 'y')]);
       if (w === 'steno') ['stenos', 'esteno', 'stenau', 'stenot', 'creneau', 'scenario', 'stylo'].forEach((x) => cands.add(x));
+      if (w === 'khairan') ['kairan', 'khairane', 'kairane', 'creneau', 'scenario'].forEach((x) => cands.add(x));
       return checkVariants(w, [...cands]);
     },
     check_variants: (a) => checkVariants(String(a.word), (a.variants as string[]) ?? []),
@@ -3709,7 +3710,7 @@ export function createMockBackend(): Backend {
             {
               name: 'Session',
               status: 'warn',
-              message: 'Wayland : les raccourcis globaux de Sténo sont indisponibles',
+              message: 'Wayland : les raccourcis globaux de Khairan sont indisponibles',
               fix: 'Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/steno-app --toggle » (démarrer/arrêter l’écoute), « /usr/bin/steno-app --aside » (aparté), « /usr/bin/steno-app --note » (note rapide).',
             },
           ]
@@ -3722,7 +3723,7 @@ export function createMockBackend(): Backend {
         : [
             { name: 'Microphone', status: 'ok', message: 'Autorisé.', fix: null },
             { name: 'Audio du système', status: 'warn', message: 'Pas encore demandé.', fix: 'Démarrez une réunion : macOS affichera la demande « Enregistrement audio du système ».' },
-            { name: 'Accessibilité', status: 'error', message: 'Refusée : le titre des appels (Teams, Slack, Zoom…) ne sera pas lu.', fix: 'Réglages Système → Confidentialité et sécurité → Accessibilité → cochez Sténo.' },
+            { name: 'Accessibilité', status: 'error', message: 'Refusée : le titre des appels (Teams, Slack, Zoom…) ne sera pas lu.', fix: 'Réglages Système → Confidentialité et sécurité → Accessibilité → cochez Khairan.' },
           ];
       const items: DoctorItem[] = [
         ...system,
@@ -3761,7 +3762,7 @@ export function createMockBackend(): Backend {
     open_permission_settings: (a) => {
       const k = String(a.kind) as PermissionKind;
       if (!(k in permissions)) throw `Permission inconnue : ${k}`;
-      // Simule l'utilisateur qui coche Sténo dans les Réglages Système.
+      // Simule l'utilisateur qui coche Khairan dans les Réglages Système.
       setTimeout(() => (permissions[k] = 'granted'), 1200);
       return null;
     },
@@ -3844,11 +3845,11 @@ export function createMockBackend(): Backend {
       if (!updateStatus.available) throw 'Aucune nouvelle version à installer.';
       if (!updateStatus.can_install && !(a.prebuilt && updateStatus.prebuilt_fallback)) throw updateStatus.message ?? 'Installation impossible.';
       updateStatus.state = 'installing';
-      updateStatus.message = `Installation de Sténo ${updateStatus.latest}… (quelques minutes)`;
+      updateStatus.message = `Installation de Khairan ${updateStatus.latest}… (quelques minutes)`;
       emitUpdate();
       setTimeout(() => {
         updateStatus.state = 'installed';
-        updateStatus.message = `Sténo ${updateStatus.latest} est installé : redémarrez pour l'utiliser.`;
+        updateStatus.message = `Khairan ${updateStatus.latest} est installé : redémarrez pour l'utiliser.`;
         emitUpdate();
       }, 1500);
       return null;

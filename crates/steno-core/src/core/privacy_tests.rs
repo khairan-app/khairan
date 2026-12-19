@@ -1084,7 +1084,7 @@ fn unreadable_dismissed_suggestions_are_kept() {
     assert_eq!(core.db().get_runtime("project_suggestions_dismissed").unwrap().unwrap().0, "pas du JSON");
 }
 
-/// Answers Sténo gives by itself are in the language of the settings.
+/// Answers Khairan gives by itself are in the language of the settings.
 #[test]
 fn direct_answers_follow_the_language() {
     for (lang, expected) in [

@@ -689,7 +689,7 @@ fn unmark(line: &str) -> String {
     s.replace("__", "").replace(['*', '`'], "")
 }
 
-/// The keys of a YAML front matter that Sténo reads (see [`metadata`]), plus the list items of
+/// The keys of a YAML front matter that Khairan reads (see [`metadata`]), plus the list items of
 /// `attendees` or `participants`. One `key: value` per line; a value may be quoted. Anything else is
 /// ignored.
 fn front_matter(yaml: &str, t: &mut Transcript) {
@@ -721,7 +721,7 @@ fn unquote(value: &str) -> &str {
     value.trim().trim_matches(|c| c == '"' || c == '\'').trim()
 }
 
-/// Reads one `key: value` of a file's metadata into `t`; `false` when the key is not one Sténo
+/// Reads one `key: value` of a file's metadata into `t`; `false` when the key is not one Khairan
 /// reads. Keys, lowercase with `_` or spaces: `title`; `date`, `created`, `created_at`, `start`,
 /// `start_time` or `started_at` (the start of the meeting, [`front_date`]); `id`, `meeting_id`,
 /// `uid` or `document_id` (the meeting's id in its tool); `granola_id` (a Granola note's id) and

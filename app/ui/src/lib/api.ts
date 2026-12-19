@@ -79,7 +79,7 @@ export function httpErrorMessage(status: number, body: string): string {
   } catch {
     // Corps non JSON.
   }
-  return body.trim() || t('Erreur {status} du serveur Sténo.', { status });
+  return body.trim() || t('Erreur {status} du serveur Khairan.', { status });
 }
 
 /**
@@ -189,7 +189,7 @@ export function httpBackend(base = '', token = httpToken()): Backend {
           body: JSON.stringify(args ?? {}),
         });
       } catch {
-        throw new Error(t('Serveur Sténo injoignable.'));
+        throw new Error(t('Serveur Khairan injoignable.'));
       }
       const text = await res.text();
       if (!res.ok) throw new ApiError(httpErrorMessage(res.status, text), httpErrorCode(text));
@@ -522,7 +522,7 @@ export const api = {
   deleteContextFile: (fileId: number) => call<null>('delete_context_file', { fileId }),
   listReportTemplates: () => call<ReportTemplate[]>('list_report_templates'),
   stenoSkillStatus: () => call<SkillStatus>('steno_skill_status'),
-  /** Copie le skill « Sténo » dans les agents présents et déclare le serveur MCP `steno`. */
+  /** Copie le skill « Khairan » dans les agents présents et déclare le serveur MCP `steno`. */
   installStenoSkill: () => call<SkillStatus>('install_steno_skill'),
   /** Format proposé par l'agent à partir d'un compte rendu collé (à relire, non enregistré). */
   templateFromExample: (example: string) => call<TemplateDraft>('template_from_example', { example }),
@@ -552,7 +552,7 @@ export const api = {
   /** The `.steno` file at `path`, read by the core (bounded): its content and what it holds; nothing is written. */
   openMeetingFile: (path: string, password?: string) =>
     call<OpenedMeetingFile>('open_meeting_file', password ? { path, password } : { path }),
-  /** App: the `.steno` files the OS asked Sténo to open since the last call (taken once). */
+  /** App: the `.steno` files the OS asked Khairan to open since the last call (taken once). */
   takeOpenedFiles: () => call<string[]>('take_opened_files'),
   /** App: the audio or video file picked in the system's dialog; `null` when cancelled, and outside the app. */
   pickRecording: () => call<string | null>('pick_recording'),

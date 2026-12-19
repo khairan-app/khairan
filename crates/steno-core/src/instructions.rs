@@ -84,7 +84,7 @@ pub(crate) fn build(s: &Settings) -> Instructions {
     Instructions { markdown: fill(&read_override("INSTRUCTIONS.md", INSTRUCTIONS), s) }
 }
 
-/// Random part of this process's markers. A request also carries text Sténo did not write (a
+/// Random part of this process's markers. A request also carries text Khairan did not write (a
 /// transcript, a calendar title, a document, an imported setting): none of it can hold a
 /// marker, since the value is never shown and is gone once the request is expanded.
 fn marker_key() -> &'static str {
@@ -136,7 +136,7 @@ mod tests {
         }
     }
 
-    /// The common instructions name every procedure Sténo ships, and no single call app or
+    /// The common instructions name every procedure Khairan ships, and no single call app or
     /// operating system: they are sent with every meeting, whatever the app and the computer.
     #[test]
     fn instructions_name_every_procedure_and_no_platform() {
@@ -194,7 +194,7 @@ mod tests {
         assert!(procedure.contains("```"), "the procedure holds a fence that would close a data block");
         assert_eq!(out.matches(procedure.trim()).count(), 1, "expanded once");
         let (before, after) = out.split_once(procedure.trim()).unwrap();
-        assert!(before.ends_with("## Procédure\n"), "at the marker Sténo placed");
+        assert!(before.ends_with("## Procédure\n"), "at the marker Khairan placed");
         assert!(before.contains(&title) && after.contains(&transcript), "untrusted text left as written");
         assert!(!out.contains("Procédure : recherche croisée"), "no procedure the request did not ask for");
         assert!(!out.contains(super::marker_key()), "the key never leaves with the request");

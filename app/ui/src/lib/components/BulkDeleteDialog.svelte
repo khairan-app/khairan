@@ -107,12 +107,12 @@
       ? []
       : withMeetings
         ? [tn(m, 'Leur réunion (transcription, compte rendu, notes de réunion) sera supprimée définitivement.', 'Leurs {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimées définitivement.')]
-        : [tn(m, 'Leur réunion reste dans Sténo, sans projet.', 'Leurs {n} réunions restent dans Sténo, sans projet.')];
+        : [tn(m, 'Leur réunion reste dans Khairan, sans projet.', 'Leurs {n} réunions restent dans Khairan, sans projet.')];
     return [
       ...meetings,
       tn(n, 'Le contexte et les documents du projet sont supprimés.', 'Le contexte et les documents des projets sont supprimés.'),
       // The preview does not count them: true whether there are some or not.
-      tn(n, 'Les notes rangées dans ce projet restent dans Sténo, sans projet.', 'Les notes rangées dans ces projets restent dans Sténo, sans projet.'),
+      tn(n, 'Les notes rangées dans ce projet restent dans Khairan, sans projet.', 'Les notes rangées dans ces projets restent dans Khairan, sans projet.'),
     ];
   });
 
@@ -160,7 +160,7 @@
       {#if projects}
         <fieldset class="choice">
           <legend class="small muted">{t('Leurs réunions')}</legend>
-          <label class="check"><input type="radio" name="bulk-meetings" checked={!withMeetings} onchange={() => choose(false)} /> {t('Les garder dans Sténo, sans projet')}</label>
+          <label class="check"><input type="radio" name="bulk-meetings" checked={!withMeetings} onchange={() => choose(false)} /> {t('Les garder dans Khairan, sans projet')}</label>
           <label class="check"><input type="radio" name="bulk-meetings" checked={withMeetings} onchange={() => choose(true)} /> {t('Les supprimer aussi')}</label>
         </fieldset>
       {/if}

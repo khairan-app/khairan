@@ -11,22 +11,22 @@ afterEach(() => {
 // WCAG 2.4.2: each screen gives the window its own title.
 describe('documentTitle', () => {
   it('names the main section, in the interface language', () => {
-    expect(documentTitle(parseHash('#/projects'))).toBe('Projets — Sténo');
-    expect(documentTitle(parseHash('#/meetings/daily-cygne?tab=report'))).toBe('Réunions — Sténo');
-    expect(documentTitle(parseHash(''))).toBe('Aujourd’hui — Sténo');
-    expect(documentTitle(parseHash('#/search'))).toBe('Recherche — Sténo');
+    expect(documentTitle(parseHash('#/projects'))).toBe('Projets — Khairan');
+    expect(documentTitle(parseHash('#/meetings/daily-cygne?tab=report'))).toBe('Réunions — Khairan');
+    expect(documentTitle(parseHash(''))).toBe('Aujourd’hui — Khairan');
+    expect(documentTitle(parseHash('#/search'))).toBe('Recherche — Khairan');
     setLang('en');
-    expect(documentTitle(parseHash('#/projects'))).toBe('Projects — Sténo');
+    expect(documentTitle(parseHash('#/projects'))).toBe('Projects — Khairan');
   });
 
   it('names the settings page being shown', () => {
-    expect(documentTitle(parseHash('#/settings'))).toBe('Agent IA — Sténo');
-    expect(documentTitle(parseHash('#/settings?section=privacy'))).toBe('Confidentialité — Sténo');
-    expect(documentTitle(parseHash('#/settings?section=nope'))).toBe('Réglages — Sténo');
+    expect(documentTitle(parseHash('#/settings'))).toBe('Agent IA — Khairan');
+    expect(documentTitle(parseHash('#/settings?section=privacy'))).toBe('Confidentialité — Khairan');
+    expect(documentTitle(parseHash('#/settings?section=nope'))).toBe('Réglages — Khairan');
   });
 
   it('falls back to the home, as the router does, for an unknown section', () => {
-    expect(documentTitle(parseHash('#/nowhere'))).toBe('Aujourd’hui — Sténo');
+    expect(documentTitle(parseHash('#/nowhere'))).toBe('Aujourd’hui — Khairan');
   });
 });
 

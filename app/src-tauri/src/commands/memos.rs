@@ -142,7 +142,7 @@ pub(crate) async fn save_memo_file(window: tauri::WebviewWindow, app: AppHandle,
 
 /// Opens an attachment in the system's default app: the core writes a temporary copy (private
 /// folder, cleaned name, documents and media only), opened here from Rust (the interface's opener
-/// only opens web links). The copies are removed when Sténo quits.
+/// only opens web links). The copies are removed when Khairan quits.
 #[tauri::command]
 pub(crate) async fn open_memo_file(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>, id: i64) -> R<()> {
     main_window_only(&window)?;
