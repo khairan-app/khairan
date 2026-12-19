@@ -148,11 +148,13 @@ ui: app/ui/node_modules
 # the flag off the build scripts and the rest of the workspace (not in .cargo/config.toml), and
 # sherpa-onnx's build script downloads its archive itself (or reads SHERPA_ONNX_ARCHIVE_DIR).
 ifeq ($(UNAME),Linux)
-RUST_SIDECAR := steno-audio-linux
+RUST_SIDECAR := khairan-audio-linux
+RUST_SIDECAR_BIN := steno-audio-linux
 RUST_SIDECAR_ENV := SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR)
 RUST_SIDECAR_DIR := target/$(PROFILE)
 else ifneq ($(EXE),)
-RUST_SIDECAR := steno-audio-windows --target $(TRIPLE)
+RUST_SIDECAR := khairan-audio-windows --target $(TRIPLE)
+RUST_SIDECAR_BIN := steno-audio-windows
 RUST_SIDECAR_ENV := RUSTFLAGS="$$RUSTFLAGS -C target-feature=+crt-static"
 RUST_SIDECAR_DIR := target/$(TRIPLE)/$(PROFILE)
 endif
@@ -179,7 +181,7 @@ endif
 sidecar:
 	$(RUST_SIDECAR_ENV) cargo build $(CARGO_PROFILE) -p $(RUST_SIDECAR) --locked
 	mkdir -p app/src-tauri/binaries
-	cp $(RUST_SIDECAR_DIR)/$(firstword $(RUST_SIDECAR))$(EXE) $(SIDECAR)
+	cp $(RUST_SIDECAR_DIR)/$(RUST_SIDECAR_BIN)$(EXE) $(SIDECAR)
 else
 sidecar: sidecar-placeholder
 endif
