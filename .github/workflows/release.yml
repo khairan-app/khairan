@@ -112,7 +112,7 @@ jobs:
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           FILE="Steno-$VERSION-macos-arm64.tar.gz"
           mkdir -p dist/pkg
-          cp -R target/release/bundle/macos/Steno.app dist/pkg/
+          cp -R target/release/bundle/macos/Khairan.app dist/pkg/
           cp target/release/steno dist/pkg/
           # The installer signs with the same script as `make install` (covered by the
           # attestation, like the rest of the archive).
@@ -123,15 +123,15 @@ jobs:
           # stay with the copy the installer puts in /Applications (before signing: the
           # signature seals Contents/Resources).
           cp LICENSE NOTICE.md dist/pkg/
-          cp LICENSE NOTICE.md dist/pkg/Steno.app/Contents/Resources/
+          cp LICENSE NOTICE.md dist/pkg/Khairan.app/Contents/Resources/
           # Ad hoc signature only: the installer signs again on the user's Mac.
-          codesign --force --deep --options runtime --entitlements dist/pkg/Steno.entitlements --sign - dist/pkg/Steno.app
+          codesign --force --deep --options runtime --entitlements dist/pkg/Steno.entitlements --sign - dist/pkg/Khairan.app
           # Under the hardened runtime the helpers still start: every library they load is allowed.
-          codesign -d -v dist/pkg/Steno.app 2>&1 | grep -q 'flags=.*runtime' || { echo "::error::no hardened runtime"; exit 1; }
-          dist/pkg/Steno.app/Contents/MacOS/steno-audio --version
-          dist/pkg/Steno.app/Contents/MacOS/steno-llm --version
-          tar -C dist/pkg -czf "dist/$FILE" Steno.app steno local-signing.sh Steno.entitlements LICENSE NOTICE.md
-          for F in LICENSE NOTICE.md Steno.app/Contents/Resources/LICENSE Steno.app/Contents/Resources/NOTICE.md; do
+          codesign -d -v dist/pkg/Khairan.app 2>&1 | grep -q 'flags=.*runtime' || { echo "::error::no hardened runtime"; exit 1; }
+          dist/pkg/Khairan.app/Contents/MacOS/steno-audio --version
+          dist/pkg/Khairan.app/Contents/MacOS/steno-llm --version
+          tar -C dist/pkg -czf "dist/$FILE" Khairan.app steno local-signing.sh Steno.entitlements LICENSE NOTICE.md
+          for F in LICENSE NOTICE.md Khairan.app/Contents/Resources/LICENSE Khairan.app/Contents/Resources/NOTICE.md; do
             tar -tzf "dist/$FILE" | grep -qx "$F" || { echo "::error::$F is missing from the archive"; exit 1; }
           done
           echo "file=dist/$FILE" >> "$GITHUB_OUTPUT"
