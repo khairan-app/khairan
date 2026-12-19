@@ -23,7 +23,7 @@ describe('detectWake', () => {
   });
 
   it('reconnaît l’arrêt de l’écoute, avec ou sans accents ni apostrophe typographique', () => {
-    for (const t of ["Khairan, arrête l'écoute.", 'Khairan arrête l’écoute', 'steno, ARRETE L’ECOUTE !', 'Khairan, termine la réunion.', 'Khairan, fin de la réunion']) {
+    for (const t of ["Khairan, arrête l'écoute.", 'Khairan arrête l’écoute', 'khairan, ARRETE L’ECOUTE !', 'Khairan, termine la réunion.', 'Khairan, fin de la réunion']) {
       expect(detectWake(t, voice()).intent, t).toBe('stop');
     }
     expect(detectWake("Khairan, arrête l'écoute.", voice()).query).toBeNull();
@@ -35,7 +35,7 @@ describe('detectWake', () => {
 
   it('accepte le mot d’appel en deuxième position et les variantes', () => {
     expect(detectWake('Ok Khairan, résume', voice()).intent).toBe('recap');
-    expect(detectWake('Sténau, note : vérifier le quota', voice()).intent).toBe('note');
+    expect(detectWake('Khairane, note : vérifier le quota', voice()).intent).toBe('note');
   });
 
   it('ne garde aucune variante de l’ancien nom « Scribe » dans les réglages par défaut', () => {
