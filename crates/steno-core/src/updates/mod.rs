@@ -41,12 +41,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Public repository whose releases are followed.
-pub(crate) const REPO: &str = "GetSteno/Steno";
-/// Where Khairan was published up to 1.0.1 (`docs/decisions.md`, D-010 and D-011). It stays frozen
-/// at 1.0.2, a copy of the release that moves installs to [`REPO`]: older apps find that version
-/// there, an app that cannot reach [`REPO`] still checks it, and a source clone that fetches from
-/// it is moved to [`REPO`] at its next update.
-pub(crate) const LEGACY_REPO: &str = "NakileSolutions/Steno";
+pub(crate) const REPO: &str = "khairan-app/khairan";
+/// Previous public repository (`GetSteno/Steno`, D-015): older clones move to [`REPO`] at their
+/// next update, and an app that cannot reach [`REPO`] still checks it.
+pub(crate) const LEGACY_REPO: &str = "GetSteno/Steno";
+/// All previous repositories that move to [`REPO`] on update.
+pub(crate) const LEGACY_REPOS: &[&str] = &[LEGACY_REPO, "NakileSolutions/Steno"];
 /// Version de ce binaire.
 pub(crate) const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
@@ -88,17 +88,17 @@ fn github_path(url: &str) -> Option<(usize, &str)> {
     Some((start, path.strip_suffix(".git").unwrap_or(path)))
 }
 
-/// Official repository address: [`REPO`] or [`LEGACY_REPO`] on GitHub (see [`github_path`]).
+/// Official repository address: [`REPO`] or any of [`LEGACY_REPOS`] on GitHub (see [`github_path`]).
 pub(crate) fn official_remote(url: &str) -> bool {
-    github_path(url).is_some_and(|(_, path)| path.eq_ignore_ascii_case(REPO) || path.eq_ignore_ascii_case(LEGACY_REPO))
+    github_path(url).is_some_and(|(_, path)| path.eq_ignore_ascii_case(REPO) || LEGACY_REPOS.iter().any(|r| path.eq_ignore_ascii_case(r)))
 }
 
-/// The address of [`REPO`] that replaces `url` when `url` is the address of [`LEGACY_REPO`]: same
-/// protocol, user, port and suffix. `None` for any other address.
+/// The address of [`REPO`] that replaces `url` when `url` is the address of a legacy repository in
+/// [`LEGACY_REPOS`]: same protocol, user, port and suffix. `None` for any other address.
 pub(crate) fn moved_remote(url: &str) -> Option<String> {
     let u = url.trim();
     let (start, path) = github_path(u)?;
-    if !path.eq_ignore_ascii_case(LEGACY_REPO) {
+    if !LEGACY_REPOS.iter().any(|r| path.eq_ignore_ascii_case(r)) {
         return None;
     }
     Some(format!("{}{REPO}{}", u.get(..start)?, u.get(start + path.len()..)?))
@@ -188,7 +188,7 @@ const MAX_RELEASE_DATE_BYTES: usize = 64;
 /// line breaks written `\n` and cut to their limit, its date only when it is an RFC 3339 time.
 fn release_page(url: &str) -> Option<String> {
     let url = crate::inbound::url::checked_url(url, MAX_RELEASE_URL_BYTES, &["https"])?;
-    let ours = [REPO, LEGACY_REPO].iter().any(|repo| {
+    let ours = [REPO].into_iter().chain(LEGACY_REPOS.iter().copied()).any(|repo| {
         let releases = format!("https://github.com/{repo}/releases/");
         url.get(..releases.len()).is_some_and(|start| start.eq_ignore_ascii_case(&releases))
     });

@@ -1,25 +1,25 @@
 <p align="center"><img src="app/src-tauri/icons/128x128.png" width="96" alt=""></p>
 
-# Sténo
+# Khairan
 
 *[English](README.md) · Français*
 
 **Vos notes et vos réunions, au même endroit, sur votre ordinateur.**
 
-Sténo garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
+Khairan garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
 sur votre Mac ou votre ordinateur Linux (Debian, Ubuntu).
 
 Les notes passent d’abord. L’écran d’accueil, « Aujourd’hui », commence par un champ pour noter une
 idée, puis montre votre journée, vos actions ouvertes et vos notes récentes. Les notes s’écrivent en
 Markdown et peuvent citer des réunions, des extraits, des personnes, des projets, des actions, des
 décisions et d’autres notes. Quand vous lancez l’écoute pendant un appel (Teams, Slack, Zoom, Webex,
-Discord, FaceTime, Google Meet…) ou une réunion en présentiel, Sténo la transcrit, et la page de la
+Discord, FaceTime, Google Meet…) ou une réunion en présentiel, Khairan la transcrit, et la page de la
 réunion se lit comme un seul document, avec la transcription dans un panneau latéral. Chaque
-décision et chaque action d’un compte rendu renvoie aux phrases dont elle vient. Sténo répond aussi
+décision et chaque action d’un compte rendu renvoie aux phrases dont elle vient. Khairan répond aussi
 à vos questions à la voix en cherchant dans votre code, Jira, Confluence ou Datadog. Il utilise
 l’agent IA que vous avez déjà (Claude Code, Codex, Gemini CLI, OpenCode…), avec votre abonnement, ou
 un modèle local qui fonctionne hors ligne. L’audio et la transcription ne sortent jamais de votre
-ordinateur, et **Sténo ne publie jamais rien** : il lit, vous publiez.
+ordinateur, et **Khairan ne publie jamais rien** : il lit, vous publiez.
 
 *Visite en une minute (sous-titres en français) :*
 
@@ -34,33 +34,33 @@ https://github.com/user-attachments/assets/105980e3-199a-4d61-aa63-8473f7afd498
 | Quoi | Où |
 |---|---|
 | Capture de l'audio et transcription | Sur votre ordinateur, toujours. |
-| Réunions, comptes rendus, recherche, sauvegardes | Sur votre ordinateur (SQLite). Pas de serveur Sténo, pas de compte, pas de télémétrie. |
+| Réunions, comptes rendus, recherche, sauvegardes | Sur votre ordinateur (SQLite). Pas de serveur Khairan, pas de compte, pas de télémétrie. |
 | Compte rendu, questions à la voix, liens avec votre code et vos outils | L'agent IA que vous choisissez : votre CLI d'agent (Claude Code, Codex, Gemini CLI…), qui envoie du texte à son éditeur selon ses conditions, ou l'**IA locale**, qui n'envoie rien. Du texte seulement, jamais d'audio. |
-| Réunions confidentielles et apartés | Sténo ne les envoie jamais à une IA qui sort de votre ordinateur (agents qui peuvent lire votre disque : voir [Confidentialité](#confidentialité)). |
+| Réunions confidentielles et apartés | Khairan ne les envoie jamais à une IA qui sort de votre ordinateur (agents qui peuvent lire votre disque : voir [Confidentialité](#confidentialité)). |
 
-Transcrire une réunion peut demander le consentement des participants selon votre pays : Sténo
+Transcrire une réunion peut demander le consentement des participants selon votre pays : Khairan
 propose un message à coller dans le chat de l'appel. Détails dans
 [Confidentialité](#confidentialité) et [`SECURITY.md`](SECURITY.md).
 
 ## Fonctionnalités
 
 - **Écoute manuelle** : rien n'est enregistré sans votre action. Quand un appel commence dans
-  une app de visio, Sténo le propose ; vous démarrez depuis la barre de menu, ⌃⌥S (Ctrl+Alt+S
-  sous Linux) ou la fenêtre. Arrêt en un clic, au raccourci ou à la voix (« *OK Sténo, arrête l'écoute* ») :
-  l'écoute s'arrête aussitôt. Sténo propose ensuite d'ajouter contexte et documents, et de rédiger
+  une app de visio, Khairan le propose ; vous démarrez depuis la barre de menu, ⌃⌥S (Ctrl+Alt+S
+  sous Linux) ou la fenêtre. Arrêt en un clic, au raccourci ou à la voix (« *OK Khairan, arrête l'écoute* ») :
+  l'écoute s'arrête aussitôt. Khairan propose ensuite d'ajouter contexte et documents, et de rédiger
   le compte rendu maintenant ou plus tard ; sa fenêtre passe au premier plan quand l'arrêt vient
   d'ailleurs (barre de menu, îlot, raccourci, voix). Elle peut être désactivée, et une réunion
   confidentielle ne l'affiche pas. Arrêt par erreur ? « Reprendre l'écoute », dans cette fenêtre
   ou sur la page de la réunion, continue la même réunion, pendant 15 minutes après l'arrêt et tant
   qu'aucune autre n'a commencé.
 - **Transcription en direct** sur votre ordinateur, avec votre voix (« Moi », micro) séparée de celle des
-  autres (son de l'app de l'appel). Pause, micro coupé dans Sténo, suppression d'une phrase,
+  autres (son de l'app de l'appel). Pause, micro coupé dans Khairan, suppression d'une phrase,
   filtre des phrases inventées sur du bruit. Votre vocabulaire (noms de services, d'équipe, de produits)
   corrige leur orthographe, et les sigles épelés sont écrits comme tels (« p d f » → « PDF », « plan b » → « plan B »).
 - **Île** (macOS) : pendant l'écoute, une petite île noire en haut au centre de l'écran, fondue
   dans l'encoche de la caméra (une pastille sous la barre de menus sur les écrans sans encoche),
-  montre que Sténo écoute et depuis combien de temps. Au survol : les
-  dernières phrases (un clic ouvre la transcription en direct), Arrêter et Demander à Sténo. Masquée quand la fenêtre de Sténo est au premier
+  montre que Khairan écoute et depuis combien de temps. Au survol : les
+  dernières phrases (un clic ouvre la transcription en direct), Arrêter et Demander à Khairan. Masquée quand la fenêtre de Khairan est au premier
   plan, jamais de texte en aparté ni en réunion confidentielle ; désactivable dans Réglages → Audio.
 - **Réunions en présentiel** : tout passe par le micro de l'ordinateur, les intervenants sont distingués
   en fin de réunion.
@@ -94,7 +94,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   contexte sont demandés d'abord ; la transcription se fait sur votre ordinateur dans la langue du
   projet (sinon celle des réglages), intervenants distingués, et peut être annulée. Pas pendant
   l'écoute d'une réunion : importez une fois l'écoute arrêtée. Démarrer l'écoute annule un import
-  en cours (une réunion en direct ne se refait pas, un import si) : Sténo le signale, et vous le
+  en cours (une réunion en direct ne se refait pas, un import si) : Khairan le signale, et vous le
   relancez après la réunion. Le fichier n'est ni copié ni
   modifié, et aucun compte rendu n'est rédigé sans votre demande. Sous Linux, Opus et quelques
   autres codecs demandent `ffmpeg` (`sudo apt install ffmpeg` ; le paquet ne l'installe pas). Sous
@@ -113,7 +113,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   réunion, la transcription quand l'export la contient). L'icône dossier de la fenêtre Réunions
   liste ce qui a été trouvé et laisse choisir, ou déposez le `.csv` sur la fenêtre, ou
   `steno import <dossier ou export.csv>`. Les notes déjà importées sont reconnues par leur
-  identifiant Granola et ignorées. Sténo ne lit pas les fichiers de Granola (chiffrés) et ne se
+  identifiant Granola et ignorées. Khairan ne lit pas les fichiers de Granola (chiffrés) et ne se
   connecte pas à son service : seulement ce que vous avez exporté, sur votre ordinateur.
 - **Réécouter une réunion** (facultatif, désactivé par défaut) : activez « Conserver l'audio de
   la réunion » avant ou pendant l'écoute (ou pour toutes les nouvelles réunions dans Réglages →
@@ -124,14 +124,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   « Supprimer l'audio » sur la page de la réunion ; il part aussi avec la réunion et avec la
   durée de conservation des transcriptions. Les phrases reçues dans un fichier `.steno` fusionné
   n'ont pas d'audio. Prévenez les participants que la réunion est enregistrée.
-- **Commandes vocales** : « *OK Sténo, cherche les erreurs Datadog sur ms-booking depuis
+- **Commandes vocales** : « *OK Khairan, cherche les erreurs Datadog sur ms-booking depuis
   hier* », reconnues même en pleine phrase, en français ou en anglais, ou en aparté (⌃⌥Espace maintenu ; sous Linux,
   Ctrl+Alt+Espace en bascule). Réponse courte en notification, réponse complète et sourcée
   dans l'app. Avec Claude Code, l'agent peut s'appuyer sur **vos skills** (Jira, Datadog,
   code…), toujours en lecture seule.
 - **Compte rendu** : décisions, actions qui / quoi / échéance, questions ouvertes, points
   techniques, vos notes. Les apartés n'y figurent jamais.
-- **Bloc-notes pendant la réunion** : tapez vos notes sur l'écran En direct pendant que Sténo
+- **Bloc-notes pendant la réunion** : tapez vos notes sur l'écran En direct pendant que Khairan
   écoute (ou dans l'îlot sur macOS). Chaque ligne est placée sur la chronologie de la
   transcription et enregistrée au fil de la frappe ; « Marquer ce moment » (⌘⇧M sur l'écran En
   direct, ⌃⌥M partout) ajoute une ligne sans rien taper. Le compte rendu suit vos titres et vos
@@ -154,7 +154,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   importants » signale ce qui contredit le contexte. Le compte rendu est rédigé quand vous le
   demandez. Réglages → Comptes rendus permet de le faire rédiger seul, tout de suite ou après un
   délai qui laisse le temps de les ajouter.
-- **Préparation des réunions** : réunions à venir (prévues dans Sténo ou lues dans le
+- **Préparation des réunions** : réunions à venir (prévues dans Khairan ou lues dans le
   calendrier : Calendrier de macOS ; sous Linux, GNOME Agenda / Evolution, comptes en ligne
   Google ou Microsoft 365, ou fichiers et adresses `.ics`), participants invités pour nommer les intervenants, et préparation
   guidée par l'IA (quelques questions, puis un contexte rédigé). Démarrer l'écoute à l'heure
@@ -163,7 +163,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   retrouvez au même endroit leurs réunions, comptes rendus, actions en attente et décisions.
   Chaque projet a un contexte de base (texte et documents de référence) et un format de compte
   rendu repris pour chacune de ses réunions ; choisissez le projet en démarrant l'écoute
-  (Sténo présélectionne le plus probable ; aussi depuis la barre de menus et ⌘K) ou après, et
+  (Khairan présélectionne le plus probable ; aussi depuis la barre de menus et ⌘K) ou après, et
   filtrez réunions et actions par projet. Les réunions récurrentes déjà dans
   l'historique sont suggérées comme projets, à relire avant tout rattachement. Un projet peut
   fixer la langue de ses réunions (un client anglophone, par exemple) : transcription,
@@ -172,7 +172,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   réunions précédentes (une action reprise en réunion n'est pas dupliquée). Régénérer un compte
   rendu garde votre avancement sur ses actions : celles cochées faites (même reformulées), celles
   notées pendant l'écoute, et une échéance qu'une réunion suivante a déplacée. Un projet peut
-  aussi restreindre les réglages de Sténo pour ses réunions : dossiers lisibles et connecteurs,
+  aussi restreindre les réglages de Khairan pour ses réunions : dossiers lisibles et connecteurs,
   corrélation, conservation plus courte des transcriptions, ou toutes confidentielles. Il peut
   aussi utiliser un autre agent, modèle ou niveau de réflexion par usage (recherches, compte
   rendu, notes). Un projet s'exporte en modèle TOML et s'importe sur un autre ordinateur ou chez
@@ -180,12 +180,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   document Markdown (contexte, état, actions, décisions et tous les comptes rendus). Deux projets
   peuvent être fusionnés en un seul (un projet confidentiel, seulement dans un autre projet
   confidentiel), et la Recherche peut se limiter à un projet (la question à
-  l'IA aussi). Pendant l'écoute d'une réunion de projet, « *Sténo, où en est l'action sur le verrou
+  l'IA aussi). Pendant l'écoute d'une réunion de projet, « *Khairan, où en est l'action sur le verrou
   de créneau ?* » répond à partir des actions en attente du projet (avec leur vérification), de
   ses décisions valables et de son état.
   L'agent peut vérifier les actions en attente d'un projet, en lecture seule, dans ses dépôts
   et connecteurs : pour chacune, il propose un état avec sa preuve (changement fusionné, ticket
-  fermé…), que vous confirmez ou écartez. Sténo ne ferme jamais une action tout seul.
+  fermé…), que vous confirmez ou écartez. Khairan ne ferme jamais une action tout seul.
   À la demande, l'agent rédige aussi un état du projet (où il en est, points d'attention,
   prochaines étapes), tenu à jour après chaque nouveau compte rendu et oublié quand une de ses
   réunions devient confidentielle, est supprimée ou change de projet (jusqu'au compte rendu
@@ -222,7 +222,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   choisi. Jamais pour une réunion ou un projet confidentiel, et toujours avec la même politique en
   lecture seule.
 - **Exports** : copie mise en forme pour Teams/Slack/mail, Markdown, PDF, transcription
-  `.txt`, sous-titres `.srt` / `.vtt`, et un fichier `.steno` pour un autre utilisateur de Sténo
+  `.txt`, sous-titres `.srt` / `.vtt`, et un fichier `.steno` pour un autre utilisateur de Khairan
   (ci-dessous).
 - **Extraits** : gardez seulement le moment important d'une réunion. Dans la transcription,
   « Choisir un passage » met une case à cocher devant chaque phrase (Espace en coche une,
@@ -258,14 +258,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   surlignées ; les pages Décisions & actions et projet y renvoient aussi. Une décision n'en a que
   si sa ligne garde le texte du compte rendu ; modifier le compte rendu à la main les garde, le
   rédiger à nouveau les remplace.
-- **Partager une réunion avec un autre utilisateur de Sténo** : dans le menu d'export d'une
-  réunion, « Partager en fichier Sténo… » demande si la transcription en fait partie, puis
+- **Partager une réunion avec un autre utilisateur de Khairan** : dans le menu d'export d'une
+  réunion, « Partager en fichier Khairan… » demande si la transcription en fait partie, puis
   enregistre un fichier `.steno` (compte rendu avec ses liens https vers le code et les outils,
   décisions, actions avec leur vérification, noms des participants et, si demandé, la transcription
   sans les apartés). En option, « Protéger par un mot de passe » chiffre le fichier (8 caractères
   au moins ; il ne peut pas être récupéré : transmettez-le au destinataire par un autre moyen que
   le fichier). La personne qui le reçoit double-clique dessus (macOS et Linux, aussi quand
-  Sténo est déjà lancé) ou passe par Réunions → « Ouvrir un fichier Sténo… » (et saisit le mot de
+  Khairan est déjà lancé) ou passe par Réunions → « Ouvrir un fichier Khairan… » (et saisit le mot de
   passe d'un fichier protégé) : une fenêtre montre
   ce qu'il contient (titre, date, nom de l'expéditeur tel qu'il l'a saisi, nombres, transcription
   ou non) et propose une nouvelle réunion (projet, confidentielle ou non) ou « Fusionner avec une
@@ -283,7 +283,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   sur la ligne de commande).
   Jamais une réunion confidentielle ; rien n'est envoyé nulle part, vous transmettez le fichier
   vous-même.
-- **Partager tout un projet** : sur la page d'un projet, « Partager le projet (fichier Sténo)… »
+- **Partager tout un projet** : sur la page d'un projet, « Partager le projet (fichier Khairan)… »
   enregistre un seul fichier `.steno` avec le modèle du projet (contexte de base, format, langue,
   réglages ; ni dépôts, ni connecteurs, ni documents) et ses réunions comme ci-dessus,
   transcriptions comprises si demandé, protégé par un mot de passe en option. Les réunions
@@ -305,7 +305,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   `.zip` : vous choisissez une seule fois si les transcriptions y vont, et pouvez donner un mot de
   passe pour tous les fichiers ; les réunions confidentielles, prévues ou en cours d'écoute et les
   projets confidentiels sont laissés de côté et nommés avant l'écriture de l'archive. Le
-  destinataire ouvre le `.zip` par Réunions → « Ouvrir un fichier Sténo… » : une fenêtre liste
+  destinataire ouvre le `.zip` par Réunions → « Ouvrir un fichier Khairan… » : une fenêtre liste
   chaque réunion ou projet qu'il contient (ceux déjà là sont signalés) et importe les nouveaux en
   un clic, les réunions dans le projet de son choix ou aucun, chaque projet dans un nouveau projet
   ou celui où il est déjà allé. La fusion reste une action fichier par fichier. Un double-clic sur
@@ -339,13 +339,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
   et serveur MCP `steno mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
   actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors réunion
   (`list_notes`, `get_note`), et filtre chaque outil par projet.
-- **Aujourd’hui** : Sténo s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
+- **Aujourd’hui** : Khairan s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
   Réunions, Projets, Décisions & actions, En direct et Réglages, ⌘1 à ⌘7). Il liste dans l'ordre
   du temps les réunions, les notes et les événements du calendrier du jour, avec une ligne
   « maintenant », un champ pour écrire une note tout de suite, les actions ouvertes et les notes
   récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et « Récents » y mélange les
   dernières notes et réunions. Ce que vous tapez dans le champ de note y reste en brouillon, sur cet
-  ordinateur seulement, même si la fenêtre se ferme ou si Sténo redémarre, jusqu'à ce qu'Entrée en
+  ordinateur seulement, même si la fenêtre se ferme ou si Khairan redémarre, jusqu'à ce qu'Entrée en
   fasse une note ; Échap l'efface, et « Rétablir le brouillon » dans le message qui s'affiche le
   ramène. Un brouillon n'est pas encore une note : il n'a pas d'interrupteur « Confidentielle ».
   Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et
@@ -354,7 +354,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   écoute) au lieu de la masquer.
 - **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après
   « Aujourd’hui ») garde ce qui n'est pas une réunion : un titre, un texte Markdown enregistré au
-  fil de la frappe (et quand vous quittez ou redémarrez Sténo) et mis en forme sur place (aperçu en
+  fil de la frappe (et quand vous quittez ou redémarrez Khairan) et mis en forme sur place (aperçu en
   direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des
   listes qui continuent avec Entrée et s'imbriquent avec Tab (un élément numéroté sous celui du
   dessus aussi ; Maj-Tab le ramène), ⌘↵ (Ctrl+Entrée) pour cocher ou décocher la tâche de la ligne
@@ -412,16 +412,16 @@ propose un message à coller dans le chat de l'appel. Détails dans
   les graphies fusionnées) et dans l'onglet Notes d'un projet ; chaque extrait d'une réunion indique
   combien de notes le citent. Une note confidentielle n'y figure que par son titre. Cette liste
   reste sur cet ordinateur : ni `steno mcp` ni l'agent ne la voient.
-- **Sténo dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
+- **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).
 - Interface et comptes rendus en **français ou en anglais** (automatique selon le système) ;
   apparence claire, sombre ou automatique, avec treize thèmes qui colorent toute la fenêtre,
-  barre latérale comprise (Sténo, Océan, Lagon, Forêt, Olive, Sable, Terre cuite, Pivoine,
+  barre latérale comprise (Khairan, Océan, Lagon, Forêt, Olive, Sable, Terre cuite, Pivoine,
   Crépuscule, Améthyste, Graphite, Contraste élevé, Minuit), chacun en version claire et
   sombre vérifiée pour garder des contrastes de lecture suffisants (WCAG AA ; AAA pour
   Contraste élevé). Treize icônes d'app au choix, ou celle assortie au thème (Réglages →
-  Profil) : dans le Dock sur macOS tant que Sténo est ouvert, sur ses fenêtres sous Linux
+  Profil) : dans le Dock sur macOS tant que Khairan est ouvert, sur ses fenêtres sous Linux
   (selon le bureau ; GNOME sous Wayland garde l'icône d'origine).
 
 ## Prérequis
@@ -433,7 +433,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Claude Code et Codex sont pris en charge : vérifiés de bout en bout sur une vraie installation.
   Gemini CLI, OpenCode et Grok Build sont marqués « Expérimental » dans les Réglages, et leur
   lecture seule n'est pas garantie. Antigravity est expérimental aussi, et **peut écrire des
-  fichiers** sur votre ordinateur malgré les réglages de lecture seule de Sténo : Sténo vous
+  fichiers** sur votre ordinateur malgré les réglages de lecture seule de Khairan : Khairan vous
   prévient quand vous le choisissez ([`docs/adapters.md`](docs/adapters.md)).
 - Environ 2 Go d'espace disque pour les modèles audio.
 - IA locale facultative pour les comptes rendus : 2 à 8 Go de plus pour le modèle téléchargé,
@@ -467,19 +467,19 @@ téléchargement), présents sur macOS, Debian et Ubuntu ; si `ssh-keygen` manqu
 
 ### Jamais utilisé Claude Code ni Codex ?
 
-Sténo a besoin de la version **en ligne de commande** de votre agent IA, installée et connectée
+Khairan a besoin de la version **en ligne de commande** de votre agent IA, installée et connectée
 sur votre ordinateur. Si vous ne connaissez Claude ou ChatGPT que dans le navigateur ou leur
 application, laissez cette application vous guider : collez-lui ce message.
 
 ```text
-Aide-moi à installer Sténo sur mon ordinateur. Lis ce guide et suis-le étape par étape :
-https://raw.githubusercontent.com/GetSteno/Steno/main/docs/install-with-an-ai-assistant.md
+Aide-moi à installer Khairan sur mon ordinateur. Lis ce guide et suis-le étape par étape :
+https://raw.githubusercontent.com/khairan-app/khairan/main/docs/install-with-an-ai-assistant.md
 ```
 
 Le guide ([docs/install-with-an-ai-assistant.md](docs/install-with-an-ai-assistant.md), en
 anglais, mais l'assistant vous répond dans votre langue) lui explique comment vérifier votre
 ordinateur, installer le CLI de l'agent (Claude Code, Codex ou Gemini CLI) et vous y connecter,
-installer Sténo et passer son premier lancement, une étape à la fois.
+installer Khairan et passer son premier lancement, une étape à la fois.
 
 ### Version précompilée (Mac Apple Silicon, Debian / Ubuntu amd64)
 
@@ -494,19 +494,19 @@ de ce dépôt, à partir du bon tag (attestation GitHub). Il l'installe ensuite 
 - sur Linux, en installant le `.deb` avec `apt`.
 
 ```bash
-curl -fsSL https://getsteno.app/install -o install.sh && sh install.sh
+curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
 ```
 
-`https://getsteno.app/install` redirige vers le `install.sh` joint à la dernière version publiée
-(<https://github.com/GetSteno/Steno/releases/latest/download/install.sh>, utilisable directement).
+`https://khairan.app/install` redirige vers le `install.sh` joint à la dernière version publiée
+(<https://github.com/khairan-app/khairan/releases/latest/download/install.sh>, utilisable directement).
 C'est [`scripts/install.sh`](scripts/install.sh) tel qu'au tag signé de la version, listé dans
 son `SHA256SUMS` signé : lisez-le avant de le lancer si vous le souhaitez. Une version précise :
 `sh install.sh 0.4.1`.
 
-Ce qu'il installe : sur macOS, `/Applications/Steno.app` (`APP_DIR=…` pour changer) et le CLI
+Ce qu'il installe : sur macOS, `/Applications/Khairan.app` (`APP_DIR=…` pour changer) et le CLI
 `~/.local/bin/steno` (`BIN_DIR=…`), puis les modèles de transcription ; sur Linux, le paquet
 `steno` (app, CLI, entrée de menu), puis les modèles de transcription (environ 700 Mo, une seule
-fois). Lancez ensuite Sténo, puis `steno doctor`. Avec le `.deb` seul (`apt install`), les modèles
+fois). Lancez ensuite Khairan, puis `steno doctor`. Avec le `.deb` seul (`apt install`), les modèles
 sont téléchargés à la première réunion, qui le signale et transcrit dès qu'ils sont prêts ;
 `steno-audio --prefetch-models` les télécharge à l'avance.
 
@@ -527,10 +527,10 @@ qui manque et comment l'installer.
    `ssh-keygen` absent (Debian / Ubuntu) : `sudo apt install openssh-client`.
 2. **Installation** (sans question, sauf `sudo` sous Linux) :
    ```bash
-   curl -fsSL https://getsteno.app/install -o install.sh && sh install.sh
+   curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
    ```
-   Le succès se termine par `✅ Sténo X.Y.Z is installed`. Si la vérification de la
-   signature échoue, rien n'est installé. Sous macOS, une fin par `⚠️  Sténo X.Y.Z is installed, but its
+   Le succès se termine par `✅ Khairan X.Y.Z is installed`. Si la vérification de la
+   signature échoue, rien n'est installé. Sous macOS, une fin par `⚠️  Khairan X.Y.Z is installed, but its
    audio component (steno-audio) could not start` signifie que l'enregistrement ne fonctionnera pas :
    lancer `~/.local/bin/steno doctor`.
 3. **Vérification** :
@@ -539,12 +539,12 @@ qui manque et comment l'installer.
    ~/.local/bin/steno doctor      # ce qui manque encore (agent, autorisations, modèles…)
    ```
    Si `steno` est introuvable sur macOS, ajoutez `~/.local/bin` au `PATH`.
-4. **Premier lancement** : ouvrez Sténo (macOS : `open /Applications/Steno.app`). L'assistant
+4. **Premier lancement** : ouvrez Khairan (macOS : `open /Applications/Khairan.app`). L'assistant
    demande les autorisations macOS (micro, son du système) : seul l'utilisateur peut les
    accorder, dans les fenêtres affichées par macOS.
 
 S'il n'y a pas de paquet précompilé pour la machine (Mac Intel, Linux arm64, autre
-distribution), compilez depuis les sources : `git clone https://github.com/GetSteno/Steno.git steno && cd steno`,
+distribution), compilez depuis les sources : `git clone https://github.com/khairan-app/khairan.git steno && cd steno`,
 puis `make deps` (Linux seulement) et `make install`. `make install` vérifie d'abord ses
 prérequis et dit comment installer ceux qui manquent.
 
@@ -562,11 +562,11 @@ prérequis et dit comment installer ceux qui manquent.
 ### macOS
 
 ```bash
-git clone https://github.com/GetSteno/Steno.git steno && cd steno
+git clone https://github.com/khairan-app/khairan.git steno && cd steno
 make install     # compile le sidecar audio, l'interface et l'app, signature locale,
-                 # installe /Applications/Steno.app et la CLI ~/.local/bin/steno,
+                 # installe /Applications/Khairan.app et la CLI ~/.local/bin/steno,
                  # télécharge les modèles audio
-open /Applications/Steno.app
+open /Applications/Khairan.app
 ```
 
 L'app est compilée sur votre Mac, sans compte développeur Apple : macOS ne la bloque pas
@@ -584,14 +584,14 @@ moment : `steno doctor`.
 ### Linux (Debian, Ubuntu)
 
 ```bash
-git clone https://github.com/GetSteno/Steno.git steno && cd steno
+git clone https://github.com/khairan-app/khairan.git steno && cd steno
 make deps        # paquets de compilation (une fois, demande sudo)
 make install     # compile le sidecar audio, l'interface et l'app, installe dans ~/.local
-                 # (app, raccourci de bureau « Sténo », CLI ~/.local/bin/steno),
+                 # (app, raccourci de bureau « Khairan », CLI ~/.local/bin/steno),
                  # télécharge les modèles audio (≈ 700 Mo)
 ```
 
-Lancez « Sténo » depuis les applications. Rien n'est installé hors de votre dossier personnel
+Lancez « Khairan » depuis les applications. Rien n'est installé hors de votre dossier personnel
 (`~/.local/lib/steno`, `~/.local/share/applications`, `~/.local/bin`) ; les données vont dans
 `~/.local/share/Steno` et les modèles dans `~/.local/share/Steno/models`. Il n'y a pas
 d'autorisation système à accorder : le micro et le son des apps de visio passent par le serveur
@@ -600,7 +600,7 @@ son de votre session.
 Paquet Debian à la place : `make deb` produit `target/release/bundle/deb/Steno_<version>_*.deb`
 (`sudo apt install ./target/release/bundle/deb/*.deb`) ; les modèles sont alors téléchargés au
 premier lancement. C'est l'un ou l'autre : `make install` s'arrête quand le paquet `steno` est
-installé (deux entrées « Sténo » dans le menu, et `~/.local/bin/steno` masquerait la CLI du
+installé (deux entrées « Khairan » dans le menu, et `~/.local/bin/steno` masquerait la CLI du
 paquet). Désinstallez d'abord le paquet (`sudo apt remove steno` ; vos données dans
 `~/.local/share/Steno` sont conservées), ou lancez `make install FORCE=1`. Installer le paquet
 avec `scripts/install.sh` supprime une version compilée auparavant.
@@ -608,14 +608,14 @@ avec `scripts/install.sh` supprime une version compilée auparavant.
 Particularités de Linux :
 - **Apps de visio** : client Teams non officiel (Teams for Linux), Slack, Zoom, Webex, Discord
   (paquets .deb, Snap ou Flatpak) ; Teams et Meet dans un navigateur via l'entrée
-  « Navigateur ». Sténo capte le son de l'app de l'appel seule, pas celui des autres apps.
+  « Navigateur ». Khairan capte le son de l'app de l'appel seule, pas celui des autres apps.
 - **Raccourcis globaux** : ils fonctionnent sous X11, double appui compris (`Alt+Alt`). Sous Wayland (session par défaut
   d'Ubuntu), créez-les dans Paramètres › Clavier › Raccourcis personnalisés avec les commandes
-  que Sténo affiche (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--start [--title=…] [--project=<id>]`, `--stop`). Le menu de l'icône et le
+  que Khairan affiche (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--start [--title=…] [--project=<id>]`, `--stop`). Le menu de l'icône et le
   raccourci de bureau proposent aussi ces actions.
-- **Barre d'état** : sous GNOME, l'icône de Sténo demande l'extension « AppIndicator »
+- **Barre d'état** : sous GNOME, l'icône de Khairan demande l'extension « AppIndicator »
   (installée par défaut sur Ubuntu). L'icône, blanche sur un contour sombre, se lit sur les
-  barres sombres comme claires (KDE Plasma, Xfce, MATE…) ; un point rouge indique que Sténo
+  barres sombres comme claires (KDE Plasma, Xfce, MATE…) ; un point rouge indique que Khairan
   écoute.
 - **Titre de l'appel** : lu sur les fenêtres X11 (les apps Electron passent souvent par
   XWayland) ; sinon la réunion prend le titre du calendrier ou un titre daté.
@@ -625,7 +625,7 @@ Particularités de Linux :
   agenda Google, ou un calendrier Outlook publié). Les adresses doivent commencer par
   `https://` (ou `webcal://`) : une adresse en `http://` enverrait le lien secret en clair,
   elle est donc ignorée, avec un avertissement dans le journal ; une adresse `https://` qui
-  redirige vers `http://` est refusée de la même façon. Sténo lit les 100 premières
+  redirige vers `http://` est refusée de la même façon. Khairan lit les 100 premières
   entrées et laisse de côté un calendrier de plus de 64 Mo. Les adresses sont relues en
   arrière-plan : une adresse qui ne répond pas garde sa dernière copie et ne retarde pas les autres.
 - **Langues** : la retranscription de fin de réunion (Canary 180M Flash sous Linux) se fait en
@@ -640,10 +640,10 @@ Particularités de Linux :
 
 ### Après l'installation
 
-**Mises à jour** : Sténo vérifie sur GitHub si une nouvelle version est publiée et la signale
+**Mises à jour** : Khairan vérifie sur GitHub si une nouvelle version est publiée et la signale
 dans la barre latérale. « Installer » (Réglages → Mises à jour) procède alors de l'une de deux
 façons, et il ne reste qu'à redémarrer :
-- si vous avez compilé Sténo depuis les sources, il met vos sources sur la version publiée puis
+- si vous avez compilé Khairan depuis les sources, il met vos sources sur la version publiée puis
   relance `make install`, en basse priorité (`nice`, et la classe disque « idle » sous Linux)
   pour qu'une réunion qui commence pendant la compilation ne soit pas ralentie ;
 - si vous avez installé la version précompilée, il télécharge la nouvelle, vérifie sa
@@ -661,22 +661,22 @@ moment la commande d'installation ci-dessus. Les mises à jour suivantes passent
 version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, l'app garde la même
 identité de signature, donc ses autorisations aussi. Sous Linux, le script d'installation retire
 l'ancienne version de `~/.local` (`lib/steno`, `bin/steno`, `bin/steno-app`, l'entrée du menu),
-pour que le menu n'affiche pas Sténo en double.
+pour que le menu n'affiche pas Khairan en double.
 
-**Lancement à l'ouverture de session** : l'assistant de premier lancement demande si Sténo
+**Lancement à l'ouverture de session** : l'assistant de premier lancement demande si Khairan
 s'ouvre à l'ouverture de session (coché par défaut) ; vous pouvez le changer à tout moment dans
-Réglages → Profil → Ouverture de session. Sténo démarre alors dans la barre des menus (barre
+Réglages → Profil → Ouverture de session. Khairan démarre alors dans la barre des menus (barre
 d'état sous Linux), sans fenêtre, et n'écoute pas tant que vous ne démarrez pas l'écoute.
 L'entrée du système est `~/Library/LaunchAgents/Steno.plist` sur Mac et
 `~/.config/autostart/Steno.desktop` sous Linux.
 
 **Désinstaller** : décochez d'abord Réglages → Profil → Ouverture de session, ce qui retire cette
-entrée (supprimer l'app la laisse en place). Si vous avez ajouté Sténo à votre agent
+entrée (supprimer l'app la laisse en place). Si vous avez ajouté Khairan à votre agent
 (`steno skill install`, ou les Réglages), lancez `steno skill uninstall` : il retire le skill de
 `~/.claude/skills/steno` et `~/.agents/skills/steno`, et le serveur MCP `steno` de Claude Code,
 Codex et Gemini CLI, qui sinon continueraient de lancer un serveur disparu (OpenCode : retirez-le
-de sa configuration à la main). Quittez ensuite Sténo et supprimez-le : sur Mac,
-`/Applications/Steno.app` et `~/.local/bin/steno` ; sous Linux, `sudo apt remove steno` pour le
+de sa configuration à la main). Quittez ensuite Khairan et supprimez-le : sur Mac,
+`/Applications/Khairan.app` et `~/.local/bin/steno` ; sous Linux, `sudo apt remove steno` pour le
 paquet précompilé, ou pour une version compilée `~/.local/lib/steno`, `~/.local/bin/steno`,
 `~/.local/bin/steno-app`, `~/.local/share/applications/steno.desktop`,
 `~/.local/share/mime/packages/steno.xml` et les icônes `steno.png` de
@@ -691,7 +691,7 @@ l'identité « Steno Local Signing 2 » reste dans le trousseau de session (Trou
 supprimez-la), et les autorisations accordées restent listées jusqu'à
 `tccutil reset All app.getsteno.steno`.
 
-**Si Sténo ne peut pas démarrer** (sa base ne s'ouvre pas : disque plein, ou base écrite par une
+**Si Khairan ne peut pas démarrer** (sa base ne s'ouvre pas : disque plein, ou base écrite par une
 version plus récente après un retour à une version plus ancienne), il en donne la raison dans un
 message, puis se ferme. Dans le second cas, vos données sont intactes : réinstallez la version
 plus récente plutôt que de supprimer `steno.db`. Le détail est dans `steno.log`, dans
@@ -699,20 +699,20 @@ plus récente plutôt que de supprimer `steno.db`. Le détail est dans `steno.lo
 
 **Journaux** : `steno.log` (l'app) et `update.log` (les mises à jour) sont dans ce dossier
 `logs/`. Leur taille reste bornée : au-delà de 10 Mo, le fichier est renommé en `steno.log.1`
-(ou `update.log.1`), à la place du précédent, au démarrage suivant de Sténo (à la mise à jour
+(ou `update.log.1`), à la place du précédent, au démarrage suivant de Khairan (à la mise à jour
 suivante pour `update.log`). Une action refusée y est écrite sans ce que son message cite (un
 titre, un libellé : `«…»`) : un refus qui nomme un contenu confidentiel ne l'y écrit pas. Plus
 de détails dans le journal (`RUST_LOG=debug`) et toutes les
-autres variables d'environnement lues par Sténo :
+autres variables d'environnement lues par Khairan :
 [`docs/environment-variables.md`](docs/environment-variables.md) (en anglais).
 
 ## Utilisation
 
 | Où | Quoi |
 |---|---|
-| Barre de menu (barre d'état sous Linux) | Démarrer / arrêter l'écoute, réunion en présentiel, pause, micro coupé, dernières réponses, ouvrir Sténo |
+| Barre de menu (barre d'état sous Linux) | Démarrer / arrêter l'écoute, réunion en présentiel, pause, micro coupé, dernières réponses, ouvrir Khairan |
 | Fenêtre | Aujourd’hui, Notes, Réunions (compte rendu, transcription, demandes, notes, contexte), Projets, Décisions & actions, En direct, Réglages (Recherche : ⌘K) · zoom ⌘+ / ⌘− / ⌘0 (Linux : Ctrl) |
-| Voix | « *OK Sténo, cherche / vérifie / note / résume / annule…* », « *OK Sténo, arrête l'écoute* » (français ou anglais ; mot d'appel et verbes réglables) |
+| Voix | « *OK Khairan, cherche / vérifie / note / résume / annule…* », « *OK Khairan, arrête l'écoute* » (français ou anglais ; mot d'appel et verbes réglables) |
 | Raccourcis | ⌃⌥S démarrer/arrêter · ⌃⌥Espace aparté (maintenir) · ⌃⌥N note rapide · ⌃⌥M marquer ce moment dans les notes (Linux : Ctrl+Alt+…, ou `steno-app --toggle / --start / --stop / --aside / --note / --mark` liés dans les réglages du bureau). Chacun se règle dans Réglages › Audio & transcription avec un enregistreur de touches (Modifier, puis appuyez sur les touches) : une ou deux touches spéciales (⌃ ⌥ ⇧ ⌘) et une autre touche, ou deux appuis sur la même touche spéciale (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` sur macOS), rien d’autre ; deux raccourcis ne peuvent pas avoir la même valeur. Un double appui est surveillé par l’assistant audio, qui voit seulement qu’une touche est enfoncée (jamais les lettres tapées), et seulement si un double appui est réglé : sous macOS il demande l’autorisation Accessibilité, sous Linux il ne fonctionne que dans une session X11 (pas Wayland, même avec XWayland), et sous Windows il n’exige aucune autorisation mais un simple appui sur Alt ouvre encore le menu de l’app active et un simple appui sur Windows ouvre le menu Démarrer. Un raccourci impossible à enregistrer (pris par une autre app, devenu invalide) est signalé une fois par une notification et n’est plus affiché dans le menu |
 | CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno import <dossier ou export Granola.csv> [--project <id ou nom>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <outil>` · `steno listen status | start [--title <titre>] [--project <id ou nom>] | stop` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
 
@@ -722,7 +722,7 @@ projet confidentiel, IA locale seule, publication à l'extérieur) ; `steno ask 
 s'arrête donc là.
 
 Donner à votre agent l'accès à vos notes et à vos réunions, en lecture seule :
-`steno skill install` (ou Réglages → Agent → « Sténo dans votre agent »). Le skill est copié
+`steno skill install` (ou Réglages → Agent → « Khairan dans votre agent »). Le skill est copié
 dans `~/.claude/skills` et `~/.agents/skills`, et le serveur MCP `steno` est déclaré dans Claude Code, Codex et Gemini CLI ;
 relancer la commande répare une déclaration qui pointe encore vers un ancien `steno` (après le
 passage de `make install` au `.deb`, par exemple). Pour OpenCode, ajoutez à la main à sa
@@ -770,8 +770,8 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   publique, une fois qu'il n'y a plus de référence confidentielle. Les exports et `steno mcp`
   montrent une personne citée telle qu'elle est écrite dans la note, sans la rechercher.
 - **Tout est stocké localement** : base `~/Library/Application Support/Steno/steno.db` sur
-  macOS, `~/.local/share/Steno/steno.db` sous Linux (droits 600). Pas de serveur Sténo, pas de télémétrie,
-  pas de compte. Tous les fichiers et dossiers que Sténo garde, et ceux que vous pouvez ajouter pour
+  macOS, `~/.local/share/Steno/steno.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
+  pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
   le personnaliser : [`docs/files.md`](docs/files.md) (en anglais).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
@@ -781,7 +781,7 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des
   transcriptions plus courte), et les deux dernières faites avant une mise à jour de la base.
   Quand vous supprimez une réunion ou une note, ou que la rétention supprime des transcriptions,
-  Sténo les remplace toutes dans la minute (au prochain démarrage si Sténo était fermé) par une
+  Khairan les remplace toutes dans la minute (au prochain démarrage si Khairan était fermé) par une
   copie neuve qui ne les contient plus.
   Une sauvegarde qui échoue (disque plein…) n'empêche jamais la rétention ni la suppression des
   anciens fichiers audio, mais tant qu'aucune n'a pu être refaite, les anciennes gardent ce que
@@ -802,15 +802,15 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   Confidentialité, « Compte rendu local pour les réunions confidentielles », activé par défaut ;
   désactivez-le pour n'avoir aucun compte rendu) ; jamais de corrélation, de question ni d'export
   automatique. Les réunions dont le titre contient « 1:1 », « RH »,
-  « entretien » ou « perso » ne sont jamais corrélées (réglable). Cela porte sur ce que Sténo
+  « entretien » ou « perso » ne sont jamais corrélées (réglable). Cela porte sur ce que Khairan
   envoie, pas sur ce qu'un agent peut lire de lui-même : pendant une exécution pour une **autre**
   réunion, Codex, OpenCode, Grok Build, Antigravity ou une commande personnalisée peuvent lire la
-  base de Sténo sur votre disque, et un texte glissé dans cette réunion peut les y pousser. Si cela
+  base de Khairan sur votre disque, et un texte glissé dans cette réunion peut les y pousser. Si cela
   compte pour vous, utilisez Claude Code (et l'IA locale pour les comptes rendus) : voir
-  [`SECURITY.md`](SECURITY.md) (en anglais). Sténo affiche un avertissement quand vous choisissez
+  [`SECURITY.md`](SECURITY.md) (en anglais). Khairan affiche un avertissement quand vous choisissez
   l’un de ces agents, ou Gemini CLI, dont il ne limite pas non plus les lectures ; le choix n’est
   jamais bloqué. Antigravity peut aussi écrire des fichiers sur votre ordinateur, malgré les
-  réglages de lecture seule de Sténo : Sténo vous en prévient quand vous le choisissez.
+  réglages de lecture seule de Khairan : Khairan vous en prévient quand vous le choisissez.
 - **Réunions exclues** (Réglages → Confidentialité) : une réunion dont le titre contient l'un de
   ces mots est quand même transcrite, mais rendue confidentielle, jamais envoyée à une IA qui
   quitte l'ordinateur. Le titre
@@ -835,7 +835,7 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   feraient passer de votre abonnement à la facturation à l'usage, sauf activation explicite.
   La limite de lecture aux dépôts cochés et le budget d'appels d'outils ne sont appliqués
   qu'avec Claude Code (tableau par agent dans [`SECURITY.md`](SECURITY.md#the-agent-only-reads), en anglais).
-- **Prévenez les participants** que la réunion est transcrite : Sténo propose un message prêt
+- **Prévenez les participants** que la réunion est transcrite : Khairan propose un message prêt
   à coller dans le chat de l'appel (dans la langue de l'interface tant que vous ne le modifiez pas). Selon votre pays et votre contexte, leur consentement peut
   être obligatoire (RGPD en Europe). Le rappel s'affiche sur l'écran En direct et dans le panneau de
   la barre de menu ; le masquer dans l'un le masque dans l'autre pour cette réunion. Un avis plus complet pour les invitations : [Prévenir les participants](#prévenir-les-participants).
@@ -927,14 +927,14 @@ Les interfaces entre composants sont décrites dans [`docs/contracts.md`](docs/c
 les CLI d'agent dans [`docs/adapters.md`](docs/adapters.md), le plan initial dans
 [`PLAN.md`](PLAN.md), l'état du projet dans [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
-Ce que Sténo 1.x garde stable pour vos scripts et vos outils (fichiers `.steno`, outils du
+Ce que Khairan 1.x garde stable pour vos scripts et vos outils (fichiers `.steno`, outils du
 serveur MCP, CLI `steno`, réglages d'équipe, exports) et ce qui reste interne (backend HTTP,
 protocole du sidecar, schéma de la base) : [`docs/contracts.md`, Compatibility](docs/contracts.md#compatibility)
 (en anglais).
 
 ## FAQ
 
-**Pourquoi l'installeur signe-t-il l'app sur mon Mac ?** Sténo n'a pas de compte développeur
+**Pourquoi l'installeur signe-t-il l'app sur mon Mac ?** Khairan n'a pas de compte développeur
 Apple : l'app n'est pas notariée et macOS bloquerait une copie téléchargée. L'installeur vérifie
 d'abord le paquet (son SHA-256 doit figurer dans le `SHA256SUMS` de la release, signé avec la clé
 de publication une fois que le mainteneur a vérifié l'attestation GitHub du paquet), puis le signe
@@ -945,7 +945,7 @@ chaque mise à jour). Voir
 [Installation](#installation) et [`SECURITY.md`](SECURITY.md).
 
 **Est-ce qu'il rejoint l'appel comme un robot ?** Non. Il écoute votre ordinateur : votre micro
-et le son de l'application d'appel. Personne dans l'appel ne le voit, c'est pourquoi Sténo
+et le son de l'application d'appel. Personne dans l'appel ne le voit, c'est pourquoi Khairan
 propose un message pour prévenir les participants. Il ne capte que l'audio, jamais l'écran ni la
 vidéo.
 
@@ -953,8 +953,8 @@ vidéo.
 (FluidAudio, avec la détection de voix Silero, sur macOS ; sherpa-onnx sur Linux). Ils sont
 téléchargés une fois, à l'installation.
 
-**Combien ça coûte ?** Sténo est gratuit (MIT). Les comptes rendus et les questions utilisent
-l'abonnement de la CLI d'agent que vous avez déjà, ou l'IA locale, qui ne coûte rien. Sténo ne
+**Combien ça coûte ?** Khairan est gratuit (MIT). Les comptes rendus et les questions utilisent
+l'abonnement de la CLI d'agent que vous avez déjà, ou l'IA locale, qui ne coûte rien. Khairan ne
 transmet pas les clés d'API de l'environnement à l'agent : il ne le fait jamais passer à la
 facturation à l'usage sans votre accord.
 
@@ -980,15 +980,15 @@ Codex…) : [`AGENTS.md`](AGENTS.md). Chaque participant respecte le
 
 ## Contributeurs
 
-<a href="https://github.com/GetSteno/Steno/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/GetSteno/Steno/assets/contributors.svg" alt="Contributeurs de Sténo" />
+<a href="https://github.com/khairan-app/khairan/graphs/contributors">
+  <img src="https://raw.githubusercontent.com/khairan-app/khairan/assets/contributors.svg" alt="Contributeurs de Khairan" />
 </a>
 
 ## Licence
 
-[MIT](LICENSE) © 2026 The Sténo contributors. Les modèles audio et les bibliothèques tierces ont
+[MIT](LICENSE) © 2026 The Khairan contributors. Les modèles audio et les bibliothèques tierces ont
 leur propre licence : voir [`NOTICE.md`](NOTICE.md).
 
 ---
 
-<sub>Site : <a href="https://getsteno.app">getsteno.app</a></sub>
+<sub>Site : <a href="https://khairan.app">khairan.app</a></sub>

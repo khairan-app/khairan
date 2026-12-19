@@ -810,6 +810,10 @@ fn official_repository() {
         "https://github.com/getsteno/steno",
         "git@github.com:GetSteno/Steno.git",
         "ssh://git@ssh.github.com:443/GetSteno/Steno.git",
+        "https://github.com/khairan-app/khairan.git",
+        "https://github.com/khairan-app/khairan",
+        "git@github.com:khairan-app/khairan.git",
+        "ssh://git@ssh.github.com:443/khairan-app/khairan.git",
     ] {
         assert!(official_remote(u), "{u}");
     }
@@ -834,19 +838,21 @@ fn official_repository() {
 /// A clone of the repository Khairan lived in up to 1.0.1 moves to GetSteno with the same
 /// protocol, user, port and suffix (D-010); any other address stays as it is.
 #[test]
-fn a_clone_of_the_legacy_repository_moves_to_getsteno() {
+fn a_clone_of_the_legacy_repository_moves_to_khairan() {
     for (old, new) in [
-        ("https://github.com/NakileSolutions/Steno.git", "https://github.com/GetSteno/Steno.git"),
-        ("https://github.com/nakilesolutions/steno/", "https://github.com/GetSteno/Steno/"),
-        ("  git@github.com:NakileSolutions/Steno\n", "git@github.com:GetSteno/Steno"),
-        ("https://moi@github.com/NakileSolutions/Steno", "https://moi@github.com/GetSteno/Steno"),
-        ("ssh://git@ssh.github.com:443/NakileSolutions/Steno.git", "ssh://git@ssh.github.com:443/GetSteno/Steno.git"),
+        ("https://github.com/NakileSolutions/Steno.git", "https://github.com/khairan-app/khairan.git"),
+        ("https://github.com/nakilesolutions/steno/", "https://github.com/khairan-app/khairan/"),
+        ("  git@github.com:NakileSolutions/Steno\n", "git@github.com:khairan-app/khairan"),
+        ("https://moi@github.com/NakileSolutions/Steno", "https://moi@github.com/khairan-app/khairan"),
+        ("ssh://git@ssh.github.com:443/NakileSolutions/Steno.git", "ssh://git@ssh.github.com:443/khairan-app/khairan.git"),
+        ("https://github.com/GetSteno/Steno.git", "https://github.com/khairan-app/khairan.git"),
+        ("git@github.com:GetSteno/Steno.git", "git@github.com:khairan-app/khairan.git"),
     ] {
         assert_eq!(moved_remote(old).as_deref(), Some(new), "{old}");
         assert!(official_remote(new), "{new}");
     }
     for same in [
-        "https://github.com/GetSteno/Steno.git",
+        "https://github.com/khairan-app/khairan.git",
         "https://github.com/NakileSolutions/Steno-fork.git",
         "https://evil.example/NakileSolutions/Steno.git",
         "/Users/moi/miroir/Steno",
@@ -884,7 +890,7 @@ fn clone_following(root: &Path, url: &str) -> PathBuf {
     // `file:///C:/…` on Windows, `file:///tmp/…` elsewhere.
     let root_url = root.display().to_string().replace('\\', "/");
     let root_url = format!("file://{}{root_url}", if root_url.starts_with('/') { "" } else { "/" });
-    for owner in ["NakileSolutions", "GetSteno"] {
+    for owner in ["NakileSolutions", "GetSteno", "khairan-app"] {
         std::fs::create_dir_all(root.join(owner)).unwrap();
         let base = format!("url.{root_url}/{owner}/.insteadOf");
         g(&["config", "--add", &base, &format!("https://github.com/{owner}/")]);
@@ -902,17 +908,17 @@ fn origin(dir: &Path) -> String {
 }
 
 #[test]
-fn an_update_moves_the_legacy_origin_to_getsteno() {
+fn an_update_moves_the_legacy_origin_to_khairan() {
     let d = tempfile::tempdir().unwrap();
-    bare_with_tag(&d.path().join("NakileSolutions/Steno.git"), "v1.0.1");
-    bare_with_tag(&d.path().join("GetSteno/Steno.git"), "v1.0.2");
-    let (old, new) = ("https://github.com/NakileSolutions/Steno.git", "https://github.com/GetSteno/Steno.git");
+    bare_with_tag(&d.path().join("GetSteno/Steno.git"), "v1.2.0");
+    bare_with_tag(&d.path().join("khairan-app/khairan.git"), "v1.3.0");
+    let (old, new) = ("https://github.com/GetSteno/Steno.git", "https://github.com/khairan-app/khairan.git");
     let clone = clone_following(d.path(), old);
     let log_path = d.path().join("update.log");
     let mut log = std::fs::File::create(&log_path).unwrap();
     fetch_origin(&clone, &mut log).unwrap();
     assert_eq!(origin(&clone), new);
-    assert_eq!(tags(&clone), "v1.0.2", "fetched from the new repository");
+    assert_eq!(tags(&clone), "v1.3.0", "fetched from the new repository");
     assert!(std::fs::read_to_string(&log_path).unwrap().contains(&format!("origin : {old} → {new}")));
     // Moved once: the next update fetches the new repository directly.
     fetch_origin(&clone, &mut log).unwrap();

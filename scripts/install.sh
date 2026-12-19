@@ -17,7 +17,7 @@
 # (< FIRST_SIGNED) are checked with their GitHub attestation instead, which needs the GitHub CLI.
 set -eu
 
-REPO=GetSteno/Steno
+REPO=khairan-app/khairan
 # Where Sténo was published up to 1.0.1 (docs/decisions.md, D-010): looked up when REPO does not
 # have the release (before the move), and where the versions released before signed checksums
 # (< FIRST_SIGNED) were built and attested.
@@ -191,12 +191,18 @@ fi
 # macOS
 mkdir -p "$TMP/pkg"
 tar -xzf "$TMP/$FILE" -C "$TMP/pkg"
-[ -d "$TMP/pkg/Steno.app" ] && [ -f "$TMP/pkg/steno" ] || fail "unexpected archive content."
+APP_SRC=""
+if [ -d "$TMP/pkg/Khairan.app" ]; then
+  APP_SRC="$TMP/pkg/Khairan.app"
+elif [ -d "$TMP/pkg/Steno.app" ]; then
+  APP_SRC="$TMP/pkg/Steno.app"
+fi
+[ -n "$APP_SRC" ] && [ -f "$TMP/pkg/steno" ] || fail "unexpected archive content."
 
 mkdir -p "$APP_DIR" "$BIN_DIR"
-NEW="$APP_DIR/.Steno.app.new"
+NEW="$APP_DIR/.Khairan.app.new"
 rm -rf "$NEW"
-cp -R "$TMP/pkg/Steno.app" "$NEW"
+cp -R "$APP_SRC" "$NEW"
 # Verified above: drop the "downloaded from the Internet" flag a browser may have set.
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 # Same signature as `make install`: the stable local identity, otherwise ad hoc.
@@ -219,8 +225,8 @@ if ! codesign --force --deep "$@" --sign "$ID" "$NEW" 2>/dev/null; then
   ID=-
   codesign --force --deep "$@" --sign - "$NEW"
 fi
-rm -rf "$APP_DIR/Steno.app"
-mv "$NEW" "$APP_DIR/Steno.app"
+rm -rf "$APP_DIR/Khairan.app"
+mv "$NEW" "$APP_DIR/Khairan.app"
 install -m 755 "$TMP/pkg/steno" "$BIN_DIR/steno"
 
 if [ "$ID" = "-" ]; then
@@ -229,7 +235,7 @@ else
   say "Signed with $ID: permissions are kept across versions."
 fi
 
-AUDIO="$APP_DIR/Steno.app/Contents/MacOS/steno-audio"
+AUDIO="$APP_DIR/Khairan.app/Contents/MacOS/steno-audio"
 AUDIO_OK=1
 if ! "$AUDIO" --version >/dev/null; then
   # When steno-audio refuses to run (exit 2, e.g. macOS too old), its message above says why.

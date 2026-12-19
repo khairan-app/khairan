@@ -1,13 +1,13 @@
 # Security
 
-Sténo listens to your microphone and to the audio of your calls: security and privacy are at
+Khairan listens to your microphone and to the audio of your calls: security and privacy are at
 the heart of the project. Please report any vulnerability responsibly.
 
 ## Reporting a vulnerability
 
 - **Do not disclose** the vulnerability in a public issue.
 - Use GitHub's private reporting (the repository's **Security → Report a vulnerability** tab)
-  or write to **contact@getsteno.app** with the subject "Sténo security".
+  or write to **contact@khairan.app** with the subject "Khairan security".
 - Describe the vulnerability, the version (`steno --version` or Settings), the steps to
   reproduce it, and its impact.
 
@@ -33,7 +33,7 @@ tag or the latest `main`.
   summary, written or failed, or as soon as a confidential meeting without a local summary
   ends), unless you chose a
   retention period (0 days by default).
-- **Kept meeting audio** (D-004, off by default, per meeting): when you ask Sténo to keep a
+- **Kept meeting audio** (D-004, off by default, per meeting): when you ask Khairan to keep a
   meeting's audio to play it back, the two recordings are mixed into one compact file
   (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, next to the database, mode 600), with
   the asides cut out. Never for a confidential meeting or project (marking it confidential
@@ -42,22 +42,22 @@ tag or the latest `main`.
   only; `GET /api/audio/<id>` with the token for `steno serve`). Deleted with the meeting, by
   the transcript retention, with "Delete the audio" and by "Delete everything".
 - **Data**: local SQLite database (`~/Library/Application Support/Steno/steno.db` on macOS,
-  `~/.local/share/Steno/steno.db` on Linux, mode 600). No Sténo server, no telemetry.
+  `~/.local/share/Steno/steno.db` on Linux, mode 600). No Khairan server, no telemetry.
 - **Backups**: full copies of the database (transcripts, summaries, notes, requests, settings),
   mode 600, in `backups/` next to it (`~/Library/Application Support/Steno/backups` on macOS,
   `~/.local/share/Steno/backups` on Linux):
-  - `steno-YYYY-MM-DD.db`, taken once per day Sténo runs: at most 7, none older than 7 days, or
+  - `steno-YYYY-MM-DD.db`, taken once per day Khairan runs: at most 7, none older than 7 days, or
     than the transcript retention ("Delete transcripts after N days") when it is shorter;
   - `avant-migration-v{N}-{timestamp}.db`, taken right before a database update: the last 2,
     none older than the transcript retention.
 
   Backups never outlive deleted data for long: after you delete a meeting (or a project with
   its meetings) or a note (including a note you emptied and left), or once the retention deleted
-  transcripts, Sténo takes today's backup again and deletes every other one, pre-migration copies
-  included. While Sténo runs (the app or `steno serve`) it looks for such a deletion every
-  minute, so a deleted note stays in the backups for about a minute; if Sténo was closed first,
+  transcripts, Khairan takes today's backup again and deletes every other one, pre-migration copies
+  included. While Khairan runs (the app or `steno serve`) it looks for such a deletion every
+  minute, so a deleted note stays in the backups for about a minute; if Khairan was closed first,
   until about 20 seconds after its next start. If today's copy cannot be written (full disk,
-  `backups/` not writable), the older backups are kept, with what was deleted, and Sténo tries
+  `backups/` not writable), the older backups are kept, with what was deleted, and Khairan tries
   again every minute until one is written.
 
   A failed backup (full disk, `backups/` not writable) does not stop the rest of the
@@ -70,7 +70,7 @@ tag or the latest `main`.
 - **Files attached to notes** (outside meetings, #1095): each file is stored in `files/` next to
   the database (`~/Library/Application Support/Steno/files` on macOS,
   `~/.local/share/Steno/files` on Linux; folder mode 700, files mode 600), named by the SHA-256 of
-  its content, so the same file attached twice is stored once; only Sténo's core writes there. The
+  its content, so the same file attached twice is stored once; only Khairan's core writes there. The
   database keeps its name, type, size and the text extracted from it (as for a meeting's
   documents, to find it with the search). 20 MB at most per file.
   - **Deletion**: deleting an attachment, or its note, removes the file at once when no other
@@ -86,15 +86,15 @@ tag or the latest `main`.
     download, with `nosniff` and a sandboxing content security policy, so a web page or an SVG
     attached to a note never runs as a page with the app's commands. The app serves them to its
     main window only (`stenofile:` scheme); `steno serve` behind its token (`GET /api/files/<id>`).
-  - **Opened in another app**: Sténo writes a temporary copy in a private folder of its cache
+  - **Opened in another app**: Khairan writes a temporary copy in a private folder of its cache
     (`~/Library/Caches/Steno/opened` on macOS, `~/.cache/Steno/opened` on Linux; mode 700, file
     mode 600, a confidential note's files included) under a cleaned name, and opens it with the
     system's default app. Only documents and media are opened; programs, scripts, `.app`,
     `.command`, `.desktop`, `.exe`, `.sh`, web pages, SVG, archives and documents with macros are
-    refused (save them instead). The copies are removed when Sténo quits (or by the maintenance
+    refused (save them instead). The copies are removed when Khairan quits (or by the maintenance
     pass an hour later after a crash) and by "Delete everything". The app you open the copy with may keep its own
     history or recent-files list.
-  - **Never sent to an agent**: Sténo puts no attached file, nor its text, in a prompt. `steno
+  - **Never sent to an agent**: Khairan puts no attached file, nor its text, in a prompt. `steno
     mcp` lists a public note's attachments by name and size only, never their content or text,
     and nothing of a confidential note; a note's reference to another note's file reads as
     missing everywhere (the export, `steno mcp`).
@@ -112,12 +112,12 @@ tag or the latest `main`.
   by hand (and any other file in the export folder), and what agent CLIs other than Claude Code
   and Codex keep in their own session history (see the next point). Files are removed, not overwritten: only disk encryption (FileVault, LUKS)
   protects the blocks they used on the disk.
-- **Your agent CLI's own session history**: the CLI you chose may keep what Sténo sent it and
+- **Your agent CLI's own session history**: the CLI you chose may keep what Khairan sent it and
   its answers (Claude Code under `~/.claude/projects/`, for runs that resume the meeting's
   session; Codex under `~/.codex/sessions/`, for every run, summaries included). Deleting a
   meeting (alone, with its project, or with "Delete all data") also removes these session files
   for Claude Code and Codex: only files inside the CLI's own session folder that are one of the
-  meeting's runs (the session id Sténo recorded, or the meeting's run folder recorded as their
+  meeting's runs (the session id Khairan recorded, or the meeting's run folder recorded as their
   working directory), never a symbolic link. It is best effort: other files of the CLI (indexes,
   debug logs), the other agents' history, a meeting made confidential or whose transcript the
   retention deleted are not cleaned; the CLI's own retention applies (see `docs/adapters.md`).
@@ -133,7 +133,7 @@ tag or the latest `main`.
     the kernel stops when memory runs out (Linux). Text written in a transcript, a title or a
     document can never become a control token of the model's chat template (`[INST]`,
     `[SYSTEM_PROMPT]`…): only the template's own text is read as such.
-  - A release build only runs the helper installed with Sténo (next to the app, or in its install
+  - A release build only runs the helper installed with Khairan (next to the app, or in its install
     folder), never one found through an environment variable or the `PATH`.
   - A model file is used only with the size, SHA-256 and modification time recorded when it was
     downloaded and checked; Settings and `steno doctor` warn when the catalogue is replaced by
@@ -166,9 +166,9 @@ tag or the latest `main`.
   confidential, and so do the notes citing it, in turn. This is checked whenever a note is saved
   and whenever a meeting's or a project's confidentiality changes (a `.steno` import included). A
   note never becomes public on its own: only you make it public, which is refused while its
-  project is confidential or one of its references still is. Sténo itself puts no note outside
+  project is confidential or one of its references still is. Khairan itself puts no note outside
   meetings in a prompt to any AI, cloud or local. Your agent reads notes only through `steno mcp`
-  (when you use it, or when `steno` is ticked as a connector of Sténo's runs), so a public note it
+  (when you use it, or when `steno` is ticked as a connector of Khairan's runs), so a public note it
   reads reaches its model like any text it reads; `steno mcp` neither lists nor returns a
   confidential one: `list_notes` leaves it out before the page is
   cut, and `get_note` answers « note introuvable » exactly as for an unknown id. "Export as
@@ -180,23 +180,23 @@ tag or the latest `main`.
   deleted or is confidential (both answer the same); ids follow creation order, so at most it
   was created between its neighbours. `steno mcp` runs on this computer and only reads.
 - **What this does not cover: an agent that can read your disk.** The rule above is about the
-  runs Sténo makes **for** a confidential meeting. A run for another, ordinary meeting is given
-  nothing of it, but some agents can read any file your account can, including Sténo's database,
+  runs Khairan makes **for** a confidential meeting. A run for another, ordinary meeting is given
+  nothing of it, but some agents can read any file your account can, including Khairan's database,
   its backups and the files you exported by hand, which hold meetings in clear text. Text planted
   in what the agent reads (a transcript, a document: prompt injection) could lead it to open
-  them, and what an agent reads goes to its vendor. Sténo does not prevent this: it warns you
+  them, and what an agent reads goes to its vendor. Khairan does not prevent this: it warns you
   when you choose one of these agents (Settings → AI agent, a project's settings, the first-run
   setup, `steno init`), without blocking or asking for confirmation (D-002 in
   `docs/decisions.md`):
   - Codex: every run, summaries and notes included (its read-only sandbox allows any read);
-  - Grok Build and Antigravity: every run (Sténo does not limit what their file tools read);
-  - OpenCode: searches and correlation (Sténo turns its tools off for summaries and notes);
-  - Gemini CLI: whatever its own workspace rules allow, which Sténo does not check;
+  - Grok Build and Antigravity: every run (Khairan does not limit what their file tools read);
+  - OpenCode: searches and correlation (Khairan turns its tools off for summaries and notes);
+  - Gemini CLI: whatever its own workspace rules allow, which Khairan does not check;
   - a custom command: not controlled.
 
-  To keep confidential meetings out of an agent's reach, choose Claude Code, whose reads Sténo
+  To keep confidential meetings out of an agent's reach, choose Claude Code, whose reads Khairan
   checks, for every use that goes to a cloud agent (the local AI can write the summaries), and
-  do not tick a repository that holds Sténo's data or your exports.
+  do not tick a repository that holds Khairan's data or your exports.
 - **Asides**: the private transcript and the requests made in an aside appear neither in the
   summary, nor in the export, nor in `steno mcp`, nor in the menu bar's recent requests; they
   do not resume the meeting's agent session, are never replayed to a public request, a note
@@ -204,7 +204,7 @@ tag or the latest `main`.
 - **Switching to confidential mid-meeting**: the meeting's pending jobs (summary, correlation,
   export, requests) are cancelled, running agent runs are stopped, and automatic export never
   writes a confidential meeting.
-- **Shared meetings (`.steno` files)**: Sténo only writes the file (`steno export <id> --format
+- **Shared meetings (`.steno` files)**: Khairan only writes the file (`steno export <id> --format
   steno`) and reads one you give it (`steno import`); nothing is sent anywhere, you pass the file
   on yourself. A confidential meeting is never exported; the file holds no audio, notes, requests,
   context, documents, asides, echoes or participants' emails, and the transcript only when asked.
@@ -258,8 +258,8 @@ tag or the latest `main`.
   is no recovery: a forgotten password leaves the file unreadable, and the sender must share it again.
   A wrong password and a damaged file get the same answer. The costs written in a received file's
   header are checked before anything is derived (at most 256 MiB, 10 iterations, 4 lanes), so a
-  crafted file can neither make Sténo allocate nor compute for long. The password is never stored or
-  logged; the derived key and the password buffers Sténo holds are wiped from memory once used (the
+  crafted file can neither make Khairan allocate nor compute for long. The password is never stored or
+  logged; the derived key and the password buffers Khairan holds are wiped from memory once used (the
   interface keeps the password only until the file is imported or its window closed).
 - **Automatic export**: a meeting made confidential (directly or through its project) or deleted,
   including by "Delete all data", loses its exported file `<folder>/<meeting id>.md`; an export
@@ -268,14 +268,14 @@ tag or the latest `main`.
 - The **audio models** are downloaded on first use, or ahead of time by `make install` and by
   the macOS installer (`steno-audio --prefetch-models`). No data is sent during this download.
   - macOS: from Hugging Face (`huggingface.co`, the `FluidInference/…` repositories listed in
-    `NOTICE.md`), through the FluidAudio library. Integrity is left to FluidAudio: Sténo pins no
-    checksum. With the version Sténo builds with (0.18.5), the speaker identification model is
+    `NOTICE.md`), through the FluidAudio library. Integrity is left to FluidAudio: Khairan pins no
+    checksum. With the version Khairan builds with (0.18.5), the speaker identification model is
     fetched at a fixed repository commit and the others from the `main` branch, over HTTPS; a
     new download is checked for its size, not against a checksum;
   - Linux: from the GitHub releases of the sherpa-onnx project
     (`https://github.com/k2-fsa/sherpa-onnx/releases/download/…`), over HTTPS, with the usual
     proxy environment variables (`HTTPS_PROXY`…). The SHA-256 of each of the five downloads is
-    pinned in Sténo (`crates/steno-audio-common/src/models.rs`): one that does not match is
+    pinned in Khairan (`crates/steno-audio-common/src/models.rs`): one that does not match is
     refused and nothing of it is kept. Once installed, the files are not checked again.
 - **Calendar subscriptions** (Linux): the `.ics` addresses you list in
   `~/.local/share/Steno/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
@@ -287,9 +287,9 @@ tag or the latest `main`.
   kept, and a file that does not match is deleted. `curl` runs with https only (redirects
   included), without the user's `.curlrc`, and stops beyond the catalogue's size; the download is
   refused when the disk lacks room. No data is sent during this download.
-- **Updates**: at startup and then every 6 hours, Sténo reads the latest published version
+- **Updates**: at startup and then every 6 hours, Khairan reads the latest published version
   from GitHub's public API (`api.github.com`), with no authentication and no personal data:
-  the releases of `GetSteno/Steno`, or of `NakileSolutions/Steno` while the former has none
+  the releases of `khairan-app/khairan`, or of `NakileSolutions/Steno` while the former has none
   (D-010).
   This can be turned off in Settings → Updates. Only the latest release is offered, and it is
   installed when you click "Install" (or `steno update --install`), or by itself if you turn
@@ -298,7 +298,7 @@ tag or the latest `main`.
   - **Prebuilt release** (installed with `scripts/install.sh` or the `.deb`): the app runs the
     copy of `scripts/install.sh` embedded in the version already installed. It downloads the
     package, `SHA256SUMS` and `SHA256SUMS.sig` from the release on `github.com`
-    (`GetSteno/Steno/releases/download/vX.Y.Z/`, or `NakileSolutions/Steno`, where versions up
+    (`khairan-app/khairan/releases/download/vX.Y.Z/`, or `NakileSolutions/Steno`, where versions up
     to 1.0.1 were published: `docs/decisions.md`, D-010), and installs the package only if its
     SHA-256 is listed in `SHA256SUMS` and that file is signed by the release key the script
     carries (`ssh-keygen -Y verify`, namespace `steno-release`; the same key as
@@ -326,7 +326,7 @@ tag or the latest `main`.
   attestation (`RELEASING.md`). An imported team setting cannot enable automatic
   install, API keys or automatic correlation, change the agent or remove an excluded meeting.
 
-**Hosts Sténo contacts**, for a proxy or firewall allowlist (the agent CLI you chose reaches
+**Hosts Khairan contacts**, for a proxy or firewall allowlist (the agent CLI you chose reaches
 its own vendor, under its own configuration, and is not listed here):
 
 | Host | When |
@@ -340,19 +340,19 @@ its own vendor, under its own configuration, and is not listed here):
 
 ### The agent only reads
 
-Sténo asks every agent CLI to stay read-only, but each one enforces only what its own options
-allow. Only Claude Code goes through Sténo's own check (the `policy-hook` below); for the other
+Khairan asks every agent CLI to stay read-only, but each one enforces only what its own options
+allow. Only Claude Code goes through Khairan's own check (the `policy-hook` below); for the other
 agents, the limits on what they read and the tool-call budget are only stated in the prompt.
 
 | Agent | Writing files | Shell | Reads limited to the ticked repositories | Repository exclusions | Tool-call budget | Connectors (MCP) |
 |---|---|---|---|---|---|---|
 | Claude Code | Denied (write tools refused, hook) | Allowlisted read commands; options, expansions and paths checked by the hook | Yes, checked by the hook (symbolic links resolved) | Yes, on direct reads (see below) | Yes, counted by the hook | Ticked connectors only; only tools named as reads or as queries (a query's text is not checked), checked by the hook |
 | Codex | Denied (`--sandbox read-only`) | Any command, inside the read-only sandbox (no file written, no network) | No: the sandbox can read the whole disk | No | No, prompt only | None (`-c mcp_servers={}`) |
-| Gemini CLI (experimental) | Denied by the CLI (tools that need an approval are refused in non-interactive mode) | None (refused by the same rule) | Not by Sténo: the repositories are passed with `--include-directories`, and any further limit is Gemini CLI's own | No | No, prompt only | None (no MCP server allowed) |
+| Gemini CLI (experimental) | Denied by the CLI (tools that need an approval are refused in non-interactive mode) | None (refused by the same rule) | Not by Khairan: the repositories are passed with `--include-directories`, and any further limit is Gemini CLI's own | No | No, prompt only | None (no MCP server allowed) |
 | OpenCode (experimental) | Denied (`opencode.json`) | None | No: its `read`, `grep`, `glob` and `list` tools are not limited | No | No, prompt only | None (every other tool off) |
 | Grok Build (experimental) | Denied (`--disallowed-tools Edit`…) | None (`Bash` disallowed) | No: its read tools are not limited | No | No, prompt only | None (`MCPTool` disallowed) |
-| Antigravity (experimental) | **Not denied**: version 1.5.29 wrote a file in print mode with the user's `always-proceed` setting, and `request-review` did not stop it (D-008). Sténo warns when it is chosen | Not checked | No | No | No, prompt only | Not enabled by Sténo (no option turns off the servers set up in the CLI) |
-| Custom command | Not controlled | Not controlled | No | No | No, prompt only | Not enabled by Sténo (not controlled) |
+| Antigravity (experimental) | **Not denied**: version 1.5.29 wrote a file in print mode with the user's `always-proceed` setting, and `request-review` did not stop it (D-008). Khairan warns when it is chosen | Not checked | No | No | No, prompt only | Not enabled by Khairan (no option turns off the servers set up in the CLI) |
+| Custom command | Not controlled | Not controlled | No | No | No, prompt only | Not enabled by Khairan (not controlled) |
 
 - "Claude Code only" therefore applies to: the shell allowlist, the limit to the ticked
   repositories, the repository exclusions, the tool-call budget and connectors. Settings shows
@@ -362,7 +362,7 @@ agents, the limits on what they read and the tool-call budget are only stated in
 - OpenCode runs without any shell even for the allowlisted commands: its permissions match the
   command text, so they cannot refuse `find -exec` once `find` is allowed.
 - The protections of Codex, Gemini CLI, Grok Build and Antigravity are those of their CLI, as
-  described in `docs/adapters.md`; Sténo does not check their tool calls. For Antigravity those
+  described in `docs/adapters.md`; Khairan does not check their tool calls. For Antigravity those
   protections did not stop a write (D-008): it is the one agent that may write files.
 - The local AI (summaries only) gets no tool, no shell, no connector and no network access.
 - Grok and Antigravity take the prompt in a mode 600 file of the run folder, not on their
@@ -373,7 +373,7 @@ agents, the limits on what they read and the tool-call budget are only stated in
   `*create*`, `*comment*`, `executeWrite`…) and never one of a server you did not tick (exact
   name). This relies on the names: a server that names a writing tool like a read is not
   detected. A tool named as a query (`execute_query`, `run_query`, `query`, `sql`…) runs as well,
-  and Sténo does not read the query: with a server whose account may write, a query could
+  and Khairan does not read the query: with a server whose account may write, a query could
   insert, change or delete. The agent's instructions forbid it, nothing else does; tick such a
   connector only if its account is read-only, or remove these names in the `policy.toml` of the
   data folder. The hook also denies options that run a program or write a file (`rg --pre`,
@@ -430,7 +430,7 @@ capture where macOS honours it.
 | Accessibility (optional) | Read the title of the current call |
 | Calendars (optional) | Read your upcoming meetings and their invitees (read-only, nothing is modified); invitee names are sent to the agent for the summary |
 
-To offer the "system audio" permission in the setup assistant, Sténo uses a private macOS API
+To offer the "system audio" permission in the setup assistant, Khairan uses a private macOS API
 (`TCC.framework`, loaded dynamically), like other audio capture tools. It is only used to
 request or check this permission.
 
@@ -439,7 +439,7 @@ your session's sound server (PipeWire or PulseAudio).
 
 ### Signing
 
-Sténo has no Apple developer account: the macOS app is neither signed with a Developer ID nor
+Khairan has no Apple developer account: the macOS app is neither signed with a Developer ID nor
 notarized, however it is installed.
 
 - **Prebuilt release**: the Release workflow (`.github/workflows/release.yml`) builds the
@@ -451,14 +451,14 @@ notarized, however it is installed.
   "Steno Local Signing 2" identity, using the package's own `local-signing.sh`. If that
   identity cannot be created or used (for example you refuse the keychain prompt), or the
   package's signing script still pre-authorizes `codesign` (older versions, see below), it
-  signs the app ad hoc instead and says so: macOS then asks for Sténo's permissions again after
+  signs the app ad hoc instead and says so: macOS then asks for Khairan's permissions again after
   each update. On Linux the `.deb` carries no signature of its own: its integrity rests on the
   signed `SHA256SUMS` checked before `apt-get` installs it.
 - **Built from source**: the app is built on your machine. Build from a trusted source and
   review the repository before `make install`.
 
 In both cases the app and its helpers are signed with the **hardened runtime**: another program
-running as you cannot load its code into Sténo, or attach to it, to use its microphone, system
+running as you cannot load its code into Khairan, or attach to it, to use its microphone, system
 audio or calendar permissions. Their only entitlements are the microphone and the calendar
 (`app/src-tauri/macos/Steno.entitlements`). An update installed by a version from before this
 change is still signed without it, until the following update (or running the current install
@@ -470,13 +470,13 @@ signs the app with it, so macOS keeps its permissions from one version to the ne
 certificate never leaves your Mac and is only used for apps signed there; you can delete it in
 Keychain Access (the signature then reverts to "ad hoc").
 
-macOS grants Sténo's permissions (microphone, system audio, calendars, accessibility) to any
-app that carries Sténo's identifier and is signed with this key. So no program may use the key
+macOS grants Khairan's permissions (microphone, system audio, calendars, accessibility) to any
+app that carries Khairan's identifier and is signed with this key. So no program may use the key
 silently: at each install or update, macOS asks to let `codesign` use it. Choose "Allow", never
 "Always Allow", and refuse a request you did not expect.
 
 Earlier versions created a "Steno Local Signing" identity that `codesign` could use without a
-prompt, so any program running as you could sign an app as Sténo and get its permissions. The
+prompt, so any program running as you could sign an app as Khairan and get its permissions. The
 next install or update deletes it, resets the permissions macOS recorded for it
 (`tccutil reset All app.getsteno.steno`: macOS asks for them once more), and creates the new
 identity. `install.sh` signs ad hoc any older version whose signing script still

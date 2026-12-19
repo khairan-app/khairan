@@ -1,23 +1,23 @@
 <p align="center"><img src="app/src-tauri/icons/128x128.png" width="96" alt=""></p>
 
-# Sténo
+# Khairan
 
 *English · [Français](README.fr.md)*
 
 **Your notes and your meetings in one place, on your own computer.**
 
-Sténo keeps your notes, transcribes your meetings and writes sourced summaries of them;
+Khairan keeps your notes, transcribes your meetings and writes sourced summaries of them;
 everything stays on your Mac or Linux computer (Debian, Ubuntu).
 
 Notes come first. The home screen, "Today", starts with a field to jot a note, then shows your day,
 your open actions and your recent notes. Notes are written in Markdown and can cite meetings,
 extracts, people, projects, actions, decisions and other notes. When you start listening during a
-call (Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) or an in-person meeting, Sténo
+call (Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) or an in-person meeting, Khairan
 transcribes it, and the meeting page reads as one document, with the transcript in a side panel.
-Each decision and action of a summary points at the sentences it comes from. Sténo also answers your
+Each decision and action of a summary points at the sentences it comes from. Khairan also answers your
 spoken questions by searching your code, Jira, Confluence or Datadog. It uses the AI agent you
 already have (Claude Code, Codex, Gemini CLI, OpenCode…), with your own subscription, or a local
-model that works offline. Audio and transcription never leave your computer, and **Sténo never
+model that works offline. Audio and transcription never leave your computer, and **Khairan never
 publishes anything**: it reads, you publish.
 
 *One-minute tour:*
@@ -33,32 +33,32 @@ https://github.com/user-attachments/assets/9541ed06-d9bd-410f-96b4-951504dd28b7
 | What | Where |
 |---|---|
 | Audio capture and transcription | On your computer, always. |
-| Meetings, summaries, search, backups | On your computer (SQLite). No Sténo server, no account, no telemetry. |
+| Meetings, summaries, search, backups | On your computer (SQLite). No Khairan server, no account, no telemetry. |
 | Summary, spoken questions, links with your code and tools | The AI agent you choose: your agent CLI (Claude Code, Codex, Gemini CLI…), which sends text to its vendor under its terms, or the **local AI**, which sends nothing. Only text, never audio. |
-| Confidential meetings and asides | Sténo never sends them to an AI that leaves your computer (agents that can read your disk: see [Privacy](#privacy)). |
+| Confidential meetings and asides | Khairan never sends them to an AI that leaves your computer (agents that can read your disk: see [Privacy](#privacy)). |
 
-Recording a meeting may require the participants' consent, depending on your country: Sténo
+Recording a meeting may require the participants' consent, depending on your country: Khairan
 offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 [`SECURITY.md`](SECURITY.md).
 
 ## Features
 
 - **Manual listening**: nothing is recorded without your action. When a call starts in a
-  video-conferencing app, Sténo offers to listen; you start from the menu bar, ⌃⌥S (Ctrl+Alt+S
-  on Linux) or the window. Stop with one click, the shortcut, or your voice ("*Hey Sténo, stop
-  listening*"): listening ends at once. Sténo then offers to add context and documents, and to
+  video-conferencing app, Khairan offers to listen; you start from the menu bar, ⌃⌥S (Ctrl+Alt+S
+  on Linux) or the window. Stop with one click, the shortcut, or your voice ("*Hey Khairan, stop
+  listening*"): listening ends at once. Khairan then offers to add context and documents, and to
   write the summary now or later; its window comes to the front when you stopped from elsewhere
   (menu bar, island, shortcut, voice). It can be turned off, and a confidential meeting does not
   show it. Stopped by mistake? "Resume listening", in that window or on the meeting's page, goes
   on with the same meeting, for 15 minutes after the stop and as long as no other one started.
 - **Live transcription** on your computer, with your voice ("Me", microphone) kept apart from
-  the others' (audio of the call app). Pause, mute the mic in Sténo, delete a sentence, filter
+  the others' (audio of the call app). Pause, mute the mic in Khairan, delete a sentence, filter
   out sentences hallucinated from noise. Your vocabulary fixes the spelling of service, team and
   product names, and spelled-out acronyms are written as such ("p d f" → "PDF", "plan b" → "plan B").
 - **Island** (macOS): while listening, a small black island at the top centre of the screen,
   merged with the camera notch (a pill below the menu bar on screens without one), shows that
-  Sténo is listening and for how long. On hover: the latest
-  sentences (a click opens the live transcript), Stop and Ask Sténo. Hidden while the Sténo window is in front, never any text during
+  Khairan is listening and for how long. On hover: the latest
+  sentences (a click opens the live transcript), Stop and Ask Khairan. Hidden while the Khairan window is in front, never any text during
   an aside or a confidential meeting; it can be turned off in Settings → Audio.
 - **In-person meetings**: everything goes through the computer's microphone; speakers are told
   apart at the end of the meeting.
@@ -89,7 +89,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   transcription runs on your computer in the project's language (otherwise the settings'), with
   speakers told apart, and can be cancelled. Not while a meeting is being listened to: import
   once listening has stopped. Starting to listen cancels an import in progress (a live meeting
-  cannot be redone, an import can): Sténo says so, and you start it again after the meeting. The file is neither copied nor changed, and no summary is written
+  cannot be redone, an import can): Khairan says so, and you start it again after the meeting. The file is neither copied nor changed, and no summary is written
   until you ask. On Linux, Opus and a few other codecs need `ffmpeg` (`sudo apt install ffmpeg`;
   the package does not install it). On macOS, FLAC in Ogg and WebM/Matroska are not supported.
 - **Import a transcript** made by another tool: WebVTT (`.vtt`), SubRip (`.srt`), text (`.txt`,
@@ -104,7 +104,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   your notes and Granola's summary as the meeting's notes, the transcript when the export has it).
   The folder icon in the Meetings window lists what was found and lets you pick, or drop the
   `.csv` on the window, or `steno import <folder or export.csv>`. Notes already imported are
-  recognised by their Granola id and skipped. Sténo does not read Granola's own files (encrypted) and
+  recognised by their Granola id and skipped. Khairan does not read Granola's own files (encrypted) and
   does not connect to its service: only what you exported, on your computer.
 - **Play a meeting back** (optional, off by default): turn on "Keep the meeting audio" before or
   while listening (or for every new meeting in Settings → Privacy), then click a sentence of the
@@ -114,14 +114,14 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   audio" on the meeting's page; it also goes with the meeting and with the transcript retention.
   Sentences received in a merged `.steno` file have no audio. Tell the participants the meeting
   is recorded.
-- **Voice commands**: "*Hey Sténo, search Datadog errors on ms-booking since yesterday*",
+- **Voice commands**: "*Hey Khairan, search Datadog errors on ms-booking since yesterday*",
   recognized even mid-sentence, in French or English, or as an aside (hold ⌃⌥Space; on Linux,
   Ctrl+Alt+Space toggles). Short answer as a notification, full sourced answer in the app.
   With Claude Code, the agent can rely on **your skills** (Jira, Datadog, code…), always
   read-only.
 - **Summary**: decisions, actions (who / what / when), open questions, technical points, your
   notes. Asides never appear in it.
-- **Notepad during the meeting**: type notes on the Live screen while Sténo listens (or in the
+- **Notepad during the meeting**: type notes on the Live screen while Khairan listens (or in the
   island on macOS). Each line is placed on the transcript's timeline and saved as you type;
   "Mark this moment" (⌘⇧M on the Live screen, ⌃⌥M anywhere) adds a line without typing. The
   summary follows your headings and lists, gives your notes more weight and quotes the passage
@@ -142,7 +142,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   whatever contradicts the context. The summary is written when you ask for it. Settings →
   Summaries can write it on its own instead, immediately or after a delay that leaves time to
   add them.
-- **Meeting preparation**: upcoming meetings (planned in Sténo or read from the calendar:
+- **Meeting preparation**: upcoming meetings (planned in Khairan or read from the calendar:
   macOS Calendar; on Linux, GNOME Calendar / Evolution, Google or Microsoft 365 online
   accounts, or `.ics` files and URLs), invited participants to name the speakers, and
   AI-guided preparation (a few questions, then a written context). Starting to listen at the
@@ -150,7 +150,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **Projects**: group meetings by hand (a weekly committee, a client follow-up…) and find their
   meetings, summaries, pending actions and decisions in one place. Each project has a base
   context (text and reference documents) and a summary format used for each of its meetings;
-  pick the project when you start listening (Sténo preselects the likely one; menu bar panel and
+  pick the project when you start listening (Khairan preselects the likely one; menu bar panel and
   ⌘K too) or later, and filter meetings and actions by project.
   Recurring meetings already in your history are suggested as projects, to review before anything
   is attached. A project can set its meetings' language (an English-speaking client, for
@@ -158,7 +158,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   "Since last time": what happened to the actions and questions the previous meetings left open
   (an action restated in the meeting is not duplicated). Regenerating a summary keeps your
   progress on its actions: the ones ticked done (even reworded), the ones you noted while listening,
-  and a due date a later meeting moved. A project can also narrow Sténo's
+  and a due date a later meeting moved. A project can also narrow Khairan's
   settings for its meetings: readable folders and connectors, correlation, a shorter transcript
   retention, or make them all confidential. It can also use another agent, model or reasoning
   level per use (searches, summary, notes). A project can be exported as a TOML template and
@@ -166,12 +166,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   import never changes which agent is used), and a whole project can be exported as one Markdown document
   (context, status, actions, decisions and every summary). Two projects can be merged into one (a confidential one only into
   another confidential one), and Search can be limited to
-  one project (the question to the AI too). While listening in a project's meeting, "*Hey Sténo,
+  one project (the question to the AI too). While listening in a project's meeting, "*Hey Khairan,
   where are we on the slot lock action?*" answers from the project's open actions (with the
   agent's checks), standing decisions and status.
   The agent can check a project's pending actions, read-only, in its repositories and
   connectors: for each one it suggests a status with its evidence (a merged change, a closed
-  ticket…), and you confirm or dismiss it. Sténo never closes an action by itself.
+  ticket…), and you confirm or dismiss it. Khairan never closes an action by itself.
   On request, the agent also writes a project status (where it stands, points of attention,
   next steps), kept up to date after each new summary and forgotten when one of its meetings is
   made confidential, deleted or moved (until the next summary). That meeting's open actions and
@@ -203,7 +203,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   is used up" (off by default) hands such jobs to the agent you pick. Never for a confidential
   meeting or project, and always under the same read-only policy.
 - **Exports**: formatted copy for Teams/Slack/email, Markdown, PDF, `.txt` transcript,
-  `.srt` / `.vtt` subtitles, and a `.steno` file for another Sténo user (below).
+  `.srt` / `.vtt` subtitles, and a `.steno` file for another Khairan user (below).
 - **Extracts**: keep just the important moment of a meeting. In the transcript, "Choose a
   passage" puts a checkbox on each sentence (Space ticks one, Shift+Space every sentence since the
   last one ticked, Escape leaves); type an optional title or comment and "Save as an extract". A
@@ -235,13 +235,13 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   the transcript" opens the transcript at them, highlighted; the Decisions & actions and project
   pages link to them too. A decision gets them only when its line is the summary's own wording;
   editing the summary by hand keeps them, writing it again replaces them.
-- **Share a meeting with another Sténo user**: in a meeting's export menu, "Share as a Sténo
+- **Share a meeting with another Khairan user**: in a meeting's export menu, "Share as a Khairan
   file…" asks whether the transcript goes in, then saves a `.steno` file (summary with its https
   links to code and tools, decisions, actions with their checks, participants' names and, when
   asked, the transcript without asides). Optionally, "Protect with a password" encrypts the file
   (8 characters at least; it cannot be recovered: give it to the recipient another way than the
   file). The recipient double-clicks it (macOS and Linux, also
-  while Sténo is running) or uses Meetings → "Open a Sténo file…" (and types the password of a
+  while Khairan is running) or uses Meetings → "Open a Khairan file…" (and types the password of a
   protected file): a window shows what it holds
   (title, date, sender's name as they typed it, counts, transcript or not) and offers a new meeting
   (project, confidential or not) or "Merge with an existing meeting": your meeting at the same time
@@ -256,7 +256,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   [--update] [--merge-into <meeting id>] [--password-file <file>]` (the password on the file's first
   line, never on the command line). Never a confidential meeting; nothing is sent anywhere, you pass
   the file on yourself.
-- **Share a whole project**: on a project's page, "Share the project (Sténo file)…" saves one
+- **Share a whole project**: on a project's page, "Share the project (Khairan file)…" saves one
   `.steno` file with the project's template (base context, format, language, settings; no
   repositories, connectors or documents) and its meetings as above, transcripts included when
   asked, optionally protected by a password. Confidential meetings are left out and named before
@@ -275,7 +275,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   meetings), all in one `.zip`: you choose once whether the transcripts go in, and may set one
   password for all the files; confidential, planned or live meetings and confidential projects are
   left out and named before the archive is written. The recipient opens the `.zip` with Meetings →
-  "Open a Sténo file…": one window lists every meeting or project it holds (those already there
+  "Open a Khairan file…": one window lists every meeting or project it holds (those already there
   marked) and imports the new ones in one click, the meetings into one project of their choice or
   none, each project into a new one or the one it went to before. Merging stays a one-file action.
   Double-clicking a `.zip` opens your system's archive tool; each `.steno` file it holds also opens
@@ -307,19 +307,19 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   read-only MCP server (`steno mcp`) for your agents, which also exposes projects (status, open
   actions with their checks, standing decisions), your extracts and your notes outside meetings
   (`list_notes`, `get_note`), and filters every tool by project.
-- **Today**: Sténo opens on "Today" (first in the sidebar, then Notes, Meetings, Projects,
+- **Today**: Khairan opens on "Today" (first in the sidebar, then Notes, Meetings, Projects,
   Decisions & actions, Live and Settings, ⌘1 to ⌘7). It lists the day's meetings, notes and calendar
   events in time order, with a "now" line, a field to write a note straight away, the open actions
   and the recent notes. "New note" (⌘N) sits at the top of the sidebar, and "Recent" there mixes the
   latest notes and meetings. What you type in the note field stays there as a draft, on this
-  computer only, even when the window closes or Sténo restarts, until Enter turns it into a note;
+  computer only, even when the window closes or Khairan restarts, until Enter turns it into a note;
   Escape clears it, and the toast's "Restore the draft" brings it back. A draft is not a note yet:
   it has no "Confidential" switch. Nothing starts by itself: the screen never listens, calls the AI or
   asks for the calendar permission. Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or
   the button) leaves a narrow icon rail (search, new note, the sections, listening) instead of
   hiding it.
 - **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what
-  is not a meeting: a title, a Markdown text saved as you type (and when you quit or restart Sténo)
+  is not a meeting: a title, a Markdown text saved as you type (and when you quit or restart Khairan)
   and shown formatted in place (live preview), with a formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on
   Linux and Windows), lists that continue on Enter and nest with Tab (a numbered item under the one
   above it too; Shift-Tab brings it back), ⌘↵ (Ctrl+Enter) to tick or untick the task of the
@@ -369,15 +369,15 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   them) and in a project's Notes tab; each extract of a meeting shows how many notes cite it. A
   confidential note is listed by its title only. The list stays on this computer: neither `steno
   mcp` nor the agent sees it.
-- **Sténo in your agent**: a skill and the MCP server installed in one click in Claude Code,
+- **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").
 - UI and summaries in **English or French** (follows the system automatically); light, dark or
   automatic appearance, in thirteen themes that colour the whole window, sidebar included
-  (Sténo, Ocean, Lagoon, Forest, Olive, Sand, Terracotta, Peony, Dusk, Amethyst,
+  (Khairan, Ocean, Lagoon, Forest, Olive, Sand, Terracotta, Peony, Dusk, Amethyst,
   Graphite, High contrast, Midnight), each in a light and a dark version checked to keep
   readable contrast (WCAG AA; AAA for High contrast). Thirteen app icons to choose from, or the
-  one matching the theme (Settings → Profile): in the Dock on macOS while Sténo is open, on its
+  one matching the theme (Settings → Profile): in the Dock on macOS while Khairan is open, on its
   windows on Linux (depending on the desktop; GNOME on Wayland keeps the original icon).
 
 ## Requirements
@@ -389,7 +389,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   Claude Code and Codex are supported: checked end to end on a real install. Gemini CLI, OpenCode
   and Grok Build are marked "Experimental" in Settings, and their read-only behaviour is not
   guaranteed. Antigravity is experimental too and **can write files** on your computer despite
-  Sténo's read-only settings: Sténo warns when you choose it
+  Khairan's read-only settings: Khairan warns when you choose it
   ([`docs/adapters.md`](docs/adapters.md)).
 - About 2 GB of disk space for the audio models.
 - Optional local AI for the summaries: 2 to 8 GB more for the model you download, and 8 to
@@ -422,18 +422,18 @@ No GitHub account needed.
 
 ### Never used Claude Code or Codex?
 
-Sténo needs the **command-line** version of your AI agent, installed and signed in on your
+Khairan needs the **command-line** version of your AI agent, installed and signed in on your
 computer. If you only know Claude or ChatGPT from the browser or their desktop app, let that app
 walk you through it: paste this message into it.
 
 ```text
-Help me install Sténo on my computer. Read this guide and follow it step by step:
-https://raw.githubusercontent.com/GetSteno/Steno/main/docs/install-with-an-ai-assistant.md
+Help me install Khairan on my computer. Read this guide and follow it step by step:
+https://raw.githubusercontent.com/khairan-app/khairan/main/docs/install-with-an-ai-assistant.md
 ```
 
 The guide ([docs/install-with-an-ai-assistant.md](docs/install-with-an-ai-assistant.md)) tells
 the assistant how to check your computer, install and sign in to the agent's CLI (Claude Code,
-Codex or Gemini CLI), install Sténo and go through its first launch, one step at a time.
+Codex or Gemini CLI), install Khairan and go through its first launch, one step at a time.
 
 ### Prebuilt release (Apple Silicon Mac, Debian / Ubuntu amd64)
 
@@ -448,18 +448,18 @@ tag (GitHub artifact attestation). It then installs it:
 - on Linux, it installs the `.deb` with `apt`.
 
 ```bash
-curl -fsSL https://getsteno.app/install -o install.sh && sh install.sh
+curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
 ```
 
-`https://getsteno.app/install` redirects to the `install.sh` attached to the latest release
-(<https://github.com/GetSteno/Steno/releases/latest/download/install.sh>, which you can use directly).
+`https://khairan.app/install` redirects to the `install.sh` attached to the latest release
+(<https://github.com/khairan-app/khairan/releases/latest/download/install.sh>, which you can use directly).
 It is [`scripts/install.sh`](scripts/install.sh) as in the release's signed tag, listed in its
 signed `SHA256SUMS`: read it before running it if you like. A given version:
 `sh install.sh 0.4.1`.
 
-What it installs: on macOS, `/Applications/Steno.app` (`APP_DIR=…` to change it) and the CLI
+What it installs: on macOS, `/Applications/Khairan.app` (`APP_DIR=…` to change it) and the CLI
 `~/.local/bin/steno` (`BIN_DIR=…`), then the speech models; on Linux, the `steno` package
-(app, CLI, desktop entry), then the speech models (about 700 MB, once). Then launch Sténo and
+(app, CLI, desktop entry), then the speech models (about 700 MB, once). Then launch Khairan and
 run `steno doctor`. With the `.deb` alone (`apt install`), the models are downloaded at the first
 meeting, which says so and transcribes once they are ready; `steno-audio --prefetch-models`
 downloads them beforehand.
@@ -481,22 +481,22 @@ how to install it.
    Missing `ssh-keygen` (Debian / Ubuntu): `sudo apt install openssh-client`.
 2. **Install** (non-interactive except for `sudo` on Linux):
    ```bash
-   curl -fsSL https://getsteno.app/install -o install.sh && sh install.sh
+   curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
    ```
-   Success ends with `✅ Sténo X.Y.Z is installed`. A failed signature check installs nothing.
-   On macOS, an ending with `⚠️  Sténo X.Y.Z is installed, but its audio component (steno-audio) could not start` means recording will not work: run `~/.local/bin/steno doctor`.
+   Success ends with `✅ Khairan X.Y.Z is installed`. A failed signature check installs nothing.
+   On macOS, an ending with `⚠️  Khairan X.Y.Z is installed, but its audio component (steno-audio) could not start` means recording will not work: run `~/.local/bin/steno doctor`.
 3. **Check**:
    ```bash
    ~/.local/bin/steno --version   # macOS (Linux: steno --version)
    ~/.local/bin/steno doctor      # what is still missing (agent, permissions, models…)
    ```
    If `steno` is not found on macOS, add `~/.local/bin` to `PATH`.
-4. **First launch**: open Sténo (macOS: `open /Applications/Steno.app`). The setup assistant
+4. **First launch**: open Khairan (macOS: `open /Applications/Khairan.app`). The setup assistant
    asks for the macOS permissions (microphone, system audio): only the user can grant them,
    in the dialogs macOS shows.
 
 If the machine has no prebuilt package (Intel Mac, arm64 Linux, another distribution), build
-from source instead: `git clone https://github.com/GetSteno/Steno.git steno && cd steno`,
+from source instead: `git clone https://github.com/khairan-app/khairan.git steno && cd steno`,
 then `make deps` (Linux only) and `make install`. `make install` checks its prerequisites first
 and says how to install any that are missing.
 
@@ -514,11 +514,11 @@ and says how to install any that are missing.
 ### macOS
 
 ```bash
-git clone https://github.com/GetSteno/Steno.git steno && cd steno
+git clone https://github.com/khairan-app/khairan.git steno && cd steno
 make install     # builds the audio sidecar, the UI and the app, signs locally,
-                 # installs /Applications/Steno.app and the CLI ~/.local/bin/steno,
+                 # installs /Applications/Khairan.app and the CLI ~/.local/bin/steno,
                  # downloads the audio models
-open /Applications/Steno.app
+open /Applications/Khairan.app
 ```
 
 The app is built on your Mac, without an Apple developer account: macOS does not block it
@@ -536,14 +536,14 @@ agent; readable repositories; connectors; wake word and voice test. Command-line
 ### Linux (Debian, Ubuntu)
 
 ```bash
-git clone https://github.com/GetSteno/Steno.git steno && cd steno
+git clone https://github.com/khairan-app/khairan.git steno && cd steno
 make deps        # build packages (once, asks for sudo)
 make install     # builds the audio sidecar, the UI and the app, installs into ~/.local
-                 # (app, "Sténo" desktop entry, CLI ~/.local/bin/steno),
+                 # (app, "Khairan" desktop entry, CLI ~/.local/bin/steno),
                  # downloads the audio models (≈ 700 MB)
 ```
 
-Launch "Sténo" from your applications. Nothing is installed outside your home folder
+Launch "Khairan" from your applications. Nothing is installed outside your home folder
 (`~/.local/lib/steno`, `~/.local/share/applications`, `~/.local/bin`); data goes to
 `~/.local/share/Steno` and models to `~/.local/share/Steno/models`. There is no system
 permission to grant: the microphone and the audio of video-conferencing apps go through your
@@ -552,7 +552,7 @@ session's sound server.
 Debian package instead: `make deb` produces `target/release/bundle/deb/Steno_<version>_*.deb`
 (`sudo apt install ./target/release/bundle/deb/*.deb`); the models are then downloaded on
 first launch. Use one or the other: `make install` stops when the `steno` package is installed
-(two "Sténo" entries in the menu, and `~/.local/bin/steno` would hide the packaged CLI). Remove
+(two "Khairan" entries in the menu, and `~/.local/bin/steno` would hide the packaged CLI). Remove
 the package first (`sudo apt remove steno`; your data in `~/.local/share/Steno` is kept), or run
 `make install FORCE=1`. Installing the package with `scripts/install.sh` removes a previous
 build from source.
@@ -560,14 +560,14 @@ build from source.
 Linux specifics:
 - **Video-conferencing apps**: the unofficial Teams client (Teams for Linux), Slack, Zoom,
   Webex, Discord (.deb, Snap or Flatpak packages); Teams and Meet in a browser through the
-  "Browser" entry. Sténo captures the audio of the call app only, not other apps.
+  "Browser" entry. Khairan captures the audio of the call app only, not other apps.
 - **Global shortcuts**: they work under X11, including double presses such as `Alt+Alt`. Under Wayland (Ubuntu's default session), create
-  them in Settings › Keyboard › Custom Shortcuts with the commands Sténo shows
+  them in Settings › Keyboard › Custom Shortcuts with the commands Khairan shows
   (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--start [--title=…] [--project=<id>]`, `--stop`). The tray icon menu and the desktop entry also
   offer these actions.
-- **Status bar**: under GNOME, Sténo's icon needs the "AppIndicator" extension (installed by
+- **Status bar**: under GNOME, Khairan's icon needs the "AppIndicator" extension (installed by
   default on Ubuntu). The icon, white on a dark outline, reads on dark and light panels (KDE
-  Plasma, Xfce, MATE…); a red dot on it shows that Sténo is listening.
+  Plasma, Xfce, MATE…); a red dot on it shows that Khairan is listening.
 - **Call title**: read from X11 windows (Electron apps often go through XWayland); otherwise
   the meeting takes the calendar title or a dated title.
 - **Calendar**: GNOME Calendar / Evolution (online accounts included) is read automatically.
@@ -575,7 +575,7 @@ Linux specifics:
   (for example a Google calendar's "secret address in iCal format", or a published Outlook
   calendar). Addresses must start with `https://` (or `webcal://`): a plain `http://` address
   would send the secret link unencrypted, so it is ignored, with a warning in the log; an
-  `https://` address that redirects to `http://` is refused the same way. Sténo
+  `https://` address that redirects to `http://` is refused the same way. Khairan
   reads the first 100 entries, and leaves out a calendar over 64 MB. Addresses are fetched
   in the background: one that does not answer keeps its last copy and never delays the others.
 - **Languages**: the end-of-meeting re-transcription (Canary 180M Flash on Linux) works in
@@ -589,9 +589,9 @@ Linux specifics:
 
 ### After installation
 
-**Updates**: Sténo checks GitHub for a new published version and shows it in the sidebar.
+**Updates**: Khairan checks GitHub for a new published version and shows it in the sidebar.
 "Install" (Settings → Updates) then works in one of two ways, and you only need to restart:
-- if you built Sténo from source, it moves your sources to the published version and runs
+- if you built Khairan from source, it moves your sources to the published version and runs
   `make install` again, at low priority (`nice`, and the idle disk class on Linux) so that a
   meeting starting during the build is not slowed down;
 - if you installed the prebuilt release, it downloads the new one, verifies its signature
@@ -608,20 +608,20 @@ from the command line). You can also run the install command above at any time. 
 then use the prebuilt release. Your meetings and settings are kept; on a Mac the app keeps the
 same signing identity, so its permissions too. On Linux, the install script removes the old
 build from `~/.local` (`lib/steno`, `bin/steno`, `bin/steno-app`, the desktop entry), so the
-menu does not show Sténo twice.
+menu does not show Khairan twice.
 
-**Starting at login**: the first-launch assistant asks whether Sténo opens at login (ticked by
-default); change it at any time in Settings → Profile → At login. Sténo then starts in the menu
+**Starting at login**: the first-launch assistant asks whether Khairan opens at login (ticked by
+default); change it at any time in Settings → Profile → At login. Khairan then starts in the menu
 bar (status bar on Linux), without a window, and does not listen until you start listening. The
 system entry is `~/Library/LaunchAgents/Steno.plist` on macOS and
 `~/.config/autostart/Steno.desktop` on Linux.
 
 **Uninstalling**: first untick Settings → Profile → At login, which removes that entry (removing
-the app leaves it behind). If you added Sténo to your agent (`steno skill install`, or Settings),
+the app leaves it behind). If you added Khairan to your agent (`steno skill install`, or Settings),
 run `steno skill uninstall`: it removes the skill from `~/.claude/skills/steno` and
 `~/.agents/skills/steno`, and the `steno` MCP server from Claude Code, Codex and Gemini CLI,
 which would otherwise keep starting a server that is gone (OpenCode: remove it from its
-configuration by hand). Then quit Sténo and remove it: on macOS, `/Applications/Steno.app` and
+configuration by hand). Then quit Khairan and remove it: on macOS, `/Applications/Khairan.app` and
 `~/.local/bin/steno`; on Linux, `sudo apt remove steno` for the prebuilt package, or for a build
 from source `~/.local/lib/steno`, `~/.local/bin/steno`, `~/.local/bin/steno-app`,
 `~/.local/share/applications/steno.desktop`, `~/.local/share/mime/packages/steno.xml` and the
@@ -635,7 +635,7 @@ delete the login entry by hand: `rm ~/Library/LaunchAgents/Steno.plist` (macOS) 
 Signing 2" identity stays in the login keychain (Keychain Access: delete it), and the permissions
 you granted stay listed until `tccutil reset All app.getsteno.steno`.
 
-**If Sténo cannot start** (its database cannot be opened: disk full, or a database written by a
+**If Khairan cannot start** (its database cannot be opened: disk full, or a database written by a
 newer version after going back to an older one), it says why in a message, then quits. In the
 latter case your data is intact: install the newer version again rather than deleting `steno.db`. The
 details are in `steno.log`, in `~/Library/Application Support/Steno/logs/` on macOS and
@@ -643,19 +643,19 @@ details are in `steno.log`, in `~/Library/Application Support/Steno/logs/` on ma
 
 **Logs**: `steno.log` (the app) and `update.log` (updates) are in that `logs/` folder. They stay
 bounded: when a file is over 10 MB, it is renamed to `steno.log.1` (or `update.log.1`), replacing
-the previous one, at the next start of Sténo (at the next update for `update.log`). A refused
+the previous one, at the next start of Khairan (at the next update for `update.log`). A refused
 action is logged without what its message quotes (a title, a label: `«…»`): a refusal that names
 confidential content does not write it there. More detail
-in the log (`RUST_LOG=debug`) and every other environment variable Sténo reads:
+in the log (`RUST_LOG=debug`) and every other environment variable Khairan reads:
 [`docs/environment-variables.md`](docs/environment-variables.md).
 
 ## Usage
 
 | Where | What |
 |---|---|
-| Menu bar (status bar on Linux) | Start / stop listening, in-person meeting, pause, mute mic, latest answers, open Sténo |
+| Menu bar (status bar on Linux) | Start / stop listening, in-person meeting, pause, mute mic, latest answers, open Khairan |
 | Window | Today, Notes, Meetings (summary, transcript, requests, notes, context), Projects, Decisions & actions, Live, Settings (Search: ⌘K) · zoom ⌘+ / ⌘− / ⌘0 (Linux: Ctrl) |
-| Voice | "*Hey Sténo, search / check / take a note / summarize / cancel…*", "*Hey Sténo, stop listening*" (French or English; wake word and verbs are configurable) |
+| Voice | "*Hey Khairan, search / check / take a note / summarize / cancel…*", "*Hey Khairan, stop listening*" (French or English; wake word and verbs are configurable) |
 | Shortcuts | ⌃⌥S start/stop · ⌃⌥Space aside (hold) · ⌃⌥N quick note · ⌃⌥M mark this moment in the notes (Linux: Ctrl+Alt+…, or `steno-app --toggle / --start / --stop / --aside / --note / --mark` bound in the desktop settings). Each one is set in Settings › Audio & transcription with a key recorder (Edit, then press the keys): one or two modifiers (⌃ ⌥ ⇧ ⌘) and one other key, or the same modifier pressed twice (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` on macOS), nothing else; two shortcuts cannot share a value. A double press is watched by the audio helper, which only sees that a key is down (never which letters you type), and only while a double press is set: on macOS it needs the Accessibility permission, on Linux it works on X11 sessions only (not Wayland, even with XWayland), and on Windows it needs no permission but a lone Alt tap still opens the focused app's menu bar and a lone Windows tap opens Start. A shortcut that cannot be registered (taken by another app, no longer valid) is reported once by a notification and no longer shown in the menu |
 | CLI | `steno ask "what did we decide about the export?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <file>] [--out <dir>]` · `steno export-project <id> [--transcript] [--password-file <file>] [--out <dir>]` · `steno import <file>.steno [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <file>.steno --merge-into <meeting id>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dir> [--transcript] [--password-file <file>]` · `steno import <file>.zip [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <recording or transcript> [--title <title>] [--date <date>] [--project <id or name>] [--confidential] [--context <text>]` · `steno import <folder or Granola export.csv> [--project <id or name>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <tool>` · `steno listen status | start [--title <title>] [--project <id or name>] | stop` · `steno skill install` · every command: [`docs/cli.md`](docs/cli.md) |
 
@@ -664,7 +664,7 @@ request cancelled, timed out), 3 when the request is refused by design (confiden
 project, local AI only, publishing outside), so `steno ask "…" > answer.md && …` stops there.
 
 Give your agent read-only access to your notes and meetings: `steno skill install` (or Settings →
-Agent → "Sténo in your agent"). The skill is copied to `~/.claude/skills` and
+Agent → "Khairan in your agent"). The skill is copied to `~/.claude/skills` and
 `~/.agents/skills`, and the `steno` MCP server is registered in Claude Code, Codex and Gemini CLI;
 running it again repairs a registration that still points to a former `steno` (after moving from
 `make install` to the `.deb`, for instance). For OpenCode, add a local MCP server that runs
@@ -707,8 +707,8 @@ The interface language and the consent message are shared when the file has them
   make it public again, once no confidential reference is left. Exports and `steno mcp` show a
   cited person as typed in the note, never looked up.
 - **Everything is stored locally**: database `~/Library/Application Support/Steno/steno.db` on
-  macOS, `~/.local/share/Steno/steno.db` on Linux (mode 600). No Sténo server, no telemetry,
-  no account. Every file and folder Sténo keeps, and the ones you can add to customise it:
+  macOS, `~/.local/share/Steno/steno.db` on Linux (mode 600). No Khairan server, no telemetry,
+  no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
   [`docs/files.md`](docs/files.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, backups and logs, and rewrites the database so no deleted text is left in it.
@@ -717,7 +717,7 @@ The interface language and the consent message are shared when the file has them
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:
   one per day of use, kept 7 days at most (less with a shorter transcript retention), and the
   last two taken before a database update. When you delete a meeting or a note, or the retention
-  deletes transcripts, Sténo replaces them all within a minute (at the next start if Sténo was
+  deletes transcripts, Khairan replaces them all within a minute (at the next start if Khairan was
   closed first) with a fresh copy that no longer holds them.
   A backup that fails (full disk…) never stops the retention or the deletion of old audio, but
   until one is written again the older backups keep what you deleted; you get a notification
@@ -735,13 +735,13 @@ The interface language and the consent message are shared when the file has them
   is written on your computer by the local AI only (Settings → Privacy, « Local summary for
   confidential meetings », on by default; turn it off to keep no summary at all); never
   correlation, questions or automatic export. Meetings whose title contains "1:1", "RH", "entretien" or
-  "perso" are never correlated (configurable). This covers what Sténo sends, not what an agent
+  "perso" are never correlated (configurable). This covers what Khairan sends, not what an agent
   can read by itself: during a run for **another** meeting, Codex, OpenCode, Grok Build,
-  Antigravity or a custom command can read Sténo's database on your disk, and text planted in
+  Antigravity or a custom command can read Khairan's database on your disk, and text planted in
   that meeting could lead it to. If that matters, use Claude Code (and the local AI for
-  summaries): see [`SECURITY.md`](SECURITY.md). Sténo shows a warning when you choose one of these
+  summaries): see [`SECURITY.md`](SECURITY.md). Khairan shows a warning when you choose one of these
   agents, or Gemini CLI, whose reads it does not limit either; it never blocks the choice. Antigravity
-  can also write files on your computer, whatever Sténo's read-only settings: Sténo warns when you
+  can also write files on your computer, whatever Khairan's read-only settings: Khairan warns when you
   choose it.
 - **Excluded meetings** (Settings → Privacy): a meeting whose title contains one of these words
   is still transcribed, but made confidential, never sent to an AI that leaves the computer. The title is checked when
@@ -764,7 +764,7 @@ The interface language and the consent message are shared when the file has them
   from your subscription to API billing, unless explicitly enabled. Limiting its reads to the
   ticked repositories and the tool-call budget are enforced with Claude Code only (per-agent
   table in [`SECURITY.md`](SECURITY.md#the-agent-only-reads)).
-- **Tell participants** the meeting is being transcribed: Sténo offers a message ready to paste
+- **Tell participants** the meeting is being transcribed: Khairan offers a message ready to paste
   into the call chat (in the interface language until you edit it). Depending on your country and context, their consent may be required
   (GDPR in Europe). The reminder shows on the Live screen and in the menu bar panel; hiding it in
   one hides it in the other for that meeting. A longer notice for invitations: [Telling participants](#telling-participants).
@@ -856,13 +856,13 @@ Component interfaces are described in [`docs/contracts.md`](docs/contracts.md), 
 [`docs/adapters.md`](docs/adapters.md), the original plan in [`PLAN.md`](PLAN.md), the project
 status in [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
-What Sténo 1.x keeps stable for your scripts and tools (`.steno` files, the MCP server's tools,
+What Khairan 1.x keeps stable for your scripts and tools (`.steno` files, the MCP server's tools,
 the `steno` CLI, team settings, exports) and what stays internal (the HTTP backend, the sidecar
 protocol, the database schema): [`docs/contracts.md`, Compatibility](docs/contracts.md#compatibility).
 
 ## FAQ
 
-**Why does the installer sign the app on my Mac?** Sténo has no Apple developer account, so the
+**Why does the installer sign the app on my Mac?** Khairan has no Apple developer account, so the
 app is not notarized and macOS would block a downloaded copy. The installer first checks the
 package (its SHA-256 must be in the release's `SHA256SUMS`, signed with the release key once the
 maintainer checked the package's GitHub artifact attestation), then signs it on your Mac with a
@@ -872,15 +872,15 @@ signs ad hoc and macOS asks for the permissions again after each update). See [I
 [`SECURITY.md`](SECURITY.md).
 
 **Does it join the call as a bot?** No. It listens to your computer: your microphone and the
-call app's audio. Nobody in the call sees it, which is why Sténo offers a message to tell the
+call app's audio. Nobody in the call sees it, which is why Khairan offers a message to tell the
 participants. It captures audio only, never the screen or video.
 
 **Which speech models does it use?** Parakeet v3 and Canary, run on your computer (FluidAudio,
 with Silero voice detection, on macOS; sherpa-onnx on Linux). They are downloaded once, at
 installation.
 
-**What does it cost?** Sténo is free (MIT). Summaries and questions use the subscription of the
-agent CLI you already have, or the local AI, which costs nothing. Sténo does not pass the
+**What does it cost?** Khairan is free (MIT). Summaries and questions use the subscription of the
+agent CLI you already have, or the local AI, which costs nothing. Khairan does not pass the
 environment's API keys to the agent, so it never switches it to API billing unless you allow it.
 
 **Windows?** Not supported yet: the port is in progress. A Windows audio sidecar exists
@@ -903,15 +903,15 @@ Releasing a version: [`RELEASING.md`](RELEASING.md).
 
 ## Contributors
 
-<a href="https://github.com/GetSteno/Steno/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/GetSteno/Steno/assets/contributors.svg" alt="Sténo contributors" />
+<a href="https://github.com/khairan-app/khairan/graphs/contributors">
+  <img src="https://raw.githubusercontent.com/khairan-app/khairan/assets/contributors.svg" alt="Khairan contributors" />
 </a>
 
 ## License
 
-[MIT](LICENSE) © 2026 The Sténo contributors. Audio models and third-party libraries have their own
+[MIT](LICENSE) © 2026 The Khairan contributors. Audio models and third-party libraries have their own
 licenses: see [`NOTICE.md`](NOTICE.md).
 
 ---
 
-<sub>Website: <a href="https://getsteno.app">getsteno.app</a></sub>
+<sub>Website: <a href="https://khairan.app">khairan.app</a></sub>

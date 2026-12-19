@@ -11,7 +11,7 @@
 #   gh api -X PUT repos/<owner/repo>/rulesets/<id> --input .github/rulesets/<file>.json
 set -eu
 
-REPO=${1:-GetSteno/Steno}
+REPO=${1:-khairan-app/khairan}
 DIR="$(cd "$(dirname "$0")/.." && pwd)/.github/rulesets"
 
 command -v jq >/dev/null || { echo "jq is missing." >&2; exit 2; }
