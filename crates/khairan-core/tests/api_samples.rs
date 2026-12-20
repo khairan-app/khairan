@@ -65,6 +65,28 @@ fn memo_rewrite() -> MemoRewrite {
     MemoRewrite { body: "Trois écrans, deux salles.".into(), base_revision: 3, agent: "local".into(), created_at: AT.into() }
 }
 
+fn assist_link_suggestion() -> AssistLinkSuggestion {
+    AssistLinkSuggestion { quote: "CYGNE".into(), kind: LinkKind::Project, target: "1".into(), title: "CYGNE".into() }
+}
+
+fn assist_action_item(full: bool) -> AssistActionItem {
+    AssistActionItem { text: "Envoyer le devis".into(), owner: full.then(|| "Claire".into()), due: full.then(|| "2026-12-22".into()) }
+}
+
+fn memo_assist(full: bool) -> MemoAssist {
+    MemoAssist {
+        action: if full { MemoAssistAction::Clarify } else { MemoAssistAction::Link },
+        selection: full.then(|| "Trois écrans.".into()),
+        original: "Trois écrans.".into(),
+        text: full.then(|| "Trois écrans, deux salles.".into()),
+        links: if full { vec![] } else { vec![assist_link_suggestion()] },
+        actions: if full { vec![] } else { vec![assist_action_item(true)] },
+        base_revision: 3,
+        agent: "claude-code".into(),
+        created_at: AT.into(),
+    }
+}
+
 fn memo(full: bool) -> Memo {
     Memo {
         id: 1,
@@ -79,6 +101,8 @@ fn memo(full: bool) -> Memo {
         revision: if full { 3 } else { 1 },
         rewrite: full.then(memo_rewrite),
         rewrite_pending: full,
+        assist: full.then(|| memo_assist(true)),
+        assist_pending: full,
     }
 }
 
@@ -1191,6 +1215,10 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoRewrite": json!([memo_rewrite()]),
+        "MemoAssistAction": variants!(MemoAssistAction: Fix, Clarify, Shorten, Expand, Translate, Structure, Link, ExtractActions),
+        "AssistLinkSuggestion": json!([assist_link_suggestion()]),
+        "AssistActionItem": pair(assist_action_item(true), assist_action_item(false)),
+        "MemoAssist": pair(memo_assist(true), memo_assist(false)),
         "MemoFilter": json!([memo_filter]),
         "MemoSummary": pair(memo_summary(true), memo_summary(false)),
         "MemoCursor": json!([memo_cursor()]),

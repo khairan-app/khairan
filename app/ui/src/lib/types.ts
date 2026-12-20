@@ -42,6 +42,45 @@ export type MemoRewrite = {
   created_at: string;
 };
 
+/** What the user asks their remote agent to do on a public note or selection (#1101). */
+export type MemoAssistAction =
+  | 'fix'
+  | 'clarify'
+  | 'shorten'
+  | 'expand'
+  | 'translate'
+  | 'structure'
+  | 'link'
+  | 'extract_actions';
+
+/** A verified link suggestion returned by `assist_memo(action: 'link')` (#1101). */
+export type AssistLinkSuggestion = {
+  quote: string;
+  kind: LinkKind;
+  target: string;
+  title: string;
+};
+
+/** An action item extracted by `assist_memo(action: 'extract_actions')` (#1101). */
+export type AssistActionItem = {
+  text: string;
+  owner?: string | null;
+  due?: string | null;
+};
+
+/** A waiting remote agent assist proposal for a public note (`memo_assists`, #1101). */
+export type MemoAssist = {
+  action: MemoAssistAction;
+  selection?: string | null;
+  original: string;
+  text?: string | null;
+  links?: AssistLinkSuggestion[];
+  actions?: AssistActionItem[];
+  base_revision: number;
+  agent: string;
+  created_at: string;
+};
+
 export type Memo = {
   id: number;
   /** One line, may be empty. */
@@ -61,6 +100,10 @@ export type Memo = {
   rewrite?: MemoRewrite | null;
   /** True while a rewrite job is pending or running for this note (#1084). */
   rewrite_pending?: boolean;
+  /** Waiting remote agent assist proposal (#1101), if any. */
+  assist?: MemoAssist | null;
+  /** True while a remote agent assist job is pending or running for this note (#1101). */
+  assist_pending?: boolean;
 };
 
 /** The filter of `list_memos` and `list_memo_summaries`: everything unset keeps every note; `query` searches the title and the body. */

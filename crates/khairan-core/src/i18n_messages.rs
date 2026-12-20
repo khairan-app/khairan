@@ -240,6 +240,13 @@ static TABLE: &[(&str, &str)] = &[
     ("pièce jointe refusée", "attachment refused"),
     ("pièce jointe hors du dossier importé", "attachment outside the imported folder"),
     ("archive zip introuvable", "zip archive not found"),
+    // Note ✨ assist (issue #1101).
+    (
+        "l'assistant de note nécessite un agent IA configuré (pas l'IA locale)",
+        "the note assistant requires a configured AI agent (not the local AI)",
+    ),
+    ("charge utile d'assistance invalide", "invalid assist payload"),
+    ("la proposition est vide", "the proposal is empty"),
     ("export Granola trop volumineux (plus de 256 Mo)", "Granola export too large (over 256 MB)"),
     ("lecture de l'export impossible", "cannot read the export"),
     ("export Granola non reconnu : fichier vide", "unrecognized Granola export: empty file"),

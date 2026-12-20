@@ -418,6 +418,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   entre notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un
   second import des mêmes fichiers ne crée aucun doublon (un fichier modifié est importé comme
   nouvelle note). Tout reste local, sans appel d'IA.
+  Sur les notes publiques, le menu **✨ Assistant** demande à votre agent distant (sur toute la
+  note ou sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire
+  le texte (revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de
+  proposer des liens vérifiés vers vos réunions, notes, projets et personnes publics, ou d'extraire
+  des actions en liste de cases — rien n'est écrit avant validation, un seul Annuler revient en
+  arrière, et l'assistant reste désactivé sur les notes confidentielles.
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).

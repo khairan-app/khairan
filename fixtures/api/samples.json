@@ -392,6 +392,24 @@
       "files": []
     }
   ],
+  "AssistActionItem": [
+    {
+      "due": "2026-12-22",
+      "owner": "Claire",
+      "text": "Envoyer le devis"
+    },
+    {
+      "text": "Envoyer le devis"
+    }
+  ],
+  "AssistLinkSuggestion": [
+    {
+      "kind": "project",
+      "quote": "CYGNE",
+      "target": "1",
+      "title": "CYGNE"
+    }
+  ],
   "AudioDevice": [
     {
       "default": true,
@@ -1918,6 +1936,16 @@
   ],
   "Memo": [
     {
+      "assist": {
+        "action": "clarify",
+        "agent": "claude-code",
+        "base_revision": 3,
+        "created_at": "2026-03-02T09:00:00+01:00",
+        "original": "Trois écrans.",
+        "selection": "Trois écrans.",
+        "text": "Trois écrans, deux salles."
+      },
+      "assist_pending": true,
       "body": "Trois écrans, deux salles.",
       "confidential": true,
       "created_at": "2026-03-02T09:00:00+01:00",
@@ -1952,6 +1980,49 @@
       "title": "",
       "updated_at": "2026-03-02T09:00:00+01:00"
     }
+  ],
+  "MemoAssist": [
+    {
+      "action": "clarify",
+      "agent": "claude-code",
+      "base_revision": 3,
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "original": "Trois écrans.",
+      "selection": "Trois écrans.",
+      "text": "Trois écrans, deux salles."
+    },
+    {
+      "action": "link",
+      "actions": [
+        {
+          "due": "2026-12-22",
+          "owner": "Claire",
+          "text": "Envoyer le devis"
+        }
+      ],
+      "agent": "claude-code",
+      "base_revision": 3,
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "links": [
+        {
+          "kind": "project",
+          "quote": "CYGNE",
+          "target": "1",
+          "title": "CYGNE"
+        }
+      ],
+      "original": "Trois écrans."
+    }
+  ],
+  "MemoAssistAction": [
+    "fix",
+    "clarify",
+    "shorten",
+    "expand",
+    "translate",
+    "structure",
+    "link",
+    "extract_actions"
   ],
   "MemoChangeKind": [
     "body",

@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -2284,6 +2284,80 @@ export function createMockBackend(): Backend {
       const m = findMemo(a.id);
       m.rewrite = null;
       m.rewrite_pending = false;
+      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
+      return clone(m);
+    },
+    assist_memo: (a) => {
+      const m = findMemo(a.id);
+      const proj = m.project_id != null ? projects.find((p) => p.id === m.project_id) : null;
+      if (m.confidential || !!proj?.confidential) {
+        throw 'note confidentielle : l’assistant IA utilise un agent distant et est désactivé sur les notes confidentielles';
+      }
+      const quick = tierAgent('quick');
+      if (quick === 'local') {
+        throw 'indisponible avec l’IA locale : choisissez un agent IA dans Réglages → Agent IA pour utiliser l’assistant sur les notes';
+      }
+      const selection = typeof a.selection === 'string' && a.selection.trim() ? a.selection : null;
+      const original = selection ?? m.body;
+      if (!original.trim()) throw 'la note est vide';
+      const action = String(a.action ?? 'clarify') as MemoAssistAction;
+      const created_at = iso(new Date());
+      let assist: MemoAssist;
+      if (action === 'link') {
+        const lower = original.toLowerCase();
+        const links: AssistLinkSuggestion[] = [];
+        for (const p of projects) {
+          if (p.confidential || p.archived) continue;
+          const idx = lower.indexOf(p.name.toLowerCase());
+          if (idx >= 0) {
+            links.push({ quote: original.slice(idx, idx + p.name.length), kind: 'project', target: String(p.id), title: p.name });
+          }
+        }
+        for (const mt of meetings) {
+          if (mt.meeting.confidential || !mt.meeting.title) continue;
+          const idx = lower.indexOf(mt.meeting.title.toLowerCase());
+          if (idx >= 0) {
+            links.push({ quote: original.slice(idx, idx + mt.meeting.title.length), kind: 'meeting', target: mt.meeting.id, title: mt.meeting.title });
+          }
+        }
+        assist = { action, selection, original, links, base_revision: m.revision, agent: quick, created_at };
+      } else if (action === 'extract_actions') {
+        const lines = original
+          .split('\n')
+          .map((l) => l.replace(/^[-*•\s[\]xX]+/, '').trim())
+          .filter((l) => l.length > 0);
+        const actions = (lines.length ? lines.slice(0, 3) : [original.trim()]).map((text) => ({ text }));
+        assist = { action, selection, original, actions, base_revision: m.revision, agent: quick, created_at };
+      } else {
+        const trimmed = original.trim();
+        let text = trimmed;
+        if (action === 'fix') {
+          text = trimmed[0].toUpperCase() + trimmed.slice(1) + (/[.!?]$/.test(trimmed) ? '' : '.');
+        } else if (action === 'shorten') {
+          const first = trimmed.split('\n')[0] ?? trimmed;
+          text = first;
+        } else if (action === 'expand') {
+          text = `${trimmed}\n\nPoint complémentaire à préciser avec l’équipe.`;
+        } else if (action === 'structure') {
+          const parts = trimmed.split('\n').filter((l) => l.trim());
+          text = `## Synthèse\n\n${parts.map((l) => `- ${l.replace(/^[-*]\s*/, '')}`).join('\n')}`;
+        } else if (action === 'translate') {
+          const lang = String(a.targetLang ?? 'en');
+          text = lang === 'fr' ? `[FR] ${trimmed}` : `[EN] ${trimmed}`;
+        } else {
+          text = trimmed[0].toUpperCase() + trimmed.slice(1) + (/[.!?]$/.test(trimmed) ? '' : '.');
+        }
+        assist = { action, selection, original, text, base_revision: m.revision, agent: quick, created_at };
+      }
+      m.assist_pending = false;
+      m.assist = assist;
+      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
+      return clone(m);
+    },
+    dismiss_memo_assist: (a) => {
+      const m = findMemo(a.id);
+      m.assist = null;
+      m.assist_pending = false;
       emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
       return clone(m);
     },

@@ -6,7 +6,19 @@
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, isHttp, isTauri, onEvent } from '../../lib/api';
-  import type { DictationStatus, LinkRef, Memo, MemoFile, MemoRewrite, MemosChanged } from '../../lib/types';
+  import type {
+    AssistActionItem,
+    AssistLinkSuggestion,
+    DictationStatus,
+    LinkRef,
+    Memo,
+    MemoAssist,
+    MemoAssistAction,
+    MemoFile,
+    MemoRewrite,
+    MemosChanged,
+  } from '../../lib/types';
+  import { appendExtractedActions, applySelectedLinks, replaceAnchored } from '../../lib/assistDiff';
   import { capabilities } from '../../lib/capabilities.svelte';
   import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
@@ -28,6 +40,7 @@
   import MemoTags from '../../lib/components/MemoTags.svelte';
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
   import FormatBar from '../../lib/components/FormatBar.svelte';
+  import MemoAssistPanel from './MemoAssistPanel.svelte';
   import { composing } from '../../lib/composition';
   import type { EditorView } from '@codemirror/view';
 
@@ -80,6 +93,10 @@
   let rewrite = $state<MemoRewrite | null>(null);
   let rewritePending = $state(false);
   let startingRewrite = $state(false);
+  /** Waiting remote agent assist proposal and in-flight assist flag (#1101). */
+  let assist = $state<MemoAssist | null>(null);
+  let assistPending = $state(false);
+  let startingAssist = $state(false);
   let hasBody = $state(false);
   let destroyed = false;
   /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
@@ -178,6 +195,8 @@
     hasBody = m.body.trim().length > 0;
     rewrite = m.rewrite ?? null;
     rewritePending = !!m.rewrite_pending;
+    assist = m.assist ?? null;
+    assistPending = !!m.assist_pending;
     saver.loaded(m);
     externalLinks = scanExternalLinks(m.body);
     void loadFiles(m.id);
@@ -191,6 +210,8 @@
       if (run !== rewriteRun || destroyed || saver.id !== memoId || !m) return;
       rewrite = m.rewrite ?? null;
       rewritePending = !!m.rewrite_pending;
+      assist = m.assist ?? null;
+      assistPending = !!m.assist_pending;
     } catch {
       // Kept as it was; next event retries.
     }
@@ -235,6 +256,120 @@
   );
   const rewriteDisabled = $derived(startingRewrite || rewritePending || !hasBody || needsLocalModelForRewrite);
   const rewriteStale = $derived(!!rewrite && !!memo && rewrite.base_revision !== memo.revision);
+
+  const assistReason = $derived(
+    confidential
+      ? t('Indisponible sur une note confidentielle : l’assistant utilise votre agent distant.')
+      : capabilities.local_only
+        ? t('Indisponible avec l’IA locale : choisissez un agent IA dans Réglages → Agent IA.')
+        : !hasBody
+          ? t('Écrivez du texte avant de solliciter votre agent.')
+          : undefined,
+  );
+  const assistDisabled = $derived(startingAssist || assistPending || !hasBody || confidential || capabilities.local_only);
+  const assistStale = $derived(!!assist && !!memo && assist.base_revision !== memo.revision);
+
+  async function requestAssist(action: MemoAssistAction, targetLang?: string) {
+    if (assistDisabled || startingAssist) return;
+    const rawSelection = bodyEditor?.getSelection() ?? '';
+    const selection = rawSelection.trim().length > 0 ? rawSelection : undefined;
+    startingAssist = true;
+    try {
+      await saver.save();
+      if (destroyed || saver.id === null) return;
+      const m = await api.assistMemo(saver.id, action, { selection, targetLang });
+      if (destroyed) return;
+      assist = m.assist ?? null;
+      assistPending = !!m.assist_pending;
+    } catch (e) {
+      toastError(e);
+    } finally {
+      startingAssist = false;
+    }
+  }
+
+  async function applyAssistEdit(edited: string) {
+    if (!assist || saver.id === null || !bodyEditor) return;
+    const isSel = !!assist.selection;
+    const current = bodyText();
+    const { next, found } = replaceAnchored(current, assist.original, edited, isSel);
+    if (isSel && !found) {
+      toast(t('Le passage sélectionné a changé depuis cette proposition.'));
+      return;
+    }
+    if (!isSel && (assistStale || !found)) {
+      const ok = await confirmDialog({
+        title: t('Appliquer ces changements ?'),
+        message: t('La note a été modifiée depuis cette proposition. Appliquer quand même ? (Vous pourrez annuler avec Ctrl+Z.)'),
+        confirm: t('Appliquer'),
+      });
+      if (!ok || destroyed || !assist) return;
+    }
+    bodyEditor.applyRewrite(next);
+    assist = null;
+    assistPending = false;
+    await saver.save();
+    if (destroyed || saver.id === null) return;
+    try {
+      await api.dismissMemoAssist(saver.id);
+    } catch {
+      // Already dismissed; harmless.
+    }
+  }
+
+  async function applyAssistLinks(selected: AssistLinkSuggestion[]) {
+    if (!assist || saver.id === null || !bodyEditor || selected.length === 0) return;
+    const { next, applied, found } = applySelectedLinks(bodyText(), assist.original, !!assist.selection, selected);
+    if (!found) {
+      toast(t('Le passage sélectionné a changé depuis cette proposition.'));
+      return;
+    }
+    if (applied === 0) {
+      toast(t('Ces passages sont déjà liés ou introuvables dans la note.'));
+      return;
+    }
+    bodyEditor.applyRewrite(next);
+    assist = null;
+    assistPending = false;
+    await saver.save();
+    if (destroyed || saver.id === null) return;
+    try {
+      await api.dismissMemoAssist(saver.id);
+    } catch {
+      // Already dismissed; harmless.
+    }
+  }
+
+  async function applyAssistActions(selected: AssistActionItem[]) {
+    if (!assist || saver.id === null || !bodyEditor || selected.length === 0) return;
+    const next = appendExtractedActions(bodyText(), selected);
+    bodyEditor.applyRewrite(next);
+    assist = null;
+    assistPending = false;
+    await saver.save();
+    if (destroyed || saver.id === null) return;
+    try {
+      await api.dismissMemoAssist(saver.id);
+    } catch {
+      // Already dismissed; harmless.
+    }
+  }
+
+  async function dismissAssist() {
+    if (saver.id === null) {
+      assist = null;
+      assistPending = false;
+      return;
+    }
+    try {
+      const m = await api.dismissMemoAssist(saver.id);
+      if (destroyed) return;
+      assist = m.assist ?? null;
+      assistPending = !!m.assist_pending;
+    } catch (e) {
+      toastError(e);
+    }
+  }
 
   async function requestRewrite() {
     if (rewriteDisabled || startingRewrite) return;
@@ -614,7 +749,7 @@
         memo = m;
         if (saver.follows(m.revision)) {
           show({ title: m.title }, m.revision);
-          if (rewritePending || rewrite !== null) void refreshRewrite(m.id);
+          if (rewritePending || rewrite !== null || assistPending || assist !== null) void refreshRewrite(m.id);
         } else if (!saver.knows(m.revision)) {
           reload();
         } else {
@@ -860,6 +995,13 @@
   }
   // On load (the note's confidentiality is first known) and when it changes; a body save calls it
   // from `stored`. Replacing `memo` with the same confidentiality (a save, an event) does not.
+  $effect(() => {
+    if (confidential) {
+      assist = null;
+      assistPending = false;
+    }
+  });
+
   const memoConfidential = $derived(memo?.confidential ?? false);
   $effect(() => {
     void memoConfidential;
@@ -1055,12 +1197,25 @@
         reason: rewriteReason,
         run: () => void requestRewrite(),
       }}
+      assist={{
+        pending: assistPending,
+        disabled: assistDisabled,
+        reason: assistReason,
+        run: (action, targetLang) => void requestAssist(action, targetLang),
+      }}
     />
     {#if rewritePending}
       <div class="dictation-notice" role="status" data-memo-rewrite-pending>
         <Icon name="ask" size={14} />
         <span class="grow">{t('Reformulation en cours…')}</span>
         <button type="button" class="btn ghost sm" onclick={() => void dismissRewrite()}>{t('Annuler')}</button>
+      </div>
+    {/if}
+    {#if assistPending}
+      <div class="dictation-notice" role="status" data-memo-assist-pending>
+        <span aria-hidden="true">✨</span>
+        <span class="grow">{t('Proposition de l’assistant en cours…')}</span>
+        <button type="button" class="btn ghost sm" onclick={() => void dismissAssist()}>{t('Annuler')}</button>
       </div>
     {/if}
     {#if dictationNotice}
@@ -1075,7 +1230,7 @@
         <span>{t('Déposez vos fichiers pour les joindre à cette note')}</span>
       </div>
     {/if}
-    <div class="body-split" class:with-rewrite={!!rewrite}>
+    <div class="body-split" class:with-rewrite={!!rewrite || !!assist}>
       <NoteEditor
         bind:this={bodyEditor}
         value={initialBody}
@@ -1090,7 +1245,16 @@
         {files}
         onAttachFile={pickAttachFile}
       />
-      {#if rewrite}
+      {#if assist}
+        <MemoAssistPanel
+          {assist}
+          stale={assistStale}
+          onApplyEdit={applyAssistEdit}
+          onApplyLinks={applyAssistLinks}
+          onApplyActions={applyAssistActions}
+          onDismiss={dismissAssist}
+        />
+      {:else if rewrite}
         <aside class="rewrite-pane" aria-label={t('Proposition de reformulation')} data-memo-rewrite-panel>
           <header class="rewrite-head">
             <div class="row">

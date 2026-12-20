@@ -452,3 +452,72 @@ test('notes: imports an Obsidian-like folder with links, attachment and duplicat
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('remote agent assist on a public note: edit tracked changes, verified links, actions, and confidential lock (#1101)', async ({
+  page,
+}) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBeTruthy();
+    return (await r.json()) as unknown;
+  };
+
+  // Create a public project + a public note mentioning it, and a confidential note.
+  const proj = (await invoke('create_project', { name: 'Projet Phare' })) as { id: number };
+  const pub = (await invoke('create_memo', {
+    title: 'Point Phare',
+    body: 'envoyer le devis pour Projet Phare',
+  })) as { id: number };
+  const secret = (await invoke('create_memo', {
+    title: 'Note confidentielle',
+    body: 'contenu privé',
+    confidential: true,
+  })) as { id: number };
+
+  try {
+    // 1. Confidential note: ✨ trigger is disabled with a clear reason.
+    await go(page, `/notes/${secret.id}`);
+    const secretTrigger = main(page).locator('[data-memo-assist-trigger]');
+    await expect(secretTrigger).toBeDisabled();
+
+    // 2. Public note: edit via ✨ → tracked changes panel → Apply.
+    await go(page, `/notes/${pub.id}`);
+    await main(page).locator('[data-memo-assist-trigger]').click();
+    await page.locator('[data-memo-assist-action="fix"]').click();
+
+    const panel = main(page).locator('[data-memo-assist-panel]');
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(panel).toContainText('Envoyer le devis pour Projet Phare.');
+    await panel.locator('[data-assist-apply]').click();
+    await expect(panel).toBeHidden();
+
+    const afterEdit = (await invoke('get_memo', { id: pub.id })) as { body: string };
+    expect(afterEdit.body).toBe('Envoyer le devis pour Projet Phare.');
+
+    // 3. Suggest links via ✨ → verified candidate shown → Insert link.
+    await main(page).locator('[data-memo-assist-trigger]').click();
+    await page.locator('[data-memo-assist-action="link"]').click();
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(panel).toContainText(`steno:project/${proj.id}`);
+    await panel.locator('[data-assist-apply]').click();
+    await expect(panel).toBeHidden();
+
+    const afterLink = (await invoke('get_memo', { id: pub.id })) as { body: string };
+    expect(afterLink.body).toContain(`[Projet Phare](steno:project/${proj.id})`);
+
+    // 4. Extract actions via ✨ → tickable action item → Insert checklist.
+    await main(page).locator('[data-memo-assist-trigger]').click();
+    await page.locator('[data-memo-assist-action="extract_actions"]').click();
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(panel).toContainText('Claire');
+    await panel.locator('[data-assist-apply]').click();
+    await expect(panel).toBeHidden();
+
+    const afterActions = (await invoke('get_memo', { id: pub.id })) as { body: string };
+    expect(afterActions.body).toContain('- [ ] ');
+  } finally {
+    await page.request.post('/api/invoke/delete_memo', { data: { id: pub.id } });
+    await page.request.post('/api/invoke/delete_memo', { data: { id: secret.id } });
+    await page.request.post('/api/invoke/delete_project', { data: { id: proj.id } });
+  }
+});

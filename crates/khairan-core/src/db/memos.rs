@@ -216,6 +216,8 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
         revision: r.get(9)?,
         rewrite: None,
         rewrite_pending: false,
+        assist: None,
+        assist_pending: false,
     })
 }
 
@@ -237,6 +239,74 @@ fn load_memo_rewrite(c: &Connection, memo_id: i64) -> rusqlite::Result<Option<Me
 fn memo_rewrite_pending(c: &Connection, memo_id: i64) -> rusqlite::Result<bool> {
     c.prepare_cached("SELECT EXISTS (SELECT 1 FROM jobs WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running'))")?
         .query_row(rusqlite::params![memo_id, JobKind::RewriteMemo], |r| r.get(0))
+}
+
+/// Whether the database has migration 043 (`memo_assists`): always true when opened to write,
+/// checked on a read-only database (`steno mcp`).
+fn has_memo_assists(c: &Connection) -> rusqlite::Result<bool> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok(true);
+    }
+    c.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memo_assists')", [], |r| r.get(0))
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredAssistPayload {
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    links: Vec<AssistLinkSuggestion>,
+    #[serde(default)]
+    actions: Vec<AssistActionItem>,
+}
+
+fn load_memo_assist(c: &Connection, memo_id: i64) -> rusqlite::Result<Option<MemoAssist>> {
+    c.prepare_cached(
+        "SELECT action, selection, original, payload_json, base_revision, agent, created_at FROM memo_assists WHERE memo_id=?1",
+    )?
+    .query_row([memo_id], |r| {
+        let action: String = r.get(0)?;
+        let selection: Option<String> = r.get(1)?;
+        let original: String = r.get(2)?;
+        let payload_json: String = r.get(3)?;
+        let base_revision: i64 = r.get(4)?;
+        let agent: String = r.get(5)?;
+        let created_at: String = r.get(6)?;
+        let Some(action) = MemoAssistAction::parse(&action) else { return Ok(None) };
+        let payload: StoredAssistPayload =
+            serde_json::from_str(&payload_json).unwrap_or(StoredAssistPayload { text: None, links: Vec::new(), actions: Vec::new() });
+        Ok(Some(MemoAssist {
+            action,
+            selection,
+            original,
+            text: payload.text,
+            links: payload.links,
+            actions: payload.actions,
+            base_revision,
+            agent,
+            created_at,
+        }))
+    })
+    .optional()
+    .map(Option::flatten)
+}
+
+fn memo_assist_pending(c: &Connection, memo_id: i64) -> rusqlite::Result<bool> {
+    c.prepare_cached("SELECT EXISTS (SELECT 1 FROM jobs WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running'))")?
+        .query_row(rusqlite::params![memo_id, JobKind::AssistMemo], |r| r.get(0))
+}
+
+/// Safe public candidate sent to the agent for the ✨ « Link » action (#1101).
+/// Carries ONLY explicit non-confidential titles/names, kinds and optional dates — NEVER note
+/// bodies, untitled notes' first lines, transcript text, or people known only from confidential
+/// meetings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SafeAssistCandidate {
+    pub kind: LinkKind,
+    pub target: String,
+    pub title: String,
+    pub date: Option<String>,
+    pub project_id: Option<i64>,
 }
 
 /// A memo to insert ([`Db::insert_memo_flagging`]).
@@ -526,6 +596,10 @@ impl Db {
                 m.rewrite = load_memo_rewrite(c, id)?;
                 m.rewrite_pending = memo_rewrite_pending(c, id)?;
             }
+            if has_memo_assists(c)? {
+                m.assist = load_memo_assist(c, id)?;
+                m.assist_pending = memo_assist_pending(c, id)?;
+            }
             Ok(Some(m))
         })
     }
@@ -579,6 +653,166 @@ impl Db {
         let res = self.update_memo(memo_id, &change)?;
         self.with(|c| c.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [memo_id]))?;
         Ok(res)
+    }
+
+    /// Saves a waiting ✨ agent proposal for `memo_id` (#1101, D-017), replacing any older proposal,
+    /// only if `scope` is still readable (dropped atomically if the note turned confidential or
+    /// was deleted while the agent ran).
+    pub(crate) fn save_memo_assist(&self, memo_id: i64, scope: &crate::core::RunScope, assist: &MemoAssist) -> Result<()> {
+        let payload_json = serde_json::to_string(&StoredAssistPayload {
+            text: assist.text.clone(),
+            links: assist.links.clone(),
+            actions: assist.actions.clone(),
+        })?;
+        self.try_tx(|t| {
+            super::privacy::require_readable(t, scope)?;
+            t.execute(
+                "INSERT INTO memo_assists (memo_id, action, selection, original, payload_json, base_revision, agent, created_at) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8) \
+                 ON CONFLICT(memo_id) DO UPDATE SET action=excluded.action, selection=excluded.selection, \
+                 original=excluded.original, payload_json=excluded.payload_json, base_revision=excluded.base_revision, \
+                 agent=excluded.agent, created_at=excluded.created_at",
+                rusqlite::params![
+                    memo_id,
+                    assist.action.as_str(),
+                    assist.selection,
+                    assist.original,
+                    payload_json,
+                    assist.base_revision,
+                    assist.agent,
+                    assist.created_at,
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Removes the waiting ✨ assist proposal of `memo_id` and cancels any pending or running
+    /// `assist_memo` job for it. Returns whether a proposal or job was removed.
+    pub(crate) fn dismiss_memo_assist(&self, memo_id: i64) -> Result<bool> {
+        self.try_tx(|t| {
+            let exists: bool = t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1)", [memo_id], |r| r.get(0))?;
+            if !exists {
+                bail!("note introuvable");
+            }
+            let deleted = t.execute("DELETE FROM memo_assists WHERE memo_id=?1", [memo_id])?;
+            let cancelled = t.execute(
+                "UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running')",
+                rusqlite::params![memo_id, JobKind::AssistMemo],
+            )?;
+            Ok(deleted > 0 || cancelled > 0)
+        })
+    }
+
+    /// Safe public link candidates for the ✨ « Link » action (#1101):
+    /// - Non-confidential meetings with an explicit non-empty title only.
+    /// - Public notes (excluding `exclude_memo_id`) with an explicit non-empty title only (NEVER
+    ///   `first_line` / body text!).
+    /// - Non-confidential, non-archived projects.
+    /// - People appearing in at least one public meeting (NEVER people known solely from
+    ///   confidential meetings, and never generic speaker labels like « Moi » / « Eux-1 »).
+    pub(crate) fn safe_assist_link_candidates(&self, exclude_memo_id: i64) -> Result<Vec<SafeAssistCandidate>> {
+        self.with(|c| {
+            let mut out = Vec::new();
+
+            // 1. Public meetings with explicit titles.
+            let mut st = c.prepare(
+                "SELECT m.id, m.title, m.started_at, m.project_id \
+                 FROM meetings m LEFT JOIN projects p ON p.id = m.project_id \
+                 WHERE m.confidential = 0 AND (m.project_id IS NULL OR p.confidential = 0) \
+                   AND m.title IS NOT NULL AND TRIM(m.title) <> '' \
+                 ORDER BY unixepoch(m.started_at) DESC LIMIT 200",
+            )?;
+            for row in st.query_map([], |r| {
+                let started: String = r.get(2)?;
+                Ok(SafeAssistCandidate {
+                    kind: LinkKind::Meeting,
+                    target: r.get(0)?,
+                    title: r.get(1)?,
+                    date: started.get(..10).map(str::to_owned),
+                    project_id: r.get(3)?,
+                })
+            })? {
+                out.push(row?);
+            }
+
+            // 2. Public notes with explicit non-empty titles ONLY (never `first_line`).
+            let mut st = c.prepare(&format!(
+                "SELECT m.id, m.title, m.updated_at, m.project_id FROM memos m \
+                 WHERE m.id <> ?1 AND {PUBLIC_MEMO} AND TRIM(m.title) <> '' \
+                 ORDER BY unixepoch(m.updated_at) DESC LIMIT 200"
+            ))?;
+            for row in st.query_map([exclude_memo_id], |r| {
+                let id: i64 = r.get(0)?;
+                let updated: String = r.get(2)?;
+                Ok(SafeAssistCandidate {
+                    kind: LinkKind::Note,
+                    target: id.to_string(),
+                    title: r.get(1)?,
+                    date: updated.get(..10).map(str::to_owned),
+                    project_id: r.get(3)?,
+                })
+            })? {
+                out.push(row?);
+            }
+
+            // 3. Non-confidential, non-archived projects.
+            let mut st = c.prepare(
+                "SELECT id, name FROM projects WHERE confidential = 0 AND archived = 0 AND TRIM(name) <> '' \
+                 ORDER BY name COLLATE NOCASE LIMIT 100",
+            )?;
+            for row in st.query_map([], |r| {
+                let id: i64 = r.get(0)?;
+                Ok(SafeAssistCandidate {
+                    kind: LinkKind::Project,
+                    target: id.to_string(),
+                    title: r.get(1)?,
+                    date: None,
+                    project_id: Some(id),
+                })
+            })? {
+                out.push(row?);
+            }
+
+            // 4. People appearing in at least one PUBLIC meeting only.
+            let public_meeting = "m.status <> 'planned' AND m.confidential = 0 \
+                 AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential = 0))";
+            let mut st = c.prepare(&format!(
+                "SELECT name FROM ( \
+                   SELECT p.name AS name, unixepoch(m.started_at) AS t FROM meeting_participants p \
+                     JOIN meetings m ON m.id = p.meeting_id WHERE {public_meeting} \
+                   UNION ALL \
+                   SELECT s.display_name AS name, unixepoch(m.started_at) AS t FROM speakers s \
+                     JOIN meetings m ON m.id = s.meeting_id WHERE {public_meeting} AND COALESCE(s.display_name, '') <> '' \
+                   UNION ALL \
+                   SELECT COALESCE(NULLIF(s.display_name, ''), a.owner) AS name, unixepoch(m.started_at) AS t FROM actions a \
+                     JOIN meetings m ON m.id = a.meeting_id \
+                     LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
+                     WHERE {public_meeting} AND COALESCE(a.owner, '') <> '' \
+                 ) ORDER BY t DESC LIMIT 400"
+            ))?;
+            let mut seen_people = std::collections::HashSet::new();
+            for row in st.query_map([], |r| r.get::<_, String>(0))? {
+                let raw = row?;
+                let name = raw.trim();
+                if name.is_empty()
+                    || matches!(name, "Moi" | "Eux" | "Salle")
+                    || name.strip_prefix("Eux-").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                {
+                    continue;
+                }
+                let key = crate::text::normalize(name);
+                if key.is_empty() || !seen_people.insert(key.clone()) {
+                    continue;
+                }
+                out.push(SafeAssistCandidate { kind: LinkKind::Person, target: key, title: name.to_owned(), date: None, project_id: None });
+                if seen_people.len() >= 100 {
+                    break;
+                }
+            }
+
+            Ok(out)
+        })
     }
 
     /// The memo, if a third-party tool may read it: not confidential, and filed in no project or in
