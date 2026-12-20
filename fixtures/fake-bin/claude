@@ -176,6 +176,14 @@ if "Demande en direct" in prompt and "(recap)" not in prompt:
 if "(recap)" in prompt:
     finish("TL;DR: On a parlé du verrou de créneau et de l'export Brindille.\n- Décision : garder le verrou")
 
+if "<<<NOTE_DATA" in prompt:
+    m = re.search(r"<<<NOTE_DATA[^>]*>>>\n(.*?)\n<<<END_NOTE_DATA[^>]*>>>", prompt, re.S)
+    body = m.group(1).strip() if m else ""
+    rewritten = body[0].upper() + body[1:] if body else ""
+    if rewritten and rewritten[-1] not in ".!?":
+        rewritten += "."
+    finish(rewritten)
+
 if "historique" in prompt:
     finish("TL;DR: D'après la Daily CYGNE du 26/11, on garde le verrou de créneau jusqu'à la v2.")
 

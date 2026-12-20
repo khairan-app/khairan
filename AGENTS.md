@@ -96,8 +96,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 3. **Audio never leaves the computer**; no telemetry, no server operated by the Sténo project (a
    company may host its own: `docs/decisions.md`, D-009; audio never goes there). Only text is
    sent, and only to the agent the user picked. A confidential meeting or project makes **no AI
-   call that leaves the computer** (only the local model may summarize it: `docs/decisions.md`,
-   D-001).
+   call that leaves the computer** (only the local model may summarize it or rewrite a
+   confidential note on request: `docs/decisions.md`, D-001, D-016).
 4. **Listening never starts or stops on its own** (the end of a call does not stop it).
 5. **The core is the only writer to the database.** Every write goes through `khairan-core`;
    no other code writes SQL. The `steno` CLI embeds the same core: `ask` and `jobs --run` queue

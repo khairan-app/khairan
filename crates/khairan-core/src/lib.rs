@@ -38,6 +38,7 @@ pub(crate) mod prompts;
 pub mod quota;
 pub mod recording_import;
 pub mod report;
+pub(crate) mod rewrite;
 pub mod settings;
 pub mod share;
 pub mod sidecar;

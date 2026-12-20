@@ -589,8 +589,9 @@ export function createMockBackend(): Backend {
     download: localDownload ? clone(localDownload) : null,
     catalog_overridden: false,
   });
+  const localReady = () => installedModels.has(localStatus().active);
   /** D-001: a confidential meeting gets a summary by the local AI only, when it is on and a model is ready. */
-  const confidentialSummary = () => settings.privacy.confidential_local_summary && installedModels.has(localStatus().active);
+  const confidentialSummary = () => settings.privacy.confidential_local_summary && localReady();
   const syncLocalAgent = () => {
     const local = agents.find((a) => a.id === 'local');
     if (!local) return;
@@ -2187,6 +2188,47 @@ export function createMockBackend(): Backend {
       m.revision++;
       emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
       return clone(m.tags);
+    },
+    rewrite_memo: (a) => {
+      const m = findMemo(a.id);
+      if (!m.body.trim()) throw 'la note est vide';
+      const proj = m.project_id != null ? projects.find((p) => p.id === m.project_id) : null;
+      const secret = m.confidential || !!proj?.confidential;
+      const quick = tierAgent('quick');
+      if (secret && !localReady()) {
+        throw 'note confidentielle : installez un modèle local dans Réglages → Agent IA pour la reformuler';
+      }
+      if (!secret && quick === 'local' && !localReady()) {
+        throw 'modèle local non téléchargé : Réglages → Agent IA → Modèle local';
+      }
+      const agent = secret || quick === 'local' ? 'local' : quick;
+      const trimmed = m.body.trim();
+      const body = (trimmed ? trimmed[0].toUpperCase() + trimmed.slice(1) : '') + (trimmed && !/[.!?]$/.test(trimmed) ? '.' : '');
+      m.rewrite_pending = false;
+      m.rewrite = { body, base_revision: m.revision, agent, created_at: iso(new Date()) };
+      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
+      return clone(m);
+    },
+    accept_memo_rewrite: (a) => {
+      const m = findMemo(a.id);
+      if (!m.rewrite) throw 'aucune reformulation en attente';
+      if (a.baseRevision != null && Number(a.baseRevision) !== m.revision) {
+        throw { message: 'Cette note a été modifiée ailleurs.', code: 'memo_conflict' };
+      }
+      m.body = m.rewrite.body;
+      m.rewrite = null;
+      m.rewrite_pending = false;
+      m.updated_at = iso(new Date());
+      m.revision++;
+      emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: a.writeId == null ? null : Number(a.writeId), links_changed: false });
+      return clone(m);
+    },
+    dismiss_memo_rewrite: (a) => {
+      const m = findMemo(a.id);
+      m.rewrite = null;
+      m.rewrite_pending = false;
+      emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
+      return clone(m);
     },
     list_memo_files: (a) => {
       const m = findMemo(a.memoId);
@@ -3886,7 +3928,7 @@ export function createMockBackend(): Backend {
     },
     complete_onboarding: () => null,
     get_update_status: () => clone(updateStatus),
-    agent_capabilities: () => ({ local_only: localOnly(), agent_features: !localOnly(), local_summary: tierAgent('summary') === 'local', confidential_summary: confidentialSummary() }),
+    agent_capabilities: () => ({ local_only: localOnly(), agent_features: !localOnly(), local_summary: tierAgent('summary') === 'local', confidential_summary: confidentialSummary(), local_ready: localReady() }),
     local_model_status: () => localStatus(),
     download_local_model: (a) => {
       const m = localModels.find((x) => x.id === a.id);

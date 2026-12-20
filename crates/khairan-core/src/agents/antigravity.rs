@@ -187,6 +187,7 @@ mod tests {
             hook_exe: None,
             skills: false,
             json_schema: None,
+            rewrite: false,
         };
         let a = build_args(&r, "bonjour").join(" ");
         assert!(a.starts_with("-p bonjour --output-format json"));

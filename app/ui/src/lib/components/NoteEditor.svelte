@@ -205,6 +205,20 @@
     });
     view.focus();
   }
+  /**
+   * Replaces the whole body as a single user edit (kept on CodeMirror's undo stack so Cmd/Ctrl+Z
+   * reverts the rewrite in one step, unlike `setValue`/`replaceDoc`, #1084).
+   */
+  export function applyRewrite(text: string): void {
+    if (!view) return;
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: EditorSelection.cursor(text.length),
+      scrollIntoView: true,
+      userEvent: 'input',
+    });
+    view.focus();
+  }
 </script>
 
 <div class="note-editor" bind:this={host}></div>

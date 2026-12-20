@@ -14,12 +14,20 @@
     cancel: () => void;
   };
 
+  type RewriteControl = {
+    pending: boolean;
+    disabled: boolean;
+    reason?: string;
+    run: () => void;
+  };
+
   let {
     view,
     compact = false,
     onattach,
     dictate,
-  }: { view: EditorView | null; compact?: boolean; onattach?: () => void; dictate?: DictateControl } = $props();
+    rewrite,
+  }: { view: EditorView | null; compact?: boolean; onattach?: () => void; dictate?: DictateControl; rewrite?: RewriteControl } = $props();
 
   type Button = { label: string; key?: string; glyph?: string; icon?: string; command: StateCommand };
 
@@ -101,6 +109,23 @@
         onclick={dictate.cancel}
       >{t('Annuler')}</button>
     {/if}
+  {/if}
+  {#if rewrite}
+    {#if !onattach && !dictate}<span class="fsep" aria-hidden="true"></span>{/if}
+    <button
+      type="button"
+      class="fbtn fdictate"
+      class:transcribing={rewrite.pending}
+      data-memo-rewrite
+      disabled={rewrite.disabled || rewrite.pending}
+      aria-label={rewrite.pending ? t('Reformulation…') : t('Reformuler')}
+      title={rewrite.reason || (rewrite.pending ? t('Reformulation…') : t('Reformuler'))}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={rewrite.run}
+    >
+      <Icon name="ask" size={14} />
+      <span>{rewrite.pending ? t('Reformulation…') : t('Reformuler')}</span>
+    </button>
   {/if}
 </div>
 

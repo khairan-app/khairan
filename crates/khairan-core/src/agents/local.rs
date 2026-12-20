@@ -44,19 +44,27 @@ impl std::fmt::Display for TooLong {
 impl std::error::Error for TooLong {}
 
 /// Generation request written for the helper (`steno-llm generate --job`).
-pub(crate) fn job(system: &str, prompt: &str, json: Option<&JsonOutput>, n_ctx: u32) -> serde_json::Value {
-    let mode = match json {
-        Some(j) if j.only => "json",
-        Some(_) => "markdown_json",
-        None => "text",
+pub(crate) fn job(system: &str, prompt: &str, json: Option<&JsonOutput>, n_ctx: u32, rewrite: bool) -> serde_json::Value {
+    let (mode, max_tokens) = if rewrite {
+        // Plain text with a generous upper cap; `steno-llm` tightens it to the exact input token
+        // count (`effective_max_tokens`).
+        let cap = u32::try_from((prompt.len() / 2).saturating_add(128).clamp(256, 4096)).unwrap_or(4096);
+        ("rewrite", cap)
+    } else {
+        let mode = match json {
+            Some(j) if j.only => "json",
+            Some(_) => "markdown_json",
+            None => "text",
+        };
+        (mode, 3000)
     };
     serde_json::json!({
         "system": system,
         "user": prompt,
         "mode": mode,
-        "json_schema": json.map(|j| &j.schema),
+        "json_schema": if rewrite { None } else { json.map(|j| &j.schema) },
         "n_ctx": n_ctx,
-        "max_tokens": 3000,
+        "max_tokens": max_tokens,
         "max_json_tokens": 2500,
         "temperature": 0.2,
         "seed": 42,
@@ -185,7 +193,7 @@ impl AgentAdapter for Local {
         let system = std::fs::read_to_string(req.run_dir.join("INSTRUCTIONS.md")).unwrap_or_default();
         // The settings' `agent.local_model`, passed as the model (`AgentSettings::model_for`).
         let m = local_model::model(req.model.as_deref().unwrap_or_default()).context("aucun modèle local dans le catalogue")?;
-        let job = job(&system, &req.prompt, req.json_schema.as_ref(), m.n_ctx).to_string();
+        let job = job(&system, &req.prompt, req.json_schema.as_ref(), m.n_ctx, req.rewrite).to_string();
         // One model in memory at a time: two summaries never run side by side (several GB each).
         let answer = tokio::select! {
             guard = RUNNING.lock() => {
@@ -207,15 +215,19 @@ mod tests {
     fn a_summary_job_constrains_its_json_block() {
         let schema = serde_json::json!({ "type": "object" });
         let out = JsonOutput { schema: schema.clone(), only: false };
-        let j = job("consignes", "demande", Some(&out), 32_768);
+        let j = job("consignes", "demande", Some(&out), 32_768, false);
         assert_eq!(j["mode"], "markdown_json");
         assert_eq!(j["json_schema"], schema);
-        let j = job("consignes", "demande", Some(&JsonOutput { only: true, ..out }), 32_768);
+        let j = job("consignes", "demande", Some(&JsonOutput { only: true, ..out }), 32_768, false);
         assert_eq!(j["mode"], "json");
         assert_eq!(j["n_ctx"], 32_768);
-        let j = job("", "dis OK", None, 8192);
+        let j = job("", "dis OK", None, 8192, false);
         assert_eq!(j["mode"], "text");
         assert!(j["json_schema"].is_null());
+        let j = job("consignes", "note courte", None, 8192, true);
+        assert_eq!(j["mode"], "rewrite");
+        assert!(j["json_schema"].is_null());
+        assert_eq!(j["max_tokens"], 256);
     }
 
     /// Exit code 3 of the helper: a request too long for the model, told as such (localized).

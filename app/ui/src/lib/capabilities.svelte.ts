@@ -8,7 +8,7 @@ import { api, onEvent } from './api';
 import type { AgentCapabilities } from './types';
 import { tk } from './i18n.svelte';
 
-export const capabilities = $state<AgentCapabilities>({ local_only: false, agent_features: true, local_summary: false, confidential_summary: false });
+export const capabilities = $state<AgentCapabilities>({ local_only: false, agent_features: true, local_summary: false, confidential_summary: false, local_ready: false });
 
 /** Why an agent feature is unavailable (shown in the tooltip of the greyed-out control). */
 export const LOCAL_ONLY_REASON = tk(
@@ -20,6 +20,7 @@ function apply(c: AgentCapabilities): void {
   capabilities.agent_features = c.agent_features;
   capabilities.local_summary = c.local_summary;
   capabilities.confidential_summary = c.confidential_summary;
+  capabilities.local_ready = c.local_ready;
 }
 
 export function refreshCapabilities(): Promise<void> {

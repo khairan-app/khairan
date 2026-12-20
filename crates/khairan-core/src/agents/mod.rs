@@ -150,6 +150,9 @@ pub(crate) struct RunRequest {
     /// JSON expected in the answer (summaries). An adapter that can constrain its decoding to
     /// the schema does (`local`); the others rely on the prompt.
     pub json_schema: Option<JsonOutput>,
+    /// Note rewrite mode (#1084): the local AI uses plain text (`mode: "rewrite"`) with an output
+    /// length cap tied to the input's length instead of summary mode.
+    pub rewrite: bool,
 }
 
 /// Structured part of an answer.
@@ -727,6 +730,7 @@ mod tests {
             hook_exe: None,
             skills: false,
             json_schema: None,
+            rewrite: false,
         }
     }
 

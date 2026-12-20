@@ -10,6 +10,9 @@ pub(crate) enum Mode {
     /// Free text.
     #[default]
     Text,
+    /// Note rewrite (#1084): plain text (no JSON grammar) with an output token cap tied to the
+    /// input's token count.
+    Rewrite,
     /// Free Markdown, then a ```` ```json ```` block whose content is constrained to
     /// `json_schema` (the output contract of a meeting summary).
     MarkdownJson,
@@ -61,7 +64,7 @@ impl Job {
         if self.user.trim().is_empty() {
             anyhow::bail!("empty request");
         }
-        if self.mode != Mode::Text && self.json_schema.is_none() {
+        if matches!(self.mode, Mode::MarkdownJson | Mode::Json) && self.json_schema.is_none() {
             anyhow::bail!("a JSON schema is needed in this mode");
         }
         if !(0.0..=2.0).contains(&self.temperature) {
@@ -71,6 +74,17 @@ impl Job {
             anyhow::bail!("context or answer length too small");
         }
         Ok(())
+    }
+
+    /// Output token limit for this job. In [`Mode::Rewrite`], the cap scales with the input
+    /// length (`1.5 * input_tokens + 64`, bounded by `self.max_tokens`) so a short note never
+    /// rambles on for thousands of tokens.
+    pub(crate) fn effective_max_tokens(&self, input_tokens: usize) -> u32 {
+        if self.mode != Mode::Rewrite {
+            return self.max_tokens;
+        }
+        let cap = input_tokens.saturating_mul(3).div_ceil(2).saturating_add(64);
+        u32::try_from(cap).unwrap_or(u32::MAX).min(self.max_tokens)
     }
 }
 
@@ -233,6 +247,12 @@ mod tests {
         assert!(j.validate().is_err(), "a schema is needed");
         let j: Job = serde_json::from_str(r#"{"user":"u","mode":"json","json_schema":{"type":"object"}}"#).unwrap();
         assert!(j.validate().is_ok());
+        let j: Job = serde_json::from_str(r#"{"user":"u","mode":"rewrite","max_tokens":3000}"#).unwrap();
+        assert_eq!(j.mode, Mode::Rewrite);
+        assert!(j.validate().is_ok(), "rewrite mode needs no JSON schema");
+        assert_eq!(j.effective_max_tokens(20), 94);
+        assert_eq!(j.effective_max_tokens(1_000), 1_564);
+        assert_eq!(j.effective_max_tokens(3_000), 3_000);
         assert!(serde_json::from_str::<Job>(r#"{"user":" "}"#).unwrap().validate().is_err());
         assert!(serde_json::from_str::<Job>(r#"{"user":"u","temperature":5}"#).unwrap().validate().is_err());
     }

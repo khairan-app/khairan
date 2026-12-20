@@ -60,6 +60,10 @@ fn pair<T: Serialize>(full: T, bare: T) -> Value {
     json!([full, bare])
 }
 
+fn memo_rewrite() -> MemoRewrite {
+    MemoRewrite { body: "Trois écrans, deux salles.".into(), base_revision: 3, agent: "local".into(), created_at: AT.into() }
+}
+
 fn memo(full: bool) -> Memo {
     Memo {
         id: 1,
@@ -72,6 +76,8 @@ fn memo(full: bool) -> Memo {
         created_at: AT.into(),
         updated_at: AT.into(),
         revision: if full { 3 } else { 1 },
+        rewrite: full.then(memo_rewrite),
+        rewrite_pending: full,
     }
 }
 
@@ -826,7 +832,8 @@ fn system_samples() -> Value {
         |full: bool| Participant { name: "Sacha".into(), email: full.then(|| "sacha@example.com".into()), source: "manual".into() };
     let upcoming =
         |full: bool| Upcoming { planned: list(full, meeting(true)), events: list(full, upcoming_event(true)), calendar: "granted".into() };
-    let capabilities = AgentCapabilities { local_only: false, agent_features: true, local_summary: false, confidential_summary: true };
+    let capabilities =
+        AgentCapabilities { local_only: false, agent_features: true, local_summary: false, confidential_summary: true, local_ready: true };
     json!({
         "AgentInfo": agents,
         "ModelInfo": pair(model(true), model(false)),
@@ -1082,6 +1089,7 @@ fn nested_samples() -> Value {
         "MeetingFilter": json!([meeting_filter]),
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
+        "MemoRewrite": json!([memo_rewrite()]),
         "MemoFilter": json!([memo_filter]),
         "MemoSummary": pair(memo_summary(true), memo_summary(false)),
         "MemoCursor": json!([memo_cursor()]),

@@ -225,6 +225,7 @@ mod tests {
             hook_exe: None,
             skills: false,
             json_schema: None,
+            rewrite: false,
         }
     }
 

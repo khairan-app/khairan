@@ -33,7 +33,7 @@ impl Inner {
         if scope.notes_rev.is_none() && reads_notes(&call.tools) {
             scope.notes_rev = Some(self.db.notes_rev()?);
         }
-        let AgentCall { meeting, tier, mut tools, session, prompt, budget, repos, json_schema, agent, local_only, job, .. } = call;
+        let AgentCall { meeting, tier, mut tools, session, prompt, budget, repos, json_schema, agent, local_only, job, rewrite, .. } = call;
         // What the local AI may do is the job's kind's rule, never the tier's: summaries only.
         let local_may_run = job.is_some_and(JobKind::runs_on_the_local_ai);
         // Confidential: no AI call that leaves the computer. Only a summary by the local AI (D-001).
@@ -120,6 +120,7 @@ impl Inner {
             hook_exe: self.hook_exe.clone(),
             skills: s.agent.use_skills,
             json_schema,
+            rewrite,
         };
         // Kept for a retry: only a resumed session can have been purged.
         let resumed = matches!(session, SessionMode::Resume(_)).then(|| req.clone());
@@ -364,8 +365,10 @@ pub(crate) struct AgentCall<'a> {
     /// Agent the prompt was prepared for: the run is dropped if the settings now choose another.
     pub agent: Option<String>,
     /// Only the local AI may run it, whatever the settings: the summary of a confidential meeting
-    /// (D-001). Anything else is refused.
+    /// (D-001) or rewriting a confidential note (D-016). Anything else is refused.
     pub local_only: bool,
+    /// Note rewrite mode (#1084): passed to `RunRequest::rewrite`.
+    pub rewrite: bool,
 }
 
 impl<'a> AgentCall<'a> {
@@ -401,6 +404,7 @@ impl<'a> AgentCall<'a> {
             json_schema: None,
             agent: None,
             local_only: false,
+            rewrite: false,
         }
     }
 }
@@ -471,6 +475,7 @@ impl Core {
                     hook_exe: self.inner.hook_exe.clone(),
                     skills: false,
                     json_schema: None,
+                    rewrite: false,
                 },
                 tx,
                 CancellationToken::new(),

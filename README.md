@@ -127,13 +127,14 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   summary follows your headings and lists, gives your notes more weight and quotes the passage
   each one relates to under "My notes". Notes typed during an aside stay out of it. They are
   in the Markdown and PDF exports, `.steno` files (with the transcript) and search.
-- **Local AI for the summaries** (optional, supported in 1.0; the measurements are in
+- **Local AI for summaries and note rewrites** (optional, supported in 1.0; the measurements are in
   [`docs/local-model.md`](docs/local-model.md)): a model that runs on your computer writes the
-  summaries, offline and without a subscription. Settings → AI agent → Local AI lists
+  summaries and rewrites notes on request ("Rewrite" button, confidential notes included), offline
+  and without a subscription. Settings → AI agent → Local AI lists
   a catalogue of models (fast, balanced, best quality) with their download size, the memory
   they need, their languages and license, and which ones this computer can run with an
   estimated time per meeting; download the one you want (nothing is downloaded at install
-  time), delete it any time. It only writes summaries: as the default agent, questions,
+  time), delete it any time. It only writes summaries and rewrites notes: as the default agent, questions,
   correlation, action checks, project status and meeting preparation are greyed out (choose an
   AI agent for "Searches" and "Notes" to keep them). It runs after the meeting, at a lower
   priority than transcription.

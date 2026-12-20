@@ -443,6 +443,13 @@ export const api = {
   deleteMemo: (id: number) => call<null>('delete_memo', { id }),
   /** Gives the note exactly these tags; returns them as saved. */
   setMemoTags: (id: number, tags: string[]) => call<string[]>('set_memo_tags', { id, tags }),
+  /** Queues an AI rewrite of a note on request (#1084). */
+  rewriteMemo: (id: number) => call<Memo>('rewrite_memo', { id }),
+  /** Applies the waiting AI rewrite proposal of a note (#1084), checking `baseRevision` (#1152). */
+  acceptMemoRewrite: (id: number, opts?: { baseRevision?: number; writeId?: number }) =>
+    call<Memo>('accept_memo_rewrite', { id, ...opts }),
+  /** Dismisses the waiting AI rewrite proposal and cancels any pending rewrite job (#1084). */
+  dismissMemoRewrite: (id: number) => call<Memo>('dismiss_memo_rewrite', { id }),
   /** What a note can cite whose title matches `query` (#1092); every kind when `kinds` is absent, none for an empty list. */
   findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number }) => call<LinkTarget[]>('find_link_targets', q),
   /** What each chip shows of these references (500 at most), in the same order. */

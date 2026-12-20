@@ -138,14 +138,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   listes, donne plus de poids à vos notes et cite sous « Mes notes » le passage auquel chacune se
   rapporte. Les notes tapées pendant un aparté n'y figurent pas. Elles sont dans les exports
   Markdown et PDF, les fichiers `.steno` (avec la transcription) et la recherche.
-- **IA locale pour les comptes rendus** (facultative, prise en charge en 1.0 ; les mesures sont dans
+- **IA locale pour les comptes rendus et la reformulation de notes** (facultative, prise en charge en 1.0 ; les mesures sont dans
   [`docs/local-model.md`](docs/local-model.md)) : un modèle qui tourne
-  sur votre ordinateur rédige les comptes rendus, sans connexion ni abonnement. Réglages → Agent IA
+  sur votre ordinateur rédige les comptes rendus et reformule vos notes sur demande (bouton « Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Réglages → Agent IA
   → IA locale propose un catalogue de modèles (rapide, équilibré, meilleure qualité) avec leur
   taille de téléchargement, la mémoire nécessaire, leurs langues et leur licence, et ceux que
   cet ordinateur peut faire tourner avec une estimation du temps par réunion ; téléchargez celui
   que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez. Elle
-  ne rédige que les comptes rendus : comme agent par défaut, questions, corrélation,
+  ne rédige que les comptes rendus et ne reformule que les notes : comme agent par défaut, questions, corrélation,
   vérification des actions, état des projets et préparation des réunions sont grisés (choisissez
   un agent IA pour « Recherches » et « Notes » pour les garder). Elle tourne après la réunion,
   avec une priorité plus basse que la transcription.

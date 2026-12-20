@@ -981,6 +981,20 @@ pub struct SuggestedMeeting {
     pub started_at: String,
 }
 
+/// A waiting AI rewrite proposal for a note (`memo_rewrites`, #1084).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoRewrite {
+    /// Proposed rewritten body text (plain/Markdown).
+    pub body: String,
+    /// Revision of the note when the rewrite started (`Memo.revision`), so the editor can tell
+    /// whether the user edited the note meanwhile (#1152).
+    pub base_revision: i64,
+    /// Agent id that wrote this proposal (e.g. `local`, `claude-code`).
+    pub agent: String,
+    /// When the proposal was saved (RFC 3339).
+    pub created_at: String,
+}
+
 /// A note outside meetings (`memos`, issue #1081).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Memo {
@@ -1001,6 +1015,12 @@ pub struct Memo {
     /// Raised by every write that changes the title, the body, the project, the confidentiality or
     /// the tags (#1152): `update_memo` refuses a change made on an older one (`baseRevision`).
     pub revision: i64,
+    /// Waiting AI rewrite proposal (`memo_rewrites`, #1084), if any. Never populated by `steno mcp`.
+    #[serde(default)]
+    pub rewrite: Option<MemoRewrite>,
+    /// True while a `rewrite_memo` job is pending or running for this note (#1084).
+    #[serde(default)]
+    pub rewrite_pending: bool,
 }
 
 /// A file attached to a note (`memo_files`, #1095): what the interface lists of it, never its

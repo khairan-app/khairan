@@ -327,3 +327,39 @@ test('notes: voice dictation inserts into an open note and creates a dictated no
     for (const id of ids) await page.request.post('/api/invoke/delete_memo', { data: { id } });
   }
 });
+
+test('notes: AI rewrite proposes text side-by-side and replaces undoably against the real core (#1084)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  let memoId: number | null = null;
+  try {
+    const created = (await invoke('create_memo', {
+      title: 'Brouillon reformulation',
+      body: 'relire le budget phare avant vendredi',
+    })) as { id: number };
+    memoId = created.id;
+
+    await go(page, `/notes/${memoId}`);
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    const body = editor.getByRole('textbox', { name: 'Texte de la note' });
+    await expect(body).toContainText('relire le budget phare avant vendredi');
+
+    await editor.locator('[data-memo-rewrite]').click();
+    const panel = editor.locator('[data-memo-rewrite-panel]');
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(panel.locator('[data-memo-rewrite-body]')).toContainText('Relire le budget phare avant vendredi.');
+
+    await panel.locator('[data-memo-rewrite-accept]').click();
+    await expect(panel).toBeHidden();
+    await expect(body).toContainText('Relire le budget phare avant vendredi.');
+    await expect
+      .poll(async () => (await invoke('get_memo', { id: memoId })).body)
+      .toBe('Relire le budget phare avant vendredi.');
+  } finally {
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+  }
+});

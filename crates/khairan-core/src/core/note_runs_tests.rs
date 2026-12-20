@@ -92,9 +92,9 @@ fn withdrawals() -> [(&'static str, Withdrawal); 7] {
     ]
 }
 
-/// A run about a note, of a cloud agent or of the local AI, stops whichever way the note turns
-/// confidential or goes; a run about another note goes on. Its job is cancelled (removed with a
-/// deleted note), and neither starts again.
+/// A remote run about a note stops whichever way the note turns confidential or goes; a local-AI
+/// run (D-016) survives turning confidential and stops when the note is deleted; a run about
+/// another note goes on. Non-local jobs are cancelled (removed with a deleted note).
 #[test]
 fn a_run_and_a_job_about_a_note_stop_when_it_is_withdrawn() {
     for (how, withdraw) in withdrawals() {
@@ -110,15 +110,21 @@ fn a_run_and_a_job_about_a_note_stop_when_it_is_withdrawn() {
             assert!(core.db().check_run(&RunScope { notes: vec![id], local, ..Default::default() }).is_ok(), "{how}");
 
             withdraw(&core, id, p);
-            assert!(token.is_cancelled() && run.withdrawn(), "{how}, local: {local}");
+            let stops = how == "deleted" || !local;
+            assert_eq!(token.is_cancelled(), stops, "{how}, local: {local}");
+            assert_eq!(run.withdrawn(), stops, "{how}, local: {local}");
             assert!(!kept.is_cancelled() && !bystander.withdrawn(), "{how}: another note's run goes on");
-            let err = core.db().check_run(&RunScope { notes: vec![id], local, ..Default::default() }).unwrap_err().to_string();
+            let check = core.db().check_run(&RunScope { notes: vec![id], local, ..Default::default() });
             if how == "deleted" {
-                assert_eq!(err, "note introuvable");
+                assert_eq!(check.unwrap_err().to_string(), "note introuvable");
                 assert_eq!(job_status(&core, job), None, "removed with its note");
                 assert!(core.db().memo_jobs(id).unwrap().is_empty());
             } else {
-                assert_eq!(err, "note confidentielle : aucun appel IA", "{how}, local: {local}: no AI reads it, the local AI included");
+                if local {
+                    assert!(check.is_ok(), "{how}: local AI may still rewrite a confidential note (D-016)");
+                } else {
+                    assert_eq!(check.unwrap_err().to_string(), "note confidentielle : aucun appel IA", "{how}");
+                }
                 assert_eq!(job_status(&core, job).as_deref(), Some("cancelled"), "{how}");
                 let again = core.db().enqueue_memo_job(JobKind::Correlate, id, &serde_json::json!({}));
                 assert_eq!(again.unwrap_err().to_string(), "note confidentielle : aucun appel IA", "{how}");

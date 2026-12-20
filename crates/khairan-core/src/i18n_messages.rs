@@ -78,6 +78,12 @@ static TABLE: &[(&str, &str)] = &[
     ("réunion introuvable", "meeting not found"),
     ("le titre est vide", "the title is empty"),
     ("la note est vide", "the note is empty"),
+    (
+        "note confidentielle : installez un modèle local dans Réglages → Agent IA pour la reformuler",
+        "confidential note: install a local model in Settings → AI Agent to rewrite it",
+    ),
+    ("aucune reformulation en attente", "no rewrite waiting"),
+    ("la reformulation est vide", "the rewrite is empty"),
     ("type de note inconnu", "unknown note kind"),
     ("horodatage invalide", "invalid time"),
     // Extracts (issue #947).

@@ -123,14 +123,14 @@ tag or the latest `main`.
   retention deleted are not cleaned, nor the runs that could read a note later made confidential
   or deleted (Sténo only stops resuming those sessions, next point); the CLI's own retention
   applies (see `docs/adapters.md`).
-- **Summaries written by the local AI** (optional, Settings → AI agent → Local AI): the model
+- **Summaries and note rewrites by the local AI** (optional, Settings → AI agent → Local AI): the model
   runs in a separate helper process (`steno-llm`, llama.cpp) started by the core at a lower
-  priority. It gets the same text a cloud agent would get for the summary, has no tool, no
+  priority. It gets the same text a cloud agent would get for the summary or note rewrite, has no tool, no
   connector, no shell and no network access, and its answer goes back to the core only. Nothing
-  leaves the computer. It writes summaries only: the core refuses to run it for anything else
+  leaves the computer. It writes summaries and rewrites notes on request only (D-007, D-016): the core refuses to run it for anything else
   (questions, correlation, action checks, project status), whatever asks (app, menu bar panel,
-  CLI, HTTP backend). The rule is on the kind of job a run is for (only a summary job), not on the
-  settings: a new use has to be added to it explicitly. It never reads a confidential note.
+  CLI, HTTP backend). The rule is on the kind of job a run is for (`report` and `rewrite_memo` only), not on the
+  settings: any other use stays refused.
   - The helper holds no network code (CI checks its symbols and libraries), receives the request
     on its standard input (no file keeps it), runs at a lower priority and is the first process
     the kernel stops when memory runs out (Linux). Text written in a transcript, a title or a
@@ -169,8 +169,9 @@ tag or the latest `main`.
   confidential, and so do the notes citing it, in turn. This is checked whenever a note is saved
   and whenever a meeting's or a project's confidentiality changes (a `.steno` import included). A
   note never becomes public on its own: only you make it public, which is refused while its
-  project is confidential or one of its references still is. Khairan itself puts no note outside
-  meetings in a prompt to any AI, cloud or local. Your agent reads notes only through `steno mcp`
+  project is confidential or one of its references still is. A confidential note makes no AI call
+  that leaves the computer: on request only ("Rewrite"), the offline local AI may rewrite it
+  (D-016); if no local model is ready, the action is disabled and refused. Your agent reads public notes only through `steno mcp`
   (when you use it, or when `steno` is ticked as a connector of Khairan's runs), so a public note it
   reads reaches its model like any text it reads; `steno mcp` neither lists nor returns a
   confidential one: `list_notes` leaves it out before the page is
@@ -184,9 +185,10 @@ tag or the latest `main`.
   was created between its neighbours. `steno mcp` runs on this computer and only reads.
   **When a note turns confidential or is deleted** (its switch, its project made confidential,
   a move or a merge into a confidential project, a reference that became confidential, a `.steno`
-  import), in the same transaction: the AI jobs that belong to it are cancelled (removed with a
-  deleted note), and the runs about it are stopped and their result dropped, even if it comes
-  anyway; this holds for the local AI too, since no AI reads a confidential note. A run with
+  import), in the same transaction: the remote AI jobs that belong to it are cancelled (all jobs
+  removed with a deleted note), and the remote runs about it are stopped and their result dropped,
+  even if it comes anyway (an offline local-AI rewrite stays on the computer, D-016, and still
+  stops if the note is deleted). A run with
   `steno` among its connectors could read any public note, and which ones it read is not known: it
   is stopped when any note it could have read (public and not empty) turns confidential or is
   deleted; an empty note, or one that was confidential already, changes nothing. A question's
@@ -381,7 +383,7 @@ agents, the limits on what they read and the tool-call budget are only stated in
 - The protections of Codex, Gemini CLI, Grok Build and Antigravity are those of their CLI, as
   described in `docs/adapters.md`; Khairan does not check their tool calls. For Antigravity those
   protections did not stop a write (D-008): it is the one agent that may write files.
-- The local AI (summaries only) gets no tool, no shell, no connector and no network access.
+- The local AI (summaries and on-request note rewrites only, D-007, D-016) gets no tool, no shell, no connector and no network access.
 - Grok and Antigravity take the prompt in a mode 600 file of the run folder, not on their
   command line, where other accounts of the computer could read it.
 - For Claude Code, every tool call goes through a hook (`steno policy-hook`) that refuses MCP

@@ -80,6 +80,7 @@
       "agent_features": true,
       "confidential_summary": true,
       "local_only": false,
+      "local_ready": true,
       "local_summary": false
     }
   ],
@@ -1919,6 +1920,13 @@
       "id": 1,
       "project_id": 1,
       "revision": 3,
+      "rewrite": {
+        "agent": "local",
+        "base_revision": 3,
+        "body": "Trois écrans, deux salles.",
+        "created_at": "2026-03-02T09:00:00+01:00"
+      },
+      "rewrite_pending": true,
       "source": "typed",
       "tags": [
         "recrutement"
@@ -1933,6 +1941,8 @@
       "id": 1,
       "project_id": null,
       "revision": 1,
+      "rewrite": null,
+      "rewrite_pending": false,
       "source": "typed",
       "tags": [],
       "title": "",
@@ -2025,6 +2035,14 @@
       "memos": [],
       "next": null,
       "total": 0
+    }
+  ],
+  "MemoRewrite": [
+    {
+      "agent": "local",
+      "base_revision": 3,
+      "body": "Trois écrans, deux salles.",
+      "created_at": "2026-03-02T09:00:00+01:00"
     }
   ],
   "MemoSummary": [
