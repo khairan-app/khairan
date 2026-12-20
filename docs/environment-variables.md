@@ -2,7 +2,7 @@
 
 Every environment variable Sténo itself reads, in one place. None is needed in normal use: the app
 works with none set. The sidecar READMEs keep the details of the audio ones
-([`audio/StenoAudio/README.md`](../audio/StenoAudio/README.md),
+([`audio/KhairanAudio/README.md`](../audio/KhairanAudio/README.md),
 [`crates/steno-audio-linux/README.md`](../crates/steno-audio-linux/README.md)).
 
 The app passes its own environment on to the programs it starts (audio sidecar, local AI helper,

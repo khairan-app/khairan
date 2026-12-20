@@ -29,7 +29,7 @@ mod x11;
 
 #[cfg(not(target_os = "linux"))]
 fn main() {
-    eprintln!("steno-audio (Linux) : sur macOS, utilisez le sidecar Swift (audio/StenoAudio).");
+    eprintln!("steno-audio (Linux) : sur macOS, utilisez le sidecar Swift (audio/KhairanAudio).");
     std::process::exit(2);
 }
 

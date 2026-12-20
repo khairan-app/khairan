@@ -451,7 +451,7 @@ Directory layout:
 steno/
   PLAN.md
   docs/{contracts.md, spikes.md, adapters.md}
-  audio/StenoAudio/            # Swift package, sidecar executable
+  audio/KhairanAudio/            # Swift package, sidecar executable
   crates/steno-core/           # Rust lib: db, jobs, agents/, policy, wake/
   crates/steno-cli/            # `steno` bin: ask, doctor, init, export, mcp
   app/src-tauri/                # Rust (depends on steno-core), embeds the sidecar

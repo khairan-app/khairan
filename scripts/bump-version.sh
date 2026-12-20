@@ -10,15 +10,15 @@ OLD=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 replace() { expr="$1"; shift; for f in "$@"; do sed "$expr" "$f" > "$f.tmp" && cat "$f.tmp" > "$f" && rm "$f.tmp"; done; }
 replace "s/^version = \"$OLD\"/version = \"$NEW\"/" Cargo.toml
 replace "s/\"version\": \"$OLD\"/\"version\": \"$NEW\"/" app/src-tauri/tauri.conf.json app/ui/package.json
-replace "s/static let version = \"$OLD\"/static let version = \"$NEW\"/" audio/StenoAudio/Sources/StenoAudioKit/Protocol.swift
-replace "s#<string>$OLD</string>#<string>$NEW</string>#" audio/StenoAudio/Info.plist
+replace "s/static let version = \"$OLD\"/static let version = \"$NEW\"/" audio/KhairanAudio/Sources/KhairanAudioKit/Protocol.swift
+replace "s#<string>$OLD</string>#<string>$NEW</string>#" audio/KhairanAudio/Info.plist
 # A pattern that matched nothing (a file not at $OLD, reformatted) changes nothing silently:
 # check that every copy now holds the new version (a core test checks the same).
 for check in "Cargo.toml:^version = \"$NEW\"" \
   "app/src-tauri/tauri.conf.json:\"version\": \"$NEW\"" \
   "app/ui/package.json:\"version\": \"$NEW\"" \
-  "audio/StenoAudio/Sources/StenoAudioKit/Protocol.swift:static let version = \"$NEW\"" \
-  "audio/StenoAudio/Info.plist:<string>$NEW</string>"; do
+  "audio/KhairanAudio/Sources/KhairanAudioKit/Protocol.swift:static let version = \"$NEW\"" \
+  "audio/KhairanAudio/Info.plist:<string>$NEW</string>"; do
   f=${check%%:*}
   grep -q "${check#*:}" "$f" || { echo "error: $f does not hold version $NEW (was it at $OLD?): fix it by hand"; exit 1; }
 done

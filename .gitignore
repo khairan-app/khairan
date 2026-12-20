@@ -9,7 +9,7 @@ node_modules/
 !/fixtures/data-folders/*/steno.db
 *.db-wal
 *.db-shm
-/audio/StenoAudio/.build/
+/audio/KhairanAudio/.build/
 /app/ui/screenshots/
 /.dev-home/
 /app/ui/test-results/
