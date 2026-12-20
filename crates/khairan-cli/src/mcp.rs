@@ -735,6 +735,26 @@ mod tests {
     }
 
     #[test]
+    fn a_trashed_note_looks_unknown() {
+        let db = Db::open_in_memory().unwrap();
+        let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        let trashed = memo(&core, "Note supprimée", "Texte corbeille").id;
+        let kept = memo(&core, "Note active", "Texte actif").id;
+        core.delete_memo(trashed).unwrap();
+
+        let unknown = call_tool(&db, "get_note", &json!({"id": 9999})).unwrap_err().to_string();
+        let got = call_tool(&db, "get_note", &json!({"id": trashed})).unwrap_err().to_string();
+        assert_eq!(got, unknown, "trashed note must answer like an unknown note");
+        let listed = call_tool(&db, "list_notes", &json!({})).unwrap();
+        let ids: Vec<i64> = listed["notes"].as_array().unwrap().iter().map(|n| n["id"].as_i64().unwrap()).collect();
+        assert_eq!(ids, vec![kept]);
+
+        core.restore_memo(trashed).unwrap();
+        let restored = call_tool(&db, "get_note", &json!({"id": trashed})).unwrap();
+        assert_eq!(restored["title"], "Note supprimée");
+    }
+
+    #[test]
     fn a_confidential_note_looks_unknown() {
         let db = Db::open_in_memory().unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();

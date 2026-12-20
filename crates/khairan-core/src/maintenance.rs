@@ -302,6 +302,10 @@ pub(crate) fn run_once(inner: &Inner) -> Vec<(String, anyhow::Error)> {
         Ok(n) => purged += n,
         Err(e) => failures.push(("transcript retention".to_string(), e)),
     }
+    match purge_expired_trashed_memos(inner) {
+        Ok(n) => purged += n,
+        Err(e) => failures.push(("memo trash expiry".to_string(), e)),
+    }
     // Projects with a shorter transcript retention (never longer than the settings'), each on
     // its own.
     match inner.db.project_retentions() {
@@ -336,6 +340,22 @@ pub(crate) fn run_once(inner: &Inner) -> Vec<(String, anyhow::Error)> {
         }
     }
     failures
+}
+
+/// Permanently deletes trashed notes older than 30 days (`MEMO_TRASH_DAYS`, #1169, D-018),
+/// releases their unreferenced attachment files on disk, and emits `steno://memos` (no user
+/// notification). Returns how many notes were removed.
+fn purge_expired_trashed_memos(inner: &Inner) -> Result<usize> {
+    let age = jiff::SignedDuration::try_from_hours(crate::core::MEMO_TRASH_DAYS * 24);
+    let Some(cutoff) = age.and_then(|age| jiff::ZonedDateTime::now().checked_sub(age).ok()) else { return Ok(0) };
+    let before = khairan_protocol::iso8601(&cutoff);
+    let (n, shas) = inner.db.purge_expired_trashed_memos(&before)?;
+    if n > 0 {
+        crate::memo_files::release(&inner.db, &shas);
+        inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
+        tracing::info!("trash: {n} expired notes permanently deleted");
+    }
+    Ok(n)
 }
 
 /// Deletes the transcript sentences older than the settings' retention; returns how many.
@@ -646,6 +666,50 @@ mod tests {
         assert!(failures.is_empty(), "{failures:?}");
         assert_eq!(backups(), vec![daily_backup_name(day(0))]);
         assert!(backups_holding(old).is_empty());
+    }
+
+    /// Trashed notes past 30 days are permanently removed by the maintenance pass with no
+    /// notification, and leave the backups in the same pass (#1169, D-018); newer trashed notes
+    /// stay in the trash.
+    #[test]
+    fn expired_trashed_notes_leave_the_db_and_backups_after_30_days() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core_with_file(&dir);
+        let expired_text = "Le caméléon turquoise range les dossiers anciens";
+        let recent_text = "Le renard argenté prépare l'atelier demain";
+        let expired = core
+            .create_memo(crate::core::MemoInput {
+                title: Some("Vieille note".into()),
+                body: Some(expired_text.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let recent = core
+            .create_memo(crate::core::MemoInput {
+                title: Some("Note récente".into()),
+                body: Some(recent_text.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        core.delete_memo(expired.id).unwrap();
+        core.delete_memo(recent.id).unwrap();
+        core.db().with(|c| c.execute("UPDATE memos SET deleted_at = '2020-01-01T10:00:00Z' WHERE id = ?1", [expired.id])).unwrap();
+        core.db().backup_to(&crate::paths::backups_dir().join(daily_backup_name(day(1)))).unwrap();
+        prune_and_back_up(&core.inner);
+        assert_eq!(backups_holding(expired_text).len(), 2);
+
+        let mut events = core.subscribe();
+        let failures = run_once(&core.inner);
+        assert!(failures.is_empty(), "{failures:?}");
+        // No user notification on 30-day automatic purge.
+        let notified = std::iter::from_fn(|| events.try_recv().ok()).filter(|e| matches!(e, CoreEvent::Notify { .. })).count();
+        assert_eq!(notified, 0);
+        // Expired note is gone from DB and backups; recent trashed note stays.
+        let trash = core.list_trashed_memos(None, None).unwrap();
+        assert_eq!(trash.total, 1);
+        assert_eq!(trash.memos[0].id, recent.id);
+        assert!(backups_holding(expired_text).is_empty());
+        assert_eq!(backups_holding(recent_text).len(), 1);
     }
 
     /// A backup that cannot be written (here `backups/` is a file; a full disk fails the same

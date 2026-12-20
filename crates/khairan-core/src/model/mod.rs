@@ -1249,6 +1249,18 @@ pub struct MemoSummary {
     /// RFC 3339 when pinned (#1171); `None` when not pinned. Never populated by `steno mcp`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<String>,
+    /// RFC 3339 when moved to the trash (#1169); `None` for active notes. Never populated by
+    /// `steno mcp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
+}
+
+/// A page of trashed notes ([`crate::core::Core::list_trashed_memos`], #1169).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemoTrashPage {
+    pub memos: Vec<MemoSummary>,
+    /// Total number of notes currently in the trash.
+    pub total: i64,
 }
 
 /// Where a page of [`MemoSummary`] ends: the last note it holds.

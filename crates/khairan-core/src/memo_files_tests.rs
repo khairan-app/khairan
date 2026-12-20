@@ -180,13 +180,28 @@ fn deleting_a_note_takes_its_attachments_and_their_files() {
     core.add_memo_file(a, "plan.png", &b64(PNG)).unwrap();
     core.add_memo_file(a, "budget.txt", &b64(b"budget pistache")).unwrap();
     core.add_memo_file(b, "plan.png", &b64(PNG)).unwrap();
+
+    // Moving a note to the 30-day trash (#1169) hides its attachments from search and normal
+    // readers while keeping the files on disk so restoring gives them back intact.
     core.delete_memo(a).unwrap();
+    assert!(core.db().search("pistache", 10).unwrap().is_empty());
+    assert_eq!(core.list_memo_files(a).unwrap_err().to_string(), "note introuvable");
+    assert_eq!(stored().len(), 2, "files stay on disk while in trash");
+
+    core.restore_memo(a).unwrap();
+    assert_eq!(core.list_memo_files(a).unwrap().len(), 2);
+    assert!(!core.db().search("pistache", 10).unwrap().is_empty());
+
+    // Permanent deletion releases unreferenced files while keeping shared content for note B.
+    core.delete_memo(a).unwrap();
+    core.permanently_delete_memo(a).unwrap();
     assert_eq!(stored(), [sha256_hex(PNG)], "the shared content stays for note B");
     let rows: i64 = core.db().with(|c| c.query_row("SELECT count(*) FROM memo_files", [], |r| r.get(0))).unwrap();
     assert_eq!(rows, 1);
-    // The cascade took the text out of the attachments' index.
     assert!(core.db().search("pistache", 10).unwrap().is_empty());
+
     core.delete_memo(b).unwrap();
+    assert_eq!(core.empty_memo_trash().unwrap(), 1);
     assert!(stored().is_empty());
 }
 

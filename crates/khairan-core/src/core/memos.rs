@@ -8,8 +8,11 @@ use crate::db::memos::{MemoChange, NewMemo};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage, MemoSort, MemoSummary};
+use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage};
 use anyhow::{Result, anyhow, bail};
+
+/// Days a deleted note stays in the trash before maintenance removes it permanently (#1169, D-018).
+pub const MEMO_TRASH_DAYS: i64 = 30;
 
 /// Characters of a memo's title.
 const MAX_TITLE_CHARS: usize = 500;
@@ -205,23 +208,70 @@ impl Core {
         Ok(summary)
     }
 
-    /// Deletes a note, its tags, its attachments (their files removed at once when no other
-    /// attachment has the same content) and its jobs, stops its runs, and marks the backups
-    /// outdated (as deleting a meeting does): within a minute none of them still holds the note,
-    /// pre-migration copies included (#1150). A note emptied and left by its editor is deleted here
-    /// too, and its earlier text goes the same way.
+    /// Moves a note to the 30-day trash (#1169, D-018), cancels its jobs, drops waiting AI
+    /// proposals and stops its runs. A blank note (no title, no body text, no attachments: an
+    /// empty note left by the editor) is removed at once instead of cluttering the trash, and its
+    /// earlier text leaves backups within a minute.
     ///
     /// # Errors
     ///
-    /// Refused for an unknown note.
+    /// Refused for an unknown or already-trashed note.
     pub fn delete_memo(&self, id: i64) -> Result<()> {
-        let Some(deleted) = self.inner.db.delete_memo_with_files(id)? else { bail!("note introuvable") };
+        let Some((withdrawn, hard_deleted)) = self.inner.db.trash_memo(id)? else { bail!("note introuvable") };
+        self.inner.stop_runs(&withdrawn);
+        if hard_deleted {
+            crate::maintenance::backups_outdated(&self.inner.db);
+        }
+        self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
+        Ok(())
+    }
+
+    /// Lists trashed notes, most recently deleted first (#1169), capped at 200 per page.
+    pub fn list_trashed_memos(&self, limit: Option<i64>, offset: Option<i64>) -> Result<MemoTrashPage> {
+        let limit = limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        let offset = offset.unwrap_or(0).max(0);
+        let (memos, total) = self.inner.db.list_trashed_memos(limit, offset)?;
+        Ok(MemoTrashPage { memos, total })
+    }
+
+    /// Restores a trashed note (#1169) with its text, tags, project, confidentiality, links, pin
+    /// and attachments intact.
+    ///
+    /// # Errors
+    ///
+    /// « note introuvable » when `id` is not in the trash.
+    pub fn restore_memo(&self, id: i64) -> Result<Memo> {
+        let Some(withdrawn) = self.inner.db.restore_memo(id)? else { bail!("note introuvable") };
+        self.inner.stop_runs(&withdrawn);
+        self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        self.memo(id)
+    }
+
+    /// Permanently deletes a trashed note, releasing its unreferenced attachment files on disk
+    /// and marking backups outdated so they are replaced within a minute (#1169, #1162).
+    ///
+    /// # Errors
+    ///
+    /// « note introuvable » when `id` is not in the trash.
+    pub fn permanently_delete_memo(&self, id: i64) -> Result<()> {
+        let Some(deleted) = self.inner.db.permanently_delete_memo(id)? else { bail!("note introuvable") };
         self.inner.stop_runs(&deleted.withdrawn);
-        // Its attachments went with it: their files are removed unless another note has the same.
         crate::memo_files::release(&self.inner.db, &deleted.files);
         crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(())
+    }
+
+    /// Permanently deletes every note in the trash, releasing unreferenced attachment files and
+    /// marking backups outdated (#1169, #1162). Returns how many notes were removed.
+    pub fn empty_memo_trash(&self) -> Result<u64> {
+        let (count, files) = self.inner.db.empty_memo_trash()?;
+        if count > 0 {
+            crate::memo_files::release(&self.inner.db, &files);
+            crate::maintenance::backups_outdated(&self.inner.db);
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        Ok(u64::try_from(count).unwrap_or(u64::MAX))
     }
 
     /// Gives the note exactly these tags, as typed (rules of [`Core::set_meeting_tags`]), and

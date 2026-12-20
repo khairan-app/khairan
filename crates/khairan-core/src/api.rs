@@ -45,6 +45,10 @@ pub const COMMANDS: &[&str] = &[
     "create_memo",
     "update_memo",
     "delete_memo",
+    "list_trashed_memos",
+    "restore_memo",
+    "permanently_delete_memo",
+    "empty_memo_trash",
     "set_memo_tags",
     "set_memo_pinned",
     "duplicate_memo",
@@ -467,6 +471,16 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "create_memo" => ok(core.create_memo_as(a.memo_input()?, a.opt("writeId")?).map_err(e)?),
         "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
+        "list_trashed_memos" => ok(core.list_trashed_memos(a.opt("limit")?, a.opt("offset")?).map_err(e)?),
+        "restore_memo" => ok(core.restore_memo(a.get("id")?).map_err(e)?),
+        "permanently_delete_memo" => {
+            let (c, id) = (core.clone(), a.get("id")?);
+            ok(blocking(move || c.permanently_delete_memo(id)).await?.map_err(e)?)
+        }
+        "empty_memo_trash" => {
+            let c = core.clone();
+            ok(blocking(move || c.empty_memo_trash()).await?.map_err(e)?)
+        }
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
         "set_memo_pinned" => ok(core.set_memo_pinned(a.get("id")?, a.get("pinned")?).map_err(e)?),
         "duplicate_memo" => ok(core.duplicate_memo(a.get("id")?).map_err(e)?),

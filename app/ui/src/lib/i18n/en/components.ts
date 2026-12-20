@@ -698,5 +698,29 @@ const en: Record<string, string> = {
   'Modifiées récemment': 'Last edited',
   'Date de création': 'Date created',
   'Actions sur cette note': 'Actions on this note',
+  // Note trash (#1169)
+  'Corbeille': 'Trash',
+  'Note déplacée dans la corbeille.': 'Note moved to Trash.',
+  'Note restaurée.': 'Note restored.',
+  'Note supprimée définitivement.': 'Note permanently deleted.',
+  'Corbeille vidée.': 'Trash emptied.',
+  'Les notes supprimées sont conservées 30 jours avant d’être définitivement effacées.':
+    'Deleted notes are kept for 30 days before being permanently erased.',
+  'La corbeille est vide': 'Trash is empty',
+  'Vider la corbeille': 'Empty trash',
+  'Vider la corbeille ?': 'Empty trash?',
+  'Restaurer': 'Restore',
+  'Supprimer définitivement': 'Delete permanently',
+  'Supprimer définitivement cette note ?': 'Permanently delete this note?',
+  '« {title} » et ses pièces jointes seront définitivement effacées. Cette action est irréversible.':
+    '“{title}” and its attachments will be permanently erased. This cannot be undone.',
+  '{n} note et ses pièces jointes seront définitivement effacées. Cette action est irréversible.':
+    '{n} note and its attachments will be permanently erased. This cannot be undone.',
+  '{n} notes et leurs pièces jointes seront définitivement effacées. Cette action est irréversible.':
+    '{n} notes and their attachments will be permanently erased. This cannot be undone.',
+  'Suppression définitive le {date}': 'Permanent removal on {date}',
+  '{n} jour restant': '{n} day left',
+  '{n} jours restants': '{n} days left',
+  'bientôt supprimée': 'removing soon',
 };
 export default en;

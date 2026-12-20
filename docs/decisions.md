@@ -822,3 +822,33 @@ D-013 point 5 limited the user's agent to reading notes via `steno mcp`. Users a
 ### Related
 
 #1080, #1101, #1084, #1146, #1152; amends D-013 point 5. Decided by the maintainer.
+
+---
+
+## D-018 — Deleted notes stay in a 30-day trash before permanent removal
+
+- **Date**: 2026-12-18 (confirmed fixed 30-day delay on 2026-12-20)
+- **Status**: accepted (#1169)
+- **Replaces**: the immediate-deletion guarantee for notes in `README.md`, `README.fr.md` (*Privacy* → *Backups*) and `SECURITY.md` (*Backups* and *Files attached to notes* → *Deletion*), which stated that a deleted note and its attachments leave disk and backups within a minute of clicking Delete. Immediate permanent deletion still applies on « Supprimer définitivement », « Vider la corbeille », 30-day expiry, blank notes left empty by the editor, and « Tout supprimer ».
+
+### Context
+
+Deleting a note removed it immediately and replaced every database backup within the minute (#1162). A misclick permanently lost the note with no undo. To prevent accidental data loss while preserving Khairan's privacy guarantees, the maintainer decided on a fixed 30-day trash for deleted notes (#1169).
+
+### Decision
+
+1. Deleting a non-empty note moves it to a **30-day Trash** (`memos.deleted_at`, fixed 30-day delay, no setting) and shows an **Undo** toast (`restore_memo`).
+2. A trashed note is invisible everywhere outside Trash: lists, Recents, Today, Search, `[[` autocomplete, tags, backlinks, project pages, exports, attachment serving, and `steno mcp` (which answers « note introuvable » as for an unknown note). References to a trashed note resolve as struck-through `deleted`, and come back intact if the note is restored. Moving a public note to the trash cancels its pending/running jobs and raises `notes_rev` immediately.
+3. A confidential note in the trash stays confidential (and its confidentiality propagates as before).
+4. Restoring a note gives it back intact: text, tags, project, confidentiality, pin, links and attachments.
+5. **Permanent deletion** (« Supprimer définitivement », « Vider la corbeille », automatic removal past 30 days by the maintenance pass with no notification, or « Tout supprimer ») removes the note and releases its unreferenced attachment files on disk, and marks backups outdated so they are replaced within a minute (#1162).
+
+### Consequences
+
+- Added in the pull request implementing #1169: migration `045_memo_trash.sql` (`memos.deleted_at`, `memos_deleted` index, partial `WHERE deleted_at IS NULL` active-note indexes), API commands `list_trashed_memos`, `restore_memo`, `permanently_delete_memo`, `empty_memo_trash`, 30-day maintenance sweep in `maintenance.rs`, undo toast and « Corbeille » view (`MemoTrash.svelte`) in Notes.
+- Updated in the same pull request: `README.md`, `README.fr.md`, `SECURITY.md`, `docs/contracts.md`, `docs/HANDOFF.md`.
+- Users who want a note erased from disk and backups within the minute delete it from Trash (« Supprimer définitivement » or « Vider la corbeille »).
+
+### Related
+
+#1080, #1169, #1162, D-013. Decided by the maintainer.

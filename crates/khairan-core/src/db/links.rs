@@ -2,7 +2,7 @@
 //! (`docs/contracts.md` §9, Note references).
 
 use super::Db;
-use super::memos::{MemoStore, memo_store};
+use super::memos::{MemoStore, memo_store, not_deleted_memos};
 use crate::inbound::links::{references, search_text};
 use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
 use anyhow::Result;
@@ -543,7 +543,7 @@ fn candidates_of(
             let mut st = c.prepare_cached(&format!(
                 "SELECT id, title, first_line, created_at, updated_at, project_id, {MEMO_CONFIDENTIAL}, \
                    steno_link_score(?2, title_key) AS score \
-                 FROM memos WHERE steno_link_score(?2, title_key) IS NOT NULL \
+                 FROM memos WHERE deleted_at IS NULL AND steno_link_score(?2, title_key) IS NOT NULL \
                  ORDER BY coalesce(project_id = ?3, 0) DESC, score, unixepoch(updated_at) DESC, id DESC LIMIT ?1"
             ))?;
             let rows = st.query_map(rusqlite::params![limit, query, project_id], |r| {
@@ -721,9 +721,10 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
             MemoStore::Unfilled => "CASE WHEN title = '' THEN (SELECT body FROM memo_bodies WHERE memo_id = memos.id) END",
             MemoStore::Legacy => "CASE WHEN title = '' THEN body END",
         };
+        let not_deleted = not_deleted_memos(c)?;
         let mut st = c.prepare(&format!(
             "SELECT id, title, {text}, updated_at, {MEMO_CONFIDENTIAL} \
-             FROM memos WHERE id IN (SELECT value FROM json_each(?1))"
+             FROM memos WHERE id IN (SELECT value FROM json_each(?1)){not_deleted}"
         ))?;
         let rows = st.query_map([json_of(&ids_of(&notes, false))?], |r| {
             let (title, text): (String, Option<String>) = (r.get(1)?, r.get(2)?);
@@ -904,9 +905,10 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
         .collect())
 }
 
-/// The creation date of each note of `ids`.
+/// The creation date of each active note of `ids`.
 fn created_ats(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, String>> {
-    let mut st = c.prepare("SELECT id, created_at FROM memos WHERE id IN (SELECT value FROM json_each(?1))")?;
+    let not_deleted = not_deleted_memos(c)?;
+    let mut st = c.prepare(&format!("SELECT id, created_at FROM memos WHERE id IN (SELECT value FROM json_each(?1)){not_deleted}"))?;
     let rows = st.query_map([json_of(ids)?], |r| Ok((r.get(0)?, r.get(1)?)))?;
     rows.collect()
 }

@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -1529,6 +1529,8 @@ export function createMockBackend(): Backend {
   };
   // --- Notes outside meetings (#1081), with the core's checks and messages ---
   let memos: Memo[] = seedMemos();
+  /** Trashed notes kept 30 days (#1169): stored separately so active lists, search and `[[` ignore them. */
+  let trashedMemos: { memo: Memo; deleted_at: string }[] = [];
   let nextMemoId = memos.length + 1;
   const MEMO_MAX_TITLE = 500;
   const MEMO_MAX_BODY_BYTES = 1_048_576;
@@ -2277,11 +2279,63 @@ export function createMockBackend(): Backend {
     delete_memo: (a) => {
       const m = findMemo(a.id);
       memos = memos.filter((x) => x !== m);
-      memoLinks.delete(m.id);
-      searchIndex.delete(m.id);
-      memoFiles = memoFiles.filter((f) => f.memo_id !== m.id);
+      const hasText = m.title.trim().length > 0 || m.body.trim().length > 0;
+      const hasFiles = memoFiles.some((f) => f.memo_id === m.id);
+      if (hasText || hasFiles) {
+        trashedMemos = [{ memo: { ...m, revision: m.revision + 1 }, deleted_at: iso(new Date()) }, ...trashedMemos];
+      } else {
+        memoLinks.delete(m.id);
+        searchIndex.delete(m.id);
+        memoFiles = memoFiles.filter((f) => f.memo_id !== m.id);
+      }
       emit('steno://memos', { id: m.id, change: 'deleted', memo: null, write_id: null, links_changed: false });
       return null;
+    },
+    list_trashed_memos: (a): MemoTrashPage => {
+      const limit = Math.max(1, Math.min(200, typeof a.limit === 'number' ? a.limit : 50));
+      const offset = Math.max(0, typeof a.offset === 'number' ? a.offset : 0);
+      const ordered = [...trashedMemos].sort(
+        (x, y) => Date.parse(y.deleted_at) - Date.parse(x.deleted_at) || y.memo.id - x.memo.id,
+      );
+      return {
+        memos: ordered.slice(offset, offset + limit).map((e) => ({ ...summaryOf(e.memo), deleted_at: e.deleted_at })),
+        total: ordered.length,
+      };
+    },
+    restore_memo: (a) => {
+      const id = Number(a.id);
+      const idx = trashedMemos.findIndex((e) => e.memo.id === id);
+      if (idx < 0) throw 'Note introuvable.';
+      const restored = { ...trashedMemos[idx].memo, revision: trashedMemos[idx].memo.revision + 1 };
+      trashedMemos = trashedMemos.filter((_, i) => i !== idx);
+      memos = [restored, ...memos];
+      emit('steno://memos', MANY_MEMOS);
+      return clone(restored);
+    },
+    permanently_delete_memo: (a) => {
+      const id = Number(a.id);
+      const idx = trashedMemos.findIndex((e) => e.memo.id === id);
+      if (idx < 0) throw 'Note introuvable.';
+      trashedMemos = trashedMemos.filter((_, i) => i !== idx);
+      memoLinks.delete(id);
+      searchIndex.delete(id);
+      memoFiles = memoFiles.filter((f) => f.memo_id !== id);
+      emit('steno://memos', { id, change: 'deleted', memo: null, write_id: null, links_changed: false });
+      return null;
+    },
+    empty_memo_trash: () => {
+      const count = trashedMemos.length;
+      if (count > 0) {
+        const ids = new Set(trashedMemos.map((e) => e.memo.id));
+        for (const id of ids) {
+          memoLinks.delete(id);
+          searchIndex.delete(id);
+        }
+        memoFiles = memoFiles.filter((f) => !ids.has(f.memo_id));
+        trashedMemos = [];
+        emit('steno://memos', MANY_MEMOS);
+      }
+      return count;
     },
     set_memo_tags: (a) => {
       const m = findMemo(a.id);
@@ -4381,6 +4435,7 @@ export function createMockBackend(): Backend {
       projects = [];
       // As the core: the notes outside meetings, their tags, references and attached files go too.
       memos = [];
+      trashedMemos = [];
       memoLinks.clear();
       searchIndex.clear();
       memoFiles = [];

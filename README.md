@@ -389,7 +389,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   Notes can be **pinned** at the top of the Notes list and of their project's Notes tab (local
   presentation only, never sent to MCP), **sorted** by last edited, creation date or title (choice
   remembered on this computer), and **duplicated** (keeping text, tags, project and
-  confidentiality).
+  confidentiality). Deleted notes move to a **30-day Trash** at the bottom of Notes (with an Undo
+  toast, Restore, Delete permanently and Empty trash) before being permanently erased automatically.
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").
@@ -740,9 +741,12 @@ The interface language and the consent message are shared when the file has them
   CLIs (exact scope in [`SECURITY.md`](SECURITY.md)).
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:
   one per day of use, kept 7 days at most (less with a shorter transcript retention), and the
-  last two taken before a database update. When you delete a meeting or a note, or the retention
-  deletes transcripts, Khairan replaces them all within a minute (at the next start if Khairan was
-  closed first) with a fresh copy that no longer holds them.
+  last two taken before a database update. When you delete a meeting, permanently delete a note
+  (or empty the trash, or after a trashed note's 30-day delay), or when the retention deletes
+  transcripts, Khairan replaces them all within a minute (at the next start if Khairan was closed
+  first) with a fresh copy that no longer holds them. While a deleted note waits in the 30-day
+  Trash, it remains in the database and backups so it can be restored, and is hidden from lists,
+  search, exports and MCP.
   A backup that fails (full disk…) never stops the retention or the deletion of old audio, but
   until one is written again the older backups keep what you deleted; you get a notification
   (once a day) and `steno doctor` shows the cause.

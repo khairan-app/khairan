@@ -6,13 +6,14 @@
   import { debounce, isoDate, shortDate, time } from '../lib/format';
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
-  import { toastError } from '../lib/ui.svelte';
+  import { toast, toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { pickable, projectName, projects } from '../lib/projects.svelte';
   import { memoTags, tagKey } from '../lib/tags';
   import MemoEditor from './notes/MemoEditor.svelte';
+  import MemoTrash from './notes/MemoTrash.svelte';
   import { newNote, newNoteClick } from '../lib/newNote.svelte';
   import { openMemoImport } from '../lib/memoImport.svelte';
 
@@ -46,6 +47,15 @@
       tagList = memoTags(await api.listTags());
     } catch {
       tagList = [];
+    }
+  }
+  /** Number of notes in the 30-day trash (#1169), shown on the footer link. */
+  let trashTotal = $state(0);
+  async function loadTrashCount() {
+    try {
+      trashTotal = (await api.listTrashedMemos({ limit: 1 })).total;
+    } catch {
+      // Ignore if unavailable (older mock tests that stub only listMemoSummaries).
     }
   }
   /** Notes asked for at a time (#1111). */
@@ -228,6 +238,31 @@
     }
   }
 
+  async function trashRow(m: MemoSummary) {
+    ctxMenu = null;
+    try {
+      await api.deleteMemo(m.id);
+      if (selectedId === m.id) navigate('/notes');
+      void loadTrashCount();
+      toast(t('Note déplacée dans la corbeille.'), 'info', {
+        action: {
+          label: t('Annuler'),
+          run: () => {
+            void api
+              .restoreMemo(m.id)
+              .then(() => {
+                void loadTrashCount();
+                navigate(`/notes/${m.id}`);
+              })
+              .catch(toastError);
+          },
+        },
+      });
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   // Core events come in bursts (several notes changed, an import): they are coalesced into one reload.
   const RELOAD_DELAY_MS = 300;
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -236,12 +271,14 @@
     reloadTimer = setTimeout(() => {
       void load();
       void loadTags();
+      void loadTrashCount();
     }, RELOAD_DELAY_MS);
   }
   let tagsTimer: ReturnType<typeof setTimeout> | undefined;
   /** One note changed: its row is patched (a search keeps its order and never gains a row). */
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
+    if (ev.change === 'deleted' || ev.id === null) void loadTrashCount();
     const touchesPin =
       (ev.memo && !!ev.memo.pinned_at) ||
       (ev.id !== null && pinnedList.some((m) => m.id === ev.id));
@@ -265,6 +302,7 @@
   }
   onMount(() => {
     void loadTags();
+    void loadTrashCount();
     const off = onEvent('steno://memos', memosChanged);
     return () => {
       off();
@@ -434,9 +472,24 @@
         </div>
       {/if}
     </div>
+    <footer class="lfoot">
+      <a
+        class="trash-link"
+        class:sel={selected === 'trash'}
+        href={href('/notes/trash')}
+        aria-current={selected === 'trash' ? 'true' : undefined}
+        data-notes-trash-link
+      >
+        <Icon name="trash" size={14} />
+        <span class="grow">{t('Corbeille')}</span>
+        {#if trashTotal > 0}<span class="pill" data-notes-trash-count>{trashTotal}</span>{/if}
+      </a>
+    </footer>
   </section>
 
-  {#if editor}
+  {#if selected === 'trash'}
+    <MemoTrash />
+  {:else if editor}
     {#key editor.key}<MemoEditor id={editor.id} project={editor.project} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
   {:else}
     <section class="detailpane" aria-label={t('Détail de la note')}>
@@ -464,6 +517,10 @@
     <button type="button" role="menuitem" class="ctx-item" onclick={() => void duplicateRow(ctxMenu!.memo)}>
       <Icon name="copy" size={13} />
       <span>{t('Dupliquer')}</span>
+    </button>
+    <button type="button" role="menuitem" class="ctx-item danger-item" onclick={() => void trashRow(ctxMenu!.memo)}>
+      <Icon name="trash" size={13} />
+      <span>{t('Supprimer')}</span>
     </button>
   </div>
 {/if}
@@ -539,6 +596,16 @@
   }
   .ctx-item:hover,
   .ctx-item:focus-visible { background: var(--hover); outline: none; }
+  .ctx-item.danger-item { color: var(--danger); }
+
+  .lfoot { border-top: 1px solid var(--line); padding: 8px 10px; }
+  .trash-link {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
+    text-decoration: none; color: var(--text-2); font-size: 13px; font-weight: 500;
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+  }
+  .trash-link:hover { background: var(--hover); color: var(--text); }
+  .trash-link.sel { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--accent-line); }
 
   .mlist { flex: 1; min-height: 0; padding: 8px 10px 16px; border-top: 1px solid var(--line); }
   .mitem {

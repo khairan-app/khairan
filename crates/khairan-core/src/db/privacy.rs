@@ -151,7 +151,7 @@ fn refusal(c: &Connection, scope: &RunScope, moment: Moment) -> rusqlite::Result
     // by its flag: `links::spread` runs with every write that could change it).
     for &id in &scope.notes {
         let secret = c
-            .prepare_cached(&format!("SELECT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
+            .prepare_cached(&format!("SELECT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1 AND deleted_at IS NULL"))?
             .query_row([id], |r| r.get::<_, bool>(0))
             .optional()?;
         match secret {
@@ -425,9 +425,13 @@ fn attach(t: &Transaction<'_>, meeting_id: &str, project_id: Option<i64>, w: &mu
     Ok(current != project_id)
 }
 
-/// Project of a memo and whether the memo is confidential; `None` when it does not exist.
+/// Project of an active memo and whether the memo is confidential; `None` when it does not exist
+/// or is in the trash.
 fn memo_membership(t: &Connection, memo_id: i64) -> rusqlite::Result<Option<(Option<i64>, bool)>> {
-    t.query_row("SELECT project_id, confidential <> 0 FROM memos WHERE id=?1", [memo_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+    t.query_row("SELECT project_id, confidential <> 0 FROM memos WHERE id=?1 AND deleted_at IS NULL", [memo_id], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })
+    .optional()
 }
 
 /// Moves a memo to a project (`None`: out of any). A confidential project makes it confidential;

@@ -51,7 +51,7 @@ fn spelling(c: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     let queries = [
         format!("SELECT t.tag FROM meeting_tags t JOIN meetings m ON m.id = t.meeting_id WHERE t.tag_key=?1 AND {public_meeting} LIMIT 1"),
         format!(
-            "SELECT t.tag FROM memo_tags t JOIN memos m ON m.id = t.memo_id WHERE t.tag_key=?1 AND {} LIMIT 1",
+            "SELECT t.tag FROM memo_tags t JOIN memos m ON m.id = t.memo_id WHERE t.tag_key=?1 AND m.deleted_at IS NULL AND {} LIMIT 1",
             super::memos::PUBLIC_MEMO
         ),
     ];
@@ -177,7 +177,7 @@ impl Db {
     /// memo's `updated_at` and raises its revision.
     pub(crate) fn set_memo_tags(&self, memo_id: i64, tags: &[String]) -> Result<Vec<String>> {
         self.try_tx(|t| {
-            if t.query_row("SELECT 1 FROM memos WHERE id=?1", [memo_id], |_| Ok(())).optional()?.is_none() {
+            if t.query_row("SELECT 1 FROM memos WHERE id=?1 AND deleted_at IS NULL", [memo_id], |_| Ok(())).optional()?.is_none() {
                 bail!("note introuvable");
             }
             t.execute("DELETE FROM memo_tags WHERE memo_id=?1", [memo_id])?;
@@ -217,15 +217,16 @@ impl Db {
     /// not confidential, and leaves out a tag only confidential items have.
     pub fn list_tags(&self, include_confidential: bool) -> Result<Vec<TagCount>> {
         self.with(|c| {
-            let mut st = c.prepare(
+            let not_deleted = super::memos::not_deleted_m(c)?;
+            let mut st = c.prepare(&format!(
                 "SELECT MIN(tag), SUM(is_meeting), SUM(1 - is_meeting) FROM ( \
                    SELECT g.tag_key, g.tag, 1 AS is_meeting FROM meeting_tags g JOIN meetings m ON m.id = g.meeting_id \
                      WHERE (?1 OR m.confidential = 0) \
                    UNION ALL \
                    SELECT g.tag_key, g.tag, 0 FROM memo_tags g JOIN memos m ON m.id = g.memo_id \
-                     WHERE (?1 OR m.confidential = 0)) \
-                 GROUP BY tag_key",
-            )?;
+                     WHERE (?1 OR m.confidential = 0){not_deleted}) \
+                 GROUP BY tag_key"
+            ))?;
             let rows = st.query_map([include_confidential], |r| Ok(TagCount { tag: r.get(0)?, meetings: r.get(1)?, memos: r.get(2)? }))?;
             let mut list = rows.collect::<rusqlite::Result<Vec<TagCount>>>()?;
             list.sort_by_cached_key(|t| (crate::text::normalize(&t.tag), tags::key(&t.tag)));

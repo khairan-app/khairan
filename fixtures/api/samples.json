@@ -811,6 +811,7 @@
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
+        "deleted_at": "2026-03-02T09:00:00+01:00",
         "excerpt": "Relire le budget",
         "first_line": "Trois écrans, deux salles.",
         "id": 1,
@@ -833,6 +834,7 @@
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
+        "deleted_at": "2026-03-02T09:00:00+01:00",
         "excerpt": "Relire le budget",
         "first_line": "Trois écrans, deux salles.",
         "id": 1,
@@ -2213,6 +2215,7 @@
         {
           "confidential": true,
           "created_at": "2026-03-02T09:00:00+01:00",
+          "deleted_at": "2026-03-02T09:00:00+01:00",
           "excerpt": "Relire le budget",
           "first_line": "Trois écrans, deux salles.",
           "id": 1,
@@ -2236,6 +2239,7 @@
         {
           "confidential": true,
           "created_at": "2026-03-02T09:00:00+01:00",
+          "deleted_at": "2026-03-02T09:00:00+01:00",
           "excerpt": "Relire le budget",
           "first_line": "Trois écrans, deux salles.",
           "id": 1,
@@ -2275,6 +2279,7 @@
     {
       "confidential": true,
       "created_at": "2026-03-02T09:00:00+01:00",
+      "deleted_at": "2026-03-02T09:00:00+01:00",
       "excerpt": "Relire le budget",
       "first_line": "Trois écrans, deux salles.",
       "id": 1,
@@ -2302,6 +2307,34 @@
       "updated_at": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "MemoTrashPage": [
+    {
+      "memos": [
+        {
+          "confidential": true,
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "deleted_at": "2026-03-02T09:00:00+01:00",
+          "excerpt": "Relire le budget",
+          "first_line": "Trois écrans, deux salles.",
+          "id": 1,
+          "pinned_at": "2026-03-02T09:00:00+01:00",
+          "project_id": 1,
+          "revision": 3,
+          "source": "typed",
+          "tags": [
+            "recrutement"
+          ],
+          "title": "Idée Hublot",
+          "updated_at": "2026-03-02T09:00:00+01:00"
+        }
+      ],
+      "total": 1
+    },
+    {
+      "memos": [],
+      "total": 0
+    }
+  ],
   "MemosChanged": [
     {
       "change": "body",
@@ -2310,6 +2343,7 @@
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
+        "deleted_at": "2026-03-02T09:00:00+01:00",
         "excerpt": "Relire le budget",
         "first_line": "Trois écrans, deux salles.",
         "id": 1,

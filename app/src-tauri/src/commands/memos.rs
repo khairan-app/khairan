@@ -5,7 +5,7 @@ use crate::AppState;
 use khairan_core::core::MemoInput;
 use khairan_core::model::{
     BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage,
-    MemoSummary, ResolvedLink,
+    MemoSummary, MemoTrashPage, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -76,6 +76,41 @@ pub(crate) fn update_memo(
 pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
     main_window_only(&window)?;
     st.core.delete_memo(id).map_err(er)
+}
+
+/// Lists trashed notes, most recently deleted first (#1169).
+#[tauri::command(async)]
+pub(crate) fn list_trashed_memos(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> R<MemoTrashPage> {
+    main_window_only(&window)?;
+    st.core.list_trashed_memos(limit, offset).map_err(er)
+}
+
+/// Restores a note from the 30-day trash (#1169).
+#[tauri::command(async)]
+pub(crate) fn restore_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.restore_memo(id).map_err(er)
+}
+
+/// Permanently removes a trashed note and releases its unreferenced attachment files (#1169).
+#[tauri::command]
+pub(crate) async fn permanently_delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.permanently_delete_memo(id)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Permanently removes every note in the trash (#1169).
+#[tauri::command]
+pub(crate) async fn empty_memo_trash(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<u64> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.empty_memo_trash()).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
 /// Gives the note exactly these tags; returns them as saved.
