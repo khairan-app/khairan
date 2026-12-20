@@ -7,7 +7,19 @@
   import { insertLink, insertTable, setBlock, toggleMark, type StateCommand } from '../editor/format';
   import Icon from './Icon.svelte';
 
-  let { view, compact = false, onattach }: { view: EditorView | null; compact?: boolean; onattach?: () => void } = $props();
+  type DictateControl = {
+    state: 'idle' | 'recording' | 'transcribing';
+    disabled?: boolean;
+    toggle: () => void;
+    cancel: () => void;
+  };
+
+  let {
+    view,
+    compact = false,
+    onattach,
+    dictate,
+  }: { view: EditorView | null; compact?: boolean; onattach?: () => void; dictate?: DictateControl } = $props();
 
   type Button = { label: string; key?: string; glyph?: string; icon?: string; command: StateCommand };
 
@@ -60,6 +72,36 @@
       onclick={onattach}
     ><Icon name="paperclip" size={14} /></button>
   {/if}
+  {#if dictate}
+    {#if !onattach}<span class="fsep" aria-hidden="true"></span>{/if}
+    <button
+      type="button"
+      class="fbtn fdictate"
+      class:recording={dictate.state === 'recording'}
+      class:transcribing={dictate.state === 'transcribing'}
+      data-memo-dictate
+      disabled={dictate.disabled || dictate.state === 'transcribing'}
+      aria-pressed={dictate.state === 'recording'}
+      aria-label={dictate.state === 'recording' ? t('Arrêter la dictée') : dictate.state === 'transcribing' ? t('Transcription…') : t('Dicter ici')}
+      title={dictate.state === 'recording' ? t('Arrêter la dictée') : dictate.state === 'transcribing' ? t('Transcription…') : t('Dicter ici')}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={dictate.toggle}
+    >
+      <Icon name={dictate.state === 'recording' ? 'stop' : 'mic'} size={14} />
+      <span>{dictate.state === 'recording' ? t('Arrêter la dictée') : dictate.state === 'transcribing' ? t('Transcription…') : t('Dicter ici')}</span>
+    </button>
+    {#if dictate.state === 'recording'}
+      <button
+        type="button"
+        class="fbtn"
+        data-memo-dictate-cancel
+        aria-label={t('Annuler la dictée')}
+        title={t('Annuler la dictée')}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={dictate.cancel}
+      >{t('Annuler')}</button>
+    {/if}
+  {/if}
 </div>
 
 <style>
@@ -82,6 +124,11 @@
     cursor: pointer;
   }
   .fbtn:hover { background: var(--hover); color: var(--text); }
+  .fbtn:disabled { opacity: 0.5; cursor: default; }
+  .fdictate { gap: 5px; padding: 0 8px; }
+  .fdictate.recording { background: var(--err-soft); color: var(--err-text); font-weight: 600; }
+  .fdictate.recording:hover { background: var(--err-soft); color: var(--err-text); }
+  .fdictate.transcribing { color: var(--accent-text); }
   .fsep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
   .bold { font-weight: 700; }
   .italic { font-style: italic; }

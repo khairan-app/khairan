@@ -65,9 +65,13 @@ pub(crate) fn set_mic_muted(st: State<'_, AppState>, on: bool) {
 }
 
 #[tauri::command(async)]
-pub(crate) fn dictation_state(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<DictationStatus> {
-    main_window_only(&window)?;
-    Ok(st.core.dictation_state())
+pub(crate) fn dictation_state(window: tauri::WebviewWindow, st: State<'_, AppState>) -> DictationStatus {
+    let mut status = st.core.dictation_state();
+    // Non-main windows (island) only need phase and audio level, never the dictated text.
+    if window.label() != "main" {
+        status.text = None;
+    }
+    status
 }
 
 #[tauri::command]

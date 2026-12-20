@@ -60,6 +60,8 @@ describe('DesktopShortcuts', () => {
     expect(text).not.toContain('indisponibles');
     expect(text).not.toContain('Wayland');
     expect(text).toContain('/usr/bin/steno-app --toggle');
+    expect(text).toContain('/usr/bin/steno-app --dictate');
+    expect(text).toContain('/usr/bin/steno-app --new-note');
   });
 
   it('stays hidden on X11 with working shortcuts when not forced', async () => {

@@ -17,7 +17,7 @@
 //! It is excluded from screen capture where macOS honours it; the transcript preview only shows
 //! on hover anyway.
 
-use khairan_core::events::{IslandState, LiveState, Notch};
+use khairan_core::events::{DictationStatus, IslandState, LiveState, Notch};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -40,17 +40,32 @@ const POLL: Duration = Duration::from_millis(100);
 /// Event sent to the island window: expanded or not, and the notch it merges with.
 const EVENT: &str = "steno://island";
 
-/// The main window is the key window: the island is hidden meanwhile.
+/// The main window is the key window: the island is hidden meanwhile (unless a global dictation
+/// is active).
 static MAIN_FOCUSED: AtomicBool = AtomicBool::new(false);
+/// A global voice dictation (started outside a note editor) is recording or transcribing.
+static DICTATING: AtomicBool = AtomicBool::new(false);
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static EXPANDED: AtomicBool = AtomicBool::new(false);
 /// Notch of the screen the island is on, when it was last placed.
 static NOTCH: Mutex<Option<Notch>> = Mutex::new(None);
 
-/// Whether the island shows: a meeting is being listened to (or paused), the setting is on and
-/// the main window is not in the foreground.
-pub(crate) fn should_show(st: &LiveState, enabled: bool, main_focused: bool) -> bool {
-    enabled && !main_focused && st.meeting.is_some() && matches!(st.state.as_str(), "listening" | "paused")
+/// Whether this dictation status should keep the island visible: only global dictations (no
+/// open editor target) while recording or transcribing.
+pub(crate) fn is_global_dictation(st: &DictationStatus) -> bool {
+    st.memo_id.is_none() && matches!(st.state.as_str(), "recording" | "transcribing")
+}
+
+/// Whether the island shows: when enabled, either a global voice dictation is active, or a
+/// meeting is being listened to (or paused) with the main window in the background.
+pub(crate) fn should_show(st: &LiveState, enabled: bool, main_focused: bool, dictating: bool) -> bool {
+    if !enabled {
+        return false;
+    }
+    if dictating {
+        return true;
+    }
+    !main_focused && st.meeting.is_some() && matches!(st.state.as_str(), "listening" | "paused")
 }
 
 /// Notch from a screen's top safe-area inset and the width left between its two top auxiliary
@@ -189,14 +204,20 @@ fn emit_state(app: &AppHandle, expanded: bool) {
     let _ = app.emit_to(LABEL, EVENT, IslandState { expanded, notch: current_notch() });
 }
 
+/// Updates the global dictation visibility flag and refreshes the island.
+pub(crate) fn refresh_dictation(app: &AppHandle, live: &LiveState, dictation: &DictationStatus) {
+    DICTATING.store(is_global_dictation(dictation), Ordering::SeqCst);
+    refresh(app, live);
+}
+
 /// Shows or hides the island for this live state (called on every `Live` event, on settings
-/// changes and when the main window gains or loses focus).
+/// changes, on dictation updates and when the main window gains or loses focus).
 pub(crate) fn refresh(app: &AppHandle, st: &LiveState) {
     if !cfg!(target_os = "macos") {
         return;
     }
     let enabled = app.try_state::<crate::AppState>().map(|s| s.core.settings().audio.island).unwrap_or(false);
-    let show = should_show(st, enabled, MAIN_FOCUSED.load(Ordering::SeqCst));
+    let show = should_show(st, enabled, MAIN_FOCUSED.load(Ordering::SeqCst), DICTATING.load(Ordering::SeqCst));
     if SHOWN.swap(show, Ordering::SeqCst) == show {
         return;
     }
@@ -311,13 +332,23 @@ mod tests {
 
     #[test]
     fn shows_only_while_listening_with_the_main_window_in_the_background() {
-        assert!(should_show(&listening("listening"), true, false));
-        assert!(should_show(&listening("paused"), true, false));
+        assert!(should_show(&listening("listening"), true, false, false));
+        assert!(should_show(&listening("paused"), true, false, false));
         // Setting off, main window in the foreground, meeting being processed, nothing live.
-        assert!(!should_show(&listening("listening"), false, false));
-        assert!(!should_show(&listening("listening"), true, true));
-        assert!(!should_show(&listening("processing"), true, false));
-        assert!(!should_show(&LiveState::default(), true, false));
+        assert!(!should_show(&listening("listening"), false, false, false));
+        assert!(!should_show(&listening("listening"), true, true, false));
+        assert!(!should_show(&listening("processing"), true, false, false));
+        assert!(!should_show(&LiveState::default(), true, false, false));
+        // Global voice dictation shows the island even without a live meeting or with main focused,
+        // as long as the island setting is enabled.
+        assert!(should_show(&LiveState::default(), true, false, true));
+        assert!(should_show(&LiveState::default(), true, true, true));
+        assert!(!should_show(&LiveState::default(), false, false, true));
+        // In-editor dictation (memo_id is Some) does not trigger the island on its own.
+        assert!(is_global_dictation(&DictationStatus { state: "recording".into(), ..Default::default() }));
+        assert!(is_global_dictation(&DictationStatus { state: "transcribing".into(), ..Default::default() }));
+        assert!(!is_global_dictation(&DictationStatus { state: "recording".into(), memo_id: Some(1), ..Default::default() }));
+        assert!(!is_global_dictation(&DictationStatus { state: "done".into(), ..Default::default() }));
     }
 
     #[test]

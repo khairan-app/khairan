@@ -18,6 +18,7 @@ use khairan_core::i18n::tr;
 use khairan_core::permissions::AppShortcuts;
 use khairan_core::settings::{ShortcutKind, Shortcuts, parse_shortcut};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -36,6 +37,10 @@ pub(crate) enum CliAction {
     Note,
     /// "Mark this moment" in the meeting being listened to.
     Mark,
+    /// Toggle voice dictation (start / stop, for desktop shortcuts without key release).
+    Dictate,
+    /// Open the main window on a new empty note.
+    NewNote,
     /// Afficher la fenêtre principale.
     Show,
 }
@@ -51,6 +56,8 @@ pub(crate) fn cli_action(args: &[String]) -> Option<CliAction> {
         "--aside" => Some(CliAction::Aside),
         "--note" | "--quick-note" => Some(CliAction::Note),
         "--mark" => Some(CliAction::Mark),
+        "--dictate" => Some(CliAction::Dictate),
+        "--new-note" => Some(CliAction::NewNote),
         "--show" => Some(CliAction::Show),
         _ => None,
     })?;
@@ -154,6 +161,25 @@ fn log_label(action: &CliAction) -> String {
     }
 }
 
+/// Starts or stops voice dictation (`--dictate`, toggle for Wayland/desktop shortcuts without
+/// a key-release event). A failure is notified.
+pub(crate) fn toggle_dictation(app: &AppHandle, core: &Core) {
+    let state = core.dictation_state().state;
+    if state == "transcribing" {
+        return;
+    }
+    let (app, c) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        let r = if state == "recording" {
+            DICTATE_HELD.store(false, Ordering::SeqCst);
+            c.stop_dictation().await
+        } else {
+            c.start_dictation(None, false).await.map(|_| ())
+        };
+        crate::actions::finish(&app, Action::Dictate, r);
+    });
+}
+
 /// Exécute une action demandée en ligne de commande.
 pub(crate) fn run_action(app: &AppHandle, core: &Core, action: CliAction) {
     tracing::info!("action en ligne de commande : {}", log_label(&action));
@@ -164,6 +190,8 @@ pub(crate) fn run_action(app: &AppHandle, core: &Core, action: CliAction) {
         CliAction::Aside => core.toggle_aside(),
         CliAction::Note => crate::tray::show_panel(app),
         CliAction::Mark => mark_moment(app, core),
+        CliAction::Dictate => toggle_dictation(app, core),
+        CliAction::NewNote => crate::tray::show_main(app, Some("/notes/new")),
         CliAction::Show => crate::tray::show_main(app, None),
     }
 }
@@ -210,6 +238,8 @@ pub(crate) enum Which {
     Toggle,
     QuickNote,
     Mark,
+    Dictate,
+    NewNote,
 }
 
 impl Which {
@@ -220,6 +250,8 @@ impl Which {
             "toggle" => Some(Which::Toggle),
             "quick_note" => Some(Which::QuickNote),
             "mark" => Some(Which::Mark),
+            "dictate" => Some(Which::Dictate),
+            "new_note" => Some(Which::NewNote),
             _ => None,
         }
     }
@@ -231,6 +263,8 @@ impl Which {
             Which::Aside => tr(lang, "Aparté (maintenir)", "Aside (hold)"),
             Which::QuickNote => tr(lang, "Note rapide", "Quick note"),
             Which::Mark => tr(lang, "Marquer ce moment", "Mark this moment"),
+            Which::Dictate => tr(lang, "Dicter une note (maintenir)", "Dictate a note (hold)"),
+            Which::NewNote => tr(lang, "Nouvelle note", "New note"),
         }
     }
 }
@@ -256,15 +290,54 @@ pub(crate) fn toggle_registered() -> bool {
     !refused().iter().any(|r| r.which == Which::Toggle)
 }
 
+/// True while a push-to-talk dictation shortcut is being held down. Used to ignore OS key
+/// auto-repeat on press and to cleanly stop an active hold if shortcuts are re-registered before
+/// the key-up arrives (#1083).
+static DICTATE_HELD: AtomicBool = AtomicBool::new(false);
+
+/// Stops any active push-to-talk dictation hold (called before `unregister_all`, which would
+/// otherwise drop the upcoming key-release event).
+fn release_held_dictation(core: &Core) {
+    if DICTATE_HELD.swap(false, Ordering::SeqCst) {
+        let c = core.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = c.stop_dictation().await;
+        });
+    }
+}
+
 /// The action of a shortcut, from the plugin (a key combination) or from the sidecar (a double
-/// press). The aside follows the key down and up; the others act on the key down.
+/// press). The aside and dictation follow the key down and up; the others act on the key down.
 fn act(app: &AppHandle, core: &Core, which: Which, pressed: bool) {
     match which {
         Which::Aside => core.set_aside(pressed),
+        Which::Dictate if pressed => {
+            if DICTATE_HELD.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let (app, c) = (app.clone(), core.clone());
+            tauri::async_runtime::spawn(async move {
+                let r = c.start_dictation(None, true).await.map(|_| ());
+                if r.is_err() {
+                    DICTATE_HELD.store(false, Ordering::SeqCst);
+                }
+                crate::actions::finish(&app, Action::Dictate, r);
+            });
+        }
+        Which::Dictate => {
+            if !DICTATE_HELD.swap(false, Ordering::SeqCst) {
+                return;
+            }
+            let (app, c) = (app.clone(), core.clone());
+            tauri::async_runtime::spawn(async move {
+                crate::actions::finish(&app, Action::Dictate, c.stop_dictation().await);
+            });
+        }
         _ if !pressed => {}
         Which::Toggle => toggle_listening(app, core),
         Which::QuickNote => crate::tray::show_panel(app),
         Which::Mark => mark_moment(app, core),
+        Which::NewNote => crate::tray::show_main(app, Some("/notes/new")),
     }
 }
 
@@ -283,9 +356,14 @@ pub(crate) fn on_hotkey(app: &AppHandle, core: &Core, id: &str, pressed: bool) {
 /// and an empty field is off.
 fn try_all(sc: &Shortcuts, mut try_one: impl FnMut(Which, &str) -> Result<(), String>) -> Vec<Refused> {
     let mut out = Vec::new();
-    for (which, text) in
-        [(Which::Aside, &sc.aside), (Which::Toggle, &sc.toggle), (Which::QuickNote, &sc.quick_note), (Which::Mark, &sc.mark)]
-    {
+    for (which, text) in [
+        (Which::Aside, &sc.aside),
+        (Which::Toggle, &sc.toggle),
+        (Which::QuickNote, &sc.quick_note),
+        (Which::Mark, &sc.mark),
+        (Which::Dictate, &sc.dictate),
+        (Which::NewNote, &sc.new_note),
+    ] {
         match parse_shortcut(text) {
             Ok(ShortcutKind::Off) => continue,
             Ok(kind) if kind.on_sidecar() => continue,
@@ -403,6 +481,8 @@ pub(crate) fn register_if_changed(app: &AppHandle, core: &Core) {
 /// shortcut is notified once (outside Wayland, where the Settings screen explains the
 /// desktop shortcuts instead) and the menu stops advertising it.
 fn register(app: &AppHandle, core: &Core, sc: &Shortcuts) {
+    // Re-registering drops any in-flight key-release callback: end a held dictation first (#1083).
+    release_held_dictation(core);
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     let now_refused = try_all(sc, |which, text| {
@@ -414,7 +494,7 @@ fn register(app: &AppHandle, core: &Core, sc: &Shortcuts) {
     let wayland = khairan_core::permissions::session_type().as_deref() == Some("wayland");
     if wayland {
         tracing::info!(
-            "session Wayland : raccourcis globaux indisponibles ; lier « {} --toggle | --aside | --note | --mark » à des raccourcis du bureau",
+            "session Wayland : raccourcis globaux indisponibles ; lier « {} --toggle | --aside | --note | --mark | --dictate | --new-note » à des raccourcis du bureau",
             app_command()
         );
     }
@@ -521,7 +601,9 @@ mod tests {
     fn which_from_id() {
         assert_eq!(Which::from_id("quick_note"), Some(Which::QuickNote));
         assert_eq!(Which::from_id("aside"), Some(Which::Aside));
-        assert_eq!(Which::from_id("dictate"), None);
+        assert_eq!(Which::from_id("dictate"), Some(Which::Dictate));
+        assert_eq!(Which::from_id("new_note"), Some(Which::NewNote));
+        assert_eq!(Which::from_id("unknown"), None);
     }
 
     #[test]
@@ -612,6 +694,8 @@ mod tests {
         assert_eq!(a(&["steno-app", "--autostart", "--aside"]), Some(CliAction::Aside));
         assert_eq!(a(&["steno-app", "--note"]), Some(CliAction::Note));
         assert_eq!(a(&["steno-app", "--mark"]), Some(CliAction::Mark));
+        assert_eq!(a(&["steno-app", "--dictate"]), Some(CliAction::Dictate));
+        assert_eq!(a(&["steno-app", "--new-note"]), Some(CliAction::NewNote));
         assert_eq!(a(&["steno-app", "--show"]), Some(CliAction::Show));
         assert_eq!(a(&["--toggle"]), None, "le nom du programme n'est pas une action");
         assert_eq!(a(&["steno-app", "--autostart"]), None);

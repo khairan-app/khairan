@@ -779,16 +779,16 @@ test.describe('réglages', () => {
     await expect(page.getByText('Appuyez sur les touches…', { exact: true })).toBeVisible();
     await page.keyboard.down('Control');
     await page.keyboard.down('Alt');
-    await page.keyboard.press('KeyD');
+    await page.keyboard.press('KeyK');
     await page.keyboard.up('Alt');
     await page.keyboard.up('Control');
-    await expect(page.getByText('⌃⌥D', { exact: true })).toBeVisible();
+    await expect(page.getByText('⌃⌥K', { exact: true })).toBeVisible();
     // A key alone is refused and recording goes on; Escape cancels.
     await aside.click();
     await page.keyboard.press('KeyS');
     await expect(page.getByRole('alert').getByText(/Un raccourci doit combiner/)).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByText('⌃⌥D', { exact: true })).toBeVisible();
+    await expect(page.getByText('⌃⌥K', { exact: true })).toBeVisible();
     // A value another shortcut holds is refused.
     await aside.click();
     await page.keyboard.down('Control');

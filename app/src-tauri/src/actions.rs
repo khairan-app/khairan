@@ -17,6 +17,8 @@ pub(crate) enum Action {
     Resume,
     /// Make the meeting confidential (`true`) or not.
     Confidential(bool),
+    /// Start or stop voice dictation (#1083).
+    Dictate,
 }
 
 /// Title of the notification shown when `action` fails, in the settings language.
@@ -29,7 +31,13 @@ pub(crate) fn failure_title(lang: &str, action: Action) -> String {
         Action::Resume => tr(lang, "Impossible de reprendre l'écoute", "Could not resume listening"),
         Action::Confidential(true) => tr(lang, "Impossible de rendre la réunion confidentielle", "Could not make the meeting confidential"),
         Action::Confidential(false) => tr(lang, "La réunion reste confidentielle", "The meeting stays confidential"),
+        Action::Dictate => tr(lang, "Impossible de dicter une note", "Could not dictate a note"),
     }
+}
+
+/// Screen opened when the user clicks the failure notification.
+pub(crate) fn failure_route(action: Action, raw_error: &str) -> Option<&'static str> {
+    if action == Action::Dictate && raw_error.to_lowercase().contains("micro") { Some("/settings?section=audio") } else { Some("/live") }
 }
 
 /// After an action from the menu, a shortcut or a desktop action: tells the user when it failed
@@ -41,7 +49,7 @@ pub(crate) fn finish(app: &AppHandle, action: Action, result: anyhow::Result<()>
         tracing::warn!("{action:?} failed: {}", khairan_core::i18n_messages::for_log(&raw));
         let lang = app.try_state::<crate::AppState>().map(|s| s.core.settings().lang()).unwrap_or("fr");
         let body = khairan_core::i18n_messages::localize(lang, &raw);
-        crate::notify::show(app, &failure_title(lang, action), &body, Some("/live"));
+        crate::notify::show(app, &failure_title(lang, action), &body, failure_route(action, &raw));
     }
     crate::tray::resync(app);
 }
@@ -71,6 +79,7 @@ mod tests {
             Action::Resume,
             Action::Confidential(true),
             Action::Confidential(false),
+            Action::Dictate,
         ];
         for lang in ["fr", "en"] {
             let titles: std::collections::HashSet<_> = all.iter().map(|a| failure_title(lang, *a)).collect();

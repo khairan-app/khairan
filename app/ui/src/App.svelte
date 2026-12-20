@@ -22,7 +22,7 @@
   onMount(() => {
     initLive();
     initCapabilities();
-    const un = onEvent('steno://navigate', ({ route }) => navigate(route));
+    const un = onEvent('steno://navigate', ({ route }) => (route === '/notes/new' ? openNewNote() : navigate(route)));
     return un;
   });
 

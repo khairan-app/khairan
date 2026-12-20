@@ -112,6 +112,7 @@ async fn dictation_into_open_note_delivers_text_without_creating_another_note() 
 #[tokio::test]
 async fn empty_dictation_creates_no_note() {
     let (core, mut session) = session_with_sidecar().await;
+    let mut events = core.subscribe();
     let st = session.start_dictation(None, false).unwrap();
     session.stop_dictation(false).unwrap();
     session.on_event(SidecarEvent::DictationDone { id: st.id.unwrap(), text: "  \n\t ".into() }).await;
@@ -119,6 +120,12 @@ async fn empty_dictation_creates_no_note() {
     assert_eq!(core.dictation_state().state, "empty");
     assert!(core.dictation_state().memo_id.is_none());
     assert!(core.db().list_memos(&Default::default()).unwrap().is_empty());
+
+    let notify = std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| match e {
+        CoreEvent::Notify { title, route, .. } => Some((title, route)),
+        _ => None,
+    });
+    assert_eq!(notify, Some(("Rien entendu".into(), None)));
 
     if let Some(sc) = session.sidecar.take() {
         sc.shutdown().await;
@@ -217,6 +224,7 @@ async fn making_live_meeting_confidential_flags_notes_dictated_during_it() {
 #[tokio::test]
 async fn dictate_failed_does_not_corrupt_live_state() {
     let (core, mut session) = session_with_sidecar().await;
+    let mut events = core.subscribe();
     session.start_dictation(None, false).unwrap();
     session
         .on_event(SidecarEvent::Error {
@@ -229,6 +237,12 @@ async fn dictate_failed_does_not_corrupt_live_state() {
     assert!(core.dictation_state().error.is_some());
     assert_eq!(core.live_state().sidecar, "running");
     assert!(core.live_state().last_error.is_none());
+
+    let notify = std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| match e {
+        CoreEvent::Notify { route, .. } => Some(route),
+        _ => None,
+    });
+    assert_eq!(notify, Some(Some("/settings?section=audio".into())));
 
     if let Some(sc) = session.sidecar.take() {
         sc.shutdown().await;

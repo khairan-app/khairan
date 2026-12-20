@@ -11,6 +11,7 @@
   import { attachments, setAttachments, type AttachmentHost } from '../editor/attachments';
   import { extractEmbeds, refreshEmbeddedExtracts, type ExtractEmbedHost } from '../editor/extractEmbeds';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
+  import { dictationInsertion } from '../dictation';
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
   import { refreshReferences, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
@@ -180,6 +181,23 @@
       const needsTrail = to < lineAfter.to && lineAfter.text.slice(to - lineAfter.from).trim() !== '';
       insert = `${needsLead ? '\n' : ''}${text}${needsTrail ? '\n' : '\n'}`;
     }
+    view.dispatch({
+      changes: { from, to, insert },
+      selection: EditorSelection.cursor(from + insert.length),
+      scrollIntoView: true,
+    });
+    view.focus();
+  }
+
+  /**
+   * Inserts dictated text at the live cursor/selection (after any edits made while transcribing),
+   * adding spaces around adjacent words when needed, placing the caret after it and focusing.
+   */
+  export function insertDictation(text: string): void {
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    const insert = dictationInsertion(view.state.doc.toString(), from, to, text);
+    if (!insert) return;
     view.dispatch({
       changes: { from, to, insert },
       selection: EditorSelection.cursor(from + insert.length),

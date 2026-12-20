@@ -6,7 +6,7 @@ import { capabilities } from '../capabilities.svelte';
 import Island from '../../routes/Island.svelte';
 
 const bus = vi.hoisted(() => ({ handlers: new Map<string, (payload: unknown) => void>() }));
-const mocks = vi.hoisted(() => ({ getTranscript: vi.fn(), stopMeeting: vi.fn(), ask: vi.fn(), openMain: vi.fn(), addNote: vi.fn(), markMoment: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getTranscript: vi.fn(), stopMeeting: vi.fn(), ask: vi.fn(), openMain: vi.fn(), addNote: vi.fn(), markMoment: vi.fn(), dictationState: vi.fn() }));
 vi.mock('../api', () => ({
   isTauri: true,
   openMain: (...args: unknown[]) => mocks.openMain(...args),
@@ -16,6 +16,7 @@ vi.mock('../api', () => ({
     ask: (...args: unknown[]) => mocks.ask(...args),
     addNote: (...args: unknown[]) => mocks.addNote(...args),
     markMoment: (...args: unknown[]) => mocks.markMoment(...args),
+    dictationState: () => mocks.dictationState(),
   },
   onEvent: (name: string, handler: (payload: unknown) => void) => {
     bus.handlers.set(name, handler);
@@ -60,6 +61,7 @@ beforeEach(() => {
   mocks.stopMeeting.mockReset().mockResolvedValue(null);
   mocks.ask.mockReset();
   mocks.openMain.mockReset().mockResolvedValue(undefined);
+  mocks.dictationState.mockReset().mockResolvedValue({ id: null, state: 'idle', memo_id: null, text: null, confidential: false, error: null, level: null });
   capabilities.local_only = false;
 });
 afterEach(async () => {
@@ -209,5 +211,22 @@ describe('island', () => {
     await tick();
     expect(mocks.markMoment).toHaveBeenCalledTimes(1);
     expect(target.textContent).toContain('Moment marqué dans les notes. (aparté : hors du compte rendu)');
+  });
+
+  it('shows dictation status and waveform without exposing any dictated text (#1083)', async () => {
+    await render({ meeting: null, state: 'idle' });
+    await emit('steno://dictation', { id: 'd-1', state: 'recording', memo_id: null, text: null, confidential: false, error: null, level: 0.42 });
+    expect(target.textContent).toContain('Dictée…');
+    await emit('steno://island', { expanded: true });
+    expect(target.textContent).toContain('Dictée vocale en cours…');
+    expect(target.querySelector('button.stop')).toBeNull();
+
+    await emit('steno://dictation', { id: 'd-1', state: 'transcribing', memo_id: null, text: null, confidential: false, error: null, level: null });
+    expect(target.textContent).toContain('Transcription…');
+    expect(target.textContent).toContain('Transcription de la dictée…');
+
+    await emit('steno://dictation', { id: 'd-1', state: 'done', memo_id: 42, text: 'Secret dictated sentence', confidential: false, error: null, level: null });
+    expect(target.textContent).not.toContain('Secret dictated sentence');
+    expect(target.textContent).not.toContain('Dictée…');
   });
 });

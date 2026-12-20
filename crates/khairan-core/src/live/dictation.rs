@@ -239,6 +239,13 @@ impl Session {
                 error: None,
                 level: None,
             });
+            if d.memo_id.is_none() {
+                self.inner.emit(CoreEvent::Notify {
+                    title: self.inner.tr("Rien entendu", "Nothing heard"),
+                    body: self.inner.tr("Aucune note enregistrée.", "No note saved."),
+                    route: None,
+                });
+            }
             return;
         }
 
@@ -351,6 +358,15 @@ impl Session {
             error: Some(message.to_string()),
             level: None,
         });
+        if d.memo_id.is_none() {
+            let route = message.to_lowercase().contains("micro").then(|| "/settings?section=audio".to_string());
+            let lang = self.inner.settings().lang();
+            self.inner.emit(CoreEvent::Notify {
+                title: self.inner.tr("Impossible de dicter une note", "Could not dictate a note"),
+                body: crate::i18n_messages::localize(lang, message),
+                route,
+            });
+        }
     }
 
     pub(super) fn on_dictation_sidecar_exit(&mut self) {

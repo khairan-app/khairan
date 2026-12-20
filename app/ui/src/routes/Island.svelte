@@ -13,7 +13,7 @@
   import { capabilities } from '../lib/capabilities.svelte';
   import { clockDuration } from '../lib/format';
   import { plainText } from '../lib/markdown';
-  import type { Request, Segment } from '../lib/types';
+  import type { DictationStatus, Request, Segment } from '../lib/types';
   import Waveform from '../lib/components/Waveform.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -48,6 +48,8 @@
   /** Camera notch the island merges with (points), or none: a pill below the menu bar. The
    * window opens with it in its address (`?notch=<width>x<height>`), then gets `steno://island`. */
   let notch = $state<{ width: number; height: number } | null>(parseNotch(router.route.query.notch));
+  let dictation = $state<DictationStatus>({ id: null, state: 'idle', memo_id: null, text: null, confidential: false, error: null, level: null });
+  const dictating = $derived(dictation.state === 'recording' || dictation.state === 'transcribing');
   let segments = $state<Segment[]>([]);
   let query = $state('');
   let asked = $state<Request | null>(null);
@@ -83,10 +85,19 @@
   });
 
   onMount(() => {
+    api
+      .dictationState()
+      .then((d) => {
+        if (d) dictation = d;
+      })
+      .catch(() => {});
     const offs = [
       onEvent('steno://island', (p) => {
         expanded = p.expanded;
         notch = p.notch ?? null;
+      }),
+      onEvent('steno://dictation', (d) => {
+        dictation = d;
       }),
       onEvent('steno://segment', (seg) => {
         if (seg.meeting_id !== m?.id) return;
@@ -162,57 +173,76 @@
   style:--notch-w={notch ? `${notch.width}px` : null}
   style:--notch-h={notch ? `${notch.height}px` : null}
   role="status"
-  aria-label={t('Khairan : {state}', { state: t(STATE_LABEL[s.state]) })}
+  aria-label={dictating ? (dictation.state === 'recording' ? t('Khairan : Dictée…') : t('Khairan : Transcription…')) : t('Khairan : {state}', { state: t(STATE_LABEL[s.state]) })}
   onmouseenter={() => hover(true)}
   onmouseleave={() => hover(false)}
 >
   <div class="bar">
     <span class="ear left">
-      <span class="dot" class:paused aria-hidden="true"></span>
-      <span class="wave"><Waveform me={s.levels.me} them={s.levels.them} active={!paused} bars={notch ? 14 : 36} height={notch ? 14 : 16} /></span>
+      <span class="dot" class:paused={!dictating && paused} class:transcribing={dictation.state === 'transcribing'} aria-hidden="true"></span>
+      <span class="wave">
+        {#if dictating}
+          <Waveform me={dictation.level ?? 0} them={0} active={dictation.state === 'recording'} bars={notch ? 14 : 36} height={notch ? 14 : 16} />
+        {:else}
+          <Waveform me={s.levels.me} them={s.levels.them} active={!paused} bars={notch ? 14 : 36} height={notch ? 14 : 16} />
+        {/if}
+      </span>
     </span>
     <!-- The camera sits here when the island merges with the notch: nothing is drawn under it. -->
     {#if notch}<span class="camera" aria-hidden="true"></span>{/if}
-    <span class="ear right"><span class="time tnum">{paused ? t(STATE_LABEL.paused) : elapsed}</span></span>
+    <span class="ear right">
+      <span class="time tnum">
+        {#if dictating}
+          {dictation.state === 'recording' ? t('Dictée…') : t('Transcription…')}
+        {:else}
+          {paused ? t(STATE_LABEL.paused) : elapsed}
+        {/if}
+      </span>
+    </span>
   </div>
 
   {#if expanded}
     <div class="more" transition:unfold>
-      <!-- The text opens the live transcript in the main window (which then hides the island). -->
-      <button class="open" type="button" title={t('Ouvrir la transcription en direct')} onclick={() => openMain('/live')}>
-        {#if hidden}
-          <span class="note">{s.aside ? t('Aparté : rien de ce qui est dit n’est affiché.') : t('Réunion confidentielle : rien de ce qui est dit n’est affiché.')}</span>
-        {:else if lines.length}
-          {#each lines as seg (seg.id)}
-            <span class="line"><span class="who">{seg.speaker}</span> {seg.text}</span>
-          {/each}
-        {:else}
-          <span class="note">{t('Les dernières phrases s’afficheront ici.')}</span>
-        {/if}
-      </button>
-
-      {#if asked}
-        <p class="answer" class:pending={asked.status !== 'done'}>
-          {asked.status === 'done' ? plainText(asked.summary || asked.answer_md) : asked.status === 'error' ? (asked.error ?? '') : t('Khairan cherche…')}
-        </p>
+      {#if dictating}
+        <span class="note">{dictation.state === 'recording' ? t('Dictée vocale en cours…') : t('Transcription de la dictée…')}</span>
       {/if}
-      {#if error}<p class="answer error">{error}</p>{/if}
-      {#if noted && !error}<p class="answer done" role="status">{noted}</p>{/if}
+      {#if m}
+        <!-- The text opens the live transcript in the main window (which then hides the island). -->
+        <button class="open" type="button" title={t('Ouvrir la transcription en direct')} onclick={() => openMain('/live')}>
+          {#if hidden}
+            <span class="note">{s.aside ? t('Aparté : rien de ce qui est dit n’est affiché.') : t('Réunion confidentielle : rien de ce qui est dit n’est affiché.')}</span>
+          {:else if lines.length}
+            {#each lines as seg (seg.id)}
+              <span class="line"><span class="who">{seg.speaker}</span> {seg.text}</span>
+            {/each}
+          {:else}
+            <span class="note">{t('Les dernières phrases s’afficheront ici.')}</span>
+          {/if}
+        </button>
 
-      <div class="actions">
-        <form class="quick" onsubmit={addNote}>
-          <input class="input" bind:value={noteText} oninput={() => (noted = '')} placeholder={t('Noter quelque chose…')} aria-label={t('Ajouter aux notes de la réunion')} />
-        </form>
-        <button class="mark" type="button" onclick={mark} title={t('Marquer ce moment')} aria-label={t('Marquer ce moment')}><Icon name="clock" size={13} /></button>
-      </div>
-      <div class="actions">
-        {#if canAsk}
-          <form class="ask" onsubmit={ask}>
-            <input class="input" bind:value={query} placeholder={t('Demander à Khairan…')} aria-label={t('Demander à Khairan')} />
-          </form>
+        {#if asked}
+          <p class="answer" class:pending={asked.status !== 'done'}>
+            {asked.status === 'done' ? plainText(asked.summary || asked.answer_md) : asked.status === 'error' ? (asked.error ?? '') : t('Khairan cherche…')}
+          </p>
         {/if}
-        <button class="stop" onclick={stop}><Icon name="stop" size={12} />{t('Arrêter l’écoute')}</button>
-      </div>
+        {#if error}<p class="answer error">{error}</p>{/if}
+        {#if noted && !error}<p class="answer done" role="status">{noted}</p>{/if}
+
+        <div class="actions">
+          <form class="quick" onsubmit={addNote}>
+            <input class="input" bind:value={noteText} oninput={() => (noted = '')} placeholder={t('Noter quelque chose…')} aria-label={t('Ajouter aux notes de la réunion')} />
+          </form>
+          <button class="mark" type="button" onclick={mark} title={t('Marquer ce moment')} aria-label={t('Marquer ce moment')}><Icon name="clock" size={13} /></button>
+        </div>
+        <div class="actions">
+          {#if canAsk}
+            <form class="ask" onsubmit={ask}>
+              <input class="input" bind:value={query} placeholder={t('Demander à Khairan…')} aria-label={t('Demander à Khairan')} />
+            </form>
+          {/if}
+          <button class="stop" onclick={stop}><Icon name="stop" size={12} />{t('Arrêter l’écoute')}</button>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -296,6 +326,9 @@
   }
   .dot.paused {
     background: #8a8f9c;
+  }
+  .dot.transcribing {
+    background: #f5b942;
   }
   .wave {
     flex: 1;
