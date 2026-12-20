@@ -184,20 +184,20 @@ fn every_copy_of_the_version_agrees() {
     let tauri = json(include_str!("../../../../app/src-tauri/tauri.conf.json"));
     let package = json(include_str!("../../../../app/ui/package.json"));
     let lock = json(include_str!("../../../../app/ui/package-lock.json"));
-    let plist = include_str!("../../../../audio/StenoAudio/Info.plist");
+    let plist = include_str!("../../../../audio/KhairanAudio/Info.plist");
     let plist_version = plist
         .split("<key>CFBundleShortVersionString</key>")
         .nth(1)
         .and_then(|rest| rest.trim_start().strip_prefix("<string>")?.split("</string>").next());
-    let swift = include_str!("../../../../audio/StenoAudio/Sources/StenoAudioKit/Protocol.swift");
+    let swift = include_str!("../../../../audio/KhairanAudio/Sources/KhairanAudioKit/Protocol.swift");
     let swift_version = swift.lines().find_map(|l| l.trim().strip_prefix("static let version = \"")?.strip_suffix('"'));
     let copies = [
         ("app/src-tauri/tauri.conf.json", tauri["version"].as_str()),
         ("app/ui/package.json", package["version"].as_str()),
         ("app/ui/package-lock.json", lock["version"].as_str()),
         ("app/ui/package-lock.json (packages[\"\"])", lock["packages"][""]["version"].as_str()),
-        ("audio/StenoAudio/Info.plist", plist_version),
-        ("audio/StenoAudio/Sources/StenoAudioKit/Protocol.swift", swift_version),
+        ("audio/KhairanAudio/Info.plist", plist_version),
+        ("audio/KhairanAudio/Sources/KhairanAudioKit/Protocol.swift", swift_version),
     ];
     for (file, version) in copies {
         assert_eq!(version, Some(CURRENT), "{file} disagrees with Cargo.toml ({CURRENT}): scripts/bump-version.sh");
@@ -570,7 +570,7 @@ fn swift_builds_use_the_pinned_fluidaudio() {
     // the build, not be silently resolved again to the newest tag of the day (#254).
     let check = "swift package --force-resolved-versions resolve";
     let makefile = include_str!("../../../../Makefile");
-    assert!(makefile.contains(&format!("swift-resolved:\n\tcd audio/StenoAudio && {check}\n")), "Makefile: swift-resolved");
+    assert!(makefile.contains(&format!("swift-resolved:\n\tcd audio/KhairanAudio && {check}\n")), "Makefile: swift-resolved");
     assert!(
         makefile.contains("ifeq ($(UNAME),Darwin)\nsidecar test-swift: swift-resolved\nendif"),
         "make sidecar (release.yml) skips the check"
@@ -637,7 +637,7 @@ fn macos_ci_job_is_cached_and_builds_debug() {
     let macos = workflow_job(ci, "macos");
     assert!(macos.contains("uses: Swatinem/rust-cache@"), "no Rust cache:\n{macos}");
     assert!(macos.contains("cache: npm"), "no npm cache:\n{macos}");
-    assert!(macos.contains("uses: actions/cache@") && macos.contains("path: audio/StenoAudio/.build"), "no SwiftPM cache:\n{macos}");
+    assert!(macos.contains("uses: actions/cache@") && macos.contains("path: audio/KhairanAudio/.build"), "no SwiftPM cache:\n{macos}");
     assert!(macos.contains("make app PROFILE=debug") && !macos.contains("swift build -c release"), "release build:\n{macos}");
     // Every check the job ran is still there.
     for step in ["swift test", "cargo clippy --workspace --all-targets --locked -- -D warnings"] {

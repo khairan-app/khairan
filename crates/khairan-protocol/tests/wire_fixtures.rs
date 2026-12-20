@@ -1,5 +1,5 @@
 #![cfg(test)]
-//! Golden files shared with the Swift sidecar (`audio/StenoAudio`, `WireFixtureTests.swift`),
+//! Golden files shared with the Swift sidecar (`audio/KhairanAudio`, `WireFixtureTests.swift`),
 //! which implements the same protocol by hand:
 //!
 //! - `fixtures/protocol/commands.jsonl`: one line per command the core sends, written from

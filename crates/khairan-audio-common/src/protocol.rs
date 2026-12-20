@@ -1,5 +1,5 @@
 //! Protocole JSON lines entre le sidecar et le cœur (docs/contracts.md §2), identique à celui
-//! du sidecar Swift (`audio/StenoAudio/Sources/StenoAudioKit/Protocol.swift`).
+//! du sidecar Swift (`audio/KhairanAudio/Sources/KhairanAudioKit/Protocol.swift`).
 //!
 //! - Une ligne JSON par message, UTF-8, terminée par "\n".
 //! - Sidecar → cœur : [`Outgoing`] (champ "type").

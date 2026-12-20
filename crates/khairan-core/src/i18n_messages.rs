@@ -1477,7 +1477,7 @@ pub(crate) mod tests {
 
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for (file, placeholder) in [
-            ("audio/StenoAudio/Sources/StenoAudioKit/Controller.swift", "\\(error)"),
+            ("audio/KhairanAudio/Sources/KhairanAudioKit/Controller.swift", "\\(error)"),
             ("crates/khairan-audio-common/src/pipeline.rs", "{msg}"),
         ] {
             let src = std::fs::read_to_string(root.join(file)).unwrap();

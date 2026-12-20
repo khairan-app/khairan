@@ -1,7 +1,7 @@
 # steno-audio (Linux) — Sténo's audio sidecar
 
 Rust binary launched by the Sténo core on Linux, the counterpart of the macOS Swift sidecar
-(`audio/StenoAudio`). Same **JSON lines** protocol over stdin/stdout (`docs/contracts.md` §2),
+(`audio/KhairanAudio`). Same **JSON lines** protocol over stdin/stdout (`docs/contracts.md` §2),
 logs **only on stderr**. No audio ever leaves the computer; only the models are downloaded
 (once).
 

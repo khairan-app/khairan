@@ -66,7 +66,7 @@ remain trademarks of their owners and only identify the agent CLI chosen in the 
 
 ## Every dependency
 
-`Cargo.lock`, `app/ui/package-lock.json` and `audio/StenoAudio/Package.resolved` list the
+`Cargo.lock`, `app/ui/package-lock.json` and `audio/KhairanAudio/Package.resolved` list the
 versions, not the licenses. To list the licenses:
 
 - Rust: `cargo deny list` (the licenses allowed are in `deny.toml`);

@@ -842,7 +842,7 @@ J’utilise Khairan, un assistant de réunion, pour transcrire cette réunion et
 ## Architecture
 
 ```
-audio/StenoAudio/   Swift sidecar: Core Audio capture (process tap of the call app,
+audio/KhairanAudio/   Swift sidecar: Core Audio capture (process tap of the call app,
                      HAL microphone), Silero VAD, Parakeet v3 and Canary ASR (FluidAudio),
                      diarization → JSON lines
 crates/steno-audio-linux/

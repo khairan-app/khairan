@@ -160,9 +160,9 @@ RUST_SIDECAR_DIR := target/$(TRIPLE)/$(PROFILE)
 endif
 ifeq ($(UNAME),Darwin)
 sidecar:
-	cd audio/StenoAudio && swift build -c $(PROFILE)
+	cd audio/KhairanAudio && swift build -c $(PROFILE)
 	mkdir -p app/src-tauri/binaries
-	cp audio/StenoAudio/.build/$(PROFILE)/steno-audio $(SIDECAR)
+	cp audio/KhairanAudio/.build/$(PROFILE)/steno-audio $(SIDECAR)
 else ifneq ($(RUST_SIDECAR),)
 ifeq ($(UNAME),Linux)
 $(SHERPA_ARCHIVE):
@@ -306,7 +306,7 @@ test: test-rust test-swift test-ui test-e2e
 # Swift: audio sidecar (protocol, filters, retranscription), macOS only.
 test-swift:
 ifeq ($(UNAME),Darwin)
-	cd audio/StenoAudio && swift test
+	cd audio/KhairanAudio && swift test
 else
 	@echo "(Swift tests: macOS only)"
 endif
@@ -314,12 +314,12 @@ endif
 # Package.swift accepts a range of FluidAudio versions and Package.resolved pins the exact one:
 # fail when they disagree instead of letting SwiftPM resolve again and build whatever tag is
 # newest that day (#254). After a deliberate dependency change, run
-# `cd audio/StenoAudio && swift package resolve` and commit Package.resolved.
+# `cd audio/KhairanAudio && swift package resolve` and commit Package.resolved.
 ifeq ($(UNAME),Darwin)
 sidecar test-swift: swift-resolved
 endif
 swift-resolved:
-	cd audio/StenoAudio && swift package --force-resolved-versions resolve
+	cd audio/KhairanAudio && swift package --force-resolved-versions resolve
 
 # Rust: unit, functional (CLI as a subprocess), acceptance (fake agent), perf.
 test-rust: sidecar-placeholder ui $(if $(filter Linux,$(UNAME)),$(SHERPA_ARCHIVE))
@@ -369,4 +369,4 @@ mcp-config:
 
 clean:
 	cargo clean
-	rm -rf app/ui/dist app/ui/node_modules audio/StenoAudio/.build .dev-home
+	rm -rf app/ui/dist app/ui/node_modules audio/KhairanAudio/.build .dev-home

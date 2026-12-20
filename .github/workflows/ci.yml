@@ -319,7 +319,7 @@ jobs:
           else
             echo "install=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^(audio/StenoAudio/|fixtures/protocol/|app/src-tauri/|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
@@ -352,7 +352,7 @@ jobs:
       # could silently resolve again and rewrite it (#254). The steps below then build exactly
       # the pinned revision, as `make app` in release.yml does (Makefile, swift-resolved).
       - name: Swift dependencies match Package.resolved
-        working-directory: audio/StenoAudio
+        working-directory: audio/KhairanAudio
         run: swift package --force-resolved-versions resolve
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
@@ -379,14 +379,14 @@ jobs:
         run: echo "version=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: audio/StenoAudio/.build
-          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.version }}-${{ hashFiles('audio/StenoAudio/Package.resolved', 'audio/StenoAudio/Package.swift') }}
+          path: audio/KhairanAudio/.build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.version }}-${{ hashFiles('audio/KhairanAudio/Package.resolved', 'audio/KhairanAudio/Package.swift') }}
       # Debug builds: this job checks that the sidecar and the app build and that the Swift
       # tests pass. `swift test` builds the debug configuration, which `make app PROFILE=debug`
       # then reuses; the release profile (thin LTO, one codegen unit) is built by release.yml
       # only, which uses no Rust or Swift cache.
       - name: Sidecar
-        working-directory: audio/StenoAudio
+        working-directory: audio/KhairanAudio
         run: swift build && swift test
       - name: App
         run: make app PROFILE=debug

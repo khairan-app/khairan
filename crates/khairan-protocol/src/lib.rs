@@ -1,6 +1,6 @@
 //! Wire types of the JSON-lines protocol between the core and the audio sidecars
 //! (`docs/contracts.md` §2), shared by `steno-core` (the client) and `steno-audio-linux`
-//! (a sidecar). The Swift sidecar (`audio/StenoAudio`) implements the same contract.
+//! (a sidecar). The Swift sidecar (`audio/KhairanAudio`) implements the same contract.
 //!
 //! - One JSON object per line, UTF-8, ended by `"\n"`.
 //! - Core → sidecar: [`SidecarCommand`] (`"cmd"` field).

@@ -11,7 +11,7 @@ has been **run and tested on Linux**: Rust core, CLI, UI, and the Tauri app laun
 display, with a simulated audio sidecar and a fake agent CLI.
 
 When this document was first written, three things had **never run**: the Swift audio
-sidecar (`audio/StenoAudio`), the real agent CLIs with a real subscription, and Teams capture.
+sidecar (`audio/KhairanAudio`), the real agent CLIs with a real subscription, and Teams capture.
 That was the purpose of phase 0 (`docs/spikes.md`).
 
 Update (November 2026): the Swift sidecar now builds on a Mac and `swift test` passes. CI's
@@ -45,7 +45,7 @@ Product rules added after the initial plan (applied everywhere):
 | `crates/steno-cli` | `steno` bin: ask, doctor, init, update, export, export-project, export-selection, import, mcp (and `mcp call`), listen (status, start, stop), skill, meetings, settings, jobs, replay, simulate, daemon, serve, policy-hook (`docs/cli.md`) |
 | `app/src-tauri` | Tauri 2 app: status bar, windows, global shortcuts, notifications, every API command |
 | `app/ui` | Svelte 5 + Vite + TS, fake backend, HTTP backend, Vitest and Playwright tests |
-| `audio/StenoAudio` | Swift sidecar: Teams process tap, microphone with echo cancellation, FluidAudio, diarization, spikes |
+| `audio/KhairanAudio` | Swift sidecar: Teams process tap, microphone with echo cancellation, FluidAudio, diarization, spikes |
 | `crates/steno-audio-linux` | Rust sidecar for Linux, same protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 window titles, EDS / .ics calendar sources, the protocol controller |
 | `crates/steno-audio-common` | Rust lib: the system-independent code of the audio sidecars (protocol handling, sherpa-onnx models (Parakeet, Canary, Silero, pyannote), live pipeline, filters, WebRTC AEC, WAV, recording import, iCalendar expansion, call and title heuristics), used by `steno-audio-linux` and `steno-audio-windows` |
 | `crates/steno-llm` | Rust bin `steno-llm` (Cargo: `steno-llm-runner`): local AI helper, llama.cpp via `llama-cpp-2`, summaries only, JSON block constrained by a grammar |
@@ -59,7 +59,7 @@ tracked source lines, for example:
 ```bash
 git ls-files 'crates/steno-core/*.rs' | xargs cat | wc -l
 git ls-files 'app/ui/src/*.ts' 'app/ui/src/*.svelte' 'app/ui/src/*.css' | xargs cat | wc -l
-git ls-files 'audio/StenoAudio/*.swift' | xargs cat | wc -l
+git ls-files 'audio/KhairanAudio/*.swift' | xargs cat | wc -l
 ```
 
 ## 3. Architecture at a glance
@@ -269,7 +269,7 @@ AppIndicator icon, clicking on notifications.
 | Search performance (500 meetings, 150,000 sentences) | ✅ 16 to 75 ms | `cargo test -p steno-core --release --test perf -- --ignored` |
 | Tauri app (commands, events, status bar, shortcuts) | 🟡 compiled and launched on Linux; native macOS menu never seen | command conformance test; manual run under Xvfb |
 | UI (every screen in the plan) | ✅ | Vitest + Playwright (mock and real), screenshots `docs/screenshots/` |
-| Swift sidecar | 🟡 builds on a Mac, unit tests green, also in CI's `macos` job; real capture tried by hand only | `cd audio/StenoAudio && swift test` |
+| Swift sidecar | 🟡 builds on a Mac, unit tests green, also in CI's `macos` job; real capture tried by hand only | `cd audio/KhairanAudio && swift test` |
 | Projects, step 1 (issue #116): grouping by hand, Projects tab, base context and format, filters, project at start | ✅ | tests `db::tests::projects_*`, `core::projects::tests`, `prompts::tests::report_with_project_context`, Playwright `projets` (mock and real) |
 | Projects: privacy of what is derived from meetings (status, carried actions, runs in flight), atomic transitions and merges, policy reads that fail closed (issue #151) | ✅ | `core::privacy_tests`, `core::run_scope::tests`, `db::tests::no_swallowed_database_read`, `mcp::tests::confidential_replacements_and_counters_left_out` |
 | Projects, step 21: calendar series linked to a project (sidecars give `series`; occurrences join the project when planned or linked at the start of listening) | ✅ | `core::projects::tests::calendar_series_join_their_project`, sidecar tests (`calendar::tests::mise_en_forme`, `ical`, Swift `CalendarTests`), Playwright `rattacher la série du calendrier` (mock) |
@@ -316,7 +316,7 @@ the commands rather than relying on numbers here.
 | `cd app/ui && npm run test:unit` | Vitest: formatting, markdown sanitizing, router, pure logic |
 | `cd app/ui && npm run test:e2e` | Playwright: `maquette` project (UI + fake backend) and `reel` project (UI → `steno serve` → core → fake `claude` → SQLite) |
 | `make test` | all of the above |
-| `swift test` (in `audio/StenoAudio`) | protocol, vocabulary correction, spelled-out letters, segmenter, hallucination filter, calendar, utilities (macOS only; CI's `macos` job, when macOS code changes) |
+| `swift test` (in `audio/KhairanAudio`) | protocol, vocabulary correction, spelled-out letters, segmenter, hallucination filter, calendar, utilities (macOS only; CI's `macos` job, when macOS code changes) |
 
 Test tools:
 - `fixtures/daily-45min.jsonl` (regenerable with `fixtures/generate.py`) with `fixtures/expected.json`;
@@ -338,7 +338,7 @@ after a day of meetings). The list below keeps what each spike covers.
 
 1. ~~**Compile the sidecar**~~: done, `swift build -c release && swift test` pass on a Mac
    (FluidAudio is pinned to 0.18.x in `Package.swift`). Points still marked `À VÉRIFIER`
-   (to verify) in `audio/StenoAudio/README.md` need a real call to confirm.
+   (to verify) in `audio/KhairanAudio/README.md` need a real call to confirm.
 2. **S4** (work Mac, MDM): if system audio is blocked, stop and report it.
 3. **S1**: Teams capture, then **Slack (huddle) and Zoom**, **launched from Steno.app**, to check that the permission covers the sidecar. Plan B: capture in Rust in the main process (`objc2-core-audio`), with the same protocol.
 4. **S2**: French transcription quality and latency (< 1 s per sentence).
@@ -399,7 +399,7 @@ adapter right before they start (`confidential_meeting_summary_is_local_only`,
   - AirPods connected then disconnected (`device_missing` fallback);
   - signal played on the selected output;
   - `steno-audio --list-devices`.
-  - Full list in `audio/StenoAudio/README.md`, items 16 to 20.
+  - Full list in `audio/KhairanAudio/README.md`, items 16 to 20.
 
 ### Design v2: to verify on a Mac
 - Native translucency: the sidebar at ~60% opacity over the "sidebar" material, legibility depending on the wallpaper, active or inactive window, and the transparent `#/tray` panel over the "popover" material (`tauri.conf.json`: `transparent`, `windowEffects`, `macOSPrivateApi`).

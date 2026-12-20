@@ -8,6 +8,6 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("steno-audio (Windows): on macOS use the Swift sidecar (audio/StenoAudio), on Linux steno-audio-linux.");
+    eprintln!("steno-audio (Windows): on macOS use the Swift sidecar (audio/KhairanAudio), on Linux steno-audio-linux.");
     std::process::exit(2);
 }
