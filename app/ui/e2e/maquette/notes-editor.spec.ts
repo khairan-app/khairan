@@ -267,3 +267,53 @@ test('a change made elsewhere while the body has the focus shows when the window
     .toBe('Relever les balises du port et du chenal. Mardi.');
   await expect(page.locator('[data-memo-conflict]')).toHaveCount(0);
 });
+
+test('find & replace, outline, word count, and axe on open tools (#1174)', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#/notes');
+  await expect(page.locator('main').getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  const id = await page.evaluate(() =>
+    (window as unknown as { __stenoMock: Mock }).__stenoMock.createMemo(
+      'Carnet Phare',
+      '# Introduction\nPoint phare avec [Phare](steno:meeting/phare-7).\n\n## Budget\nSuivi phare.',
+    ),
+  );
+  await page.goto(`/#/notes/${id}`);
+
+  // Word & character count visible at bottom of note.
+  await expect(page.locator('[data-note-stats]')).toContainText('mots');
+
+  // Outline button opens side panel listing the two headings.
+  await page.locator('[data-note-outline-toggle]').click();
+  const outline = page.locator('[data-note-outline]');
+  await expect(outline).toBeVisible();
+  await expect(outline.locator('[data-note-outline-item]')).toHaveCount(2);
+  await outline.locator('[data-note-outline-item="1"]').click();
+
+  // Open Find & Replace bar with Ctrl/Cmd+F, search "phare", check axe while both tools are open.
+  await page.keyboard.press('ControlOrMeta+f');
+  const findInput = page.locator('[data-note-find-input]');
+  await expect(findInput).toBeFocused();
+  await findInput.fill('phare');
+  await expect(page.locator('[data-note-find-count]')).toHaveText('1/3');
+
+  await page.locator('[data-note-replace-toggle]').click();
+  await page.addStyleTag({ content: '.shell::before { display: none !important; }' });
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.help} ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
+
+  // Replace all leaves `steno:meeting/phare-7` intact.
+  await page.locator('[data-note-replace-input]').fill('Fanal');
+  await page.locator('[data-note-replace-all]').click();
+  await expect
+    .poll(() => page.evaluate((i) => (window as unknown as { __stenoMock: Mock }).__stenoMock.memoBody(i), id))
+    .toBe('# Introduction\nPoint Fanal avec [Fanal](steno:meeting/phare-7).\n\n## Budget\nSuivi Fanal.');
+
+  // Escape closes find bar and returns focus to the editor, then Undo reverts all replacements at once.
+  await page.locator('[data-note-find-input]').press('Escape');
+  await expect(page.locator('[data-note-find-bar]')).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect
+    .poll(() => page.evaluate((i) => (window as unknown as { __stenoMock: Mock }).__stenoMock.memoBody(i), id))
+    .toBe('# Introduction\nPoint phare avec [Phare](steno:meeting/phare-7).\n\n## Budget\nSuivi phare.');
+});

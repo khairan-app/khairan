@@ -30,6 +30,17 @@
     run: (action: MemoAssistAction, targetLang?: string) => void;
   };
 
+  type FindControl = {
+    open: boolean;
+    toggle: () => void;
+  };
+
+  type OutlineControl = {
+    count: number;
+    open: boolean;
+    toggle: () => void;
+  };
+
   let {
     view,
     compact = false,
@@ -37,6 +48,8 @@
     dictate,
     rewrite,
     assist,
+    find,
+    outline,
   }: {
     view: EditorView | null;
     compact?: boolean;
@@ -44,6 +57,8 @@
     dictate?: DictateControl;
     rewrite?: RewriteControl;
     assist?: AssistControl;
+    find?: FindControl;
+    outline?: OutlineControl;
   } = $props();
 
   let assistOpen = $state(false);
@@ -265,6 +280,38 @@
       {/if}
     </div>
   {/if}
+  {#if find || (outline && outline.count > 0)}
+    <span class="fsep" aria-hidden="true"></span>
+  {/if}
+  {#if find}
+    <button
+      type="button"
+      class="fbtn"
+      class:active={find.open}
+      aria-pressed={find.open}
+      aria-label={t('Rechercher dans la note')}
+      title={`${t('Rechercher dans la note')} (${modKey}F)`}
+      data-note-find-toggle
+      onmousedown={(e) => e.preventDefault()}
+      onclick={find.toggle}
+    ><Icon name="search" size={14} /></button>
+  {/if}
+  {#if outline && outline.count > 0}
+    <button
+      type="button"
+      class="fbtn fdictate"
+      class:active={outline.open}
+      aria-expanded={outline.open}
+      aria-label={t('Plan de la note')}
+      title={t('Plan de la note')}
+      data-note-outline-toggle
+      onmousedown={(e) => e.preventDefault()}
+      onclick={outline.toggle}
+    >
+      <Icon name="sidebar" size={14} />
+      <span>{t('Plan')}</span>
+    </button>
+  {/if}
 </div>
 
 <svelte:window onclick={onAssistWindowClick} />
@@ -289,6 +336,7 @@
     cursor: pointer;
   }
   .fbtn:hover { background: var(--hover); color: var(--text); }
+  .fbtn.active { background: var(--accent-soft-2); color: var(--accent-text); }
   .fbtn:disabled { opacity: 0.5; cursor: default; }
   .fdictate { gap: 5px; padding: 0 8px; }
   .fdictate.recording { background: var(--err-soft); color: var(--err-text); font-weight: 600; }
