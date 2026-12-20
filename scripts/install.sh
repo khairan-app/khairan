@@ -25,7 +25,7 @@ LEGACY_REPO=NakileSolutions/Steno
 APP_DIR=${APP_DIR:-/Applications}
 BIN_DIR=${BIN_DIR:-$HOME/.local/bin}
 
-# Release keys: the key lines of crates/steno-core/release-signers (a test keeps them identical).
+# Release keys: the key lines of crates/khairan-core/release-signers (a test keeps them identical).
 RELEASE_SIGNERS='contact@getsteno.app namespaces="git,steno-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMAIevH2R7H67cal0qhf8Mq2mCukK9br0G6TkfNgHbws'
 # First version whose release carries SHA256SUMS.sig.
 FIRST_SIGNED=0.7.1

@@ -105,7 +105,7 @@ describe('apps de visio par défaut', () => {
     expect(callAppsFor('other')).toBe(MACOS_CALL_APPS);
     expect(LINUX_CALL_APPS.map((a) => a.id)).toEqual(['teams', 'slack', 'zoom', 'webex', 'discord', 'browser']);
     expect(LINUX_CALL_APPS.filter((a) => !a.enabled).map((a) => a.id)).toEqual(['browser']);
-    const rs = fs.readFileSync(path.resolve(__dirname, '../../../../../crates/steno-core/src/settings/audio.rs'), 'utf8');
+    const rs = fs.readFileSync(path.resolve(__dirname, '../../../../../crates/khairan-core/src/settings/audio.rs'), 'utf8');
     const block = rs.slice(rs.indexOf('const LINUX_BUNDLES'), rs.indexOf('fn is_macos_bundle'));
     for (const a of LINUX_CALL_APPS) {
       const line = block.slice(block.indexOf(`"${a.id}"`));
@@ -118,7 +118,7 @@ describe('apps de visio par défaut', () => {
     expect(callAppsFor('windows')).toBe(WINDOWS_CALL_APPS);
     expect(WINDOWS_CALL_APPS.map((a) => a.id)).toEqual(['teams', 'slack', 'zoom', 'webex', 'discord', 'browser']);
     expect(WINDOWS_CALL_APPS.filter((a) => !a.enabled).map((a) => a.id)).toEqual(['browser']);
-    const rs = fs.readFileSync(path.resolve(__dirname, '../../../../../crates/steno-core/src/settings/audio.rs'), 'utf8');
+    const rs = fs.readFileSync(path.resolve(__dirname, '../../../../../crates/khairan-core/src/settings/audio.rs'), 'utf8');
     const block = rs.slice(rs.indexOf('const WINDOWS_BUNDLES'));
     for (const a of WINDOWS_CALL_APPS) {
       const line = block.slice(block.indexOf(`("${a.id}"`));
@@ -326,7 +326,7 @@ describe('English interface defaults', () => {
   });
 
   it('the French default matches the core', () => {
-    const rs = fs.readFileSync(path.resolve(__dirname, '../../../../../crates/steno-core/src/settings/mod.rs'), 'utf8');
+    const rs = fs.readFileSync(path.resolve(__dirname, '../../../../../crates/khairan-core/src/settings/mod.rs'), 'utf8');
     expect(rs).toContain(`const DEFAULT_CONSENT_MESSAGE: &str = "${DEFAULT_CONSENT_MESSAGE}";`);
   });
 

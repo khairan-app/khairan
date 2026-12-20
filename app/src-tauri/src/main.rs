@@ -13,9 +13,9 @@ fn main() {
     }
     if args.get(1).map(|a| a == "policy-hook").unwrap_or(false) {
         let policy = args.get(2).map(std::path::PathBuf::from).unwrap_or_default();
-        std::process::exit(steno_core::policy::hook_entry(&policy));
+        std::process::exit(khairan_core::policy::hook_entry(&policy));
     }
-    steno_app_lib::run();
+    khairan_app_lib::run();
 }
 
 /// `steno-app --version` (or `-V`) prints the version and exits before any window, tray or

@@ -88,7 +88,7 @@ function silentWavUrl(seconds: number): string {
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
 }
 
-// Excerpt of the core list (`crates/steno-core/src/wake/forbidden_fr.txt`): neighbours of
+// Excerpt of the core list (`crates/khairan-core/src/wake/forbidden_fr.txt`): neighbours of
 // « Khairan », then of « Scribe » (the former default, still a possible wake word).
 const BANNED_VARIANTS: Record<string, string> = {
   stenographie: 'Mot courant en français (liste intégrée).',

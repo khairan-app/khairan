@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { plainLine, READ_CHARS, readLine } from '../plainLine';
 
-// The core's `plain_line` (`crates/steno-core/src/db/plain_line.rs`) follows the same cases.
+// The core's `plain_line` (`crates/khairan-core/src/db/plain_line.rs`) follows the same cases.
 type Case = { line: string; text: string };
 const cases: Case[] = JSON.parse(readFileSync(join(__dirname, '../../../../../fixtures/notes/plain-lines.json'), 'utf8'));
 

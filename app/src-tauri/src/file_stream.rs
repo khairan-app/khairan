@@ -5,7 +5,7 @@
 //! in the note; anything else as `application/octet-stream` with `Content-Disposition: attachment`.
 //! Every answer carries `X-Content-Type-Options: nosniff` and
 //! `Content-Security-Policy: sandbox; default-src 'none'`
-//! (`steno_core::memo_files::ServedFile::headers`): an HTML or SVG file never runs as a page with
+//! (`khairan_core::memo_files::ServedFile::headers`): an HTML or SVG file never runs as a page with
 //! the app's commands.
 
 use crate::AppState;

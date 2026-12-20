@@ -1,4 +1,4 @@
-// The TypeScript port of the core's reference match (`crates/steno-core/src/core/link_match.rs`,
+// The TypeScript port of the core's reference match (`crates/khairan-core/src/core/link_match.rs`,
 // `text::normalize`): the same vectors as the Rust tests, the cases shared with the core and the
 // fake backend (`fixtures/link-match/`), and the local narrowing of the `[[` menu.
 import { readFileSync } from 'node:fs';

@@ -73,7 +73,7 @@ export function searchNotes(all: IndexedNote[], phrases: SearchPhrase[]): { inde
 }
 
 /**
- * `steno_protocol::parse_rfc3339`: the instant of an RFC 3339 date, in whole seconds, or `null`
+ * `khairan_protocol::parse_rfc3339`: the instant of an RFC 3339 date, in whole seconds, or `null`
  * for anything else (a date without a time, a time without an offset). `T`, `t` or a space
  * between them; a leap second is read as the second before.
  */

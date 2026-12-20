@@ -1,5 +1,5 @@
 // Colour themes of the interface (`profile.color_theme`). The ids and the icon of each theme match
-// `COLOR_THEMES` in `crates/steno-core/src/settings/mod.rs`; the colours are in `app.css`
+// `COLOR_THEMES` in `crates/khairan-core/src/settings/mod.rs`; the colours are in `app.css`
 // (`:root[data-theme='…']`, light at the top level and dark inside the dark media query). Each theme
 // has a light and a dark version: the Appearance setting (`profile.theme`) chooses which.
 

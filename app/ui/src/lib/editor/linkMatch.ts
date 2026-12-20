@@ -1,4 +1,4 @@
-// The reference menu's match, as the core computes it (`crates/steno-core/src/core/link_match.rs`
+// The reference menu's match, as the core computes it (`crates/khairan-core/src/core/link_match.rs`
 // and `text::normalize`): every word typed is the start of a word of the title, without case,
 // accents and punctuation, with one typo tolerated in one word of 4 characters or more. The menu
 // uses it to narrow the core's last answer while the user types, instead of asking again.

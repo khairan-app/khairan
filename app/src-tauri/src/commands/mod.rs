@@ -20,10 +20,10 @@ pub(crate) use system::*;
 type R<T> = Result<T, String>;
 
 /// Cœur de l'app, pour lire la langue des réglages au moment de traduire une erreur.
-static CORE: std::sync::OnceLock<steno_core::core::Core> = std::sync::OnceLock::new();
+static CORE: std::sync::OnceLock<khairan_core::core::Core> = std::sync::OnceLock::new();
 
 /// Branche la traduction des erreurs des commandes sur les réglages du cœur.
-pub(crate) fn init(core: &steno_core::core::Core) {
+pub(crate) fn init(core: &khairan_core::core::Core) {
     let _ = CORE.set(core.clone());
 }
 
@@ -31,9 +31,9 @@ pub(crate) fn init(core: &steno_core::core::Core) {
 fn e(err: impl std::fmt::Display) -> String {
     let s = format!("{err:#}");
     // Without what the message quotes: a refusal may name confidential content (#1154).
-    tracing::warn!("commande en échec : {}", steno_core::i18n_messages::for_log(&s));
+    tracing::warn!("commande en échec : {}", khairan_core::i18n_messages::for_log(&s));
     match CORE.get() {
-        Some(core) => steno_core::i18n_messages::localize(core.settings().lang(), &s),
+        Some(core) => khairan_core::i18n_messages::localize(core.settings().lang(), &s),
         None => s,
     }
 }
@@ -43,7 +43,7 @@ fn er(err: anyhow::Error) -> String {
 }
 
 /// Error of a command whose failures the interface tells apart: the message, as [`e`] gives it,
-/// and a stable code (`steno_core::api::ApiError::code`), never the text. Serialized
+/// and a stable code (`khairan_core::api::ApiError::code`), never the text. Serialized
 /// `{ "message": "…", "code": "password_required" | "memo_conflict" | null }`.
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct CodedError {
@@ -60,10 +60,10 @@ impl From<String> for CodedError {
 /// [`er`], with the code of a protected `.steno` file read without its password, or of a note
 /// changed since the revision a change was made on.
 fn coded(err: anyhow::Error) -> CodedError {
-    let code = if steno_core::share::PasswordRequired::find(&err) {
-        Some(steno_core::share::PasswordRequired::CODE)
-    } else if steno_core::core::MemoConflict::find(&err) {
-        Some(steno_core::core::MemoConflict::CODE)
+    let code = if khairan_core::share::PasswordRequired::find(&err) {
+        Some(khairan_core::share::PasswordRequired::CODE)
+    } else if khairan_core::core::MemoConflict::find(&err) {
+        Some(khairan_core::core::MemoConflict::CODE)
     } else {
         None
     };

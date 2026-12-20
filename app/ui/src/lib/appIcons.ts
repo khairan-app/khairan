@@ -2,7 +2,7 @@
 // fountain-pen nib in negative space. `Logo.svelte` draws it, and `app/ui/scripts/app-icons.mjs`
 // renders each variant to `app/src-tauri/icons/variants/<id>.png`, the images the app puts in the
 // Dock (macOS) or on its windows (Linux). The ids match `APP_ICONS` in
-// `crates/steno-core/src/settings/mod.rs`. Erasable TypeScript only: the script imports this file
+// `crates/khairan-core/src/settings/mod.rs`. Erasable TypeScript only: the script imports this file
 // with Node's type stripping.
 
 /** The mark, in a 100 × 100 box: left page/petal, right page/petal, and nib slit + breather hole. */

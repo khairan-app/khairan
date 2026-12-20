@@ -68,14 +68,14 @@ describe('documents over the size limit', () => {
 
   it('uses the core’s limit and wording (context::MAX_FILE_BYTES)', () => {
     const root = path.resolve(__dirname, '../../../../..');
-    const rs = fs.readFileSync(path.join(root, 'crates/steno-core/src/context/mod.rs'), 'utf8');
+    const rs = fs.readFileSync(path.join(root, 'crates/khairan-core/src/context/mod.rs'), 'utf8');
     const m = rs.match(/pub const MAX_FILE_BYTES: usize = ([\d_ *]+);/);
     expect(m, 'MAX_FILE_BYTES in context/mod.rs').not.toBeNull();
     const core = m![1].split('*').reduce((n, f) => n * Number(f.trim().replaceAll('_', '')), 1);
     expect(MAX_DOCUMENT_BYTES).toBe(core);
     // The same refusal as the core's, in both languages.
     expect(rs).toContain('bail!("« {name} » dépasse {} Mo", MAX_FILE_BYTES / 1024 / 1024)');
-    const messages = fs.readFileSync(path.join(root, 'crates/steno-core/src/i18n_messages.rs'), 'utf8');
+    const messages = fs.readFileSync(path.join(root, 'crates/khairan-core/src/i18n_messages.rs'), 'utf8');
     expect(messages).toContain('("« {} » dépasse {} Mo", "“{}” exceeds {} MB")');
   });
 });

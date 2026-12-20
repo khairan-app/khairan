@@ -2,7 +2,7 @@
 //! `~/.config/autostart/Steno.desktop` on Linux) follows `profile.launch_at_login`, at start
 //! and whenever the settings are saved.
 
-use steno_core::core::Core;
+use khairan_core::core::Core;
 use tauri::AppHandle;
 use tauri_plugin_autostart::ManagerExt;
 

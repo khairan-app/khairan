@@ -39,7 +39,7 @@ const deltaE = (a: string, b: string) => Math.hypot(...oklab(hex(a)).map((v, i) 
 
 describe('app icons', () => {
   it('are the same list in the core and the interface: the theme\'s first, then the bundle\'s', () => {
-    const core = readFileSync(join(root, 'crates/steno-core/src/settings/mod.rs'), 'utf8');
+    const core = readFileSync(join(root, 'crates/khairan-core/src/settings/mod.rs'), 'utf8');
     const list = core.match(/pub const APP_ICONS: &\[&str\] = &\[([^\]]*)\]/)?.[1];
     expect([...(list ?? '').matchAll(/"([\w-]+)"/g)].map((m) => m[1])).toEqual([THEME_ICON, ...APP_ICONS.map((i) => i.id)]);
     expect(APP_ICONS[0].id).toBe(DEFAULT_APP_ICON);

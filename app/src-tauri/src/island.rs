@@ -17,10 +17,10 @@
 //! It is excluded from screen capture where macOS honours it; the transcript preview only shows
 //! on hover anyway.
 
+use khairan_core::events::{IslandState, LiveState, Notch};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use steno_core::events::{IslandState, LiveState, Notch};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 pub(crate) const LABEL: &str = "island";
@@ -290,7 +290,7 @@ mod tests {
 
     fn listening(state: &str) -> LiveState {
         let mut st = LiveState { state: state.into(), ..LiveState::default() };
-        st.meeting = Some(steno_core::model::Meeting {
+        st.meeting = Some(khairan_core::model::Meeting {
             id: "m".into(),
             title: Some("Weekly sync".into()),
             title_source: None,

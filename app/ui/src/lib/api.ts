@@ -342,7 +342,7 @@ export function startMeetingArgs(title?: string, inPerson = false, projectId?: n
 
 /**
  * Largest document attached to a meeting or a project: the core's `context::MAX_FILE_BYTES`
- * (crates/steno-core/src/context/mod.rs, contract §5, 20 MB). The core stays the authority;
+ * (crates/khairan-core/src/context/mod.rs, contract §5, 20 MB). The core stays the authority;
  * checking here first spares the WebView from reading and base64-encoding a file it would
  * refuse anyway. `document-size.test.ts` keeps both values equal.
  */

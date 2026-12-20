@@ -88,11 +88,11 @@ jobs:
         # function, no libssl or libcurl. `cargo test` only builds the crate's test harness: the
         # binary is built here. The self-test first proves the check fails on curl and getent.
         run: |
-          cargo build --locked -p steno-llm --bin steno-llm-runner
+          cargo build --locked -p khairan-llm --bin steno-llm-runner
           scripts/check-no-network.sh --self-test
           scripts/check-no-network.sh target/debug/steno-llm-runner
       - name: Search performance (500 meetings)
-        run: cargo test -p steno-core --release --locked --test perf -- --ignored
+        run: cargo test -p khairan-core --release --locked --test perf -- --ignored
       - name: e2e tests (mock + real via steno serve)
         working-directory: app/ui
         # The UI (npm run build) and target/debug/steno (cargo test) are already built above:
@@ -158,7 +158,7 @@ jobs:
         run: make sidecar-placeholder && cargo clippy --workspace --all-targets --locked -- -D warnings
       # The sidecar also builds without echo cancellation (`aec`, on by default).
       - name: clippy (Linux sidecar without its default features)
-        run: cargo clippy -p steno-audio-linux --no-default-features --all-targets --locked -- -D warnings
+        run: cargo clippy -p khairan-audio-linux --no-default-features --all-targets --locked -- -D warnings
       - name: rustdoc
         run: cargo doc --workspace --no-deps --locked
         env:
@@ -319,7 +319,7 @@ jobs:
           else
             echo "install=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^(audio/StenoAudio/|fixtures/protocol/|app/src-tauri/|app/ui/package(-lock)?\.json$|crates/steno-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(audio/StenoAudio/|fixtures/protocol/|app/src-tauri/|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
@@ -327,7 +327,7 @@ jobs:
           # app/src-tauri/ includes the installer's configuration (tauri.windows.conf.json,
           # windows/); the core's tests run install.ps1 and sign-release.sh.
           windows=false
-          if grep -qE '^(fixtures/(protocol|fake-bin)/|crates/steno-(core|protocol|cli|llm|audio-common|audio-windows)/|app/src-tauri/|app/ui/package(-lock)?\.json$|Makefile$|Cargo\.(toml|lock)$|\.cargo/|scripts/(install\.ps1|sign-release\.sh)$|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(fixtures/(protocol|fake-bin)/|crates/khairan-(core|protocol|cli|llm|audio-common|audio-windows)/|app/src-tauri/|app/ui/package(-lock)?\.json$|Makefile$|Cargo\.(toml|lock)$|\.cargo/|scripts/(install\.ps1|sign-release\.sh)$|\.github/workflows/ci\.yml$)' <<< "$files"; then
             windows=true
           fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
@@ -408,7 +408,7 @@ jobs:
   # placeholders that `bundle.externalBin` needs). The installer has a job of its own
   # (windows-installer, below). The CLI's acceptance tests run the fake agent CLIs
   # (fixtures/fake-bin, Python scripts) through copies of a small `.exe` launcher
-  # (crates/steno-cli/tests/support), with the runner's Python. Tests that drive a shell script
+  # (crates/khairan-cli/tests/support), with the runner's Python. Tests that drive a shell script
   # (fake sidecars, a test's own fake agent, release scripts) or check Unix behaviour (file
   # modes, signals) are `cfg(unix)`.
   # Not covered yet, each to be added here by the issue that makes it pass:
@@ -426,7 +426,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      PACKAGES: -p steno-protocol -p steno-llm -p steno-core -p steno-cli -p steno-audio-common -p steno-app
+      PACKAGES: -p khairan-protocol -p khairan-llm -p khairan-core -p khairan-cli -p khairan-audio-common -p khairan-app
     defaults:
       run:
         shell: bash
@@ -514,7 +514,7 @@ jobs:
           cargo build $PACKAGES --locked
           cargo test $PACKAGES --locked --no-fail-fast -- --skip agents::custom::tests
       # sherpa-onnx's prebuilt libraries use the static C runtime: the speech code is built with
-      # `+crt-static` and an explicit `--target` (crates/steno-audio-common/src/lib.rs), in its
+      # `+crt-static` and an explicit `--target` (crates/khairan-audio-common/src/lib.rs), in its
       # own target folder so that these flags do not rebuild everything above. Doctests are
       # built by rustdoc, which reads RUSTDOCFLAGS instead. `aec` is the echo cancellation
       # (sonora on Windows) that the sidecar turns on by default.
@@ -523,8 +523,8 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
           RUSTDOCFLAGS: -C target-feature=+crt-static
         run: |
-          cargo clippy -p steno-audio-common --features speech,aec --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
-          cargo test -p steno-audio-common --features speech,aec --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
+          cargo clippy -p khairan-audio-common --features speech,aec --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
+          cargo test -p khairan-audio-common --features speech,aec --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
       # The Windows sidecar links the speech code, so it takes the same flags and target folder.
       # Its default features include `aec`.
       - name: Windows audio sidecar (clippy, test)
@@ -532,8 +532,8 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
           RUSTDOCFLAGS: -C target-feature=+crt-static
         run: |
-          cargo clippy -p steno-audio-common -p steno-audio-windows --features steno-audio-common/speech,steno-audio-common/test-support --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
-          cargo test -p steno-audio-windows --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
+          cargo clippy -p khairan-audio-common -p khairan-audio-windows --features khairan-audio-common/speech,khairan-audio-common/test-support --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
+          cargo test -p khairan-audio-windows --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
 
   # The Windows installer (issue #971): the per-user NSIS bundle (tauri.windows.conf.json) that
   # release.yml's windows job builds, with the same commands, installed silently, installed again
@@ -574,7 +574,7 @@ jobs:
       - name: Sidecar placeholders and the CLI
         run: |
           make sidecar-placeholder
-          cargo build -p steno-cli --locked
+          cargo build -p khairan-cli --locked
       # As in release.yml, in the debug profile: the CLI goes next to the app.
       - name: Build the installer
         run: |

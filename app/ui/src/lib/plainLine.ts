@@ -1,5 +1,5 @@
 // One line of a note read as plain text, as the core reads it for lists and for the title of a note
-// without one (`plain_line`, `crates/steno-core/src/db/plain_line.rs`): the lists get it from the
+// without one (`plain_line`, `crates/khairan-core/src/db/plain_line.rs`): the lists get it from the
 // core already; the editor's own label, a search hit's excerpt and the fake backend (`mock.ts`) read
 // it here. Both follow the cases of `fixtures/notes/plain-lines.json`, and read a line in time
 // linear in its length, whatever it holds. Characters are code points, classes are Rust's

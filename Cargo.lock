@@ -2784,6 +2784,173 @@ dependencies = [
 ]
 
 [[package]]
+name = "khairan-app"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "dirs 7.0.0",
+ "khairan-core",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "khairan-audio-common"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "bzip2 0.5.2",
+ "crossbeam-channel",
+ "dirs 7.0.0",
+ "jiff 1.0.3",
+ "khairan-protocol",
+ "regex",
+ "serde_json",
+ "sha2 0.10.9",
+ "sherpa-onnx",
+ "sonora",
+ "symphonia",
+ "tar",
+ "tempfile",
+ "unicode-normalization",
+ "ureq",
+ "webrtc-audio-processing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "khairan-audio-linux"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "dirs 7.0.0",
+ "jiff 1.0.3",
+ "khairan-audio-common",
+ "khairan-protocol",
+ "libc",
+ "libpulse-binding",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "x11rb 0.14.0",
+]
+
+[[package]]
+name = "khairan-audio-windows"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "khairan-audio-common",
+ "khairan-protocol",
+ "serde_json",
+ "tempfile",
+ "wasapi",
+ "windows",
+ "windows-registry",
+]
+
+[[package]]
+name = "khairan-cli"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "clap",
+ "futures-util",
+ "jiff 1.0.3",
+ "khairan-core",
+ "khairan-protocol",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "toml",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "khairan-core"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "async-trait",
+ "base64 0.23.1",
+ "calamine",
+ "chacha20poly1305",
+ "dirs 7.0.0",
+ "ed25519-dalek",
+ "flate2",
+ "jiff 1.0.3",
+ "khairan-protocol",
+ "libc",
+ "pdf-extract",
+ "quick-xml",
+ "regex",
+ "rusqlite",
+ "rusqlite_migration",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "unicode-normalization",
+ "uuid",
+ "weezl 0.2.1",
+ "which",
+ "windows-sys 0.61.2",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "khairan-llm"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "llama-cpp-2",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "khairan-protocol"
+version = "1.2.0"
+dependencies = [
+ "jiff 1.0.3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4845,173 +5012,6 @@ name = "static_vcruntime"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
-
-[[package]]
-name = "steno-app"
-version = "1.2.0"
-dependencies = [
- "anyhow",
- "dirs 7.0.0",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "serde",
- "serde_json",
- "steno-core",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "steno-audio-common"
-version = "1.2.0"
-dependencies = [
- "anyhow",
- "bzip2 0.5.2",
- "crossbeam-channel",
- "dirs 7.0.0",
- "jiff 1.0.3",
- "regex",
- "serde_json",
- "sha2 0.10.9",
- "sherpa-onnx",
- "sonora",
- "steno-protocol",
- "symphonia",
- "tar",
- "tempfile",
- "unicode-normalization",
- "ureq",
- "webrtc-audio-processing",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "steno-audio-linux"
-version = "1.2.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "dirs 7.0.0",
- "jiff 1.0.3",
- "libc",
- "libpulse-binding",
- "rusqlite",
- "serde_json",
- "steno-audio-common",
- "steno-protocol",
- "tempfile",
- "ureq",
- "x11rb 0.14.0",
-]
-
-[[package]]
-name = "steno-audio-windows"
-version = "1.2.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "serde_json",
- "steno-audio-common",
- "steno-protocol",
- "tempfile",
- "wasapi",
- "windows",
- "windows-registry",
-]
-
-[[package]]
-name = "steno-cli"
-version = "1.2.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.23.1",
- "clap",
- "futures-util",
- "jiff 1.0.3",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "steno-core",
- "steno-protocol",
- "tempfile",
- "tokio",
- "tokio-stream",
- "tokio-util",
- "toml",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
-name = "steno-core"
-version = "1.2.0"
-dependencies = [
- "anyhow",
- "argon2",
- "async-trait",
- "base64 0.23.1",
- "calamine",
- "chacha20poly1305",
- "dirs 7.0.0",
- "ed25519-dalek",
- "flate2",
- "jiff 1.0.3",
- "libc",
- "pdf-extract",
- "quick-xml",
- "regex",
- "rusqlite",
- "rusqlite_migration",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "steno-protocol",
- "tempfile",
- "tokio",
- "tokio-util",
- "toml",
- "tracing",
- "unicode-normalization",
- "uuid",
- "weezl 0.2.1",
- "which",
- "windows-sys 0.61.2",
- "zeroize",
- "zip",
-]
-
-[[package]]
-name = "steno-llm"
-version = "1.2.0"
-dependencies = [
- "anyhow",
- "llama-cpp-2",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "steno-protocol"
-version = "1.2.0"
-dependencies = [
- "jiff 1.0.3",
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "string_cache"

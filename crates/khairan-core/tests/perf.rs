@@ -1,0 +1,807 @@
+//! Critère de performance (PLAN §2) : recherche plein texte sur 500 réunions < 200 ms.
+//! Lancement : `cargo test -p khairan-core --release --test perf -- --ignored --nocapture`.
+#![cfg(test)]
+
+use khairan_core::db::Db;
+use khairan_core::db::NewSegment;
+use khairan_core::model::{Meeting, MeetingFilter};
+use std::time::Instant;
+
+/// 500 meetings of 300 sentences and a summary each. Returns each meeting's id and the ids of its
+/// first two sentences.
+fn fill_500_meetings(db: &Db) -> Vec<(String, [i64; 2])> {
+    let words = [
+        "verrou",
+        "créneau",
+        "ms-booking",
+        "export",
+        "Brindille",
+        "saga",
+        "gateway",
+        "recette",
+        "latence",
+        "batch",
+        "monitor",
+        "ticket",
+        "migration",
+        "pagination",
+        "timeout",
+        "client",
+        "location",
+        "station",
+        "sprint",
+        "démo",
+    ];
+    let mut seed = 7u64;
+    let mut rnd = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    let mut meetings = Vec::new();
+    for m in 0..500 {
+        let id = format!("m{m:03}");
+        let mut first = [0; 2];
+        db.insert_meeting(&Meeting {
+            id: id.clone(),
+            title: Some(format!("Réunion {m}")),
+            title_source: None,
+            started_at: format!("2026-{:02}-{:02}T10:00:00+01:00", 1 + m % 12, 1 + m % 28),
+            ended_at: None,
+            status: "done".into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: None,
+        })
+        .unwrap();
+        for s in 0..300 {
+            // Vocabulaire réaliste : 3 000 mots courants + un terme métier par phrase.
+            let mut text: Vec<String> = (0..11).map(|_| format!("mot{}", rnd(3000))).collect();
+            text.insert(rnd(11), words[rnd(words.len())].to_string());
+            let segment = db
+                .insert_segment(&NewSegment {
+                    meeting_id: id.clone(),
+                    ts: "2026-01-01T10:00:00+01:00".into(),
+                    t0: Some(s as f64),
+                    t1: Some(s as f64 + 2.0),
+                    channel: if s % 2 == 0 { "me".into() } else { "them".into() },
+                    speaker: "Eux".into(),
+                    text: format!("Phrase {s} : {}", text.join(" ")),
+                    private: false,
+                    is_echo: false,
+                })
+                .unwrap();
+            if let Some(slot) = first.get_mut(s) {
+                *slot = segment.id;
+            }
+        }
+        db.save_report(&id, &format!("# Réunion {m}\n## Décisions\n- {}", words[m % 20]), None, None, false).unwrap();
+        meetings.push((id, first));
+    }
+    meetings
+}
+
+#[test]
+#[ignore]
+fn recherche_sur_500_reunions() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("perf.db")).unwrap();
+    let t = Instant::now();
+    fill_500_meetings(&db);
+    eprintln!("remplissage : {:?} (150 000 phrases)", t.elapsed());
+    for q in ["verrou de créneau", "Brindille", "ms-booking timeout", "pagination batch recette"] {
+        let t = Instant::now();
+        let hits = db.search(q, 100).unwrap();
+        let d1 = t.elapsed();
+        let t = Instant::now();
+        let list = db.list_meetings(&MeetingFilter { query: Some(q.into()), ..Default::default() }).unwrap();
+        let d2 = t.elapsed();
+        eprintln!("« {q} » : search {} résultats en {d1:?} ; liste filtrée {} réunions en {d2:?}", hits.len(), list.len());
+        assert!(d1.as_millis() < 200, "recherche trop lente : {d1:?}");
+        assert!(d2.as_millis() < 200, "liste filtrée trop lente : {d2:?}");
+    }
+}
+
+#[test]
+#[ignore]
+fn saving_a_note_with_2000_references() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let line = |n: usize| format!("Ligne {n} : voir [Note {n}](steno:note/{}) pour le détail de la recette.\n", n + 1);
+    let mut body: String = (1..=2000).map(line).collect();
+    while body.len() < 200_000 {
+        body.push_str("Du texte de remplissage sans aucun lien, pour peser sur le texte de la note.\n");
+    }
+    let memo = core.create_memo(MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+    for i in 0..5 {
+        let edited = body.replacen(&line(1000), &format!("Ligne 1000 modifiée {i} : voir [Note 1000](steno:note/1001).\n"), 1);
+        let t = Instant::now();
+        core.update_memo(memo.id, MemoInput { body: Some(edited), ..Default::default() }).unwrap();
+        let d = t.elapsed();
+        eprintln!("mise à jour d'une note de {} Ko, 2 000 références : {d:?}", body.len() / 1000);
+        assert!(d.as_millis() < 200, "enregistrement trop lent : {d:?}");
+    }
+}
+
+#[test]
+#[ignore]
+fn saving_a_note_of_distinct_short_links() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let link = |n: usize| format!("[a](steno:note/{n})\n");
+    let mut body = String::new();
+    let mut n = 1;
+    while body.len() < 1_000_000 {
+        body.push_str(&link(n));
+        n += 1;
+    }
+    let memo = core.create_memo(MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+    for i in 0..3 {
+        let edited = body.replacen(&link(500), &format!("[b{i}](steno:note/{})\n", n + i), 1);
+        let t = Instant::now();
+        core.update_memo(memo.id, MemoInput { body: Some(edited), ..Default::default() }).unwrap();
+        let d = t.elapsed();
+        eprintln!("mise à jour d'une note de {} Ko, {n} références distinctes : {d:?}", body.len() / 1000);
+        assert!(d.as_millis() < 1000, "enregistrement trop lent : {d:?}");
+    }
+}
+
+#[test]
+#[ignore]
+fn references_on_500_meetings() {
+    use khairan_core::core::{Core, MemoInput};
+    use khairan_core::model::NewAction;
+    use khairan_core::planning::Participant;
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("perf.db")).unwrap();
+    let t = Instant::now();
+    let meetings = fill_500_meetings(&db);
+    let core = Core::new(db, Default::default()).unwrap();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let first = ["Inès", "Paul", "Léa", "Hugo", "Zoé", "Jules", "Chloé", "Louis"];
+    let last = ["Garnier", "Mercier", "Martin", "Bernard", "Lambert", "Roux"];
+    for (m, (id, sentences)) in meetings.iter().enumerate() {
+        let owner = |i: usize| Some(if (m + i).is_multiple_of(2) { "Inès Garnier" } else { "Paul Mercier" }.to_string());
+        let actions: Vec<NewAction> =
+            (0..3).map(|i| NewAction { owner: owner(i), text: format!("Relire le budget {m}-{i}"), due: None }).collect();
+        let decisions = [format!("Valider la recette {m}"), format!("Garder le serveur Brindille {m}")];
+        core.db().replace_decisions_actions(id, &decisions, &actions).unwrap();
+        core.create_extract(id, &sentences[..1], None, Some(&format!("Le budget Cygne {m}"))).unwrap();
+        core.create_extract(id, &sentences[1..], None, None).unwrap();
+        let guests: Vec<Participant> = (0..3)
+            .map(|i| Participant {
+                name: format!("{} {}", first[(m + i) % first.len()], last[(m / 3 + i) % last.len()]),
+                email: None,
+                source: "calendar".into(),
+            })
+            .collect();
+        core.set_participants(id, &guests).unwrap();
+    }
+    for n in 0..1000 {
+        let (title, body) = if n % 5 == 0 {
+            (String::new(), format!("Point budget du jour {n}\nla suite de la note"))
+        } else {
+            (format!("Budget Cygne {n}"), "Une note de travail.".to_string())
+        };
+        let project_id = (n % 3 == 0).then_some(cygne);
+        core.create_memo(MemoInput { title: Some(title), body: Some(body), project_id: Some(project_id), ..Default::default() }).unwrap();
+    }
+    eprintln!("fill: {:?} (500 meetings, 1,000 notes)", t.elapsed());
+    for q in ["", "bud", "budjet cygne", "ines", "réunion 42"] {
+        let t = Instant::now();
+        let found = core.find_link_targets(q, None, Some(cygne), None).unwrap();
+        let d = t.elapsed();
+        eprintln!("« {q} »: find_link_targets, {} targets in {d:?}", found.len());
+        assert!(!found.is_empty(), "{q}");
+        assert!(d.as_millis() < 50, "autocomplete too slow: {d:?}");
+    }
+}
+
+// ------------------------------------------------------------------ notes (#1111)
+
+/// Made-up vocabulary of the notes' text.
+const NOTE_WORDS: [&str; 24] = [
+    "recette",
+    "budget",
+    "nouvelle",
+    "maquette",
+    "relecture",
+    "planning",
+    "Brindille",
+    "Hublot",
+    "Cygne",
+    "livraison",
+    "devis",
+    "atelier",
+    "notre",
+    "chantier",
+    "jalon",
+    "lot",
+    "export",
+    "écran",
+    "palier",
+    "noyau",
+    "suivi",
+    "retour",
+    "nombre",
+    "version",
+];
+
+/// A tiny deterministic generator: the same fixture on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 33) as usize % n
+    }
+}
+
+/// Lines of made-up words appended to `text` until it holds at least `bytes` bytes.
+fn pad_with_words(text: &mut String, bytes: usize, rng: &mut Rng) {
+    while text.len() < bytes {
+        let line: Vec<&str> = (0..12).map(|_| NOTE_WORDS[rng.below(NOTE_WORDS.len())]).collect();
+        text.push_str(&line.join(" "));
+        text.push_str(".\n");
+    }
+}
+
+/// What [`fill_10k_notes`] made: a 4 KB note, the 1 MiB one and the projects.
+struct NotesFixture {
+    small: i64,
+    big: i64,
+    projects: Vec<i64>,
+    /// The note references of `big`, in text order.
+    big_refs: Vec<i64>,
+}
+
+/// 10,000 notes of about 4 KB (20 % untitled, 30 % in 3 projects), each citing two earlier notes
+/// and a project; 20 of them of 200 KB; then one of 1 MiB with 2,000 references.
+fn fill_10k_notes(core: &khairan_core::core::Core) -> NotesFixture {
+    use khairan_core::core::MemoInput;
+    let projects: Vec<i64> = ["Cygne", "Hublot", "Brindille"].iter().map(|p| core.create_project(p).unwrap().project.id).collect();
+    let mut rng = Rng(11);
+    let mut ids: Vec<i64> = Vec::with_capacity(10_000);
+    for n in 0..10_000usize {
+        let title = if n % 5 == 0 { String::new() } else { format!("Note {n} {}", NOTE_WORDS[n % NOTE_WORDS.len()]) };
+        let project_id = (n % 10 < 3).then(|| projects[n % 3]);
+        let mut body = format!("Point {n} sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]);
+        if !ids.is_empty() {
+            let (a, b) = (ids[rng.below(ids.len())], ids[rng.below(ids.len())]);
+            let p = projects[rng.below(projects.len())];
+            body.push_str(&format!("Voir [Note {a}](steno:note/{a}) et [Note {b}](steno:note/{b}), projet [P](steno:project/{p}).\n"));
+        }
+        let size = if n % 500 == 250 { 200_000 } else { 4_000 };
+        pad_with_words(&mut body, size, &mut rng);
+        let memo = core.create_memo(MemoInput { title: Some(title), body: Some(body), project_id: Some(project_id), ..Default::default() });
+        ids.push(memo.unwrap().id);
+    }
+    let big_refs: Vec<i64> = (0..2000).map(|k| ids[k * 5 + 1]).collect();
+    let mut body: String = big_refs.iter().enumerate().map(|(k, id)| format!("Ligne {k} : voir [Note {id}](steno:note/{id}).\n")).collect();
+    pad_with_words(&mut body, 1_040_000, &mut rng);
+    let big = core.create_memo(MemoInput { title: Some("Grand cahier".into()), body: Some(body), ..Default::default() }).unwrap().id;
+    NotesFixture { small: ids[5001], big, projects, big_refs }
+}
+
+/// Runs a read `runs` times, prints each time, and fails when even the fastest run took
+/// `budget_ms` or more: a shared CI machine can stall one run, a slow path stalls them all.
+fn best_of<T>(what: &str, budget_ms: u128, runs: usize, mut f: impl FnMut() -> T) -> T {
+    let mut best = None;
+    let mut out = None;
+    for _ in 0..runs {
+        let t = Instant::now();
+        out = Some(f());
+        let d = t.elapsed();
+        eprintln!("{what}: {d:?} (budget {budget_ms} ms, best of {runs})");
+        best = Some(best.map_or(d, |b: std::time::Duration| b.min(d)));
+    }
+    let (Some(best), Some(out)) = (best, out) else { unreachable!("runs is at least 1") };
+    assert!(best.as_millis() < budget_ms, "{what} too slow: best {best:?}, budget {budget_ms} ms");
+    out
+}
+
+/// Runs `f`, prints how long it took, and fails when it took `budget_ms` or more.
+fn timed<T>(what: &str, budget_ms: u128, f: impl FnOnce() -> T) -> T {
+    let t = Instant::now();
+    let out = f();
+    let d = t.elapsed();
+    eprintln!("{what}: {d:?} (budget {budget_ms} ms)");
+    assert!(d.as_millis() < budget_ms, "{what} too slow: {d:?}, budget {budget_ms} ms");
+    out
+}
+
+#[test]
+#[ignore]
+fn ten_thousand_notes_stay_fast() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    use khairan_core::model::{LinkKind, LinkRef, MemoFilter};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let t = Instant::now();
+    let fx = fill_10k_notes(&core);
+    eprintln!("fill: {:?} (10,000 notes, 20 of 200 KB, one of 1 MiB)", t.elapsed());
+
+    for (limit, budget) in [(50, 10), (200, 30)] {
+        let page = best_of(&format!("list_memo_summaries limit {limit}"), budget, 3, || {
+            core.list_memo_summaries(&MemoFilter { limit: Some(limit), ..Default::default() }).unwrap()
+        });
+        assert_eq!(page.memos.len(), usize::try_from(limit).unwrap());
+        let json = serde_json::to_vec(&page).unwrap().len();
+        eprintln!("  JSON of the page: {json} bytes");
+        assert!(json < 300_000, "page of {limit}: {json} bytes");
+    }
+    for &p in &fx.projects {
+        let page = best_of("list_memo_summaries limit 50, one project", 10, 3, || {
+            core.list_memo_summaries(&MemoFilter { project_id: Some(p), limit: Some(50), ..Default::default() }).unwrap()
+        });
+        assert_eq!(page.memos.len(), 50);
+    }
+    // A one- or two-letter query matches almost every note, so ranking it reads far more rows:
+    // about 30 ms here and about four times that on a slow CI runner, hence its wider budget.
+    for (q, budget) in [("recette budget", 100), ("no", 250), ("n", 250), ("point 42", 100)] {
+        let page = best_of(&format!("ranked search « {q} »"), budget, 3, || {
+            core.list_memo_summaries(&MemoFilter { query: Some(q.into()), ranked: true, ..Default::default() }).unwrap()
+        });
+        eprintln!("  {} shown of {}", page.memos.len(), page.total);
+        assert!(!page.memos.is_empty(), "{q}");
+    }
+
+    // Each edit writes a body the note did not have yet, so no run is a no-op.
+    let small = core.memo(fx.small).unwrap().body;
+    let mut i = 0;
+    best_of("edit of a 4 KB note", 20, 3, || {
+        i += 1;
+        core.update_memo(fx.small, MemoInput { body: Some(format!("{small}Retouche {i}.\n")), ..Default::default() }).unwrap()
+    });
+    best_of("edit of a 4 KB note adding a reference", 20, 3, || {
+        i += 1;
+        let body = format!("{small}Retouche {i} [x](steno:note/1).\n");
+        core.update_memo(fx.small, MemoInput { body: Some(body), ..Default::default() }).unwrap()
+    });
+
+    let big = core.memo(fx.big).unwrap().body;
+    let line = format!("Ligne 1000 : voir [Note {id}](steno:note/{id}).\n", id = fx.big_refs[1000]);
+    assert!(big.contains(&line));
+    let mut edited = (0..3).map(|i| big.replacen(&line, &format!("Ligne 1000 modifiée {i} : voir [Note 1](steno:note/1).\n"), 1));
+    best_of("body edit of the 1 MiB note", 300, 3, || {
+        let Some(body) = edited.next() else { unreachable!("one edited body per run") };
+        core.update_memo(fx.big, MemoInput { body: Some(body), ..Default::default() }).unwrap()
+    });
+    let mut i = 0;
+    best_of("title-only edit of the 1 MiB note", 50, 3, || {
+        i += 1;
+        core.update_memo(fx.big, MemoInput { title: Some(format!("Grand cahier {i}")), ..Default::default() }).unwrap()
+    });
+
+    let refs: Vec<LinkRef> = fx.big_refs.iter().take(500).map(|id| LinkRef { kind: LinkKind::Note, target: id.to_string() }).collect();
+    let resolved = best_of("resolve_links, 500 references", 30, 3, || core.resolve_links(&refs).unwrap());
+    assert_eq!(resolved.len(), 500);
+    let md = best_of("export_memo of the 1 MiB note", 200, 3, || core.export_memo(fx.big).unwrap());
+    assert!(md.len() > 1_000_000);
+    // `[[` among the 10,001 notes (#1147): scored in the database on the stored title keys.
+    for q in ["", "note", "budjet", "note 4242 recette", "zz"] {
+        let found = best_of(&format!("[[ « {q} », 10,001 notes"), 50, 3, || {
+            core.find_link_targets(q, Some(&[LinkKind::Note]), Some(fx.projects[0]), None).unwrap()
+        });
+        assert_eq!(found.is_empty(), q == "zz", "{q}");
+    }
+    // The global search, which reads the notes too (#1147). Its cost is the snippets: each reads
+    // its note's whole text, about 15 ms for each of the 20 notes of 200 KB that two common words
+    // bring into the 100 kept (about 330 ms here; 60 ms without them).
+    for (q, budget) in [("recette budget", 2000), ("point 4242", 100)] {
+        let hits = best_of(&format!("global search « {q} », 10,001 notes"), budget, 3, || core.db().search(q, 100).unwrap());
+        assert!(!hits.is_empty(), "{q}");
+    }
+    let page = best_of("MCP page at offset 5,000 (public only)", 50, 3, || {
+        core.db().list_memo_summaries(&MemoFilter { public_only: true, offset: Some(5000), limit: Some(51), ..Default::default() }).unwrap()
+    });
+    assert_eq!(page.len(), 51);
+    timed("reindex_all_memos of the 10,001 notes", 5000, || core.db().reindex_all_memos().unwrap());
+}
+
+#[test]
+#[ignore]
+fn autocomplete_among_2000_untitled_50kb_notes() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    use khairan_core::model::LinkKind;
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let mut rng = Rng(5);
+    let t = Instant::now();
+    for n in 0..2000 {
+        let mut body = format!("Point {n} du jour sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]);
+        pad_with_words(&mut body, 50_000, &mut rng);
+        core.create_memo(MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    }
+    eprintln!("fill: {:?} (2,000 untitled notes of 50 KB)", t.elapsed());
+    for q in ["", "point", "pont", "point 42"] {
+        let found = best_of(&format!("[[ « {q} »"), 50, 3, || core.find_link_targets(q, Some(&[LinkKind::Note]), None, None).unwrap());
+        assert!(!found.is_empty(), "{q}");
+    }
+}
+
+// ------------------------------------------------------------------ people in the `@` menu (#1116)
+
+/// 5,000 meetings, each with 4 guests out of 2,000 made-up people and 2 actions owned by them.
+fn fill_5000_meetings_2000_people(core: &khairan_core::core::Core) {
+    use khairan_core::model::NewAction;
+    use khairan_core::planning::Participant;
+    let first = ["Inès", "Paul", "Léa", "Hugo", "Zoé", "Jules", "Chloé", "Louis", "Maël", "Nina"];
+    let person = |n: usize| format!("{} Martin{}", first[n % first.len()], n / first.len());
+    let mut rng = Rng(11);
+    for m in 0..5000 {
+        let id = format!("p{m:04}");
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id.clone(),
+                title: Some(format!("Point {m}")),
+                title_source: None,
+                started_at: format!("20{:02}-{:02}-{:02}T10:00:00+01:00", 20 + m / 400, 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        let guests: Vec<Participant> =
+            (0..4).map(|_| Participant { name: person(rng.below(2000)), email: None, source: "calendar".into() }).collect();
+        core.set_participants(&id, &guests).unwrap();
+        let actions: Vec<NewAction> =
+            (0..2).map(|i| NewAction { owner: Some(person(rng.below(2000))), text: format!("Relire {m}-{i}"), due: None }).collect();
+        core.db().replace_decisions_actions(&id, &[], &actions).unwrap();
+    }
+}
+
+#[test]
+#[ignore]
+fn people_menu_among_5000_meetings() {
+    use khairan_core::model::{LinkKind, LinkRef};
+    use khairan_core::planning::Participant;
+    let dir = tempfile::tempdir().unwrap();
+    let core = khairan_core::core::Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let t = Instant::now();
+    fill_5000_meetings_2000_people(&core);
+    eprintln!("fill: {:?} (5,000 meetings, 2,000 people)", t.elapsed());
+    let people = |q: &str| core.find_link_targets(q, Some(&[LinkKind::Person]), None, None).unwrap();
+    // The first `@` after a change reads every name once (about 27 ms here)…
+    let found = timed("@ « i », people read again", 200, || people("i"));
+    assert_eq!(found.len(), 20);
+    // …then each key only scores them (about 0.15 ms here; 27 ms before #1116).
+    for q in ["in", "ine", "inès mar", "zz"] {
+        best_of(&format!("@ « {q} », people"), 10, 3, || people(q));
+        // Every kind: meetings, notes, extracts… (about 12 ms here).
+        best_of(&format!("@ « {q} », every kind"), 100, 3, || core.find_link_targets(q, None, None, None).unwrap());
+    }
+    // A note citing a person, saved again and again: its chips resolve from the people already
+    // read, the save does not read every name again (#1147; about 29 ms each before).
+    use khairan_core::core::MemoInput;
+    let seen = people("ines").into_iter().next().unwrap();
+    let person = LinkRef { kind: LinkKind::Person, target: seen.target.clone() };
+    let cite = |more: &str| format!("[{}](steno:person/{}){more}", seen.title, seen.target);
+    let memo = core.create_memo(MemoInput { body: Some(cite("")), ..Default::default() }).unwrap();
+    timed("resolve_links of a person, people read again", 200, || core.resolve_links(std::slice::from_ref(&person)).unwrap());
+    let mut i = 0;
+    let resolved = best_of("note autosave, then resolve_links of a person", 5, 5, || {
+        i += 1;
+        let body = cite(&format!(" retouche {i}"));
+        core.update_memo(memo.id, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+        core.resolve_links(std::slice::from_ref(&person)).unwrap()
+    });
+    assert_eq!(resolved[0].title.as_deref(), Some(seen.title.as_str()));
+    // A sentence of a meeting (no action of its speaker) leaves them read too.
+    let mut s = 0;
+    best_of("a sentence said, then resolve_links of a person", 5, 5, || {
+        s += 1;
+        core.db()
+            .insert_segment(&NewSegment {
+                meeting_id: "p4999".into(),
+                ts: "2026-03-12T10:01:00+01:00".into(),
+                t0: Some(f64::from(s)),
+                t1: Some(f64::from(s) + 1.0),
+                channel: "them".into(),
+                speaker: "Eux".into(),
+                text: format!("Phrase {s}."),
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        core.resolve_links(std::slice::from_ref(&person)).unwrap()
+    });
+    // A name added since is found at once.
+    core.set_participants("p0000", &[Participant { name: "Ophélie Zébulon".into(), email: None, source: "calendar".into() }]).unwrap();
+    let found = timed("@ « zébu », after a change", 200, || people("zébu"));
+    assert_eq!(found.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Ophélie Zébulon"]);
+}
+
+// ------------------------------------------------------------------ old targets in `[[` and `@` (#1155)
+
+/// `[[` and `@` filter every meeting, extract, action and decision by the query in the database,
+/// then keep the best of each kind: the oldest of 10,000 meetings is found as fast as the newest.
+#[test]
+#[ignore]
+fn old_targets_among_10000_meetings() {
+    use khairan_core::model::{LinkKind, NewAction};
+    let dir = tempfile::tempdir().unwrap();
+    let core = khairan_core::core::Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let t = Instant::now();
+    for m in 0..10_000 {
+        let id = format!("m{m:05}");
+        let title = if m == 0 { "Bail du dépôt".to_string() } else { format!("Point budget {m}") };
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id.clone(),
+                title: Some(title),
+                title_source: None,
+                started_at: format!("20{:02}-{:02}-{:02}T10:00:00+01:00", 10 + m / 400, 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        let said = if m == 0 { "Le propriétaire veut renégocier le loyer.".to_string() } else { format!("On relit le budget {m}.") };
+        let s = core
+            .db()
+            .insert_segment(&NewSegment {
+                meeting_id: id.clone(),
+                ts: "2026-03-12T10:01:00+01:00".into(),
+                t0: Some(60.0),
+                t1: Some(64.0),
+                channel: "them".into(),
+                speaker: "Eux-1".into(),
+                text: said,
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        let word = if m == 0 { "bail" } else { "budget" };
+        core.create_extract(&id, &[s.id], None, Some(&format!("Le {word} {m}"))).unwrap();
+        core.create_extract(&id, &[s.id], None, None).unwrap();
+        let actions: Vec<NewAction> =
+            (0..3).map(|i| NewAction { owner: None, text: format!("Relire le {word} {m}-{i}"), due: None }).collect();
+        let decisions = [format!("Valider le {word} {m}"), format!("Geler le {word} {m}")];
+        core.db().replace_decisions_actions(&id, &decisions, &actions).unwrap();
+    }
+    eprintln!("fill: {:?} (10,000 meetings, 20,000 extracts, 30,000 actions, 20,000 decisions)", t.elapsed());
+    let kinds = [LinkKind::Meeting, LinkKind::Extract, LinkKind::Action, LinkKind::Decision];
+    for (q, oldest) in [("", false), ("bail", true), ("baill", true), ("renegocier", true), ("budjet 9999", false), ("zz", false)] {
+        // About 45 ms with nothing typed and 55 ms with a word on a recent Mac; a CI runner is about
+        // four times slower (its fill above takes about 20 s, against 4 s). The budget catches a
+        // regression of an order of magnitude (reading every extract's sentences, say), not noise.
+        let found =
+            best_of(&format!("[[ « {q} », 10,000 meetings"), 400, 3, || core.find_link_targets(q, Some(&kinds), None, None).unwrap());
+        let of_oldest =
+            |t: &khairan_core::model::LinkTarget| t.target.starts_with("m00000") || t.meeting.as_deref() == Some("Bail du dépôt");
+        assert_eq!(found.iter().any(of_oldest), oldest, "{q}");
+        assert_eq!(found.is_empty(), q == "zz", "{q}");
+    }
+}
+
+// ------------------------------------------------------------------ 50,000 notes (#1147)
+
+/// 50,000 notes of about 600 bytes (20 % untitled, 30 % in 3 projects), each citing nine earlier
+/// notes and a project: about 500,000 references. The last 5,000 are confidential, and cited by
+/// none (a citer would be confidential too). Written straight into the database by another
+/// connection, as an older version left them (no reference indexed, no first line, markers
+/// removed), so that [`Db::open`] runs the one-time reindex on them. Returns the database's path.
+fn write_50k_unindexed_notes(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("perf.db");
+    drop(Db::open(&path).unwrap());
+    let mut c = rusqlite::Connection::open(&path).unwrap();
+    let t = c.transaction().unwrap();
+    for name in ["Cygne", "Hublot", "Brindille"] {
+        t.execute(
+            "INSERT INTO projects (name, created_at, updated_at) VALUES (?1, '2026-01-05T09:00:00Z', '2026-01-05T09:00:00Z')",
+            [name],
+        )
+        .unwrap();
+    }
+    let projects: Vec<i64> =
+        t.prepare("SELECT id FROM projects ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let mut rng = Rng(23);
+    {
+        let mut memo =
+            t.prepare("INSERT INTO memos (title, project_id, confidential, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)").unwrap();
+        let mut body = t.prepare("INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1, ?2, '')").unwrap();
+        for n in 0..50_000usize {
+            let title = if n % 5 == 0 { String::new() } else { format!("Note {n} {}", NOTE_WORDS[n % NOTE_WORDS.len()]) };
+            let project = (n % 10 < 3).then(|| projects[n % 3]);
+            let at = format!("2026-{:02}-{:02}T{:02}:{:02}:00+01:00", 1 + n / 5000, 1 + n % 28, n % 24, n % 60);
+            memo.execute(rusqlite::params![title, project, n >= 45_000, at]).unwrap();
+            let id = i64::try_from(n).unwrap() + 1;
+            let mut text = format!("Point {n} sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]);
+            if n > 0 {
+                for _ in 0..9 {
+                    let to = 1 + rng.below(n.min(45_000));
+                    text.push_str(&format!("Voir [Note {to}](steno:note/{to}).\n"));
+                }
+            }
+            let p = projects[rng.below(projects.len())];
+            text.push_str(&format!("Projet [P](steno:project/{p}).\n"));
+            pad_with_words(&mut text, 600, &mut rng);
+            body.execute(rusqlite::params![id, text]).unwrap();
+        }
+    }
+    t.execute("DELETE FROM runtime WHERE key IN ('memo_summaries_indexed', 'memo_links_indexed', 'memo_lines_plain')", []).unwrap();
+    t.commit().unwrap();
+    path
+}
+
+/// 50,000 notes and about 500,000 references (#1147): the one-time reindex never keeps another
+/// process waiting long, then a list page, a search, a note opened, saved with a new reference,
+/// made confidential, and `[[`, each within its budget whatever the number of references.
+#[test]
+#[ignore]
+fn fifty_thousand_notes_stay_fast() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    use khairan_core::model::{LinkKind, MemoFilter};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let t = Instant::now();
+    let path = write_50k_unindexed_notes(dir.path());
+    eprintln!("fill: {:?} (50,000 notes written as an older version left them)", t.elapsed());
+
+    // Another process writes while the one-time reindex runs: none of its writes waits long.
+    let reindexing = std::sync::Arc::new(AtomicBool::new(true));
+    let writer = {
+        let (path, reindexing) = (path.clone(), reindexing.clone());
+        std::thread::spawn(move || {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.pragma_update(None, "busy_timeout", 5000).unwrap();
+            let (mut longest, mut writes, mut refused) = (std::time::Duration::ZERO, 0, 0);
+            while reindexing.load(Ordering::Relaxed) {
+                let t = Instant::now();
+                let written = c.execute(
+                    "INSERT INTO runtime (key, value, updated_at) VALUES ('perf_other_process', ?1, '2026-01-05T09:00:00Z') \
+                     ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    [writes.to_string()],
+                );
+                longest = longest.max(t.elapsed());
+                writes += 1;
+                // « database is locked » once its `busy_timeout` is over.
+                refused += usize::from(written.is_err());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            (longest, writes, refused)
+        })
+    };
+    let db = timed("Db::open with the one-time reindex of 50,000 notes", 60_000, || Db::open(&path).unwrap());
+    reindexing.store(false, Ordering::Relaxed);
+    let (longest, writes, refused) = writer.join().unwrap();
+    eprintln!("  another process wrote {writes} times meanwhile ({refused} refused), its longest wait {longest:?}");
+    assert_eq!(refused, 0, "another process could not write during the reindex");
+    assert!(longest.as_millis() < 1500, "another process waited {longest:?} for the reindex");
+    let core = Core::new(db, CoreOptions::default()).unwrap();
+    let links: i64 = {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.query_row("SELECT count(*) FROM memo_links", [], |r| r.get(0)).unwrap()
+    };
+    eprintln!("  {links} references indexed");
+    assert!(links > 450_000, "{links}");
+
+    let page = best_of("list_memo_summaries limit 50, 50,000 notes", 10, 3, || {
+        core.list_memo_summaries(&MemoFilter { limit: Some(50), ..Default::default() }).unwrap()
+    });
+    assert_eq!(page.memos.len(), 50);
+    for (q, budget) in [("recette budget", 250), ("point 42424", 100)] {
+        let page = best_of(&format!("ranked search « {q} », 50,000 notes"), budget, 3, || {
+            core.list_memo_summaries(&MemoFilter { query: Some(q.into()), ranked: true, ..Default::default() }).unwrap()
+        });
+        assert!(!page.memos.is_empty(), "{q}");
+        let hits = best_of(&format!("global search « {q} », 50,000 notes"), budget, 3, || core.db().search(q, 100).unwrap());
+        assert!(!hits.is_empty(), "{q}");
+    }
+    for q in ["", "note 4242", "budjet"] {
+        let found = best_of(&format!("[[ « {q} », 50,000 notes"), 100, 3, || {
+            core.find_link_targets(q, Some(&[LinkKind::Note]), None, None).unwrap()
+        });
+        assert!(!found.is_empty(), "{q}");
+    }
+    let note = best_of("open a note, 50,000 notes", 5, 3, || core.memo(25_000).unwrap());
+    // Each save adds a reference the note did not have: the spread runs (it read every reference
+    // before #1147, whatever the change).
+    let mut i = 0;
+    best_of("save adding a reference, 50,000 notes", 5, 5, || {
+        i += 1;
+        let body = format!("{}\nVoir aussi [Note {i}](steno:note/{i}).\n", note.body);
+        core.update_memo(25_000, MemoInput { body: Some(body), ..Default::default() }).unwrap()
+    });
+    // Recent public notes have few citers: each made confidential flags them, and their citers.
+    let mut id = 45_000;
+    best_of("a note made confidential, 50,000 notes", 5, 5, || {
+        id -= 1;
+        core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap()
+    });
+}
+
+// ------------------------------------------------------------------ « Cité dans » (#1094)
+
+/// « Cité dans » reads a page of citing notes from the `(kind, target)` index, and only the bodies
+/// of that page, around their reference, in the database: a project cited by 5,000 notes of 4 KB
+/// and 20 of 1 MiB (the most recent, cited at their end), a meeting whose 1,000 actions are each
+/// cited, and a person cited under three merged spellings.
+#[test]
+#[ignore]
+fn backlinks_of_a_project_a_meeting_and_a_person() {
+    use khairan_core::core::{Core, MemoInput};
+    use khairan_core::model::{LinkKind, LinkRef, NewAction};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let project = core.create_project("Cygne").unwrap().project.id;
+    let meeting = "2026-03-12-1000-point-budget";
+    core.db()
+        .insert_meeting(&Meeting {
+            id: meeting.into(),
+            title: Some("Point budget".into()),
+            title_source: None,
+            started_at: "2026-03-12T10:00:00+01:00".into(),
+            ended_at: None,
+            status: "done".into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: None,
+        })
+        .unwrap();
+    let spellings = ["Inès Garnier", "Inès G", "I Garnier"];
+    let mut actions: Vec<NewAction> = (0..1000).map(|i| NewAction { owner: None, text: format!("Relire le lot {i}"), due: None }).collect();
+    actions.extend(spellings.iter().map(|s| NewAction { owner: Some((*s).into()), text: "Prévenir".into(), due: None }));
+    core.db().replace_decisions_actions(meeting, &[], &actions).unwrap();
+    let action_ids: Vec<i64> = core.db().actions(meeting).unwrap().iter().map(|a| a.id).collect();
+    core.merge_people("ines garnier", "ines g").unwrap();
+    core.merge_people("ines garnier", "i garnier").unwrap();
+
+    let t = Instant::now();
+    let mut rng = Rng(7);
+    let create = |body: String| core.create_memo(MemoInput { body: Some(body), ..Default::default() }).unwrap().id;
+    for n in 0..5000usize {
+        let person = spellings[n % 3];
+        let mut body = format!(
+            "Point {n} : [Cygne](steno:project/{project}), [lot](steno:action/{meeting}/{}) et [{person}](steno:person/{}).\n",
+            action_ids[n % 1000],
+            person.replace(' ', "%20").replace('è', "%C3%A8"),
+        );
+        pad_with_words(&mut body, 4_000, &mut rng);
+        create(body);
+    }
+    for _ in 0..20 {
+        let mut body = String::new();
+        pad_with_words(&mut body, 1_040_000, &mut rng);
+        body.push_str(&format!("Enfin, voir [Cygne](steno:project/{project}).\n"));
+        create(body);
+    }
+    eprintln!("fill: {:?} (5,000 notes of 4 KB, 20 of 1 MiB)", t.elapsed());
+
+    let list = |kind: LinkKind, target: &str| core.list_backlinks(&LinkRef { kind, target: target.into() }, None, None).unwrap();
+    // About 80 ms on a recent Mac (20 bodies of 1 MiB searched by `instr`, about 4 ms each); a CI
+    // runner is about four times slower. The budget catches reading every citing body (5,020 of
+    // them), not noise.
+    let page = best_of("« Cité dans » of a project, first page (20 notes of 1 MiB)", 1_000, 3, || {
+        list(LinkKind::Project, &project.to_string())
+    });
+    assert_eq!((page.total, page.backlinks.len()), (5020, 20));
+    assert!(page.backlinks.iter().all(|b| b.snippet == "Enfin, voir Cygne."), "{:?}", page.backlinks[0].snippet);
+    let next = page.next.clone();
+    let second = best_of("« Cité dans » of a project, second page (4 KB notes)", 300, 3, || {
+        core.list_backlinks(&LinkRef { kind: LinkKind::Project, target: project.to_string() }, Some(100), next.as_ref()).unwrap()
+    });
+    assert_eq!(second.backlinks.len(), 100);
+    let page = best_of("« Cité dans » of a meeting with 1,000 cited actions", 300, 3, || list(LinkKind::Meeting, meeting));
+    assert_eq!(page.total, 5000);
+    let page = best_of("« Cité dans » of a person under three merged spellings", 300, 3, || list(LinkKind::Person, "ines garnier"));
+    assert_eq!(page.total, 5000);
+}

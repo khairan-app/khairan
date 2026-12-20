@@ -25,7 +25,7 @@ BIN_DIR ?= $(HOME)/.local/bin
 LIB_DIR ?= $(HOME)/.local/lib/steno
 DATA_DIR ?= $(HOME)/.local/share
 SIDECAR := app/src-tauri/binaries/steno-audio-$(TRIPLE)$(EXE)
-# Local AI helper (crates/steno-llm, llama.cpp): its Cargo binary is steno-llm-runner, installed
+# Local AI helper (crates/khairan-llm, llama.cpp): its Cargo binary is steno-llm-runner, installed
 # as steno-llm (see AGENTS.md, pitfalls). On x86-64 it is built for AVX2 CPUs (2013 and later);
 # `steno doctor` tells an older CPU apart. Apple Silicon: Metal, chosen by the crate. The same
 # GGML_* variables work with MSVC on Windows: llama-cpp-sys-2 hands them to CMake as they are, and
@@ -57,7 +57,7 @@ SHERPA_ARCH := $(if $(filter aarch64 arm64,$(ARCH)),aarch64,x64)
 SHERPA_ARCHIVE_DIR := $(CURDIR)/target/sherpa-onnx
 SHERPA_ARCHIVE := $(SHERPA_ARCHIVE_DIR)/sherpa-onnx-v$(SHERPA_VERSION)-linux-$(SHERPA_ARCH)-static-lib.tar.bz2
 # SHA-256 of each archive, by version and architecture: checked before the archive is used.
-SHERPA_SHA256 := $(CURDIR)/crates/steno-audio-linux/sherpa-onnx.sha256
+SHERPA_SHA256 := $(CURDIR)/crates/khairan-audio-linux/sherpa-onnx.sha256
 
 # Debian / Ubuntu build packages (Tauri, PulseAudio, WebRTC echo cancellation).
 APT_PACKAGES := build-essential pkg-config curl git patch clang libclang-dev meson ninja-build cmake \
@@ -142,17 +142,19 @@ app/ui/node_modules: app/ui/package.json app/ui/package-lock.json
 ui: app/ui/node_modules
 	cd app/ui && npm run build
 
-# Audio sidecar: Swift on macOS, Rust on Linux (crates/steno-audio-linux) and Windows
-# (crates/steno-audio-windows, Git Bash). On Windows, sherpa-onnx's library is linked against
+# Audio sidecar: Swift on macOS, Rust on Linux (crates/khairan-audio-linux) and Windows
+# (crates/khairan-audio-windows, Git Bash). On Windows, sherpa-onnx's library is linked against
 # the static C runtime (/MT), so that binary alone is built with +crt-static; `--target` keeps
 # the flag off the build scripts and the rest of the workspace (not in .cargo/config.toml), and
 # sherpa-onnx's build script downloads its archive itself (or reads SHERPA_ONNX_ARCHIVE_DIR).
 ifeq ($(UNAME),Linux)
-RUST_SIDECAR := steno-audio-linux
+RUST_SIDECAR := khairan-audio-linux
+RUST_SIDECAR_BIN := steno-audio-linux
 RUST_SIDECAR_ENV := SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR)
 RUST_SIDECAR_DIR := target/$(PROFILE)
 else ifneq ($(EXE),)
-RUST_SIDECAR := steno-audio-windows --target $(TRIPLE)
+RUST_SIDECAR := khairan-audio-windows --target $(TRIPLE)
+RUST_SIDECAR_BIN := steno-audio-windows
 RUST_SIDECAR_ENV := RUSTFLAGS="$$RUSTFLAGS -C target-feature=+crt-static"
 RUST_SIDECAR_DIR := target/$(TRIPLE)/$(PROFILE)
 endif
@@ -179,7 +181,7 @@ endif
 sidecar:
 	$(RUST_SIDECAR_ENV) cargo build $(CARGO_PROFILE) -p $(RUST_SIDECAR) --locked
 	mkdir -p app/src-tauri/binaries
-	cp $(RUST_SIDECAR_DIR)/$(firstword $(RUST_SIDECAR))$(EXE) $(SIDECAR)
+	cp $(RUST_SIDECAR_DIR)/$(RUST_SIDECAR_BIN)$(EXE) $(SIDECAR)
 else
 sidecar: sidecar-placeholder
 endif
@@ -200,12 +202,12 @@ sidecar-placeholder:
 # Local AI helper, bundled with the app like the audio sidecar (no model: they are downloaded
 # on demand from Settings).
 llm:
-	$(LLM_FLAGS) cargo build $(CARGO_PROFILE) -p steno-llm --locked
+	$(LLM_FLAGS) cargo build $(CARGO_PROFILE) -p khairan-llm --locked
 	mkdir -p app/src-tauri/binaries
 	cp target/$(PROFILE)/steno-llm-runner$(EXE) $(LLM)
 
 cli:
-	cargo build --release -p steno-cli --locked
+	cargo build --release -p khairan-cli --locked
 
 app: check-prereqs ui sidecar llm
 	cd app && ui/node_modules/.bin/tauri build $(if $(filter debug,$(PROFILE)),--debug,) $(if $(filter Darwin,$(UNAME)),--bundles app,--no-bundle) -- --locked
@@ -321,7 +323,7 @@ swift-resolved:
 # Rust: unit, functional (CLI as a subprocess), acceptance (fake agent), perf.
 test-rust: sidecar-placeholder ui $(if $(filter Linux,$(UNAME)),$(SHERPA_ARCHIVE))
 	SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR) cargo test --workspace
-	cargo test -p steno-core --release --test perf -- --ignored
+	cargo test -p khairan-core --release --test perf -- --ignored
 
 # The UI is built once (`ui`) however many of these targets one `make` runs.
 test-ui: ui
@@ -331,13 +333,13 @@ test-ui: ui
 # On a fresh Mac: run `cd app/ui && npx playwright install chromium` once.
 # Playwright is called directly, as in CI: `npm run test:e2e` would build the UI and the CLI again.
 test-e2e: ui
-	cargo build -p steno-cli
+	cargo build -p khairan-cli
 	cd app/ui && npx playwright test --project=maquette --project=reel
 
 # UI + real core in a browser (simulated sidecar, fake agent):
 # open the address it prints: http://127.0.0.1:4180/?backend=http&token=…
 serve: ui
-	cargo build -p steno-cli
+	cargo build -p khairan-cli
 	PATH="$(CURDIR)/fixtures/fake-bin:$(CURDIR)/target/debug:$$PATH" \
 	  STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
 	  STENO_SIDECAR="$(CURDIR)/target/debug/steno replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
@@ -345,14 +347,14 @@ serve: ui
 
 # Development: UI served by Vite, sidecar simulated with the sample daily, fake agent.
 dev: app/ui/node_modules sidecar-placeholder
-	cargo build -p steno-cli
+	cargo build -p khairan-cli
 	cd app && PATH="$(CURDIR)/fixtures/fake-bin:$(CURDIR)/target/debug:$$PATH" \
 	  STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
 	  STENO_SIDECAR="$(CURDIR)/target/debug/steno replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
 	  ui/node_modules/.bin/tauri dev
 
 simulate:
-	cargo build -p steno-cli
+	cargo build -p khairan-cli
 	PATH="$(CURDIR)/fixtures/fake-bin:$$PATH" STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
 	  target/debug/steno simulate fixtures/daily-45min.jsonl
 

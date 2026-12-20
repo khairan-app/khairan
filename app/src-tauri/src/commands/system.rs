@@ -2,16 +2,16 @@
 
 use super::{R, e, er, main_window_only};
 use crate::AppState;
-use steno_core::doctor::DoctorItem;
+use khairan_core::doctor::DoctorItem;
 use tauri::{AppHandle, State};
 
 #[tauri::command(async)]
-pub(crate) fn get_update_status(st: State<'_, AppState>) -> steno_core::updates::UpdateStatus {
+pub(crate) fn get_update_status(st: State<'_, AppState>) -> khairan_core::updates::UpdateStatus {
     st.core.update_status()
 }
 
 #[tauri::command]
-pub(crate) async fn check_update(st: State<'_, AppState>) -> R<steno_core::updates::UpdateStatus> {
+pub(crate) async fn check_update(st: State<'_, AppState>) -> R<khairan_core::updates::UpdateStatus> {
     st.core.check_update().await.map_err(er)
 }
 
@@ -70,7 +70,7 @@ pub(crate) fn set_unsaved_changes(window: tauri::WebviewWindow, on: bool) -> R<(
 
 #[tauri::command]
 pub(crate) async fn doctor(st: State<'_, AppState>) -> R<Vec<DoctorItem>> {
-    Ok(steno_core::doctor::run(&st.core, false).await)
+    Ok(khairan_core::doctor::run(&st.core, false).await)
 }
 
 /// Removes files and rewrites the database off the UI thread.
@@ -83,7 +83,7 @@ pub(crate) async fn delete_all_data(window: tauri::WebviewWindow, st: State<'_, 
 
 /// Off the UI thread: on Linux, reading the sound server state runs `pactl`.
 #[tauri::command]
-pub(crate) async fn get_permissions(st: State<'_, AppState>) -> R<steno_core::permissions::Permissions> {
+pub(crate) async fn get_permissions(st: State<'_, AppState>) -> R<khairan_core::permissions::Permissions> {
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || core.permissions()).await.map_err(|e| e.to_string())
 }
@@ -108,5 +108,5 @@ pub(crate) fn complete_onboarding(window: tauri::WebviewWindow, st: State<'_, Ap
 
 #[tauri::command]
 pub(crate) fn log_ui_error(message: String) {
-    steno_core::core::log_ui_error(&message);
+    khairan_core::core::log_ui_error(&message);
 }
