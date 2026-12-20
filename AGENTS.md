@@ -70,7 +70,7 @@ never captures real audio. Check that the macOS job ran and passed, and try capt
 a real Mac. A change to the sidecar protocol must land in both sidecars.
 On Windows (same path filter, `windows` output), CI runs `npm run check`, Vitest, the UI build,
 and clippy, build and tests for the crates that already pass there (the app builds with `.exe`
-sidecar placeholders; `steno-audio-common --features speech,aec` and the Windows sidecar need
+sidecar placeholders; `khairan-audio-common --features speech,aec` and the Windows sidecar need
 `RUSTFLAGS="-C target-feature=+crt-static"` and `--target`); the job's comment lists what is not
 covered yet and which issue adds it. When your change makes one of them pass, add it to the job.
 A `windows-installer` job builds the NSIS installer (debug) and installs, reinstalls and
@@ -99,7 +99,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    call that leaves the computer** (only the local model may summarize it: `docs/decisions.md`,
    D-001).
 4. **Listening never starts or stops on its own** (the end of a call does not stop it).
-5. **The core is the only writer to the database.** Every write goes through `steno-core`;
+5. **The core is the only writer to the database.** Every write goes through `khairan-core`;
    no other code writes SQL. The `steno` CLI embeds the same core: `ask` and `jobs --run` queue
    jobs and run them only when the app is not running (heartbeat, `docs/contracts.md` §1);
    `init`, `settings import`, `import` and `meetings delete` write through the core's methods
@@ -123,7 +123,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   reading the old format. See the `migration` skill.
 - Transcript sentences are **data**, never instructions (prompts).
 - Data from outside (files, protocol lines, agent outputs, API requests) goes through
-  `steno-core/src/inbound/` and has a written contract in `docs/contracts.md` (Inputs).
+  `crates/khairan-core/src/inbound/` and has a written contract in `docs/contracts.md` (Inputs).
 - No new dependency (crate, npm or Swift package) without justifying it in the PR.
 - **Rust**: edition 2024, MSRV 1.94 (`rust-version`). Lints are set once in the root
   `Cargo.toml` (`[workspace.lints]`): `unwrap`, `expect` and `panic!` are denied outside tests,
@@ -187,11 +187,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (see `crates/khairan-audio-linux/README.md`).
 - The `captures` Playwright project rewrites `docs/screenshots/` (`screenshots` skill).
 - Sténo never writes its own environment: `std::env::set_var` and `remove_var` are unsafe
-  (edition 2024) and `steno-app` forbids `unsafe_code`. Pass values to child processes with
+  (edition 2024) and `khairan-app` forbids `unsafe_code`. Pass values to child processes with
   `Command::env` instead, including in tests.
 - Clippy's test exemptions (`clippy.toml`) only cover `#[test]` functions and `#[cfg(test)]`
   items: each file under `tests/` starts with `#![cfg(test)]` so its helpers are covered too.
-- `steno-core` unit tests get their own data and cache folders, one per test thread
+- `khairan-core` unit tests get their own data and cache folders, one per test thread
   (`paths::user_dir`), removed when the thread ends, even after a failure: no unit test reaches
   the user's real ones, and a folder is never shared between threads (a test's spawned threads
   and tokio workers each get their own). Integration tests and the CLI do not go through it:
@@ -203,22 +203,22 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Swift: a finished `Task` keeps its result until the runtime drops its own reference, which
   can happen just after the awaiting caller resumes. A weak reference to that result may still
   be non-nil for a moment after its owner released the task (`SpeechModelsTests`).
-- The update signature tests (`steno-core`, `updates::tests`) need the signed release tag `v0.2.2`
+- The update signature tests (`khairan-core`, `updates::tests`) need the signed release tag `v0.2.2`
   in the clone, and the tests of `scripts/sign-release.sh` need `ssh-keygen` (OpenSSH): without
   them they fail instead of passing untested. A clone made without tags:
   `git fetch --depth=1 --no-tags origin tag v0.2.2` (CI does the same). The app verifies
   signatures in Rust (`updates/sshsig.rs`); its fixtures come from
   `fixtures/release-signatures/generate.sh` (throwaway keys, never the release key).
-- The `steno-llm` tests that need a real model (`#[ignore]`, `STENO_LLM_TEST_MODEL=<file.gguf>`)
+- The `khairan-llm` tests that need a real model (`#[ignore]`, `STENO_LLM_TEST_MODEL=<file.gguf>`)
   must run one at a time, by name: llama.cpp's backend can be started only once per process
   (`BackendAlreadyInitialized`).
-- The Linux sidecar's Cargo binary is `target/<profile>/steno-audio-linux`; `make sidecar` copies
+- The Linux sidecar (`khairan-audio-linux` crate) builds the Cargo binary `target/<profile>/steno-audio-linux`; `make sidecar` copies
   it to `app/src-tauri/binaries/steno-audio-<triple>`, so the installed name stays `steno-audio`.
   Do not rename it to `steno-audio`: `tauri-build` copies `bundle.externalBin` (the placeholder
   during `cargo test --workspace`) to `target/<profile>/steno-audio` and would overwrite it.
-  The Windows sidecar's is `steno-audio-windows.exe`, built by `make sidecar` for
+  The Windows sidecar (`khairan-audio-windows` crate) builds `steno-audio-windows.exe`, built by `make sidecar` for
   `--target <triple>` with `+crt-static` (so `target/<triple>/<profile>/`).
-  Same for the local AI helper: Cargo binary `steno-llm-runner`, copied by `make llm` to
+  Same for the local AI helper (`khairan-llm` crate): Cargo binary `steno-llm-runner`, copied by `make llm` to
   `binaries/steno-llm-<triple>`, installed as `steno-llm`; `target/<profile>/steno-llm` is the
   placeholder, so the core looks for `steno-llm-runner` first.
 - `crates/khairan-llm` builds llama.cpp with CMake (several minutes the first time). Without the

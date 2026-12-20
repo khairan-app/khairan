@@ -11,11 +11,11 @@ description: Checks to run before opening or updating a pull request on Sténo �
    generated files, `.dev-home/`, `app/ui/dist/`, unintended screenshots).
 3. **Tests for the touched area** (see `git diff --name-only origin/main`):
    - `crates/` or `app/src-tauri/` → `make sidecar-placeholder && (cd app/ui && npm run build) && cargo test --workspace`;
-     if search or the database changed: `cargo test -p steno-core --release --test perf -- --ignored`;
+     if search or the database changed: `cargo test -p khairan-core --release --test perf -- --ignored`;
    - `app/ui/` → `cd app/ui && npm run check && npm run test:unit`, then `npm run test:e2e` if a screen or the API changed;
    - `audio/StenoAudio/` → `cd audio/StenoAudio && swift test` on a Mac if you have one (CI's macOS job runs
      `swift build` and `swift test` too; it never captures real audio, so say how capture changes were tried);
-   - `crates/steno-audio-linux/` or `crates/steno-audio-common/` → covered by `cargo test --workspace`; for capture changes, also try it on a real Linux desktop (`make install`);
+   - `crates/khairan-audio-linux/` or `crates/khairan-audio-common/` → covered by `cargo test --workspace`; for capture changes, also try it on a real Linux desktop (`make install`);
    - sidecar protocol changed → both sidecars and `docs/contracts.md` §2;
    - when in doubt: `make test`.
    If a test fails, fix it or report it explicitly; never disable a test to get green.
@@ -27,8 +27,8 @@ description: Checks to run before opening or updating a pull request on Sténo �
    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
    cargo deny check                       # when Cargo.toml or Cargo.lock changed
    ```
-   - `crates/steno-audio-linux/` or `crates/steno-audio-common/` → also
-     `CARGO_BUILD_WARNINGS=deny cargo clippy -p steno-audio-linux --no-default-features --all-targets --locked -- -D warnings`;
+   - `crates/khairan-audio-linux/` or `crates/khairan-audio-common/` → also
+     `CARGO_BUILD_WARNINGS=deny cargo clippy -p khairan-audio-linux --no-default-features --all-targets --locked -- -D warnings`;
    - a standard-library or language feature that may be recent → `cargo +1.94 check --workspace --all-targets --locked`
      (the MSRV, `rust-version` in `Cargo.toml`);
    - CI lints with one exact Rust (the `toolchain:` inputs in `ci.yml`): if your stable is

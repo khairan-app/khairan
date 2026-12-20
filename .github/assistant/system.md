@@ -63,7 +63,7 @@ Check these, in this order; stop at what the diff touches.
    fixtures, tests, screenshots or docs; Sténo publishing anything or the user's agent getting
    write access; audio, or any text other than what goes to the agent the user picked, leaving
    the computer; an AI call that leaves the computer for a confidential meeting or project;
-   listening that starts or stops on its own; SQL written outside `steno-core`.
+   listening that starts or stops on its own; SQL written outside `khairan-core`.
 3. **Bugs.** Wrong logic, unhandled errors, `unwrap`, `expect` or `panic!` outside tests, new
    `unsafe`, a blocking call on the Tauri main thread, a race, data that could be lost.
 4. **What must change together** (AGENTS.md, Conventions): an API command in its four places;

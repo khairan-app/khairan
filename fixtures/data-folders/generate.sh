@@ -13,7 +13,7 @@
 #
 # Run it for each release (RELEASING.md), from a clone that has the tag, on macOS or Linux, with
 # `sqlite3`, `curl` and `python3`. A folder is written once and never regenerated: it stands for
-# what users of that version have on disk. `crates/steno-cli/tests/data_folders.rs` opens every
+# what users of that version have on disk. `crates/khairan-cli/tests/data_folders.rs` opens every
 # folder here with the current core.
 set -euo pipefail
 
@@ -51,7 +51,9 @@ for tag in "$@"; do
   src="$work/src-$tag"
   git -C "$root" worktree add --quiet --detach "$src" "refs/tags/${tag}"
   echo "building steno ${tag}…" >&2
-  (cd "$src" && CARGO_TARGET_DIR="$target" cargo build --quiet -p steno-cli)
+  cli_pkg="steno-cli"
+  [ -d "$src/crates/khairan-cli" ] && cli_pkg="khairan-cli"
+  (cd "$src" && CARGO_TARGET_DIR="$target" cargo build --quiet -p "$cli_pkg")
 
   home="$work/home-$tag"
   mkdir -p "$home"

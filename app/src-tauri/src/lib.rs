@@ -1,5 +1,5 @@
 //! App de bureau Khairan (Tauri 2) : barre de menu, fenêtre principale, notifications,
-//! raccourcis globaux. Toute la logique est dans `steno-core`.
+//! raccourcis globaux. Toute la logique est dans `khairan-core`.
 //!
 //! `unsafe` is denied (workspace lint), except in `island::native::raise`, which turns the raw
 //! NSWindow pointer that Tauri hands out into a reference (`#[expect(unsafe_code)]`, with its
