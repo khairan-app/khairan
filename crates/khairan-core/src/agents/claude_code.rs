@@ -539,6 +539,7 @@ mod tests {
             hook_exe: Some(PathBuf::from("/usr/local/bin/steno")),
             skills: false,
             json_schema: None,
+            rewrite: false,
         }
     }
 

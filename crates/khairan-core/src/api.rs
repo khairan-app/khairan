@@ -45,6 +45,9 @@ pub const COMMANDS: &[&str] = &[
     "update_memo",
     "delete_memo",
     "set_memo_tags",
+    "rewrite_memo",
+    "accept_memo_rewrite",
+    "dismiss_memo_rewrite",
     "list_memo_files",
     "add_memo_file",
     "add_memo_file_path",
@@ -457,6 +460,9 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
+        "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
+        "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
+        "dismiss_memo_rewrite" => ok(core.dismiss_memo_rewrite(a.get("id")?).map_err(e)?),
         "list_memo_files" => ok(core.list_memo_files(a.get("memoId")?).map_err(e)?),
         "add_memo_file" => {
             // Decoding, hashing, extracting the text and writing the file take a while: off the runtime.

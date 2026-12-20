@@ -132,11 +132,24 @@ impl Db {
 
     /// Queues a job of `kind` that belongs to the note `memo_id` (`jobs.memo_id`), unless one of
     /// that kind is already pending or running for it. Refused for an unknown note, and for a
-    /// confidential one (its flag or its project's): no AI reads it (D-013, point 4), the local AI
-    /// included until a decision says otherwise. Returns the new job's id, `None` when one was
-    /// already queued.
-    #[cfg_attr(not(test), expect(dead_code, reason = "groundwork for the note jobs of #1084 and #1101 (#1146)"))]
+    /// confidential one unless `allow_confidential` is set (only `JobKind::RewriteMemo` running on
+    /// the local AI, D-016). Returns the new job's id, `None` when one was already queued.
     pub(crate) fn enqueue_memo_job(&self, kind: JobKind, memo_id: i64, payload: &serde_json::Value) -> Result<Option<i64>> {
+        self.enqueue_memo_job_inner(kind, memo_id, payload, false)
+    }
+
+    /// Queues a local-only `rewrite_memo` job, allowed on confidential notes too (D-016).
+    pub(crate) fn enqueue_local_memo_rewrite(&self, memo_id: i64, payload: &serde_json::Value) -> Result<Option<i64>> {
+        self.enqueue_memo_job_inner(JobKind::RewriteMemo, memo_id, payload, true)
+    }
+
+    fn enqueue_memo_job_inner(
+        &self,
+        kind: JobKind,
+        memo_id: i64,
+        payload: &serde_json::Value,
+        allow_confidential: bool,
+    ) -> Result<Option<i64>> {
         self.try_tx(|t| {
             let secret = t
                 .query_row(&format!("SELECT {} FROM memos WHERE id=?1", super::links::MEMO_CONFIDENTIAL), [memo_id], |r| {
@@ -145,8 +158,8 @@ impl Db {
                 .optional()?;
             match secret {
                 None => bail!("note introuvable"),
-                Some(true) => bail!("note confidentielle : aucun appel IA"),
-                Some(false) => {}
+                Some(true) if !allow_confidential => bail!("note confidentielle : aucun appel IA"),
+                Some(true) | Some(false) => {}
             }
             let n = t.execute(
                 "INSERT INTO jobs (type, memo_id, payload, status, attempts, created_at) SELECT ?1, ?2, ?3, 'pending', 0, ?4 \
@@ -159,7 +172,7 @@ impl Db {
 
     /// Cancels the note's pending and running jobs (all kinds); returns how many. Its runs in
     /// flight are stopped by the core (`RunScope::notes`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "groundwork for the note jobs of #1084 and #1101 (#1146)"))]
+    #[cfg(test)]
     pub(crate) fn cancel_memo_jobs(&self, memo_id: i64) -> Result<usize> {
         self.with(|c| c.execute("UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND status IN ('pending','running')", [memo_id]))
     }

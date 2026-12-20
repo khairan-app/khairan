@@ -214,7 +214,29 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
         updated_at: r.get(7)?,
         tags: split(r.get(8)?),
         revision: r.get(9)?,
+        rewrite: None,
+        rewrite_pending: false,
     })
+}
+
+/// Whether the database has migration 040 (`memo_rewrites`): always true when opened to write,
+/// checked on a read-only database (`steno mcp`).
+fn has_memo_rewrites(c: &Connection) -> rusqlite::Result<bool> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok(true);
+    }
+    c.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memo_rewrites')", [], |r| r.get(0))
+}
+
+fn load_memo_rewrite(c: &Connection, memo_id: i64) -> rusqlite::Result<Option<MemoRewrite>> {
+    c.prepare_cached("SELECT body, base_revision, agent, created_at FROM memo_rewrites WHERE memo_id=?1")?
+        .query_row([memo_id], |r| Ok(MemoRewrite { body: r.get(0)?, base_revision: r.get(1)?, agent: r.get(2)?, created_at: r.get(3)? }))
+        .optional()
+}
+
+fn memo_rewrite_pending(c: &Connection, memo_id: i64) -> rusqlite::Result<bool> {
+    c.prepare_cached("SELECT EXISTS (SELECT 1 FROM jobs WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running'))")?
+        .query_row(rusqlite::params![memo_id, JobKind::RewriteMemo], |r| r.get(0))
 }
 
 /// A memo to insert ([`Db::insert_memo_flagging`]).
@@ -393,7 +415,69 @@ impl Db {
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
-        self.with(|c| c.query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?, revision_col(c)?)), [id], memo_row).optional())
+        self.with(|c| {
+            let Some(mut m) =
+                c.query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?, revision_col(c)?)), [id], memo_row).optional()?
+            else {
+                return Ok(None);
+            };
+            if has_memo_rewrites(c)? {
+                m.rewrite = load_memo_rewrite(c, id)?;
+                m.rewrite_pending = memo_rewrite_pending(c, id)?;
+            }
+            Ok(Some(m))
+        })
+    }
+
+    /// Saves a waiting AI rewrite proposal for `memo_id` (#1084), replacing any older proposal,
+    /// only if `scope` is still readable (dropped atomically if the note turned confidential during
+    /// a remote run or was deleted).
+    pub(crate) fn save_memo_rewrite(
+        &self,
+        memo_id: i64,
+        scope: &crate::core::RunScope,
+        body: &str,
+        base_revision: i64,
+        agent: &str,
+    ) -> Result<()> {
+        self.try_tx(|t| {
+            super::privacy::require_readable(t, scope)?;
+            t.execute(
+                "INSERT INTO memo_rewrites (memo_id, body, base_revision, agent, created_at) VALUES (?1,?2,?3,?4,?5) \
+                 ON CONFLICT(memo_id) DO UPDATE SET body=excluded.body, base_revision=excluded.base_revision, \
+                 agent=excluded.agent, created_at=excluded.created_at",
+                rusqlite::params![memo_id, body, base_revision, agent, now_iso()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Removes the waiting rewrite proposal of `memo_id` and cancels any pending or running
+    /// `rewrite_memo` job for it. Returns whether a proposal or job was removed.
+    pub(crate) fn dismiss_memo_rewrite(&self, memo_id: i64) -> Result<bool> {
+        self.try_tx(|t| {
+            let exists: bool = t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1)", [memo_id], |r| r.get(0))?;
+            if !exists {
+                bail!("note introuvable");
+            }
+            let deleted = t.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [memo_id])?;
+            let cancelled = t.execute(
+                "UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running')",
+                rusqlite::params![memo_id, JobKind::RewriteMemo],
+            )?;
+            Ok(deleted > 0 || cancelled > 0)
+        })
+    }
+
+    /// Applies the waiting rewrite proposal of `memo_id` to the note's body and removes the
+    /// proposal in one transaction. Refuses with [`crate::core::MemoConflict`] when `base_revision`
+    /// is given and differs from the note's current revision (#1152).
+    pub(crate) fn accept_memo_rewrite(&self, memo_id: i64, base_revision: Option<i64>) -> Result<(MemoSummary, MemoWrite)> {
+        let proposed = self.with(|c| load_memo_rewrite(c, memo_id))?.context("aucune reformulation en attente")?;
+        let change = MemoChange { body: Some(&proposed.body), base_revision, ..Default::default() };
+        let res = self.update_memo(memo_id, &change)?;
+        self.with(|c| c.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [memo_id]))?;
+        Ok(res)
     }
 
     /// The memo, if a third-party tool may read it: not confidential, and filed in no project or in

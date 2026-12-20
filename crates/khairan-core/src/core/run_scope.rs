@@ -27,8 +27,8 @@ pub(crate) struct RunScope {
     /// Other meetings quoted in the prompt, when they are known one by one.
     pub sources: Vec<String>,
     /// Notes outside meetings the run is about or reads (a job of a note). A note that turns
-    /// confidential or is deleted withdraws the run, a run of the local AI included: no decision
-    /// lets any AI read a confidential note yet (D-013, point 4).
+    /// confidential withdraws a remote run (`!self.local`), while a local AI rewrite (`self.local`,
+    /// D-016) may keep reading it; deleting the note withdraws every run, local included.
     pub notes: Vec<i64>,
     /// The notes' revision when the run was prepared (`Db::notes_rev`), for a run that could read
     /// any public note: Sténo's own MCP server (`steno mcp`, `list_notes` and `get_note`) is ticked
@@ -45,7 +45,7 @@ impl RunScope {
     fn touched_by(&self, w: &Withdrawn) -> bool {
         let gone = |id: &String| (!self.local && w.confidential.contains(id)) || w.deleted.contains(id);
         let reads = |id: &String| self.meeting.as_ref() == Some(id) || self.sources.contains(id);
-        let note_gone = |id: &i64| w.memos.contains(id) || w.deleted_memos.contains(id);
+        let note_gone = |id: &i64| (!self.local && w.memos.contains(id)) || w.deleted_memos.contains(id);
         self.meeting.iter().chain(&self.sources).any(gone)
             || self.project.is_some_and(|p| {
                 w.projects.contains(&p)
@@ -310,8 +310,9 @@ mod tests {
         );
     }
 
-    /// A note's run is touched by its own note only, local or not; a run that could read any note
-    /// by any note withdrawn that an agent could have read; neither by a meeting or a project.
+    /// A remote note run is touched when its note turns confidential or is deleted; a local note
+    /// run (D-016) is touched only when the note is deleted. A run that could read any note is
+    /// touched by any note withdrawn that an agent could have read; neither by a meeting or project.
     #[test]
     fn a_note_run_is_touched_by_its_note() {
         let rewrite = RunScope { notes: vec![7], ..Default::default() };
@@ -319,7 +320,7 @@ mod tests {
         let reader = RunScope { meeting: Some("m1".into()), notes_rev: Some(3), ..Default::default() };
         let all = [&rewrite, &local, &reader];
         let touched = |w: &Withdrawn| all.map(|s| s.touched_by(w));
-        assert_eq!(touched(&Withdrawn::notes(vec![7], vec![], true)), [true; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![7], vec![], true)), [true, false, true]);
         assert_eq!(touched(&Withdrawn::notes(vec![], vec![7], true)), [true; 3]);
         assert_eq!(touched(&Withdrawn::notes(vec![8], vec![], true)), [false, false, true]);
         // A note no agent could have read (empty, or confidential already): only its own runs.

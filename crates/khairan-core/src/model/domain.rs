@@ -107,6 +107,8 @@ text_enum! {
         Control = "control",
         /// Exports a summary to the user's folder.
         Export = "export",
+        /// Rewrites a note outside meetings on request (#1084).
+        RewriteMemo = "rewrite_memo",
     }
 }
 
@@ -116,7 +118,13 @@ impl JobKind {
     pub(crate) const fn is_about_a_project(self) -> bool {
         match self {
             JobKind::CheckActions | JobKind::ProjectStatus => true,
-            JobKind::Request | JobKind::Report | JobKind::Correlate | JobKind::Diarize | JobKind::Control | JobKind::Export => false,
+            JobKind::Request
+            | JobKind::Report
+            | JobKind::Correlate
+            | JobKind::Diarize
+            | JobKind::Control
+            | JobKind::Export
+            | JobKind::RewriteMemo => false,
         }
     }
 
@@ -125,17 +133,17 @@ impl JobKind {
     pub(crate) const fn stops_with_a_confidential_meeting(self) -> bool {
         match self {
             JobKind::Request | JobKind::Report | JobKind::Correlate | JobKind::Export => true,
-            JobKind::CheckActions | JobKind::ProjectStatus | JobKind::Diarize | JobKind::Control => false,
+            JobKind::CheckActions | JobKind::ProjectStatus | JobKind::Diarize | JobKind::Control | JobKind::RewriteMemo => false,
         }
     }
 
-    /// Work the local AI may do (D-001, D-007): it writes meeting summaries, nothing else. A run
-    /// for any other kind of job, or for no job, never reaches it, whatever the settings choose:
-    /// questions, correlations, action checks and project statuses stay with the cloud agents.
-    /// A later use (rewriting a note, #1084) is added here, by kind, so that it opens nothing else.
+    /// Work the local AI may do (D-001, D-007, D-016): meeting summaries and rewriting a note on
+    /// request, nothing else. A run for any other kind of job, or for no job, never reaches it,
+    /// whatever the settings choose: questions, correlations, action checks and project statuses
+    /// stay with the cloud agents.
     pub(crate) const fn runs_on_the_local_ai(self) -> bool {
         match self {
-            JobKind::Report => true,
+            JobKind::Report | JobKind::RewriteMemo => true,
             JobKind::Request
             | JobKind::Correlate
             | JobKind::CheckActions
@@ -157,7 +165,8 @@ impl JobKind {
             | JobKind::CheckActions
             | JobKind::ProjectStatus
             | JobKind::Control
-            | JobKind::Export => false,
+            | JobKind::Export
+            | JobKind::RewriteMemo => false,
         }
     }
 }
@@ -196,7 +205,7 @@ mod tests {
         assert_eq!(CheckStatus::ALL.map(CheckStatus::as_str), ["done", "in_progress", "not_started", "unknown"]);
         assert_eq!(
             JobKind::ALL.map(JobKind::as_str),
-            ["request", "report", "correlate", "check_actions", "project_status", "diarize", "control", "export"]
+            ["request", "report", "correlate", "check_actions", "project_status", "diarize", "control", "export", "rewrite_memo"]
         );
     }
 
@@ -229,10 +238,10 @@ mod tests {
         assert_eq!(JobKind::parse("Report"), None);
     }
 
-    /// The local AI writes summaries only (D-001, D-007): no other kind reaches it.
+    /// The local AI writes summaries and note rewrites only (D-001, D-007, D-016): no other kind reaches it.
     #[test]
     fn only_summaries_run_on_the_local_ai() {
         let local: Vec<JobKind> = JobKind::ALL.into_iter().filter(|k| k.runs_on_the_local_ai()).collect();
-        assert_eq!(local, [JobKind::Report]);
+        assert_eq!(local, [JobKind::Report, JobKind::RewriteMemo]);
     }
 }

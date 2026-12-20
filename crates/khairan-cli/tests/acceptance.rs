@@ -662,6 +662,50 @@ async fn local_ai_writes_the_summary_and_nothing_else() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn local_ai_rewrites_a_confidential_note_in_rewrite_mode() {
+    if run_in_child("local_ai_rewrites_a_confidential_note_in_rewrite_mode") {
+        return;
+    }
+    install_test_model();
+    let c = core("rewrite-local", None);
+    assert!(c.agent_capabilities().local_ready);
+
+    // Default provider is claude-code, yet a confidential note MUST go to the offline local AI only (D-016).
+    let note = c
+        .create_memo(khairan_core::core::MemoInput {
+            title: Some("Devis confidentiel".into()),
+            body: Some("relire le devis hublot demain".into()),
+            confidential: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    c.rewrite_memo(note.id).unwrap();
+    wait_until("reformulation locale", 30, || c.memo(note.id).unwrap().rewrite.is_some()).await;
+
+    assert!(!env().join("fake-claude.log").exists(), "remote agent must never be called for a confidential note");
+    let job: serde_json::Value = std::fs::read_to_string(env().join("fake-llm.log"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|j| j["mode"] == "rewrite")
+        .expect("a rewrite run on steno-llm");
+    assert!(job["json_schema"].is_null(), "rewrite mode uses plain text, not a JSON grammar");
+    assert_eq!(job["_job_on_stdin"].as_bool(), Some(true));
+    assert!(job["max_tokens"].as_u64().unwrap() < 3000, "output cap scales with input length");
+
+    let loaded = c.memo(note.id).unwrap();
+    let prop = loaded.rewrite.unwrap();
+    assert_eq!(prop.agent, "local");
+    assert_eq!(prop.body, "Relire le devis hublot demain.");
+    assert_eq!(prop.base_revision, note.revision);
+
+    let accepted = c.accept_memo_rewrite(note.id, Some(loaded.revision), None).unwrap();
+    assert_eq!(accepted.body, "Relire le devis hublot demain.");
+    assert!(accepted.rewrite.is_none());
+    c.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn exclusions_et_confidentialite() {
     if run_in_child("exclusions_et_confidentialite") {
         return;

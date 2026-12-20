@@ -244,7 +244,9 @@ pub(crate) fn generate(model_path: &Path, job: &Job) -> Result<String> {
     let backend = backend()?;
     let model = load_model(&backend, model_path)?;
     let tokens = prompt_tokens(&model, job)?;
-    let answer_budget = job.max_tokens as usize + if job.mode == Mode::MarkdownJson { job.max_json_tokens as usize + 16 } else { 0 };
+    let user_tokens = if job.mode == Mode::Rewrite { model.vocab().tokenize(job.user.as_bytes(), false, false).len() } else { 0 };
+    let max_tokens = job.effective_max_tokens(user_tokens);
+    let answer_budget = max_tokens as usize + if job.mode == Mode::MarkdownJson { job.max_json_tokens as usize + 16 } else { 0 };
     let limit = job.n_ctx.min(model.n_ctx_train().max(512));
     let needed = tokens.len() + answer_budget;
     if needed > limit as usize {
@@ -288,7 +290,7 @@ pub(crate) fn generate(model_path: &Path, job: &Job) -> Result<String> {
         let mut free = 0u32;
         let mut searched = 0;
         let mut opened = false;
-        while free < job.max_tokens {
+        while free < max_tokens {
             if s.step(&mut sampler)?.is_none() {
                 break;
             }
@@ -311,9 +313,9 @@ pub(crate) fn generate(model_path: &Path, job: &Job) -> Result<String> {
             s.feed_text(opening)?;
         }
     }
-    if job.mode != Mode::Text {
+    if matches!(job.mode, Mode::MarkdownJson | Mode::Json) {
         let mut grammar = json_grammar(&model, job)?;
-        let limit = if job.mode == Mode::Json { job.max_tokens } else { job.max_json_tokens };
+        let limit = if job.mode == Mode::Json { max_tokens } else { job.max_json_tokens };
         let mut end = JsonEnd::default();
         for _ in 0..limit {
             let before = s.out.len();

@@ -1,8 +1,11 @@
-# Local AI for the summaries: pipeline and evaluation
+# Local AI for summaries and note rewrites: pipeline and evaluation
 
-Issue #507. The local AI (`local` agent, helper `steno-llm`, llama.cpp) only writes meeting
-summaries. It is supported for the summaries in 1.0 (D-007, `docs/decisions.md`); the models and
-chips that are not measured yet are said where the measurements are. This page describes how a
+Issue #507, #1084. The local AI (`local` agent, helper `steno-llm`, llama.cpp) writes meeting
+summaries and rewrites notes on request (D-007, D-016, `docs/decisions.md`), nothing else. For
+note rewrites, `steno-llm` runs in plain-text `rewrite` mode (no summary JSON grammar) with an
+output token cap scaled to the input length (`1.5 * input_tokens + 64`, bounded by `max_tokens`),
+and handles confidential notes as well as public notes when the `quick` tier uses `local`. The
+models and chips that are not measured yet are said where the measurements are. This page describes how a
 summary is written and how the models of the catalogue
 (`agent/local-models.json`) are measured. The numbers below are published in the catalogue
 (`quality`) and shown in Settings → AI agent → Local AI.

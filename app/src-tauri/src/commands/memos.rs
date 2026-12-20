@@ -85,6 +85,33 @@ pub(crate) fn set_memo_tags(window: tauri::WebviewWindow, st: State<'_, AppState
     st.core.set_memo_tags(id, &tags).map_err(er)
 }
 
+/// Queues an AI rewrite of a note on request (#1084).
+#[tauri::command(async)]
+pub(crate) fn rewrite_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.rewrite_memo(id).map_err(er)
+}
+
+/// Applies the waiting AI rewrite proposal of a note (#1084), checking `base_revision` (#1152).
+#[tauri::command(async)]
+pub(crate) fn accept_memo_rewrite(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    base_revision: Option<i64>,
+    write_id: Option<i64>,
+) -> Result<Memo, CodedError> {
+    main_window_only(&window)?;
+    st.core.accept_memo_rewrite(id, base_revision, write_id).map_err(coded)
+}
+
+/// Dismisses the waiting AI rewrite proposal and cancels any pending rewrite job (#1084).
+#[tauri::command(async)]
+pub(crate) fn dismiss_memo_rewrite(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.dismiss_memo_rewrite(id).map_err(er)
+}
+
 /// The files attached to a note (#1095), in the order they were added.
 #[tauri::command(async)]
 pub(crate) fn list_memo_files(window: tauri::WebviewWindow, st: State<'_, AppState>, memo_id: i64) -> R<Vec<MemoFile>> {

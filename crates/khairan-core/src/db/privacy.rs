@@ -146,9 +146,9 @@ fn refusal(c: &Connection, scope: &RunScope, moment: Moment) -> rusqlite::Result
             return Ok(Some(Refusal::SourcesChanged));
         }
     }
-    // A note is read by no AI once confidential, the local AI included: no decision lets it read one
-    // yet (D-013, point 4). The full rule: its flag, its project's, and what it cites (already
-    // carried by its flag: `links::spread` runs with every write that could change it).
+    // Confidential note: no AI call that leaves the computer; the local AI may rewrite it on
+    // request (D-016). The full rule: its flag, its project's, and what it cites (already carried
+    // by its flag: `links::spread` runs with every write that could change it).
     for &id in &scope.notes {
         let secret = c
             .prepare_cached(&format!("SELECT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
@@ -156,8 +156,8 @@ fn refusal(c: &Connection, scope: &RunScope, moment: Moment) -> rusqlite::Result
             .optional()?;
         match secret {
             None => return Ok(Some(Refusal::NoteMissing)),
-            Some(true) => return Ok(Some(Refusal::NoteConfidential)),
-            Some(false) => {}
+            Some(true) if !scope.local => return Ok(Some(Refusal::NoteConfidential)),
+            Some(true) | Some(false) => {}
         }
     }
     // A run that could read any public note: a note withdrawn since may be in what it read.
@@ -220,7 +220,12 @@ pub(super) fn memos_withdrawn(t: &Connection, confidential: &[i64], deleted: &[i
         return Ok(false);
     }
     for &id in confidential {
-        t.prepare_cached("UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND status IN ('pending','running')")?.execute([id])?;
+        // Remote jobs for the note are cancelled; a local-AI rewrite (D-016) stays offline.
+        t.prepare_cached(
+            "UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND status IN ('pending','running') \
+             AND NOT (type = 'rewrite_memo' AND json_extract(payload, '$.local') = 1)",
+        )?
+        .execute([id])?;
     }
     for &id in deleted {
         t.prepare_cached("DELETE FROM jobs WHERE memo_id=?1")?.execute([id])?;

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) const fn waits_for_quota(kind: JobKind) -> bool {
     match kind {
         JobKind::Report | JobKind::Correlate | JobKind::CheckActions | JobKind::ProjectStatus => true,
-        JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export => false,
+        JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export | JobKind::RewriteMemo => false,
     }
 }
 
@@ -289,7 +289,7 @@ enum Notice {
 
 fn notify(inner: &Inner, job: &Job, notice: Notice, body: &str) {
     let title = match (job.kind, notice) {
-        (JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export, _) => return,
+        (JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export | JobKind::RewriteMemo, _) => return,
         (JobKind::Report | JobKind::Correlate | JobKind::CheckActions | JobKind::ProjectStatus, Notice::HandedOver) => {
             inner.tr("🔁 Agent de secours", "🔁 Backup agent")
         }

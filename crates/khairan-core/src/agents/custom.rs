@@ -433,6 +433,7 @@ mod tests {
                     hook_exe: None,
                     skills: false,
                     json_schema: None,
+                    rewrite: false,
                 },
                 tx,
                 CancellationToken::new(),
@@ -460,6 +461,7 @@ mod tests {
             hook_exe: None,
             skills: false,
             json_schema: None,
+            rewrite: false,
         };
         let c = command(&render("mon-ia", Path::new("/p"), Path::new("/r"), None), &req);
         assert_eq!(c.as_std().get_envs().filter(|(_, v)| v.is_none()).count(), 0, "no variable removed");

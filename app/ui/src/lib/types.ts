@@ -34,6 +34,14 @@ export type MeetingSummary = Meeting & {
 export type TagCount = { tag: string; meetings: number; memos: number };
 
 /** A note outside meetings (#1081): typed by the user, filed in a project or not, tagged, confidential or not. */
+/** A waiting AI rewrite proposal for a note (#1084). */
+export type MemoRewrite = {
+  body: string;
+  base_revision: number;
+  agent: string;
+  created_at: string;
+};
+
 export type Memo = {
   id: number;
   /** One line, may be empty. */
@@ -49,6 +57,10 @@ export type Memo = {
   updated_at: string;
   /** Raised by every write that changes the title, the body, the project, the confidentiality or the tags (#1152). */
   revision: number;
+  /** Waiting AI rewrite proposal (#1084), if any. */
+  rewrite?: MemoRewrite | null;
+  /** True while a rewrite job is pending or running for this note (#1084). */
+  rewrite_pending?: boolean;
 };
 
 /** The filter of `list_memos` and `list_memo_summaries`: everything unset keeps every note; `query` searches the title and the body. */
@@ -1096,7 +1108,7 @@ export type ProjectReport = {
 
 /** Ce que permettent les agents des réglages (`agent_capabilities`). */
 export type AgentCapabilities = {
-  /** L'IA locale est le moteur principal : elle ne rédige que les comptes rendus. */
+  /** L'IA locale est le moteur principal : elle ne rédige que les comptes rendus et reformule les notes. */
   local_only: boolean;
   /** Questions, corrélation, vérification des actions, état du projet, formats, préparation. */
   agent_features: boolean;
@@ -1104,6 +1116,8 @@ export type AgentCapabilities = {
   local_summary: boolean;
   /** Une réunion confidentielle a un compte rendu rédigé par l'IA locale (D-001). */
   confidential_summary: boolean;
+  /** Un modèle local est prêt sur cet ordinateur (utilisé pour reformuler une note confidentielle, #1084). */
+  local_ready: boolean;
 };
 
 export type LocalModelQuality = { score: number; passed: boolean; minutes: number | null; measured_on: string };

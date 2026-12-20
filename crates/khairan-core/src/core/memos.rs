@@ -295,4 +295,53 @@ impl Core {
     pub fn export_memo(&self, id: i64) -> Result<String> {
         crate::export::memo_markdown(&self.inner.db, id, self.inner.lang())
     }
+
+    /// Queues an AI rewrite of note `id` on request (#1084): fixes punctuation and obvious
+    /// transcription errors without modifying the note until accepted. Confidential notes are
+    /// rewritten by the local AI only (D-016); public notes use the `quick` tier (or the local AI
+    /// when `quick` is set to `local`).
+    pub fn rewrite_memo(&self, id: i64) -> Result<Memo> {
+        let memo = self.inner.db.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?;
+        if memo.body.trim().is_empty() {
+            bail!("la note est vide");
+        }
+        let target = crate::rewrite::target(&self.inner, &memo)?;
+        let payload = serde_json::json!({ "local": target.local_only });
+        let queued = if target.local_only {
+            self.inner.db.enqueue_local_memo_rewrite(id, &payload)?
+        } else {
+            self.inner.db.enqueue_memo_job(crate::model::JobKind::RewriteMemo, id, &payload)?
+        };
+        if queued.is_some() {
+            self.emit_memo(id, MemoChangeKind::Meta, None, false);
+            self.inner.jobs_notify.notify_one();
+        }
+        self.memo(id)
+    }
+
+    /// Applies the waiting rewrite proposal of note `id` and removes the proposal. Refuses with
+    /// [`MemoConflict`] when `base_revision` is given and differs from the note's revision (#1152).
+    pub fn accept_memo_rewrite(&self, id: i64, base_revision: Option<i64>, write_id: Option<i64>) -> Result<Memo> {
+        let (summary, write) = self.inner.db.accept_memo_rewrite(id, base_revision)?;
+        self.inner.stop_runs(&write.withdrawn);
+        if write.changed {
+            self.emit_memo(summary.id, MemoChangeKind::Body, write_id, write.links_changed);
+        } else {
+            self.emit_memo(summary.id, MemoChangeKind::Meta, write_id, false);
+        }
+        if write.flagged_others {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        self.memo(id)
+    }
+
+    /// Dismisses the waiting rewrite proposal of note `id` and cancels any pending or running
+    /// rewrite job for it.
+    pub fn dismiss_memo_rewrite(&self, id: i64) -> Result<Memo> {
+        let changed = self.inner.db.dismiss_memo_rewrite(id)?;
+        if changed {
+            self.emit_memo(id, MemoChangeKind::Meta, None, false);
+        }
+        self.memo(id)
+    }
 }

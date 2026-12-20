@@ -767,3 +767,31 @@ transcription into a local-first notes and meetings app (D-013, D-014).
 ### Related
 
 #1192, #1193, #1194; replaces point 3 of D-014. Decided by the maintainer.
+
+---
+
+## D-016 — The local AI may rewrite a note on request, confidential notes included
+
+- **Date**: 2026-12-20
+- **Status**: accepted (#1084)
+- **Replaces**: D-007 ("the local AI writes summaries only") and D-013 point 4 ("no AI call is made about it" for confidential notes, for local-AI rewrites only). Nothing else in D-007, D-013, `PLAN.md` or `AGENTS.md` changes.
+
+### Context
+
+Dictated and quick notes often contain punctuation or speech-to-text mistakes that users want to clean up with a single click (« Reformuler »). Limiting the local AI strictly to meeting summaries prevented offline users and confidential notes from using this rewrite feature, even though `steno-llm` already runs entirely offline with no tools, no connectors, and no network access.
+
+### Decision
+
+1. The local AI (`steno-llm`, llama.cpp) gains exactly one task beyond meeting summaries: rewriting a note on request (`JobKind::RewriteMemo`, plain text `rewrite` mode with an output length cap tied to the input's). Every other task (questions, correlations, action checks, project status, format suggestions, meeting preparation) remains refused for the local AI.
+2. A confidential note (flag, project, or cited content) may be rewritten on request by the local AI only, never by a remote agent or quota backup agent. When no local model is ready, the button is disabled and the core refuses the call with the reason.
+3. A public note uses the `quick` tier of its project's effective agent settings (or the local AI when `quick` is set to `local`). If a public note becomes confidential while a remote agent is rewriting it, the remote job and run are cancelled and the result is dropped.
+4. The rewritten text waits as a proposal (`Memo.rewrite`, `memo_rewrites` table) next to the note until accepted or dismissed; nothing overwrites the note without user action, and applying it in the editor is one undoable edit.
+
+### Consequences
+
+- Updated in the pull request that implements #1084: `AGENTS.md` (rule 3), `SECURITY.md`, `docs/local-model.md`, `docs/contracts.md`, `docs/HANDOFF.md`, `README.md` and `README.fr.md`.
+- `JobKind::runs_on_the_local_ai` returns `true` for `JobKind::Report` and `JobKind::RewriteMemo` only (tested).
+
+### Related
+
+#1080, #1084; amends D-007 and D-013. Decided by the maintainer.

@@ -41,6 +41,17 @@ if job.get("mode") == "markdown_json" and not job.get("json_schema"):
 if len(job.get("user", "")) > 4 * job.get("n_ctx", 0):
     print(json.dumps({"event": "error", "code": "context_overflow", "message": "too long"}), file=sys.stderr); sys.exit(3)
 
+if job.get("mode") == "rewrite":
+    import re
+    m = re.search(r"<<<NOTE_DATA[^>]*>>>\n(.*?)\n<<<END_NOTE_DATA[^>]*>>>", job.get("user", ""), re.S)
+    body = m.group(1).strip() if m else job.get("user", "").strip()
+    rewritten = body[0].upper() + body[1:] if body else ""
+    if rewritten and rewritten[-1] not in ".!?":
+        rewritten += "."
+    print(rewritten)
+    print(json.dumps({"event": "done", "prompt_tokens": 1, "generated_tokens": 1, "prompt_s": 0, "generation_s": 0}), file=sys.stderr)
+    sys.exit(0)
+
 summary = {
     "decisions": ["On garde le verrou de créneau jusqu'à la v2"],
     "actions": [

@@ -6,7 +6,8 @@
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, isHttp, isTauri, onEvent } from '../../lib/api';
-  import type { DictationStatus, LinkRef, Memo, MemoFile, MemosChanged } from '../../lib/types';
+  import type { DictationStatus, LinkRef, Memo, MemoFile, MemoRewrite, MemosChanged } from '../../lib/types';
+  import { capabilities } from '../../lib/capabilities.svelte';
   import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate, setLeaveGuard, type Route } from '../../lib/router.svelte';
@@ -75,6 +76,11 @@
   let myDictationId = $state<string | null>(null);
   let dictationNotice = $state<{ kind: 'info' | 'error'; text: string } | null>(null);
   let startingDictation = $state(false);
+  /** Waiting AI rewrite proposal and in-flight rewrite flag (#1084). */
+  let rewrite = $state<MemoRewrite | null>(null);
+  let rewritePending = $state(false);
+  let startingRewrite = $state(false);
+  let hasBody = $state(false);
   let destroyed = false;
   /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
   let keptEditor: NoteEditor | undefined;
@@ -169,9 +175,25 @@
     memo = m;
     title = m.title;
     initialBody = m.body;
+    hasBody = m.body.trim().length > 0;
+    rewrite = m.rewrite ?? null;
+    rewritePending = !!m.rewrite_pending;
     saver.loaded(m);
     externalLinks = scanExternalLinks(m.body);
     void loadFiles(m.id);
+  }
+
+  let rewriteRun = 0;
+  async function refreshRewrite(memoId: number) {
+    const run = ++rewriteRun;
+    try {
+      const m = await api.getMemo(memoId);
+      if (run !== rewriteRun || destroyed || saver.id !== memoId || !m) return;
+      rewrite = m.rewrite ?? null;
+      rewritePending = !!m.rewrite_pending;
+    } catch {
+      // Kept as it was; next event retries.
+    }
   }
 
   let filesRun = 0;
@@ -196,8 +218,79 @@
 
   function bodyChanged() {
     dictationNotice = null;
+    hasBody = bodyText().trim().length > 0;
     saver.typed();
     refreshLinksSoon();
+  }
+
+  const needsLocalModelForRewrite = $derived((confidential || capabilities.local_only) && !capabilities.local_ready);
+  const rewriteReason = $derived(
+    needsLocalModelForRewrite
+      ? confidential
+        ? t('Installez un modèle local dans Réglages → Agent IA pour reformuler une note confidentielle.')
+        : t('Installez un modèle local dans Réglages → Agent IA pour reformuler cette note.')
+      : !hasBody
+        ? t('Écrivez du texte avant de reformuler.')
+        : undefined,
+  );
+  const rewriteDisabled = $derived(startingRewrite || rewritePending || !hasBody || needsLocalModelForRewrite);
+  const rewriteStale = $derived(!!rewrite && !!memo && rewrite.base_revision !== memo.revision);
+
+  async function requestRewrite() {
+    if (rewriteDisabled || startingRewrite) return;
+    startingRewrite = true;
+    try {
+      await saver.save();
+      if (destroyed || saver.id === null) return;
+      const m = await api.rewriteMemo(saver.id);
+      if (destroyed) return;
+      rewrite = m.rewrite ?? null;
+      rewritePending = !!m.rewrite_pending;
+    } catch (e) {
+      toastError(e);
+    } finally {
+      startingRewrite = false;
+    }
+  }
+
+  async function acceptRewrite() {
+    if (!rewrite || saver.id === null || !bodyEditor) return;
+    if (rewriteStale) {
+      const ok = await confirmDialog({
+        title: t('Remplacer par la reformulation ?'),
+        message: t('La note a été modifiée depuis cette reformulation. Remplacer quand même ? (Vous pourrez annuler avec Ctrl+Z.)'),
+        confirm: t('Remplacer'),
+      });
+      if (!ok || destroyed || !rewrite) return;
+    }
+    const proposal = rewrite.body;
+    // Apply through CodeMirror as one undoable edit (#1084), save, and dismiss the waiting row.
+    bodyEditor.applyRewrite(proposal);
+    rewrite = null;
+    rewritePending = false;
+    await saver.save();
+    if (destroyed || saver.id === null) return;
+    try {
+      await api.dismissMemoRewrite(saver.id);
+    } catch {
+      // Already dismissed or saved; harmless.
+    }
+  }
+
+  async function dismissRewrite() {
+    if (saver.id === null) {
+      rewrite = null;
+      rewritePending = false;
+      return;
+    }
+    try {
+      const m = await api.dismissMemoRewrite(saver.id);
+      if (destroyed) return;
+      rewrite = m.rewrite ?? null;
+      rewritePending = !!m.rewrite_pending;
+    } catch (e) {
+      toastError(e);
+    }
   }
 
   /** Whether a dictation started from this editor (or targeting this note) is active. */
@@ -485,6 +578,8 @@
       }
       if (!m) return deletedElsewhere();
       memo = m;
+      rewrite = m.rewrite ?? null;
+      rewritePending = !!m.rewrite_pending;
       show(m, m.revision);
       // The body may cite something else now; references already resolved are not asked again
       // unless several notes changed at once.
@@ -517,8 +612,15 @@
       if (stale(m)) return;
       if (ev.change === 'meta') {
         memo = m;
-        if (saver.follows(m.revision)) show({ title: m.title }, m.revision);
-        else if (!saver.knows(m.revision)) reload();
+        if (saver.follows(m.revision)) {
+          show({ title: m.title }, m.revision);
+          if (rewritePending || rewrite !== null) void refreshRewrite(m.id);
+        } else if (!saver.knows(m.revision)) {
+          reload();
+        } else {
+          // Same revision (e.g. a rewrite proposal arrived or was dismissed): read the proposal without reloading the body.
+          void refreshRewrite(m.id);
+        }
         void loadFiles(m.id);
       } else if (ev.write_id != null && ownWrites.has(ev.write_id)) {
         memo = m;
@@ -550,6 +652,7 @@
     const editor = editorNow();
     if (editor) editor.setValue(v);
     else initialBody = v;
+    hasBody = v.trim().length > 0;
     externalLinks = scanExternalLinks(v);
   }
 
@@ -946,7 +1049,20 @@
         toggle: () => void toggleDictation(),
         cancel: () => void cancelDictation(),
       }}
+      rewrite={{
+        pending: rewritePending,
+        disabled: rewriteDisabled,
+        reason: rewriteReason,
+        run: () => void requestRewrite(),
+      }}
     />
+    {#if rewritePending}
+      <div class="dictation-notice" role="status" data-memo-rewrite-pending>
+        <Icon name="ask" size={14} />
+        <span class="grow">{t('Reformulation en cours…')}</span>
+        <button type="button" class="btn ghost sm" onclick={() => void dismissRewrite()}>{t('Annuler')}</button>
+      </div>
+    {/if}
     {#if dictationNotice}
       <div class="dictation-notice" class:err={dictationNotice.kind === 'error'} role={dictationNotice.kind === 'error' ? 'alert' : 'status'} data-memo-dictation-notice>
         <Icon name={dictationNotice.kind === 'error' ? 'warn' : 'info'} size={14} />
@@ -959,20 +1075,41 @@
         <span>{t('Déposez vos fichiers pour les joindre à cette note')}</span>
       </div>
     {/if}
-    <NoteEditor
-      bind:this={bodyEditor}
-      value={initialBody}
-      label={t('Texte de la note')}
-      placeholder={t('Écrivez votre note…')}
-      onchange={bodyChanged}
-      onblur={() => left('body')}
-      onview={(v) => (bodyView = v)}
-      references={host}
-      attachments={attachmentHost}
-      extracts={extractHost}
-      {files}
-      onAttachFile={pickAttachFile}
-    />
+    <div class="body-split" class:with-rewrite={!!rewrite}>
+      <NoteEditor
+        bind:this={bodyEditor}
+        value={initialBody}
+        label={t('Texte de la note')}
+        placeholder={t('Écrivez votre note…')}
+        onchange={bodyChanged}
+        onblur={() => left('body')}
+        onview={(v) => (bodyView = v)}
+        references={host}
+        attachments={attachmentHost}
+        extracts={extractHost}
+        {files}
+        onAttachFile={pickAttachFile}
+      />
+      {#if rewrite}
+        <aside class="rewrite-pane" aria-label={t('Proposition de reformulation')} data-memo-rewrite-panel>
+          <header class="rewrite-head">
+            <div class="row">
+              <Icon name="ask" size={14} />
+              <strong class="grow">{t('Proposition de reformulation')}</strong>
+              {#if rewrite.agent === 'local'}<span class="pill">{t('IA locale')}</span>{/if}
+            </div>
+            {#if rewriteStale}
+              <p class="rewrite-stale" role="status">{t('La note a été modifiée depuis cette reformulation.')}</p>
+            {/if}
+          </header>
+          <div class="rewrite-body scroll" data-memo-rewrite-body>{rewrite.body}</div>
+          <footer class="rewrite-actions">
+            <button type="button" class="btn primary sm" data-memo-rewrite-accept onclick={() => void acceptRewrite()}>{t('Remplacer')}</button>
+            <button type="button" class="btn ghost sm" data-memo-rewrite-dismiss onclick={() => void dismissRewrite()}>{t('Annuler')}</button>
+          </footer>
+        </aside>
+      {/if}
+    </div>
     {#if files.length > 0 || externalLinks.length > 0}
       <footer class="cited">
         <MemoAttachments
@@ -1032,4 +1169,23 @@
   .unsaved.near { color: var(--warn-text); background: var(--warn-soft); }
   .dictation-notice { display: flex; align-items: center; gap: 8px; padding: 6px 28px; font-size: var(--fs-meta); color: var(--text-2); background: var(--surface-2); border-bottom: 1px solid var(--line); }
   .dictation-notice.err { color: var(--err-text); background: var(--err-soft); }
+  .body-split { flex: 1; min-height: 0; display: flex; }
+  .body-split.with-rewrite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 42%); }
+  .rewrite-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .rewrite-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-meta); }
+  .rewrite-head .row { gap: 6px; align-items: center; }
+  .rewrite-stale { margin: 0; color: var(--warn-text); font-size: var(--fs-micro); }
+  .rewrite-body { flex: 1; min-height: 0; padding: 14px 16px; white-space: pre-wrap; line-height: 1.55; font-size: var(--fs-body); color: var(--text); }
+  .rewrite-actions { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+  @media (max-width: 820px) {
+    .body-split.with-rewrite { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 1fr) minmax(180px, 45%); }
+    .rewrite-pane { border-left: 0; border-top: 1px solid var(--line); }
+  }
 </style>

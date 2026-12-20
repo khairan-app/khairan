@@ -23,6 +23,9 @@ pub struct AgentCapabilities {
     /// A confidential meeting gets a summary written by the local model (D-001): the setting
     /// `privacy.confidential_local_summary` is on and a local model is ready.
     pub confidential_summary: bool,
+    /// The local model helper (`steno-llm`) and the chosen local model are installed and ready on
+    /// this computer (used by the UI to enable or disable rewriting a confidential note, #1084).
+    pub local_ready: bool,
 }
 
 /// An agent feature asked while the local model is the main engine.
@@ -56,6 +59,7 @@ impl Inner {
             agent_features: !local_only,
             local_summary: a.agent_for(Tier::Summary) == AGENT_ID,
             confidential_summary: self.confidential_local_summary(),
+            local_ready: self.local_ready(),
         }
     }
 
