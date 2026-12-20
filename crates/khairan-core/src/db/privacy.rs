@@ -248,7 +248,9 @@ pub(super) fn memos_withdrawn(t: &Connection, confidential: &[i64], deleted: &[i
     .execute(params![NOTES_REV_KEY, now_iso()])?;
     t.prepare_cached(
         "UPDATE meetings SET agent_session_id=NULL WHERE agent_session_id IS NOT NULL \
-         AND id IN (SELECT meeting_id FROM requests WHERE notes_rev IS NOT NULL)",
+         AND (id IN (SELECT meeting_id FROM requests WHERE notes_rev IS NOT NULL) \
+           OR id IN (SELECT meeting_id FROM reports WHERE correlation_notes_rev IS NOT NULL) \
+           OR id IN (SELECT meeting_id FROM actions WHERE check_notes_rev IS NOT NULL))",
     )?
     .execute([])?;
     Ok(true)
@@ -275,7 +277,7 @@ fn drop_derived(t: &Transaction<'_>, project_id: i64) -> rusqlite::Result<()> {
 fn forget_members_runs(t: &Transaction<'_>, project_id: i64) -> rusqlite::Result<()> {
     t.execute("UPDATE meetings SET agent_session_id=NULL WHERE project_id=?1", [project_id])?;
     t.execute(
-        "UPDATE actions SET check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL \
+        "UPDATE actions SET check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL, check_notes_rev=NULL \
          WHERE check_status IS NOT NULL AND meeting_id IN (SELECT id FROM meetings WHERE project_id=?1)",
         [project_id],
     )?;
@@ -392,7 +394,7 @@ fn leave_project(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> ru
         }
         t.execute("UPDATE meetings SET agent_session_id=NULL WHERE id=?1", [meeting_id])?;
         t.execute(
-            "UPDATE actions SET check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL \
+            "UPDATE actions SET check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL, check_notes_rev=NULL \
              WHERE meeting_id=?1 AND check_status IS NOT NULL",
             [meeting_id],
         )?;

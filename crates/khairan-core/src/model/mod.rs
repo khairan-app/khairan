@@ -458,6 +458,10 @@ pub struct Report {
     /// Written by hand (`edit_report`), not by the agent: the text is the user's.
     #[serde(default)]
     pub edited: bool,
+    /// True when the correlation ran with `steno` ticked as a connector and a public note has
+    /// since turned confidential or been deleted (#1191).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub correlation_stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -566,6 +570,10 @@ pub struct ActionCheck {
     pub evidence: String,
     pub url: Option<String>,
     pub checked_at: String,
+    /// True when this check ran with `steno` ticked as a connector and a public note has since
+    /// turned confidential or been deleted (#1191).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

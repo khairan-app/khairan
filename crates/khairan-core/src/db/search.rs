@@ -1,9 +1,29 @@
 //! Full-text search.
 
 use super::Db;
+use super::privacy::notes_rev;
+use super::reports::report_notes_rev_col;
 use crate::model::*;
 use anyhow::Result;
 use rusqlite::params;
+
+/// Whether `text` matches the normalized FTS query `q` produced by [`fts_query`] (AND) or
+/// [`fts_query_any`] (OR): used when a stale correlation section is stripped from a report before
+/// answering an agent or `steno mcp` (#1191).
+pub(super) fn fts_matches_text(text: &str, fts_q: &str) -> bool {
+    let norm = crate::text::normalize(text);
+    let any_mode = fts_q.contains(" OR ");
+    let tokens: Vec<String> = fts_q
+        .split_whitespace()
+        .filter(|&w| w != "OR")
+        .map(|w| crate::text::normalize(w.trim_matches(|c| c == '"' || c == '*')))
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return false;
+    }
+    if any_mode { tokens.iter().any(|t| norm.contains(t.as_str())) } else { tokens.iter().all(|t| norm.contains(t.as_str())) }
+}
 
 /// Transforme une saisie libre en requête FTS5 sûre (préfixes, ET implicite).
 pub(super) fn fts_query(input: &str) -> Option<String> {
@@ -174,15 +194,17 @@ impl Db {
                 }
                 out.push(hit);
             }
-            let mut st = c.prepare(
-                "SELECT r.meeting_id, m.title, m.started_at, snippet(reports_fts, 0, '', '', '…', 16) \
+            let rev = if include_confidential { 0 } else { notes_rev(c)? };
+            let corr_col = if include_confidential { "NULL".into() } else { report_notes_rev_col(c, "reports", "r.")? };
+            let mut st = c.prepare(&format!(
+                "SELECT r.meeting_id, m.title, m.started_at, snippet(reports_fts, 0, '', '', '…', 16), r.markdown, {corr_col} \
                  FROM reports_fts JOIN reports r ON r.rowid = reports_fts.rowid JOIN meetings m ON m.id = r.meeting_id \
                  WHERE reports_fts MATCH ?1 AND (?3 OR m.confidential = 0) AND (?4 IS NULL OR m.project_id = ?4) \
                    AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
-                 ORDER BY bm25(reports_fts) LIMIT ?2",
-            )?;
+                 ORDER BY bm25(reports_fts) LIMIT ?2"
+            ))?;
             let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
-                Ok(SearchHit {
+                let hit = SearchHit {
                     meeting_id: r.get(0)?,
                     title: r.get(1)?,
                     started_at: r.get(2)?,
@@ -194,10 +216,21 @@ impl Db {
                     memo_id: None,
                     file_id: None,
                     file_name: None,
-                })
+                };
+                Ok((hit, r.get::<_, Option<String>>(4)?, r.get::<_, Option<i64>>(5)?))
             })?;
             for h in rows {
-                out.push(h?);
+                let (mut hit, md, corr_rev) = h?;
+                // For an agent or `steno mcp`: a stale correlation section (#1191) never matches or
+                // supplies a snippet.
+                if !include_confidential && corr_rev.is_some_and(|v| v != rev) {
+                    let stripped = crate::report::remove_section(md.as_deref().unwrap_or_default(), crate::correlate::SECTION);
+                    if !fts_matches_text(&stripped, q) {
+                        continue;
+                    }
+                    hit.snippet = crate::text::truncate(&stripped.split_whitespace().collect::<Vec<_>>().join(" "), 160);
+                }
+                out.push(hit);
             }
             Ok(out)
         })

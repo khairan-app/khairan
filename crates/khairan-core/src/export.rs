@@ -420,9 +420,15 @@ fn markdown_with(
     let date = crate::report::meeting_date(m, lang);
     let title = crate::report::meeting_title(m, lang);
     let mut out = String::new();
+    let stale_corr = d.report.as_ref().is_some_and(|r| r.correlation_stale);
     match &d.report {
         Some(r) => {
-            out.push_str(r.markdown.trim());
+            let md = if r.correlation_stale {
+                crate::report::remove_section(&r.markdown, crate::correlate::SECTION)
+            } else {
+                r.markdown.clone()
+            };
+            out.push_str(md.trim());
             out.push('\n');
         }
         None => {
@@ -455,7 +461,7 @@ fn markdown_with(
             ));
         }
     }
-    if !d.refs.is_empty() {
+    if !stale_corr && !d.refs.is_empty() {
         out.push_str(&format!("\n## {}\n", crate::i18n::tr(lang, "Références", "References")));
         for r in &d.refs {
             let v = if r.verified { crate::i18n::tr(lang, "vérifié", "verified") } else { crate::i18n::tr(lang, "supposé", "assumed") };

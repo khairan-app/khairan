@@ -273,8 +273,15 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   stopped when that revision goes up, and a question's answer is saved with it
   (`requests.notes_rev`). `replayable_requests` (the follow-up prompts, the summary's prompt and
   `steno mcp` `get_meeting`) leaves out the summary and the answer of a request whose `notes_rev`
-  is no longer the current one; the user's own lists keep them. What a correlation or an action check
-  run with `steno` ticked wrote is not withdrawn this way. The quota's backup agent never takes a job
+  is no longer the current one; the user's own lists keep them. Correlations and action checks run
+  with `steno` ticked also record `notes_rev` (`reports.correlation_notes_rev`,
+  `report_versions.correlation_notes_rev`, `actions.check_notes_rev`, migration `042`, #1191): once
+  `notes_rev` moves on, their meetings' agent sessions are forgotten, `public_report` strips the
+  correlation section and `correlated` becomes `false` for agent prompts, `steno mcp`
+  (`get_report`, `get_meeting`, `search_meetings`), Markdown/vault exports and `.steno` shares
+  (which also drop the meeting's references and stale action checks, as do `steno mcp`
+  `list_actions` and `get_project`), while the app marks them stale (`Report.correlation_stale`,
+  `ActionCheck.stale`) and offers to rerun them. The quota's backup agent never takes a job
   of a confidential or deleted note.
 - **What the local AI may run** is decided on the job's kind (`JobKind::runs_on_the_local_ai`):
   `report` only. A run for another kind, or outside the queue, never reaches it, whatever the
@@ -409,6 +416,7 @@ Migrations after `001_init.sql` (the schema above):
 | `039_note_runs.sql` | AI work about a note outside meetings (#1146). `jobs.memo_id INTEGER` (no foreign key, as `jobs.meeting_id`): the note a job belongs to, with the partial index `jobs_memo(memo_id, type) WHERE memo_id IS NOT NULL`. `requests.notes_rev INTEGER`: the notes' revision (`runtime` key `notes_rev`) an answer was written at, when its run could read notes (`steno` ticked as a connector), with the partial index `requests_notes(meeting_id) WHERE notes_rev IS NOT NULL`; `NULL` for every earlier request. A database opened read-only before this migration (`steno mcp`) returns its answers as before. |
 | `040_memo_rewrites.sql` | Waiting AI rewrite proposal for a note outside meetings (#1084): `memo_rewrites(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, body TEXT NOT NULL, base_revision INTEGER NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL)`. At most one proposal per note (a newer rewrite replaces an older one; deleting the note drops it). A database opened read-only before this migration (`steno mcp`) reads every note without a proposal. |
 | `041_memo_origins.sql` | Origin of notes imported from external files, folders or `.zip` archives (#1096): `memo_origins(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, source_path TEXT NOT NULL, content_sha256 TEXT NOT NULL, imported_at TEXT NOT NULL)` with index `memo_origins_lookup(source_path, content_sha256)`. Re-importing the exact same `(source_path, content_sha256)` skips it; a modified file is imported as a new note without overwriting the earlier one. |
+| `042_correlation_notes_rev.sql` | Notes revision (`runtime` key `notes_rev`) recorded on correlations and action checks run with `steno` ticked (#1191): `reports.correlation_notes_rev INTEGER`, `report_versions.correlation_notes_rev INTEGER` and `actions.check_notes_rev INTEGER`, with partial indexes `reports_correlation_notes(meeting_id) WHERE correlation_notes_rev IS NOT NULL` and `actions_check_notes(meeting_id) WHERE check_notes_rev IS NOT NULL`. Once `notes_rev` moves on, those results leave agent prompts, `steno mcp`, exports and `.steno` shares and are marked stale in the app. A database opened read-only before this migration (`steno mcp`) treats them as `NULL`. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted.
 
@@ -1447,7 +1455,8 @@ type Request = { id: string; meeting_id: string | null; created_at: string;
   project_id?: number | null /* history question about one project's meetings */ };
 type Report = { meeting_id: string; markdown: string; generated_at: string; provider: string | null;
   model: string | null; correlated: boolean; version: number;
-  edited: boolean /* written by hand (edit_report), not by the agent */ };
+  edited: boolean /* written by hand (edit_report), not by the agent */;
+  correlation_stale?: boolean /* true when correlation ran with `steno` ticked and a public note turned confidential or was deleted since (#1191) */ };
 type ReportVersion = { version: number; generated_at: string; correlated: boolean; edited: boolean };
 type ReportRef = { id: number; kind: string; ref: string; title: string | null; url: string | null;
   verified: boolean; note: string | null };
@@ -1464,7 +1473,8 @@ type Action = { id: number; meeting_id: string; owner: string | null; text: stri
   check?: ActionCheck; source?: ItemSource };
 // Agent check of an action (`check_project_actions`): a suggestion, never applied by itself.
 type ActionCheck = { status: "done" | "in_progress" | "not_started" | "unknown"; evidence: string;
-  url: string | null; checked_at: string };
+  url: string | null; checked_at: string;
+  stale?: boolean /* true when the check ran with `steno` ticked and a public note turned confidential or was deleted since (#1191) */ };
 type Draft = { id: number; kind: string; target: string | null; body: string; created_at: string };
 type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; requests: Request[];
   report: Report | null; report_versions: ReportVersion[]; refs: ReportRef[];

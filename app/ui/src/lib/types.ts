@@ -326,6 +326,8 @@ export type Report = {
   version: number;
   /** Written by hand (`edit_report`), not by the agent. */
   edited: boolean;
+  /** True when the correlation ran with `steno` ticked and a public note has since turned confidential or been deleted (#1191). */
+  correlation_stale?: boolean;
 };
 
 export type ReportVersion = { version: number; generated_at: string; correlated: boolean; edited: boolean };
@@ -380,6 +382,8 @@ export type ActionCheck = {
   evidence: string;
   url: string | null;
   checked_at: string;
+  /** True when this check ran with `steno` ticked and a public note has since turned confidential or been deleted (#1191). */
+  stale?: boolean;
 };
 
 export type Draft = { id: number; kind: string; target: string | null; body: string; created_at: string };

@@ -4,6 +4,7 @@
       "check": {
         "checked_at": "2026-03-02T09:00:00+01:00",
         "evidence": "Brouillon présent",
+        "stale": true,
         "status": "in_progress",
         "url": "https://example.com/note"
       },
@@ -62,6 +63,7 @@
     {
       "checked_at": "2026-03-02T09:00:00+01:00",
       "evidence": "Brouillon présent",
+      "stale": true,
       "status": "in_progress",
       "url": "https://example.com/note"
     }
@@ -1657,6 +1659,7 @@
           "check": {
             "checked_at": "2026-03-02T09:00:00+01:00",
             "evidence": "Brouillon présent",
+            "stale": true,
             "status": "in_progress",
             "url": "https://example.com/note"
           },
@@ -1762,6 +1765,7 @@
       ],
       "report": {
         "correlated": true,
+        "correlation_stale": true,
         "edited": false,
         "generated_at": "2026-03-02T09:00:00+01:00",
         "markdown": "# Point Nova",
@@ -2446,6 +2450,7 @@
           "check": {
             "checked_at": "2026-03-02T09:00:00+01:00",
             "evidence": "Brouillon présent",
+            "stale": true,
             "status": "in_progress",
             "url": "https://example.com/note"
           },
@@ -2639,6 +2644,7 @@
           "check": {
             "checked_at": "2026-03-02T09:00:00+01:00",
             "evidence": "Brouillon présent",
+            "stale": true,
             "status": "in_progress",
             "url": "https://example.com/note"
           },
@@ -3105,6 +3111,7 @@
   "Report": [
     {
       "correlated": true,
+      "correlation_stale": true,
       "edited": false,
       "generated_at": "2026-03-02T09:00:00+01:00",
       "markdown": "# Point Nova",

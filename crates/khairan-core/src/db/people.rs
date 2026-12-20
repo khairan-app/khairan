@@ -3,7 +3,9 @@
 //! (`person_merges`). The keys given here are already normalized (`core::people`).
 
 use super::Db;
-use super::rows::{MEETING_COLS, action_row, meeting_row};
+use super::privacy::notes_rev;
+use super::reports::action_check_notes_rev_col;
+use super::rows::{MEETING_COLS, action_row_at, meeting_row};
 use crate::model::{Action, Decision, Meeting};
 use crate::now_iso;
 use anyhow::Result;
@@ -183,16 +185,18 @@ impl Db {
     pub(crate) fn open_actions_by_ids(&self, ids: &[i64]) -> Result<Vec<Action>> {
         let ids = serde_json::to_string(ids)?;
         self.with(|c| {
-            let mut st = c.prepare(
+            let rev = notes_rev(c)?;
+            let col = action_check_notes_rev_col(c, "a.")?;
+            let mut st = c.prepare(&format!(
                 "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
-                 m.title, m.started_at, s.display_name \
+                 m.title, m.started_at, s.display_name, {col} \
                  FROM actions a JOIN meetings m ON m.id = a.meeting_id \
                  LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
                  WHERE a.id IN (SELECT value FROM json_each(?1)) AND COALESCE(a.status, 'open') = 'open' \
-                 ORDER BY unixepoch(m.started_at) DESC, a.id",
-            )?;
+                 ORDER BY unixepoch(m.started_at) DESC, a.id"
+            ))?;
             let rows = st.query_map([&ids], |r| {
-                let mut a = action_row(r)?;
+                let mut a = action_row_at(r, rev, 13)?;
                 a.meeting_title = r.get(10)?;
                 a.meeting_started_at = r.get(11)?;
                 a.owner_display_name = r.get(12)?;

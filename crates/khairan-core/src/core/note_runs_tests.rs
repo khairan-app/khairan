@@ -401,3 +401,173 @@ fn an_unmigrated_read_only_database_still_returns_its_answers() {
     let db = Db::open_read_only(&path).unwrap();
     assert_eq!(db.replayable_requests("m").unwrap()[0].answer_md.as_deref(), Some("TL;DR: fin"));
 }
+
+fn tick_correlation_connector(core: &Core, name: &str) {
+    core.db().sync_connectors("fake", &[(name.to_string(), "connected".to_string())], true).unwrap();
+    for c in core.db().list_connectors(Some("fake")).unwrap() {
+        core.db().update_connector(c.id, true, true).unwrap();
+    }
+}
+
+/// Issue #1191: a correlation run with `steno` ticked marks its report stale when a public note
+/// turns confidential; the correlation section and refs leave `public_report`, exports, `.steno`
+/// shares and public search, and the meeting's agent session is cleared. Re-running clears stale.
+#[tokio::test]
+async fn a_correlation_with_steno_ticked_turns_stale_when_a_note_becomes_confidential() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    let mut s = core.settings();
+    s.correlation.mode = CorrelationMode::OnDemand;
+    core.save_settings(s).unwrap();
+    meeting(&core, "m1");
+    core.db().save_report("m1", "# Weekly sync\n\n## Résumé\nPoints habituels.\n", Some("fake"), None, false).unwrap();
+    core.db().set_agent_session("m1", &RunScope::default(), "fake", "sess-corr").unwrap();
+    let note_id = note(&core, "Cygne pricing draft: 42891", None);
+    tick_correlation_connector(&core, "steno");
+
+    core.correlate("m1").unwrap();
+    let jobs = run_jobs(&core);
+    agent
+        .run()
+        .await
+        .answer("## Liens avec le code et les outils\n- Tarification Cygne : 42891\n```json\n{\"refs\":[{\"kind\":\"ticket\",\"ref\":\"CYG-7\",\"title\":\"Tarif 42891\",\"url\":\"https://example.com/CYG-7\",\"verified\":true}]}\n```");
+    ended(jobs).await;
+
+    let before = core.db().get_report("m1").unwrap().unwrap();
+    assert!(before.correlated);
+    assert!(!before.correlation_stale);
+    assert!(core.db().public_report("m1").unwrap().unwrap().markdown.contains("42891"));
+    assert!(!core.db().search_public("42891", 10).unwrap().is_empty());
+
+    // Marking the note confidential raises `notes_rev`: the correlation turns stale everywhere external.
+    set_confidential(&core, note_id, true);
+
+    let local = core.db().get_report("m1").unwrap().unwrap();
+    assert!(local.correlation_stale, "user still sees it locally, marked stale");
+    assert!(local.markdown.contains("42891"));
+
+    let public = core.db().public_report("m1").unwrap().unwrap();
+    assert!(!public.correlated);
+    assert!(!public.markdown.contains("42891"), "stripped for agents and MCP: {}", public.markdown);
+    assert!(public.markdown.contains("Points habituels."));
+
+    // Markdown export omits stale correlation section and refs.
+    let exported = core.export_meeting_as("m1", "markdown").unwrap();
+    assert!(!exported.contains("42891"), "Markdown export must not leak stale correlation: {exported}");
+    assert!(!exported.contains("CYG-7"), "Markdown export must not leak stale refs: {exported}");
+
+    // `.steno` share omits stale correlation section and refs.
+    let shared_bytes = core.export_meeting_file("m1", false, None).unwrap();
+    let decoded = &crate::share::read(&shared_bytes).unwrap().meetings[0];
+    let shared_md = decoded.summary.as_ref().map(|s| s.markdown.as_str()).unwrap_or_default();
+    assert!(!shared_md.contains("42891"), ".steno share must not leak stale correlation: {shared_md}");
+    assert!(decoded.refs.is_empty(), ".steno share must not leak stale refs");
+
+    // Public search and public meeting listing never match text inside the stale correlation section.
+    assert!(core.db().search_public("42891", 10).unwrap().is_empty());
+    let listed = core.db().list_meetings(&MeetingFilter { query: Some("42891".into()), public_only: true, ..Default::default() }).unwrap();
+    assert!(listed.is_empty());
+    // Text outside the correlation section still matches.
+    let still_found =
+        core.db().list_meetings(&MeetingFilter { query: Some("habituels".into()), public_only: true, ..Default::default() }).unwrap();
+    assert_eq!(still_found.len(), 1);
+    assert!(core.db().get_meeting("m1").unwrap().unwrap().agent_session_id.is_none());
+
+    // Re-running correlation produces a fresh correlation (`correlation_stale == false`).
+    core.correlate("m1").unwrap();
+    let jobs = run_jobs(&core);
+    agent.run().await.answer("## Liens avec le code et les outils\n- Rien de confidentiel.\n```json\n{\"refs\":[]}\n```");
+    ended(jobs).await;
+    assert!(!core.db().get_report("m1").unwrap().unwrap().correlation_stale);
+}
+
+/// Issue #1191: without `steno` ticked, a correlation stays fresh when a note turns confidential.
+#[tokio::test]
+async fn a_correlation_without_steno_ticked_stays_fresh_when_a_note_becomes_confidential() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    let mut s = core.settings();
+    s.correlation.mode = CorrelationMode::OnDemand;
+    core.save_settings(s).unwrap();
+    meeting(&core, "m1");
+    core.db().save_report("m1", "# Daily\n\n## Résumé\nOK.\n", Some("fake"), None, false).unwrap();
+    let note_id = note(&core, "Budget confidentiel", None);
+    tick_correlation_connector(&core, "tickets");
+
+    core.correlate("m1").unwrap();
+    let jobs = run_jobs(&core);
+    agent.run().await.answer("## Liens avec le code et les outils\n- Ticket CYG-9.\n```json\n{\"refs\":[]}\n```");
+    ended(jobs).await;
+
+    set_confidential(&core, note_id, true);
+    assert!(!core.db().get_report("m1").unwrap().unwrap().correlation_stale);
+    assert!(core.db().public_report("m1").unwrap().unwrap().markdown.contains("CYG-9"));
+}
+
+/// Issue #1191: an action check written with `steno` ticked becomes stale when a public note turns
+/// confidential and is left out of `.steno` shares.
+#[tokio::test]
+async fn an_action_check_with_steno_ticked_turns_stale_when_a_note_becomes_confidential() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    let mut s = core.settings();
+    s.correlation.mode = CorrelationMode::OnDemand;
+    core.save_settings(s).unwrap();
+    let project_id = core.create_project("Cygne").unwrap().project.id;
+    meeting(&core, "m1");
+    core.set_meeting_project("m1", Some(project_id)).unwrap();
+    core.db().save_report("m1", "# Daily\n\n## Actions\n- [ ] Lou : publier les tarifs\n", Some("fake"), None, false).unwrap();
+    core.db()
+        .with(|c| c.execute("INSERT INTO actions (meeting_id, owner, text, status) VALUES ('m1', 'Lou', 'publier les tarifs', 'open')", []))
+        .unwrap();
+    let action_id = core.db().actions("m1").unwrap()[0].id;
+    let note_id = note(&core, "Tarifs Cygne 99k", None);
+    tick_correlation_connector(&core, "steno");
+
+    core.check_project_actions(project_id).unwrap();
+    let jobs = run_jobs(&core);
+    agent.run().await.answer(&format!(
+        "```json\n{{\"checks\":[{{\"id\":{action_id},\"status\":\"done\",\"evidence\":\"Vu dans la note Tarifs 99k\"}}]}}\n```"
+    ));
+    ended(jobs).await;
+
+    let before = core.db().actions("m1").unwrap()[0].check.clone().unwrap();
+    assert!(!before.stale);
+    let shared_before = &crate::share::read(&core.export_meeting_file("m1", false, None).unwrap()).unwrap().meetings[0];
+    assert!(shared_before.actions[0].check.is_some());
+
+    set_confidential(&core, note_id, true);
+
+    let after = core.db().actions("m1").unwrap()[0].check.clone().unwrap();
+    assert!(after.stale, "action check marked stale after note turned confidential");
+    let shared_after = &crate::share::read(&core.export_meeting_file("m1", false, None).unwrap()).unwrap().meetings[0];
+    assert!(shared_after.actions[0].check.is_none(), ".steno share must drop stale action check");
+}
+
+/// `steno mcp` opens a database read-only before migration 042 without failing on missing columns.
+#[test]
+fn an_unmigrated_read_only_database_before_042_reads_reports_and_actions() {
+    use rusqlite_migration::{M, Migrations};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("steno.db");
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        let at = crate::db::MIGRATIONS.iter().position(|m| *m == include_str!("../db/migrations/042_correlation_notes_rev.sql")).unwrap();
+        Migrations::new(crate::db::MIGRATIONS[..at].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO meetings (id, title, started_at, status, confidential) VALUES ('m', 'Daily', '2026-11-02T09:30:00+01:00', 'done', 0);
+             INSERT INTO reports (meeting_id, markdown, generated_at, correlated, version, edited)
+               VALUES ('m', '# Daily\n\n## Résumé\nTexte.\n', '2026-11-02T09:40:00+01:00', 1, 1, 0);
+             INSERT INTO actions (meeting_id, owner, text, status, check_status, check_evidence, checked_at)
+               VALUES ('m', 'Lou', 'Relire', 'open', 'done', 'OK', '2026-11-02T09:45:00+01:00');",
+        )
+        .unwrap();
+    }
+    let db = Db::open_read_only(&path).unwrap();
+    let r = db.public_report("m").unwrap().unwrap();
+    assert!(r.correlated && !r.correlation_stale);
+    let a = &db.actions("m").unwrap()[0];
+    assert!(a.check.as_ref().is_some_and(|c| !c.stale));
+    assert_eq!(db.search_public("Texte", 10).unwrap().len(), 1);
+}

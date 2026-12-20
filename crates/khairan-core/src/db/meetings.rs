@@ -129,14 +129,17 @@ impl Db {
                 // affichée, bornée par les identifiants de ses segments).
                 args.push(q.clone().into());
             }
+            let rev = if f.public_only && fts.is_some() { super::privacy::notes_rev(c)? } else { 0 };
+            let corr_col =
+                if f.public_only && fts.is_some() { super::reports::report_notes_rev_col(c, "reports", "r.")? } else { "NULL".into() };
             if f.public_only && fts.is_some() {
-                sql.push_str(
+                sql.push_str(&format!(
                     "NULL AS snip, (m.id IN (SELECT s.meeting_id FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid \
                        WHERE segments_fts MATCH ?1 AND s.private = 0) \
                      OR m.id IN (SELECT r.meeting_id FROM reports_fts JOIN reports r ON r.rowid = reports_fts.rowid \
-                       WHERE reports_fts MATCH ?1) \
-                     OR m.title LIKE '%' || ?2 || '%') AS non_note_match, ",
-                );
+                       WHERE reports_fts MATCH ?1 AND ({corr_col} IS NULL OR {corr_col} = {rev})) \
+                     OR m.title LIKE '%' || ?2 || '%') AS non_note_match, "
+                ));
                 sql.push_str(super::tags::TAGS_OF_M);
                 sql.push(' ');
             } else {
@@ -215,18 +218,28 @@ impl Db {
                     "SELECT n.text FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid \
                      WHERE notes_fts MATCH ?1 AND n.meeting_id = ?2 AND n.private = 0",
                 )?;
+                let mut rep_st = c.prepare("SELECT markdown FROM reports WHERE meeting_id = ?1")?;
                 for (m, non_note_match) in raw {
                     if non_note_match {
                         list.push(m);
                         continue;
                     }
-                    let texts: Vec<String> =
-                        note_st.query_map(params![q, m.meeting.id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
                     let mut visible = false;
-                    for t in &texts {
-                        if !super::links::cites_hidden(c, t)? {
+                    // A stale-correlated report may still match outside its correlation section.
+                    if let Some(md) = rep_st.query_row([&m.meeting.id], |r| r.get::<_, String>(0)).optional()? {
+                        let stripped = crate::report::remove_section(&md, crate::correlate::SECTION);
+                        if super::search::fts_matches_text(&stripped, q) {
                             visible = true;
-                            break;
+                        }
+                    }
+                    if !visible {
+                        let texts: Vec<String> =
+                            note_st.query_map(params![q, m.meeting.id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
+                        for t in &texts {
+                            if !super::links::cites_hidden(c, t)? {
+                                visible = true;
+                                break;
+                            }
                         }
                     }
                     if visible {

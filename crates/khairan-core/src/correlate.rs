@@ -147,8 +147,11 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
         body: meeting.title.clone().unwrap_or_default(),
         route: None,
     });
+    let tools = ToolAccess::ReadOnly { connectors };
+    let notes_rev = if crate::core::reads_notes(&tools) { Some(inner.db.notes_rev()?) } else { None };
     let call = AgentCall {
-        tools: ToolAccess::ReadOnly { connectors },
+        tools,
+        notes_rev,
         budget,
         repos: Some(sources.repo_paths()),
         job: Some(JobKind::Correlate),
