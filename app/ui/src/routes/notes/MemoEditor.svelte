@@ -12,6 +12,9 @@
   import { navigate, setLeaveGuard, type Route } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
   import type { AttachmentHost } from '../../lib/editor/attachments';
+  import type { ExtractEmbedHost } from '../../lib/editor/extractEmbeds';
+  import { extractAudio } from '../../lib/extractAudio.svelte';
+  import { extractRoute } from '../../lib/extracts';
   import { registerMemoDrop } from '../../lib/memoDrop.svelte';
   import { fileMarkdown, refKey, scanExternalLinks, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
@@ -311,6 +314,15 @@
     onDragState: (on) => (draggingOver = on),
   };
 
+  const extractHost: ExtractEmbedHost = {
+    getExtract: (extractId) => api.getExtract(extractId),
+    getMeetingAudio: (meetingId) => api.getMeetingAudio(meetingId),
+    openExtract: (extract) => navigate(extractRoute(extract)),
+    isPlaying: (extractId) => extractAudio.isPlaying(extractId),
+    togglePlay: (extract, audio) => void extractAudio.toggle(extract, audio),
+    onPlaybackChange: (cb) => extractAudio.subscribe(cb),
+  };
+
   /**
    * The note was deleted elsewhere (another window, `steno`): nothing more is saved, and what it
    * showed is kept so that it can be created again. In the save queue, after this editor's writes.
@@ -535,6 +547,7 @@
   onDestroy(() => {
     destroyed = true;
     keptEditor = bodyEditor;
+    extractAudio.stop();
     void saver.leave();
   });
 
@@ -831,6 +844,7 @@
       onview={(v) => (bodyView = v)}
       references={host}
       attachments={attachmentHost}
+      extracts={extractHost}
       {files}
       onAttachFile={pickAttachFile}
     />

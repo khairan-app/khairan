@@ -38,6 +38,15 @@ impl Core {
         self.inner.db.extracts(&ExtractFilter { meeting_id, project_id, ..Default::default() })
     }
 
+    /// One extract with its sentences; `None` when it does not exist (deleted or unknown id).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn get_extract(&self, id: i64) -> Result<Option<Extract>> {
+        self.inner.db.extract(id)
+    }
+
     /// Saves a passage of a meeting as an extract: the sentences `segment_ids`, or, with `note_id`,
     /// the sentences around that marked moment (from [`MARK_BEFORE_S`] before it to
     /// [`MARK_AFTER_S`] after; its label is the title when none is given). `title`: an optional

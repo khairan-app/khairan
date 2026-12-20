@@ -509,6 +509,8 @@ export const api = {
   /** A meeting's extracts, or a project's, or all of them. */
   listExtracts: (filter: { meetingId?: string; projectId?: number } = {}) =>
     call<Extract[]>('list_extracts', { ...(filter.meetingId ? { meetingId: filter.meetingId } : {}), ...(filter.projectId ? { projectId: filter.projectId } : {}) }),
+  /** One extract with its sentences, or `null` when unknown / deleted (#1093). */
+  getExtract: (id: number) => call<Extract | null>('get_extract', { id }),
   /** Saves sentences (never an aside), or the passage around a marked moment (`noteId`), as an extract. */
   createExtract: (meetingId: string, from: { segmentIds: number[] } | { noteId: number }, title?: string) =>
     call<Extract>('create_extract', { meetingId, ...from, ...(title?.trim() ? { title } : {}) }),

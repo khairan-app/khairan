@@ -264,15 +264,37 @@ pub enum LinkRendering {
     Mcp,
 }
 
+/// An embedded extract in a note's Markdown export (#1093): its sentences as `> Speaker : text`
+/// (or an italic note when retention removed the transcript), followed by the meeting and date.
+fn extract_quote_block(e: &crate::model::Extract, lang: &str) -> String {
+    let (segs, names) = extract_segments(e, lang);
+    let mut lines: Vec<String> = Vec::with_capacity(segs.len() + 2);
+    if segs.is_empty() {
+        let empty = crate::i18n::tr(lang, "(ce passage n'est plus dans la transcription)", "(this passage is no longer in the transcript)");
+        lines.push(format!("> *{empty}*"));
+    } else {
+        let sep = separator(lang);
+        for s in &segs {
+            let who = names.get(&s.speaker).cloned().unwrap_or_else(|| export_label(&s.speaker, lang));
+            lines.push(format!("> {who}{sep}{}", one_line(&s.text)));
+        }
+    }
+    lines.push(">".to_string());
+    lines.push(format!("> — *{}*", extract_context(e, lang)));
+    lines.join("\n")
+}
+
 /// A note's body with its references (`steno:` links, embeds too) rendered for `to`; the rest is
 /// unchanged. One lookup for the distinct references that are not people. A person is its typed
 /// label only, never looked up (people are not confidential, and have no address in an export).
 /// A target that is gone reads as its typed label (`Export`: followed by « (supprimé) »). A target
 /// that is confidential now never shows its title in a public note (`note_public`; the core keeps
 /// that from happening, this is the second wall); the export of a confidential note may show it.
+/// An embedded extract (`![…](steno:extract/<id>)`, #1093) becomes a Markdown quote block in
+/// `Export` (withheld when confidential on a public note).
 pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note_public: bool) -> Result<String> {
     use crate::inbound::links;
-    use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
+    use crate::model::{Extract, LinkKind, LinkRef, LinkStatus, ResolvedLink};
     let refs = links::references(body);
     if refs.is_empty() {
         return Ok(body.to_string());
@@ -283,6 +305,25 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     let looked_up = if distinct.is_empty() { Vec::new() } else { db.lookup_links(&distinct)? };
     debug_assert_eq!(looked_up.len(), distinct.len(), "lookup_links gives one entry per distinct reference");
     let resolved: HashMap<&LinkRef, &ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
+    // Preload embedded extracts for Markdown export (only those found and allowed to be shown).
+    let mut embedded_extracts: HashMap<i64, Extract> = HashMap::new();
+    if to == LinkRendering::Export {
+        for r in &refs {
+            if !r.embed || r.link.kind != LinkKind::Extract {
+                continue;
+            }
+            let Some(found) = resolved.get(&r.link) else { continue };
+            if found.status != LinkStatus::Found || (found.confidential && note_public) {
+                continue;
+            }
+            if let Ok(id) = r.link.target.parse::<i64>()
+                && !embedded_extracts.contains_key(&id)
+                && let Some(ext) = db.extract(id)?
+            {
+                embedded_extracts.insert(id, ext);
+            }
+        }
+    }
     Ok(links::rewrite_references(body, |r| {
         let label = r.label.as_str();
         let Some(found) = resolved.get(&r.link) else { return label.to_string() };
@@ -291,7 +332,16 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
             (LinkStatus::Deleted, LinkRendering::Export) => format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")),
             (LinkStatus::Deleted, LinkRendering::Mcp) => label.to_string(),
             (LinkStatus::Found, _) if hidden => label.to_string(),
-            (LinkStatus::Found, LinkRendering::Export) => found.title.clone().unwrap_or_else(|| label.to_string()),
+            (LinkStatus::Found, LinkRendering::Export) => {
+                if r.embed
+                    && r.link.kind == LinkKind::Extract
+                    && let Ok(id) = r.link.target.parse::<i64>()
+                    && let Some(ext) = embedded_extracts.get(&id)
+                {
+                    return extract_quote_block(ext, lang);
+                }
+                found.title.clone().unwrap_or_else(|| label.to_string())
+            }
             (LinkStatus::Found, LinkRendering::Mcp) => {
                 format!("[{}]({})", links::escape_label(found.title.as_deref().unwrap_or(label)), links::address(&r.link))
             }
@@ -818,6 +868,105 @@ mod tests {
         core.db().with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
         let out = memo_markdown(core.db(), note.id, "fr").unwrap();
         assert!(out.contains("Réunion budget") && !out.contains("Point budget Cygne") && !out.contains("steno:"), "{out}");
+    }
+
+    #[test]
+    fn embedded_extract_exports_as_quote_block_and_respects_privacy_and_retention() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        meeting_row(&core, "m1", "Point budget Cygne");
+        let db = core.db();
+        db.upsert_speaker("m1", "Eux-1", Some("Marie")).unwrap();
+        let s1 = db
+            .insert_segment(&crate::db::NewSegment {
+                meeting_id: "m1".into(),
+                ts: "2026-03-12T10:02:00+01:00".into(),
+                t0: Some(120.0),
+                t1: Some(125.0),
+                channel: "them".into(),
+                speaker: "Eux-1".into(),
+                text: "On valide le budget Q2.".into(),
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        let s2 = db
+            .insert_segment(&crate::db::NewSegment {
+                meeting_id: "m1".into(),
+                ts: "2026-03-12T10:02:06+01:00".into(),
+                t0: Some(126.0),
+                t1: Some(240.0),
+                channel: "me".into(),
+                speaker: "Moi".into(),
+                text: "Parfait, je lance le devis.".into(),
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        // An aside in the same time range must never leak into an extract or its export.
+        db.insert_segment(&crate::db::NewSegment {
+            meeting_id: "m1".into(),
+            ts: "2026-03-12T10:02:03+01:00".into(),
+            t0: Some(123.0),
+            t1: Some(124.0),
+            channel: "me".into(),
+            speaker: "Moi".into(),
+            text: "Aparté secret".into(),
+            private: true,
+            is_echo: false,
+        })
+        .unwrap();
+        let ext = core.create_extract("m1", &[s1.id, s2.id], None, Some("Budget validé")).unwrap();
+        assert_eq!(core.get_extract(ext.id).unwrap().unwrap().sentences.len(), 2);
+        assert!(core.get_extract(99999).unwrap().is_none());
+
+        let note = core
+            .create_memo(crate::core::MemoInput {
+                title: Some("Suivi Cygne".into()),
+                body: Some(format!(
+                    "Décision :\n\n![Budget validé](steno:extract/{})\n\nLien simple : [Budget](steno:extract/{})",
+                    ext.id, ext.id
+                )),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let fr = memo_markdown(db, note.id, "fr").unwrap();
+        assert!(fr.contains("> Marie : On valide le budget Q2.\n> Moi : Parfait, je lance le devis.\n>\n> — *Point budget Cygne, 12 mars 2026, 10:02–10:04*"), "{fr}");
+        assert!(fr.contains("Lien simple : Budget validé"), "{fr}");
+        assert!(!fr.contains("Aparté secret") && !fr.contains("steno:"), "{fr}");
+
+        let en = memo_markdown(db, note.id, "en").unwrap();
+        assert!(en.contains("> Marie: On valide le budget Q2.\n> Me: Parfait, je lance le devis.\n>\n> — *Point budget Cygne, 12 March 2026, 10:02–10:04*"), "{en}");
+
+        // Second confidentiality wall: meeting marked confidential in SQL while the note stays public.
+        db.with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
+        let hidden = memo_markdown(db, note.id, "fr").unwrap();
+        assert!(hidden.contains("Décision :\n\nBudget validé\n\n"), "{hidden}");
+        assert!(!hidden.contains("On valide le budget Q2.") && !hidden.contains("Point budget Cygne"), "{hidden}");
+        db.with(|c| c.execute("UPDATE meetings SET confidential=0 WHERE id='m1'", [])).unwrap();
+
+        // Retention empties the transcript segments while keeping the extract row.
+        db.with(|c| c.execute("DELETE FROM segments WHERE meeting_id='m1'", [])).unwrap();
+        let emptied_fr = memo_markdown(db, note.id, "fr").unwrap();
+        assert!(
+            emptied_fr
+                .contains("> *(ce passage n'est plus dans la transcription)*\n>\n> — *Point budget Cygne, 12 mars 2026, 10:02–10:04*"),
+            "{emptied_fr}"
+        );
+        let emptied_en = memo_markdown(db, note.id, "en").unwrap();
+        assert!(
+            emptied_en
+                .contains("> *(this passage is no longer in the transcript)*\n>\n> — *Point budget Cygne, 12 March 2026, 10:02–10:04*"),
+            "{emptied_en}"
+        );
+
+        // Deleting the extract turns the embed into `<label> (supprimé)` / `(deleted)`.
+        core.delete_extract(ext.id).unwrap();
+        assert!(core.get_extract(ext.id).unwrap().is_none());
+        let gone_fr = memo_markdown(db, note.id, "fr").unwrap();
+        assert!(gone_fr.contains("Budget validé (supprimé)"), "{gone_fr}");
+        let gone_en = memo_markdown(db, note.id, "en").unwrap();
+        assert!(gone_en.contains("Budget validé (deleted)"), "{gone_en}");
     }
 
     fn seg(t0: f64, t1: f64, speaker: &str, text: &str) -> Segment {

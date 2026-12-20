@@ -1,5 +1,8 @@
 // Notes outside meetings against the real core: typed, saved, still there after a reload, found by
 // Search, made confidential. The server is shared with the other specs: the note is deleted at the end.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { go, main } from './helpers';
 
@@ -210,5 +213,70 @@ test('notes: attachments load through /api/files, survive reload, appear in Sear
     await expect(main(page).locator('[data-memo-files-usage]')).toContainText('2 fichiers');
   } finally {
     if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+  }
+});
+
+test('notes: embedded extract renders card from real get_extract and exports as quote block (#1093)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'khairan-extract-embed-'));
+  const transcriptPath = path.join(tmpDir, 'point-phare.txt');
+  fs.writeFileSync(
+    transcriptPath,
+    '[00:01] Marie : On valide le budget Q2 pour le phare.\n[00:08] Moi : Parfait, je lance la commande.\n',
+    'utf8',
+  );
+
+  let meetingId: string | null = null;
+  let extractId: number | null = null;
+  let memoId: number | null = null;
+  try {
+    const imported = (await invoke('import_transcript', { path: transcriptPath, title: 'Point phare' })) as {
+      meeting_id: string;
+    };
+    meetingId = imported.meeting_id;
+    const segs = (await invoke('get_transcript', { id: meetingId, includePrivate: false })) as {
+      id: number;
+      text: string;
+    }[];
+    expect(segs.length).toBeGreaterThanOrEqual(2);
+
+    const ext = (await invoke('create_extract', {
+      meetingId,
+      segmentIds: segs.map((s) => s.id),
+      title: 'Passage clé phare',
+    })) as { id: number };
+    extractId = ext.id;
+
+    const created = (await invoke('create_memo', {
+      title: 'Note avec extrait',
+      body: `Introduction\n\n![Passage clé phare](steno:extract/${extractId})\n`,
+    })) as { id: number };
+    memoId = created.id;
+
+    await go(page, `/notes/${memoId}`);
+    const body = main(page).getByRole('textbox', { name: 'Texte de la note' });
+    const card = body.locator('.cm-extract-card');
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText('Passage clé phare');
+    await expect(card).toContainText('Point phare');
+    await expect(card).toContainText('On valide le budget Q2 pour le phare.');
+
+    // Export turns the embedded extract into a Markdown quote block.
+    const exported = (await invoke('export_memo', { id: memoId })) as string;
+    expect(exported).toContain('> Marie : On valide le budget Q2 pour le phare.');
+    expect(exported).toContain('> Moi : Parfait, je lance la commande.');
+    expect(exported).toContain('— *Point phare');
+    expect(exported).not.toContain('steno:extract/');
+  } finally {
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+    if (extractId !== null) await page.request.post('/api/invoke/delete_extract', { data: { id: extractId } });
+    if (meetingId !== null) await page.request.post('/api/invoke/delete_meeting', { data: { id: meetingId } });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

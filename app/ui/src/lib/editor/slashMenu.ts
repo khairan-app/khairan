@@ -2,7 +2,7 @@
 // code, where a `/` is text).
 // Built on CodeMirror's autocompletion; its Escape binding (`closeCompletion`) closes the menu
 // and prevents the event, so app-level Escape handlers see `defaultPrevented`.
-import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import { startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
 import { noteAutocomplete } from './completion';
@@ -47,7 +47,7 @@ function apply(command: StateCommand) {
   };
 }
 
-export function makeSlashSource(extra?: { attachFile?: () => void }) {
+export function makeSlashSource(extra?: { attachFile?: () => void; embedExtract?: boolean }) {
   return function slashSource(ctx: CompletionContext): CompletionResult | null {
     if (ctx.view?.composing) return null;
     const line = ctx.state.doc.lineAt(ctx.pos);
@@ -59,6 +59,18 @@ export function makeSlashSource(extra?: { attachFile?: () => void }) {
     const options: Completion[] = ITEMS.map((i) => ({ label: i.label(), command: i.command }))
       .filter((i) => matches(i.label, query))
       .map((i): Completion => ({ label: i.label, apply: apply(i.command) }));
+    if (extra?.embedExtract) {
+      const label = t('Intégrer un extrait');
+      if (matches(label, query)) {
+        options.push({
+          label,
+          apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+            view.dispatch({ changes: { from, to, insert: '!@' }, selection: { anchor: from + 2 } });
+            startCompletion(view);
+          },
+        });
+      }
+    }
     if (extra?.attachFile) {
       const label = t('Joindre un fichier…');
       if (matches(label, query)) {

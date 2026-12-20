@@ -10,7 +10,10 @@ import { makeSlashSource } from './slashMenu';
 /** Wait after a keystroke before the sources are asked (the reference menu's debounce). */
 const QUERY_AFTER_MS = 120;
 
-export function noteAutocomplete(host?: ReferenceHost, options?: { attachFile?: () => void }): Extension {
+export function noteAutocomplete(
+  host?: ReferenceHost,
+  options?: { attachFile?: () => void; embedExtract?: boolean },
+): Extension {
   const slash = makeSlashSource(options);
   const config = autocompletion({
     override: host ? [slash, referenceSource(host)] : [slash],

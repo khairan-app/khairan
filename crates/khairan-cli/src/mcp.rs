@@ -799,6 +799,33 @@ mod tests {
         assert_eq!(got["body"], "[Point budget Cygne](steno:meeting/m1) avec Inès, Disparue, [Envoi](steno:meeting/m1).");
     }
 
+    #[test]
+    fn get_note_renders_embedded_extracts_as_links() {
+        let db = Db::open_in_memory().unwrap();
+        let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        db.insert_meeting(&meeting("m1", "Point budget Cygne")).unwrap();
+        let seg = db
+            .insert_segment(&khairan_core::db::NewSegment {
+                meeting_id: "m1".into(),
+                ts: "2026-11-26T10:31:00+01:00".into(),
+                t0: Some(60.0),
+                t1: Some(65.0),
+                channel: "me".into(),
+                speaker: "Moi".into(),
+                text: "On valide le devis.".into(),
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        let ext = core.create_extract("m1", &[seg.id], None, Some("Validation devis")).unwrap();
+        let note = memo(&core, "Suivi", &format!("![Ancien titre](steno:extract/{})", ext.id));
+        let got = call_tool(&db, "get_note", &json!({"id": note.id})).unwrap();
+        assert_eq!(got["body"], format!("[Validation devis](steno:extract/{})", ext.id));
+        core.delete_extract(ext.id).unwrap();
+        let gone = call_tool(&db, "get_note", &json!({"id": note.id})).unwrap();
+        assert_eq!(gone["body"], "Ancien titre");
+    }
+
     /// A note's attachments (#1095): listed by name and size only, never their content or text;
     /// a reference to one reads as its label, and one to another note's file too (never resolved).
     /// A confidential note's attachments are never reachable. Rows only: the core is not in its

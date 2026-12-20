@@ -23,13 +23,14 @@ import { FIND_LIMIT, TRIGGER_SCAN, narrowTargets } from './linkMatch';
 import { ICONS, dayMonth, icon, kindLabel, referencesIn, type ReferenceHost } from './references';
 import { CODE, insideNode } from './syntax';
 
-/** Where a reference is being typed: `[[` or `@`, its position and the text typed after it. */
-export type Trigger = { mark: '[[' | '@'; from: number; query: string };
+/** Where a reference is being typed: `[[`, `@`, or `!@` (embed extract), its position and query. */
+export type Trigger = { mark: '[[' | '@' | '!@'; from: number; query: string };
 
 /** The kinds the menu lists: `all` is every kind but notes. */
 export type FilterChoice = 'all' | LinkKind;
 
 const WIKI = /\[\[([^\[\]()\n]{0,60})$/;
+const EMBED_EXTRACT = /(?:^|[\s(])!@((?:[^\s@\[\]()][^@\[\]()\n]{0,59})?)$/u;
 const MENTION = /(?:^|[\s(])@((?:[^\s@\[\]()][^@\[\]()\n]{0,59})?)$/u;
 
 /** No menu inside code, links, images and bare addresses. */
@@ -48,12 +49,18 @@ export function referenceTrigger(state: EditorState, pos: number): Trigger | nul
   const wiki = WIKI.exec(before);
   if (wiki) trigger = { mark: '[[', from: start + wiki.index, query: wiki[1] };
   else {
-    const mention = MENTION.exec(before);
-    // An @ opening a window cut inside the line (a query of astral characters can be that long):
-    // `^` stood for the cut, so the character before the window decides.
-    const cut =
-      mention?.index === 0 && before[0] === '@' && start > line.from && !/[\s(]/u.test(state.sliceDoc(start - 1, start));
-    if (mention && !cut) trigger = { mark: '@', from: pos - mention[1].length - 1, query: mention[1] };
+    const embed = EMBED_EXTRACT.exec(before);
+    const embedCut =
+      embed?.index === 0 && before[0] === '!' && start > line.from && !/[\s(]/u.test(state.sliceDoc(start - 1, start));
+    if (embed && !embedCut) trigger = { mark: '!@', from: pos - embed[1].length - 2, query: embed[1] };
+    else {
+      const mention = MENTION.exec(before);
+      // An @ opening a window cut inside the line (a query of astral characters can be that long):
+      // `^` stood for the cut, so the character before the window decides.
+      const cut =
+        mention?.index === 0 && before[0] === '@' && start > line.from && !/[\s(]/u.test(state.sliceDoc(start - 1, start));
+      if (mention && !cut) trigger = { mark: '@', from: pos - mention[1].length - 1, query: mention[1] };
+    }
   }
   if (!trigger || insideNode(state, pos, NO_MENU)) return null;
   // Editing the label of a reference that is already there (read as the chips read it).
@@ -107,9 +114,9 @@ function chosenFor(state: EditorState, trigger: Trigger): FilterChoice | null {
   return chosen && chosen.from === trigger.from ? chosen.choice : null;
 }
 
-/** The filter in effect for `trigger`: the chosen one, else notes for `[[` and the rest for `@`. */
+/** The filter in effect for `trigger`: the chosen one, else notes for `[[`, extracts for `!@`, and the rest for `@`. */
 function choiceFor(state: EditorState, trigger: Trigger): FilterChoice {
-  return chosenFor(state, trigger) ?? (trigger.mark === '[[' ? 'note' : 'all');
+  return chosenFor(state, trigger) ?? (trigger.mark === '[[' ? 'note' : trigger.mark === '!@' ? 'extract' : 'all');
 }
 
 function chooseFilter(view: EditorView, from: number, choice: FilterChoice): void {
@@ -260,15 +267,23 @@ function detail(target: LinkTarget): string {
   return [day, target.meeting ?? target.project ?? ''].filter(Boolean).join(' · ');
 }
 
-function targetOption(host: ReferenceHost, target: LinkTarget): ReferenceCompletion {
-  const text = `[${titleLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
+function targetOption(host: ReferenceHost, target: LinkTarget, embed = false): ReferenceCompletion {
+  const isEmbed = embed && target.kind === 'extract';
+  const refText = `${isEmbed ? '!' : ''}[${titleLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
   return {
     label: target.title,
     type: target.kind,
     detail: detail(target) || undefined,
     target,
     apply: (view, completion, from, to) => {
-      view.dispatch({ ...insertCompletionText(view.state, text, from, to), annotations: pickedCompletion.of(completion) });
+      if (isEmbed) {
+        const line = view.state.doc.lineAt(from);
+        const needsLead = from > line.from && line.text.slice(0, from - line.from).trim() !== '';
+        const text = `${needsLead ? '\n' : ''}${refText}\n`;
+        view.dispatch({ ...insertCompletionText(view.state, text, from, to), annotations: pickedCompletion.of(completion) });
+      } else {
+        view.dispatch({ ...insertCompletionText(view.state, refText, from, to), annotations: pickedCompletion.of(completion) });
+      }
       if (target.confidential) host.picked(target);
     },
   };
@@ -314,7 +329,7 @@ function referenceResult(
   answer: Answer,
   targets: readonly LinkTarget[],
 ): CompletionResult | null {
-  const options = targets.map((target) => targetOption(host, target));
+  const options = targets.map((target) => targetOption(host, target, trigger.mark === '!@'));
   const title = creationTitle(trigger, choice, targets);
   if (title) options.push(createOption(host, title));
   if (!options.length) return null;

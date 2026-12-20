@@ -549,5 +549,12 @@ const en: Record<string, string> = {
   'Enregistrer sous…': 'Save as…',
   'Image indisponible': 'Image unavailable',
   'Pièce jointe : {title}': 'Attachment: {title}',
+  // Embedded meeting extracts (#1093)
+  'Intégrer un extrait': 'Embed an extract',
+  'Extrait : {title}': 'Extract: {title}',
+  'Extrait supprimé : {title}': 'Deleted extract: {title}',
+  'Modifier la référence': 'Edit reference',
+  'Écouter l’extrait': 'Play extract',
+  'Mettre en pause l’extrait': 'Pause extract',
 };
 export default en;
