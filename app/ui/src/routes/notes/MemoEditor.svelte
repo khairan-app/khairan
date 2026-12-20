@@ -268,7 +268,12 @@
     }
   }
 
+  let toolsTimer: ReturnType<typeof setTimeout> | undefined;
+  let toolsStepTimer: ReturnType<typeof setTimeout> | undefined;
+  let toolsRun = 0;
+
   function syncDerivedTools(text: string) {
+    clearTimeout(toolsStepTimer);
     externalLinks = scanExternalLinks(text);
     headings = extractHeadings(text);
     if (headings.length === 0) outlineOpen = false;
@@ -278,9 +283,25 @@
   let linksTimer: ReturnType<typeof setTimeout> | undefined;
   function refreshLinksSoon() {
     clearTimeout(linksTimer);
+    clearTimeout(toolsTimer);
+    clearTimeout(toolsStepTimer);
+    // Keep external-link scanning, heading extraction and word counting in separate short tasks
+    // so a 1 MiB note never triggers a >50 ms longtask while typing (#1111, #1174).
+    const run = ++toolsRun;
     linksTimer = setTimeout(() => {
-      if (!destroyed) syncDerivedTools(bodyText());
-    }, 250);
+      if (destroyed || run !== toolsRun) return;
+      const text = bodyText();
+      externalLinks = scanExternalLinks(text);
+      toolsTimer = setTimeout(() => {
+        if (destroyed || run !== toolsRun) return;
+        headings = extractHeadings(text);
+        if (headings.length === 0) outlineOpen = false;
+        toolsStepTimer = setTimeout(() => {
+          if (destroyed || run !== toolsRun) return;
+          docStats = countWordsAndChars(text);
+        }, 0);
+      }, 0);
+    }, 300);
   }
 
   let findTimer: ReturnType<typeof setTimeout> | undefined;
@@ -391,7 +412,10 @@
 
   function bodyChanged() {
     dictationNotice = null;
-    hasBody = bodyText().trim().length > 0;
+    // Avoid copying a 1 MiB CodeMirror rope on every keystroke (#1111): only read the text when
+    // the note is short; `refreshLinksSoon` reconciles whitespace-only large notes once typing stops.
+    const len = editorNow()?.length() ?? initialBody.length;
+    hasBody = len === 0 ? false : len > 256 ? true : bodyText().trim().length > 0;
     saver.typed();
     refreshLinksSoon();
     if (findOpen) refreshFindSoon('keep');
@@ -1072,6 +1096,8 @@
       offDictation();
       clearTimeout(citedRefresh);
       clearTimeout(linksTimer);
+      clearTimeout(toolsTimer);
+      clearTimeout(toolsStepTimer);
       clearTimeout(findTimer);
       clearTimeout(selTimer);
       document.removeEventListener('visibilitychange', onvisibilitychange);

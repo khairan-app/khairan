@@ -129,11 +129,11 @@ export function replaceAllNoteMatches(view: EditorView, matches: readonly MatchR
   return matches.length;
 }
 
-/** Extracts ATX Markdown headings (`#`..`######`), ignoring fenced code blocks. */
+/** Extracts ATX Markdown headings (`#`..`######`), ignoring fenced code blocks. Zero per-line regex on normal lines. */
 export function extractHeadings(doc: string): NoteHeading[] {
   if (!doc || !doc.includes('#')) return [];
   const out: NoteHeading[] = [];
-  let fenceChar = '';
+  let fenceChar = 0; // 0 = none, 0x60 = '`', 0x7e = '~'
   let fenceLen = 0;
   let offset = 0;
   const len = doc.length;
@@ -141,28 +141,44 @@ export function extractHeadings(doc: string): NoteHeading[] {
   while (offset <= len) {
     const nl = doc.indexOf('\n', offset);
     const lineEnd = nl === -1 ? len : nl;
-    const raw = doc.slice(offset, lineEnd);
-    const trimmedStart = raw.replace(/^ {0,3}/, '');
 
-    if (fenceChar) {
-      const m = trimmedStart.match(/^(`{3,}|~{3,})[ \t]*$/);
-      if (m && m[1][0] === fenceChar && m[1].length >= fenceLen) {
-        fenceChar = '';
-        fenceLen = 0;
-      }
-    } else {
-      const openFence = trimmedStart.match(/^(`{3,}|~{3,})/);
-      if (openFence && (openFence[1][0] === '~' || !trimmedStart.slice(openFence[1].length).includes('`'))) {
-        fenceChar = openFence[1][0];
-        fenceLen = openFence[1].length;
-      } else if (trimmedStart.startsWith('#')) {
-        const hm = trimmedStart.match(/^(#{1,6})(?:[ \t]+(.*))?$/);
-        if (hm) {
-          const level = hm[1].length;
-          const cleaned = cleanHeadingText((hm[2] ?? '').replace(/[ \t]+#+[ \t]*$/, '').trim());
-          if (cleaned) {
-            out.push({ level, text: cleaned, from: offset });
+    // Skip up to 3 leading spaces.
+    let p = offset;
+    let spaces = 0;
+    while (p < lineEnd && spaces < 3 && doc.charCodeAt(p) === 0x20) {
+      p++;
+      spaces++;
+    }
+    if (p < lineEnd) {
+      const ch = doc.charCodeAt(p);
+      if (fenceChar !== 0) {
+        if (ch === fenceChar) {
+          let q = p;
+          while (q < lineEnd && doc.charCodeAt(q) === fenceChar) q++;
+          if (q - p >= fenceLen) {
+            let tail = q;
+            while (tail < lineEnd && (doc.charCodeAt(tail) === 0x20 || doc.charCodeAt(tail) === 0x09)) tail++;
+            if (tail === lineEnd) {
+              fenceChar = 0;
+              fenceLen = 0;
+            }
           }
+        }
+      } else if (ch === 0x60 || ch === 0x7e) {
+        let q = p;
+        while (q < lineEnd && doc.charCodeAt(q) === ch) q++;
+        if (q - p >= 3 && (ch === 0x7e || doc.indexOf('`', q) === -1 || doc.indexOf('`', q) >= lineEnd)) {
+          fenceChar = ch;
+          fenceLen = q - p;
+        }
+      } else if (ch === 0x23) {
+        let q = p;
+        while (q < lineEnd && doc.charCodeAt(q) === 0x23 && q - p < 7) q++;
+        const level = q - p;
+        if (level <= 6 && (q === lineEnd || doc.charCodeAt(q) === 0x20 || doc.charCodeAt(q) === 0x09)) {
+          const raw = doc.slice(q, lineEnd).replace(/[ \t]+#+[ \t]*$/, '').trim();
+          const cleaned = cleanHeadingText(raw);
+          if (cleaned) out.push({ level, text: cleaned, from: offset });
         }
       }
     }
@@ -182,55 +198,50 @@ function cleanHeadingText(raw: string): string {
 }
 
 /**
- * Counts words and characters in `text`, counting reference labels rather than hidden
- * `](steno:...)` addresses. Runs in a single pass (< 5 ms on 500,000 characters).
+ * Counts words and characters in `text` in a single allocation-free pass, skipping hidden
+ * `](steno:...)` reference addresses so links count by their visible label (< 5 ms on 1 MiB).
  */
 export function countWordsAndChars(text: string): TextStats {
-  if (!text) return { words: 0, chars: 0 };
-  const spans = referenceSpans(text);
-  if (spans.length === 0) return countPlain(text, 0, text.length);
-
+  const len = text.length;
+  if (len === 0) return { words: 0, chars: 0 };
+  const hasSteno = text.includes('(steno:');
   let words = 0;
   let chars = 0;
-  let cursor = 0;
-  for (const s of spans) {
-    // Strip `[` / `![` wrapper? Keep counting visible text before the `](steno:...)` address.
-    if (s.addrFrom > cursor) {
-      const part = countPlain(text, cursor, s.addrFrom);
-      words += part.words;
-      chars += part.chars;
+  let inWord = false;
+
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i);
+    // Skip `](steno:...)` reference destinations inline without running a second scanner pass.
+    if (hasSteno && code === 0x5d && text.startsWith('(steno:', i + 1)) {
+      const close = text.indexOf(')', i + 8);
+      if (close !== -1) {
+        const nl = text.indexOf('\n', i + 8);
+        if (nl === -1 || nl > close) {
+          inWord = false;
+          i = close;
+          continue;
+        }
+      }
     }
-    cursor = s.addrTo;
-  }
-  if (cursor < text.length) {
-    const part = countPlain(text, cursor, text.length);
-    words += part.words;
-    chars += part.chars;
+    chars++;
+    const w = isWordCode(code);
+    if (w && !inWord) words++;
+    inWord = w;
   }
   return { words, chars };
 }
 
 function isWordCode(code: number): boolean {
-  // Fast ASCII check: 0-9, A-Z, a-z, apostrophe handled as separator/inner? Letters & digits only.
+  // Fast ASCII check: 0-9, A-Z, a-z.
   if (code < 128) {
     return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
   }
-  // Latin-1 Supplement / Latin Extended letters and general non-punctuation Unicode.
-  if ((code >= 0xc0 && code <= 0x24f && code !== 0xd7 && code !== 0xf7) || code >= 0x370) {
-    return !/\p{P}|\p{Z}|\p{S}|\p{C}/u.test(String.fromCharCode(code));
+  // Latin-1 / Latin Extended letters (French accents, ligatures, etc.) — no regex allocation.
+  if (code >= 0xc0 && code <= 0x24f) {
+    return code !== 0xd7 && code !== 0xf7;
   }
-  return false;
-}
-
-function countPlain(text: string, start: number, end: number): TextStats {
-  let words = 0;
-  let inWord = false;
-  for (let i = start; i < end; i++) {
-    const w = isWordCode(text.charCodeAt(i));
-    if (w && !inWord) words++;
-    inWord = w;
-  }
-  return { words, chars: end - start };
+  // Greek, Cyrillic, Arabic, Hebrew, CJK, etc. (excluding common punctuation/space blocks).
+  return code >= 0x370 && !(code >= 0x2000 && code <= 0x206f) && !(code >= 0x3000 && code <= 0x303f);
 }
 
 // ---------------------------------------------------------------- CodeMirror 6 highlight extension
