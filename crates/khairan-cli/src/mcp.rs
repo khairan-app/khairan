@@ -199,6 +199,16 @@ fn note_projects(db: &Db, notes: &[khairan_core::model::MemoSummary]) -> Result<
     Ok(names)
 }
 
+/// Drops action checks whose run could have read a note that turned confidential or was deleted
+/// since (`ActionCheck::stale`, #1191).
+fn strip_stale_checks(actions: &mut [khairan_core::model::Action]) {
+    for a in actions {
+        if a.check.as_ref().is_some_and(|c| c.stale) {
+            a.check = None;
+        }
+    }
+}
+
 /// Decisions as if the `hidden` meetings did not exist: none of theirs, and one that a hidden
 /// meeting replaced still stands.
 fn public_decisions(mut list: Vec<Decision>, hidden: &HashSet<String>) -> Vec<Decision> {
@@ -238,6 +248,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             let hidden = db.confidential_meeting_ids()?;
             let mut actions = db.list_actions(&ActionFilter { status: Some("open".into()), project_id: Some(id), ..Default::default() })?;
             actions.retain(|x| !hidden.contains(&x.meeting_id));
+            strip_stale_checks(&mut actions);
             let mut decisions = public_decisions(db.list_decisions(None, Some(id))?, &hidden);
             decisions.retain(|d| d.replaced_in.is_none());
             json!({
@@ -307,6 +318,10 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             detail.requests = db.replayable_requests(&id)?;
             detail.requests.retain(|r| r.origin != "hotkey");
             detail.decisions = public_decisions(detail.decisions, &db.confidential_meeting_ids()?);
+            if detail.report.as_ref().is_some_and(|r| r.correlation_stale) {
+                detail.refs.clear();
+            }
+            strip_stale_checks(&mut detail.actions);
             // Notes typed during an aside stay the user's own.
             detail.notes = db.public_notes(&id, "fr")?;
             let mut d = serde_json::to_value(detail)?;
@@ -357,7 +372,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
         }
         "get_report" => {
             let id = public_meeting(db, a)?;
-            match db.get_report(&id)? {
+            match db.public_report(&id)? {
                 Some(r) => json!({"id": id, "version": r.version, "correlated": r.correlated, "markdown": r.markdown}),
                 None => json!({"id": id, "markdown": null, "message": "pas encore de compte rendu"}),
             }
@@ -377,6 +392,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
                 project_id: project,
             })?;
             v.retain(|x| !hidden.contains(&x.meeting_id));
+            strip_stale_checks(&mut v);
             list_page(v, a, "actions")?
         }
         "list_notes" => {
@@ -2047,5 +2063,58 @@ mod tests {
         let listed = search(json!({"query": "", "from": "2000-01-01"}));
         assert_eq!(listed["isError"], false, "a date filter lists by date: {listed}");
         assert!(listed.to_string().contains("Daily CYGNE"), "{listed}");
+    }
+
+    /// Issue #1191: once a public note turns confidential (`notes_rev` moves on), a correlation or
+    /// action check written with `steno` ticked is hidden from every MCP tool (`get_report`,
+    /// `get_meeting`, `list_actions`, `get_project`, `search_meetings`).
+    #[test]
+    fn stale_correlation_and_action_checks_are_hidden_from_mcp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("steno.db");
+        let db = Db::open(&path).unwrap();
+        drop(db);
+        {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.execute_batch(
+                "INSERT INTO projects (id, name, created_at) VALUES (1, 'Cygne', '2026-11-26T10:00:00+01:00');
+                 INSERT INTO meetings (id, title, started_at, status, confidential, project_id)
+                   VALUES ('pub', 'Daily CYGNE', '2026-11-26T10:30:00+01:00', 'done', 0, 1);
+                 INSERT INTO reports (meeting_id, markdown, generated_at, correlated, version, edited, correlation_notes_rev)
+                   VALUES ('pub', '# Daily\n\n## Résumé\nPoints publics.\n\n## Liens avec le code et les outils\n- Chiffre secret_99182\n', '2026-11-26T11:00:00+01:00', 1, 1, 0, 0);
+                 INSERT INTO report_refs (meeting_id, kind, ref, title, url, verified)
+                   VALUES ('pub', 'ticket', 'CYG-99', 'Tarif secret_99182', 'https://example.com/99', 1);
+                 INSERT INTO actions (meeting_id, owner, text, status, check_status, check_evidence, checked_at, check_notes_rev)
+                   VALUES ('pub', 'Lou', 'Publier tarifs', 'open', 'done', 'Preuve secret_99182', '2026-11-26T11:05:00+01:00', 0);
+                 INSERT INTO runtime (key, value, updated_at) VALUES ('notes_rev', '1', '2026-11-26T12:00:00+01:00')
+                   ON CONFLICT(key) DO UPDATE SET value='1', updated_at=excluded.updated_at;",
+            )
+            .unwrap();
+        }
+        let db = Db::open_read_only(&path).unwrap();
+
+        let call = |name: &str, arguments: Value| {
+            let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}});
+            handle(&db, &msg).unwrap()["result"]["structuredContent"].clone()
+        };
+
+        let rep = call("get_report", json!({"id": "pub"}));
+        assert_eq!(rep["correlated"], false, "{rep}");
+        assert!(!rep["markdown"].as_str().unwrap().contains("secret_99182"), "{rep}");
+        assert!(rep["markdown"].as_str().unwrap().contains("Points publics."), "{rep}");
+
+        let mtg = call("get_meeting", json!({"id": "pub"}));
+        assert_eq!(mtg["refs"], json!([]), "stale refs dropped: {mtg}");
+        assert!(mtg["actions"][0].get("check").is_none(), "stale check dropped in get_meeting: {mtg}");
+
+        let acts = call("list_actions", json!({}));
+        assert!(acts["actions"][0].get("check").is_none(), "stale check dropped in list_actions: {acts}");
+
+        let proj = call("get_project", json!({"project": "Cygne"}));
+        assert!(proj["open_actions"][0].get("check").is_none(), "stale check dropped in get_project: {proj}");
+
+        let search = call("search_meetings", json!({"query": "secret_99182"}));
+        assert_eq!(search["meetings"], json!([]), "stale correlation must not match search_meetings: {search}");
+        assert_eq!(search["hits"], json!([]), "stale correlation must not supply hits: {search}");
     }
 }

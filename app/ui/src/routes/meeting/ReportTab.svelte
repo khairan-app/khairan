@@ -414,6 +414,14 @@
       </details>
     {/if}
 
+    {#if report.correlation_stale && !busy}
+      <div class="quota row" role="status" data-correlation-stale>
+        <Icon name="warn" size={15} />
+        <p class="grow small">{t('Cette corrélation a peut-être lu une note devenue confidentielle. Elle n’est plus partagée ni envoyée aux agents.')}</p>
+        <button class="btn sm" onclick={correlate} disabled={!canCorrelate}>{t('Relancer la corrélation')}</button>
+      </div>
+    {/if}
+
     {#if quota}
       <div class="quota row" role="status">
         <Icon name="warn" size={15} />

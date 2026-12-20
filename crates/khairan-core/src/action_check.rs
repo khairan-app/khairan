@@ -137,10 +137,13 @@ pub(crate) async fn run(inner: &Inner, project_id: i64) -> Result<()> {
     let mut meetings: Vec<String> = actions.iter().map(|a| a.meeting_id.clone()).collect();
     meetings.sort_unstable();
     meetings.dedup();
+    let tools = ToolAccess::ReadOnly { connectors: sources.connectors.clone() };
+    let notes_rev = if crate::core::reads_notes(&tools) { Some(inner.db.notes_rev()?) } else { None };
     let call = AgentCall {
         project: Some(project_id),
         sources: meetings,
-        tools: ToolAccess::ReadOnly { connectors: sources.connectors.clone() },
+        tools,
+        notes_rev,
         budget,
         repos: Some(sources.repo_paths()),
         job: Some(JobKind::CheckActions),

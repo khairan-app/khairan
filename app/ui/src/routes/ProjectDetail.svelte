@@ -1078,6 +1078,9 @@
                         {#if a.check.status === 'done'}<button class="btn sm" onclick={() => toggleAction(a, true)}><Icon name="check" size={11} />{t('Marquer faite')}</button>{/if}
                         <button class="btn ghost sm" onclick={() => dismissCheck(a)} aria-label={t('Écarter la vérification de « {text} »', { text: a.text })}>{t('Écarter')}</button>
                       </span>
+                      {#if a.check.stale}
+                        <p class="stale-note" data-check-stale>{t('Cette vérification a peut-être lu une note devenue confidentielle : elle n’est plus partagée ni envoyée aux agents.')}</p>
+                      {/if}
                     </div>
                   {/if}
                 </div>
@@ -1354,6 +1357,7 @@
   .check.done { background: var(--accent-soft); box-shadow: none; }
   .cbadge { font-weight: 600; color: var(--text-2); }
   .check.done .cbadge { color: var(--accent-text); }
+  .stale-note { flex-basis: 100%; margin: 2px 0 0; color: var(--warn); font-size: var(--fs-meta); }
   .evidence { color: var(--text-2); flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
   .cacts { display: inline-flex; gap: 4px; margin-left: auto; }
   .filters .input { width: auto; height: 30px; font-size: 12.5px; }

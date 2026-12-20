@@ -259,6 +259,7 @@ fn action(full: bool) -> Action {
             evidence: "Brouillon présent".into(),
             url: some("https://example.com/note"),
             checked_at: AT.into(),
+            stale: true,
         }),
         source: full.then(|| item_source(true)),
     }
@@ -336,6 +337,7 @@ fn detail(full: bool) -> MeetingDetail {
             correlated: true,
             version: 2,
             edited: false,
+            correlation_stale: true,
         }),
         report_versions: vec![ReportVersion { version: 1, generated_at: AT.into(), correlated: false, edited: false }; list(1)],
         refs: vec![
@@ -1106,11 +1108,11 @@ fn system_samples() -> Value {
 fn nested_samples() -> Value {
     let detail = detail(true);
     let bare_speaker = Speaker { label: "Eux-2".into(), display_name: None };
-    let bare_report = Report { provider: None, model: None, ..detail.report.clone().unwrap() };
+    let bare_report = Report { provider: None, model: None, correlation_stale: false, ..detail.report.clone().unwrap() };
     let bare_ref = ReportRef { title: None, url: None, note: None, ..detail.refs[0].clone() };
     let bare_draft = Draft { target: None, ..detail.drafts[0].clone() };
     let bare_import = MeetingImport { from: None, ..detail.import.clone().unwrap() };
-    let check = |status| ActionCheck { status, evidence: "Brouillon présent".into(), url: None, checked_at: AT.into() };
+    let check = |status| ActionCheck { status, evidence: "Brouillon présent".into(), url: None, checked_at: AT.into(), stale: false };
     let mut checks: Vec<_> = variants!(CheckStatus: Done, InProgress, NotStarted, Unknown).into_iter().map(check).collect();
     checks.extend(action(true).check);
     let context = context(true);

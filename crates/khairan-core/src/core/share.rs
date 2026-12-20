@@ -189,21 +189,25 @@ impl Core {
             .actions(id)?
             .into_iter()
             .map(|a| SharedAction {
-                check: a.check.as_ref().and_then(|c| shared_check(c, now)),
+                check: a.check.as_ref().filter(|c| !c.stale).and_then(|c| shared_check(c, now)),
                 owner: a.owner.map(|o| if is_me(&o) { me.clone() } else { o }),
                 text: a.text,
                 due: a.due,
                 status: a.status,
             })
             .collect();
+        let raw_report = db.get_report(id)?;
+        let stale_corr = raw_report.as_ref().is_some_and(|r| r.correlation_stale);
+        let summary = db.public_report(id)?.map(|r| SharedSummary { markdown: r.markdown, provider: r.provider, model: r.model });
+        let refs = if stale_corr { vec![] } else { db.refs(id)?.iter().filter_map(shared_ref).take(share::MAX_REFS).collect() };
         Ok(SharedMeeting {
             share_id,
             title: m.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| crate::i18n::tr(lang, "Réunion", "Meeting")),
             started_at: m.started_at.clone(),
             ended_at,
             call_app: m.call_app.clone(),
-            summary: db.get_report(id)?.map(|r| SharedSummary { markdown: r.markdown, provider: r.provider, model: r.model }),
-            refs: db.refs(id)?.iter().filter_map(shared_ref).take(share::MAX_REFS).collect(),
+            summary,
+            refs,
             decisions,
             actions,
             speakers: vec![],

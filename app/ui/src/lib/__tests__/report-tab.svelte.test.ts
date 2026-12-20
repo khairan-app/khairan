@@ -268,4 +268,21 @@ describe('ReportTab: summary edited by hand', () => {
     expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Corréler et remplacer vos modifications ?' }));
     expect(mocks.correlate).not.toHaveBeenCalled();
   });
+
+  it('marks a stale correlation and offers to rerun it (#1191)', async () => {
+    mocks.correlate.mockReset().mockResolvedValue(null);
+    const d = {
+      ...detail(),
+      report: { ...V1, correlated: true, correlation_stale: true },
+      report_versions: [{ version: 1, generated_at: V1.generated_at, correlated: true, edited: false }],
+    };
+    app = mount(ReportTab, { target, props: { detail: d, reload: async () => {} } });
+    await settle();
+
+    const banner = target.querySelector('[data-correlation-stale]');
+    expect(banner?.textContent).toContain('note devenue confidentielle');
+    button(/^Relancer la corrélation$/)!.click();
+    await settle();
+    expect(mocks.correlate).toHaveBeenCalledWith('synthetic-nova');
+  });
 });

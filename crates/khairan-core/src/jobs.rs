@@ -975,7 +975,7 @@ async fn answer_request(inner: &Inner, job: &Job, req: &Request, cancel: &Cancel
             }
             let mut reports = vec![];
             for id in ids.iter().take(3) {
-                if let (Some(r), Some(m)) = (inner.db.get_report(id)?, inner.db.get_meeting(id)?.filter(|m| !m.confidential)) {
+                if let (Some(r), Some(m)) = (inner.db.public_report(id)?, inner.db.get_meeting(id)?.filter(|m| !m.confidential)) {
                     reports.push((format!("{} — {}", m.title.unwrap_or_default(), m.started_at.get(..10).unwrap_or("")), r.markdown));
                 }
             }

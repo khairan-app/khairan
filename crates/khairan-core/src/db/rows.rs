@@ -89,7 +89,8 @@ pub(super) fn request_row(r: &Row<'_>) -> rusqlite::Result<Request> {
     })
 }
 
-pub(super) fn report_row(r: &Row<'_>) -> rusqlite::Result<Report> {
+pub(super) fn report_row_at(r: &Row<'_>, notes_rev: i64) -> rusqlite::Result<Report> {
+    let correlation_notes_rev: Option<i64> = r.get(8)?;
     Ok(Report {
         meeting_id: r.get(0)?,
         markdown: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
@@ -99,10 +100,12 @@ pub(super) fn report_row(r: &Row<'_>) -> rusqlite::Result<Report> {
         correlated: b(r.get::<_, Option<i64>>(5)?.unwrap_or(0)),
         version: r.get::<_, Option<i64>>(6)?.unwrap_or(1),
         edited: b(r.get::<_, Option<i64>>(7)?.unwrap_or(0)),
+        correlation_stale: correlation_notes_rev.is_some_and(|rev| rev != notes_rev),
     })
 }
 
-pub(super) fn action_row(r: &Row<'_>) -> rusqlite::Result<Action> {
+pub(super) fn action_row_at(r: &Row<'_>, notes_rev: i64, check_rev_col: usize) -> rusqlite::Result<Action> {
+    let check_notes_rev: Option<i64> = r.get(check_rev_col)?;
     Ok(Action {
         id: r.get(0)?,
         meeting_id: r.get(1)?,
@@ -119,6 +122,7 @@ pub(super) fn action_row(r: &Row<'_>) -> rusqlite::Result<Action> {
                 evidence: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
                 url: r.get(8)?,
                 checked_at: r.get::<_, Option<String>>(9)?.unwrap_or_default(),
+                stale: check_notes_rev.is_some_and(|rev| rev != notes_rev),
             }),
             None => None,
         },

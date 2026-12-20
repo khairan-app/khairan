@@ -2,18 +2,44 @@
 
 use super::Db;
 use super::item_sources::{SourceTable, fill_user_action_sources, item_sources, replace_item_sources};
-use super::rows::{action_row, b, report_row};
+use super::privacy::notes_rev;
+use super::rows::{action_row_at, b, report_row_at};
 use crate::action_check::Check;
 use crate::core::RunScope;
 use crate::model::*;
 use crate::now_iso;
 use anyhow::Result;
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+
+/// `reports.correlation_notes_rev` (migration 042), or `NULL` in a read-only database older than it
+/// (`steno mcp`).
+pub(super) fn report_notes_rev_col(c: &Connection, table: &str, alias: &str) -> rusqlite::Result<String> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok(format!("{alias}correlation_notes_rev"));
+    }
+    let has: bool = c.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM pragma_table_info('{table}') WHERE name = 'correlation_notes_rev')"),
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(if has { format!("{alias}correlation_notes_rev") } else { "NULL".into() })
+}
+
+/// `actions.check_notes_rev` (migration 042), or `NULL` in a read-only database older than it
+/// (`steno mcp`).
+pub(super) fn action_check_notes_rev_col(c: &Connection, alias: &str) -> rusqlite::Result<String> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok(format!("{alias}check_notes_rev"));
+    }
+    let has: bool =
+        c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('actions') WHERE name = 'check_notes_rev')", [], |r| r.get(0))?;
+    Ok(if has { format!("{alias}check_notes_rev") } else { "NULL".into() })
+}
 
 /// An action followed by its meeting's title and start, then the name given to its owner's
-/// speaker in that meeting (`LEFT JOIN speakers s` on the owner's label).
-fn listed_action_row(r: &Row<'_>) -> rusqlite::Result<Action> {
-    let mut a = action_row(r)?;
+/// speaker in that meeting (`LEFT JOIN speakers s` on the owner's label), then `check_notes_rev`.
+fn listed_action_row(r: &Row<'_>, rev: i64) -> rusqlite::Result<Action> {
+    let mut a = action_row_at(r, rev, 13)?;
     a.meeting_title = r.get(10)?;
     a.meeting_started_at = r.get(11)?;
     a.owner_display_name = r.get(12)?;
@@ -25,7 +51,7 @@ fn ids_of<T>(items: &[T], id: impl Fn(&T) -> i64) -> Vec<i64> {
 }
 
 /// Fills the `source` of the decisions that have one.
-fn decisions_with_sources(c: &rusqlite::Connection, mut decisions: Vec<Decision>) -> rusqlite::Result<Vec<Decision>> {
+fn decisions_with_sources(c: &Connection, mut decisions: Vec<Decision>) -> rusqlite::Result<Vec<Decision>> {
     let mut sources = item_sources(c, SourceTable::Decisions, &ids_of(&decisions, |d| d.id))?;
     for d in &mut decisions {
         d.source = sources.remove(&d.id);
@@ -34,7 +60,7 @@ fn decisions_with_sources(c: &rusqlite::Connection, mut decisions: Vec<Decision>
 }
 
 /// Fills the `source` of the actions that have one.
-fn actions_with_sources(c: &rusqlite::Connection, mut actions: Vec<Action>) -> rusqlite::Result<Vec<Action>> {
+fn actions_with_sources(c: &Connection, mut actions: Vec<Action>) -> rusqlite::Result<Vec<Action>> {
     let mut sources = item_sources(c, SourceTable::Actions, &ids_of(&actions, |a| a.id))?;
     for a in &mut actions {
         a.source = sources.remove(&a.id);
@@ -100,6 +126,7 @@ struct StoredReport<'a> {
     model: Option<&'a str>,
     correlated: bool,
     edited: bool,
+    correlation_notes_rev: Option<i64>,
 }
 
 /// Adds a version of the summary after the others and makes it the current one; returns its number.
@@ -107,17 +134,37 @@ fn store_report(t: &Transaction<'_>, meeting_id: &str, s: &StoredReport<'_>) -> 
     let version: i64 =
         t.query_row("SELECT COALESCE(MAX(version),0)+1 FROM report_versions WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
     t.execute(
-        "INSERT INTO report_versions (meeting_id, version, markdown, generated_at, provider, model, correlated, edited) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![meeting_id, version, s.markdown, s.generated_at, s.provider, s.model, s.correlated as i64, s.edited as i64],
+        "INSERT INTO report_versions (meeting_id, version, markdown, generated_at, provider, model, correlated, edited, correlation_notes_rev) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![
+            meeting_id,
+            version,
+            s.markdown,
+            s.generated_at,
+            s.provider,
+            s.model,
+            s.correlated as i64,
+            s.edited as i64,
+            s.correlation_notes_rev
+        ],
     )?;
     t.execute(
-        "INSERT INTO reports (meeting_id, markdown, generated_at, provider, model, correlated, version, edited) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8) \
+        "INSERT INTO reports (meeting_id, markdown, generated_at, provider, model, correlated, version, edited, correlation_notes_rev) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) \
          ON CONFLICT(meeting_id) DO UPDATE SET markdown=excluded.markdown, generated_at=excluded.generated_at, \
          provider=excluded.provider, model=excluded.model, correlated=excluded.correlated, version=excluded.version, \
-         edited=excluded.edited",
-        params![meeting_id, s.markdown, s.generated_at, s.provider, s.model, s.correlated as i64, version, s.edited as i64],
+         edited=excluded.edited, correlation_notes_rev=excluded.correlation_notes_rev",
+        params![
+            meeting_id,
+            s.markdown,
+            s.generated_at,
+            s.provider,
+            s.model,
+            s.correlated as i64,
+            version,
+            s.edited as i64,
+            s.correlation_notes_rev
+        ],
     )?;
     Ok(version)
 }
@@ -130,17 +177,28 @@ pub(super) fn save_report(
     model: Option<&str>,
     correlated: bool,
 ) -> rusqlite::Result<i64> {
-    store_report(t, meeting_id, &StoredReport { markdown, generated_at: &now_iso(), provider, model, correlated, edited: false })
+    store_report(
+        t,
+        meeting_id,
+        &StoredReport { markdown, generated_at: &now_iso(), provider, model, correlated, edited: false, correlation_notes_rev: None },
+    )
+}
+
+/// The current version of a meeting's summary and its `correlation_notes_rev`, `None` when it has none.
+fn current_report_with_rev(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Option<(Report, Option<i64>)>> {
+    let rev = notes_rev(t)?;
+    t.query_row(
+        "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, correlation_notes_rev \
+         FROM reports WHERE meeting_id=?1",
+        [meeting_id],
+        |r| Ok((report_row_at(r, rev)?, r.get(8)?)),
+    )
+    .optional()
 }
 
 /// The current version of a meeting's summary, `None` when it has none.
 fn current_report(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Option<Report>> {
-    t.query_row(
-        "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited FROM reports WHERE meeting_id=?1",
-        [meeting_id],
-        report_row,
-    )
-    .optional()
+    Ok(current_report_with_rev(t, meeting_id)?.map(|(r, _)| r))
 }
 
 /// Texts of the rows of `table` (`decisions` or `actions`) that a merged `.steno` file added to the
@@ -258,7 +316,7 @@ fn replace_actions<'a>(t: &Transaction<'_>, meeting_id: &str, actions: impl Iter
             Some(id) => {
                 t.execute(
                     "UPDATE actions SET owner=COALESCE(?2, owner), text=?3, due=CASE WHEN due_restated=0 THEN ?4 ELSE due END, \
-                     check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL WHERE id=?1",
+                     check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL, check_notes_rev=NULL WHERE id=?1",
                     params![id, owner, text, due],
                 )?;
                 id
@@ -428,7 +486,8 @@ impl Db {
     }
 
     /// Saves a correlated version of a summary with its references, in one step and only while
-    /// everything it was written from may still be read. Returns its version.
+    /// everything it was written from may still be read. Records `scope.notes_rev` when the run
+    /// could read notes (`steno` ticked as a connector, #1191). Returns its version.
     pub(crate) fn save_correlation(
         &self,
         meeting_id: &str,
@@ -439,18 +498,30 @@ impl Db {
     ) -> Result<i64> {
         self.try_tx(|t| {
             super::privacy::require_readable(t, scope)?;
-            let version = save_report(t, meeting_id, markdown, Some(provider), model, true)?;
+            let version = store_report(
+                t,
+                meeting_id,
+                &StoredReport {
+                    markdown,
+                    generated_at: &now_iso(),
+                    provider: Some(provider),
+                    model,
+                    correlated: true,
+                    edited: false,
+                    correlation_notes_rev: scope.notes_rev,
+                },
+            )?;
             replace_refs(t, meeting_id, refs)?;
             Ok(version)
         })
     }
 
     /// Saves `markdown` as a new version written by hand, from the current one: it keeps the
-    /// current one's agent and correlation, and the version is `edited`. The same text as the
-    /// current one adds nothing. `None` when the meeting has no summary.
+    /// current one's agent, correlation and `correlation_notes_rev`, and the version is `edited`.
+    /// The same text as the current one adds nothing. `None` when the meeting has no summary.
     pub(crate) fn edit_report(&self, meeting_id: &str, markdown: &str) -> Result<Option<Report>> {
         self.tx(|t| {
-            let Some(current) = current_report(t, meeting_id)? else { return Ok(None) };
+            let Some((current, correlation_notes_rev)) = current_report_with_rev(t, meeting_id)? else { return Ok(None) };
             if current.markdown == markdown {
                 return Ok(Some(current));
             }
@@ -464,6 +535,7 @@ impl Db {
                     model: current.model.as_deref(),
                     correlated: current.correlated,
                     edited: true,
+                    correlation_notes_rev,
                 },
             )?;
             current_report(t, meeting_id)
@@ -471,19 +543,20 @@ impl Db {
     }
 
     /// Makes an earlier version the current one again: a copy of it added as the newest version,
-    /// with its text, agent, date, correlation and whether the user wrote it, so the history keeps
-    /// every version. `None` when the version does not exist.
+    /// with its text, agent, date, correlation, `correlation_notes_rev` and whether the user wrote
+    /// it, so the history keeps every version. `None` when the version does not exist.
     pub(crate) fn restore_report_version(&self, meeting_id: &str, version: i64) -> Result<Option<Report>> {
         self.tx(|t| {
+            let rev = notes_rev(t)?;
             let old = t
                 .query_row(
-                    "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited \
+                    "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, correlation_notes_rev \
                      FROM report_versions WHERE meeting_id=?1 AND version=?2",
                     params![meeting_id, version],
-                    report_row,
+                    |r| Ok((report_row_at(r, rev)?, r.get::<_, Option<i64>>(8)?)),
                 )
                 .optional()?;
-            let (Some(old), Some(current)) = (old, current_report(t, meeting_id)?) else { return Ok(None) };
+            let (Some((old, old_notes_rev)), Some(current)) = (old, current_report(t, meeting_id)?) else { return Ok(None) };
             if current.markdown != old.markdown {
                 store_report(
                     t,
@@ -495,6 +568,7 @@ impl Db {
                         model: old.model.as_deref(),
                         correlated: old.correlated,
                         edited: old.edited,
+                        correlation_notes_rev: old_notes_rev,
                     },
                 )?;
             }
@@ -504,22 +578,46 @@ impl Db {
 
     pub fn get_report(&self, meeting_id: &str) -> Result<Option<Report>> {
         self.with(|c| {
+            let rev = notes_rev(c)?;
+            let col = report_notes_rev_col(c, "reports", "")?;
             c.query_row(
-                "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited FROM reports WHERE meeting_id=?1",
+                &format!(
+                    "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, {col} \
+                     FROM reports WHERE meeting_id=?1"
+                ),
                 [meeting_id],
-                report_row,
+                |r| report_row_at(r, rev),
             )
             .optional()
         })
     }
 
+    /// The meeting's summary for an agent prompt, `steno mcp` or an export/share: when its
+    /// correlation ran with `steno` ticked and a public note has since turned confidential or been
+    /// deleted (`correlation_stale`, #1191), the correlation section is stripped and `correlated`
+    /// is reported as `false`.
+    pub fn public_report(&self, meeting_id: &str) -> Result<Option<Report>> {
+        Ok(self.get_report(meeting_id)?.map(|mut r| {
+            if r.correlation_stale {
+                r.markdown = crate::report::remove_section(&r.markdown, crate::correlate::SECTION);
+                r.correlated = false;
+                r.correlation_stale = false;
+            }
+            r
+        }))
+    }
+
     pub fn get_report_version(&self, meeting_id: &str, version: i64) -> Result<Option<Report>> {
         self.with(|c| {
+            let rev = notes_rev(c)?;
+            let col = report_notes_rev_col(c, "report_versions", "")?;
             c.query_row(
-                "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited \
-                 FROM report_versions WHERE meeting_id=?1 AND version=?2",
+                &format!(
+                    "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, {col} \
+                     FROM report_versions WHERE meeting_id=?1 AND version=?2"
+                ),
                 params![meeting_id, version],
-                report_row,
+                |r| report_row_at(r, rev),
             )
             .optional()
         })
@@ -678,11 +776,13 @@ impl Db {
 
     pub fn actions(&self, meeting_id: &str) -> Result<Vec<Action>> {
         self.with(|c| {
-            let mut st = c.prepare(
-                "SELECT id, meeting_id, owner, text, due, status, check_status, check_evidence, check_url, checked_at \
-                 FROM actions WHERE meeting_id=?1 ORDER BY id",
-            )?;
-            let rows = st.query_map([meeting_id], action_row)?;
+            let rev = notes_rev(c)?;
+            let col = action_check_notes_rev_col(c, "")?;
+            let mut st = c.prepare(&format!(
+                "SELECT id, meeting_id, owner, text, due, status, check_status, check_evidence, check_url, checked_at, {col} \
+                 FROM actions WHERE meeting_id=?1 ORDER BY id"
+            ))?;
+            let rows = st.query_map([meeting_id], |r| action_row_at(r, rev, 10))?;
             actions_with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
@@ -690,23 +790,27 @@ impl Db {
     /// Open actions of the project's non-confidential meetings, most recent meeting first.
     pub(crate) fn readable_open_actions(&self, project_id: i64) -> Result<Vec<Action>> {
         self.with(|c| {
-            let mut st = c.prepare(
+            let rev = notes_rev(c)?;
+            let col = action_check_notes_rev_col(c, "a.")?;
+            let mut st = c.prepare(&format!(
                 "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
-                 m.title, m.started_at, s.display_name \
+                 m.title, m.started_at, s.display_name, {col} \
                  FROM actions a JOIN meetings m ON m.id=a.meeting_id \
                  LEFT JOIN speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
-                 WHERE a.status='open' AND m.project_id=?1 AND m.confidential=0 ORDER BY unixepoch(m.started_at) DESC, a.id",
-            )?;
-            let rows = st.query_map([project_id], listed_action_row)?;
+                 WHERE a.status='open' AND m.project_id=?1 AND m.confidential=0 ORDER BY unixepoch(m.started_at) DESC, a.id"
+            ))?;
+            let rows = st.query_map([project_id], |r| listed_action_row(r, rev))?;
             rows.collect()
         })
     }
 
     pub fn list_actions(&self, f: &ActionFilter) -> Result<Vec<Action>> {
         self.with(|c| {
-            let mut st = c.prepare(
+            let rev = notes_rev(c)?;
+            let col = action_check_notes_rev_col(c, "a.")?;
+            let mut st = c.prepare(&format!(
                 "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
-                 m.title, m.started_at, s.display_name \
+                 m.title, m.started_at, s.display_name, {col} \
                  FROM actions a JOIN meetings m ON m.id=a.meeting_id \
                  LEFT JOIN speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
                  WHERE (?1 IS NULL OR a.status=?1) \
@@ -714,9 +818,9 @@ impl Db {
                    AND (?3 IS NULL OR m.started_at >= ?3) \
                    AND (?4 IS NULL OR substr(m.started_at,1,10) <= ?4) \
                    AND (?5 IS NULL OR m.project_id = ?5) \
-                 ORDER BY a.status='done', unixepoch(m.started_at) DESC, a.id",
-            )?;
-            let rows = st.query_map(params![f.status, f.owner, f.from, f.to, f.project_id], listed_action_row)?;
+                 ORDER BY a.status='done', unixepoch(m.started_at) DESC, a.id"
+            ))?;
+            let rows = st.query_map(params![f.status, f.owner, f.from, f.to, f.project_id], |r| listed_action_row(r, rev))?;
             actions_with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
@@ -724,7 +828,11 @@ impl Db {
     /// Clears the agent's check of an action. `false` when the action does not exist.
     pub(crate) fn clear_action_check(&self, id: i64) -> Result<bool> {
         let n = self.with(|c| {
-            c.execute("UPDATE actions SET check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL WHERE id=?1", [id])
+            c.execute(
+                "UPDATE actions SET check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL, check_notes_rev=NULL \
+                 WHERE id=?1",
+                [id],
+            )
         })?;
         Ok(n > 0)
     }
@@ -735,7 +843,7 @@ impl Db {
         let Some((status, evidence, url)) = check else { return self.clear_action_check(id) };
         let n = self.with(|c| {
             c.execute(
-                "UPDATE actions SET check_status=?2, check_evidence=?3, check_url=?4, checked_at=?5 WHERE id=?1",
+                "UPDATE actions SET check_status=?2, check_evidence=?3, check_url=?4, checked_at=?5, check_notes_rev=NULL WHERE id=?1",
                 params![id, status, evidence, url, now_iso()],
             )
         })?;
@@ -745,6 +853,7 @@ impl Db {
     /// Stores the agent's checks of a project's actions, in one step and only while everything the
     /// run read may still be read. Each one only while its row still holds the same text, in the same
     /// readable meeting of the project: a summary written again may give its id to another action.
+    /// Records `scope.notes_rev` when the run could read notes (#1191).
     /// Returns how many of them say the action is done.
     pub(crate) fn save_action_checks(&self, project_id: i64, scope: &RunScope, checks: &[(&Action, &Check)]) -> Result<usize> {
         self.try_tx(|t| {
@@ -752,11 +861,11 @@ impl Db {
             let mut done = 0;
             for (sent, c) in checks {
                 let n = t.execute(
-                    "UPDATE actions SET check_status=?2, check_evidence=?3, check_url=?4, checked_at=?5 \
+                    "UPDATE actions SET check_status=?2, check_evidence=?3, check_url=?4, checked_at=?5, check_notes_rev=?9 \
                      WHERE id=?1 AND meeting_id=?6 AND COALESCE(text, '')=?7 \
                        AND EXISTS (SELECT 1 FROM meetings m JOIN projects p ON p.id = m.project_id \
                                    WHERE m.id=?6 AND m.confidential=0 AND p.id=?8 AND p.confidential=0)",
-                    params![sent.id, c.status, c.evidence, c.url, now_iso(), sent.meeting_id, sent.text, project_id],
+                    params![sent.id, c.status, c.evidence, c.url, now_iso(), sent.meeting_id, sent.text, project_id, scope.notes_rev],
                 )?;
                 if n > 0 && c.status == CheckStatus::Done {
                     done += 1;

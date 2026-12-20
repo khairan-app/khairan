@@ -179,6 +179,7 @@ pub(super) fn kept_check(file: Option<&SharedCheck>, local: Option<&ActionCheck>
             evidence: f.evidence.clone().unwrap_or_default(),
             url: f.url.clone(),
             checked_at: local_text(&f.checked_at),
+            stale: false,
         }),
         (None, l) => l.cloned(),
     }
@@ -281,13 +282,17 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
         let rows = st.query_map([meeting_id], |r| r.get::<_, String>(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    let checks: Vec<(String, ActionCheck)> = {
+    let checks: Vec<(String, ActionCheck, Option<i64>)> = {
         let mut st = t.prepare(
-            "SELECT COALESCE(text, ''), check_status, COALESCE(check_evidence, ''), check_url, COALESCE(checked_at, '') \
+            "SELECT COALESCE(text, ''), check_status, COALESCE(check_evidence, ''), check_url, COALESCE(checked_at, ''), check_notes_rev \
              FROM actions WHERE meeting_id=?1 AND check_status IS NOT NULL",
         )?;
         let rows = st.query_map([meeting_id], |r| {
-            Ok((r.get(0)?, ActionCheck { status: r.get(1)?, evidence: r.get(2)?, url: r.get(3)?, checked_at: r.get(4)? }))
+            Ok((
+                r.get(0)?,
+                ActionCheck { status: r.get(1)?, evidence: r.get(2)?, url: r.get(3)?, checked_at: r.get(4)?, stale: false },
+                r.get(5)?,
+            ))
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
@@ -299,12 +304,16 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
     }
     for a in &s.actions {
         let status = if a.status == "done" || done.contains(&a.text) { "done" } else { "open" };
-        let local = checks.iter().filter(|(text, _)| *text == a.text).map(|(_, c)| c).max_by_key(|c| instant(&c.checked_at));
-        let check = kept_check(a.check.as_ref(), local);
+        let local = checks.iter().filter(|(text, _, _)| *text == a.text).max_by_key(|(_, c, _)| instant(&c.checked_at));
+        let check = kept_check(a.check.as_ref(), local.map(|(_, c, _)| c));
+        let check_notes_rev = match (&check, local) {
+            (Some(kept), Some((_, lc, rev))) if kept == lc => *rev,
+            _ => None,
+        };
         let check = check.as_ref();
         t.execute(
-            "INSERT INTO actions (meeting_id, owner, text, due, status, check_status, check_evidence, check_url, checked_at) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            "INSERT INTO actions (meeting_id, owner, text, due, status, check_status, check_evidence, check_url, checked_at, check_notes_rev) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![
                 meeting_id,
                 a.owner,
@@ -314,7 +323,8 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
                 check.map(|c| &c.status),
                 check.map(|c| &c.evidence),
                 check.and_then(|c| c.url.as_ref()),
-                check.map(|c| &c.checked_at)
+                check.map(|c| &c.checked_at),
+                check_notes_rev
             ],
         )?;
     }

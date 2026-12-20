@@ -416,6 +416,11 @@ const en: Record<string, string> = {
   'Ancienne version': 'Older version',
   'Corrélation…': 'Correlating…',
   'Corréler': 'Correlate',
+  'Relancer la corrélation': 'Rerun correlation',
+  'Cette corrélation a peut-être lu une note devenue confidentielle. Elle n’est plus partagée ni envoyée aux agents.':
+    'This correlation may have read a note that turned confidential. It is no longer shared or sent to agents.',
+  'Cette vérification a peut-être lu une note devenue confidentielle : elle n’est plus partagée ni envoyée aux agents.':
+    'This check may have read a note that turned confidential: it is no longer shared or sent to agents.',
   'Relancer le compte rendu (nouvelle version)': 'Rerun the summary (new version)',
   'Régénération…': 'Regenerating…',
   'Régénérer': 'Regenerate',
