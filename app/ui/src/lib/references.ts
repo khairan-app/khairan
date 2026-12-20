@@ -3,7 +3,7 @@
 // in `fixtures/references/`. Offsets are UTF-16 (JavaScript strings); the length limits are in
 // UTF-8 bytes, as in the core.
 import { extractRouteOf } from './extracts';
-import type { LinkKind, LinkRef, ResolvedLink } from './types';
+import type { LinkKind, LinkRef, MemoFile, ResolvedLink } from './types';
 
 export const LINK_KINDS: readonly LinkKind[] = ['note', 'meeting', 'extract', 'person', 'project', 'action', 'decision'];
 
@@ -27,6 +27,24 @@ export type ScannedReference = {
   label: string;
   ref: LinkRef;
   embed: boolean;
+};
+
+/** An attached-file reference (`[label](steno:file/<id>)` or `![label](steno:file/<id>)`). */
+export type ScannedFileRef = {
+  from: number;
+  to: number;
+  labelFrom: number;
+  labelTo: number;
+  label: string;
+  fileId: number;
+  embed: boolean;
+};
+
+/** An external `http(s)://` link cited in a note body (never fetched). */
+export type ExternalLink = {
+  label: string;
+  url: string;
+  host: string;
 };
 
 const BACKSLASH = 0x5c;
@@ -133,6 +151,45 @@ export function formatAddress(r: LinkRef): string {
   return `steno:${r.kind}/${r.kind === 'person' ? percentEncode(r.target) : r.target}`;
 }
 
+/**
+ * Parses the address of an attached file (`steno:file/<id>`, #1095): its positive id, or `null`.
+ * Not a `LinkKind`: a file belongs to one note, and only that note's own references resolve.
+ */
+export function parseFileAddress(url: string): number | null {
+  if (!url.startsWith('steno:file/') || utf8Length(url) > MAX_ADDRESS) return null;
+  const raw = url.slice('steno:file/'.length);
+  if (!validId(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** Markdown written into a note when attaching a file (`![name](steno:file/id)` for inline images). */
+export function fileMarkdown(file: Pick<MemoFile, 'id' | 'name' | 'inline'>): string {
+  const label = titleLabel(file.name) || String(file.id);
+  return `${file.inline ? '!' : ''}[${label}](steno:file/${file.id})`;
+}
+
+/**
+ * Turns a pasted bare `http(s)://…` URL into `[domain](url)` (`www.` stripped), without fetching
+ * anything from the site. Returns `null` when `text` is not a single bare URL.
+ */
+export function pastedUrlMarkdown(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed) || WHITESPACE.test(trimmed) || CONTROL.test(trimmed)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) return null;
+  const host = parsed.hostname.replace(/^www\./i, '');
+  if (!host) return null;
+  // Encode parentheses and angle brackets so the Markdown link destination cannot break early.
+  const dest = trimmed.replace(/[()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `[${escapeLabel(host)}](${dest})`;
+}
+
 /** Puts a backslash before `\`, `[` and `]`. */
 export function escapeLabel(s: string): string {
   return s.replace(/[\\[\]]/g, '\\$&');
@@ -172,11 +229,21 @@ function partitionPoint(starts: number[], at: number): number {
   return lo;
 }
 
+type ParsedMatch<T> = {
+  from: number;
+  to: number;
+  labelFrom: number;
+  labelTo: number;
+  label: string;
+  value: T;
+  embed: boolean;
+};
+
 /**
  * A line being scanned, with its bracket and backtick indexes built once so every scan of the
  * line stays linear (as `Line` in the core).
  */
-class Line {
+class Line<T> {
   /** For each `[` a backslash does not escape, the offset of its matching `]`; -1 when none. */
   private readonly matches: Int32Array;
   /** `bytes[i]`: the UTF-8 length of `text[0, i)`, so any span's length is one subtraction. */
@@ -187,6 +254,7 @@ class Line {
   constructor(
     private readonly text: string,
     private readonly start: number,
+    private readonly parse: (dest: string) => T | null,
     codeSpans = true,
   ) {
     const n = text.length;
@@ -228,7 +296,7 @@ class Line {
    * `checkLabel`, a candidate whose label itself holds a reference is not one (a link cannot
    * contain a link): the caller goes on inside the label and finds the inner one.
    */
-  private parseAt(start: number, open: number, embed: boolean, checkLabel: boolean): [ScannedReference, number] | null {
+  private parseAt(start: number, open: number, embed: boolean, checkLabel: boolean): [ParsedMatch<T>, number] | null {
     const text = this.text;
     const close = this.matches[open];
     const labelStart = open + 1;
@@ -254,8 +322,8 @@ class Line {
     if (destEnd < 0) return null;
     const dest = text.slice(destStart, destEnd);
     if (WHITESPACE.test(dest)) return null;
-    const ref = parseAddress(dest);
-    if (!ref) return null;
+    const value = this.parse(dest);
+    if (value === null) return null;
     const raw = text.slice(labelStart, close);
     if (checkLabel && raw.includes('[') && this.holdsReference(labelStart, close)) return null;
     const end = destEnd + 1;
@@ -266,7 +334,7 @@ class Line {
         labelFrom: this.start + labelStart,
         labelTo: this.start + close,
         label: unescapeLabel(raw),
-        ref,
+        value,
         embed,
       },
       end,
@@ -278,12 +346,12 @@ class Line {
    * until it returns `false`. With `checkLabels`, a candidate whose label holds a reference is
    * skipped and the scan goes on inside its label.
    */
-  scan(from: number, to: number, checkLabels: boolean, found: (r: ScannedReference) => boolean): void {
+  scan(from: number, to: number, checkLabels: boolean, found: (r: ParsedMatch<T>) => boolean): void {
     const text = this.text;
     let i = from;
     while (i < to) {
       const c = text.charCodeAt(i);
-      let candidate: [ScannedReference, number] | null = null;
+      let candidate: [ParsedMatch<T>, number] | null = null;
       if (c === BACKSLASH && i + 1 < text.length && punct(text.charCodeAt(i + 1))) {
         i += 2;
         continue;
@@ -320,8 +388,18 @@ class Line {
  */
 export function scanLine(text: string, start = 0, codeSpans = true): ScannedReference[] {
   const out: ScannedReference[] = [];
-  new Line(text, start, codeSpans).scan(0, text.length, true, (r) => {
-    out.push(r);
+  new Line(text, start, parseAddress, codeSpans).scan(0, text.length, true, (r) => {
+    out.push({ from: r.from, to: r.to, labelFrom: r.labelFrom, labelTo: r.labelTo, label: r.label, ref: r.value, embed: r.embed });
+    return true;
+  });
+  return out;
+}
+
+/** The attached-file references of one line of text (no fence handling). */
+export function scanFileLine(text: string, start = 0, codeSpans = true): ScannedFileRef[] {
+  const out: ScannedFileRef[] = [];
+  new Line(text, start, parseFileAddress, codeSpans).scan(0, text.length, true, (r) => {
+    out.push({ from: r.from, to: r.to, labelFrom: r.labelFrom, labelTo: r.labelTo, label: r.label, fileId: r.value, embed: r.embed });
     return true;
   });
   return out;
@@ -457,12 +535,8 @@ function openContainers(line: string, at: number, stack: Container[]): number {
   return at;
 }
 
-/**
- * The references of a text, in document order. Fenced code blocks and inline code are skipped,
- * including a fence inside a quote or a list item (as the core's `references`).
- */
-export function scanReferences(text: string): ScannedReference[] {
-  const out: ScannedReference[] = [];
+/** Calls `visit` on every line outside fenced code blocks, with its document start offset. */
+function walkNonCodeLines(text: string, visit: (line: string, start: number) => void): void {
   let fence: { fence: Fence; containers: Container[] } | null = null;
   // The containers the last line left open, outside fences.
   let stack: Container[] = [];
@@ -496,11 +570,98 @@ export function scanReferences(text: string): ScannedReference[] {
       at = openContainers(line, at, stack);
       const f = fenceOpen(line.slice(at));
       if (f) fence = { fence: f, containers: stack.slice() };
-      else for (const r of scanLine(line, start)) out.push(r);
+      else visit(line, start);
     }
     if (nl < 0) break;
     start = nl + 1;
   }
+}
+
+/**
+ * The references of a text, in document order. Fenced code blocks and inline code are skipped,
+ * including a fence inside a quote or a list item (as the core's `references`).
+ */
+export function scanReferences(text: string): ScannedReference[] {
+  const out: ScannedReference[] = [];
+  walkNonCodeLines(text, (line, start) => {
+    for (const r of scanLine(line, start)) out.push(r);
+  });
+  return out;
+}
+
+/** Attached-file references (`steno:file/<id>`) of a text, outside code blocks and inline code. */
+export function scanFileReferences(text: string): ScannedFileRef[] {
+  const out: ScannedFileRef[] = [];
+  walkNonCodeLines(text, (line, start) => {
+    for (const r of scanFileLine(line, start)) out.push(r);
+  });
+  return out;
+}
+
+function parseExternalUrl(raw: string): { url: string; host: string } | null {
+  if (!/^https?:\/\//i.test(raw) || CONTROL.test(raw) || WHITESPACE.test(raw)) return null;
+  try {
+    const u = new URL(raw);
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname) return null;
+    return { url: raw, host: u.hostname.replace(/^www\./i, '') };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * External `http(s)://` links cited in a note body (Markdown `[label](url)` and bare URLs),
+ * outside code blocks and inline code, deduplicated by URL in first-seen order. Nothing is fetched.
+ */
+export function scanExternalLinks(text: string): ExternalLink[] {
+  const out: ExternalLink[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, raw: string) => {
+    const parsed = parseExternalUrl(raw);
+    if (!parsed || seen.has(parsed.url)) return;
+    seen.add(parsed.url);
+    const clean = label.trim();
+    out.push({ label: clean || parsed.host, url: parsed.url, host: parsed.host });
+  };
+  const BARE_URL = /https?:\/\/[^\s<>()[\]"'`]+/gi;
+  walkNonCodeLines(text, (line) => {
+    // Strip inline code spans first so URLs inside backticks are ignored.
+    let stripped = '';
+    for (let i = 0; i < line.length; ) {
+      if (line.charCodeAt(i) === BACKTICK) {
+        let j = i;
+        while (j < line.length && line.charCodeAt(j) === BACKTICK) j++;
+        const run = j - i;
+        const close = line.indexOf('`'.repeat(run), j);
+        if (close >= 0) {
+          stripped += ' '.repeat(close + run - i);
+          i = close + run;
+          continue;
+        }
+        stripped += line.slice(i, j);
+        i = j;
+        continue;
+      }
+      stripped += line[i++];
+    }
+    // 1. Markdown links `[label](http(s)://...)` (not embedded images `![...]`).
+    const covered: [number, number][] = [];
+    const mdRe = /(!?)\[([^\]]*)\]\((https?:\/\/[^\s<>()]+)\)/gi;
+    for (const m of stripped.matchAll(mdRe)) {
+      const start = m.index ?? 0;
+      const end = start + m[0].length;
+      covered.push([start, end]);
+      if (m[1] === '!') continue;
+      add(unescapeLabel(m[2]), m[3]);
+    }
+    // 2. Bare URLs outside those Markdown links.
+    for (const m of stripped.matchAll(BARE_URL)) {
+      const start = m.index ?? 0;
+      if (covered.some(([a, b]) => start >= a && start < b)) continue;
+      const cleaned = m[0].replace(/[.,;:!?]+$/, '');
+      add('', cleaned);
+    }
+  });
   return out;
 }
 

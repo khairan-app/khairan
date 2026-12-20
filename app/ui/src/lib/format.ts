@@ -298,3 +298,12 @@ export function cleanSnippet(snippet: string, _query?: string): string {
 export function stripLeadingIcon(msg: string): string {
   return msg.replace(/^[\s⚠❌✅✓✕✖️]+/u, '');
 }
+
+/** Human-readable byte size (`12 o`, `42 Ko`, `1,4 Mo`, `2,1 Go`). */
+export function formatBytes(bytes: number): string {
+  const b = Math.max(0, Math.round(bytes));
+  if (b < 1024) return t('{n} o', { n: b });
+  if (b < 1024 * 1024) return t('{n} Ko', { n: Math.round(b / 1024) });
+  if (b < 1024 * 1024 * 1024) return t('{n} Mo', { n: (b / (1024 * 1024)).toFixed(1).replace('.', ',') });
+  return t('{n} Go', { n: (b / (1024 * 1024 * 1024)).toFixed(1).replace('.', ',') });
+}

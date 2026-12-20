@@ -47,20 +47,37 @@ function apply(command: StateCommand) {
   };
 }
 
-export function slashSource(ctx: CompletionContext): CompletionResult | null {
-  if (ctx.view?.composing) return null;
-  const line = ctx.state.doc.lineAt(ctx.pos);
-  // Only near the start of a line: a long line is never sliced on a keystroke.
-  if (ctx.pos - line.from > SLASH_SCAN) return null;
-  const m = LINE.exec(ctx.state.sliceDoc(line.from, ctx.pos));
-  if (!m || insideNode(ctx.state, ctx.pos, CODE)) return null;
-  const query = fold(m[1]);
-  const options = ITEMS.map((i) => ({ label: i.label(), command: i.command }))
-    .filter((i) => matches(i.label, query))
-    .map((i): Completion => ({ label: i.label, apply: apply(i.command) }));
-  if (options.length === 0) return null;
-  return { from: ctx.pos - m[1].length - 1, options, filter: false };
+export function makeSlashSource(extra?: { attachFile?: () => void }) {
+  return function slashSource(ctx: CompletionContext): CompletionResult | null {
+    if (ctx.view?.composing) return null;
+    const line = ctx.state.doc.lineAt(ctx.pos);
+    // Only near the start of a line: a long line is never sliced on a keystroke.
+    if (ctx.pos - line.from > SLASH_SCAN) return null;
+    const m = LINE.exec(ctx.state.sliceDoc(line.from, ctx.pos));
+    if (!m || insideNode(ctx.state, ctx.pos, CODE)) return null;
+    const query = fold(m[1]);
+    const options: Completion[] = ITEMS.map((i) => ({ label: i.label(), command: i.command }))
+      .filter((i) => matches(i.label, query))
+      .map((i): Completion => ({ label: i.label, apply: apply(i.command) }));
+    if (extra?.attachFile) {
+      const label = t('Joindre un fichier…');
+      if (matches(label, query)) {
+        const run = extra.attachFile;
+        options.push({
+          label,
+          apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+            view.dispatch({ changes: { from, to, insert: '' }, selection: { anchor: from } });
+            run();
+          },
+        });
+      }
+    }
+    if (options.length === 0) return null;
+    return { from: ctx.pos - m[1].length - 1, options, filter: false };
+  };
 }
+
+export const slashSource = makeSlashSource();
 
 /** The `/` menu alone: the editor's autocompletion without references (`completion.ts`). */
 export const slashMenu = () => noteAutocomplete();

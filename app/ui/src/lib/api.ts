@@ -38,6 +38,11 @@ export interface Backend {
    */
   audioUrl(meetingId: string): Promise<string>;
   /**
+   * Address the interface reads an attached note file from (#1095): the app's `stenofile:` scheme,
+   * `steno serve`'s `/api/files/<id>` with its token, or a data URL in the fake backend.
+   */
+  memoFileUrl(id: number): Promise<string>;
+  /**
    * HTTP backend only: `cb` runs each time the event stream comes back after a drop, when
    * events may have been missed. The Tauri and fake backends never lose their events.
    */
@@ -219,6 +224,10 @@ export function httpBackend(base = '', token = httpToken()): Backend {
       // An `<audio>` element sends no custom header: the token goes in the query string.
       return `${base}/api/audio/${encodeURIComponent(meetingId)}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
     },
+    async memoFileUrl(id) {
+      // An `<img>` element sends no custom header: the token goes in the query string.
+      return `${base}/api/files/${encodeURIComponent(String(id))}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    },
     onReconnect(cb) {
       reconnectHooks.add(cb);
       return () => reconnectHooks.delete(cb);
@@ -258,6 +267,9 @@ async function tauriBackend(): Promise<Backend> {
     },
     async audioUrl(meetingId) {
       return core.convertFileSrc(meetingId, 'stenoaudio');
+    },
+    async memoFileUrl(id) {
+      return core.convertFileSrc(String(id), 'stenofile');
     },
     async openExternal(url) {
       try {
@@ -441,6 +453,16 @@ export const api = {
   listMemoFiles: (memoId: number) => call<MemoFile[]>('list_memo_files', { memoId }),
   /** Attaches a file (content in base64, 20 MB at most) to a note that already has an id. */
   addMemoFile: (memoId: number, name: string, dataBase64: string) => call<MemoFile>('add_memo_file', { memoId, name, dataBase64 }),
+  /** Attaches a browser `File` or clipboard `Blob` to a note (checks size before encoding). */
+  addMemoBrowserFile: async (memoId: number, file: Blob, name?: string) => {
+    const filename = (name ?? (file instanceof File ? file.name : '')).trim() || 'fichier';
+    if (file.size > MAX_DOCUMENT_BYTES) {
+      throw new ApiError(t('« {name} » dépasse {n} Mo', { name: filename, n: MAX_DOCUMENT_BYTES / 1024 / 1024 }));
+    }
+    return call<MemoFile>('add_memo_file', { memoId, name: filename, dataBase64: await fileBase64(file) });
+  },
+  /** Address an `<img>` reads an attached note file from (#1095). */
+  memoFileUrl: async (id: number) => (await backendPromise).memoFileUrl(id),
   /** Attaches a file dropped on the note, by its path (app only: null under `steno serve`). */
   addMemoFilePath: (memoId: number, path: string) => call<MemoFile | null>('add_memo_file_path', { memoId, path }),
   /** Deletes an attachment; its file goes at once when no other attachment has the same content. */

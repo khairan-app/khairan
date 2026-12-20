@@ -532,5 +532,22 @@ const en: Record<string, string> = {
   'Cité dans {n} note': 'Cited in {n} note',
   'Cité dans {n} notes': 'Cited in {n} notes',
   'Afficher plus': 'Show more',
+  // Note attachments (#1095)
+  'Joindre un fichier': 'Attach a file',
+  'Joindre un fichier…': 'Attach a file…',
+  'Supprimer cette pièce jointe ?': 'Delete this attachment?',
+  '« {name} » sera supprimée de la note. Les liens vers ce fichier dans le texte apparaîtront comme supprimés.': '“{name}” will be removed from the note. Links to this file in the text will show as deleted.',
+  'Pièces jointes et liens': 'Attachments and links',
+  'Pièce jointe': 'Attachment',
+  'Pièces jointes': 'Attachments',
+  'Lien externe': 'External link',
+  'Liens externes': 'External links',
+  'Ouvrir {name}': 'Open {name}',
+  'Insérer {name} dans la note': 'Insert {name} into the note',
+  'Insérer dans la note': 'Insert into the note',
+  'Enregistrer {name} sous…': 'Save {name} as…',
+  'Enregistrer sous…': 'Save as…',
+  'Image indisponible': 'Image unavailable',
+  'Pièce jointe : {title}': 'Attachment: {title}',
 };
 export default en;

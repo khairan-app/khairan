@@ -4,6 +4,7 @@
 // context and follows its progress. The core runs one import at a time and keeps the last one,
 // which this window picks up again when it is opened anew.
 import { api, isTauri, onEvent } from './api';
+import { dispatchMemoDrag, dispatchMemoDrop, memoDropActive } from './memoDrop.svelte';
 import { toastError } from './ui.svelte';
 import type { RecordingImport, RecordingPreview } from './types';
 
@@ -89,6 +90,13 @@ export function initRecordingDrop(other: (paths: string[]) => void = () => {}): 
     .then(({ getCurrentWebview }) =>
       getCurrentWebview().onDragDropEvent((e) => {
         const p = e.payload;
+        if (memoDropActive()) {
+          recordings.dragging = false;
+          if (p.type === 'enter' || p.type === 'over') dispatchMemoDrag(true);
+          else if (p.type === 'leave') dispatchMemoDrag(false);
+          else if (p.type === 'drop' && p.paths.length) dispatchMemoDrop(p.paths);
+          return;
+        }
         if (p.type === 'enter' || p.type === 'over') recordings.dragging = true;
         else if (p.type === 'leave') recordings.dragging = false;
         else if (p.type === 'drop') {

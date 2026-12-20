@@ -31,7 +31,7 @@ export type HitGroup = { kind: 'meeting' | 'memo'; id: string; title: string | n
 export function groupHits(hits: SearchHit[]): HitGroup[] {
   const map = new Map<string, HitGroup>();
   for (const h of hits) {
-    const kind = h.kind === 'memo' ? 'memo' : 'meeting';
+    const kind = h.kind === 'memo' || h.kind === 'memo_file' ? 'memo' : 'meeting';
     const key = kind === 'memo' ? 'memos' : h.meeting_id;
     let g = map.get(key);
     if (!g) map.set(key, (g = { kind, id: key, title: kind === 'memo' ? null : h.title, started_at: h.started_at, hits: [] }));
@@ -45,7 +45,7 @@ export function groupHits(hits: SearchHit[]): HitGroup[] {
  * opens the transcript at that sentence, an extract at its first one; a note opens the note.
  */
 export function hitPath(h: SearchHit): string {
-  if (h.kind === 'memo') return `/notes/${h.memo_id}`;
+  if (h.kind === 'memo' || h.kind === 'memo_file') return `/notes/${h.memo_id}`;
   if (h.kind === 'report') return `/meetings/${h.meeting_id}?tab=report`;
   if (h.kind === 'note') return `/meetings/${h.meeting_id}?tab=notes`;
   return `/meetings/${h.meeting_id}?tab=transcript${h.segment_id != null ? `&segment=${h.segment_id}` : ''}`;
