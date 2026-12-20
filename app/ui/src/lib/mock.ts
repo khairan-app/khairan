@@ -1699,9 +1699,38 @@ export function createMockBackend(): Backend {
       .sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at) || y.id - x.id);
     return { list, scores };
   };
+  const memoTitleKey = (m: Memo): string => {
+    const t = m.title.trim();
+    const display = t || memoTextLines(m.body)[0] || `note du ${m.created_at}`;
+    return linkKey(display.slice(0, 500));
+  };
+  const sortMemos = (list: Memo[], sort: MemoFilter['sort']) => {
+    if (sort === 'created') {
+      return [...list].sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at) || y.id - x.id);
+    }
+    if (sort === 'title') {
+      return [...list].sort((x, y) => {
+        const a = memoTitleKey(x);
+        const b = memoTitleKey(y);
+        return a < b ? -1 : a > b ? 1 : x.id - y.id;
+      });
+    }
+    return [...list].sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at) || y.id - x.id);
+  };
   /** Keyset paging: the notes after `after` in the list's order. */
-  const afterCursor = (list: Memo[], after: MemoFilter['after']) => {
+  const afterCursor = (list: Memo[], after: MemoFilter['after'], sort: MemoFilter['sort'] = 'updated') => {
     if (!after) return list;
+    if (sort === 'created') {
+      const at = Date.parse(after.key ?? after.updated_at);
+      return list.filter((m) => Date.parse(m.created_at) < at || (Date.parse(m.created_at) === at && m.id < after.id));
+    }
+    if (sort === 'title') {
+      const key = after.key ?? '';
+      return list.filter((m) => {
+        const k = memoTitleKey(m);
+        return k > key || (k === key && m.id > after.id);
+      });
+    }
     const at = Date.parse(after.updated_at);
     return list.filter((m) => Date.parse(m.updated_at) < at || (Date.parse(m.updated_at) === at && m.id < after.id));
   };
@@ -2142,12 +2171,31 @@ export function createMockBackend(): Backend {
         const ranked = [...found.list].sort((x, y) => score.get(y)! - score.get(x)!);
         return { memos: ranked.slice(0, 200).map(summaryOf), next: null, total };
       }
+      const sort = f.sort ?? 'updated';
+      const splitPins = !!f.pinsFirst && !f.query;
+      const pinned =
+        splitPins && !f.after && (f.offset ?? 0) === 0
+          ? found.list
+              .filter((m) => !!m.pinned_at)
+              .sort((x, y) => Date.parse(x.pinned_at!) - Date.parse(y.pinned_at!) || x.id - y.id)
+              .slice(0, 200)
+              .map(summaryOf)
+          : [];
+      const base = splitPins ? found.list.filter((m) => !m.pinned_at) : found.list;
+      const ordered = sortMemos(base, sort);
       const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
-      const rest = afterCursor(found.list, f.after).slice(f.offset ?? 0);
+      const rest = afterCursor(ordered, f.after, sort).slice(f.offset ?? 0);
       const page = rest.slice(0, limit);
       const last = page[page.length - 1];
-      const next = rest.length > limit && last ? { updated_at: last.updated_at, id: last.id } : null;
-      return { memos: page.map(summaryOf), next, total };
+      const next =
+        rest.length > limit && last
+          ? {
+              updated_at: last.updated_at,
+              id: last.id,
+              ...(sort === 'created' ? { key: last.created_at } : sort === 'title' ? { key: memoTitleKey(last) } : {}),
+            }
+          : null;
+      return pinned.length ? { memos: page.map(summaryOf), pinned, next, total } : { memos: page.map(summaryOf), next, total };
     },
     get_memo: (a) => clone(findMemo(a.id)),
     create_memo: (a) => {
@@ -2245,6 +2293,41 @@ export function createMockBackend(): Backend {
       m.revision++;
       emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
       return clone(m.tags);
+    },
+    set_memo_pinned: (a) => {
+      const m = findMemo(a.id);
+      const on = Boolean(a.pinned);
+      const had = Boolean(m.pinned_at);
+      if (on !== had) {
+        m.pinned_at = on ? iso(new Date()) : null;
+        emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
+      }
+      return clone(m);
+    },
+    duplicate_memo: (a) => {
+      const src = findMemo(a.id);
+      const suffix = settings.profile.language === 'en' ? ' (copy)' : ' (copie)';
+      const base = src.title.trim() || memoTextLines(src.body)[0] || '';
+      const title = base ? `${base.slice(0, Math.max(0, 500 - suffix.length))}${suffix}` : '';
+      const now = iso(new Date());
+      const id = nextMemoId++;
+      const { rows } = cheapIndex(id, src.body, null);
+      const copy: Memo = {
+        id,
+        title,
+        body: src.body,
+        project_id: src.project_id,
+        confidential: src.confidential || projectConfidential(src.project_id) || citesSecret(rows),
+        source: 'typed',
+        tags: [...src.tags],
+        created_at: now,
+        updated_at: now,
+        revision: 1,
+      };
+      memos.push(copy);
+      memoLinks.set(id, { body: src.body, rows });
+      emit('steno://memos', { id: copy.id, change: 'body', memo: summaryOf(copy), write_id: null, links_changed: citedKeys(src.body).size > 0 });
+      return clone(copy);
     },
     rewrite_memo: (a) => {
       const m = findMemo(a.id);

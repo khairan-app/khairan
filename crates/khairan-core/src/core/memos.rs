@@ -8,7 +8,7 @@ use crate::db::memos::{MemoChange, NewMemo};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage, MemoSummary};
+use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage, MemoSort, MemoSummary};
 use anyhow::{Result, anyhow, bail};
 
 /// Characters of a memo's title.
@@ -265,16 +265,33 @@ impl Core {
         if filter.ranked && filter.query.is_some() {
             // One full-text match for the page and the total (#1111).
             let (memos, total) = db.ranked_memo_summaries(filter, PAGE_MAX)?;
-            return Ok(MemoPage { memos, next: None, total });
+            return Ok(MemoPage { memos, pinned: Vec::new(), next: None, total });
         }
         let total = db.count_memos(filter)?;
         let limit = filter.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        let split_pins = filter.pins_first && filter.query.is_none() && !filter.public_only;
+        let pinned = if split_pins && filter.after.is_none() && filter.offset.unwrap_or(0) == 0 {
+            db.list_pinned_memo_summaries(filter)?
+        } else {
+            Vec::new()
+        };
         // One more than the page: whether a next page exists.
         let mut memos = db.list_memo_summaries(&MemoFilter { limit: Some(limit + 1), ..filter.clone() })?;
         let more = memos.len() > usize::try_from(limit)?;
         memos.truncate(usize::try_from(limit)?);
-        let next = memos.last().filter(|_| more).map(|m| MemoCursor { updated_at: m.updated_at.clone(), id: m.id });
-        Ok(MemoPage { memos, next, total })
+        let sort = filter.sort.unwrap_or_default();
+        let next = match memos.last().filter(|_| more) {
+            Some(m) => {
+                let key = match sort {
+                    MemoSort::Updated => None,
+                    MemoSort::Created => Some(m.created_at.clone()),
+                    MemoSort::Title => Some(db.memo_title_key(m.id)?),
+                };
+                Some(MemoCursor { updated_at: m.updated_at.clone(), id: m.id, key })
+            }
+            None => None,
+        };
+        Ok(MemoPage { memos, pinned, next, total })
     }
 
     /// A note.
@@ -382,5 +399,50 @@ impl Core {
             self.emit_memo(id, MemoChangeKind::Meta, None, false);
         }
         self.memo(id)
+    }
+
+    /// Pins or unpins note `id` (#1171). Local presentation only: does not change `updated_at`,
+    /// `revision`, exports or `steno mcp`.
+    pub fn set_memo_pinned(&self, id: i64, pinned: bool) -> Result<Memo> {
+        let changed = self.inner.db.set_memo_pinned(id, pinned)?;
+        if changed {
+            self.emit_memo(id, MemoChangeKind::Meta, None, false);
+        }
+        self.memo(id)
+    }
+
+    /// Duplicates note `id` (#1171): copies its body, tags, project and confidentiality into a new
+    /// unpinned note titled « `<title>` (copie) » (or « `<title>` (copy) » in English).
+    pub fn duplicate_memo(&self, id: i64) -> Result<Memo> {
+        let src = self.memo(id)?;
+        let suffix = if self.inner.lang() == "en" { " (copy)" } else { " (copie)" };
+        let base = if !src.title.trim().is_empty() {
+            src.title.trim().to_string()
+        } else {
+            self.inner.db.memo_summary(id)?.map(|s| s.first_line).unwrap_or_default()
+        };
+        let copy_title = if base.is_empty() {
+            String::new()
+        } else {
+            let max_base = MAX_TITLE_CHARS.saturating_sub(suffix.chars().count());
+            let trimmed: String = base.chars().take(max_base).collect();
+            format!("{trimmed}{suffix}")
+        };
+        let inserted = self.inner.db.insert_memo_flagging(&NewMemo {
+            title: &copy_title,
+            body: &src.body,
+            project_id: src.project_id,
+            confidential: src.confidential,
+            source: "typed",
+        })?;
+        self.inner.stop_runs(&inserted.withdrawn);
+        if !src.tags.is_empty() {
+            self.inner.db.set_memo_tags(inserted.memo.id, &src.tags)?;
+        }
+        self.emit_memo(inserted.memo.id, MemoChangeKind::Body, None, inserted.cites);
+        if !inserted.withdrawn.memos.is_empty() {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        self.memo(inserted.memo.id)
     }
 }

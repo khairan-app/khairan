@@ -667,5 +667,14 @@ const en: Record<string, string> = {
   'La note a été modifiée depuis cette proposition. Appliquer quand même ? (Vous pourrez annuler avec Ctrl+Z.)':
     'The note has changed since this proposal. Apply anyway? (You can undo with Ctrl+Z.)',
   'Ces passages sont déjà liés ou introuvables dans la note.': 'These passages are already linked or not found in the note.',
+  // Note pin, sort, duplicate (#1171)
+  'Épingler': 'Pin',
+  'Désépingler': 'Unpin',
+  'Épinglées': 'Pinned',
+  'Dupliquer': 'Duplicate',
+  'Trier les notes': 'Sort notes',
+  'Modifiées récemment': 'Last edited',
+  'Date de création': 'Date created',
+  'Actions sur cette note': 'Actions on this note',
 };
 export default en;

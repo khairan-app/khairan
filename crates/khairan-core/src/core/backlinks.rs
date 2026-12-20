@@ -61,7 +61,7 @@ impl Core {
         let page = usize::try_from(limit)?;
         let more = rows.len() > page;
         rows.truncate(page);
-        let next = rows.last().filter(|_| more).map(|r| MemoCursor { updated_at: r.updated_at.clone(), id: r.memo_id });
+        let next = rows.last().filter(|_| more).map(|r| MemoCursor { updated_at: r.updated_at.clone(), id: r.memo_id, key: None });
         let lang = self.inner.lang();
         let backlinks = rows
             .into_iter()

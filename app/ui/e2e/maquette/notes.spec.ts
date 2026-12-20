@@ -121,3 +121,40 @@ test('a confidential note never shows its text in the notes lists, only its titl
   await expect(main).not.toContainText('Budget secret');
   await expect(page.getByRole('list', { name: 'Récents' })).not.toContainText('Budget secret');
 });
+
+test('pin, sort (persisted), and duplicate notes from the list and editor (#1171)', async ({ page }) => {
+  await page.goto('/#/notes');
+  const main = page.locator('main');
+  const list = main.getByRole('region', { name: 'Liste des notes' });
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
+
+  // Create two titled notes so alphabetical sort order is deterministic.
+  const ids = await page.evaluate(() => {
+    const mock = (window as unknown as { __stenoMock: { createMemo(t: string, b: string): number } }).__stenoMock;
+    return {
+      z: mock.createMemo('Zénith', 'Note Z'),
+      a: mock.createMemo('Albatros', 'Note A'),
+    };
+  });
+
+  // Sort by Title and verify persistence across reload (mock store resets on reload, localStorage keeps sort).
+  const sortSel = list.locator('[data-notes-sort]');
+  await sortSel.selectOption('title');
+  await expect(list.locator('a.mitem').first()).toContainText('Albatros');
+  await page.reload();
+  await expect(list.locator('[data-notes-sort]')).toHaveValue('title');
+
+  // Pin « Atelier du jeudi » via right-click context menu: appears under « Épinglées » at the top.
+  await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
+  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Épingler' }).click();
+  await expect(list.locator('[data-notes-pinned-heading]')).toBeVisible();
+  const pinnedRow = list.locator('[data-pinned-note]').first();
+  await expect(pinnedRow).toContainText('Atelier du jeudi');
+
+  // Open the pinned note and duplicate it via `⋯` menu: opens « Atelier du jeudi (copie) » (unpinned).
+  await pinnedRow.click();
+  const editor = main.getByRole('region', { name: 'Détail de la note' });
+  await editor.getByRole('button', { name: 'Actions sur la note' }).click();
+  await page.getByRole('menuitem', { name: 'Dupliquer' }).click();
+  await expect(editor.getByLabel('Titre de la note')).toHaveValue('Atelier du jeudi (copie)');
+});

@@ -104,7 +104,12 @@ export type Memo = {
   assist?: MemoAssist | null;
   /** True while a remote agent assist job is pending or running for this note (#1101). */
   assist_pending?: boolean;
+  /** RFC 3339 when pinned (#1171); absent/null when not pinned. Local presentation only. */
+  pinned_at?: string | null;
 };
+
+/** Sort order of unpinned notes in `list_memo_summaries` (#1171). */
+export type MemoSort = 'updated' | 'created' | 'title';
 
 /** The filter of `list_memos` and `list_memo_summaries`: everything unset keeps every note; `query` searches the title and the body. */
 export type MemoFilter = {
@@ -114,12 +119,16 @@ export type MemoFilter = {
   tag?: string;
   limit?: number;
   offset?: number;
-  /** Keyset paging: the notes after this one (`updated_at`, then `id`, both descending). */
+  /** Keyset paging: the notes after this one in the list's order. */
   after?: MemoCursor;
   /** RFC 3339: the notes created at or after this instant. */
   createdFrom?: string;
   /** With `query` (`list_memo_summaries` only): best match first, the 200 best at most, no next page. */
   ranked?: boolean;
+  /** Sort order for unpinned notes (#1171); defaults to `updated`. */
+  sort?: MemoSort;
+  /** When true, pinned notes are returned on the first page (`MemoPage.pinned`) and omitted from `MemoPage.memos` (#1171). */
+  pinsFirst?: boolean;
 };
 
 /** A note without its body (#1111): what lists show. */
@@ -138,13 +147,15 @@ export type MemoSummary = {
   updated_at: string;
   /** The note's revision (`Memo.revision`). */
   revision: number;
+  /** RFC 3339 when pinned (#1171); absent/null when not pinned. */
+  pinned_at?: string | null;
 };
 
 /** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */
-export type MemoCursor = { updated_at: string; id: number };
+export type MemoCursor = { updated_at: string; id: number; key?: string | null };
 
 /** A page of `list_memo_summaries`. `next`: null on the last page and for a ranked search; `total`: all pages together. */
-export type MemoPage = { memos: MemoSummary[]; next: MemoCursor | null; total: number };
+export type MemoPage = { memos: MemoSummary[]; pinned?: MemoSummary[]; next: MemoCursor | null; total: number };
 
 /**
  * A file attached to a note (#1095). Its content is never in the API's data: shown or downloaded from

@@ -424,6 +424,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
   proposer des liens vérifiés vers vos réunions, notes, projets et personnes publics, ou d'extraire
   des actions en liste de cases — rien n'est écrit avant validation, un seul Annuler revient en
   arrière, et l'assistant reste désactivé sur les notes confidentielles.
+  Les notes peuvent être **épinglées** en haut de la liste Notes et de l'onglet Notes de leur
+  projet (présentation locale uniquement, jamais envoyée au serveur MCP), **triées** par dernière
+  modification, date de création ou titre (choix conservé sur cet ordinateur) et **dupliquées**
+  (en conservant texte, étiquettes, projet et confidentialité).
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).

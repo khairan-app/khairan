@@ -617,6 +617,8 @@ pub fn run() {
             commands::update_memo,
             commands::delete_memo,
             commands::set_memo_tags,
+            commands::set_memo_pinned,
+            commands::duplicate_memo,
             commands::rewrite_memo,
             commands::accept_memo_rewrite,
             commands::dismiss_memo_rewrite,

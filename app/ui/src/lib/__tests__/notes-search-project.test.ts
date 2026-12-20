@@ -165,7 +165,7 @@ describe('Project Notes tab', () => {
     mocks.listMemoSummaries.mockResolvedValue(page([memo(1, 'Pistes export'), memo(2, 'Point individuel', { confidential: true })]));
     open();
     await settle();
-    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 7, limit: 100 });
+    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 7, limit: 100, pinsFirst: true });
     expect(mocks.listMemos).not.toHaveBeenCalled();
     const rows = [...target.querySelectorAll<HTMLAnchorElement>('a.nrow')];
     expect(rows.map((a) => a.getAttribute('href'))).toEqual(['#/notes/1', '#/notes/2']);

@@ -55,6 +55,7 @@
   let meetings = $state<MeetingSummary[]>([]);
   /** The project's notes loaded (summaries, page after page); `notesTotal` counts them all. */
   let memos = $state.raw<MemoSummary[]>([]);
+  let pinnedMemos = $state.raw<MemoSummary[]>([]);
   let notesTotal = $state(0);
   /** Where the project's next page of notes starts; `null` once every note is loaded. */
   let notesNext = $state.raw<MemoCursor | null>(null);
@@ -234,9 +235,10 @@
     clearTimeout(notesTimer);
     const mine = ++notesSeq;
     try {
-      const page = await notesReads.read(api.listMemoSummaries({ projectId: id, limit: PAGE }), { keep: inProject });
+      const page = await notesReads.read(api.listMemoSummaries({ projectId: id, limit: PAGE, pinsFirst: true }), { keep: inProject });
       if (mine !== notesSeq) return;
       memos = page?.memos ?? [];
+      pinnedMemos = page?.pinned ?? [];
       notesNext = page?.next ?? null;
       notesTotal = page?.total ?? 0;
     } catch (e) {
@@ -254,7 +256,7 @@
       // After the last row shown rather than the core's cursor: a patch may have moved that row up,
       // and a note between the two would then never be shown.
       // A note changed meanwhile was patched into the rows shown: the page only drops or updates its copy.
-      const page = await notesReads.read(api.listMemoSummaries({ projectId: id, limit: PAGE, after: { updated_at: last.updated_at, id: last.id } }), { keep: inProject, order: 'fixed' });
+      const page = await notesReads.read(api.listMemoSummaries({ projectId: id, limit: PAGE, pinsFirst: true, after: { updated_at: last.updated_at, id: last.id } }), { keep: inProject, order: 'fixed' });
       if (mine !== notesSeq) return;
       const shown = new Set(memos.map((m) => m.id));
       memos = [...memos, ...page.memos.filter((m) => !shown.has(m.id))];
@@ -289,6 +291,14 @@
   /** One note changed: its row is patched, and the count follows, without reading the project. */
   function memosChanged(ev: MemosChanged) {
     notesReads.saw(ev);
+    const touchesPin =
+      (ev.memo && !!ev.memo.pinned_at) ||
+      (ev.id !== null && pinnedMemos.some((m) => m.id === ev.id));
+    if (touchesPin) {
+      clearTimeout(notesTimer);
+      notesTimer = setTimeout(() => void loadNotes(), RELOAD_DELAY_MS);
+      return;
+    }
     const patched = applyMemoChange(memos, ev, { keep: inProject, complete: notesNext === null });
     // Every row loaded left while older notes remain: an empty list offers no « older notes »
     // button, so the notes are read again.
@@ -969,7 +979,7 @@
             <p class="small faint">{t('Choisissez le projet en démarrant l’écoute, ou depuis la page d’une réunion.')}</p></div>
         {/if}
       {:else if tab === 'notes'}
-        <ProjectNotes {id} notes={memos} archived={project.archived} more={notesNext !== null} loading={loadingNotes} onmore={loadOlderNotes} />
+        <ProjectNotes {id} notes={memos} pinned={pinnedMemos} archived={project.archived} more={notesNext !== null} loading={loadingNotes} onmore={loadOlderNotes} />
         <div class="cited"><Backlinks kind="project" target={String(id)} /></div>
       {:else if tab === 'status'}
         {#if !project.confidential}

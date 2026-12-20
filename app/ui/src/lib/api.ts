@@ -443,6 +443,10 @@ export const api = {
   deleteMemo: (id: number) => call<null>('delete_memo', { id }),
   /** Gives the note exactly these tags; returns them as saved. */
   setMemoTags: (id: number, tags: string[]) => call<string[]>('set_memo_tags', { id, tags }),
+  /** Pins or unpins a note (#1171). Local presentation only. */
+  setMemoPinned: (id: number, pinned: boolean) => call<Memo>('set_memo_pinned', { id, pinned }),
+  /** Duplicates a note (#1171): body, tags, project and confidentiality, unpinned. */
+  duplicateMemo: (id: number) => call<Memo>('duplicate_memo', { id }),
   /** Queues an AI rewrite of a note on request (#1084). */
   rewriteMemo: (id: number) => call<Memo>('rewrite_memo', { id }),
   /** Applies the waiting AI rewrite proposal of a note (#1084), checking `baseRevision` (#1152). */

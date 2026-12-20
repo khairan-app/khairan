@@ -59,29 +59,42 @@ pub(super) fn revision_col(c: &Connection) -> rusqlite::Result<&'static str> {
     Ok(if has { "m.revision" } else { "1" })
 }
 
+/// What reads a memo's `pinned_at` in the database `c` (#1171): the column, or `NULL` in a
+/// database opened read-only before migration `044`.
+pub(super) fn pinned_col(c: &Connection) -> rusqlite::Result<&'static str> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok("m.pinned_at");
+    }
+    let has: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('memos') WHERE name = 'pinned_at')", [], |r| r.get(0))?;
+    Ok(if has { "m.pinned_at" } else { "NULL" })
+}
+
 /// `SELECT` of the columns [`memo_row`] reads, tags included (one query, no lookup per memo), from
 /// the memos `m` with their bodies. A memo without a body row reads as an empty body. `revision`:
-/// what [`revision_col`] gives.
-fn select_memos(store: MemoStore, revision: &str) -> String {
+/// what [`revision_col`] gives; `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP).
+fn select_memos(store: MemoStore, revision: &str, pinned: &str) -> String {
     let (body, from) = match store {
         MemoStore::Legacy => ("m.body", "memos m"),
         MemoStore::Current | MemoStore::Unfilled => ("coalesce(b.body, '')", "memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id"),
     };
     format!(
-        "SELECT m.id, m.title, {body}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision} \
+        "SELECT m.id, m.title, {body}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned} \
          FROM {from}"
     )
 }
 
 /// The columns [`summary_row`] reads, from the memos `m`: never a body, but for a database whose
-/// summaries are not stored yet ([`MemoStore`]). `revision`: what [`revision_col`] gives.
-fn summary_cols(store: MemoStore, revision: &str) -> String {
+/// summaries are not stored yet ([`MemoStore`]). `revision`: what [`revision_col`] gives;
+/// `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP).
+fn summary_cols(store: MemoStore, revision: &str, pinned: &str) -> String {
     let lines = match store {
         MemoStore::Current => "m.first_line, m.excerpt",
         MemoStore::Unfilled => "coalesce((SELECT body FROM memo_bodies WHERE memo_id = m.id), ''), NULL",
         MemoStore::Legacy => "m.body, NULL",
     };
-    format!("m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}")
+    format!(
+        "m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}"
+    )
 }
 
 /// A row of [`summary_cols`].
@@ -106,6 +119,7 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
             updated_at: r.get(8)?,
             tags: split(r.get(9)?),
             revision: r.get(10)?,
+            pinned_at: r.get(11)?,
         })
     }
 }
@@ -154,38 +168,80 @@ fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Valu
 
 /// The statement of [`Db::list_memo_summaries`] for `f` and its arguments; `None` when nothing can
 /// match.
-fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str) -> Option<(String, Vec<Value>)> {
+fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str, pinned: &str) -> Option<(String, Vec<Value>)> {
     let ranked = f.ranked && f.query.is_some();
-    let (conditions, mut args) = memo_conditions(f, ranked)?;
+    let (mut conditions, mut args) = memo_conditions(f, ranked)?;
+    let exclude_pinned = f.pins_first && !ranked && f.query.is_none() && !f.public_only && pinned != "NULL";
+    if exclude_pinned {
+        // Unary `+` keeps SQLite walking the sort index (`memos_updated`, `memos_created`,
+        // `memos_title_order`, or their project counterparts) instead of scanning a partial index.
+        conditions.push_str(" AND +m.pinned_at IS NULL");
+    }
+    let sort = effective_sort(f, store);
     let (from, order) = if ranked {
         ("memos_fts JOIN memos m ON m.id = memos_fts.rowid", "bm25(memos_fts), unixepoch(m.updated_at) DESC, m.id DESC")
     } else {
-        ("memos m", RECENT_FIRST)
+        ("memos m", sort_order_sql(sort))
     };
-    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision));
-    push_paging(f, order, &mut sql, &mut args);
+    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned));
+    push_paging(f, sort, order, &mut sql, &mut args);
     Some((sql, args))
 }
 
-/// The lists' order: the instant each note last changed, most recent first, then the highest id. An
-/// instant, not the text of `updated_at`: it carries the local offset of when it was written, and
-/// those strings do not sort across a clock change or a time zone (#1151). The expression of the
-/// `memos_updated` and `memos_project_updated` indexes (migration `036`).
+/// The lists' default order: the instant each note last changed, most recent first, then the highest
+/// id. An instant, not the text of `updated_at`: it carries the local offset of when it was
+/// written, and those strings do not sort across a clock change or a time zone (#1151). The
+/// expression of the `memos_updated` and `memos_project_updated` indexes (migration `036`).
 const RECENT_FIRST: &str = "unixepoch(m.updated_at) DESC, m.id DESC";
+const CREATED_FIRST: &str = "unixepoch(m.created_at) DESC, m.id DESC";
+const TITLE_ASC: &str = "m.title_key ASC, m.id ASC";
+
+fn effective_sort(f: &MemoFilter, store: MemoStore) -> MemoSort {
+    match f.sort.unwrap_or_default() {
+        MemoSort::Title if store == MemoStore::Legacy => MemoSort::Updated,
+        s => s,
+    }
+}
+
+fn sort_order_sql(sort: MemoSort) -> &'static str {
+    match sort {
+        MemoSort::Updated => RECENT_FIRST,
+        MemoSort::Created => CREATED_FIRST,
+        MemoSort::Title => TITLE_ASC,
+    }
+}
 
 /// Adds to `sql` the paging of `f` after its conditions: `after` (the notes after that one in the
-/// order [`RECENT_FIRST`], ranked or not), then `LIMIT` (none when unset) and `OFFSET`.
+/// chosen `sort` order), then `LIMIT` (none when unset) and `OFFSET`.
 /// `order`: the `ORDER BY` to put between them.
-fn push_paging(f: &MemoFilter, order: &str, sql: &mut String, args: &mut Vec<Value>) {
+fn push_paging(f: &MemoFilter, sort: MemoSort, order: &str, sql: &mut String, args: &mut Vec<Value>) {
     if let Some(after) = &f.after {
-        args.push(Value::Text(after.updated_at.clone()));
-        args.push(Value::Integer(after.id));
-        let (at, id) = (args.len() - 1, args.len());
-        // `unixepoch(updated_at) <= ?` bounds the walk of the `memos_updated` index
-        // (`memos_project_updated` for one project); the rest breaks ties.
-        sql.push_str(&format!(
-            " AND unixepoch(m.updated_at) <= unixepoch(?{at}) AND (unixepoch(m.updated_at) < unixepoch(?{at}) OR m.id < ?{id})"
-        ));
+        match sort {
+            MemoSort::Updated => {
+                args.push(Value::Text(after.updated_at.clone()));
+                args.push(Value::Integer(after.id));
+                let (at, id) = (args.len() - 1, args.len());
+                // `unixepoch(updated_at) <= ?` bounds the walk of the `memos_updated` index
+                // (`memos_project_updated` for one project); the rest breaks ties.
+                sql.push_str(&format!(
+                    " AND unixepoch(m.updated_at) <= unixepoch(?{at}) AND (unixepoch(m.updated_at) < unixepoch(?{at}) OR m.id < ?{id})"
+                ));
+            }
+            MemoSort::Created => {
+                args.push(Value::Text(after.key.clone().unwrap_or_else(|| after.updated_at.clone())));
+                args.push(Value::Integer(after.id));
+                let (at, id) = (args.len() - 1, args.len());
+                sql.push_str(&format!(
+                    " AND unixepoch(m.created_at) <= unixepoch(?{at}) AND (unixepoch(m.created_at) < unixepoch(?{at}) OR m.id < ?{id})"
+                ));
+            }
+            MemoSort::Title => {
+                args.push(Value::Text(after.key.clone().unwrap_or_default()));
+                args.push(Value::Integer(after.id));
+                let (key, id) = (args.len() - 1, args.len());
+                sql.push_str(&format!(" AND m.title_key >= ?{key} AND (m.title_key > ?{key} OR m.id > ?{id})"));
+            }
+        }
     }
     args.push(Value::Integer(f.limit.unwrap_or(-1)));
     sql.push_str(&format!(" ORDER BY {order} LIMIT ?{}", args.len()));
@@ -218,6 +274,7 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
         rewrite_pending: false,
         assist: None,
         assist_pending: false,
+        pinned_at: r.get(10)?,
     })
 }
 
@@ -587,8 +644,9 @@ impl Db {
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
         self.with(|c| {
-            let Some(mut m) =
-                c.query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?, revision_col(c)?)), [id], memo_row).optional()?
+            let Some(mut m) = c
+                .query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?, revision_col(c)?, pinned_col(c)?)), [id], memo_row)
+                .optional()?
             else {
                 return Ok(None);
             };
@@ -820,8 +878,67 @@ impl Db {
     /// unknown id as for a confidential memo, so that its existence is never revealed.
     pub fn public_memo(&self, id: i64) -> Result<Option<Memo>> {
         self.with(|c| {
-            c.query_row(&format!("{} WHERE m.id=?1 AND {PUBLIC_MEMO}", select_memos(memo_store(c)?, revision_col(c)?)), [id], memo_row)
-                .optional()
+            // Pins are local presentation only (#1171): never populated for `steno mcp`.
+            c.query_row(
+                &format!("{} WHERE m.id=?1 AND {PUBLIC_MEMO}", select_memos(memo_store(c)?, revision_col(c)?, "NULL")),
+                [id],
+                memo_row,
+            )
+            .optional()
+        })
+    }
+
+    /// Pins or unpins note `id` (#1171). Local presentation only: does not change `updated_at`,
+    /// `revision` or `notes_rev`. Returns whether the pin state changed.
+    pub(crate) fn set_memo_pinned(&self, id: i64, pinned: bool) -> Result<bool> {
+        self.try_tx(|t| {
+            let current: Option<Option<String>> = t.query_row("SELECT pinned_at FROM memos WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            let Some(current) = current else {
+                bail!("note introuvable");
+            };
+            if pinned && current.is_some() || !pinned && current.is_none() {
+                return Ok(false);
+            }
+            let val = if pinned { Some(now_iso()) } else { None };
+            t.execute("UPDATE memos SET pinned_at=?2 WHERE id=?1", rusqlite::params![id, val])?;
+            Ok(true)
+        })
+    }
+
+    /// Reads the stored `title_key` of note `id`, used to build a keyset cursor for
+    /// [`MemoSort::Title`] (#1171).
+    pub(crate) fn memo_title_key(&self, id: i64) -> Result<String> {
+        self.with(|c| {
+            if memo_store(c)? == MemoStore::Legacy {
+                return Ok(String::new());
+            }
+            Ok(c.prepare_cached("SELECT title_key FROM memos WHERE id=?1")?.query_row([id], |r| r.get(0)).optional()?.unwrap_or_default())
+        })
+    }
+
+    /// Pinned notes matching `f` (in the order they were pinned: oldest pin first), without
+    /// reading note bodies (#1171). Walks `memos_pinned` or `memos_project_pinned`.
+    pub(crate) fn list_pinned_memo_summaries(&self, f: &MemoFilter) -> Result<Vec<MemoSummary>> {
+        if f.public_only {
+            return Ok(Vec::new());
+        }
+        let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
+        self.with(|c| {
+            let pinned = pinned_col(c)?;
+            if pinned == "NULL" {
+                return Ok(Vec::new());
+            }
+            let store = memo_store(c)?;
+            args.push(Value::Integer(200));
+            let sql = format!(
+                "SELECT {} FROM memos m WHERE 1=1{conditions} AND m.pinned_at IS NOT NULL \
+                 ORDER BY unixepoch(m.pinned_at) ASC, m.id ASC LIMIT ?{}",
+                summary_cols(store, revision_col(c)?, pinned),
+                args.len()
+            );
+            let mut st = c.prepare_cached(&sql)?;
+            let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
+            rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
         })
     }
 
@@ -836,7 +953,7 @@ impl Db {
     /// summarized and reindexed only when it differs; the confidentiality spread runs only when the
     /// references changed or the note became confidential (`links::spread`).
     pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
-        let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision"));
+        let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision", "m.pinned_at"));
         self.try_tx(|t| {
             let before = narrow(t, id)?.context("note introuvable")?;
             if change.base_revision.is_some_and(|base| base != before.revision) {
@@ -1003,21 +1120,25 @@ impl Db {
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
         let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
         self.with(|c| {
-            let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(memo_store(c)?, revision_col(c)?));
-            push_paging(f, RECENT_FIRST, &mut sql, &mut args);
+            let store = memo_store(c)?;
+            let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
+            let sort = effective_sort(f, store);
+            let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(store, revision_col(c)?, pinned));
+            push_paging(f, sort, sort_order_sql(sort), &mut sql, &mut args);
             let mut st = c.prepare(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
             rows.collect::<rusqlite::Result<Vec<Memo>>>()
         })
     }
 
-    /// The summaries of the memos `f` keeps (one query, no body read): most recently updated first
-    /// (the instant of `updated_at`, then `id`), or best match first when `f.ranked` and
+    /// The summaries of the memos `f` keeps (one query, no body read): ordered by `f.sort`
+    /// (`updated` by default, or `created` / `title`), or best match first when `f.ranked` and
     /// `f.query`. `after`, `offset` and `limit` (unlimited when unset) applied as given.
     pub fn list_memo_summaries(&self, f: &MemoFilter) -> Result<Vec<MemoSummary>> {
         self.with(|c| {
             let store = memo_store(c)?;
-            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?) else { return Ok(Vec::new()) };
+            let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
+            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned) else { return Ok(Vec::new()) };
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
             rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
@@ -1039,6 +1160,7 @@ impl Db {
         let limit_arg = args.len();
         self.with(|c| {
             let store = memo_store(c)?;
+            let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
             let sql = format!(
                 "WITH hits AS (\
                    SELECT m.id AS id, memos_fts.rank AS score, unixepoch(m.updated_at) AS at, count(*) OVER () AS total \
@@ -1046,13 +1168,13 @@ impl Db {
                    ORDER BY score, at DESC, m.id DESC LIMIT ?{limit_arg}) \
                  SELECT {}, h.total FROM hits h JOIN memos m ON m.id = h.id \
                  ORDER BY h.score, h.at DESC, h.id DESC",
-                summary_cols(store, revision_col(c)?)
+                summary_cols(store, revision_col(c)?, pinned)
             );
             let mut st = c.prepare_cached(&sql)?;
             let read = summary_row(store);
             let mut total = 0;
             let rows = st.query_map(params_from_iter(args.iter()), |r| {
-                total = r.get(11)?;
+                total = r.get(12)?;
                 read(r)
             })?;
             let memos = rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()?;
@@ -1074,7 +1196,7 @@ impl Db {
     pub fn memo_summary(&self, id: i64) -> Result<Option<MemoSummary>> {
         self.with(|c| {
             let store = memo_store(c)?;
-            c.prepare_cached(&format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(store, revision_col(c)?)))?
+            c.prepare_cached(&format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(store, revision_col(c)?, pinned_col(c)?)))?
                 .query_row([id], summary_row(store))
                 .optional()
         })
@@ -1099,12 +1221,12 @@ mod tests {
     #[test]
     fn a_project_list_walks_its_index() {
         let db = Db::open_in_memory().unwrap();
-        let after = MemoCursor { updated_at: "2026-03-12T12:00:00Z".into(), id: 7 };
+        let after = MemoCursor { updated_at: "2026-03-12T12:00:00Z".into(), id: 7, key: None };
         for f in [
             MemoFilter { project_id: Some(1), limit: Some(51), ..Default::default() },
             MemoFilter { project_id: Some(1), limit: Some(51), after: Some(after), ..Default::default() },
         ] {
-            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision").unwrap();
+            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at").unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1115,6 +1237,52 @@ mod tests {
             let main = plan.first().cloned().unwrap_or_default();
             assert!(main.starts_with("SEARCH m USING INDEX memos_project_updated (project_id=?"), "{plan:?}");
             assert!(!plan.iter().any(|p| p.starts_with("SCAN m") || p.contains("TEMP B-TREE")), "{plan:?}");
+        }
+    }
+
+    /// Every sort order (`created`, `title`, globally and per project, with `pins_first`) walks
+    /// its dedicated index without a temp B-tree sort (#1171, #1111).
+    #[test]
+    fn sort_orders_and_pins_walk_their_indexes() {
+        let db = Db::open_in_memory().unwrap();
+        let cases = [
+            (MemoFilter { sort: Some(MemoSort::Created), pins_first: true, limit: Some(51), ..Default::default() }, "memos_created"),
+            (
+                MemoFilter {
+                    project_id: Some(1),
+                    sort: Some(MemoSort::Created),
+                    pins_first: true,
+                    limit: Some(51),
+                    after: Some(MemoCursor { updated_at: "2026-03-12T12:00:00Z".into(), id: 7, key: Some("2026-03-12T12:00:00Z".into()) }),
+                    ..Default::default()
+                },
+                "memos_project_created",
+            ),
+            (MemoFilter { sort: Some(MemoSort::Title), pins_first: true, limit: Some(51), ..Default::default() }, "memos_title_order"),
+            (
+                MemoFilter {
+                    project_id: Some(1),
+                    sort: Some(MemoSort::Title),
+                    pins_first: true,
+                    limit: Some(51),
+                    after: Some(MemoCursor { updated_at: "2026-03-12T12:00:00Z".into(), id: 7, key: Some("budget".into()) }),
+                    ..Default::default()
+                },
+                "memos_project_title",
+            ),
+        ];
+        for (f, expected_index) in cases {
+            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at").unwrap();
+            let plan: Vec<String> = db
+                .with(|c| {
+                    let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let rows = st.query_map(params_from_iter(args.iter()), |r| r.get(3))?;
+                    rows.collect()
+                })
+                .unwrap();
+            let main = plan.first().cloned().unwrap_or_default();
+            assert!(main.contains(expected_index), "expected {expected_index} in {plan:?}");
+            assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE")), "unexpected sort in {plan:?}");
         }
     }
 
@@ -1363,7 +1531,7 @@ mod tests {
         loop {
             let page = db.list_memo_summaries(&MemoFilter { limit: Some(7), after: after.clone(), ..Default::default() }).unwrap();
             let Some(last) = page.last() else { break };
-            after = Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id });
+            after = Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id, key: None });
             paged.extend(page.iter().map(|m| m.id));
         }
         assert_eq!(paged, whole);
@@ -1399,7 +1567,7 @@ mod tests {
         loop {
             let page = db.list_memo_summaries(&MemoFilter { limit: Some(1), after: after.clone(), ..Default::default() }).unwrap();
             let Some(last) = page.last() else { break };
-            after = Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id });
+            after = Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id, key: None });
             paged.extend(page.iter().map(|m| m.id));
         }
         assert_eq!(paged, newest_first);
@@ -1417,11 +1585,11 @@ mod tests {
     #[test]
     fn the_whole_list_walks_its_index() {
         let db = Db::open_in_memory().unwrap();
-        let after = MemoCursor { updated_at: "2026-03-12T12:00:00+01:00".into(), id: 7 };
+        let after = MemoCursor { updated_at: "2026-03-12T12:00:00+01:00".into(), id: 7, key: None };
         for public_only in [false, true] {
             for after in [None, Some(after.clone())] {
                 let f = MemoFilter { limit: Some(51), after, public_only, ..Default::default() };
-                let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision").unwrap();
+                let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at").unwrap();
                 let plan: Vec<String> = db
                     .with(|c| {
                         let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;

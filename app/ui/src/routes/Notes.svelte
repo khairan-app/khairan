@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, href, navigate } from '../lib/router.svelte';
-  import type { MemoCursor, MemoFilter, MemosChanged, MemoSummary, TagCount } from '../lib/types';
+  import type { MemoCursor, MemoFilter, MemosChanged, MemoSort, MemoSummary, TagCount } from '../lib/types';
   import { debounce, isoDate, shortDate, time } from '../lib/format';
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
@@ -21,6 +21,24 @@
   let project = $state('all');
   /** `''` for every note. */
   let tag = $state('');
+  const SORT_KEY = 'khairan.notes.sort';
+  function readSavedSort(): MemoSort {
+    try {
+      const v = localStorage.getItem(SORT_KEY);
+      if (v === 'created' || v === 'title' || v === 'updated') return v;
+    } catch {
+      // Storage unavailable (tests, private mode).
+    }
+    return 'updated';
+  }
+  let sort = $state<MemoSort>(readSavedSort());
+  function saveSort(v: MemoSort) {
+    try {
+      localStorage.setItem(SORT_KEY, v);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
   /** The tags used on notes, for the filter. */
   let tagList = $state<TagCount[]>([]);
   async function loadTags() {
@@ -34,6 +52,10 @@
   const PAGE_SIZE = 50;
   /** What the list shows: summaries (no body), replaced whole, never mutated. */
   let list = $state.raw<MemoSummary[]>([]);
+  /** Pinned notes matching the current filter (in the order they were pinned, #1171). */
+  let pinnedList = $state.raw<MemoSummary[]>([]);
+  /** Context menu opened on a list row (#1171). */
+  let ctxMenu = $state<{ memo: MemoSummary; x: number; y: number } | null>(null);
   /** Where the next page starts; `null` once every note is loaded, and for a search (one page). */
   let next = $state.raw<MemoCursor | null>(null);
   let loading = $state(true);
@@ -78,13 +100,17 @@
     if (project === 'none') f.noProject = true;
     else if (project !== 'all') f.projectId = Number(project);
     if (tag) f.tag = tag;
+    if (!f.query) {
+      f.pinsFirst = true;
+      if (sort !== 'updated') f.sort = sort;
+    }
     return f;
   }
   /**
    * The query the list shown answers: patches and the next page follow it, not what is typed or
    * chosen meanwhile (the search waits for its debounce, a filter for its answer).
    */
-  let shown: { filter: MemoFilter; ranked: boolean } = { filter: {}, ranked: false };
+  let shown: { filter: MemoFilter; ranked: boolean; sort: MemoSort } = { filter: {}, ranked: false, sort: 'updated' };
   /** The notes changed while the list or a page is being read: a late read never undoes them. */
   const reads = new MemoReads();
   async function load(announceResult = false) {
@@ -94,16 +120,18 @@
     more = null;
     const f = filter();
     const ranked = !!f.query;
+    const activeSort = f.sort ?? 'updated';
     try {
-      // A search comes best match first (the 200 best at most, no next page); otherwise the most
-      // recently updated first.
+      // A search comes best match first (the 200 best at most, no next page); otherwise the chosen
+      // order with pinned notes on top.
       const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked }), {
-        keep: (m) => matchesFilter(m, f),
-        order: ranked ? 'fixed' : 'recent',
+        keep: (m) => matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at),
+        order: ranked || activeSort !== 'updated' ? 'fixed' : 'recent',
       });
       if (my !== seq) return;
-      shown = { filter: f, ranked };
+      shown = { filter: f, ranked, sort: activeSort };
       list = page.memos;
+      pinnedList = page.pinned ?? [];
       next = page.next;
       if (announceResult) {
         resultsStatus = !filtered ? '' : page.total ? tn(page.total, '{n} note trouvée', '{n} notes trouvées') : t('Aucune note ne correspond.');
@@ -125,19 +153,20 @@
     // to the new list. The new list's own end asks again once it is shown.
     if (listing || !next || !list.length) return Promise.resolve();
     const my = seq;
-    // After the last row shown rather than the core's cursor: a patch may have moved that row up,
-    // and a note between the two would then never be shown.
+    // For the default `updated` order, use the last row shown so an earlier patch never skips a
+    // row; for `created` / `title`, use the core's cursor (which carries its sort key).
     const last = list[list.length - 1];
+    const after: MemoCursor = shown.sort === 'updated' ? { updated_at: last.updated_at, id: last.id } : next;
     const f = shown.filter;
     const reading: Promise<void> = (async () => {
       try {
         // A note changed meanwhile was patched into the rows shown: the page only drops or updates its copy.
-        const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, after: { updated_at: last.updated_at, id: last.id } }), {
-          keep: (m) => matchesFilter(m, f),
+        const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, after }), {
+          keep: (m) => matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at),
           order: 'fixed',
         });
         if (my !== seq) return;
-        const ids = new Set(list.map((m) => m.id));
+        const ids = new Set([...pinnedList.map((m) => m.id), ...list.map((m) => m.id)]);
         list = [...list, ...page.memos.filter((m) => !ids.has(m.id))];
         next = page.next;
       } catch (e) {
@@ -169,10 +198,35 @@
   }
 
   $effect(() => {
-    // Reload on every filter change. The text query goes through the debounce (`loadSoon`).
-    void [project, tag];
+    // Reload on every filter or sort change. The text query goes through the debounce (`loadSoon`).
+    void [project, tag, sort];
+    saveSort(sort);
     untrack(() => load(true));
   });
+
+  function openRowContext(e: MouseEvent, memo: MemoSummary) {
+    e.preventDefault();
+    ctxMenu = { memo, x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 90) };
+  }
+
+  async function toggleRowPin(m: MemoSummary) {
+    ctxMenu = null;
+    try {
+      await api.setMemoPinned(m.id, !m.pinned_at);
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function duplicateRow(m: MemoSummary) {
+    ctxMenu = null;
+    try {
+      const copy = await api.duplicateMemo(m.id);
+      navigate(`/notes/${copy.id}`);
+    } catch (e) {
+      toastError(e);
+    }
+  }
 
   // Core events come in bursts (several notes changed, an import): they are coalesced into one reload.
   const RELOAD_DELAY_MS = 300;
@@ -188,6 +242,12 @@
   /** One note changed: its row is patched (a search keeps its order and never gains a row). */
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
+    const touchesPin =
+      (ev.memo && !!ev.memo.pinned_at) ||
+      (ev.id !== null && pinnedList.some((m) => m.id === ev.id));
+    if (touchesPin || shown.sort !== 'updated') {
+      return scheduleReload();
+    }
     const patched = applyMemoChange(list, ev, { keep: (m) => matchesFilter(m), order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
     if (!patched) return scheduleReload();
     list = patched;
@@ -275,45 +335,85 @@
           oninput={loadSoon}
         />
       </label>
-      {#if projects.list.length || tagList.length || tag}
-        <div class="filters">
-          {#if projects.list.length}
-            <select class="input" bind:value={project} aria-label={t('Projet')}>
-              <option value="all">{t('Tous les projets')}</option>
-              <option value="none">{t('Sans projet')}</option>
-              {#each pickable(projects.list, project === 'all' || project === 'none' ? null : Number(project)) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
-            </select>
-          {/if}
-          {#if tagList.length || tag}
-            <select class="input" bind:value={tag} aria-label={t('Étiquette')}>
-              <option value="">{t('Toutes les étiquettes')}</option>
-              {#if tag && !tagList.some((x) => tagKey(x.tag) === tagKey(tag))}<option value={tag}>{tag}</option>{/if}
-              {#each tagList as x (x.tag)}<option value={x.tag}>{x.tag} ({x.memos})</option>{/each}
-            </select>
-          {/if}
-        </div>
-      {/if}
+      <div class="filters">
+        {#if projects.list.length}
+          <select class="input" bind:value={project} aria-label={t('Projet')}>
+            <option value="all">{t('Tous les projets')}</option>
+            <option value="none">{t('Sans projet')}</option>
+            {#each pickable(projects.list, project === 'all' || project === 'none' ? null : Number(project)) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+          </select>
+        {/if}
+        {#if tagList.length || tag}
+          <select class="input" bind:value={tag} aria-label={t('Étiquette')}>
+            <option value="">{t('Toutes les étiquettes')}</option>
+            {#if tag && !tagList.some((x) => tagKey(x.tag) === tagKey(tag))}<option value={tag}>{tag}</option>{/if}
+            {#each tagList as x (x.tag)}<option value={x.tag}>{x.tag} ({x.memos})</option>{/each}
+          </select>
+        {/if}
+        <select class="input sort-sel" bind:value={sort} aria-label={t('Trier les notes')} data-notes-sort>
+          <option value="updated">{t('Modifiées récemment')}</option>
+          <option value="created">{t('Date de création')}</option>
+          <option value="title">{t('Titre')}</option>
+        </select>
+      </div>
     </header>
 
     <p class="sr-only" role="status">{resultsStatus}</p>
     <!-- svelte-ignore a11y_no_static_element_interactions (delegated arrow keys of the focused links inside the list) -->
     <div class="mlist scroll" onkeydown={listKeydown}>
-      {#if loading && !list.length}
+      {#if loading && !list.length && !pinnedList.length}
         <div class="skel" aria-hidden="true">
           {#each [0, 1, 2] as k (k)}
             <div class="skel-item"><span class="skeleton" style="width: {68 - k * 9}%"></span><span class="skeleton short"></span></div>
           {/each}
         </div>
-      {:else if !list.length}
+      {:else if !list.length && !pinnedList.length}
         <div class="empty">
           <Icon name="notes" size={24} stroke={1.5} />
           <p>{filtered ? t('Aucune note ne correspond.') : t('Aucune note pour l’instant.')}</p>
         </div>
       {/if}
+      {#if pinnedList.length}
+        <div class="pin-heading" data-notes-pinned-heading>
+          <Icon name="pin" size={11} />
+          <span>{t('Épinglées')}</span>
+        </div>
+        {#each pinnedList as m (m.id)}
+          {@const label = memoListLabel(m, i18n.lang)}
+          {@const first = firstLine(m)}
+          <a
+            class="mitem"
+            class:sel={selectedId === m.id}
+            href={href(`/notes/${m.id}`)}
+            aria-current={selectedId === m.id ? 'true' : undefined}
+            data-pinned-note={m.id}
+            oncontextmenu={(e) => openRowContext(e, m)}
+          >
+            <div class="row top">
+              <span class="title grow ellipsis">{label}</span>
+              <span class="when">{when(m)}</span>
+            </div>
+            {#if first}<p class="snippet">{first}</p>{/if}
+            {#if projectName(projects.list, m.project_id) || m.tags.length || m.confidential}
+              <div class="row meta">
+                {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
+                {#each m.tags as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
+                {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
+              </div>
+            {/if}
+          </a>
+        {/each}
+      {/if}
       {#each list as m (m.id)}
         {@const label = memoListLabel(m, i18n.lang)}
         {@const first = firstLine(m)}
-        <a class="mitem" class:sel={selectedId === m.id} href={href(`/notes/${m.id}`)} aria-current={selectedId === m.id ? 'true' : undefined}>
+        <a
+          class="mitem"
+          class:sel={selectedId === m.id}
+          href={href(`/notes/${m.id}`)}
+          aria-current={selectedId === m.id ? 'true' : undefined}
+          oncontextmenu={(e) => openRowContext(e, m)}
+        >
           <div class="row top">
             <span class="title grow ellipsis">{label}</span>
             <span class="when">{when(m)}</span>
@@ -348,6 +448,33 @@
   {/if}
 </div>
 
+{#if ctxMenu}
+  <div
+    class="ctx-menu"
+    role="menu"
+    aria-label={t('Actions sur cette note')}
+    style:left={`${ctxMenu.x}px`}
+    style:top={`${ctxMenu.y}px`}
+    data-note-context-menu
+  >
+    <button type="button" role="menuitem" class="ctx-item" onclick={() => void toggleRowPin(ctxMenu!.memo)}>
+      <Icon name="pin" size={13} />
+      <span>{ctxMenu.memo.pinned_at ? t('Désépingler') : t('Épingler')}</span>
+    </button>
+    <button type="button" role="menuitem" class="ctx-item" onclick={() => void duplicateRow(ctxMenu!.memo)}>
+      <Icon name="copy" size={13} />
+      <span>{t('Dupliquer')}</span>
+    </button>
+  </div>
+{/if}
+
+<svelte:window
+  onclick={() => (ctxMenu = null)}
+  onkeydown={(e) => {
+    if (e.key === 'Escape' && ctxMenu) ctxMenu = null;
+  }}
+/>
+
 <style>
   .split { display: grid; grid-template-columns: minmax(290px, 340px) 1fr; height: 100%; }
   .listpane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
@@ -369,8 +496,49 @@
   .searchbox:focus-within { border-color: var(--focus); box-shadow: var(--field-ring); }
   .searchbox input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
   .searchbox input::-webkit-search-cancel-button { opacity: 0.5; }
-  .filters { display: flex; gap: 8px; }
-  .filters .input { flex: 1; min-width: 0; height: 28px; font-size: 12.5px; }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filters .input { flex: 1; min-width: 90px; height: 28px; font-size: 12.5px; }
+  .pin-heading {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px 4px;
+    font-size: var(--fs-micro);
+    font-weight: 600;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .ctx-menu {
+    position: fixed;
+    z-index: 60;
+    min-width: 170px;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.16));
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-meta);
+    text-align: left;
+    cursor: pointer;
+  }
+  .ctx-item:hover,
+  .ctx-item:focus-visible { background: var(--hover); outline: none; }
 
   .mlist { flex: 1; min-height: 0; padding: 8px 10px 16px; border-top: 1px solid var(--line); }
   .mitem {

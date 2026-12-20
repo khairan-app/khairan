@@ -418,6 +418,7 @@ Migrations after `001_init.sql` (the schema above):
 | `041_memo_origins.sql` | Origin of notes imported from external files, folders or `.zip` archives (#1096): `memo_origins(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, source_path TEXT NOT NULL, content_sha256 TEXT NOT NULL, imported_at TEXT NOT NULL)` with index `memo_origins_lookup(source_path, content_sha256)`. Re-importing the exact same `(source_path, content_sha256)` skips it; a modified file is imported as a new note without overwriting the earlier one. |
 | `042_correlation_notes_rev.sql` | Notes revision (`runtime` key `notes_rev`) recorded on correlations and action checks run with `steno` ticked (#1191): `reports.correlation_notes_rev INTEGER`, `report_versions.correlation_notes_rev INTEGER` and `actions.check_notes_rev INTEGER`, with partial indexes `reports_correlation_notes(meeting_id) WHERE correlation_notes_rev IS NOT NULL` and `actions_check_notes(meeting_id) WHERE check_notes_rev IS NOT NULL`. Once `notes_rev` moves on, those results leave agent prompts, `steno mcp`, exports and `.steno` shares and are marked stale in the app. A database opened read-only before this migration (`steno mcp`) treats them as `NULL`. |
 | `043_memo_assists.sql` | Waiting remote agent assist proposal for a public note (#1101, D-017): `memo_assists(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, action TEXT NOT NULL, selection TEXT, original TEXT NOT NULL, payload_json TEXT NOT NULL, base_revision INTEGER NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL)`. At most one proposal per note (a newer request replaces an older one; turning the note confidential or deleting it drops the row). Never populated by `steno mcp`. A database opened read-only before this migration reads every note without a proposal. |
+| `044_memo_pins_and_sort.sql` | Pinning and sort orders for notes (#1171): `memos.pinned_at TEXT` (RFC 3339 when pinned, `NULL` when not pinned; local presentation only, never exposed by `steno mcp` or exports), partial indexes `memos_pinned(unixepoch(pinned_at), id)` and `memos_project_pinned(project_id, unixepoch(pinned_at), id)` (`WHERE pinned_at IS NOT NULL`), widened `memos_created(unixepoch(created_at), id)`, and sort indexes `memos_project_created(project_id, unixepoch(created_at), id)`, `memos_title_order(title_key, id)` and `memos_project_title(project_id, title_key, id)`. A database opened read-only before this migration treats `pinned_at` as `NULL`. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted.
 
@@ -1344,14 +1345,17 @@ type MemoAssist = {
 type Memo = { id: number; title: string; body: string; project_id: number | null; confidential: boolean;
   source: string; tags: string[]; created_at: string; updated_at: string; revision: number;
   rewrite?: MemoRewrite | null; rewrite_pending?: boolean;
-  assist?: MemoAssist | null; assist_pending?: boolean };
+  assist?: MemoAssist | null; assist_pending?: boolean; pinned_at?: string | null };
+type MemoSort = 'updated' | 'created' | 'title';
 // The filter of `list_memos` and `list_memo_summaries`: everything unset keeps every note; `query` searches the title
 // and the body; `createdFrom` (RFC 3339, any offset) keeps the notes created at or after that instant (compared as
 // instants, not strings; a date that is not RFC 3339 keeps none in `list_memos`, and `list_memo_summaries` refuses it);
-// `after` keeps the notes after that one in the order `updated_at`, then `id`, both descending
-// (keyset paging); `ranked` (with `query`, `list_memo_summaries` only) orders best match first.
+// `after` keeps the notes after that one in the chosen `sort` order (`updated` default, `created`, `title`; keyset
+// paging); `pinsFirst` returns matching pinned notes on the first page (`MemoPage.pinned`, in pin order) and excludes
+// them from `MemoPage.memos`; `ranked` (with `query`, `list_memo_summaries` only) orders best match first.
 type MemoFilter = { query?: string; projectId?: number; noProject?: boolean; tag?: string;
-  limit?: number; offset?: number; after?: MemoCursor; createdFrom?: string; ranked?: boolean };
+  limit?: number; offset?: number; after?: MemoCursor; createdFrom?: string; ranked?: boolean;
+  sort?: MemoSort; pinsFirst?: boolean };
 // A note without its body (#1111), what lists show. `first_line`: the first line of the body with text once read as
 // plain text (`plain_line`, `crates/steno-core/src/db/plain_line.rs`, cases in `fixtures/notes/plain-lines.json`:
 // references and links as their labels, a code span as its text, no Markdown marks: quote, heading, list item, task
@@ -1361,12 +1365,13 @@ type MemoFilter = { query?: string; projectId?: number; noProject?: boolean; tag
 // Stored by the core with every write (migration 035): no body is read to list. The title of a note without one
 // (links, export) is its first line read the same way.
 type MemoSummary = { id: number; title: string; first_line: string; excerpt: string; project_id: number | null;
-  confidential: boolean; source: string; tags: string[]; created_at: string; updated_at: string; revision: number };
+  confidential: boolean; source: string; tags: string[]; created_at: string; updated_at: string; revision: number;
+  pinned_at?: string | null };
 // Where a page of `list_memo_summaries` ends: its last note. Given back as `after` for the next page.
-type MemoCursor = { updated_at: string; id: number };
-// A page of `list_memo_summaries`. `next`: the `after` of the next page, `null` on the last page and for a ranked
-// search; `total`: how many notes the filter keeps, all pages together.
-type MemoPage = { memos: MemoSummary[]; next: MemoCursor | null; total: number };
+type MemoCursor = { updated_at: string; id: number; key?: string | null };
+// A page of `list_memo_summaries`. `pinned`: pinned notes on the first page when `pinsFirst` is set; `next`: the
+// `after` of the next page, `null` on the last page and for a ranked search; `total`: how many notes the filter keeps.
+type MemoPage = { memos: MemoSummary[]; pinned?: MemoSummary[]; next: MemoCursor | null; total: number };
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
 // main window) and `GET /api/files/<id>` (`steno serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
 // shown in the note; any other file is served as a download.
@@ -1732,6 +1737,8 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `save_memo_archive` | `id: number` | `string \| null` (app: "Save as…" window, default name `<title>.zip`, then a `.zip` written by the core: `<title>.md`, the note as `export_memo` writes it but with its references to its own attachments made relative links `files/<name>` (embeds stay embeds), and each attachment as `files/<name>`, names made safe and distinct (`photo.png`, `photo (2).png`); files copied from disk in chunks. A reference to another note's file reads as missing. The path, or null if cancelled or outside the app). `export_memo` keeps returning the Markdown alone |
 | `memo_files_usage` | — | `MemoFilesUsage`: the files in `files/` and their size on disk (each content once), read from the folder (Settings) |
 | `set_memo_tags` | `id: number, tags: string[]` | `string[]`: the note's tags as saved, replacing its previous ones, with the rules of `set_meeting_tags` (a tag already used on a public meeting or note takes the spelling it has there); more than 30 tags: « trop d'étiquettes sur une note ». Moves `updated_at`. Emits `steno://memos` (`meta`, with its summary) |
+| `set_memo_pinned` | `id: number, pinned: boolean` | `Memo` (#1171): pins (`pinned_at = now`) or unpins (`pinned_at = null`) a note. Local presentation only: does not change `updated_at`, `revision`, exports or `steno mcp`. Emits `steno://memos` (`meta`) |
+| `duplicate_memo` | `id: number` | `Memo` (#1171): creates a new unpinned note copying the body, tags, project and confidentiality of `id`, titled « `<title>` (copie) » / « `<title>` (copy) ». Emits `steno://memos` (`body`) |
 | `rewrite_memo` | `id: number` | `Memo` (#1084): queues a `rewrite_memo` job to fix punctuation and obvious transcription mistakes without editing the note until accepted. Public note: `quick` agent tier (project agent overrides apply), or the local AI when `quick` is `local`. Confidential note: local AI only (D-016); refused if no local model is ready. Emits `steno://memos` (`meta`) |
 | `accept_memo_rewrite` | `id: number, baseRevision?: number, writeId?: number` | `Memo` (#1084): applies the waiting `MemoRewrite` body, removes the proposal and raises `revision`. Fails with `memo_conflict` when `baseRevision` differs from the note's revision (#1152). Emits `steno://memos` (`body`) |
 | `dismiss_memo_rewrite` | `id: number` | `Memo` (#1084): removes any waiting `MemoRewrite` proposal and cancels any pending or running `rewrite_memo` job for the note. Emits `steno://memos` (`meta`) |
