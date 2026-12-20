@@ -344,4 +344,43 @@ impl Core {
         }
         self.memo(id)
     }
+
+    /// Queues a ✨ agent assist job on public note `id` (#1101, D-017): edit (fix, clarify,
+    /// shorten, expand, translate, structure), suggest verified links, or extract to-do actions.
+    /// Always refused for confidential notes or local-AI-only configurations. Replaces any
+    /// earlier waiting proposal or pending assist job for `id`.
+    pub fn assist_memo(
+        &self,
+        id: i64,
+        action: crate::model::MemoAssistAction,
+        selection: Option<String>,
+        target_lang: Option<String>,
+    ) -> Result<Memo> {
+        let memo = self.inner.db.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?;
+        let sel = selection.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        let source = sel.as_deref().unwrap_or(&memo.body);
+        if source.trim().is_empty() {
+            bail!("la note est vide");
+        }
+        crate::assist::target(&self.inner, &memo)?;
+        // A new request replaces any older waiting proposal or pending assist job.
+        self.inner.db.dismiss_memo_assist(id)?;
+        let payload = serde_json::to_value(crate::assist::AssistPayload { action, selection: sel, target_lang })?;
+        let queued = self.inner.db.enqueue_memo_job(crate::model::JobKind::AssistMemo, id, &payload)?;
+        if queued.is_some() {
+            self.emit_memo(id, MemoChangeKind::Meta, None, false);
+            self.inner.jobs_notify.notify_one();
+        }
+        self.memo(id)
+    }
+
+    /// Dismisses the waiting ✨ assist proposal of note `id` and cancels any pending or running
+    /// `assist_memo` job for it (#1101).
+    pub fn dismiss_memo_assist(&self, id: i64) -> Result<Memo> {
+        let changed = self.inner.db.dismiss_memo_assist(id)?;
+        if changed {
+            self.emit_memo(id, MemoChangeKind::Meta, None, false);
+        }
+        self.memo(id)
+    }
 }

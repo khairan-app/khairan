@@ -1003,6 +1003,107 @@ pub struct MemoRewrite {
     pub created_at: String,
 }
 
+/// An action offered by the note's ✨ agent menu (#1101, D-017).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoAssistAction {
+    Fix,
+    Clarify,
+    Shorten,
+    Expand,
+    Translate,
+    Structure,
+    Link,
+    ExtractActions,
+}
+
+impl MemoAssistAction {
+    /// Stable SQL / payload name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fix => "fix",
+            Self::Clarify => "clarify",
+            Self::Shorten => "shorten",
+            Self::Expand => "expand",
+            Self::Translate => "translate",
+            Self::Structure => "structure",
+            Self::Link => "link",
+            Self::ExtractActions => "extract_actions",
+        }
+    }
+
+    /// Parses a stored action name.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "fix" => Some(Self::Fix),
+            "clarify" => Some(Self::Clarify),
+            "shorten" => Some(Self::Shorten),
+            "expand" => Some(Self::Expand),
+            "translate" => Some(Self::Translate),
+            "structure" => Some(Self::Structure),
+            "link" => Some(Self::Link),
+            "extract_actions" => Some(Self::ExtractActions),
+            _ => None,
+        }
+    }
+
+    /// True when this action proposes edited text (tracked changes).
+    #[must_use]
+    pub const fn is_edit(self) -> bool {
+        matches!(self, Self::Fix | Self::Clarify | Self::Shorten | Self::Expand | Self::Translate | Self::Structure)
+    }
+}
+
+/// One verified reference suggested by the ✨ « Link » action (#1101).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistLinkSuggestion {
+    /// Verbatim passage inside the note (or selection) to wrap in a `steno:` link.
+    pub quote: String,
+    pub kind: LinkKind,
+    /// Target identifier verified against the exact candidate list that was sent.
+    pub target: String,
+    /// Display title of the candidate (meeting/note title, project name, or person name).
+    pub title: String,
+}
+
+/// One action item proposed by the ✨ « Extract actions » action (#1101).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistActionItem {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
+}
+
+/// A waiting ✨ agent proposal for a public note (`memo_assists`, #1101, D-017).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoAssist {
+    pub action: MemoAssistAction,
+    /// Selected passage when the user ran the action on a selection; `None` for the whole note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<String>,
+    /// Exact source text sent to the agent (whole note or selection), used for content-anchored diffing.
+    pub original: String,
+    /// Proposed edited text (for edit actions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Verified link suggestions (for `link`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<AssistLinkSuggestion>,
+    /// Extracted to-do items (for `extract_actions`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<AssistActionItem>,
+    /// Revision of the note when the assist started (`Memo.revision`, #1152).
+    pub base_revision: i64,
+    /// Agent id that produced this proposal.
+    pub agent: String,
+    /// When the proposal was saved (RFC 3339).
+    pub created_at: String,
+}
+
 /// A note outside meetings (`memos`, issue #1081).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Memo {
@@ -1029,6 +1130,12 @@ pub struct Memo {
     /// True while a `rewrite_memo` job is pending or running for this note (#1084).
     #[serde(default)]
     pub rewrite_pending: bool,
+    /// Waiting ✨ agent proposal (`memo_assists`, #1101), if any. Never populated by `steno mcp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assist: Option<MemoAssist>,
+    /// True while an `assist_memo` job is pending or running for this note (#1101).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assist_pending: bool,
 }
 
 /// A file attached to a note (`memo_files`, #1095): what the interface lists of it, never its

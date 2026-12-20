@@ -620,6 +620,8 @@ pub fn run() {
             commands::rewrite_memo,
             commands::accept_memo_rewrite,
             commands::dismiss_memo_rewrite,
+            commands::assist_memo,
+            commands::dismiss_memo_assist,
             commands::pick_memo_import,
             commands::inspect_memo_import,
             commands::import_memos,

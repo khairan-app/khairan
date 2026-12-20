@@ -795,3 +795,30 @@ Dictated and quick notes often contain punctuation or speech-to-text mistakes th
 ### Related
 
 #1080, #1084; amends D-007 and D-013. Decided by the maintainer.
+
+---
+
+## D-017 — On request, the user's agent may propose edits, links or actions for a public note
+
+- **Date**: 2026-12-20
+- **Status**: accepted (#1101)
+- **Replaces**: narrows D-013 point 5 ("the user's agent reads the other notes through `steno mcp` only… It never writes a note") to allow explicit user-requested proposals through the note's ✨ menu. The agent still never writes a note directly; nothing else in D-013, D-016, `PLAN.md` or `AGENTS.md` changes.
+
+### Context
+
+D-013 point 5 limited the user's agent to reading notes via `steno mcp`. Users also want to ask their configured agent (Claude Code, Codex…) to edit a passage (fix, clarify, shorten, expand, translate, structure), propose references to existing public meetings/notes/people/projects, or extract a to-do checklist, without losing review control or weakening confidentiality.
+
+### Decision
+
+1. On explicit user action through the note's ✨ menu (`JobKind::AssistMemo`), Khairan may send the public note's text (or selected passage) — and, for « Link », only the explicit titles, kinds and dates of non-confidential meetings, titled public notes, non-confidential projects and people seen in public meetings — to the user's configured remote agent (`quick` tier, project overrides apply; never the local AI, which keeps only `report` and `rewrite_memo` per D-016).
+2. Confidential notes (flag, project or cited content) are never sent to any remote agent: ✨ actions are disabled with the reason in the interface and refused by the core. If a public note becomes confidential or is deleted while an `assist_memo` job runs, the job and run are cancelled and any output is dropped atomically.
+3. The agent never writes a note: its output waits as a proposal (`memo_assists`, migration `043`) until the user validates individual tracked changes, ticks verified link suggestions, or ticks extracted actions; applying the validated selection is one undoable edit in the editor. Every proposed link is verified against the exact candidate list that was sent.
+
+### Consequences
+
+- Added in the pull request implementing #1101: migration `043_memo_assists.sql`, `JobKind::AssistMemo`, API commands `assist_memo` and `dismiss_memo_assist`, dedicated safe candidate lookup (never reusing `find_link_targets`), raw-Markdown tracked-change diff and tickable link/action panels in `MemoEditor.svelte`.
+- `steno mcp` never exposes waiting proposals (`memo_assists` or `memo_rewrites`).
+
+### Related
+
+#1080, #1101, #1084, #1146, #1152; amends D-013 point 5. Decided by the maintainer.

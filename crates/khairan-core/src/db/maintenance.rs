@@ -52,6 +52,8 @@ impl Db {
                 "memo_tags",
                 "memo_files",
                 "memo_origins",
+                "memo_rewrites",
+                "memo_assists",
                 "memos",
                 "person_merges",
                 "project_shares",

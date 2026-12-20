@@ -179,6 +179,22 @@ if "(recap)" in prompt:
 if "<<<NOTE_DATA" in prompt:
     m = re.search(r"<<<NOTE_DATA[^>]*>>>\n(.*?)\n<<<END_NOTE_DATA[^>]*>>>", prompt, re.S)
     body = m.group(1).strip() if m else ""
+    if '"links":' in prompt and ("Candidats :" in prompt or "Candidates:" in prompt):
+        links = []
+        for line in prompt.splitlines():
+            cm = re.match(r"^- kind=(meeting|note|project|person) target=(\S+) title=(.+?)(?: \(\d{4}-\d{2}-\d{2}\))?$", line.strip())
+            if cm:
+                kind, target, title = cm.group(1), cm.group(2), cm.group(3).strip()
+                if title and title in body:
+                    links.append({"quote": title, "kind": kind, "target": target})
+        finish("```json\n" + json.dumps({"links": links}, ensure_ascii=False) + "\n```")
+    if '"actions":' in prompt:
+        items = []
+        for line in body.splitlines():
+            cleaned = line.strip().lstrip("-*• ").strip()
+            if cleaned:
+                items.append({"text": cleaned, "owner": "Claire", "due": "vendredi"})
+        finish("```json\n" + json.dumps({"actions": items[:3]}, ensure_ascii=False) + "\n```")
     rewritten = body[0].upper() + body[1:] if body else ""
     if rewritten and rewritten[-1] not in ".!?":
         rewritten += "."

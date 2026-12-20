@@ -151,6 +151,13 @@
     return doc().toString();
   }
 
+  /** Currently selected text in the editor, or empty when there is no selection. */
+  export function getSelection(): string {
+    if (!view) return '';
+    const { from, to } = view.state.selection.main;
+    return from < to ? view.state.sliceDoc(from, to) : '';
+  }
+
   /** The length of the text now, in characters, without copying it. */
   export function length(): number {
     return doc().length;

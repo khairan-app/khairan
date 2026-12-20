@@ -109,6 +109,8 @@ text_enum! {
         Export = "export",
         /// Rewrites a note outside meetings on request (#1084).
         RewriteMemo = "rewrite_memo",
+        /// Asks the user's agent to edit, link or extract actions from a public note (#1101, D-017).
+        AssistMemo = "assist_memo",
     }
 }
 
@@ -124,7 +126,8 @@ impl JobKind {
             | JobKind::Diarize
             | JobKind::Control
             | JobKind::Export
-            | JobKind::RewriteMemo => false,
+            | JobKind::RewriteMemo
+            | JobKind::AssistMemo => false,
         }
     }
 
@@ -133,14 +136,19 @@ impl JobKind {
     pub(crate) const fn stops_with_a_confidential_meeting(self) -> bool {
         match self {
             JobKind::Request | JobKind::Report | JobKind::Correlate | JobKind::Export => true,
-            JobKind::CheckActions | JobKind::ProjectStatus | JobKind::Diarize | JobKind::Control | JobKind::RewriteMemo => false,
+            JobKind::CheckActions
+            | JobKind::ProjectStatus
+            | JobKind::Diarize
+            | JobKind::Control
+            | JobKind::RewriteMemo
+            | JobKind::AssistMemo => false,
         }
     }
 
     /// Work the local AI may do (D-001, D-007, D-016): meeting summaries and rewriting a note on
     /// request, nothing else. A run for any other kind of job, or for no job, never reaches it,
-    /// whatever the settings choose: questions, correlations, action checks and project statuses
-    /// stay with the cloud agents.
+    /// whatever the settings choose: questions, correlations, action checks, project statuses and
+    /// note ✨ assists stay with the cloud agents.
     pub(crate) const fn runs_on_the_local_ai(self) -> bool {
         match self {
             JobKind::Report | JobKind::RewriteMemo => true,
@@ -150,7 +158,8 @@ impl JobKind {
             | JobKind::ProjectStatus
             | JobKind::Diarize
             | JobKind::Control
-            | JobKind::Export => false,
+            | JobKind::Export
+            | JobKind::AssistMemo => false,
         }
     }
 
@@ -166,7 +175,8 @@ impl JobKind {
             | JobKind::ProjectStatus
             | JobKind::Control
             | JobKind::Export
-            | JobKind::RewriteMemo => false,
+            | JobKind::RewriteMemo
+            | JobKind::AssistMemo => false,
         }
     }
 }
@@ -205,7 +215,18 @@ mod tests {
         assert_eq!(CheckStatus::ALL.map(CheckStatus::as_str), ["done", "in_progress", "not_started", "unknown"]);
         assert_eq!(
             JobKind::ALL.map(JobKind::as_str),
-            ["request", "report", "correlate", "check_actions", "project_status", "diarize", "control", "export", "rewrite_memo"]
+            [
+                "request",
+                "report",
+                "correlate",
+                "check_actions",
+                "project_status",
+                "diarize",
+                "control",
+                "export",
+                "rewrite_memo",
+                "assist_memo"
+            ]
         );
     }
 

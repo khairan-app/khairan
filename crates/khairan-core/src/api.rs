@@ -4,7 +4,8 @@
 
 use crate::core::{Core, MemoInput};
 use crate::model::{
-    ActionFilter, LinkKind, LinkRef, MeetingFilter, MemoCursor, MemoFilter, Repo, RequestScope, TestAgentResult, WakeDetect, WakeText,
+    ActionFilter, LinkKind, LinkRef, MeetingFilter, MemoAssistAction, MemoCursor, MemoFilter, Repo, RequestScope, TestAgentResult,
+    WakeDetect, WakeText,
 };
 use crate::settings::Settings;
 use serde::de::DeserializeOwned;
@@ -48,6 +49,8 @@ pub const COMMANDS: &[&str] = &[
     "rewrite_memo",
     "accept_memo_rewrite",
     "dismiss_memo_rewrite",
+    "assist_memo",
+    "dismiss_memo_assist",
     "list_memo_files",
     "add_memo_file",
     "add_memo_file_path",
@@ -466,6 +469,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
         "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "dismiss_memo_rewrite" => ok(core.dismiss_memo_rewrite(a.get("id")?).map_err(e)?),
+        "assist_memo" => ok(core
+            .assist_memo(a.get("id")?, a.get::<MemoAssistAction>("action")?, a.opt("selection")?, a.opt("targetLang")?)
+            .map_err(e)?),
+        "dismiss_memo_assist" => ok(core.dismiss_memo_assist(a.get("id")?).map_err(e)?),
         "list_memo_files" => ok(core.list_memo_files(a.get("memoId")?).map_err(e)?),
         "add_memo_file" => {
             // Decoding, hashing, extracting the text and writing the file take a while: off the runtime.

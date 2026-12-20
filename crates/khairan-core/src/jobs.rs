@@ -47,22 +47,26 @@ impl Lane {
 
 const fn lane(kind: JobKind) -> Lane {
     match kind {
-        JobKind::Request | JobKind::Report | JobKind::Correlate | JobKind::CheckActions | JobKind::ProjectStatus | JobKind::RewriteMemo => {
-            Lane::Ai
-        }
+        JobKind::Request
+        | JobKind::Report
+        | JobKind::Correlate
+        | JobKind::CheckActions
+        | JobKind::ProjectStatus
+        | JobKind::RewriteMemo
+        | JobKind::AssistMemo => Lane::Ai,
         JobKind::Diarize => Lane::Diarize,
         JobKind::Control | JobKind::Export => Lane::Short,
     }
 }
 
 /// A job someone is waiting for right now: a question asked during a meeting, from the app or with
-/// `steno ask`, or a note rewrite asked from the editor. It is claimed before the other jobs of its
+/// `steno ask`, or a note rewrite/assist asked from the editor. It is claimed before the other jobs of its
 /// lane and may take one slot beyond the lane's limit, so it is never queued behind summaries,
 /// correlations or project updates: it starts at once even when they take every slot, and the next
 /// one waits for the next free slot. An exhaustive match: a new kind does not build until classified.
 const fn is_interactive(kind: JobKind) -> bool {
     match kind {
-        JobKind::Request | JobKind::RewriteMemo => true,
+        JobKind::Request | JobKind::RewriteMemo | JobKind::AssistMemo => true,
         JobKind::Report
         | JobKind::Correlate
         | JobKind::CheckActions
@@ -368,6 +372,7 @@ fn notify_failure(inner: &Inner, job: &Job, msg: &str) {
         JobKind::CheckActions => inner.tr("⚠️ Vérification des actions en échec", "⚠️ Action check failed"),
         JobKind::ProjectStatus => inner.tr("⚠️ État du projet en échec", "⚠️ Project status failed"),
         JobKind::RewriteMemo => inner.tr("⚠️ Reformulation en échec", "⚠️ Rewrite failed"),
+        JobKind::AssistMemo => inner.tr("⚠️ Assistant de note en échec", "⚠️ Note assist failed"),
         // A request tells the user itself (`run_request`); the other jobs fail silently.
         JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export => return,
     };
@@ -484,6 +489,11 @@ pub(crate) async fn execute(inner: &Inner, job: Job) {
     {
         crate::rewrite::emit_meta(inner, mid);
     }
+    if kind == JobKind::AssistMemo
+        && let Some(mid) = job.memo_id
+    {
+        crate::assist::emit_meta(inner, mid);
+    }
     release_audio(inner, &job);
 }
 
@@ -568,6 +578,10 @@ async fn run(inner: &Inner, job: &Job) -> Result<()> {
         JobKind::Export => run_export(inner, job),
         JobKind::RewriteMemo => match job.memo_id {
             Some(mid) => crate::rewrite::run(inner, mid).await,
+            None => Err(anyhow::anyhow!("note introuvable")),
+        },
+        JobKind::AssistMemo => match job.memo_id {
+            Some(mid) => crate::assist::run(inner, mid, &job.payload).await,
             None => Err(anyhow::anyhow!("note introuvable")),
         },
     }
@@ -738,7 +752,8 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
             | JobKind::Diarize
             | JobKind::Control
             | JobKind::Export
-            | JobKind::RewriteMemo => Drop,
+            | JobKind::RewriteMemo
+            | JobKind::AssistMemo => Drop,
         });
     }
     let project = match project_id(job) {
@@ -760,7 +775,8 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
         | JobKind::Diarize
         | JobKind::Control
         | JobKind::Export
-        | JobKind::RewriteMemo => false,
+        | JobKind::RewriteMemo
+        | JobKind::AssistMemo => false,
     };
     Ok(if readable { Restart } else { Drop })
 }
@@ -2325,7 +2341,7 @@ mod tests {
     #[test]
     fn only_requests_and_rewrites_are_interactive() {
         let lane = LaneQueue::new(Lane::Ai);
-        assert_eq!(lane.interactive, [JobKind::Request, JobKind::RewriteMemo]);
+        assert_eq!(lane.interactive, [JobKind::Request, JobKind::RewriteMemo, JobKind::AssistMemo]);
         assert_eq!(lane.background, [JobKind::Report, JobKind::Correlate, JobKind::CheckActions, JobKind::ProjectStatus]);
         assert!(Lane::ALL.into_iter().filter(|l| *l != Lane::Ai).all(|l| LaneQueue::new(l).interactive.is_empty()));
     }

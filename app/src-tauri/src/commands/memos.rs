@@ -4,8 +4,8 @@ use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
 use khairan_core::core::MemoInput;
 use khairan_core::model::{
-    BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary,
-    ResolvedLink,
+    BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage,
+    MemoSummary, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -110,6 +110,27 @@ pub(crate) fn accept_memo_rewrite(
 pub(crate) fn dismiss_memo_rewrite(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
     main_window_only(&window)?;
     st.core.dismiss_memo_rewrite(id).map_err(er)
+}
+
+/// Queues a remote agent edit, link suggestion or action extraction on a public note (#1101).
+#[tauri::command(async)]
+pub(crate) fn assist_memo(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    action: MemoAssistAction,
+    selection: Option<String>,
+    target_lang: Option<String>,
+) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.assist_memo(id, action, selection, target_lang).map_err(er)
+}
+
+/// Dismisses the waiting agent assist proposal and cancels any pending assist job (#1101).
+#[tauri::command(async)]
+pub(crate) fn dismiss_memo_assist(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.dismiss_memo_assist(id).map_err(er)
 }
 
 /// The files attached to a note (#1095), in the order they were added.

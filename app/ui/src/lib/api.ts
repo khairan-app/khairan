@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -450,6 +450,11 @@ export const api = {
     call<Memo>('accept_memo_rewrite', { id, ...opts }),
   /** Dismisses the waiting AI rewrite proposal and cancels any pending rewrite job (#1084). */
   dismissMemoRewrite: (id: number) => call<Memo>('dismiss_memo_rewrite', { id }),
+  /** Queues a remote agent edit, link suggestion or action extraction on a public note (#1101). */
+  assistMemo: (id: number, action: MemoAssistAction, opts?: { selection?: string; targetLang?: string }) =>
+    call<Memo>('assist_memo', { id, action, ...opts }),
+  /** Dismisses the waiting agent assist proposal and cancels any pending assist job (#1101). */
+  dismissMemoAssist: (id: number) => call<Memo>('dismiss_memo_assist', { id }),
   /** What a note can cite whose title matches `query` (#1092); every kind when `kinds` is absent, none for an empty list. */
   findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number }) => call<LinkTarget[]>('find_link_targets', q),
   /** What each chip shows of these references (500 at most), in the same order. */

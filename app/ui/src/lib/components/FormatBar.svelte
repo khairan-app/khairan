@@ -1,10 +1,12 @@
 <script lang="ts">
   // The formatting bar above a note's body. A button does not take the focus (its `mousedown` is
   // cancelled): the editor keeps its selection, the command applies to it, and typing goes on.
+  import { tick } from 'svelte';
   import type { EditorView } from '@codemirror/view';
   import { t } from '../i18n.svelte';
   import { modKey } from '../platform';
   import { insertLink, insertTable, setBlock, toggleMark, type StateCommand } from '../editor/format';
+  import type { MemoAssistAction } from '../types';
   import Icon from './Icon.svelte';
 
   type DictateControl = {
@@ -21,13 +23,102 @@
     run: () => void;
   };
 
+  type AssistControl = {
+    pending: boolean;
+    disabled: boolean;
+    reason?: string;
+    run: (action: MemoAssistAction, targetLang?: string) => void;
+  };
+
   let {
     view,
     compact = false,
     onattach,
     dictate,
     rewrite,
-  }: { view: EditorView | null; compact?: boolean; onattach?: () => void; dictate?: DictateControl; rewrite?: RewriteControl } = $props();
+    assist,
+  }: {
+    view: EditorView | null;
+    compact?: boolean;
+    onattach?: () => void;
+    dictate?: DictateControl;
+    rewrite?: RewriteControl;
+    assist?: AssistControl;
+  } = $props();
+
+  let assistOpen = $state(false);
+  let assistHasSelection = $state(false);
+  let assistRoot: HTMLElement | undefined = $state();
+  let assistTrigger: HTMLButtonElement | undefined = $state();
+  let assistMenu: HTMLElement | undefined = $state();
+  const assistMenuId = $props.id();
+
+  type AssistItem = { label: string; action: MemoAssistAction; targetLang?: string; separatorBefore?: boolean };
+  const assistItems = $derived<AssistItem[]>([
+    { label: t('Corriger l’orthographe'), action: 'fix' },
+    { label: t('Clarifier'), action: 'clarify' },
+    { label: t('Raccourcir'), action: 'shorten' },
+    { label: t('Développer'), action: 'expand' },
+    { label: t('Structurer'), action: 'structure' },
+    { label: t('Traduire en anglais'), action: 'translate', targetLang: 'en' },
+    { label: t('Traduire en français'), action: 'translate', targetLang: 'fr' },
+    { label: t('Proposer des liens'), action: 'link', separatorBefore: true },
+    { label: t('Extraire les actions'), action: 'extract_actions' },
+  ]);
+
+  async function toggleAssistMenu() {
+    if (!assist || assist.disabled || assist.pending) return;
+    if (assistOpen) {
+      assistOpen = false;
+      return;
+    }
+    const sel = view?.state.selection.main;
+    assistHasSelection = !!sel && sel.from < sel.to && view!.state.sliceDoc(sel.from, sel.to).trim().length > 0;
+    assistOpen = true;
+    await tick();
+    assistMenu?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }
+
+  function closeAssistMenu(refocus: boolean) {
+    if (refocus) assistTrigger?.focus();
+    assistOpen = false;
+  }
+
+  function pickAssist(item: AssistItem) {
+    assistOpen = false;
+    assist?.run(item.action, item.targetLang);
+  }
+
+  function onAssistWindowClick(e: MouseEvent) {
+    if (assistOpen && assistRoot && !assistRoot.contains(e.target as Node)) assistOpen = false;
+  }
+
+  function onAssistKeydown(e: KeyboardEvent) {
+    if (!assistOpen) return;
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      closeAssistMenu(true);
+      return;
+    }
+    const items = Array.from(assistMenu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    if (items.length === 0) return;
+    const cur = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(cur + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(cur - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      closeAssistMenu(false);
+    }
+  }
 
   type Button = { label: string; key?: string; glyph?: string; icon?: string; command: StateCommand };
 
@@ -127,7 +218,56 @@
       <span>{rewrite.pending ? t('Reformulation…') : t('Reformuler')}</span>
     </button>
   {/if}
+  {#if assist}
+    <div class="assist-wrap" bind:this={assistRoot}>
+      <button
+        bind:this={assistTrigger}
+        type="button"
+        class="fbtn fdictate"
+        class:transcribing={assist.pending}
+        data-memo-assist-trigger
+        disabled={assist.disabled || assist.pending}
+        aria-haspopup="menu"
+        aria-expanded={assistOpen}
+        aria-controls={assistOpen ? `${assistMenuId}-menu` : undefined}
+        aria-label={assist.pending ? t('Assistant en cours…') : t('Assistant IA')}
+        title={assist.reason || (assist.pending ? t('Assistant en cours…') : t('Demander à l’agent d’éditer, lier ou extraire des actions'))}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => void toggleAssistMenu()}
+      >
+        <span aria-hidden="true">✨</span>
+        <span>{assist.pending ? t('Assistant…') : t('Assistant')}</span>
+      </button>
+      {#if assistOpen}
+        <div
+          class="assist-menu"
+          id={`${assistMenuId}-menu`}
+          role="menu"
+          tabindex="-1"
+          aria-label={t('Actions de l’assistant')}
+          bind:this={assistMenu}
+          onkeydown={onAssistKeydown}
+          data-memo-assist-menu
+        >
+          <div class="assist-scope">{assistHasSelection ? t('Sur la sélection') : t('Sur toute la note')}</div>
+          {#each assistItems as item (item.action + (item.targetLang ?? ''))}
+            {#if item.separatorBefore}<div class="assist-sep" role="separator"></div>{/if}
+            <button
+              type="button"
+              role="menuitem"
+              class="assist-item"
+              data-memo-assist-action={item.targetLang ? `${item.action}:${item.targetLang}` : item.action}
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => pickAssist(item)}
+            >{item.label}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
 </div>
+
+<svelte:window onclick={onAssistWindowClick} />
 
 <style>
   .fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 24px; border-bottom: 1px solid var(--line); }
@@ -161,4 +301,44 @@
   .mono { font-family: var(--mono); }
   /* "1." drawn by CSS: axe reads a text glyph as visible text missing from the button's name. */
   .ordered::before { content: '1.'; }
+  .assist-wrap { position: relative; display: inline-flex; }
+  .assist-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 30;
+    min-width: 210px;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.14));
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .assist-scope {
+    padding: 4px 8px 5px;
+    font-size: var(--fs-micro);
+    color: var(--text-3);
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 2px;
+  }
+  .assist-sep { height: 1px; background: var(--line); margin: 3px 4px; }
+  .assist-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-meta);
+    text-align: left;
+    cursor: pointer;
+  }
+  .assist-item:hover,
+  .assist-item:focus-visible { background: var(--hover); outline: none; }
 </style>

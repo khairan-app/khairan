@@ -376,6 +376,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   referenced attachments are preserved, previewed before writing anything, and re-importing the
   same files creates no duplicates (a modified file is imported as a new note). Everything runs
   locally with no AI calls.
+  On public notes, the **✨ Assistant** menu asks your remote agent (on the whole note or on a
+  selection) to fix, clarify, shorten, expand, structure or translate the text (reviewed as raw
+  Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your
+  public meetings, notes, projects and people, or extract to-do items as a checklist — nothing is
+  written until you validate it, one Undo reverts it, and it stays disabled on confidential notes.
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").
