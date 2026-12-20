@@ -9,10 +9,10 @@ Every command is exposed twice with the same list: by the Tauri app (`invoke`) a
 `steno serve` (HTTP, used by the e2e tests). Three tests check they match:
 `api::tests::contract_table_lists_exactly_the_commands` (the §5 table lists exactly `COMMANDS`),
 `api::tests::toutes_les_commandes_du_contrat_sont_connues` (the dispatcher knows each one), both in
-steno-core, and `tests::commandes_tauri_conformes_au_contrat` (Tauri app).
+khairan-core, and `tests::commandes_tauri_conformes_au_contrat` (Tauri app).
 On the interface side, `core-contract.test.ts` (Vitest) checks that `api.ts` and `mock.ts` have the
 same commands, and that `types.ts` fits the samples of `fixtures/api/samples.json`, kept up to date
-by `crates/steno-core/tests/api_samples.rs`. Every type exported by `types.ts` and every event of
+by `crates/khairan-core/tests/api_samples.rs`. Every type exported by `types.ts` and every event of
 `EventMap` needs a sample there (returned type, argument or event payload), built from the Rust type
 the core or the app serializes: no `json!` payload on either side.
 
@@ -23,10 +23,10 @@ Reference example to follow: `start_meeting` (`grep -rn start_meeting crates app
 1. **Contract** — `docs/contracts.md` §5, "Commands" table: one row
    `| \`my_command\` | arguments | return type |`. New type → §5 "Types (TypeScript)".
    New event → §5 "Events".
-2. **Core** — the logic in `crates/steno-core/src/` (an `async` method on `Core`). An argument
+2. **Core** — the logic in `crates/khairan-core/src/` (an `async` method on `Core`). An argument
    that brings data from outside (a file, a long text, a link) is checked with the helpers of
-   `crates/steno-core/src/inbound/`, and its contract goes in `docs/contracts.md` §9 (Inputs).
-3. **Dispatcher** — `crates/steno-core/src/api.rs`: add the name to `COMMANDS` and an arm in
+   `crates/khairan-core/src/inbound/`, and its contract goes in `docs/contracts.md` §9 (Inputs).
+3. **Dispatcher** — `crates/khairan-core/src/api.rs`: add the name to `COMMANDS` and an arm in
    `dispatch` (**camelCase** argument names, as Tauri sends them: `a.opt("meetingId")`; `a.opt(…)`
    for optional ones). If the command has side
    effects or required arguments, add it to the test's exclusion list.

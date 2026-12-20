@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerates the SSH signature fixtures of the Rust release-signature verifier
-# (crates/steno-core/src/updates/sshsig.rs). Every key is a throwaway made here and deleted at
+# (crates/khairan-core/src/updates/sshsig.rs). Every key is a throwaway made here and deleted at
 # the end: only public keys and signatures are committed, never the release key.
 #   sh fixtures/release-signatures/generate.sh
 set -eu

@@ -1,4 +1,4 @@
-//! Commandes Tauri : l'API de docs/contracts.md §5, branchée sur `steno-core`.
+//! Commandes Tauri : l'API de docs/contracts.md §5, branchée sur `khairan-core`.
 
 mod extracts;
 mod live;

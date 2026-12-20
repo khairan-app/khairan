@@ -292,7 +292,7 @@ tag or the latest `main`.
   - Linux: from the GitHub releases of the sherpa-onnx project
     (`https://github.com/k2-fsa/sherpa-onnx/releases/download/…`), over HTTPS, with the usual
     proxy environment variables (`HTTPS_PROXY`…). The SHA-256 of each of the five downloads is
-    pinned in Khairan (`crates/steno-audio-common/src/models.rs`): one that does not match is
+    pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
     refused and nothing of it is kept. Once installed, the files are not checked again.
 - **Calendar subscriptions** (Linux): the `.ics` addresses you list in
   `~/.local/share/Steno/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
@@ -319,7 +319,7 @@ tag or the latest `main`.
     to 1.0.1 were published: `docs/decisions.md`, D-010), and installs the package only if its
     SHA-256 is listed in `SHA256SUMS` and that file is signed by the release key the script
     carries (`ssh-keygen -Y verify`, namespace `steno-release`; the same key as
-    `crates/steno-core/release-signers`, kept identical by a test). Nothing is installed if a
+    `crates/khairan-core/release-signers`, kept identical by a test). Nothing is installed if a
     check fails. On Linux, `apt-get` installs the `.deb` as root (from the app, `pkexec` asks for
     your password; from a terminal, `sudo`). On macOS the app is replaced in the folder it runs
     from and signed again on your Mac (see [Signing](#signing)), then the speech models are
@@ -331,7 +331,7 @@ tag or the latest `main`.
   - **Built from source** (`make install`): installing fetches the version's tag into your
     clone (`git fetch`) and rebuilds locally, only if the clone tracks the official repository,
     the version is exactly `X.Y.Z`, the tag carries this name in its header and is SSH-signed by
-    the release key known to the app (`crates/steno-core/release-signers`; the signature is
+    the release key known to the app (`crates/khairan-core/release-signers`; the signature is
     checked by the app itself, in Rust, without GPG, `ssh-keygen` or your git configuration:
     Ed25519 keys only, namespace `git` exactly, canonical signature encoding), its code is at this version, and it is on `main` and newer than the sources;
     exactly that commit, unmodified, is built. The build downloads its dependencies from their
