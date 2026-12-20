@@ -6,6 +6,7 @@ use super::reports::report_notes_rev_col;
 use crate::model::*;
 use anyhow::Result;
 use rusqlite::params;
+use unicode_normalization::UnicodeNormalization;
 
 /// Whether `text` matches the normalized FTS query `q` produced by [`fts_query`] (AND) or
 /// [`fts_query_any`] (OR): used when a stale correlation section is stripped from a report before
@@ -23,6 +24,189 @@ pub(super) fn fts_matches_text(text: &str, fts_q: &str) -> bool {
         return false;
     }
     if any_mode { tokens.iter().any(|t| norm.contains(t.as_str())) } else { tokens.iter().all(|t| norm.contains(t.as_str())) }
+}
+
+/// Extracts normalized search terms from a raw user query for [`extract_snippet`], matching
+/// FTS5 `unicode61 remove_diacritics 2` word splitting (alphanumeric runs, diacritics stripped).
+pub(super) fn snippet_terms(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    for word in input.split(|c: char| !c.is_alphanumeric()) {
+        if word.is_empty() {
+            continue;
+        }
+        buf.clear();
+        fold_word_into(word, &mut buf);
+        if !buf.is_empty() && !out.iter().any(|t| t == &buf) {
+            out.push(buf.clone());
+        }
+    }
+    out
+}
+
+/// Folds one alphanumeric word into `out`: lowercase, diacritics removed, `œ`/`æ` expanded.
+fn fold_word_into(word: &str, out: &mut String) {
+    for c in word.nfd() {
+        if unicode_normalization::char::is_combining_mark(c) {
+            continue;
+        }
+        match c {
+            'œ' | 'Œ' => out.push_str("oe"),
+            'æ' | 'Æ' => out.push_str("ae"),
+            _ => {
+                for l in c.to_lowercase() {
+                    out.push(l);
+                }
+            }
+        }
+    }
+}
+
+fn word_matches_terms(word: &str, terms: &[String], scratch: &mut String) -> bool {
+    if word.is_ascii() {
+        let bytes = word.as_bytes();
+        return terms.iter().any(|t| {
+            let tb = t.as_bytes();
+            t.is_ascii() && bytes.len() >= tb.len() && bytes[..tb.len()].eq_ignore_ascii_case(tb)
+        });
+    }
+    scratch.clear();
+    fold_word_into(word, scratch);
+    terms.iter().any(|t| scratch.starts_with(t.as_str()))
+}
+
+/// Builds a compact single-line extract of up to `max_tokens` words around the **first** word
+/// matching any prefix in `terms`, stopping as soon as the window is complete so large notes
+/// (200 KB–1 MiB) never need to be tokenized in full (#1186). Returns `None` if no term matches.
+pub(super) fn extract_snippet(text: &str, terms: &[String], max_tokens: usize) -> Option<String> {
+    const CONTEXT_BEFORE: usize = 4;
+    if text.is_empty() || terms.is_empty() || max_tokens == 0 {
+        return None;
+    }
+    // Circular buffer of the last `CONTEXT_BEFORE` word-start byte offsets (zero heap allocation).
+    let mut prev_starts = [0usize; CONTEXT_BEFORE];
+    let mut seen_words = 0usize;
+    let mut scratch = String::new();
+    let mut iter = text.char_indices().peekable();
+
+    let mut match_end = None;
+    let mut win_start = 0usize;
+    let mut tokens_in_win = 0usize;
+
+    while let Some(&(ws, c)) = iter.peek() {
+        if !c.is_alphanumeric() {
+            iter.next();
+            continue;
+        }
+        let mut we = ws + c.len_utf8();
+        iter.next();
+        while let Some(&(idx, ch)) = iter.peek() {
+            if !ch.is_alphanumeric() {
+                break;
+            }
+            we = idx + ch.len_utf8();
+            iter.next();
+        }
+        if word_matches_terms(&text[ws..we], terms, &mut scratch) {
+            let before = seen_words.min(CONTEXT_BEFORE);
+            win_start = if before == 0 { ws } else { prev_starts[(seen_words - before) % CONTEXT_BEFORE] };
+            tokens_in_win = before + 1;
+            match_end = Some(we);
+            break;
+        }
+        prev_starts[seen_words % CONTEXT_BEFORE] = ws;
+        seen_words += 1;
+    }
+
+    let mut win_end = match_end?;
+    while tokens_in_win < max_tokens {
+        // Advance to next alphanumeric word.
+        while let Some(&(_, c)) = iter.peek() {
+            if c.is_alphanumeric() {
+                break;
+            }
+            iter.next();
+        }
+        let Some(&(ws, c)) = iter.peek() else { break };
+        let mut we = ws + c.len_utf8();
+        iter.next();
+        while let Some(&(idx, ch)) = iter.peek() {
+            if !ch.is_alphanumeric() {
+                break;
+            }
+            we = idx + ch.len_utf8();
+            iter.next();
+        }
+        win_end = we;
+        tokens_in_win += 1;
+    }
+
+    Some(format_snippet_window(text, win_start, win_end))
+}
+
+/// Fallback extract of the first `max_tokens` words when the match came from a non-alphanumeric
+/// boundary or another field.
+pub(super) fn leading_snippet(text: &str, max_tokens: usize) -> String {
+    if text.is_empty() || max_tokens == 0 {
+        return String::new();
+    }
+    let mut iter = text.char_indices().peekable();
+    let mut win_start = None;
+    let mut win_end = 0usize;
+    let mut count = 0usize;
+    while count < max_tokens {
+        while let Some(&(_, c)) = iter.peek() {
+            if c.is_alphanumeric() {
+                break;
+            }
+            iter.next();
+        }
+        let Some(&(ws, c)) = iter.peek() else { break };
+        if win_start.is_none() {
+            win_start = Some(ws);
+        }
+        let mut we = ws + c.len_utf8();
+        iter.next();
+        while let Some(&(idx, ch)) = iter.peek() {
+            if !ch.is_alphanumeric() {
+                break;
+            }
+            we = idx + ch.len_utf8();
+            iter.next();
+        }
+        win_end = we;
+        count += 1;
+    }
+    match win_start {
+        Some(start) => format_snippet_window(text, start, win_end),
+        None => String::new(),
+    }
+}
+
+fn format_snippet_window(text: &str, start: usize, end: usize) -> String {
+    let lead_ellipsis = text[..start].chars().any(|c| !c.is_whitespace());
+    let trail_ellipsis = text[end..].chars().any(|c| !c.is_whitespace());
+    let slice = &text[start..end];
+    let mut out = String::with_capacity(slice.len() + 6);
+    if lead_ellipsis {
+        out.push('…');
+    }
+    let mut in_ws = false;
+    for c in slice.chars() {
+        if c.is_whitespace() {
+            if !in_ws {
+                out.push(' ');
+                in_ws = true;
+            }
+        } else {
+            out.push(c);
+            in_ws = false;
+        }
+    }
+    if trail_ellipsis {
+        out.push('…');
+    }
+    out
 }
 
 /// Transforme une saisie libre en requête FTS5 sûre (préfixes, ET implicite).
@@ -88,10 +272,10 @@ impl Db {
         hits.extend(self.search_extracts(query, limit, project_id, tag.as_deref())?);
         // The user's own notes outside meetings, confidential ones included: this is the only
         // search that reads them.
-        hits.extend(self.search_memos(&q, limit, project_id, tag.as_deref())?);
+        hits.extend(self.search_memos(&q, query, limit, project_id, tag.as_deref())?);
         // The text and names of the files attached to them, from their own index: hits under their
         // note, never mixed into the notes' index that `list_memo_summaries { query }` reads.
-        hits.extend(self.search_memo_files(&q, limit, project_id, tag.as_deref())?);
+        hits.extend(self.search_memo_files(&q, query, limit, project_id, tag.as_deref())?);
         Ok(hits)
     }
 
@@ -257,5 +441,38 @@ impl Db {
             Ok(total)
         })?;
         Ok((count, n))
+    }
+}
+
+#[cfg(test)]
+mod snippet_tests {
+    use super::*;
+
+    #[test]
+    fn extract_snippet_handles_diacritics_prefixes_and_ellipses() {
+        let terms = snippet_terms("ecran oeuvre");
+        let text = "Première phrase longue avant la suite du texte avec trois écrans lumineux pour le bureau moderne et d'autres détails après la fin de l'extrait attendu ici.";
+        let s = extract_snippet(text, &terms, 8).expect("matches écrans");
+        assert!(s.starts_with('…'), "{s}");
+        assert!(s.ends_with('…'), "{s}");
+        assert!(s.contains("écrans"), "{s}");
+
+        // Ligature expansion (`œ` -> `oe`).
+        let s2 = extract_snippet("Mise en œuvre rapide", &terms, 16).expect("matches œuvre");
+        assert_eq!(s2, "Mise en œuvre rapide");
+
+        // Short text keeps no leading or trailing ellipsis.
+        let s3 = extract_snippet("Le budget\ndu   projet", &snippet_terms("budget"), 16).unwrap();
+        assert_eq!(s3, "Le budget du projet");
+    }
+
+    #[test]
+    fn extract_snippet_finds_match_at_end_of_large_note() {
+        let mut big = "alpha beta gamma delta ".repeat(9_000); // ~207 KB
+        big.push_str("Validation finale du budget annuel confirmée.");
+        let terms = snippet_terms("budget");
+        let s = extract_snippet(&big, &terms, 16).expect("match at end");
+        assert!(s.starts_with('…'), "{s}");
+        assert!(s.contains("budget annuel confirmée"), "{s}");
     }
 }
