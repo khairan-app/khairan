@@ -110,6 +110,9 @@ pub const COMMANDS: &[&str] = &[
     "pick_transcript_batch",
     "inspect_transcript_batch",
     "import_transcript_batch",
+    "pick_memo_import",
+    "inspect_memo_import",
+    "import_memos",
     "preview_share_selection",
     "export_selection_archive",
     "save_selection_archive",
@@ -689,6 +692,21 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             };
             let c = core.clone();
             ok(blocking(move || c.import_transcript_batch(&request)).await?.map_err(e)?)
+        }
+        "pick_memo_import" => ok(Value::Null),
+        "inspect_memo_import" => {
+            let (c, path) = (core.clone(), a.s("path")?);
+            ok(blocking(move || c.inspect_memo_import(&path)).await?.map_err(e)?)
+        }
+        "import_memos" => {
+            let request = crate::memo_import::MemoImportRequest {
+                path: a.s("path")?,
+                keys: a.opt("keys")?.unwrap_or_default(),
+                project_id: a.opt("projectId")?,
+                confidential: a.opt("confidential")?.unwrap_or(false),
+            };
+            let c = core.clone();
+            ok(blocking(move || c.import_memos(&request)).await?.map_err(e)?)
         }
         // Several meetings or projects shared at once: a `.zip` of `.steno` files, in base64 (the
         // same rules as one file: blocking work, a password wiped once used).

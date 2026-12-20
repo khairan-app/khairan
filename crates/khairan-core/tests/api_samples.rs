@@ -25,6 +25,7 @@ use khairan_core::events::{
     CallState, CoreEvent, DictationStatus, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch,
 };
 use khairan_core::local_model::{CatalogModel, Download, LocalModelEntry, LocalModelStatus, Machine, Quality};
+use khairan_core::memo_import::{MemoImportFailure, MemoImportItem, MemoImportOutcome, MemoImportPreview};
 use khairan_core::model::*;
 use khairan_core::permissions::Permissions;
 use khairan_core::planning::{CalendarAttendee, CalendarEvent, Participant, PrepAnswer, Upcoming, UpcomingEvent};
@@ -1000,6 +1001,104 @@ fn system_samples() -> Value {
                 }],
             },
         ),
+        "MemoImportPreview": pair(
+            MemoImportPreview {
+                path: "/home/demo/Coffre".into(),
+                name: "Coffre".into(),
+                source: "folder".into(),
+                items: vec![
+                    MemoImportItem {
+                        key: "Plan.md".into(),
+                        title: "Plan Q3".into(),
+                        created_at: Some(AT.into()),
+                        updated_at: Some(AT.into()),
+                        tags: vec!["roadmap".into()],
+                        links: 2,
+                        unresolved_links: 1,
+                        attachments: 1,
+                        existing: None,
+                        error: None,
+                    },
+                    MemoImportItem {
+                        key: "Trop-long.md".into(),
+                        title: "Trop-long".into(),
+                        created_at: None,
+                        updated_at: None,
+                        tags: vec![],
+                        links: 0,
+                        unresolved_links: 0,
+                        attachments: 0,
+                        existing: None,
+                        error: Some("le fichier dépasse 1 Mo".into()),
+                    },
+                ],
+                truncated: false,
+                new_count: 1,
+                existing_count: 0,
+                error_count: 1,
+                links_converted: 2,
+                unresolved_links: 1,
+                attachments: 1,
+            },
+            MemoImportPreview {
+                path: "/home/demo/notes.zip".into(),
+                name: "notes.zip".into(),
+                source: "zip".into(),
+                items: vec![],
+                truncated: true,
+                new_count: 0,
+                existing_count: 0,
+                error_count: 0,
+                links_converted: 0,
+                unresolved_links: 0,
+                attachments: 0,
+            },
+        ),
+        "MemoImportItem": pair(
+            MemoImportItem {
+                key: "sub/Architecture.md".into(),
+                title: "Architecture".into(),
+                created_at: Some(AT.into()),
+                updated_at: Some(AT.into()),
+                tags: vec!["tech".into()],
+                links: 1,
+                unresolved_links: 0,
+                attachments: 1,
+                existing: Some(42),
+                error: None,
+            },
+            MemoImportItem {
+                key: "vide.txt".into(),
+                title: "vide".into(),
+                created_at: None,
+                updated_at: None,
+                tags: vec![],
+                links: 0,
+                unresolved_links: 0,
+                attachments: 0,
+                existing: None,
+                error: Some("la note est vide".into()),
+            },
+        ),
+        "MemoImportOutcome": pair(
+            MemoImportOutcome { created: vec![42, 43], existing: 1, attachments: 2, links_converted: 3, failed: vec![] },
+            MemoImportOutcome {
+                created: vec![],
+                existing: 0,
+                attachments: 0,
+                links_converted: 0,
+                failed: vec![MemoImportFailure {
+                    key: "vide.txt".into(),
+                    title: "vide".into(),
+                    error: "la note est vide".into(),
+                }],
+            },
+        ),
+        "MemoImportFailure": json!([MemoImportFailure {
+            key: "vide.txt".into(),
+            title: "vide".into(),
+            error: "la note est vide".into(),
+        }]),
     })
 }
 

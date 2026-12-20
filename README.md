@@ -370,6 +370,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   them) and in a project's Notes tab; each extract of a meeting shows how many notes cite it. A
   confidential note is listed by its title only. The list stays on this computer: neither `steno
   mcp` nor the agent sees it.
+  Existing notes can be imported from `.md`, `.markdown` or `.txt` files, folders (Obsidian vaults,
+  Apple Notes Markdown exports, Bear, Notion or Joplin exports) or `.zip` archives via the Notes
+  page `⋯` menu ("Import notes…"): titles, dates, tags, links between imported notes and
+  referenced attachments are preserved, previewed before writing anything, and re-importing the
+  same files creates no duplicates (a modified file is imported as a new note). Everything runs
+  locally with no AI calls.
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").

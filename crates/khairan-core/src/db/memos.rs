@@ -249,6 +249,21 @@ pub(crate) struct NewMemo<'a> {
     pub source: &'a str,
 }
 
+/// A memo imported from an external file, folder or archive ([`Db::insert_imported_memo`], #1096).
+/// Dates are already normalized to RFC 3339 and tags already cleaned and bounded.
+#[derive(Debug, Clone)]
+pub(crate) struct ImportedMemo<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    pub project_id: Option<i64>,
+    pub confidential: bool,
+    pub created_at: &'a str,
+    pub updated_at: &'a str,
+    pub tags: &'a [String],
+    pub source_path: &'a str,
+    pub content_sha256: &'a str,
+}
+
 /// What [`Db::update_memo`] changes; `None` leaves a field as it is.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MemoChange<'a> {
@@ -411,6 +426,92 @@ impl Db {
             memo: self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?,
             cites,
             withdrawn: Withdrawn::notes(others, Vec::new(), raised),
+        })
+    }
+
+    /// The id of the memo already imported from `(source_path, content_sha256)`, if any (#1096).
+    pub(crate) fn memo_by_origin(&self, source_path: &str, content_sha256: &str) -> Result<Option<i64>> {
+        self.with(|c| {
+            c.prepare_cached("SELECT memo_id FROM memo_origins WHERE source_path=?1 AND content_sha256=?2 LIMIT 1")?
+                .query_row(rusqlite::params![source_path, content_sha256], |r| r.get(0))
+                .optional()
+        })
+    }
+
+    /// Inserts an imported memo in one transaction, preserving its exact RFC 3339 `created_at` and
+    /// `updated_at`, setting its cleaned tags, and recording its `memo_origins` row (#1096).
+    /// Returns the created memo id and any withdrawn notes (when a pre-existing note had already
+    /// typed a `steno:note/<id>` link to this new id and the imported memo is confidential).
+    pub(crate) fn insert_imported_memo(&self, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
+        let imported_at = now_iso();
+        self.try_tx(|t| {
+            let in_secret_project = match m.project_id {
+                Some(p) => {
+                    let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
+                    if archived {
+                        bail!("ce projet est archivé");
+                    }
+                    secret
+                }
+                None => false,
+            };
+            let confidential = m.confidential || in_secret_project;
+            let lines = memo_lines(m.body);
+            let title_key = memo_title_key(m.title, &lines.first_line, m.created_at);
+            t.execute(
+                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key) \
+                 VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8)",
+                rusqlite::params![
+                    m.title,
+                    m.project_id,
+                    confidential,
+                    m.created_at,
+                    m.updated_at,
+                    lines.first_line,
+                    lines.excerpt,
+                    title_key
+                ],
+            )?;
+            let id = t.last_insert_rowid();
+            t.execute(
+                "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
+                rusqlite::params![id, m.body, search_text(m.body)],
+            )?;
+            if !m.tags.is_empty() {
+                super::tags::add_memo_tags(t, id, m.tags, false)?;
+            }
+            t.execute(
+                "INSERT INTO memo_origins (memo_id, source_path, content_sha256, imported_at) VALUES (?1,?2,?3,?4)",
+                rusqlite::params![id, m.source_path, m.content_sha256, imported_at],
+            )?;
+            let links = reindex_links(t, id, m.body)?;
+            // Avoid a full graph spread on every imported note (O(N^2) on large confidential
+            // vaults): only spread when this note cites something confidential or an existing note
+            // already cited this newly-assigned id.
+            let cited_ahead = confidential
+                && t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_links WHERE kind='note' AND target=?1)")?
+                    .query_row([id.to_string()], |r| r.get::<_, bool>(0))?;
+            let flagged = if links.any_confidential || cited_ahead { spread(t, &Seeds::memo(id))? } else { Vec::new() };
+            let others: Vec<i64> = flagged.into_iter().filter(|&f| f != id).collect();
+            let raised = memos_withdrawn(t, &others, &[], &[])?;
+            Ok((id, Withdrawn::notes(others, Vec::new(), raised)))
+        })
+    }
+
+    /// Rewrites an imported memo's body after pass-2 link and attachment resolution, updating its
+    /// summary columns, full-text index and `memo_links` WITHOUT changing `updated_at` (#1096).
+    pub(crate) fn rewrite_imported_memo_body(&self, memo_id: i64, title: &str, body: &str, created_at: &str) -> Result<Withdrawn> {
+        self.try_tx(|t| {
+            write_body(t, memo_id, body)?;
+            write_summary(t, memo_id, title, body, created_at)?;
+            let links = reindex_links(t, memo_id, body)?;
+            if links.any_confidential {
+                let flagged = spread(t, &Seeds::memo(memo_id))?;
+                let others: Vec<i64> = flagged.into_iter().filter(|&f| f != memo_id).collect();
+                let raised = memos_withdrawn(t, &others, &[], &[])?;
+                return Ok(Withdrawn::notes(others, Vec::new(), raised));
+            }
+            Ok(Withdrawn::default())
         })
     }
 

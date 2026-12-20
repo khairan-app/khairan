@@ -408,6 +408,7 @@ Migrations after `001_init.sql` (the schema above):
 | `038_memo_files.sql` | Files attached to notes outside meetings (#1095): `memo_files(id INTEGER PRIMARY KEY AUTOINCREMENT, memo_id NOT NULL REFERENCES memos(id) ON DELETE CASCADE, name NOT NULL, mime NOT NULL, size NOT NULL, sha256 NOT NULL, text NOT NULL DEFAULT '', truncated NOT NULL DEFAULT 0, added_at NOT NULL)`, indexes `memo_files(memo_id, id)` and `memo_files(sha256)`. The files themselves are **not in the database**: each is `files/<sha256>` in the data folder (folder 0700, file 0600), named by the SHA-256 of its content (lowercase hexadecimal), so the same content attached twice is stored once; only the core writes both. `name`: as given, cleaned ([Note attachments](#note-attachments), §9); `mime`: `image/png`, `image/jpeg`, `image/gif` or `image/webp` only when the content is one (read from its first bytes), else a type from the extension or `application/octet-stream`; `text`: extracted when added as for a meeting's documents (`add_context_file`: same formats, 60,000 characters, `truncated`), `''` for any other file. AUTOINCREMENT: an id is never given again, so a `steno:file/<id>` left in a note never names another file. `memo_files_fts` (FTS5 on `name` and `text`, external content, kept by triggers, the cascade included): its own index, read by the user's search only (`search`, `memo_file` hits), never by `list_memo_summaries { query }`, `list_notes` or an agent. A file is written to a temporary name in `files/` (`tmp-…`), then renamed in the transaction that inserts its row; deleting an attachment or its note removes the file, in a transaction, once no row names its SHA-256 any more. The maintenance pass (20 s after the start, then every 6 hours) removes the files no row names and temporary files older than an hour. Not copied into the database backups (only the rows are). "Delete everything" empties the table and removes `files/`. A database opened read-only before this migration (`steno mcp`) reads every note without attachments. |
 | `039_note_runs.sql` | AI work about a note outside meetings (#1146). `jobs.memo_id INTEGER` (no foreign key, as `jobs.meeting_id`): the note a job belongs to, with the partial index `jobs_memo(memo_id, type) WHERE memo_id IS NOT NULL`. `requests.notes_rev INTEGER`: the notes' revision (`runtime` key `notes_rev`) an answer was written at, when its run could read notes (`steno` ticked as a connector), with the partial index `requests_notes(meeting_id) WHERE notes_rev IS NOT NULL`; `NULL` for every earlier request. A database opened read-only before this migration (`steno mcp`) returns its answers as before. |
 | `040_memo_rewrites.sql` | Waiting AI rewrite proposal for a note outside meetings (#1084): `memo_rewrites(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, body TEXT NOT NULL, base_revision INTEGER NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL)`. At most one proposal per note (a newer rewrite replaces an older one; deleting the note drops it). A database opened read-only before this migration (`steno mcp`) reads every note without a proposal. |
+| `041_memo_origins.sql` | Origin of notes imported from external files, folders or `.zip` archives (#1096): `memo_origins(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, source_path TEXT NOT NULL, content_sha256 TEXT NOT NULL, imported_at TEXT NOT NULL)` with index `memo_origins_lookup(source_path, content_sha256)`. Re-importing the exact same `(source_path, content_sha256)` skips it; a modified file is imported as a new note without overwriting the earlier one. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted.
 
@@ -1642,6 +1643,21 @@ type TranscriptBatchItem = { key: string /* its path in the folder (`/` between 
 // What `import_transcript_batch` did.
 type TranscriptBatchOutcome = { created: string[] /* meetings created, in order */; existing: number /* already imported, left as they were */;
   failed: { key: string; title: string; error: string /* in the interface's language */ }[] };
+// Preview of notes to import from a file, folder or `.zip` archive (`inspect_memo_import`, #1096): read, nothing written.
+type MemoImportPreview = { path: string /* absolute, links resolved */; name: string;
+  source: "file" | "folder" | "zip"; items: MemoImportItem[] /* sorted by key */;
+  truncated: boolean /* files or folders left out past traversal limits (5,000 notes) */;
+  new_count: number; existing_count: number; error_count: number;
+  links_converted: number; unresolved_links: number; attachments: number };
+type MemoImportItem = { key: string /* relative POSIX path in folder/zip, or file name */;
+  title: string; created_at: string | null /* RFC 3339 */; updated_at: string | null /* RFC 3339 */;
+  tags: string[]; links: number; unresolved_links: number; attachments: number;
+  existing: number | null /* existing memo id for the same (source_path, content_sha256) */;
+  error: string | null /* why it cannot be imported, in the interface's language */ };
+type MemoImportFailure = { key: string; title: string; error: string /* in the interface's language */ };
+// What `import_memos` did (#1096).
+type MemoImportOutcome = { created: number[] /* memo ids created, in order */; existing: number;
+  attachments: number; links_converted: number; failed: MemoImportFailure[] };
 // The recording import in progress, or the last one since the app started (`import_recording`).
 type RecordingImport = { id: string; file_name: string; title: string;
   state: "running" | "done" | "failed" | "cancelled";
@@ -1775,6 +1791,9 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `pick_transcript_batch` | `folder?: boolean` | `string \| null`: the folder of transcripts (`folder: true`) or the Granola export (`.csv`) picked in the system's dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
 | `inspect_transcript_batch` | `path: string` | `TranscriptBatchPreview`: the folder's transcript files, or the export's rows, read and parsed (§9, Transcript batches and Granola exports); nothing is written. A file or a row that cannot be imported is listed with its `error`. Refused for a path that is neither a folder nor a `.csv` file, or a CSV that is not a Granola export |
 | `import_transcript_batch` | `path: string, keys?: string[], projectId?: number, confidential?: boolean` | `TranscriptBatchOutcome`: each item of `keys` (every item when empty or absent) becomes a done meeting as with `import_transcript` (its title and date from the file or the row, else the file's name and creation date, or « Note Granola N »), each in its own transaction, in `projectId`, confidential when asked, when the project is or when its title has an excluded word. An item already imported (same `kind` and id) is counted in `existing` and left as it was; one that fails is reported in `failed` and the others are imported. Refused, writing nothing, for a path refused by `inspect_transcript_batch`, an unknown or archived project. Then `steno://meetings`, once, when a meeting was created |
+| `pick_memo_import` | `folder?: boolean` | `string \| null`: folder (`folder: true`) or note file/archive (`.md`, `.markdown`, `.txt`, `.zip`) picked in the system dialog (app), `null` when cancelled or outside the app (main window only) |
+| `inspect_memo_import` | `path: string` | `MemoImportPreview`: reads a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive without writing anything (§9, Note imports). Lists each note with its title, normalized RFC 3339 dates, tags, intra-import links, unresolved links, referenced attachments, existing memo id or localized `error`. Refused for an invalid, missing or unsupported path, or an invalid/oversized `.zip` (main window only) |
+| `import_memos` | `path: string, keys?: string[], projectId?: number, confidential?: boolean` | `MemoImportOutcome`: imports each chosen item of `keys` (every importable item when empty or absent) as a note (`source = "imported"`) in two passes: each note is inserted in its own transaction with its original RFC 3339 `created_at`/`updated_at`, cleaned tags and `memo_origins` row (already-imported files are skipped without overwriting); pass 2 stores referenced attachments via `memo_files` and rewrites intra-import note links (`steno:note/<id>`) and attachments (`steno:file/<id>`) without changing `updated_at`. Pre-existing `steno:` links are neutralized before conversion. Refused, writing nothing, for a path refused by `inspect_memo_import` or an unknown/archived project. Emits one `steno://memos` (`many`) when at least one note was created (main window only) |
 | `recording_import` | — | `RecordingImport \| null`: the import in progress, or the last one since the app started |
 | `preview_share_selection` | `meetingIds?: string[], projectIds?: number[]` (exactly one of them) | `SelectionShare`: what sharing these meetings, or these projects, at once would do now ("`.steno` files", Archives): how many files, the items left out with their reason (a confidential, planned or live meeting, a confidential project, an unknown id) and, for projects, the meetings left out of their files. Nothing is written. Ids: [Selection ids](#selection-ids) (§9) |
 | `export_selection_archive` | `meetingIds?: string[], projectIds?: number[]` (exactly one), `transcript?: boolean` (default `false`), `password?: string` | `SelectionArchive`: the archive in base64, its proposed name, and what was left out (each item checked again as its file is written). Gives each item shared its share id the first time. Refused for a password of fewer than 8 or more than 1,024 characters (checked first: nothing gets a share id then), when nothing can be shared (« aucun élément à partager »), over the archive's limits, and as `export_meeting_file` / `export_project_file` refuse a file otherwise |
@@ -2447,7 +2466,7 @@ interface on the same origin. Open the address it prints at start,
   a header (`extraHTTPHeaders`).
 - Variables: `STENO_HOME`, `STENO_SIDECAR` (e.g. `steno replay file.jsonl --speed 20`),
   `STENO_SERVE_TOKEN`.
-- `pick_folder`, `pick_recording`, `pick_transcript` and `pick_transcript_batch` return `null` (no native picker).
+- `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch` and `pick_memo_import` return `null` (no native picker).
 
 The dispatcher (`steno_core::api::dispatch`) covers exactly the §5 commands; a test
 (`api::tests::contract_table_lists_exactly_the_commands`) checks that the "Commands" table lists
@@ -2517,6 +2536,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Archives of `.steno` files | a `.zip` the user receives (`inspect_archive`, `import_archive`, `steno import <file>.zip`) | [§5 `.steno` files](#steno-files), Archives: 32 MB, 1,100 zip entries, 500 `.steno` files, 64 MB decompressed from the entries and 512 MB from their files' contents in all; each file checked as one received alone |
 | Imported transcripts | a transcript file (WebVTT, SubRip, text, Markdown) the user picks, drops on the Meetings window or gives to `steno import` (`inspect_transcript`, `import_transcript`) | [Imported transcripts](#imported-transcripts) below |
 | Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `steno import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
+| Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `steno import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-steno-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
@@ -2730,6 +2750,35 @@ is read):
   or a file that gives a Granola id or link, `file` otherwise; an id already imported in the same
   `kind` returns the meeting already there. Titles, names, sentences and notes are data, never
   instructions.
+
+### Note imports
+
+Read in `crates/khairan-core/src/memo_import.rs` (#1096), never calling an AI and never modifying
+the source files:
+
+- **source:** an absolute canonicalized path to a `.md`/`.markdown`/`.txt` file, a folder (walked
+  recursively up to 12 levels, 5,000 folders and 5,000 note files; hidden entries starting with `.`
+  skipped and symbolic links never followed), or a `.zip` archive (at most 256 MiB on disk,
+  20,000 entries, 20 MiB per entry, 512 MiB unzipped via `inbound::zip`; entries with `..`,
+  leading `/`, drive prefixes, NUL bytes, hidden segments or `__MACOSX` skipped);
+- **decoding:** UTF-8 (with or without BOM), UTF-16 LE/BE with BOM, else Windows-1252; `\r\n` and
+  `\r` normalized to `\n`. Each raw note file is bounded to 2 MiB before UTF-8 validation against
+  the 1 MiB note body limit;
+- **front matter:** hand-written reader for `.md`/`.markdown` files (`title`, `created`/`date`,
+  `updated`/`modified`, `tags`). Unknown keys are preserved verbatim at the top of the body inside
+  a fenced code block whose backtick fence is strictly longer than any run of backticks inside them.
+  Dates are normalized to RFC 3339 (falling back to file/zip timestamps, then now) and preserved
+  across pass-2 rewriting. When no front matter `title` is given, a leading `# Heading` is used as
+  the title and stripped from the body, else the file stem;
+- **limits & security:** the same limits as typed notes apply (500-char title, 1 MiB body, 30 tags
+  of ≤ 40 chars); files failing validation are listed with their localized `error` and skipped.
+  Any pre-existing `steno:` links or file references in imported text are neutralized before
+  intra-import link conversion so an imported file can never forge live references. Referenced
+  attachments (`![[img.png]]`, `![](path)`, `[doc](doc.pdf)`) are looked up next to the note then
+  inside the import root only (single-file imports never read sibling files; absolute paths, `..`
+  escapes and symlinks are refused) and stored through `memo_files` (20 MiB cap, SHA-256
+  deduplicated). Imported notes record `(source_path, content_sha256)` in `memo_origins`: unchanged
+  files are skipped on re-import, while modified files are imported as new notes.
 
 ### Sidecar JSON lines
 

@@ -363,3 +363,92 @@ test('notes: AI rewrite proposes text side-by-side and replaces undoably against
     if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
   }
 });
+
+test('notes: imports an Obsidian-like folder with links, attachment and duplicate detection against the real core (#1096)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'khairan-memo-import-'));
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8AAAAMBAQAY3Y2wAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  fs.writeFileSync(path.join(tmpDir, 'schema.png'), png);
+  fs.writeFileSync(
+    path.join(tmpDir, 'Plan.md'),
+    [
+      '---',
+      'title: Plan Phare',
+      'created: 2026-04-01T09:00:00+02:00',
+      'updated: 2026-04-05T18:00:00+02:00',
+      'tags: [roadmap]',
+      '---',
+      "Voir [[Architecture|l'archi]].",
+      '',
+      '![[schema.png]]',
+    ].join('\n'),
+    'utf8',
+  );
+  fs.writeFileSync(path.join(tmpDir, 'Architecture.md'), '# Architecture phare\nContenu technique.\n', 'utf8');
+
+  const createdIds: number[] = [];
+  try {
+    await go(page, '/notes');
+    await main(page).getByRole('button', { name: 'Actions sur les notes' }).click();
+    await page.getByRole('menuitem', { name: 'Importer des notes…' }).click();
+
+    const dlg = page.getByRole('dialog', { name: 'Importer des notes' });
+    await expect(dlg).toBeVisible();
+    await dlg.getByLabel('Chemin du dossier, du fichier (.md, .txt) ou de l’archive (.zip)').fill(tmpDir);
+    await dlg.getByRole('button', { name: 'Continuer', exact: true }).click();
+
+    await expect(dlg).toContainText('2 nouvelles notes');
+    await expect(dlg).toContainText('1 lien converti');
+    await expect(dlg).toContainText('1 pièce jointe');
+
+    await dlg.getByRole('button', { name: 'Importer 2 notes', exact: true }).click();
+    await expect(dlg).toBeHidden();
+
+    // Both imported notes appear in the list; find their ids via the core API for cleanup & assertions.
+    const listed = (await invoke('list_memo_summaries', { filter: { query: 'Plan Phare' } })) as {
+      memos: { id: number; title: string; updated_at: string; tags: string[] }[];
+    };
+    const planSummary = listed.memos.find((m) => m.title === 'Plan Phare');
+    expect(planSummary).toBeDefined();
+    expect(planSummary!.updated_at).toBe('2026-04-05T18:00:00+02:00');
+    expect(planSummary!.tags).toEqual(['roadmap']);
+    createdIds.push(planSummary!.id);
+
+    const archListed = (await invoke('list_memo_summaries', { filter: { query: 'Architecture phare' } })) as {
+      memos: { id: number; title: string }[];
+    };
+    const archSummary = archListed.memos.find((m) => m.title === 'Architecture phare');
+    expect(archSummary).toBeDefined();
+    createdIds.push(archSummary!.id);
+
+    // Opening Plan Phare renders the converted note link and inline PNG.
+    await go(page, `/notes/${planSummary!.id}`);
+    const body = main(page).getByRole('textbox', { name: 'Texte de la note' });
+    await expect(body.locator('.cm-ref .cm-ref-title')).toHaveText('Architecture phare');
+    const planFull = (await invoke('get_memo', { id: planSummary!.id })) as { body: string };
+    expect(planFull.body).toContain(`[l'archi](steno:note/${archSummary!.id})`);
+    const img = body.locator('.cm-file-block img');
+    await expect(img).toBeVisible();
+    await expect.poll(async () => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === 1)).toBe(true);
+
+    // Re-inspecting the same folder detects both notes as already imported.
+    const secondPreview = (await invoke('inspect_memo_import', { path: tmpDir })) as {
+      new_count: number;
+      existing_count: number;
+    };
+    expect(secondPreview.new_count).toBe(0);
+    expect(secondPreview.existing_count).toBe(2);
+  } finally {
+    for (const id of createdIds) await page.request.post('/api/invoke/delete_memo', { data: { id } });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

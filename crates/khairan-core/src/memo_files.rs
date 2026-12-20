@@ -407,10 +407,26 @@ impl Core {
         Ok(())
     }
 
+    /// Stores `bytes` and writes their row without emitting `steno://memos`, for bulk note import
+    /// (#1096) which emits a single `MemosChanged::many()` at the end.
+    pub(crate) fn store_memo_file_quiet(&self, memo_id: i64, name: &str, bytes: &[u8]) -> Result<MemoFile> {
+        let name = file_name::checked(name)?;
+        if bytes.len() > MAX_BYTES {
+            bail!("« {name} » dépasse {} Mo", MAX_BYTES / 1024 / 1024);
+        }
+        self.store_memo_file_row(memo_id, &name, bytes)
+    }
+
     /// Stores `bytes` and writes their row. The file is hashed, its text extracted and the file
     /// written without the database; only the rename happens in the row's transaction (a note
     /// deleted meanwhile is refused there, and the temporary file removed).
     fn store_memo_file(&self, memo_id: i64, name: &str, bytes: &[u8]) -> Result<MemoFile> {
+        let file = self.store_memo_file_row(memo_id, name, bytes)?;
+        self.emit_memo(memo_id, MemoChangeKind::Meta, None, false);
+        Ok(file)
+    }
+
+    fn store_memo_file_row(&self, memo_id: i64, name: &str, bytes: &[u8]) -> Result<MemoFile> {
         let sha = sha256_hex(bytes);
         let mime = media_type(name, bytes);
         let (text, truncated) = extracted_text(name, bytes);
@@ -419,15 +435,13 @@ impl Core {
         let stored = dir.join(&sha);
         let size = bytes.len() as u64;
         let new = NewMemoFile { memo_id, name, mime, size: i64::try_from(bytes.len())?, sha256: &sha, text: &text, truncated };
-        let file = match self.inner.db.insert_memo_file(&new, || place(&temp, &stored, size)) {
-            Ok(file) => file,
+        match self.inner.db.insert_memo_file(&new, || place(&temp, &stored, size)) {
+            Ok(file) => Ok(file),
             Err(e) => {
                 let _ = std::fs::remove_file(&temp);
-                return Err(e);
+                Err(e)
             }
-        };
-        self.emit_memo(memo_id, MemoChangeKind::Meta, None, false);
-        Ok(file)
+        }
     }
 
     /// The files attached to note `memo_id`, in the order they were added.

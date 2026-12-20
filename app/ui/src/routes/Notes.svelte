@@ -8,11 +8,13 @@
   import { MemoReads } from '../lib/memoReads';
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import Menu from '../lib/components/Menu.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { pickable, projectName, projects } from '../lib/projects.svelte';
   import { memoTags, tagKey } from '../lib/tags';
   import MemoEditor from './notes/MemoEditor.svelte';
   import { newNote, newNoteClick } from '../lib/newNote.svelte';
+  import { openMemoImport } from '../lib/memoImport.svelte';
 
   let query = $state('');
   /** `all`, `none` (sans projet) ou l'identifiant d'un projet. */
@@ -259,6 +261,7 @@
       <div class="row">
         <h1 class="grow">{t('Notes')}</h1>
         <a class="btn sm" href={href('/notes/new')} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
+        <Menu icon="dots" items={[{ label: t('Importer des notes…'), icon: 'folder', action: openMemoImport }]} title={t('Actions sur les notes')} />
       </div>
       <label class="searchbox">
         <Icon name="search" size={14} />

@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -631,6 +631,18 @@ export const api = {
   /** Imports the chosen files or rows (all when `keys` is empty), one meeting each. */
   importTranscriptBatch: (path: string, keys: string[], o: { projectId?: number | null; confidential?: boolean } = {}) =>
     call<TranscriptBatchOutcome>('import_transcript_batch', {
+      path,
+      keys,
+      ...(o.projectId != null ? { projectId: o.projectId } : {}),
+      confidential: !!o.confidential,
+    }),
+  /** App: folder (`folder: true`) or note file/archive picked in the system's dialog; `null` when cancelled or outside the app (#1096). */
+  pickMemoImport: (folder: boolean) => call<string | null>('pick_memo_import', { folder }),
+  /** Previews notes from a file, folder or `.zip` archive without writing anything (#1096). */
+  inspectMemoImport: (path: string) => call<MemoImportPreview>('inspect_memo_import', { path }),
+  /** Imports the chosen notes from a file, folder or `.zip` archive (#1096). */
+  importMemos: (path: string, keys: string[], o: { projectId?: number | null; confidential?: boolean } = {}) =>
+    call<MemoImportOutcome>('import_memos', {
       path,
       keys,
       ...(o.projectId != null ? { projectId: o.projectId } : {}),
