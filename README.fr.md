@@ -432,7 +432,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Les notes peuvent être **épinglées** en haut de la liste Notes et de l'onglet Notes de leur
   projet (présentation locale uniquement, jamais envoyée au serveur MCP), **triées** par dernière
   modification, date de création ou titre (choix conservé sur cet ordinateur) et **dupliquées**
-  (en conservant texte, étiquettes, projet et confidentialité).
+  (en conservant texte, étiquettes, projet et confidentialité). Les notes supprimées passent dans
+  une **Corbeille** en bas de Notes (avec toast Annuler, Restaurer, Supprimer définitivement et
+  Vider la corbeille) pendant 30 jours avant d'être définitivement effacées.
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).
@@ -805,9 +807,12 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des
   transcriptions plus courte), et les deux dernières faites avant une mise à jour de la base.
-  Quand vous supprimez une réunion ou une note, ou que la rétention supprime des transcriptions,
-  Khairan les remplace toutes dans la minute (au prochain démarrage si Khairan était fermé) par une
-  copie neuve qui ne les contient plus.
+  Quand vous supprimez une réunion, supprimez définitivement une note (ou videz la corbeille, ou
+  après les 30 jours de corbeille), ou que la rétention supprime des transcriptions, Khairan les
+  remplace toutes dans la minute (au prochain démarrage si Khairan était fermé) par une copie
+  neuve qui ne les contient plus. Tant qu'une note supprimée reste dans la corbeille (30 jours),
+  elle reste dans la base et les sauvegardes pour pouvoir être restaurée, mais disparaît des
+  listes, de la recherche, des exports et du serveur MCP.
   Une sauvegarde qui échoue (disque plein…) n'empêche jamais la rétention ni la suppression des
   anciens fichiers audio, mais tant qu'aucune n'a pu être refaite, les anciennes gardent ce que
   vous avez supprimé ; vous êtes prévenu par une notification (une fois par jour) et

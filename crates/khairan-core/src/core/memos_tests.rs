@@ -290,8 +290,9 @@ fn delete_and_unknown_ids() {
     assert_eq!(core.update_memo(m.id, input("a", "b")).unwrap_err().to_string(), "note introuvable");
 }
 
-/// Deleting a note outdates the backups, as deleting a meeting does: the maintenance task then
-/// replaces them all, pre-migration copies included (#1150). A refused deletion leaves them.
+/// Moving a note to the trash keeps it for 30 days (backups stay until final deletion);
+/// permanently deleting it, emptying the trash, or deleting an emptied blank note outdates the
+/// backups so maintenance replaces them within a minute (#1150, #1169, D-018).
 #[test]
 fn deleting_a_note_outdates_the_backups() {
     let core = core();
@@ -301,7 +302,16 @@ fn deleting_a_note_outdates_the_backups() {
     assert!(core.delete_memo(m.id + 100).is_err());
     assert!(core.db().get_runtime("backups_outdated").unwrap().is_none(), "an unknown note leaves them");
     core.delete_memo(m.id).unwrap();
-    assert!(core.db().get_runtime("backups_outdated").unwrap().is_some(), "backups marked outdated");
+    assert!(core.db().get_runtime("backups_outdated").unwrap().is_none(), "moving to trash keeps backups until final removal");
+    core.permanently_delete_memo(m.id).unwrap();
+    assert!(core.db().get_runtime("backups_outdated").unwrap().is_some(), "permanent deletion marks backups outdated");
+
+    // Emptying the trash also outdates backups.
+    core.db().delete_runtime("backups_outdated").unwrap();
+    let m2 = core.create_memo(input("Brouillon", "À effacer")).unwrap();
+    core.delete_memo(m2.id).unwrap();
+    assert_eq!(core.empty_memo_trash().unwrap(), 1);
+    assert!(core.db().get_runtime("backups_outdated").unwrap().is_some(), "empty trash marks backups outdated");
 }
 
 #[test]
@@ -914,4 +924,82 @@ fn pin_sort_and_duplicate_memos() {
     assert_eq!(dup.tags, vec!["priorité"]);
     assert!(dup.confidential);
     assert!(dup.pinned_at.is_none());
+}
+
+/// 30-day trash (#1169, D-018): a trashed note leaves every normal reader (lists, Today, search,
+/// `[[`, tags, backlinks, exports, `steno mcp`), links to it resolve as `Deleted` until restored,
+/// restoring returns every attribute intact, confidentiality is preserved, and « Tout supprimer »
+/// empties the trash too.
+#[test]
+fn trash_hides_restores_purges_and_respects_all_readers() {
+    use crate::model::{LinkKind, LinkRef, LinkStatus};
+    let core = core();
+    let proj = project(&core, "Phare", false);
+    let target = core.create_memo(MemoInput { project_id: Some(Some(proj)), ..input("Note cible", "Contenu zéphyr unique") }).unwrap();
+    core.set_memo_tags(target.id, &["priorité".into()]).unwrap();
+    core.set_memo_pinned(target.id, true).unwrap();
+
+    let citer = core.create_memo(input("Note source", &format!("Voir [Note cible](steno:note/{})", target.id))).unwrap();
+    let secret = core.create_memo(MemoInput { confidential: Some(true), ..input("Note secrète", "Secret absolu") }).unwrap();
+
+    // Move `target` and `secret` to the trash.
+    core.delete_memo(target.id).unwrap();
+    core.delete_memo(secret.id).unwrap();
+
+    // Hidden from every active reader.
+    let page = core.list_memo_summaries(&MemoFilter { pins_first: true, ..Default::default() }).unwrap();
+    assert!(page.pinned.is_empty());
+    assert_eq!(page.memos.iter().map(|m| m.id).collect::<Vec<_>>(), vec![citer.id]);
+    assert!(core.list_memo_summaries(&MemoFilter { project_id: Some(proj), ..Default::default() }).unwrap().memos.is_empty());
+    assert!(
+        core.list_memo_summaries(&MemoFilter { created_from: Some("2020-01-01T00:00:00Z".into()), ..Default::default() })
+            .unwrap()
+            .memos
+            .iter()
+            .all(|m| m.id != target.id)
+    );
+    assert!(core.db().search("zéphyr", 10).unwrap().is_empty());
+    assert!(core.find_link_targets("Note cible", Some(&[LinkKind::Note]), None, None).unwrap().is_empty());
+    assert!(core.db().list_tags(true).unwrap().is_empty());
+    assert!(core.export_memo(target.id).is_err());
+    assert!(core.db().public_memo(target.id).unwrap().is_none());
+    assert!(core.db().public_memo(secret.id).unwrap().is_none());
+
+    // Reference to `target` resolves as Deleted while trashed.
+    let resolved = core.resolve_links(&[LinkRef { kind: LinkKind::Note, target: target.id.to_string() }]).unwrap();
+    assert_eq!(resolved[0].status, LinkStatus::Deleted);
+
+    // Trash lists both notes and preserves confidentiality.
+    let trash = core.list_trashed_memos(None, None).unwrap();
+    assert_eq!(trash.total, 2);
+    let trashed_secret = trash.memos.iter().find(|m| m.id == secret.id).unwrap();
+    assert!(trashed_secret.confidential);
+    assert!(trashed_secret.deleted_at.is_some());
+
+    // Trashing `citer` hides it from backlinks once `target` is restored.
+    core.delete_memo(citer.id).unwrap();
+    let restored = core.restore_memo(target.id).unwrap();
+    assert_eq!(restored.title, "Note cible");
+    assert_eq!(restored.body, "Contenu zéphyr unique");
+    assert_eq!(restored.project_id, Some(proj));
+    assert_eq!(restored.tags, vec!["priorité".to_string()]);
+    assert!(restored.pinned_at.is_some());
+    assert!(!restored.confidential);
+    assert_eq!(core.list_backlinks(&LinkRef { kind: LinkKind::Note, target: target.id.to_string() }, None, None).unwrap().total, 0);
+
+    // Restoring `citer` brings back both backlinks and `Found` link resolution.
+    core.restore_memo(citer.id).unwrap();
+    assert_eq!(core.list_backlinks(&LinkRef { kind: LinkKind::Note, target: target.id.to_string() }, None, None).unwrap().total, 1);
+    let resolved = core.resolve_links(&[LinkRef { kind: LinkKind::Note, target: target.id.to_string() }]).unwrap();
+    assert_eq!(resolved[0].status, LinkStatus::Found);
+
+    // Restoring `secret` keeps it confidential.
+    let restored_secret = core.restore_memo(secret.id).unwrap();
+    assert!(restored_secret.confidential);
+
+    // « Tout supprimer » empties the trash too.
+    core.delete_memo(secret.id).unwrap();
+    assert_eq!(core.list_trashed_memos(None, None).unwrap().total, 1);
+    core.delete_all_data().unwrap();
+    assert_eq!(core.list_trashed_memos(None, None).unwrap().total, 0);
 }

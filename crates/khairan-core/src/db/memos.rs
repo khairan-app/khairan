@@ -69,6 +69,25 @@ pub(super) fn pinned_col(c: &Connection) -> rusqlite::Result<&'static str> {
     Ok(if has { "m.pinned_at" } else { "NULL" })
 }
 
+/// Whether the database `c` has migration 045 (`memos.deleted_at`, #1169): always true when opened
+/// to write, checked on a read-only database (`steno mcp`).
+pub(super) fn has_deleted_at(c: &Connection) -> rusqlite::Result<bool> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok(true);
+    }
+    c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('memos') WHERE name = 'deleted_at')", [], |r| r.get(0))
+}
+
+/// `" AND m.deleted_at IS NULL"` when migration 045 is present, `""` on an older read-only DB.
+pub(super) fn not_deleted_m(c: &Connection) -> rusqlite::Result<&'static str> {
+    Ok(if has_deleted_at(c)? { " AND m.deleted_at IS NULL" } else { "" })
+}
+
+/// `" AND memos.deleted_at IS NULL"` when migration 045 is present, `""` on an older read-only DB.
+pub(super) fn not_deleted_memos(c: &Connection) -> rusqlite::Result<&'static str> {
+    Ok(if has_deleted_at(c)? { " AND memos.deleted_at IS NULL" } else { "" })
+}
+
 /// `SELECT` of the columns [`memo_row`] reads, tags included (one query, no lookup per memo), from
 /// the memos `m` with their bodies. A memo without a body row reads as an empty body. `revision`:
 /// what [`revision_col`] gives; `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP).
@@ -85,15 +104,16 @@ fn select_memos(store: MemoStore, revision: &str, pinned: &str) -> String {
 
 /// The columns [`summary_row`] reads, from the memos `m`: never a body, but for a database whose
 /// summaries are not stored yet ([`MemoStore`]). `revision`: what [`revision_col`] gives;
-/// `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP).
-fn summary_cols(store: MemoStore, revision: &str, pinned: &str) -> String {
+/// `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP); `deleted`: `"m.deleted_at"` for
+/// trash queries or `"NULL"` for active lists.
+fn summary_cols(store: MemoStore, revision: &str, pinned: &str, deleted: &str) -> String {
     let lines = match store {
         MemoStore::Current => "m.first_line, m.excerpt",
         MemoStore::Unfilled => "coalesce((SELECT body FROM memo_bodies WHERE memo_id = m.id), ''), NULL",
         MemoStore::Legacy => "m.body, NULL",
     };
     format!(
-        "m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}"
+        "m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}, {deleted}"
     )
 }
 
@@ -120,6 +140,7 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
             tags: split(r.get(9)?),
             revision: r.get(10)?,
             pinned_at: r.get(11)?,
+            deleted_at: r.get(12)?,
         })
     }
 }
@@ -127,10 +148,11 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
 /// The `WHERE` conditions of `f` but its paging (`after`, `offset`, `limit`) and order (`ranked`),
 /// each starting with ` AND`, and their arguments: the one filter of the lists and of the count.
 /// `fts_joined`: the query is a `MATCH` on a `memos_fts` joined to `m` (a ranked list), else a
-/// subquery. `None` when nothing can match (a query with no word to look for, a `created_from`
-/// that is not an RFC 3339 date).
-fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Value>)> {
-    let mut sql = String::new();
+/// subquery. `not_deleted`: `" AND m.deleted_at IS NULL"` when migration 045 is present, `""` on
+/// an older read-only database. `None` when nothing can match (a query with no word to look for, a
+/// `created_from` that is not an RFC 3339 date).
+fn memo_conditions(f: &MemoFilter, fts_joined: bool, not_deleted: &str) -> Option<(String, Vec<Value>)> {
+    let mut sql = String::from(not_deleted);
     let mut args: Vec<Value> = Vec::new();
     if let Some(q) = f.query.as_deref() {
         // A query with no word to look for matches nothing, not everything.
@@ -168,9 +190,9 @@ fn memo_conditions(f: &MemoFilter, fts_joined: bool) -> Option<(String, Vec<Valu
 
 /// The statement of [`Db::list_memo_summaries`] for `f` and its arguments; `None` when nothing can
 /// match.
-fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str, pinned: &str) -> Option<(String, Vec<Value>)> {
+fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str, pinned: &str, not_deleted: &str) -> Option<(String, Vec<Value>)> {
     let ranked = f.ranked && f.query.is_some();
-    let (mut conditions, mut args) = memo_conditions(f, ranked)?;
+    let (mut conditions, mut args) = memo_conditions(f, ranked, not_deleted)?;
     let exclude_pinned = f.pins_first && !ranked && f.query.is_none() && !f.public_only && pinned != "NULL";
     if exclude_pinned {
         // Unary `+` keeps SQLite walking the sort index (`memos_updated`, `memos_created`,
@@ -183,7 +205,7 @@ fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str, pinned: &st
     } else {
         ("memos m", sort_order_sql(sort))
     };
-    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned));
+    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned, "NULL"));
     push_paging(f, sort, order, &mut sql, &mut args);
     Some((sql, args))
 }
@@ -457,7 +479,8 @@ struct Narrow {
 
 fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
     t.prepare_cached(&format!(
-        "SELECT title, project_id, confidential <> 0, {MEMO_CONFIDENTIAL}, first_line, created_at, revision FROM memos WHERE id=?1"
+        "SELECT title, project_id, confidential <> 0, {MEMO_CONFIDENTIAL}, first_line, created_at, revision \
+         FROM memos WHERE id=?1 AND deleted_at IS NULL"
     ))?
     .query_row([id], |r| {
         Ok(Narrow {
@@ -644,8 +667,13 @@ impl Db {
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
         self.with(|c| {
+            let not_deleted = not_deleted_m(c)?;
             let Some(mut m) = c
-                .query_row(&format!("{} WHERE m.id=?1", select_memos(memo_store(c)?, revision_col(c)?, pinned_col(c)?)), [id], memo_row)
+                .query_row(
+                    &format!("{} WHERE m.id=?1{not_deleted}", select_memos(memo_store(c)?, revision_col(c)?, pinned_col(c)?)),
+                    [id],
+                    memo_row,
+                )
                 .optional()?
             else {
                 return Ok(None);
@@ -689,7 +717,8 @@ impl Db {
     /// `rewrite_memo` job for it. Returns whether a proposal or job was removed.
     pub(crate) fn dismiss_memo_rewrite(&self, memo_id: i64) -> Result<bool> {
         self.try_tx(|t| {
-            let exists: bool = t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1)", [memo_id], |r| r.get(0))?;
+            let exists: bool =
+                t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1 AND deleted_at IS NULL)", [memo_id], |r| r.get(0))?;
             if !exists {
                 bail!("note introuvable");
             }
@@ -749,7 +778,8 @@ impl Db {
     /// `assist_memo` job for it. Returns whether a proposal or job was removed.
     pub(crate) fn dismiss_memo_assist(&self, memo_id: i64) -> Result<bool> {
         self.try_tx(|t| {
-            let exists: bool = t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1)", [memo_id], |r| r.get(0))?;
+            let exists: bool =
+                t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1 AND deleted_at IS NULL)", [memo_id], |r| r.get(0))?;
             if !exists {
                 bail!("note introuvable");
             }
@@ -797,7 +827,7 @@ impl Db {
             // 2. Public notes with explicit non-empty titles ONLY (never `first_line`).
             let mut st = c.prepare(&format!(
                 "SELECT m.id, m.title, m.updated_at, m.project_id FROM memos m \
-                 WHERE m.id <> ?1 AND {PUBLIC_MEMO} AND TRIM(m.title) <> '' \
+                 WHERE m.id <> ?1 AND m.deleted_at IS NULL AND {PUBLIC_MEMO} AND TRIM(m.title) <> '' \
                  ORDER BY unixepoch(m.updated_at) DESC LIMIT 200"
             ))?;
             for row in st.query_map([exclude_memo_id], |r| {
@@ -879,8 +909,9 @@ impl Db {
     pub fn public_memo(&self, id: i64) -> Result<Option<Memo>> {
         self.with(|c| {
             // Pins are local presentation only (#1171): never populated for `steno mcp`.
+            let not_deleted = not_deleted_m(c)?;
             c.query_row(
-                &format!("{} WHERE m.id=?1 AND {PUBLIC_MEMO}", select_memos(memo_store(c)?, revision_col(c)?, "NULL")),
+                &format!("{} WHERE m.id=?1{not_deleted} AND {PUBLIC_MEMO}", select_memos(memo_store(c)?, revision_col(c)?, "NULL")),
                 [id],
                 memo_row,
             )
@@ -892,7 +923,8 @@ impl Db {
     /// `revision` or `notes_rev`. Returns whether the pin state changed.
     pub(crate) fn set_memo_pinned(&self, id: i64, pinned: bool) -> Result<bool> {
         self.try_tx(|t| {
-            let current: Option<Option<String>> = t.query_row("SELECT pinned_at FROM memos WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            let current: Option<Option<String>> =
+                t.query_row("SELECT pinned_at FROM memos WHERE id=?1 AND deleted_at IS NULL", [id], |r| r.get(0)).optional()?;
             let Some(current) = current else {
                 bail!("note introuvable");
             };
@@ -922,8 +954,9 @@ impl Db {
         if f.public_only {
             return Ok(Vec::new());
         }
-        let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
         self.with(|c| {
+            let not_deleted = not_deleted_m(c)?;
+            let Some((conditions, mut args)) = memo_conditions(f, false, not_deleted) else { return Ok(Vec::new()) };
             let pinned = pinned_col(c)?;
             if pinned == "NULL" {
                 return Ok(Vec::new());
@@ -933,7 +966,7 @@ impl Db {
             let sql = format!(
                 "SELECT {} FROM memos m WHERE 1=1{conditions} AND m.pinned_at IS NOT NULL \
                  ORDER BY unixepoch(m.pinned_at) ASC, m.id ASC LIMIT ?{}",
-                summary_cols(store, revision_col(c)?, pinned),
+                summary_cols(store, revision_col(c)?, pinned, "NULL"),
                 args.len()
             );
             let mut st = c.prepare_cached(&sql)?;
@@ -953,7 +986,8 @@ impl Db {
     /// summarized and reindexed only when it differs; the confidentiality spread runs only when the
     /// references changed or the note became confidential (`links::spread`).
     pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
-        let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision", "m.pinned_at"));
+        let summary =
+            format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL"));
         self.try_tx(|t| {
             let before = narrow(t, id)?.context("note introuvable")?;
             if change.base_revision.is_some_and(|base| base != before.revision) {
@@ -1054,14 +1088,125 @@ impl Db {
         })
     }
 
-    /// Deletes a memo (its tags and its attachments' rows go with it) and its jobs, in one
-    /// transaction. Returns the SHA-256 of its attachments (their files stay on disk until
-    /// [`Db::release_memo_files`]) and what the deletion withdrew (for the core to stop the note's
-    /// runs), `None` when it did not exist.
+    /// Moves an active memo to the 30-day trash (#1169, D-018), or permanently deletes it at once
+    /// if it is already blank (no title, no body text, no attachments: an empty note left by the
+    /// editor leaves nothing in the trash). Cancels its jobs, drops waiting AI proposals, and
+    /// raises `notes_rev` if it was public and non-empty. Returns `None` if `id` does not exist or
+    /// is already in the trash.
+    pub(crate) fn trash_memo(&self, id: i64) -> Result<Option<(Withdrawn, bool)>> {
+        self.tx(|t| {
+            let readable = t
+                .prepare_cached(&format!("SELECT NOT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1 AND deleted_at IS NULL"))?
+                .query_row([id], |r| r.get::<_, bool>(0))
+                .optional()?;
+            let Some(public) = readable else { return Ok(None) };
+            let has_text = memo_has_text(t, id)?;
+            let has_files: bool =
+                t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_files WHERE memo_id=?1)")?.query_row([id], |r| r.get(0))?;
+            let unread = if public && has_text { Vec::new() } else { vec![id] };
+            let hard_deleted = if !has_text && !has_files {
+                t.execute("DELETE FROM memos WHERE id=?1", [id])?;
+                true
+            } else {
+                t.execute("UPDATE memos SET deleted_at=?2, revision=revision+1 WHERE id=?1", rusqlite::params![id, now_iso()])?;
+                t.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [id])?;
+                t.execute("DELETE FROM memo_assists WHERE memo_id=?1", [id])?;
+                false
+            };
+            let raised = memos_withdrawn(t, &[], &[id], &unread)?;
+            Ok(Some((Withdrawn::notes(Vec::new(), vec![id], raised), hard_deleted)))
+        })
+    }
+
+    /// Restores a trashed memo (#1169), giving it back with its text, tags, project,
+    /// confidentiality, links, pin and attachments intact. Runs `links::spread` so confidentiality
+    /// invariants stay airtight. Returns `None` if `id` does not exist or is not in the trash.
+    pub(crate) fn restore_memo(&self, id: i64) -> Result<Option<Withdrawn>> {
+        self.tx(|t| {
+            let updated =
+                t.execute("UPDATE memos SET deleted_at=NULL, revision=revision+1 WHERE id=?1 AND deleted_at IS NOT NULL", [id])?;
+            if updated == 0 {
+                return Ok(None);
+            }
+            let flagged = spread(t, &Seeds::memo(id))?;
+            let raised = memos_withdrawn(t, &flagged, &[], &[])?;
+            Ok(Some(Withdrawn::notes(flagged, Vec::new(), raised)))
+        })
+    }
+
+    /// Permanently deletes a trashed memo (`deleted_at IS NOT NULL`), its tags, attachments' rows
+    /// and jobs (#1169). Returns the SHA-256 of its attachments (their files stay on disk until
+    /// [`Db::release_memo_files`]) and what the deletion withdrew, `None` when not found in trash.
+    pub(crate) fn permanently_delete_memo(&self, id: i64) -> Result<Option<MemoDeleted>> {
+        self.tx(|t| {
+            let exists: bool = t
+                .prepare_cached("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1 AND deleted_at IS NOT NULL)")?
+                .query_row([id], |r| r.get(0))?;
+            if !exists {
+                return Ok(None);
+            }
+            let shas = shas_of_memo(t, id)?;
+            t.execute("DELETE FROM memos WHERE id=?1 AND deleted_at IS NOT NULL", [id])?;
+            // Already withdrawn on trash, pass unread so `notes_rev` is not bumped twice.
+            let raised = memos_withdrawn(t, &[], &[id], &[id])?;
+            Ok(Some(MemoDeleted { files: shas, withdrawn: Withdrawn::notes(Vec::new(), vec![id], raised) }))
+        })
+    }
+
+    /// Permanently deletes every memo in the trash (`deleted_at IS NOT NULL`, #1169). Returns how
+    /// many were deleted and the distinct SHA-256 of their attachments to release on disk.
+    pub(crate) fn empty_memo_trash(&self) -> Result<(usize, Vec<String>)> {
+        self.tx(|t| {
+            let shas: Vec<String> = {
+                let mut st = t.prepare(
+                    "SELECT DISTINCT f.sha256 FROM memo_files f JOIN memos m ON m.id = f.memo_id WHERE m.deleted_at IS NOT NULL",
+                )?;
+                let rows = st.query_map([], |r| r.get(0))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            let n = t.execute("DELETE FROM memos WHERE deleted_at IS NOT NULL", [])?;
+            Ok((n, shas))
+        })
+    }
+
+    /// Permanently deletes every trashed memo whose `deleted_at` is at or before `before` (30-day
+    /// expiry sweep in maintenance, #1169). Walks `memos_deleted`. Returns `(count, shas)`.
+    pub(crate) fn purge_expired_trashed_memos(&self, before: &str) -> Result<(usize, Vec<String>)> {
+        self.tx(|t| {
+            let shas: Vec<String> = {
+                let mut st = t.prepare(
+                    "SELECT DISTINCT f.sha256 FROM memo_files f JOIN memos m ON m.id = f.memo_id \
+                     WHERE m.deleted_at IS NOT NULL AND unixepoch(m.deleted_at) <= unixepoch(?1)",
+                )?;
+                let rows = st.query_map([before], |r| r.get(0))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            let n = t.execute("DELETE FROM memos WHERE deleted_at IS NOT NULL AND unixepoch(deleted_at) <= unixepoch(?1)", [before])?;
+            Ok((n, shas))
+        })
+    }
+
+    /// Lists trashed notes, most recently deleted first (`memos_deleted` index, #1169), plus the
+    /// total count of notes in the trash.
+    pub(crate) fn list_trashed_memos(&self, limit: i64, offset: i64) -> Result<(Vec<MemoSummary>, i64)> {
+        self.with(|c| {
+            let store = memo_store(c)?;
+            let total: i64 = c.prepare_cached("SELECT COUNT(*) FROM memos WHERE deleted_at IS NOT NULL")?.query_row([], |r| r.get(0))?;
+            let sql = format!(
+                "SELECT {} FROM memos m WHERE m.deleted_at IS NOT NULL \
+                 ORDER BY unixepoch(m.deleted_at) DESC, m.id DESC LIMIT ?1 OFFSET ?2",
+                summary_cols(store, revision_col(c)?, pinned_col(c)?, "m.deleted_at")
+            );
+            let mut st = c.prepare_cached(&sql)?;
+            let rows = st.query_map(rusqlite::params![limit, offset], summary_row(store))?;
+            Ok((rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()?, total))
+        })
+    }
+
+    /// Deletes a memo immediately (used by tests that check hard-deletion directly).
+    #[cfg(test)]
     pub(crate) fn delete_memo_with_files(&self, id: i64) -> Result<Option<MemoDeleted>> {
         self.tx(|t| {
-            // Read before it goes: an empty note (the editor deletes those it leaves) or a
-            // confidential one could not have been read by an agent.
             let readable = t
                 .prepare_cached(&format!("SELECT NOT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
                 .query_row([id], |r| r.get::<_, bool>(0))
@@ -1102,10 +1247,11 @@ impl Db {
         let terms = snippet_terms(raw_query);
         self.with(|c| {
             let store = memo_store(c)?;
+            let not_deleted = not_deleted_m(c)?;
             let mut st = c.prepare(&format!(
                 "SELECT m.id, m.title, m.updated_at \
                  FROM memos_fts JOIN memos m ON m.id = memos_fts.rowid \
-                 WHERE memos_fts MATCH ?1 AND (?3 IS NULL OR m.project_id = ?3) AND (?4 IS NULL OR {}) \
+                 WHERE memos_fts MATCH ?1{not_deleted} AND (?3 IS NULL OR m.project_id = ?3) AND (?4 IS NULL OR {}) \
                  ORDER BY memos_fts.rank LIMIT ?2",
                 memo_has_tag(4)
             ))?;
@@ -1152,8 +1298,9 @@ impl Db {
 
     /// Memos, most recently updated first (the instant of `updated_at`, then `id`), with their tags (one query).
     pub fn list_memos(&self, f: &MemoFilter) -> Result<Vec<Memo>> {
-        let Some((conditions, mut args)) = memo_conditions(f, false) else { return Ok(Vec::new()) };
         self.with(|c| {
+            let not_deleted = not_deleted_m(c)?;
+            let Some((conditions, mut args)) = memo_conditions(f, false, not_deleted) else { return Ok(Vec::new()) };
             let store = memo_store(c)?;
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
             let sort = effective_sort(f, store);
@@ -1172,7 +1319,7 @@ impl Db {
         self.with(|c| {
             let store = memo_store(c)?;
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
-            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned) else { return Ok(Vec::new()) };
+            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned, not_deleted_m(c)?) else { return Ok(Vec::new()) };
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
             rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
@@ -1189,10 +1336,10 @@ impl Db {
         if f.query.is_none() {
             return Ok((Vec::new(), 0));
         }
-        let Some((conditions, mut args)) = memo_conditions(f, true) else { return Ok((Vec::new(), 0)) };
-        args.push(Value::Integer(limit));
-        let limit_arg = args.len();
         self.with(|c| {
+            let Some((conditions, mut args)) = memo_conditions(f, true, not_deleted_m(c)?) else { return Ok((Vec::new(), 0)) };
+            args.push(Value::Integer(limit));
+            let limit_arg = args.len();
             let store = memo_store(c)?;
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
             let sql = format!(
@@ -1202,13 +1349,13 @@ impl Db {
                    ORDER BY score, at DESC, m.id DESC LIMIT ?{limit_arg}) \
                  SELECT {}, h.total FROM hits h JOIN memos m ON m.id = h.id \
                  ORDER BY h.score, h.at DESC, h.id DESC",
-                summary_cols(store, revision_col(c)?, pinned)
+                summary_cols(store, revision_col(c)?, pinned, "NULL")
             );
             let mut st = c.prepare_cached(&sql)?;
             let read = summary_row(store);
             let mut total = 0;
             let rows = st.query_map(params_from_iter(args.iter()), |r| {
-                total = r.get(12)?;
+                total = r.get(13)?;
                 read(r)
             })?;
             let memos = rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()?;
@@ -1219,8 +1366,8 @@ impl Db {
     /// How many memos `f` keeps, all pages together: its `after`, `offset`, `limit` and `ranked`
     /// are ignored.
     pub fn count_memos(&self, f: &MemoFilter) -> Result<i64> {
-        let Some((conditions, args)) = memo_conditions(f, false) else { return Ok(0) };
         self.with(|c| {
+            let Some((conditions, args)) = memo_conditions(f, false, not_deleted_m(c)?) else { return Ok(0) };
             c.prepare_cached(&format!("SELECT COUNT(*) FROM memos m WHERE 1=1{conditions}"))?
                 .query_row(params_from_iter(args.iter()), |r| r.get(0))
         })
@@ -1230,9 +1377,13 @@ impl Db {
     pub fn memo_summary(&self, id: i64) -> Result<Option<MemoSummary>> {
         self.with(|c| {
             let store = memo_store(c)?;
-            c.prepare_cached(&format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(store, revision_col(c)?, pinned_col(c)?)))?
-                .query_row([id], summary_row(store))
-                .optional()
+            let not_deleted = not_deleted_m(c)?;
+            c.prepare_cached(&format!(
+                "SELECT {} FROM memos m WHERE m.id=?1{not_deleted}",
+                summary_cols(store, revision_col(c)?, pinned_col(c)?, "NULL")
+            ))?
+            .query_row([id], summary_row(store))
+            .optional()
         })
     }
 }
@@ -1260,7 +1411,7 @@ mod tests {
             MemoFilter { project_id: Some(1), limit: Some(51), ..Default::default() },
             MemoFilter { project_id: Some(1), limit: Some(51), after: Some(after), ..Default::default() },
         ] {
-            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at").unwrap();
+            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL").unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1306,7 +1457,7 @@ mod tests {
             ),
         ];
         for (f, expected_index) in cases {
-            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at").unwrap();
+            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL").unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1326,7 +1477,7 @@ mod tests {
     fn a_created_from_count_reads_a_range_of_its_index() {
         let db = Db::open_in_memory().unwrap();
         let f = MemoFilter { created_from: Some("2026-12-16T23:00:00+01:00".into()), ..Default::default() };
-        let (conditions, args) = memo_conditions(&f, false).unwrap();
+        let (conditions, args) = memo_conditions(&f, false, " AND m.deleted_at IS NULL").unwrap();
         let plan: Vec<String> = db
             .with(|c| {
                 let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM memos m WHERE 1=1{conditions}"))?;
@@ -1335,6 +1486,35 @@ mod tests {
             })
             .unwrap();
         assert_eq!(plan, ["SEARCH m USING COVERING INDEX memos_created (<expr>>?)"]);
+    }
+
+    /// Listing the trash and purging 30-day expired trashed notes both walk `memos_deleted`
+    /// without a temp B-tree sort (#1169).
+    #[test]
+    fn trash_list_and_expiry_walk_memos_deleted() {
+        let db = Db::open_in_memory().unwrap();
+        let list_plan: Vec<String> = db
+            .with(|c| {
+                let mut st = c.prepare(
+                    "EXPLAIN QUERY PLAN SELECT id FROM memos m WHERE m.deleted_at IS NOT NULL ORDER BY unixepoch(m.deleted_at) DESC, m.id DESC LIMIT 50",
+                )?;
+                let rows = st.query_map([], |r| r.get(3))?;
+                rows.collect()
+            })
+            .unwrap();
+        assert!(list_plan.iter().any(|p| p.contains("memos_deleted")), "{list_plan:?}");
+        assert!(!list_plan.iter().any(|p| p.contains("TEMP B-TREE")), "{list_plan:?}");
+
+        let purge_plan: Vec<String> = db
+            .with(|c| {
+                let mut st = c.prepare(
+                    "EXPLAIN QUERY PLAN SELECT id FROM memos WHERE deleted_at IS NOT NULL AND unixepoch(deleted_at) <= unixepoch('2026-01-01T00:00:00Z')",
+                )?;
+                let rows = st.query_map([], |r| r.get(3))?;
+                rows.collect()
+            })
+            .unwrap();
+        assert!(purge_plan.iter().any(|p| p.contains("memos_deleted")), "{purge_plan:?}");
     }
 
     #[test]
@@ -1623,7 +1803,8 @@ mod tests {
         for public_only in [false, true] {
             for after in [None, Some(after.clone())] {
                 let f = MemoFilter { limit: Some(51), after, public_only, ..Default::default() };
-                let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at").unwrap();
+                let (sql, args) =
+                    summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL").unwrap();
                 let plan: Vec<String> = db
                     .with(|c| {
                         let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;

@@ -51,12 +51,15 @@ tag or the latest `main`.
   - `avant-migration-v{N}-{timestamp}.db`, taken right before a database update: the last 2,
     none older than the transcript retention.
 
-  Backups never outlive deleted data for long: after you delete a meeting (or a project with
-  its meetings) or a note (including a note you emptied and left), or once the retention deleted
-  transcripts, Khairan takes today's backup again and deletes every other one, pre-migration copies
-  included. While Khairan runs (the app or `steno serve`) it looks for such a deletion every
-  minute, so a deleted note stays in the backups for about a minute; if Khairan was closed first,
-  until about 20 seconds after its next start. If today's copy cannot be written (full disk,
+  Backups never outlive permanently deleted data for long: after you delete a meeting (or a
+  project with its meetings), permanently delete a note (or empty the trash, or once the 30-day
+  trash delay expires, or delete a blank note emptied in the editor), or once the retention
+  deleted transcripts, Khairan takes today's backup again and deletes every other one,
+  pre-migration copies included. While Khairan runs (the app or `steno serve`) it looks for such a
+  deletion every minute, so permanently deleted data stays in the backups for about a minute; if
+  Khairan was closed first, until about 20 seconds after its next start. While a deleted note is
+  in the 30-day trash (D-018), it stays in the database and backups so it can be restored, and is
+  hidden from lists, search, exports and MCP. If today's copy cannot be written (full disk,
   `backups/` not writable), the older backups are kept, with what was deleted, and Khairan tries
   again every minute until one is written.
 
@@ -73,14 +76,17 @@ tag or the latest `main`.
   its content, so the same file attached twice is stored once; only Khairan's core writes there. The
   database keeps its name, type, size and the text extracted from it (as for a meeting's
   documents, to find it with the search). 20 MB at most per file.
-  - **Deletion**: deleting an attachment, or its note, removes the file at once when no other
-    attachment has the same content. A crash in between is cleaned up by the maintenance pass (20
-    seconds after the start, then every 6 hours), which also removes temporary files left by an
-    interrupted write. "Delete everything" removes `files/`.
+  - **Deletion**: deleting an attachment directly removes the file at once when no other
+    attachment has the same content. Deleting a note moves it to the 30-day trash (D-018), keeping
+    its attachments' files on disk until the note is permanently deleted, the trash is emptied, or
+    the 30-day delay expires (so restoring the note restores its attachments too). A crash in
+    between is cleaned up by the maintenance pass (20 seconds after the start, then every 6 hours),
+    which also removes temporary files left by an interrupted write. "Delete everything" removes
+    `files/` and empties the trash.
   - **Backups**: the files are **not** copied into the database backups; only their rows (name,
-    type, size, extracted text) are, and they leave the backups within a minute of the deletion,
-    as a deleted note does. A database restored from a backup finds the files still present,
-    unless they were deleted since.
+    type, size, extracted text) are, and they leave the backups within a minute of permanent
+    deletion, as a permanently deleted note does. A database restored from a backup finds the files
+    still present, unless they were deleted since.
   - **Shown in the app**: only PNG, JPEG, GIF and WebP images (recognised from their content, not
     their name) are shown in a note; every other file (HTML, SVG, PDF…) is only served as a
     download, with `nosniff` and a sandboxing content security policy, so a web page or an SVG

@@ -1252,9 +1252,23 @@
 
   async function remove() {
     if (!(await confirmDialog({ title: t('Supprimer cette note ?'), message: label().slice(0, 140), confirm: t('Supprimer'), danger: true }))) return;
+    const removedId = saver.id;
     try {
       await saver.remove();
       navigate('/notes');
+      if (removedId !== null) {
+        toast(t('Note déplacée dans la corbeille.'), 'info', {
+          action: {
+            label: t('Annuler'),
+            run: () => {
+              void api
+                .restoreMemo(removedId)
+                .then(() => navigate(`/notes/${removedId}`))
+                .catch(toastError);
+            },
+          },
+        });
+      }
     } catch (e) {
       toastError(e);
     }

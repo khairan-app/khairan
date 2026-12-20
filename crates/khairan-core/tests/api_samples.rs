@@ -121,6 +121,7 @@ fn memo_summary(full: bool) -> MemoSummary {
         updated_at: AT.into(),
         revision: if full { 3 } else { 1 },
         pinned_at: full.then(|| AT.into()),
+        deleted_at: full.then(|| AT.into()),
     }
 }
 
@@ -1232,6 +1233,10 @@ fn nested_samples() -> Value {
         "MemoPage": pair(
             MemoPage { memos: vec![memo_summary(true)], pinned: vec![memo_summary(true)], next: Some(memo_cursor(true)), total: 2 },
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
+        ),
+        "MemoTrashPage": pair(
+            MemoTrashPage { memos: vec![memo_summary(true)], total: 1 },
+            MemoTrashPage { memos: vec![], total: 0 },
         ),
         "LinkKind": variants!(LinkKind: Note, Meeting, Extract, Person, Project, Action, Decision),
         "LinkRef": json!([LinkRef { kind: LinkKind::Action, target: "m1/7".into() }]),

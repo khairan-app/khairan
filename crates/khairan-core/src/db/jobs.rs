@@ -152,9 +152,11 @@ impl Db {
     ) -> Result<Option<i64>> {
         self.try_tx(|t| {
             let secret = t
-                .query_row(&format!("SELECT {} FROM memos WHERE id=?1", super::links::MEMO_CONFIDENTIAL), [memo_id], |r| {
-                    r.get::<_, bool>(0)
-                })
+                .query_row(
+                    &format!("SELECT {} FROM memos WHERE id=?1 AND deleted_at IS NULL", super::links::MEMO_CONFIDENTIAL),
+                    [memo_id],
+                    |r| r.get::<_, bool>(0),
+                )
                 .optional()?;
             match secret {
                 None => bail!("note introuvable"),

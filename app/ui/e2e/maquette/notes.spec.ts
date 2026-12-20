@@ -158,3 +158,45 @@ test('pin, sort (persisted), and duplicate notes from the list and editor (#1171
   await page.getByRole('menuitem', { name: 'Dupliquer' }).click();
   await expect(editor.getByLabel('Titre de la note')).toHaveValue('Atelier du jeudi (copie)');
 });
+
+test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash (#1169)', async ({ page }) => {
+  await page.goto('/#/notes');
+  const main = page.locator('main');
+  const list = main.getByRole('region', { name: 'Liste des notes' });
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
+
+  // Delete via right-click context menu: moves to Trash and shows toast with « Annuler ».
+  await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
+  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeHidden();
+  await expect(list.locator('[data-notes-trash-count]')).toHaveText('1');
+  await expect(page.getByText('Note déplacée dans la corbeille.')).toBeVisible();
+
+  // Undo restores the note right away.
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
+  await expect(list.locator('[data-notes-trash-count]')).toBeHidden();
+
+  // Delete again and inspect the « Corbeille » view.
+  await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
+  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await list.locator('[data-notes-trash-link]').click();
+  const trash = main.locator('[data-memo-trash]');
+  await expect(trash).toBeVisible();
+  await expect(trash).toContainText('Atelier du jeudi');
+  await expect(trash).toContainText('Suppression définitive le');
+
+  // Restore from Trash.
+  await trash.getByRole('button', { name: 'Restaurer' }).click();
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
+
+  // Delete again and empty trash.
+  await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
+  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await list.locator('[data-notes-trash-link]').click();
+  await trash.locator('[data-empty-trash]').click();
+  const confirm = page.getByRole('dialog', { name: 'Vider la corbeille ?' });
+  await confirm.getByRole('button', { name: 'Vider la corbeille' }).click();
+  await expect(trash).toContainText('La corbeille est vide');
+  await expect(list.locator('[data-notes-trash-count]')).toBeHidden();
+});

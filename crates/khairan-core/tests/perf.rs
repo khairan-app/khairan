@@ -410,6 +410,18 @@ fn ten_thousand_notes_stay_fast() {
     });
     assert_eq!(page.len(), 51);
     timed("reindex_all_memos of the 10,001 notes", 5000, || core.db().reindex_all_memos().unwrap());
+    // Trash 2,000 notes (the 2,000 most recent): active lists and trash listing keep their
+    // budgets thanks to partial `WHERE deleted_at IS NULL` and `memos_deleted` indexes (#1169).
+    let raw = rusqlite::Connection::open(dir.path().join("perf.db")).unwrap();
+    raw.execute("UPDATE memos SET deleted_at = '2026-12-10T10:00:00Z' WHERE id > 8000", []).unwrap();
+    drop(raw);
+    let page = best_of("list_memo_summaries limit 50 with 2,000 trashed", 10, 3, || {
+        core.list_memo_summaries(&MemoFilter { pins_first: true, limit: Some(50), ..Default::default() }).unwrap()
+    });
+    assert_eq!(page.memos.len(), 50);
+    let trash = best_of("list_trashed_memos limit 50 of 2,000", 10, 3, || core.list_trashed_memos(Some(50), None).unwrap());
+    assert!(trash.total >= 2000);
+    assert_eq!(trash.memos.len(), 50);
 }
 
 #[test]

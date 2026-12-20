@@ -5,7 +5,7 @@
 //! content waits), so a file is never removed under a row that has just named it.
 
 use super::Db;
-use super::memos::PUBLIC_MEMO;
+use super::memos::{PUBLIC_MEMO, not_deleted_m};
 use super::search::{extract_snippet, leading_snippet, snippet_terms};
 use super::tags::memo_has_tag;
 use crate::model::{MemoFile, SearchHit};
@@ -75,7 +75,8 @@ impl Db {
     /// « note introuvable » for an unknown note (nothing placed), and what `place` returns.
     pub(crate) fn insert_memo_file(&self, f: &NewMemoFile<'_>, place: impl FnOnce() -> Result<()>) -> Result<MemoFile> {
         self.try_tx(|t| {
-            let known: bool = t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id = ?1)", [f.memo_id], |r| r.get(0))?;
+            let known: bool =
+                t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id = ?1 AND deleted_at IS NULL)", [f.memo_id], |r| r.get(0))?;
             if !known {
                 anyhow::bail!("note introuvable");
             }
@@ -96,7 +97,10 @@ impl Db {
             if !has_files(c)? {
                 return Ok(Vec::new());
             }
-            let mut st = c.prepare_cached(&format!("SELECT {FILE_COLS} FROM memo_files f WHERE f.memo_id = ?1 ORDER BY f.id"))?;
+            let not_deleted = not_deleted_m(c)?;
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {FILE_COLS} FROM memo_files f JOIN memos m ON m.id = f.memo_id WHERE f.memo_id = ?1{not_deleted} ORDER BY f.id"
+            ))?;
             let rows = st.query_map([memo_id], file_row)?;
             rows.collect()
         })
@@ -109,9 +113,10 @@ impl Db {
             if !has_files(c)? {
                 return Ok(None);
             }
+            let not_deleted = not_deleted_m(c)?;
             c.query_row(
                 &format!(
-                    "SELECT {FILE_COLS}, f.sha256, ({PUBLIC_MEMO}) FROM memo_files f JOIN memos m ON m.id = f.memo_id WHERE f.id = ?1"
+                    "SELECT {FILE_COLS}, f.sha256, ({PUBLIC_MEMO}) FROM memo_files f JOIN memos m ON m.id = f.memo_id WHERE f.id = ?1{not_deleted}"
                 ),
                 [id],
                 |r| Ok(StoredFile { file: file_row(r)?, sha256: r.get(6)?, public: r.get(7)? }),
@@ -131,7 +136,10 @@ impl Db {
             if !has_files(c)? {
                 return Ok(HashMap::new());
             }
-            let mut st = c.prepare_cached(&format!("SELECT {FILE_COLS}, f.sha256 FROM memo_files f WHERE f.id = ?1 AND f.memo_id = ?2"))?;
+            let not_deleted = not_deleted_m(c)?;
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {FILE_COLS}, f.sha256 FROM memo_files f JOIN memos m ON m.id = f.memo_id WHERE f.id = ?1 AND f.memo_id = ?2{not_deleted}"
+            ))?;
             let mut out = HashMap::new();
             for id in ids {
                 if let Some(found) = st.query_row(params![id, memo_id], |r| Ok((file_row(r)?, r.get::<_, String>(6)?))).optional()? {
@@ -196,10 +204,11 @@ impl Db {
     ) -> Result<Vec<SearchHit>> {
         let terms = snippet_terms(raw_query);
         self.with(|c| {
+            let not_deleted = not_deleted_m(c)?;
             let mut st = c.prepare(&format!(
                 "SELECT m.id, m.title, m.updated_at, f.id, f.name \
                  FROM memo_files_fts JOIN memo_files f ON f.id = memo_files_fts.rowid JOIN memos m ON m.id = f.memo_id \
-                 WHERE memo_files_fts MATCH ?1 AND (?3 IS NULL OR m.project_id = ?3) AND (?4 IS NULL OR {}) \
+                 WHERE memo_files_fts MATCH ?1{not_deleted} AND (?3 IS NULL OR m.project_id = ?3) AND (?4 IS NULL OR {}) \
                  ORDER BY memo_files_fts.rank LIMIT ?2",
                 memo_has_tag(4)
             ))?;

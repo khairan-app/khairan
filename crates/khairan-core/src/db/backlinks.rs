@@ -75,12 +75,15 @@ impl Db {
     /// `after`, and how many there are in all. Reads no body: titles and first lines are stored.
     pub(crate) fn backlinks(&self, scope: &BacklinkScope, after: Option<&MemoCursor>, limit: i64) -> Result<(Vec<BacklinkRow>, i64)> {
         let (hits, mut args) = scope.hits()?;
-        let total_sql = format!("WITH hits(memo_id, ref) AS ({hits}) SELECT count(DISTINCT memo_id) FROM hits");
+        let total_sql = format!(
+            "WITH hits(memo_id, ref) AS ({hits}) \
+             SELECT count(DISTINCT hits.memo_id) FROM hits JOIN memos ON memos.id = hits.memo_id WHERE memos.deleted_at IS NULL"
+        );
         let total_args = args.clone();
         let mut sql = format!(
             "WITH hits(memo_id, ref) AS ({hits}), cited AS (SELECT memo_id, min(ref) AS ref FROM hits GROUP BY memo_id) \
              SELECT memos.id, memos.title, memos.first_line, memos.created_at, memos.updated_at, {MEMO_CONFIDENTIAL}, cited.ref \
-             FROM cited JOIN memos ON memos.id = cited.memo_id WHERE 1=1"
+             FROM cited JOIN memos ON memos.id = cited.memo_id WHERE memos.deleted_at IS NULL"
         );
         if let Some(after) = after {
             args.push(Value::Text(after.updated_at.clone()));
@@ -118,7 +121,10 @@ impl Db {
     /// names, merges applied). Read on the index only.
     pub(crate) fn cited_person_targets(&self) -> Result<Vec<String>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT DISTINCT target FROM memo_links WHERE kind = 'person'")?;
+            let mut st = c.prepare(
+                "SELECT DISTINCT l.target FROM memo_links l JOIN memos m ON m.id = l.memo_id \
+                 WHERE l.kind = 'person' AND m.deleted_at IS NULL",
+            )?;
             let rows = st.query_map([], |r| r.get(0))?;
             rows.collect()
         })
