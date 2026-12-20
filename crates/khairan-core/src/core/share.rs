@@ -163,7 +163,7 @@ impl Core {
         let segments = if transcript { self.shared_segments(m, sender, |_| true)? } else { vec![] };
         // The notes go with the transcript they point into; those of asides never.
         let notes = if transcript {
-            db.public_notes(id)?
+            db.public_notes(id, lang)?
                 .into_iter()
                 .map(|n| SharedNote { ts: n.ts, at_s: n.at_s.and_then(|t| offset(Some(t))), kind: n.kind, text: n.text })
                 .collect()

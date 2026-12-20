@@ -494,6 +494,8 @@ const en: Record<string, string> = {
   'Supprimer cette note ?': 'Delete this note?',
   'La note que vous modifiiez a été supprimée ailleurs. Votre texte est dans le champ « Ajouter une note », prêt à être ajouté.':
     'The note you were editing was deleted elsewhere. Your text is in the “Add a note” box, ready to add.',
+  'La note que vous modifiiez a été supprimée ailleurs. Votre texte a été conservé dans l’éditeur.':
+    'The note you were editing was deleted elsewhere. Your text was kept in the editor.',
   'Vos notes orientent le compte rendu : il suit leurs titres et les reprend dans « Mes notes », avec le passage de la transcription auquel elles se rapportent. Les notes prises pendant un aparté n’y figurent pas. Chaque modification est enregistrée.':
     'Your notes shape the summary: it follows their headings and lists them under “My notes”, with the transcript passage each one relates to. Notes taken during an aside are left out. Every change is saved.',
   'Notée pendant un aparté : exclue du compte rendu': 'Taken during an aside: left out of the summary',
@@ -510,6 +512,8 @@ const en: Record<string, string> = {
   'Noter quelque chose…': 'Note something…',
   'Aparté : vos notes restent privées et hors du compte rendu.': 'Aside: your notes stay private and out of the summary.',
   'Entrée : nouvelle ligne · « # » titre · « - » liste · {k} : marquer ce moment': 'Enter: new line · “#” heading · “-” list · {k}: mark this moment',
+  'Entrée : nouvelle ligne · / mise en forme · @ citer · {k} : marquer ce moment': 'Enter: new line · / formatting · @ cite · {k}: mark this moment',
+  'Ajouter une note…': 'Add a note…',
   'Ajouté aux notes de la réunion.': 'Added to the meeting’s notes.',
   'Moment marqué dans les notes.': 'Moment marked in the notes.',
   '(aparté : hors du compte rendu)': '(aside: left out of the summary)',
@@ -898,5 +902,7 @@ const en: Record<string, string> = {
   '« {label} »': '“{label}”',
   'Confidentielle : cite {refs}': 'Confidential: cites {refs}',
   'Cette note deviendra confidentielle : elle cite un contenu confidentiel.': 'This note will become confidential: it cites confidential content.',
+  'Cette référence confidentielle sera masquée dans le compte rendu, les exports et les partages.':
+    'This confidential reference will be hidden in the summary, exports and shares.',
 };
 export default en;

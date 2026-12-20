@@ -50,11 +50,12 @@ export function startsBlock(text: string): boolean {
 
 /** What the `@lezer/markdown` extension below reads of the parser's objects. */
 type MarkdownExtension = {
-  parseBlock: {
+  remove?: string[];
+  parseBlock?: {
     name: string;
     endLeaf(cx: { peekLine(): string }, line: { text: string; pos: number }, leaf: { content: string }): boolean;
   }[];
-  parseInline: { name: string; before: string; parse(cx: { offset: number; end: number }, next: number, pos: number): number }[];
+  parseInline?: { name: string; before: string; parse(cx: { offset: number; end: number }, next: number, pos: number): number }[];
 };
 
 /** Lines seen in each block being parsed, and whether it is a table (its second line a delimiter row). */
@@ -217,27 +218,44 @@ const extended = (markdownLanguage.parser as MarkdownParser).configure(longBlock
  * resumes at the next line as the start of a block. The incremental fuzz and the edit timings in
  * `note-editor-preview.test.ts` fail if an upgrade changes that.
  */
-const cutAware: MarkdownParser = Object.create(extended);
-cutAware.createParse = (input, fragments, ranges) =>
-  extended.createParse(
-    input,
-    fragments.flatMap((f) => {
-      if (!f.openEnd) return [f];
-      // `TreeFragment`, from `@lezer/common`, which the app does not depend on directly.
-      const TreeFragment = f.constructor as new (...a: unknown[]) => typeof f;
-      const q = f.tree.topNode.childBefore(f.to + f.offset);
-      if (q?.name === 'FencedCode' && f.to + f.offset <= q.to) {
-        if (q.from - f.offset <= f.from) return [];
-        f = new TreeFragment(f.from, q.from - f.offset, f.tree, f.offset, f.openStart, true);
-      }
-      const end = cutBefore(f, input);
-      return [end === null ? f : new TreeFragment(f.from, end, f.tree, f.offset, f.openStart, false)];
-    }),
-    ranges,
-  );
+function makeCutAware(base: MarkdownParser): MarkdownParser {
+  const parser: MarkdownParser = Object.create(base);
+  parser.createParse = (input, fragments, ranges) =>
+    base.createParse(
+      input,
+      fragments.flatMap((f) => {
+        if (!f.openEnd) return [f];
+        // `TreeFragment`, from `@lezer/common`, which the app does not depend on directly.
+        const TreeFragment = f.constructor as new (...a: unknown[]) => typeof f;
+        const q = f.tree.topNode.childBefore(f.to + f.offset);
+        if (q?.name === 'FencedCode' && f.to + f.offset <= q.to) {
+          if (q.from - f.offset <= f.from) return [];
+          f = new TreeFragment(f.from, q.from - f.offset, f.tree, f.offset, f.openStart, true);
+        }
+        const end = cutBefore(f, input);
+        return [end === null ? f : new TreeFragment(f.from, end, f.tree, f.offset, f.openStart, false)];
+      }),
+      ranges,
+    );
+  return parser;
+}
+
+const cutAware = makeCutAware(extended);
 
 /** `markdownLanguage` with `longBlocks`: same language data, so the markdown commands still apply. */
 export const noteMarkdown = new Language(markdownLanguage.data, cutAware, [], 'markdown');
+
+/**
+ * Same markdown language for the meeting notepad (#1100), without setext headings (`---` right
+ * under a line stays a horizontal rule rather than turning the previous timestamped note into a
+ * heading once empty lines are not stored).
+ */
+export const notepadMarkdown = new Language(
+  markdownLanguage.data,
+  makeCutAware((markdownLanguage.parser as MarkdownParser).configure({ ...longBlocks, remove: ['SetextHeading'] })),
+  [],
+  'markdown',
+);
 
 /**
  * Parses the note to its end, a slice at a time while the page is idle. CodeMirror stops about

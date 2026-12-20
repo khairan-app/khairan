@@ -143,14 +143,14 @@ impl Db {
             }
             // The user's notes, those typed during an aside left out.
             let mut st = c.prepare(
-                "SELECT n.meeting_id, m.title, m.started_at, snippet(notes_fts, 0, '', '', '…', 16), n.ts \
+                "SELECT n.meeting_id, m.title, m.started_at, snippet(notes_fts, 0, '', '', '…', 16), n.ts, n.text \
                  FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid JOIN meetings m ON m.id = n.meeting_id \
                  WHERE notes_fts MATCH ?1 AND n.private = 0 AND (?3 OR m.confidential = 0) \
                    AND (?4 IS NULL OR m.project_id = ?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
                  ORDER BY bm25(notes_fts) LIMIT ?2",
             )?;
             let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
-                Ok(SearchHit {
+                let hit = SearchHit {
                     meeting_id: r.get(0)?,
                     title: r.get(1)?,
                     started_at: r.get(2)?,
@@ -162,10 +162,17 @@ impl Db {
                     memo_id: None,
                     file_id: None,
                     file_name: None,
-                })
+                };
+                Ok((hit, r.get::<_, Option<String>>(5)?))
             })?;
             for h in rows {
-                out.push(h?);
+                let (hit, text) = h?;
+                // For an agent or `steno mcp`: a line citing something confidential, or gone, is
+                // left out, as its label is in the index (`hide_confidential_references`).
+                if !include_confidential && super::links::cites_hidden(c, text.as_deref().unwrap_or_default())? {
+                    continue;
+                }
+                out.push(hit);
             }
             let mut st = c.prepare(
                 "SELECT r.meeting_id, m.title, m.started_at, snippet(reports_fts, 0, '', '', '…', 16) \

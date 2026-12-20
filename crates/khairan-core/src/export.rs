@@ -304,6 +304,52 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     }))
 }
 
+/// What a reference of a notepad line reads as when the line leaves the user's own view.
+pub(crate) fn confidential_item(lang: &str) -> String {
+    crate::i18n::tr(lang, "(élément confidentiel)", "(confidential item)")
+}
+
+/// The meeting's notepad lines as they may leave the user's own view (summary prompt, exports,
+/// `.steno` files, `steno mcp`, live answers): each reference to something confidential, or to
+/// something gone, reads « (élément confidentiel) » (`lang`), its label and address left out; the
+/// rest of the text is unchanged. One lookup for the distinct references of every line.
+pub(crate) fn hide_confidential_references(db: &Db, notes: &mut [crate::model::Note], lang: &str) -> Result<()> {
+    use crate::inbound::links;
+    use crate::model::{LinkKind, LinkRef, LinkStatus};
+    let found: Vec<Vec<links::Reference>> = notes.iter().map(|n| links::references(&n.text)).collect();
+    let mut seen: HashSet<&LinkRef> = HashSet::new();
+    let distinct: Vec<LinkRef> =
+        found.iter().flatten().filter(|r| r.link.kind != LinkKind::Person && seen.insert(&r.link)).map(|r| r.link.clone()).collect();
+    if distinct.is_empty() {
+        return Ok(());
+    }
+    let looked_up = db.lookup_links(&distinct)?;
+    let resolved: HashMap<&LinkRef, &crate::model::ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
+    let placeholder = confidential_item(lang);
+    for (n, refs) in notes.iter_mut().zip(&found) {
+        let hidden: Vec<&links::Reference> = refs
+            .iter()
+            // Its label may name what a target gone was: hidden as well. A person never is.
+            .filter(|r| {
+                r.link.kind != LinkKind::Person && resolved.get(&r.link).is_none_or(|f| f.confidential || f.status == LinkStatus::Deleted)
+            })
+            .collect();
+        if hidden.is_empty() {
+            continue;
+        }
+        let mut out = String::with_capacity(n.text.len());
+        let mut last = 0;
+        for r in hidden {
+            out.push_str(&n.text[last..r.span.start]);
+            out.push_str(&placeholder);
+            last = r.span.end;
+        }
+        out.push_str(&n.text[last..]);
+        n.text = out;
+    }
+    Ok(())
+}
+
 /// The first non-empty line of a note's text, its references read as their labels (no address),
 /// for lists.
 pub fn memo_first_line(body: &str) -> String {
@@ -368,7 +414,7 @@ fn markdown_with(
         }
     }
     let names = export_names(&d.speakers, segs, lang);
-    out.push_str(&notes_markdown(&db.public_notes(&d.meeting.id)?, segs, &names, lang));
+    out.push_str(&notes_markdown(&db.public_notes(&d.meeting.id, lang)?, segs, &names, lang));
     if !segs.is_empty() {
         out.push_str(&transcript_markdown(segs, &db.chapters(&d.meeting.id)?, &names, lang));
     }

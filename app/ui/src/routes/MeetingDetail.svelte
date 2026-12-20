@@ -394,7 +394,7 @@
       {:else}
         <section id="notes" class="sec" aria-labelledby="notes-title">
           <h2 id="notes-title" class="sec-h">{t('Mes notes')}</h2>
-          <NotesTab {detail} />
+          <NotesTab {detail} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
         </section>
         <section id="report" class="sec" aria-labelledby="report-title">
           <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>

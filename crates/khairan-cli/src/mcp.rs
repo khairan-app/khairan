@@ -263,6 +263,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
                 limit: Some(500),
                 project_id: project,
                 tag: tag.map(String::from),
+                public_only: true,
                 ..Default::default()
             })?;
             let hits = db.search_public_filtered(q, 30, project, tag)?;
@@ -307,7 +308,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             detail.requests.retain(|r| r.origin != "hotkey");
             detail.decisions = public_decisions(detail.decisions, &db.confidential_meeting_ids()?);
             // Notes typed during an aside stay the user's own.
-            detail.notes = db.public_notes(&id)?;
+            detail.notes = db.public_notes(&id, "fr")?;
             let mut d = serde_json::to_value(detail)?;
             if let Some(m) = d.get_mut("meeting").and_then(|m| m.as_object_mut()) {
                 m.remove("agent_session_id");
@@ -427,15 +428,15 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
         }
         "list_meetings" => {
             // Confidential meetings are left out before the page is cut: they never take a place in it.
-            let mut list = db.list_meetings(&MeetingFilter {
+            let list = db.list_meetings(&MeetingFilter {
                 from: arg(a, "from").map(String::from),
                 to: arg(a, "to").map(String::from),
                 project_id: project,
                 planned: Some(false),
+                public_only: true,
                 limit: Some(5000),
                 ..Default::default()
             })?;
-            list.retain(|m| !m.meeting.confidential);
             // The page is cut first: the report is only looked up for the meetings it shows.
             let (page, next_offset) = cut_page(list, a)?;
             let mut items = Vec::with_capacity(page.len());
@@ -1642,6 +1643,32 @@ mod tests {
         let m = call("get_meeting", json!({"id": "pub"})).unwrap().to_string();
         assert!(m.contains("verrou de créneau"), "{m}");
         assert!(!m.contains("entretien annuel"), "requests made in an aside never come out: {m}");
+    }
+
+    /// A notepad line citing a confidential meeting or note reads « (élément confidentiel) » in
+    /// `get_meeting`, and `search_meetings` does not find it by that label (#1100).
+    #[test]
+    fn notepad_references_to_confidential_items_are_hidden() {
+        let db = Db::open_in_memory().unwrap();
+        let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        for (id, title) in [("pub", "Daily CYGNE"), ("conf", "Rachat Brindille")] {
+            db.insert_meeting(&meeting(id, title)).unwrap();
+        }
+        db.set_confidential("conf", true).unwrap();
+        let secret = core
+            .create_memo(khairan_core::core::MemoInput { title: Some("Salaires".into()), confidential: Some(true), ..Default::default() })
+            .unwrap();
+        core.add_note("pub", "Voir [Rachat Brindille](steno:meeting/conf) avant vendredi").unwrap();
+        core.add_note("pub", &format!("Grille : [Salaires](steno:note/{}) et [Inès Garnier](steno:person/ines-garnier)", secret.id))
+            .unwrap();
+        let m = call_tool(&db, "get_meeting", &json!({"id": "pub"})).unwrap();
+        let notes: Vec<&str> = m["notes"].as_array().unwrap().iter().map(|n| n["text"].as_str().unwrap()).collect();
+        assert_eq!(
+            notes,
+            ["Voir (élément confidentiel) avant vendredi", "Grille : (élément confidentiel) et [Inès Garnier](steno:person/ines-garnier)"]
+        );
+        let found = call_tool(&db, "search_meetings", &json!({"query": "Brindille"})).unwrap().to_string();
+        assert!(!found.contains("Daily CYGNE"), "{found}");
     }
 
     /// A decision replaced in a meeting made confidential since reads as if that meeting did not

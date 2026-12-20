@@ -57,7 +57,7 @@ test.describe('meeting page as one document', () => {
     await expect(detail(page).getByRole('region', { name: 'Demandes', exact: true })).toBeAttached();
     // The summary, the notes and the requests are all on the page.
     await expect(detail(page).getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
-    await expect(detail(page).getByLabel('Nouvelle note')).toBeAttached();
+    await expect(detail(page).getByRole('textbox', { name: 'Notes de la réunion' })).toBeAttached();
     await expect(detail(page).locator('article.req').first()).toBeAttached();
     // No transcript is mounted until the panel opens.
     await expect(detail(page).locator('ol.segs')).toHaveCount(0);
@@ -320,20 +320,20 @@ test.describe('meeting page as one document', () => {
 
   test('a note being typed survives opening the panel', async ({ page }) => {
     await open(page);
-    const note = detail(page).locator('textarea.note').first();
-    await note.click();
-    await note.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
-    await note.pressSequentially(' Relancer Malo.');
+    const first = detail(page).locator('#notes .cm-line').first();
+    await first.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Relancer Malo.');
     await toggle(page).click();
     await expect(panel(page)).toBeVisible();
     await panel(page).getByRole('button', { name: 'Fermer la transcription' }).click();
     await expect(panel(page)).toHaveCount(0);
-    await expect(note).toHaveValue(/Relancer Malo\.$/);
+    await expect(detail(page).locator('#notes .cm-line').first()).toContainText(/Relancer Malo\.$/);
     // Saved: the meeting opened again shows it.
     await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Revue d'architecture/ }).click();
     await expect(detail(page).getByRole('heading', { level: 1, name: /Revue d'architecture/ })).toBeVisible();
     await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Daily CYGNE/ }).click();
-    await expect(detail(page).locator('textarea.note').first()).toHaveValue(/Relancer Malo\.$/);
+    await expect(detail(page).locator('#notes .cm-line').first()).toContainText(/Relancer Malo\.$/);
   });
 
   test('expand and shrink', async ({ page }) => {
@@ -593,11 +593,12 @@ test.describe('meeting page as one document', () => {
     late.setHours(18, 0, 0, 0);
     await page.clock.install({ time: late });
     await open(page);
-    const add = detail(page).getByRole('textbox', { name: 'Nouvelle note' });
-    await add.fill('Une note prise après la réunion.');
-    await detail(page).getByRole('button', { name: 'Ajouter', exact: true }).click();
-    const last = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ }).last();
-    await expect(detail(page).locator('textarea.note').last()).toHaveValue('Une note prise après la réunion.');
+    const lastLine = detail(page).locator('#notes .cm-line').last();
+    await lastLine.click();
+    await page.keyboard.type('Une note prise après la réunion.');
+    const last = detail(page).getByRole('button', { name: 'Voir la transcription à 18:00' });
+    await expect(last).toBeVisible();
+    await expect(detail(page).locator('#notes .cm-line').last()).toContainText('Une note prise après la réunion.');
     await last.click();
     await expect(panel(page)).toBeVisible();
     await expect(panel(page).locator('li.seg').first()).toBeVisible();

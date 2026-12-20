@@ -1,13 +1,12 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ContextFile, Meeting, MeetingContext, MeetingDetail, Note, Participant, Repo, Segment } from '../types';
+import type { ContextFile, Meeting, MeetingContext, MeetingDetail, Participant, Repo, Segment } from '../types';
 import { defaultSettings } from '../mock-data';
 import { live } from '../live.svelte';
 import { dialogs, refocusList, toasts } from '../ui.svelte';
 import TagInput from '../components/TagInput.svelte';
 import ParticipantsEditor from '../components/ParticipantsEditor.svelte';
 import ContextEditor from '../components/ContextEditor.svelte';
-import NotesTab from '../../routes/meeting/NotesTab.svelte';
 import TranscriptTab from '../../routes/meeting/TranscriptTab.svelte';
 import Live from '../../routes/Live.svelte';
 import ReposSection from '../../routes/settings/ReposSection.svelte';
@@ -42,7 +41,6 @@ const sentence = (id: number, text: string): Segment => ({
   id, meeting_id: meeting.id, seq: id, ts: meeting.started_at, t0: id, t1: id + 1,
   channel: 'me', speaker: 'Moi', text, private: false, is_echo: false, request_id: null, original_text: null,
 });
-const note = (id: number, text: string): Note => ({ id, meeting_id: meeting.id, ts: meeting.started_at, text, source: 'user', at_s: null, kind: 'text', private: false });
 const repo = (id: number, label: string): Repo => ({ id, label, path: `/home/demo/code/${label}`, use_live: true, use_correlation: true, exclude_globs: '' });
 const file = (id: number, name: string): ContextFile => ({
   id, meeting_id: meeting.id, name, kind: 'texte', size: 120, chars: 120, truncated: false, added_at: meeting.started_at,
@@ -138,19 +136,6 @@ describe('removing an item keeps the focus in the list', () => {
     expect(focused()).toBe(byLabel('Retirer beta'));
     await press(byLabel('Retirer beta'));
     expect(focused()).toBe(byLabel('Vocabulaire : ajouter'));
-  });
-
-  it('a note', async () => {
-    const detail = $state({ meeting, notes: [note(1, 'First synthetic note'), note(2, 'Second synthetic note')] } as unknown as MeetingDetail);
-    component = mount(NotesTab, { target, props: { detail } });
-    flushSync();
-    const deletes = () => [...target.querySelectorAll<HTMLElement>('[aria-label="Supprimer la note"]')];
-    await press(deletes()[0]);
-    expect(deletes()).toHaveLength(1);
-    expect(focused()).toBe(deletes()[0]);
-    await press(deletes()[0]);
-    expect(deletes()).toHaveLength(0);
-    expect(focused()).toBe(byLabel('Nouvelle note'));
   });
 
   it('a participant', async () => {

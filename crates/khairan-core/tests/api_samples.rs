@@ -1028,6 +1028,8 @@ fn nested_samples() -> Value {
         project_id: Some(1),
         no_project: Some(false),
         tag: some("recrutement"),
+        // Never on the wire (`steno mcp` sets it in Rust).
+        public_only: true,
         limit: Some(20),
         offset: Some(0),
     };

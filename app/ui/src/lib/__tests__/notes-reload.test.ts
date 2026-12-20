@@ -1,5 +1,6 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditorView } from '@codemirror/view';
 import type { MeetingDetail, Note } from '../types';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
@@ -10,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   getMeeting: vi.fn(),
   updateNote: vi.fn(),
   addNote: vi.fn(),
+  deleteNote: vi.fn(),
+  restoreNote: vi.fn(),
+  resolveLinks: vi.fn(),
+  findLinkTargets: vi.fn(),
   // What the summary section (on the same page) reads.
   getMeetingContext: async () => ({ meeting_id: 'm-450', text: '', template: null, files: [] }),
   getSettings: async () => ({}),
@@ -19,7 +24,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../api', () => ({
   isTauri: false,
-  // Every other call answers nothing: the Notes tab only needs these.
+  openExternal: vi.fn(),
+  // Every other call answers nothing: the Notes section only needs these.
   api: new Proxy(
     {},
     { get: (_, k: string) => (k in mocks && k !== 'handlers' ? mocks[k as 'getMeeting'] : async () => null) },
@@ -37,15 +43,39 @@ const ID = 'm-450';
 /** The notes as the core has them: what `get_meeting` answers. */
 let stored: Note[] = [];
 
-const note = (id: number, text: string): Note => ({ id, meeting_id: ID, ts: '2026-11-24T10:05:00+01:00', text, source: 'user', at_s: null, kind: 'text', private: false });
+const note = (id: number, text: string): Note => ({
+  id,
+  meeting_id: ID,
+  ts: '2026-11-24T10:05:00+01:00',
+  text,
+  source: 'user',
+  at_s: null,
+  kind: 'text',
+  private: false,
+});
 const detail = (): MeetingDetail => ({
   meeting: {
-    id: ID, title: 'Revue du sprint Cygne', title_source: null, started_at: '2026-11-24T10:00:00+01:00',
-    ended_at: '2026-11-24T10:30:00+01:00', status: 'done', confidential: false, agent_provider: null,
-    correlation: 'off', call_app: null, project_id: null,
+    id: ID,
+    title: 'Revue du sprint Cygne',
+    title_source: null,
+    started_at: '2026-11-24T10:00:00+01:00',
+    ended_at: '2026-11-24T10:30:00+01:00',
+    status: 'done',
+    confidential: false,
+    agent_provider: null,
+    correlation: 'off',
+    call_app: null,
+    project_id: null,
   },
-  speakers: [], notes: stored.map((n) => ({ ...n })), requests: [], report: null, report_versions: [], refs: [],
-  decisions: [], actions: [], drafts: [],
+  speakers: [],
+  notes: stored.map((n) => ({ ...n })),
+  requests: [],
+  report: null,
+  report_versions: [],
+  refs: [],
+  decisions: [],
+  actions: [],
+  drafts: [],
 });
 
 let component: ReturnType<typeof mount> | null = null;
@@ -65,13 +95,26 @@ async function emit(name: string, payload: unknown = null) {
   await settle();
 }
 
-const notes = () => [...target.querySelectorAll<HTMLTextAreaElement>('textarea.note')];
-const newNote = () => target.querySelector<HTMLTextAreaElement>('form.add textarea')!;
+function editorView(): EditorView {
+  const el = target.querySelector<HTMLElement>('#notes .cm-editor');
+  if (!el) throw new Error('no #notes .cm-editor');
+  const v = EditorView.findFromDOM(el);
+  if (!v) throw new Error('no EditorView');
+  return v;
+}
 
-function typeIn(el: HTMLTextAreaElement, text: string) {
-  el.focus();
-  el.value = text;
-  el.dispatchEvent(new Event('input', { bubbles: true }));
+const lineText = (n: number) => editorView().state.doc.line(n).text;
+const allLines = () => editorView().state.doc.toString().split('\n');
+
+function replaceLine(lineNumber: number, text: string) {
+  const v = editorView();
+  const l = v.state.doc.line(lineNumber);
+  v.dispatch({ changes: { from: l.from, to: l.to, insert: text }, selection: { anchor: l.from + text.length } });
+  flushSync();
+}
+
+function blurEditor() {
+  editorView().contentDOM.dispatchEvent(new FocusEvent('blur'));
   flushSync();
 }
 
@@ -93,6 +136,17 @@ beforeEach(async () => {
     stored.push(n);
     return { ...n };
   });
+  mocks.deleteNote.mockReset().mockImplementation(async (id: number) => {
+    stored = stored.filter((x) => x.id !== id);
+    return null;
+  });
+  mocks.restoreNote.mockReset().mockImplementation(async (_: string, n: Pick<Note, 'text' | 'ts' | 'at_s' | 'kind' | 'private' | 'source'>) => {
+    const created: Note = { id: 200 + stored.length, meeting_id: ID, ...n };
+    stored.push(created);
+    return { ...created };
+  });
+  mocks.resolveLinks.mockReset().mockResolvedValue([]);
+  mocks.findLinkTargets.mockReset().mockResolvedValue([]);
   toasts.list = [];
   projects.list = [];
   projects.loaded = true;
@@ -108,53 +162,52 @@ afterEach(async () => {
 
 describe('a note being edited when the meeting reloads', () => {
   it('keeps what the user typed and saves it when they leave the field', async () => {
-    const [first] = notes();
-    typeIn(first, 'Relancer Iris sur le devis avant vendredi');
+    replaceLine(1, 'Relancer Iris sur le devis avant vendredi');
 
     await emit('steno://meetings');
     expect(mocks.getMeeting).toHaveBeenCalledTimes(2);
-    expect(notes()[0].value).toBe('Relancer Iris sur le devis avant vendredi');
+    expect(lineText(1)).toBe('Relancer Iris sur le devis avant vendredi');
 
-    notes()[0].dispatchEvent(new FocusEvent('blur'));
+    blurEditor();
     await settle();
     expect(mocks.updateNote).toHaveBeenCalledWith(1, 'Relancer Iris sur le devis avant vendredi');
     expect(stored[0].text).toBe('Relancer Iris sur le devis avant vendredi');
   });
 
   it('keeps the edit across a report reload too', async () => {
-    typeIn(notes()[1], 'Prévoir la démo de jeudi à 14 h');
+    replaceLine(2, 'Prévoir la démo de jeudi à 14 h');
     await emit('steno://report', { meeting_id: ID });
-    expect(notes()[1].value).toBe('Prévoir la démo de jeudi à 14 h');
+    expect(lineText(2)).toBe('Prévoir la démo de jeudi à 14 h');
   });
 
   it('shows the new text of a note changed elsewhere while nobody edits it', async () => {
     stored[1].text = 'Démo déplacée à vendredi';
     await emit('steno://meetings');
-    expect(notes()[1].value).toBe('Démo déplacée à vendredi');
+    expect(lineText(2)).toBe('Démo déplacée à vendredi');
   });
 
   it('keeps the user’s version over a change made elsewhere, and saves it', async () => {
-    typeIn(notes()[0], 'Ma version');
+    replaceLine(1, 'Ma version');
     stored[0].text = 'Version d’une autre fenêtre';
     await emit('steno://meetings');
-    expect(notes()[0].value).toBe('Ma version');
+    expect(lineText(1)).toBe('Ma version');
 
-    notes()[0].dispatchEvent(new FocusEvent('blur'));
+    blurEditor();
     await settle();
     expect(stored[0].text).toBe('Ma version');
   });
 
   it('keeps an unsaved edit when the route goes to another section or opens the transcript', async () => {
-    typeIn(notes()[0], 'Relancer Iris lundi');
+    replaceLine(1, 'Relancer Iris lundi');
     router.route = { ...router.route, query: { tab: 'report' } };
     await settle();
     router.route = { ...router.route, query: { tab: 'transcript' } };
     await settle();
-    expect(notes()[0].value).toBe('Relancer Iris lundi');
+    expect(lineText(1)).toBe('Relancer Iris lundi');
   });
 
   it('saves an unsaved edit when the meeting is left without blurring the field', async () => {
-    typeIn(notes()[0], 'Relancer Iris lundi');
+    replaceLine(1, 'Relancer Iris lundi');
     await unmount(component!);
     component = null;
     await settle();
@@ -162,8 +215,8 @@ describe('a note being edited when the meeting reloads', () => {
   });
 
   it('does not save a note that was not changed', async () => {
-    notes()[0].focus();
-    notes()[0].dispatchEvent(new FocusEvent('blur'));
+    editorView().focus();
+    blurEditor();
     await emit('steno://meetings');
     await unmount(component!);
     component = null;
@@ -171,22 +224,22 @@ describe('a note being edited when the meeting reloads', () => {
     expect(mocks.updateNote).not.toHaveBeenCalled();
   });
 
-  it('moves the text of a note deleted elsewhere into the new note box', async () => {
-    typeIn(notes()[1], 'Prévoir la démo de jeudi avec Hugo');
+  it('keeps the text in the editor and warns when a note being edited is deleted elsewhere', async () => {
+    replaceLine(2, 'Prévoir la démo de jeudi avec Hugo');
     stored = stored.filter((n) => n.id !== 2);
     await emit('steno://meetings');
 
-    expect(notes().map((n) => n.value)).toEqual(['Relancer Iris sur le devis']);
-    expect(newNote().value).toBe('Prévoir la démo de jeudi avec Hugo');
+    expect(allLines()).toContain('Relancer Iris sur le devis');
+    expect(allLines()).toContain('Prévoir la démo de jeudi avec Hugo');
     expect(toasts.list.length).toBe(1);
     expect(mocks.updateNote).not.toHaveBeenCalled();
   });
 });
 
 describe('a new note being typed when the meeting reloads', () => {
-  it('keeps the text in the box', async () => {
-    typeIn(newNote(), 'Penser au budget');
+  it('keeps the text in the editor', async () => {
+    replaceLine(3, 'Penser au budget');
     await emit('steno://meetings');
-    expect(newNote().value).toBe('Penser au budget');
+    expect(allLines()).toContain('Penser au budget');
   });
 });

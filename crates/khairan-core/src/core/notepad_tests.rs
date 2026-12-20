@@ -4,7 +4,7 @@
 //! leaves the user's own view, a confidential meeting's notes read by the local AI only, and the
 //! notes in the exports, search and `.steno` files. Invented data only.
 
-use super::Core;
+use super::{Core, MemoInput};
 use crate::Db;
 use crate::agents::fake::FakeAgent;
 use crate::db::{NewNote, NewSegment};
@@ -111,7 +111,7 @@ fn notes_typed_while_listening_are_placed_on_the_transcript() {
 
     listening(&core, &m, true);
     assert!(core.add_note(ID, ASIDE).unwrap().private, "typed during an aside");
-    let public: Vec<String> = db.public_notes(ID).unwrap().into_iter().map(|n| n.text).collect();
+    let public: Vec<String> = db.public_notes(ID, "fr").unwrap().into_iter().map(|n| n.text).collect();
     assert_eq!(public, ["## Fournisseur", "Chiffre à vérifier"]);
     assert_eq!(db.notes(ID).unwrap().len(), 3, "the user still sees the aside's note");
 
@@ -168,7 +168,7 @@ fn notes_contradicting_the_context_are_flagged() {
     meeting_with_notes(&core);
     let m = core.db().get_meeting(ID).unwrap().unwrap();
     let ctx = crate::prompts::ReportContext { text: "Mise en production le 5 janvier.".into(), ..Default::default() };
-    let notes = core.db().public_notes(ID).unwrap();
+    let notes = core.db().public_notes(ID, "fr").unwrap();
     let p = crate::prompts::report(&m, "24 novembre", "[00:50] Eux : …", &notes, &[], &ctx);
     assert!(p.contains("Changements importants") && p.contains("source : note de l'utilisateur"), "{p}");
     // No note: nothing said about notes.
@@ -190,7 +190,7 @@ async fn a_confidential_meetings_notes_reach_only_the_local_ai() {
     tokio::time::timeout(Duration::from_secs(10), core.run_pending_jobs()).await.unwrap().unwrap();
     assert_eq!(agent.pending(), 0, "nothing reached the cloud agent");
     // Nor a recap or a question: a confidential meeting makes no other AI call.
-    assert!(core.db().public_notes(ID).unwrap().iter().any(|n| n.text == "# Budget"));
+    assert!(core.db().public_notes(ID, "fr").unwrap().iter().any(|n| n.text == "# Budget"));
 }
 
 /// The Markdown export lists the notes as typed (headings under the section's), each with the passage
@@ -318,4 +318,180 @@ fn a_file_with_a_bad_note_time_is_refused() {
     let bad = zip.finish().unwrap().into_inner();
     let err = crate::share::read(&bad).unwrap_err().to_string();
     assert!(err.contains("notes"), "{err}");
+}
+
+const SECRET_MEETING: &str = "2026-11-20-0900-rachat-cygne";
+const PUBLIC_MEETING: &str = "2026-11-18-1400-point-nova";
+
+/// A meeting whose notepad cites a confidential meeting, a confidential note, a public meeting, a
+/// person and a meeting that was deleted (#1100). Returns the confidential note's id.
+fn meeting_citing_confidential_items(core: &Core) -> i64 {
+    let db = core.db();
+    meeting_with_notes(core);
+    let mut secret = meeting(SECRET_MEETING, "2026-11-20T09:00:00+01:00", "ended");
+    secret.title = Some("Rachat Cygne".into());
+    db.insert_meeting(&secret).unwrap();
+    core.set_confidential(SECRET_MEETING, true).unwrap();
+    let mut public = meeting(PUBLIC_MEETING, "2026-11-18T14:00:00+01:00", "ended");
+    public.title = Some("Point Nova".into());
+    db.insert_meeting(&public).unwrap();
+    let memo = core.create_memo(MemoInput { title: Some("Salaires 2027".into()), confidential: Some(true), ..Default::default() }).unwrap();
+    note(
+        db,
+        ID,
+        &format!("Voir [Rachat Cygne](steno:meeting/{SECRET_MEETING}) et [Point Nova](steno:meeting/{PUBLIC_MEETING})"),
+        NOTE_TEXT,
+        Some(70.0),
+        false,
+    );
+    note(
+        db,
+        ID,
+        &format!("- grille : ![Salaires 2027](steno:note/{}) avec [Inès Garnier](steno:person/ines-garnier)", memo.id),
+        NOTE_TEXT,
+        Some(75.0),
+        false,
+    );
+    note(db, ID, "Suite de [Revue Orage](steno:meeting/2026-10-01-0900-revue-orage)", NOTE_TEXT, Some(80.0), false);
+    memo.id
+}
+
+/// The labels of confidential or deleted targets that must never leave the computer.
+const HIDDEN_LABELS: [&str; 3] = ["Rachat Cygne", "Salaires", "Revue Orage"];
+
+fn assert_hidden(text: &str) {
+    for label in HIDDEN_LABELS {
+        assert!(!text.contains(label), "« {label} » left the user's view: {text}");
+    }
+    assert!(!text.contains(SECRET_MEETING), "the confidential meeting's address: {text}");
+}
+
+/// The notes that leave the user's own view read a reference to something confidential, or gone,
+/// as « (élément confidentiel) »; a public meeting and a person keep their reference as typed. The
+/// user's own view keeps every label.
+#[test]
+fn notes_leaving_the_computer_hide_confidential_references() {
+    let core = core();
+    let memo = meeting_citing_confidential_items(&core);
+    let db = core.db();
+    let texts: Vec<String> = db.public_notes(ID, "fr").unwrap().into_iter().map(|n| n.text).collect();
+    assert!(texts.contains(&format!("Voir (élément confidentiel) et [Point Nova](steno:meeting/{PUBLIC_MEETING})")), "{texts:?}");
+    assert!(texts.contains(&"- grille : (élément confidentiel) avec [Inès Garnier](steno:person/ines-garnier)".to_string()), "{texts:?}");
+    assert!(texts.contains(&"Suite de (élément confidentiel)".to_string()), "a deleted target: {texts:?}");
+    let en: Vec<String> = db.public_notes(ID, "en").unwrap().into_iter().map(|n| n.text).collect();
+    assert!(en.contains(&"Suite de (confidential item)".to_string()), "{en:?}");
+    // The user's own view is the text as typed.
+    assert!(db.notes(ID).unwrap().iter().any(|n| n.text.contains(&format!("![Salaires 2027](steno:note/{memo})"))));
+    // A meeting no longer confidential shows its reference again.
+    core.set_confidential(SECRET_MEETING, false).unwrap();
+    let texts: Vec<String> = db.public_notes(ID, "fr").unwrap().into_iter().map(|n| n.text).collect();
+    assert!(texts.iter().any(|t| t.contains("[Rachat Cygne](steno:meeting/")), "{texts:?}");
+}
+
+/// The summary's request (cloud agent) never has a confidential reference's label.
+#[tokio::test]
+async fn the_summary_request_hides_confidential_references() {
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    meeting_citing_confidential_items(&core);
+    core.db().enqueue_job(JobKind::Report, Some(ID), &serde_json::json!({})).unwrap();
+    let jobs = {
+        let core = core.clone();
+        tokio::spawn(async move { core.run_pending_jobs().await.unwrap() })
+    };
+    let run = agent.run().await;
+    let p = run.req.prompt.clone();
+    assert!(p.contains("Voir (élément confidentiel) et [Point Nova]"), "{p}");
+    assert_hidden(&p);
+    run.answer("# Revue Atlas\n\n## En bref\nDevis vendredi.\n\n```json\n{\"decisions\": [], \"actions\": []}\n```");
+    tokio::time::timeout(Duration::from_secs(10), jobs).await.unwrap().unwrap();
+}
+
+/// The Markdown export and the `.steno` file never have a confidential reference's label.
+#[test]
+fn exports_and_steno_files_hide_confidential_references() {
+    let core = core();
+    meeting_citing_confidential_items(&core);
+    let md = core.export_meeting_as(ID, "markdown").unwrap();
+    assert!(md.contains("Voir (élément confidentiel) et [Point Nova]"), "{md}");
+    assert_hidden(&md);
+    let file = crate::share::read(&core.export_meeting_file(ID, true, None).unwrap()).unwrap();
+    let texts: Vec<&str> = file.meetings[0].notes.iter().map(|n| n.text.as_str()).collect();
+    assert!(texts.contains(&"Suite de (élément confidentiel)"), "{texts:?}");
+    for t in texts {
+        assert_hidden(t);
+    }
+}
+
+/// The public search (agents, `steno mcp`) leaves out a line citing something confidential: its
+/// label is in the index. The user's own search still finds it.
+#[test]
+fn the_public_search_leaves_out_lines_citing_confidential_items() {
+    let core = core();
+    meeting_citing_confidential_items(&core);
+    let db = core.db();
+    assert!(db.search_public("Rachat", 20).unwrap().iter().all(|h| h.kind != "note"));
+    assert!(db.search_public("grille", 20).unwrap().iter().all(|h| h.kind != "note"));
+    assert!(db.search("Rachat", 20).unwrap().iter().any(|h| h.kind == "note" && h.meeting_id == ID));
+    // A line citing only public items is found.
+    assert!(db.search_public("Malo", 20).unwrap().iter().any(|h| h.kind == "note"));
+}
+
+/// Undo in the notepad puts a removed line back as it was: its time, place on the transcript, kind
+/// and source. Never less private than asked: restored during an aside, it is private. Bad times and
+/// kinds are refused.
+#[test]
+fn a_restored_line_keeps_its_time_kind_and_privacy() {
+    let core = core();
+    meeting_with_notes(&core);
+    let db = core.db();
+    let first = db.notes(ID).unwrap().remove(0);
+    core.delete_note(first.id).unwrap();
+    let restore = |text: &str, ts: &str, kind: &str, private: bool| {
+        core.restore_note(&RestoredNote {
+            meeting_id: ID.into(),
+            text: text.into(),
+            ts: ts.into(),
+            at_s: Some(60.0),
+            kind: kind.into(),
+            private,
+            source: "voice".into(),
+        })
+    };
+    let mut events = core.subscribe();
+    // Typed before the other lines (written now by `meeting_with_notes`).
+    let typed = "2026-11-24T10:01:00+01:00";
+    let back = restore("# Budget", typed, NOTE_TEXT, false).unwrap();
+    assert_eq!(
+        (back.ts.as_str(), back.at_s, back.kind.as_str(), back.private, back.source.as_str()),
+        (typed, Some(60.0), NOTE_TEXT, false, "voice")
+    );
+    assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e, CoreEvent::Notes { meeting_id } if meeting_id == ID)));
+    assert_eq!(db.notes(ID).unwrap()[0].id, back.id, "back in its place, by its time");
+    // A marked moment may come back without a label; a private line stays private.
+    assert_eq!(restore("", &first.ts, NOTE_MARK, false).unwrap().kind, NOTE_MARK);
+    assert!(restore("Ne pas répéter", &first.ts, NOTE_TEXT, true).unwrap().private);
+    // During an aside of that meeting, a public line comes back private.
+    let m = db.get_meeting(ID).unwrap().unwrap();
+    listening(&core, &m, true);
+    assert!(restore("Dit en aparté", &first.ts, NOTE_TEXT, false).unwrap().private);
+    *core.inner.live_state.lock().unwrap() = LiveState::default();
+    for (text, ts, kind) in [
+        (" ", first.ts.as_str(), NOTE_TEXT),
+        ("x", "hier", NOTE_TEXT),
+        ("x", first.ts.as_str(), "titre"),
+        ("x", "2999-01-01T00:00:00Z", NOTE_TEXT),
+    ] {
+        assert!(restore(text, ts, kind, false).is_err(), "{text:?} {ts} {kind}");
+    }
+    let bad_time = core.restore_note(&RestoredNote {
+        meeting_id: ID.into(),
+        text: "x".into(),
+        ts: first.ts.clone(),
+        at_s: Some(-1.0),
+        kind: NOTE_TEXT.into(),
+        private: false,
+        source: "user".into(),
+    });
+    assert!(bad_time.is_err());
 }
