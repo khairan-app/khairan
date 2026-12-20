@@ -5,18 +5,21 @@
   // first character, never written empty, deleted when left emptied, never written over a change
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { api, onEvent } from '../../lib/api';
-  import type { LinkRef, Memo, MemosChanged } from '../../lib/types';
+  import { api, isHttp, isTauri, onEvent } from '../../lib/api';
+  import type { LinkRef, Memo, MemoFile, MemosChanged } from '../../lib/types';
   import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate, setLeaveGuard, type Route } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
-  import { refKey, scanReferences } from '../../lib/references';
+  import type { AttachmentHost } from '../../lib/editor/attachments';
+  import { registerMemoDrop } from '../../lib/memoDrop.svelte';
+  import { fileMarkdown, refKey, scanExternalLinks, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
   import { i18n, t } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import Backlinks from '../../lib/components/Backlinks.svelte';
+  import MemoAttachments from '../../lib/components/MemoAttachments.svelte';
   import Menu from '../../lib/components/Menu.svelte';
   import MemoTags from '../../lib/components/MemoTags.svelte';
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
@@ -60,6 +63,10 @@
   let titleField: HTMLInputElement | undefined = $state();
   let bodyEditor: NoteEditor | undefined = $state();
   let bodyView = $state<EditorView | null>(null);
+  let fileInput: HTMLInputElement | undefined = $state();
+  let files = $state<MemoFile[]>([]);
+  let externalLinks = $state<ExternalLink[]>([]);
+  let draggingOver = $state(false);
   let destroyed = false;
   /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
   let keptEditor: NoteEditor | undefined;
@@ -97,6 +104,7 @@
       unsaved: (e) => (unsaved = e === null ? null : e instanceof Error ? e.message : String(e)),
       bytes: (n) => (bodyBytes = n),
       conflict: (on) => (conflict = on),
+      hasFiles: () => files.length > 0,
     },
     { creates: initialId === null },
   );
@@ -154,7 +162,154 @@
     title = m.title;
     initialBody = m.body;
     saver.loaded(m);
+    externalLinks = scanExternalLinks(m.body);
+    void loadFiles(m.id);
   }
+
+  let filesRun = 0;
+  async function loadFiles(memoId: number) {
+    const run = ++filesRun;
+    try {
+      const list = (await api.listMemoFiles(memoId)) ?? [];
+      if (run !== filesRun || destroyed || saver.id !== memoId) return;
+      files = list;
+    } catch {
+      // Kept as it was; the next change tries again.
+    }
+  }
+
+  let linksTimer: ReturnType<typeof setTimeout> | undefined;
+  function refreshLinksSoon() {
+    clearTimeout(linksTimer);
+    linksTimer = setTimeout(() => {
+      if (!destroyed) externalLinks = scanExternalLinks(bodyText());
+    }, 250);
+  }
+
+  function bodyChanged() {
+    saver.typed();
+    refreshLinksSoon();
+  }
+
+  async function ensureNoteId(fallbackTitle: string): Promise<number | null> {
+    if (saver.id !== null) return saver.id;
+    const createdId = await saver.ensureCreated(fallbackTitle);
+    if (createdId !== null && !title.trim() && memo?.title) title = memo.title;
+    return createdId;
+  }
+
+  function insertFiles(added: MemoFile[], at?: number) {
+    if (!added.length || !bodyEditor) return;
+    const anyImage = added.some((f) => f.inline);
+    const md = added.map((f) => fileMarkdown(f)).join(anyImage ? '\n' : ' ');
+    bodyEditor.insertText(md, { at, block: anyImage });
+  }
+
+  async function attachBrowserFiles(items: { blob: Blob; name: string }[], at?: number) {
+    if (!items.length || destroyed) return;
+    const fallback = items[0].name.replace(/\.[^.]+$/, '') || items[0].name;
+    const memoId = await ensureNoteId(fallback);
+    if (memoId === null || destroyed) return;
+    const added: MemoFile[] = [];
+    for (const item of items) {
+      try {
+        const f = await api.addMemoBrowserFile(memoId, item.blob, item.name);
+        if (destroyed) return;
+        added.push(f);
+      } catch (e) {
+        toastError(e);
+      }
+    }
+    if (added.length > 0 && !destroyed) {
+      files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
+      insertFiles(added, at);
+    }
+  }
+
+  async function attachDroppedPaths(paths: string[]) {
+    if (!paths.length || destroyed) return;
+    const first = paths[0].split(/[\\/]/).pop() ?? paths[0];
+    const fallback = first.replace(/\.[^.]+$/, '') || first;
+    const memoId = await ensureNoteId(fallback);
+    if (memoId === null || destroyed) return;
+    const added: MemoFile[] = [];
+    for (const p of paths) {
+      try {
+        const f = await api.addMemoFilePath(memoId, p);
+        if (destroyed) return;
+        if (f) added.push(f);
+      } catch (e) {
+        toastError(e);
+      }
+    }
+    if (added.length > 0 && !destroyed) {
+      files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
+      insertFiles(added);
+    }
+  }
+
+  function pickAttachFile() {
+    fileInput?.click();
+  }
+
+  function onFilePicked(e: Event & { currentTarget: HTMLInputElement }) {
+    const picked = e.currentTarget.files;
+    if (!picked || picked.length === 0) return;
+    const items = Array.from(picked).map((f) => ({ blob: f, name: f.name }));
+    e.currentTarget.value = '';
+    void attachBrowserFiles(items);
+  }
+
+  async function openFile(file: MemoFile) {
+    try {
+      await api.openMemoFile(file.id);
+      if (!isTauri) {
+        if (isHttp) {
+          const url = await api.memoFileUrl(file.id);
+          window.open(url, '_blank', 'noopener,noreferrer');
+        } else {
+          toast(t('Ouverture disponible dans l’application de bureau.'));
+        }
+      }
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function saveFile(file: MemoFile) {
+    try {
+      if (isTauri) {
+        const path = await api.saveMemoFile(file.id);
+        if (path) toast(t('Pièce jointe enregistrée.'));
+        return;
+      }
+      await api.saveMemoFile(file.id);
+      const url = await api.memoFileUrl(file.id);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name;
+      a.click();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function deleteFile(file: MemoFile) {
+    try {
+      await api.deleteMemoFile(file.id);
+      files = files.filter((x) => x.id !== file.id);
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  const attachmentHost: AttachmentHost = {
+    fileUrl: (fileId) => api.memoFileUrl(fileId),
+    open: (file) => void openFile(file),
+    save: (file) => void saveFile(file),
+    attachFiles: (items, at) => void attachBrowserFiles(items, at),
+    onDragState: (on) => (draggingOver = on),
+  };
 
   /**
    * The note was deleted elsewhere (another window, `steno`): nothing more is saved, and what it
@@ -230,6 +385,7 @@
       // unless several notes changed at once.
       if (forget) cited = null;
       void explainConfidential();
+      void loadFiles(m.id);
     });
   }
 
@@ -258,6 +414,7 @@
         memo = m;
         if (saver.follows(m.revision)) show({ title: m.title }, m.revision);
         else if (!saver.knows(m.revision)) reload();
+        void loadFiles(m.id);
       } else if (ev.write_id != null && ownWrites.has(ev.write_id)) {
         memo = m;
       } else {
@@ -288,6 +445,7 @@
     const editor = editorNow();
     if (editor) editor.setValue(v);
     else initialBody = v;
+    externalLinks = scanExternalLinks(v);
   }
 
   function left(f: MemoField) {
@@ -355,15 +513,21 @@
       bodyEditor?.focus();
     });
     const offGuard = setLeaveGuard(leaving);
+    const offDrop = registerMemoDrop({
+      onDrag: (on) => (draggingOver = on),
+      onDrop: (paths) => void attachDroppedPaths(paths),
+    });
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
     document.addEventListener('visibilitychange', onvisibilitychange);
     window.addEventListener('focus', back);
     return () => {
       offGuard();
+      offDrop();
       off();
       offMeetings();
       clearTimeout(citedRefresh);
+      clearTimeout(linksTimer);
       document.removeEventListener('visibilitychange', onvisibilitychange);
       window.removeEventListener('focus', back);
     };
@@ -513,6 +677,18 @@
     }
   }
 
+  async function exportArchive() {
+    await saver.save();
+    if (saver.id === null) return;
+    try {
+      const path = await api.saveMemoArchive(saver.id);
+      if (path) toast(t('Archive enregistrée.'));
+      else if (!isTauri) toast(t('Export en archive disponible dans l’application de bureau.'));
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   const menuItems = $derived([
     {
       label: t('Exporter en Markdown'),
@@ -522,6 +698,9 @@
         if (md !== null) downloadText(`${slug(label(), t('note'))}.md`, md, 'text/markdown');
       },
     },
+    ...(files.length > 0
+      ? [{ label: t('Exporter avec les pièces jointes (.zip)'), icon: 'download', action: exportArchive }]
+      : []),
     {
       label: t('Copier'),
       icon: 'copy',
@@ -543,7 +722,7 @@
   }
 </script>
 
-<section class="editor" aria-label={t('Détail de la note')}>
+<section class="editor" class:dropping={draggingOver} aria-label={t('Détail de la note')}>
   {#if missing}
     <div class="empty full">
       <Icon name="notes" size={26} stroke={1.5} />
@@ -625,23 +804,66 @@
         <span class="grow">{t('Note presque pleine : {n} % de la taille maximale (1 Mo).', { n: fullPercent })}</span>
       </div>
     {/if}
-    <FormatBar view={bodyView} />
+    <input
+      bind:this={fileInput}
+      type="file"
+      multiple
+      class="sr-only"
+      tabindex="-1"
+      aria-hidden="true"
+      data-memo-file-input
+      onchange={onFilePicked}
+    />
+    <FormatBar view={bodyView} onattach={pickAttachFile} />
+    {#if draggingOver}
+      <div class="drop-banner" role="status" aria-live="polite">
+        <Icon name="paperclip" size={14} />
+        <span>{t('Déposez vos fichiers pour les joindre à cette note')}</span>
+      </div>
+    {/if}
     <NoteEditor
       bind:this={bodyEditor}
       value={initialBody}
       label={t('Texte de la note')}
       placeholder={t('Écrivez votre note…')}
-      onchange={() => saver.typed()}
+      onchange={bodyChanged}
       onblur={() => left('body')}
       onview={(v) => (bodyView = v)}
       references={host}
+      attachments={attachmentHost}
+      {files}
+      onAttachFile={pickAttachFile}
     />
+    {#if files.length > 0 || externalLinks.length > 0}
+      <footer class="cited">
+        <MemoAttachments
+          {files}
+          links={externalLinks}
+          oninsert={(file) => insertFiles([file])}
+          onopen={(file) => void openFile(file)}
+          onsave={(file) => void saveFile(file)}
+          ondelete={deleteFile}
+          onattach={pickAttachFile}
+        />
+      </footer>
+    {/if}
     {#if memo}<footer class="cited"><Backlinks kind="note" target={String(memo.id)} /></footer>{/if}
   {/if}
 </section>
 
 <style>
   .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
+  .editor.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
+  .drop-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 28px;
+    font-size: var(--fs-meta);
+    color: var(--accent-text);
+    background: var(--accent-soft-2);
+    border-bottom: 1px solid var(--accent-line);
+  }
   .ehead { padding: 20px 28px 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
   .mtitle {
     min-width: 0;

@@ -511,5 +511,13 @@ const en: Record<string, string> = {
   'Autorisation Accessibilité nécessaire': 'Accessibility permission needed',
   'Sous Windows, un appui seul sur Alt ou sur Windows ouvre le menu de l’app ou le menu Démarrer.': 'On Windows, a lone press of Alt or Windows opens the app’s menu bar or the Start menu.',
   'Fn deux fois ne marche que sur Mac.': 'Fn twice only works on a Mac.',
+  // Note attachments (#1095)
+  'Pièces jointes des notes': 'Note attachments',
+  'Fichiers stockés sur cet ordinateur dans le dossier des données. Jamais inclus dans les sauvegardes automatiques.': 'Files stored on this computer in the data folder. Never included in automatic backups.',
+  'Calcul…': 'Calculating…',
+  'Aucune pièce jointe (0 o)': 'No attachment (0 B)',
+  '{count} · {size}': '{count} · {size}',
+  '{n} fichier': '{n} file',
+  '{n} fichiers': '{n} files',
 };
 export default en;

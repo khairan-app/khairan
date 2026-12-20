@@ -141,7 +141,7 @@
 
   const groups = $derived(groupHits(hits));
   const meetingGroups = $derived(groups.filter((g) => g.kind === 'meeting'));
-  const memoHits = $derived(hits.filter((h) => h.kind === 'memo').length);
+  const memoHits = $derived(hits.filter((h) => h.kind === 'memo' || h.kind === 'memo_file').length);
   // The dates are those of the meetings found, not of the notes.
   const range = $derived(dateRange(meetingGroups));
   /** « in 2 meetings », « in 1 meeting and the notes »: where the results are. */
@@ -255,8 +255,8 @@
           {#each g.hits as h, i (i)}
             <li>
               <a class="hit" href={href(hitPath(h))}>
-                <span class="kind" class:rep={h.kind !== 'segment'}>{h.kind === 'report' ? t('Compte rendu') : h.kind === 'note' || h.kind === 'memo' ? t('Note') : h.kind === 'extract' ? t('Extrait') : h.ts ? time(h.ts) : t('Transcription')}</span>
-                <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong> {/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
+                <span class="kind" class:rep={h.kind !== 'segment'}>{h.kind === 'report' ? t('Compte rendu') : h.kind === 'note' || h.kind === 'memo' ? t('Note') : h.kind === 'memo_file' ? t('Pièce jointe') : h.kind === 'extract' ? t('Extrait') : h.ts ? time(h.ts) : t('Transcription')}</span>
+                <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong> {:else if h.kind === 'memo_file'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong>{#if h.file_name} <span class="mfile">· {h.file_name}</span>{/if} {/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
               </a>
             </li>
           {/each}

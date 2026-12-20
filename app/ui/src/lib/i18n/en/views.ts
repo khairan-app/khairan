@@ -898,6 +898,13 @@ const en: Record<string, string> = {
   'Créer la note « {title} »': 'Create the note “{title}”',
   'Mettre à jour les titres': 'Update titles',
   'Titres mis à jour : {n}': 'Titles updated: {n}',
+  // Note attachments (#1095)
+  'Ouverture disponible dans l’application de bureau.': 'Opening is available in the desktop app.',
+  'Pièce jointe enregistrée.': 'Attachment saved.',
+  'Archive enregistrée.': 'Archive saved.',
+  'Export en archive disponible dans l’application de bureau.': 'Archive export is available in the desktop app.',
+  'Exporter avec les pièces jointes (.zip)': 'Export with attachments (.zip)',
+  'Déposez vos fichiers pour les joindre à cette note': 'Drop files to attach them to this note',
   'Aucun titre à mettre à jour.': 'No title to update.',
   '« {label} »': '“{label}”',
   'Confidentielle : cite {refs}': 'Confidential: cites {refs}',

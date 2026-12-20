@@ -160,3 +160,55 @@ test('notes: two pages on one note, a change made in one is never written over b
     await page.request.post('/api/invoke/delete_memo', { data: { id } });
   }
 });
+
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
+
+test('notes: attachments load through /api/files, survive reload, appear in Search and Privacy usage (#1095)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  let memoId: number | null = null;
+  try {
+    await go(page, '/notes/new');
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    const body = editor.getByRole('textbox', { name: 'Texte de la note' });
+    await expect(body).toBeFocused();
+
+    await editor.locator('[data-memo-file-input]').setInputFiles([
+      { name: 'phare.png', mimeType: 'image/png', buffer: PNG_1X1 },
+      { name: 'annexe-phare.txt', mimeType: 'text/plain', buffer: Buffer.from('Inventaire complet des lentilles Fresnel') },
+    ]);
+    await expect(page).toHaveURL(/#\/notes\/\d+/);
+    memoId = Number(/notes\/(\d+)/.exec(page.url())![1]);
+
+    // Wait for the body with the inserted references to be saved, then reload.
+    await expect.poll(async () => (await invoke('get_memo', { id: memoId })).body).toContain('](steno:file/');
+    await page.reload();
+
+    const reloadedBody = main(page).getByRole('textbox', { name: 'Texte de la note' });
+    const img = reloadedBody.locator('.cm-file-block img');
+    await expect(img).toBeVisible();
+    await expect.poll(async () => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === 1)).toBe(true);
+    await expect(reloadedBody.locator('.cm-file-chip')).toContainText('annexe-phare.txt');
+
+    // Search finds the attached text file under Notes.
+    await go(page, '/search');
+    await page.getByLabel('Rechercher dans toutes les réunions').fill('lentilles Fresnel');
+    await page.keyboard.press('Enter');
+    const hit = page.locator('a.hit', { hasText: 'annexe-phare.txt' });
+    await expect(hit).toBeVisible();
+    await expect(hit).toContainText('Pièce jointe');
+
+    // Settings → Privacy shows non-zero attachment usage.
+    await go(page, '/settings?section=privacy');
+    await expect(main(page).locator('[data-memo-files-usage]')).toContainText('2 fichiers');
+  } finally {
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+  }
+});

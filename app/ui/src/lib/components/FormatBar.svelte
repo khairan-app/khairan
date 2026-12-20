@@ -7,7 +7,7 @@
   import { insertLink, insertTable, setBlock, toggleMark, type StateCommand } from '../editor/format';
   import Icon from './Icon.svelte';
 
-  let { view, compact = false }: { view: EditorView | null; compact?: boolean } = $props();
+  let { view, compact = false, onattach }: { view: EditorView | null; compact?: boolean; onattach?: () => void } = $props();
 
   type Button = { label: string; key?: string; glyph?: string; icon?: string; command: StateCommand };
 
@@ -49,6 +49,17 @@
       {#if b.icon}<Icon name={b.icon} size={14} />{:else}<span aria-hidden="true" class:ordered={b.label === t('Liste numérotée')}>{b.glyph}</span>{/if}
     </button>
   {/each}
+  {#if onattach}
+    <span class="fsep" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="fbtn"
+      aria-label={t('Joindre un fichier')}
+      title={t('Joindre un fichier')}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={onattach}
+    ><Icon name="paperclip" size={14} /></button>
+  {/if}
 </div>
 
 <style>
@@ -71,6 +82,7 @@
     cursor: pointer;
   }
   .fbtn:hover { background: var(--hover); color: var(--text); }
+  .fsep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
   .bold { font-weight: 700; }
   .italic { font-style: italic; }
   .strike { text-decoration: line-through; }

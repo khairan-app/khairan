@@ -5,13 +5,15 @@
   // `onchange` carries no text: the caller reads it with `getValue()` when it needs it (a save),
   // never at every key, which would copy a large note each time.
   import { onMount, untrack } from 'svelte';
-  import { Prec, type Text } from '@codemirror/state';
+  import { EditorSelection, Prec, type Text } from '@codemirror/state';
   import { keymap, type EditorView } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
+  import { attachments, setAttachments, type AttachmentHost } from '../editor/attachments';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
   import { refreshReferences, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
+  import type { MemoFile } from '../types';
 
   let {
     value,
@@ -21,6 +23,9 @@
     onblur,
     onview,
     references: referenceHost,
+    attachments: attachmentHost,
+    files = [],
+    onAttachFile,
   }: {
     value: string;
     label: string;
@@ -30,6 +35,12 @@
     onview?: (view: EditorView | null) => void;
     /** What references need from the page (read once); without it, no chips and no `[[` menu. */
     references?: ReferenceHost;
+    /** What attachments need from the page (read once); without it, no image blocks or file chips. */
+    attachments?: AttachmentHost;
+    /** Files attached to this note (kept in sync with the editor state). */
+    files?: readonly MemoFile[];
+    /** When given, the `/` menu offers « Joindre un fichier… ». */
+    onAttachFile?: () => void;
   } = $props();
 
   let host: HTMLDivElement;
@@ -39,6 +50,8 @@
 
   onMount(() => {
     const refs = untrack(() => referenceHost);
+    const att = untrack(() => attachmentHost);
+    const attachAction = untrack(() => onAttachFile);
     view = createNoteEditor(host, {
       doc: untrack(() => value),
       label: untrack(() => label),
@@ -48,8 +61,17 @@
       // The live preview only hands over web addresses (http and https), as `openExternal` does.
       openLink: (url) => void openExternal(url),
       // Above the default keymap, which binds Mod-i to "select parent syntax".
-      extensions: [Prec.high(keymap.of(formatKeymap)), noteAutocomplete(refs), ...(refs ? [references(refs)] : [])],
+      extensions: [
+        Prec.high(keymap.of(formatKeymap)),
+        noteAutocomplete(refs, attachAction ? { attachFile: attachAction } : undefined),
+        ...(refs ? [references(refs)] : []),
+        ...(att ? [attachments(att)] : []),
+      ],
     });
+    if (att) {
+      const initial = untrack(() => files);
+      if (initial.length > 0) view.dispatch({ effects: setAttachments.of(initial) });
+    }
     // The app's discreet scrollbars, as the textarea had.
     view.scrollDOM.classList.add('scroll');
     onview?.(view);
@@ -71,6 +93,13 @@
       view?.destroy();
       view = null;
     };
+  });
+
+  $effect(() => {
+    const current = files;
+    if (view && untrack(() => attachmentHost)) {
+      view.dispatch({ effects: setAttachments.of(current) });
+    }
   });
 
   export function focus(): void {
@@ -116,6 +145,31 @@
    */
   export function setValue(text: string): void {
     if (view) replaceDoc(view, text);
+  }
+
+  /**
+   * Inserts `text` at `at` (or the current cursor/selection when omitted), places the caret after
+   * it and focuses the editor. For block Markdown (standalone images), puts it on its own line.
+   */
+  export function insertText(text: string, options: { at?: number; block?: boolean } = {}): void {
+    if (!view) return;
+    const doc = view.state.doc;
+    const from = options.at !== undefined ? Math.max(0, Math.min(options.at, doc.length)) : view.state.selection.main.from;
+    const to = options.at !== undefined ? from : view.state.selection.main.to;
+    let insert = text;
+    if (options.block) {
+      const lineBefore = doc.lineAt(from);
+      const needsLead = from > lineBefore.from && lineBefore.text.slice(0, from - lineBefore.from).trim() !== '';
+      const lineAfter = doc.lineAt(to);
+      const needsTrail = to < lineAfter.to && lineAfter.text.slice(to - lineAfter.from).trim() !== '';
+      insert = `${needsLead ? '\n' : ''}${text}${needsTrail ? '\n' : '\n'}`;
+    }
+    view.dispatch({
+      changes: { from, to, insert },
+      selection: EditorSelection.cursor(from + insert.length),
+      scrollIntoView: true,
+    });
+    view.focus();
   }
 </script>
 

@@ -2202,9 +2202,18 @@ export function createMockBackend(): Backend {
     },
     // A dropped file's path, the "Save as…" window and the default app are the app's (as `steno serve`).
     add_memo_file_path: () => null,
-    save_memo_file: () => null,
-    open_memo_file: () => null,
-    save_memo_archive: () => null,
+    save_memo_file: (a) => {
+      if (!memoFiles.some((x) => x.id === Number(a.id))) throw 'Pièce jointe introuvable.';
+      return null;
+    },
+    open_memo_file: (a) => {
+      if (!memoFiles.some((x) => x.id === Number(a.id))) throw 'Pièce jointe introuvable.';
+      return null;
+    },
+    save_memo_archive: (a) => {
+      if (!memos.some((x) => x.id === Number(a.id))) throw 'Note introuvable.';
+      return null;
+    },
     delete_memo_file: (a) => {
       const f = memoFiles.find((x) => x.id === Number(a.id));
       if (!f) throw 'Pièce jointe introuvable.';
@@ -4044,6 +4053,11 @@ export function createMockBackend(): Backend {
     },
     async audioUrl(meetingId) {
       return silentWavUrl(Math.min(audioOf(meetingId).duration_s || 60, 1_800));
+    },
+    async memoFileUrl(id) {
+      const f = memoFiles.find((x) => x.id === id);
+      if (!f) throw 'Pièce jointe introuvable.';
+      return `data:${f.mime};base64,${f.data}`;
     },
   };
 

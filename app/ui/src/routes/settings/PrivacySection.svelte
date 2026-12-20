@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import { api } from '../../lib/api';
-  import type { Settings } from '../../lib/types';
+  import type { MemoFilesUsage, Settings } from '../../lib/types';
+  import { formatBytes } from '../../lib/format';
   import { confirmDialog, copyText, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { clearOpened } from '../../lib/opened.svelte';
@@ -11,9 +13,17 @@
   import NumberInput from '../../lib/components/NumberInput.svelte';
   import { defaultConsentMessage } from '../../lib/listening';
   import { participantNotice } from '../../lib/participantNotice';
-  import { t } from '../../lib/i18n.svelte';
+  import { t, tn } from '../../lib/i18n.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
+  let filesUsage = $state<MemoFilesUsage | null>(null);
+
+  onMount(() => {
+    void api.memoFilesUsage().then(
+      (u) => (filesUsage = u),
+      () => {},
+    );
+  });
 
   // Read from the settings, so that "Annuler" also brings the switch back (#472).
   const keepForever = $derived(settings.privacy.transcript_retention_days === null);
@@ -58,6 +68,7 @@
     }))) return;
     try {
       await api.deleteAllData();
+      filesUsage = { files: 0, bytes: 0 };
       // The meetings remembered for the palette: their ids hold their dates and titles.
       clearOpened();
       // The home's draft, kept locally: user text too.
@@ -113,6 +124,17 @@
 <SettingsRow label={t('Réunions confidentielles')} hint={t('Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni corrélation, ni question, ni export automatique.')}>
     <label class="check toggle"><span>{t('Compte rendu local pour les réunions confidentielles')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.privacy.confidential_local_summary} /></label>
     <p class="small faint">{t('Rédigé sur cet ordinateur par l’IA locale, jamais par l’agent IA choisi. Il faut un modèle téléchargé (Réglages → Agent IA → IA locale) ; sinon, pas de compte rendu.')}</p>
+</SettingsRow>
+<SettingsRow label={t('Pièces jointes des notes')} hint={t('Fichiers stockés sur cet ordinateur dans le dossier des données. Jamais inclus dans les sauvegardes automatiques.')}>
+    <p class="small tnum" data-memo-files-usage>
+      {#if filesUsage === null}
+        {t('Calcul…')}
+      {:else if filesUsage.files === 0}
+        {t('Aucune pièce jointe (0 o)')}
+      {:else}
+        {t('{count} · {size}', { count: tn(filesUsage.files, '{n} fichier', '{n} fichiers'), size: formatBytes(filesUsage.bytes) })}
+      {/if}
+    </p>
 </SettingsRow>
 <SettingsRow label={t('Tout supprimer')} class="danger-zone">
     <p class="muted small">{t('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')}</p>

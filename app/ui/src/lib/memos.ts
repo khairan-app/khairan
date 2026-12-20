@@ -195,6 +195,8 @@ export type MemoAutosaveIo = {
    * resolved ([`keepMine`], [`takeTheirs`]).
    */
   conflict?: (on: boolean) => void;
+  /** Whether the note has attached files (#1095): leaving it with blank text never deletes it. */
+  hasFiles?: () => boolean;
 };
 
 /**
@@ -337,6 +339,43 @@ export class MemoAutosave {
    * The editor goes away: the text is written, or the note deleted if the user emptied it. In a
    * conflict, neither: the note keeps the version saved elsewhere.
    */
+  /**
+   * Ensures the note exists in the database and returns its id (used before attaching a file to a
+   * brand-new note, #1095). Serialized with normal saves so the note is never created twice.
+   * When the note is still blank, creates it with `fallbackTitle` (the core refuses blank notes).
+   */
+  ensureCreated(fallbackTitle: string): Promise<number | null> {
+    clearTimeout(this.timer);
+    return this.run(async () => {
+      if (this.done || this.removed) return null;
+      if (this.id !== null) return this.id;
+      if (!this.creates) return null;
+      const current = this.io.read();
+      const text: MemoText = blankMemo(current)
+        ? { title: fallbackTitle.trim() || t('Sans titre'), body: '' }
+        : current;
+      try {
+        const m = await this.io.create(text);
+        this.createFailed = false;
+        this.id = m.id;
+        this.saved = { ...text };
+        this.revision = m.revision;
+        this.later = {};
+        this.succeeded();
+        this.io.stored(m, true, FIELDS);
+        return m.id;
+      } catch (e) {
+        this.createFailed = true;
+        this.failedWrite(e);
+        return null;
+      }
+    });
+  }
+
+  /**
+   * Leaves the editor: saves what has not been saved yet, or deletes a note the user emptied
+   * (unless it still has attached files, #1095). Nothing is written after.
+   */
   leave(): Promise<void> {
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
@@ -345,7 +384,7 @@ export class MemoAutosave {
       if (this.conflicting) {
         // Nothing written over the other version (the user was asked before leaving).
       } else if (!blankMemo(this.io.read())) await this.write();
-      else if (this.id !== null && this.touched) {
+      else if (this.id !== null && this.touched && !this.io.hasFiles?.()) {
         // Not something the user asked for in so many words: a failure (already deleted
         // elsewhere) is not reported.
         await this.io.remove(this.id).catch(() => {});

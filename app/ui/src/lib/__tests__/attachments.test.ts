@@ -1,0 +1,359 @@
+// Unit tests for note attachments (#1095): address parsing, Markdown formatting, bare URL paste,
+// external link scanning, clipboard screenshot naming, byte formatting, search grouping, drop
+// routing, CodeMirror image block & file chip widgets (including the owner check), and
+// MemoAutosave's empty-note protection & creation queue.
+import { describe, expect, it, vi } from 'vitest';
+import { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { markdown } from '@codemirror/lang-markdown';
+import {
+  attachments,
+  clipboardFileName,
+  setAttachments,
+  type AttachmentHost,
+} from '../editor/attachments';
+import { formatBytes } from '../format';
+import { groupHits, hitPath } from '../group';
+import { dispatchMemoDrag, dispatchMemoDrop, memoDropActive, registerMemoDrop } from '../memoDrop.svelte';
+import { MemoAutosave, type MemoAutosaveIo } from '../memos';
+import {
+  fileMarkdown,
+  parseFileAddress,
+  pastedUrlMarkdown,
+  scanExternalLinks,
+  scanFileReferences,
+} from '../references';
+import type { Memo, MemoFile, SearchHit } from '../types';
+
+const sampleFile = (overrides: Partial<MemoFile> = {}): MemoFile => ({
+  id: 1,
+  memo_id: 10,
+  name: 'schema.png',
+  mime: 'image/png',
+  size: 2048,
+  added_at: '2026-11-26T10:00:00Z',
+  inline: true,
+  ...overrides,
+});
+
+describe('file addresses and helpers', () => {
+  it('parses valid steno:file/<id> addresses and rejects invalid ones', () => {
+    expect(parseFileAddress('steno:file/1')).toBe(1);
+    expect(parseFileAddress('steno:file/42099')).toBe(42099);
+    expect(parseFileAddress('steno:file/0')).toBeNull();
+    expect(parseFileAddress('steno:file/01')).toBeNull();
+    expect(parseFileAddress('steno:file/-3')).toBeNull();
+    expect(parseFileAddress('steno:file/abc')).toBeNull();
+    expect(parseFileAddress('steno:note/1')).toBeNull();
+    expect(parseFileAddress('https://example.test/1')).toBeNull();
+  });
+
+  it('scans steno:file references outside fenced and inline code', () => {
+    const body = [
+      'Voir [spec.pdf](steno:file/2) et ![capture](steno:file/1).',
+      'Dans du code : `[ignore](steno:file/3)`',
+      '```md',
+      '![ignore](steno:file/4)',
+      '```',
+      'Aussi [un \\[crochet\\]](steno:file/5).',
+    ].join('\n');
+    const refs = scanFileReferences(body);
+    expect(refs.map((r) => ({ id: r.fileId, embed: r.embed, label: r.label }))).toEqual([
+      { id: 2, embed: false, label: 'spec.pdf' },
+      { id: 1, embed: true, label: 'capture' },
+      { id: 5, embed: false, label: 'un [crochet]' },
+    ]);
+  });
+
+  it('builds Markdown for inline images and regular files', () => {
+    expect(fileMarkdown(sampleFile({ id: 3, name: 'diagram [v2].png', inline: true }))).toBe(
+      '![diagram \\[v2\\].png](steno:file/3)',
+    );
+    expect(fileMarkdown(sampleFile({ id: 4, name: 'contrat.pdf', inline: false }))).toBe(
+      '[contrat.pdf](steno:file/4)',
+    );
+  });
+
+  it('turns pasted bare http(s) URLs into [domain](url) without fetching', () => {
+    expect(pastedUrlMarkdown('https://www.example.test/guide/intro')).toBe(
+      '[example.test](https://www.example.test/guide/intro)',
+    );
+    expect(pastedUrlMarkdown('  http://docs.nova.test/a(1)  ')).toBe(
+      '[docs.nova.test](http://docs.nova.test/a%281%29)',
+    );
+    expect(pastedUrlMarkdown('deux mots https://example.test')).toBeNull();
+    expect(pastedUrlMarkdown('steno:note/1')).toBeNull();
+    expect(pastedUrlMarkdown('javascript:alert(1)')).toBeNull();
+    expect(pastedUrlMarkdown('mailto:alex@example.test')).toBeNull();
+  });
+
+  it('scans external links outside code and deduplicates by URL', () => {
+    const body = [
+      'Lire [Doc Nova](https://www.nova.test/doc) et https://status.nova.test/live.',
+      'Encore [Doublon](https://www.nova.test/doc) et `https://ignore.test/inline`.',
+      '```',
+      'https://ignore.test/fence',
+      '```',
+      'Image distante ignorée : ![pic](https://cdn.nova.test/pic.png)',
+    ].join('\n');
+    expect(scanExternalLinks(body)).toEqual([
+      { label: 'Doc Nova', url: 'https://www.nova.test/doc', host: 'nova.test' },
+      { label: 'status.nova.test', url: 'https://status.nova.test/live', host: 'status.nova.test' },
+    ]);
+  });
+
+  it('formats byte sizes cleanly', () => {
+    expect(formatBytes(0)).toBe('0 o');
+    expect(formatBytes(512)).toBe('512 o');
+    expect(formatBytes(2048)).toBe('2 Ko');
+    expect(formatBytes(1_572_864)).toBe('1,5 Mo');
+    expect(formatBytes(2 * 1024 * 1024 * 1024)).toBe('2,0 Go');
+  });
+
+  it('names unnamed or generic clipboard screenshots and preserves explicit filenames', () => {
+    const now = new Date(2026, 10, 26, 14, 5, 9);
+    const unnamed = new Blob(['png'], { type: 'image/png' });
+    expect(clipboardFileName(unnamed, now)).toBe('capture-2026-11-26-140509.png');
+
+    const generic = new File(['png'], 'image.png', { type: 'image/png' });
+    expect(clipboardFileName(generic, now)).toBe('capture-2026-11-26-140509.png');
+
+    const named = new File(['png'], 'architecture.png', { type: 'image/png' });
+    expect(clipboardFileName(named, now)).toBe('architecture.png');
+  });
+});
+
+describe('search grouping for memo_file hits', () => {
+  it('groups memo_file hits under Notes and routes them to their note', () => {
+    const hit: SearchHit = {
+      kind: 'memo_file',
+      meeting_id: '',
+      title: 'Notes architecture',
+      started_at: '2026-11-26T10:00:00Z',
+      ts: null,
+      segment_id: null,
+      snippet: 'Budget validé pour la v2',
+      memo_id: 42,
+      file_id: 7,
+      file_name: 'budget.txt',
+    };
+    const groups = groupHits([hit]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].kind).toBe('memo');
+    expect(groups[0].id).toBe('memos');
+    expect(hitPath(hit)).toBe('/notes/42');
+  });
+});
+
+describe('memoDrop router', () => {
+  it('routes Tauri drag and drop events while a note editor is registered', () => {
+    expect(memoDropActive()).toBe(false);
+    const onDrag = vi.fn();
+    const onDrop = vi.fn();
+    const unregister = registerMemoDrop({ onDrag, onDrop });
+    expect(memoDropActive()).toBe(true);
+    expect(dispatchMemoDrag(true)).toBe(true);
+    expect(onDrag).toHaveBeenCalledWith(true);
+    expect(dispatchMemoDrop(['/tmp/a.png', '/tmp/b.pdf'])).toBe(true);
+    expect(onDrop).toHaveBeenCalledWith(['/tmp/a.png', '/tmp/b.pdf']);
+    unregister();
+    expect(memoDropActive()).toBe(false);
+    expect(dispatchMemoDrop(['/tmp/c.png'])).toBe(false);
+  });
+});
+
+describe('CodeMirror attachments extension', () => {
+  function mount(doc: string, files: MemoFile[], hostOverrides: Partial<AttachmentHost> = {}) {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const host: AttachmentHost = {
+      fileUrl: vi.fn(async (id) => `data:image/png;base64,img-${id}`),
+      open: vi.fn(),
+      save: vi.fn(),
+      attachFiles: vi.fn(),
+      onDragState: vi.fn(),
+      ...hostOverrides,
+    };
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        extensions: [markdown(), attachments(host)],
+      }),
+    });
+    view.dispatch({ effects: setAttachments.of(files) });
+    return {
+      view,
+      host,
+      cleanup: () => {
+        view.destroy();
+        parent.remove();
+      },
+    };
+  }
+
+  it('renders owned inline images as block widgets and non-image files as chips', async () => {
+    const img = sampleFile({ id: 1, name: 'schema.png', inline: true, size: 4096 });
+    const pdf = sampleFile({ id: 2, name: 'spec.pdf', mime: 'application/pdf', inline: false, size: 10240 });
+    const { view, host, cleanup } = mount('![schema.png](steno:file/1)\nVoir [spec.pdf](steno:file/2)', [img, pdf]);
+    try {
+      const block = view.dom.querySelector('.cm-file-block') as HTMLElement | null;
+      expect(block).not.toBeNull();
+      expect(block?.dataset.fileId).toBe('1');
+      expect(host.fileUrl).toHaveBeenCalledWith(1);
+
+      const chip = view.dom.querySelector('.cm-file-chip') as HTMLElement | null;
+      expect(chip).not.toBeNull();
+      expect(chip?.dataset.fileId).toBe('2');
+      expect(chip?.textContent).toContain('spec.pdf');
+      expect(chip?.textContent).toContain('10 Ko');
+      expect(chip?.classList.contains('cm-file-deleted')).toBe(false);
+
+      // Clicking the chip opens the file; Mod-click edits raw Markdown instead.
+      chip?.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      expect(host.open).toHaveBeenCalledWith(pdf);
+      (host.open as ReturnType<typeof vi.fn>).mockClear();
+
+      chip?.dispatchEvent(new MouseEvent('mousedown', { button: 0, metaKey: true, bubbles: true, cancelable: true }));
+      expect(host.open).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('enforces the owner check: unknown or other-note file ids never load images or open', () => {
+    const owned = sampleFile({ id: 1, name: 'mine.png', inline: true });
+    const { view, host, cleanup } = mount('![secret.png](steno:file/999)\n[autre.pdf](steno:file/888)', [owned]);
+    try {
+      expect(view.dom.querySelector('.cm-file-block')).toBeNull();
+      expect(host.fileUrl).not.toHaveBeenCalled();
+      const chips = view.dom.querySelectorAll('.cm-file-chip.cm-file-deleted');
+      expect(chips.length).toBe(2);
+      expect(chips[0].textContent).toContain('Supprimé');
+      chips[0].dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      expect(host.open).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('turns a pasted bare URL outside code into [domain](url), leaving code untouched', () => {
+    const { view, cleanup } = mount('Voir  et `code ` et ``', []);
+    try {
+      const paste = (pos: number, text: string) => {
+        view.dispatch({ selection: { anchor: pos } });
+        const dt = {
+          items: [],
+          files: [],
+          getData: (type: string) => (type === 'text/plain' ? text : ''),
+        } as unknown as DataTransfer;
+        const ev = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+        Object.defineProperty(ev, 'clipboardData', { value: dt });
+        view.contentDOM.dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+
+      expect(paste(5, 'https://www.example.test/page')).toBe(true);
+      expect(view.state.doc.toString()).toContain('[example.test](https://www.example.test/page)');
+
+      // Inside inline code: our handler does not convert to `[domain](url)`.
+      const codePos = view.state.doc.toString().indexOf('`code `') + 6;
+      paste(codePos, 'https://www.example.test/raw');
+      expect(view.state.doc.toString()).not.toContain('[example.test](https://www.example.test/raw)');
+
+      // Between freshly typed empty backticks: not converted either.
+      const emptyCodePos = view.state.doc.toString().lastIndexOf('``') + 1;
+      paste(emptyCodePos, 'https://www.example.test/empty');
+      expect(view.state.doc.toString()).not.toContain('[example.test](https://www.example.test/empty)');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('attaches a pasted clipboard screenshot with a capture-… filename', () => {
+    const { view, host, cleanup } = mount('', []);
+    try {
+      const blob = new Blob(['fake-png'], { type: 'image/png' });
+      const dt = {
+        items: [{ kind: 'file', getAsFile: () => blob }],
+        files: [],
+        getData: () => '',
+      } as unknown as DataTransfer;
+      const ev = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(ev, 'clipboardData', { value: dt });
+      view.contentDOM.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+      expect(host.attachFiles).toHaveBeenCalledTimes(1);
+      const [attached] = (host.attachFiles as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(attached).toHaveLength(1);
+      expect(attached[0].name).toMatch(/^capture-\d{4}-\d{2}-\d{2}-\d{6}\.png$/);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe('MemoAutosave attachment safeguards', () => {
+  function makeMemo(id: number, title: string, body: string, revision = 1): Memo {
+    return {
+      id,
+      title,
+      body,
+      project_id: null,
+      confidential: false,
+      tags: [],
+      created_at: '2026-11-26T10:00:00Z',
+      updated_at: '2026-11-26T10:00:00Z',
+      source: 'typed',
+      revision,
+    };
+  }
+
+  it('does not delete an emptied note on leave when it still has attachments', async () => {
+    let current = { title: 'Note', body: 'Texte' };
+    const remove = vi.fn(async () => null);
+    const io: MemoAutosaveIo = {
+      read: () => current,
+      size: () => current.body.length,
+      create: async (t) => makeMemo(1, t.title, t.body),
+      update: async (id, p) => ({ ...makeMemo(id, p.title ?? '', p.body ?? '', 2), first_line: '', excerpt: '' }),
+      get: async (id) => makeMemo(id, current.title, current.body),
+      remove,
+      stored: vi.fn(),
+      failed: vi.fn(),
+      hasFiles: () => true,
+    };
+    const saver = new MemoAutosave(io, { creates: false });
+    saver.loaded(makeMemo(1, 'Note', 'Texte'));
+    current = { title: '', body: '' };
+    saver.typed();
+    await saver.leave();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('ensureCreated creates a blank note once with the fallback title', async () => {
+    const current = { title: '', body: '' };
+    const create = vi.fn(async (t: { title: string; body: string }) => makeMemo(7, t.title, t.body));
+    const stored = vi.fn();
+    const io: MemoAutosaveIo = {
+      read: () => current,
+      size: () => 0,
+      create,
+      update: async () => {
+        throw new Error('unexpected update');
+      },
+      get: async () => makeMemo(7, 'schema', ''),
+      remove: vi.fn(async () => null),
+      stored,
+      failed: vi.fn(),
+    };
+    const saver = new MemoAutosave(io, { creates: true });
+    const [a, b] = await Promise.all([saver.ensureCreated('schema'), saver.ensureCreated('second')]);
+    expect(a).toBe(7);
+    expect(b).toBe(7);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith({ title: 'schema', body: '' });
+    expect(stored).toHaveBeenCalledTimes(1);
+    await saver.leave();
+  });
+});

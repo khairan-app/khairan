@@ -17,7 +17,7 @@ import type { SyntaxNode } from '@lezer/common';
 import { t } from '../i18n.svelte';
 import { modKey } from '../platform';
 import { plainLine, READ_CHARS } from '../plainLine';
-import type { ScannedReference } from '../references';
+import { fileReferencesIn } from './attachments';
 import { chipTheme, referenceChip, referencesChanged, referencesIn } from './references';
 
 /**
@@ -114,8 +114,8 @@ function linkTarget(raw: string): string {
   return raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
 }
 
-/** The last of the sorted, disjoint `refs` that starts before `pos`, or `undefined`. */
-function lastBefore(refs: readonly ScannedReference[], pos: number): ScannedReference | undefined {
+/** The last of the sorted, disjoint items that starts before `pos`, or `undefined`. */
+function lastBefore<T extends { from: number }>(refs: readonly T[], pos: number): T | undefined {
   let lo = 0;
   let hi = refs.length;
   while (lo < hi) {
@@ -150,13 +150,19 @@ export function previewDecorations(
   // References, sorted and disjoint: the scanner decides where they are, not the syntax tree,
   // which reads `[a [b] c](…)` differently from the core.
   const refs = referencesIn(state, ranges);
+  // Attached-file references (`steno:file/<id>`) are rendered by `attachments.ts`, not `livePreview`.
+  const fileRefs = fileReferencesIn(state, ranges);
   const insideRef = (from: number, to: number) => {
     const r = lastBefore(refs, from + 1);
-    return !!r && to <= r.to;
+    if (r && to <= r.to) return true;
+    const f = lastBefore(fileRefs, from + 1);
+    return !!f && to <= f.to;
   };
   const overlapsRef = (from: number, to: number) => {
     const r = lastBefore(refs, to);
-    return !!r && r.to > from;
+    if (r && r.to > from) return true;
+    const f = lastBefore(fileRefs, to);
+    return !!f && f.to > from;
   };
   const out: Range<Decoration>[] = [];
   // A node across two ranges is entered twice: decorate it once.
@@ -197,7 +203,7 @@ export function previewDecorations(
       to: r.to,
       enter: (n) => {
         // A reference's own nodes (its link, the marks of its label) are the chip's business.
-        if (refs.length && insideRef(n.from, n.to)) return false;
+        if ((refs.length || fileRefs.length) && insideRef(n.from, n.to)) return false;
         const name = n.name;
         const heading = /^(ATX|Setext)Heading(\d)$/.exec(name);
         if (heading) {
@@ -368,7 +374,7 @@ export function livePreview(openLink: (url: string) => void): Extension {
         // On press, before the cursor moves into the line and shows it raw. The webview never
         // navigates: the label is a span, not an anchor.
         mousedown(e) {
-          if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.cm-ref')) return false;
+          if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.cm-ref, .cm-file-chip, .cm-file-block')) return false;
           const url = e.target.closest('.cm-link')?.getAttribute('data-url');
           if (url == null || !SAFE_LINK.test(url)) return false;
           e.preventDefault();
