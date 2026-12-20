@@ -2634,6 +2634,25 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
+    restore_note: (a) => {
+      const s = find(String(a.meetingId));
+      const listening = s.meeting.status === 'live';
+      const n: Note = {
+        id: nextIds.note(),
+        meeting_id: s.meeting.id,
+        ts: String(a.ts),
+        text: String(a.text),
+        source: a.source === 'voice' || a.source === 'shared' ? a.source : 'user',
+        at_s: typeof a.atS === 'number' ? a.atS : null,
+        kind: a.kind === 'mark' ? 'mark' : 'text',
+        // Never less private than asked: restored during an aside, it is private.
+        private: !!a.private || (listening && live.aside),
+      };
+      s.notes.push(n);
+      s.notes.sort((x, y) => x.ts.localeCompare(y.ts) || x.id - y.id);
+      emit('steno://notes', { meeting_id: s.meeting.id });
+      return clone(n);
+    },
     delete_note: (a) => {
       for (const s of meetings) {
         if (!s.notes.some((x) => x.id === a.id)) continue;

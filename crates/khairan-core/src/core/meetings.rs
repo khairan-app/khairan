@@ -6,6 +6,9 @@ use crate::events::CoreEvent;
 use crate::model::*;
 use anyhow::{Context, Result, bail};
 
+/// Longest text of a restored notepad line, in characters (as a line of a shared file).
+const MAX_RESTORED_NOTE_CHARS: usize = 20_000;
+
 impl Core {
     // ------------------------------------------------------------------ réunions
 
@@ -374,6 +377,46 @@ impl Core {
             bail!("la note est vide");
         }
         let n = self.inner.add_live_note(meeting_id, text.trim(), "user", NOTE_TEXT)?;
+        Ok(n)
+    }
+
+    /// Puts back a notepad line the user removed in the notepad and brought back with Undo: its
+    /// text, time, place on the transcript, kind and source as they were, so it keeps its place in
+    /// the notepad and in the summary. Never less private than asked: a line restored while an
+    /// aside is under way is private, whatever it was. `steno://notes` follows.
+    pub fn restore_note(&self, r: &RestoredNote) -> Result<Note> {
+        let text = crate::inbound::text::checked_block("note", &r.text, crate::inbound::text::Max::Chars(MAX_RESTORED_NOTE_CHARS))?;
+        let kind = match r.kind.as_str() {
+            NOTE_TEXT => NOTE_TEXT,
+            NOTE_MARK => NOTE_MARK,
+            _ => bail!("type de note inconnu"),
+        };
+        if kind == NOTE_TEXT && text.trim().is_empty() {
+            bail!("la note est vide");
+        }
+        let at = crate::inbound::date::rfc3339("ts", &r.ts)?;
+        crate::inbound::date::not_after("ts", at, jiff::Timestamp::now(), jiff::SignedDuration::from_hours(24))?;
+        if r.at_s.is_some_and(|t| !t.is_finite() || t < 0.0) {
+            bail!("horodatage invalide");
+        }
+        let source = match r.source.as_str() {
+            s @ ("user" | "voice" | "shared") => s,
+            _ => "user",
+        };
+        let aside = {
+            let st = self.inner.live_state.lock().unwrap_or_else(|e| e.into_inner());
+            st.meeting.as_ref().is_some_and(|m| m.id == r.meeting_id) && st.state != "idle" && st.aside
+        };
+        let n = self.inner.db.insert_note(&crate::db::NewNote {
+            meeting_id: &r.meeting_id,
+            text: &text,
+            source,
+            kind,
+            at_s: r.at_s,
+            private: r.private || aside,
+            ts: Some(&r.ts),
+        })?;
+        self.inner.emit(CoreEvent::Notes { meeting_id: r.meeting_id.clone() });
         Ok(n)
     }
 

@@ -7,7 +7,7 @@
   import { insertLink, insertTable, setBlock, toggleMark, type StateCommand } from '../editor/format';
   import Icon from './Icon.svelte';
 
-  let { view }: { view: EditorView | null } = $props();
+  let { view, compact = false }: { view: EditorView | null; compact?: boolean } = $props();
 
   type Button = { label: string; key?: string; glyph?: string; icon?: string; command: StateCommand };
 
@@ -32,7 +32,7 @@
   }
 </script>
 
-<div class="fbar" role="toolbar" aria-label={t('Mise en forme')}>
+<div class="fbar" class:compact role="toolbar" aria-label={t('Mise en forme')}>
   {#each buttons as b (b.label)}
     <button
       type="button"
@@ -53,6 +53,8 @@
 
 <style>
   .fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 24px; border-bottom: 1px solid var(--line); }
+  .fbar.compact { padding: 3px 6px; gap: 1px; }
+  .fbar.compact .fbtn { min-width: 24px; height: 22px; padding: 0 4px; }
   .fbtn {
     display: inline-flex;
     align-items: center;

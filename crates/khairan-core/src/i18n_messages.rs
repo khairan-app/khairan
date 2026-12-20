@@ -70,6 +70,8 @@ static TABLE: &[(&str, &str)] = &[
     ("réunion introuvable", "meeting not found"),
     ("le titre est vide", "the title is empty"),
     ("la note est vide", "the note is empty"),
+    ("type de note inconnu", "unknown note kind"),
+    ("horodatage invalide", "invalid time"),
     // Extracts (issue #947).
     ("choisissez au moins une phrase pour l'extrait", "choose at least one sentence for the extract"),
     ("un extrait a au plus {} phrases", "an extract has at most {} sentences"),

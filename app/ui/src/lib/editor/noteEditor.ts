@@ -2,9 +2,9 @@
 // nothing is converted, rendering is done by the live preview's decorations (`livePreview.ts`);
 // other modules add theirs through `extensions`.
 import { EditorState, Transaction, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
-import { LanguageSupport } from '@codemirror/language';
+import { Language, LanguageSupport } from '@codemirror/language';
 import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { indentListItem, outdentListItem, toggleTasks } from './format';
 import { livePreview } from './livePreview';
@@ -17,8 +17,14 @@ export type NoteEditorOptions = {
   placeholder: string;
   /** The text changed. It is not passed: serializing a large note at every key costs too much (read `state.doc` when needed). */
   onChange: () => void;
+  /** Optional full view update listener (not called for silent programmatic replacements). */
+  onUpdate?: (u: ViewUpdate) => void;
   onBlur: () => void;
   openLink: (url: string) => void;
+  /** Markdown language variant (`noteMarkdown` by default). */
+  language?: Language;
+  /** Extra attributes on `.cm-content` (defaults to `data-memo-body`). */
+  contentAttributes?: Record<string, string>;
   extensions?: Extension[];
 };
 
@@ -144,7 +150,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
       doc: o.doc,
       extensions: [
         // Not `markdown()`: it pulls the HTML, CSS and JavaScript grammars into the bundle.
-        new LanguageSupport(noteMarkdown, [pasteURLAsLink, parseToEnd]),
+        new LanguageSupport(o.language ?? noteMarkdown, [pasteURLAsLink, parseToEnd]),
         history(),
         keymap.of([
           ...markdownKeymap,
@@ -160,12 +166,14 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         ]),
         EditorView.lineWrapping,
         notePlaceholder(o.placeholder),
-        EditorView.contentAttributes.of({ 'aria-label': o.label, 'data-memo-body': '' }),
+        EditorView.contentAttributes.of({ 'aria-label': o.label, ...(o.contentAttributes ?? { 'data-memo-body': '' }) }),
         theme,
         livePreview(o.openLink),
         tablePreview(),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged && !silent.has(u.view)) o.onChange();
+          if (silent.has(u.view)) return;
+          if (u.docChanged) o.onChange();
+          o.onUpdate?.(u);
         }),
         EditorView.domEventHandlers({
           blur: () => {

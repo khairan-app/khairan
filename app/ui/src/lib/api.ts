@@ -478,6 +478,9 @@ export const api = {
   addNote: (meetingId: string, text: string) => call<Note>('add_note', { meetingId, text }),
   updateNote: (id: number, text: string) => call<null>('update_note', { id, text }),
   deleteNote: (id: number) => call<null>('delete_note', { id }),
+  /** Puts back a notepad line removed then brought back by Undo, with its time, kind and source. */
+  restoreNote: (meetingId: string, n: Pick<Note, 'text' | 'ts' | 'at_s' | 'kind' | 'private' | 'source'>) =>
+    call<Note>('restore_note', { meetingId, text: n.text, ts: n.ts, atS: n.at_s, kind: n.kind, private: n.private, source: n.source }),
   /** "Mark this moment" in the meeting being listened to (`meetingId`: the live meeting by default). */
   markMoment: (meetingId?: string) => call<Note>('mark_moment', { meetingId: meetingId ?? null }),
   // Extracts (issue #947): saved passages of a transcript.

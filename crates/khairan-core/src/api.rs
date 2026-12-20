@@ -66,6 +66,7 @@ pub const COMMANDS: &[&str] = &[
     "add_note",
     "update_note",
     "delete_note",
+    "restore_note",
     "mark_moment",
     "list_extracts",
     "create_extract",
@@ -497,6 +498,17 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "add_note" => ok(core.add_note(&a.s("meetingId")?, &a.s("text")?).map_err(e)?),
         "update_note" => ok(core.update_note(a.get("id")?, &a.s("text")?).map_err(e)?),
         "delete_note" => ok(core.delete_note(a.get("id")?).map_err(e)?),
+        "restore_note" => ok(core
+            .restore_note(&crate::model::RestoredNote {
+                meeting_id: a.s("meetingId")?,
+                text: a.s("text")?,
+                ts: a.s("ts")?,
+                at_s: a.opt("atS")?,
+                kind: a.s("kind")?,
+                private: a.get("private")?,
+                source: a.s("source")?,
+            })
+            .map_err(e)?),
         "mark_moment" => ok(core.mark_moment(a.opt::<String>("meetingId")?.as_deref()).map_err(e)?),
         "list_extracts" => ok(core.list_extracts(a.opt::<String>("meetingId")?.as_deref(), a.opt("projectId")?).map_err(e)?),
         "create_extract" => {

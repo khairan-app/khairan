@@ -697,6 +697,16 @@ fn ids_of(targets: &[&str], after_slash: bool) -> Vec<i64> {
 }
 
 /// [`Db::lookup_links`] on one connection: one query per kind, none per link.
+/// Whether `text` (a notepad line) cites something confidential now, or gone: the rule of
+/// [`crate::export::hide_confidential_references`], read on this connection.
+pub(super) fn cites_hidden(c: &Connection, text: &str) -> rusqlite::Result<bool> {
+    let refs: Vec<LinkRef> = references(text).into_iter().map(|r| r.link).filter(|l| l.kind != LinkKind::Person).collect();
+    if refs.is_empty() {
+        return Ok(false);
+    }
+    Ok(lookup(c, &refs)?.iter().any(|r| r.confidential || r.status == LinkStatus::Deleted))
+}
+
 fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink>> {
     let mut seen: HashMap<(LinkKind, String), Seen> = HashMap::new();
 

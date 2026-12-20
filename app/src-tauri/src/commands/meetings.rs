@@ -197,6 +197,24 @@ pub(crate) fn update_note(window: tauri::WebviewWindow, st: State<'_, AppState>,
     st.core.update_note(id, &text).map_err(er)
 }
 
+/// The notepad's Undo putting back a line it removed, as it was.
+#[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "the command's arguments, as the contract lists them")]
+pub(crate) fn restore_note(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    text: String,
+    ts: String,
+    at_s: Option<f64>,
+    kind: String,
+    private: bool,
+    source: String,
+) -> R<Note> {
+    main_window_only(&window)?;
+    st.core.restore_note(&RestoredNote { meeting_id, text, ts, at_s, kind, private, source }).map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn delete_note(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
     main_window_only(&window)?;

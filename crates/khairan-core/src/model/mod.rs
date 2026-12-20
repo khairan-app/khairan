@@ -391,6 +391,18 @@ pub struct ExtractSuggestion {
     pub sentences: Vec<ExtractSentence>,
 }
 
+/// A notepad line to put back as it was (`restore_note`): what a [`Note`] held, without its id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoredNote {
+    pub meeting_id: String,
+    pub text: String,
+    pub ts: String,
+    pub at_s: Option<f64>,
+    pub kind: String,
+    pub private: bool,
+    pub source: String,
+}
+
 /// `Note::kind` of a line of text.
 pub const NOTE_TEXT: &str = "text";
 /// `Note::kind` of a "mark this moment" line: `at_s` is the point, the text an optional label.
@@ -704,6 +716,10 @@ pub struct MeetingFilter {
     pub no_project: Option<bool>,
     /// Meetings with this tag only (compared without case; empty: no filter).
     pub tag: Option<String>,
+    /// Public view (MCP, agents): leaves out confidential meetings and notepad lines that cite a
+    /// confidential or deleted item.
+    #[serde(skip)]
+    pub public_only: bool,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }

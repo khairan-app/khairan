@@ -293,10 +293,15 @@ impl Db {
         })
     }
 
-    /// The notes that may leave the user's own view (summary, exports, shared files, MCP): without
-    /// those typed during an aside, nor empty lines.
-    pub fn public_notes(&self, meeting_id: &str) -> Result<Vec<Note>> {
-        Ok(self.notes(meeting_id)?.into_iter().filter(|n| !n.private && (n.is_mark() || !n.text.trim().is_empty())).collect())
+    /// The notes that may leave the user's own view (summary, exports, shared files, MCP, live
+    /// answers): without those typed during an aside, nor empty lines, and with each reference to
+    /// something confidential or gone read as « (élément confidentiel) » in `lang`
+    /// (`export::hide_confidential_references`).
+    pub fn public_notes(&self, meeting_id: &str, lang: &str) -> Result<Vec<Note>> {
+        let mut notes: Vec<Note> =
+            self.notes(meeting_id)?.into_iter().filter(|n| !n.private && (n.is_mark() || !n.text.trim().is_empty())).collect();
+        crate::export::hide_confidential_references(self, &mut notes, lang)?;
+        Ok(notes)
     }
 
     /// Where `now` falls on the transcript's timeline of a meeting being listened to (the base of

@@ -641,6 +641,7 @@ pub fn run() {
             commands::keep_extract_suggestion,
             commands::dismiss_extract_suggestion,
             commands::update_note,
+            commands::restore_note,
             commands::delete_note,
             commands::regenerate_report,
             commands::get_meeting_context,

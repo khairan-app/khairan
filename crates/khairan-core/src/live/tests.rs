@@ -996,7 +996,7 @@ async fn crashed_meeting_keeps_its_notes() {
             ("Aparté".into(), "text".into(), Some(2401.0), true),
         ]
     );
-    assert_eq!(core.db().public_notes(&m.id).unwrap().len(), 3);
+    assert_eq!(core.db().public_notes(&m.id, "fr").unwrap().len(), 3);
     std::fs::remove_dir_all(cache).unwrap();
 }
 

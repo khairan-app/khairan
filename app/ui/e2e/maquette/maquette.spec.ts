@@ -331,7 +331,7 @@ test.describe('réunions', () => {
 
     await detail.locator('#notes-title').scrollIntoViewIfNeeded();
     await expect(detail.locator('#notes-title')).toBeInViewport();
-    await expect(detail.getByLabel('Nouvelle note')).toBeVisible();
+    await expect(detail.getByRole('textbox', { name: 'Notes de la réunion' })).toBeVisible();
 
     // The Transcription toggle works from the keyboard.
     await expect(transcript).toBeFocused();
@@ -531,38 +531,47 @@ test.describe('écoute', () => {
     await expect(main(page).getByRole('button', { name: 'Générer le compte rendu', exact: true })).toBeVisible();
   });
 
-  // Notepad (#944): keyboard only, saved while typing, a marked moment, found on the meeting's Notes tab.
+  // Notepad (#944, #1100): live-preview editor, keyboard only, saved while typing, a marked moment,
+  // references with `@`, found on the meeting's « Mes notes » section.
   test('notepad during the meeting, by keyboard only', async ({ page }) => {
     await open(page, '/live');
     await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
     const live = main(page);
     const pad = live.getByRole('region', { name: 'Notes de la réunion' });
     await expect(pad).toBeVisible();
-    const line = pad.getByRole('textbox', { name: 'Nouvelle note' });
-    await line.click();
+    await expect(pad.getByRole('toolbar', { name: 'Mise en forme' })).toBeVisible();
+    const editor = pad.getByRole('textbox', { name: 'Notes de la réunion' });
+    await editor.click();
     await page.keyboard.type('# Budget');
     await page.keyboard.press('Enter');
     await page.keyboard.type('- revoir le devis avec Malo');
     await page.keyboard.press('Enter');
+    // Leaving the list with an extra Enter clears the auto-continued `- ` prefix.
+    await page.keyboard.press('Enter');
     await page.keyboard.press('ControlOrMeta+Shift+M');
-    await expect(pad.locator('li.mark')).toHaveCount(1);
-    await expect(pad.locator('textarea[data-line]')).toHaveCount(3);
-    await expect(pad.locator('li.heading textarea')).toHaveValue('# Budget');
-    // The marked moment gets a label (↑/↓ between lines is covered by live-notepad.test.ts).
-    await pad.locator('li.mark textarea').focus();
+    await expect(pad.locator('.cm-line.cm-np-mark')).toHaveCount(1);
+    await expect(pad.locator('.cm-line.cm-h1')).toContainText('Budget');
+    // The marked moment gets a label.
+    await pad.locator('.cm-line.cm-np-mark').click();
     await page.keyboard.type('Chiffre à vérifier');
-    await expect(pad.locator('li.mark textarea')).toHaveValue('Chiffre à vérifier');
+    await expect(pad.locator('.cm-line.cm-np-mark')).toContainText('Chiffre à vérifier');
+    // A reference inserted with `@` shows as a chip.
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('@Brindille');
+    await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option', { name: /Brindille/ }).first()).toBeVisible();
+    // CodeMirror ignores Enter for `interactionDelay` (75 ms) after a menu opens.
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Enter');
+    await expect(pad.locator('.cm-ref').first()).toBeVisible();
     await live.getByRole('button', { name: 'Arrêter l’écoute' }).click();
     await expect(stopWindow(page)).toBeVisible();
     await stopWindow(page).getByRole('button', { name: 'Plus tard' }).click();
     await expect(main(page).locator('#notes-title')).toBeVisible();
-    const notes = main(page).locator('textarea.note');
-    await expect(notes).toHaveCount(3);
-    // Listed in the order the core created them: a mark can overtake a line still being created.
-    await expect
-      .poll(() => notes.evaluateAll((els) => (els as HTMLTextAreaElement[]).map((e) => e.value).sort()))
-      .toEqual(['# Budget', '- revoir le devis avec Malo', 'Chiffre à vérifier']);
-    await expect(main(page).getByRole('textbox', { name: /^Moment marqué à/ })).toHaveValue('Chiffre à vérifier');
+    const notesSection = main(page).locator('#notes');
+    await expect(notesSection.locator('.cm-line.cm-h1')).toContainText('Budget');
+    await expect(notesSection).toContainText('revoir le devis avec Malo');
+    await expect(notesSection.locator('.cm-line.cm-np-mark')).toContainText('Chiffre à vérifier');
+    await expect(notesSection.locator('.cm-ref').first()).toBeVisible();
   });
 
   test('live feed: screen readers are told when the answer to a question arrives (#289)', async ({ page }) => {
