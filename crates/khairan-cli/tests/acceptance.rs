@@ -90,7 +90,7 @@ fn env() -> &'static PathBuf {
 fn core(name: &str, sidecar: Option<SidecarSpec>) -> Core {
     let home = env();
     let db = Db::open(&home.join(format!("{name}.db"))).unwrap();
-    let c = Core::new(db, CoreOptions { hook_exe: Some(PathBuf::from(env!("CARGO_BIN_EXE_steno"))), sidecar }).unwrap();
+    let c = Core::new(db, CoreOptions { hook_exe: Some(PathBuf::from(env!("CARGO_BIN_EXE_khairan"))), sidecar }).unwrap();
     // Automatic summary, at once and without the window after a stop (the context delay is tested
     // apart, in `delai_de_contexte_avant_la_redaction`; manual writing in the core's tests).
     let mut s = c.settings();
@@ -147,7 +147,7 @@ async fn replay_fixture(c: &Core) -> String {
 /// Simulateur du sidecar (`steno replay`), à vitesse maximale.
 fn replay_sidecar(file: &std::path::Path) -> SidecarSpec {
     SidecarSpec {
-        program: env!("CARGO_BIN_EXE_steno").into(),
+        program: env!("CARGO_BIN_EXE_khairan").into(),
         args: vec!["replay".into(), file.display().to_string(), "--speed".into(), "0".into()],
     }
 }
@@ -961,7 +961,7 @@ async fn appel_teams_propose_sans_demarrer_et_arret_a_la_voix() {
     let c = core(
         "arret-voix",
         Some(SidecarSpec {
-            program: env!("CARGO_BIN_EXE_steno").into(),
+            program: env!("CARGO_BIN_EXE_khairan").into(),
             args: vec!["replay".into(), file.display().to_string(), "--speed".into(), "4".into()],
         }),
     );
@@ -1008,7 +1008,7 @@ async fn stop_heard_from_the_loudspeakers_does_not_stop_listening() {
     let c = core(
         "echo-stop",
         Some(SidecarSpec {
-            program: env!("CARGO_BIN_EXE_steno").into(),
+            program: env!("CARGO_BIN_EXE_khairan").into(),
             args: vec!["replay".into(), file.display().to_string(), "--speed".into(), "4".into()],
         }),
     );

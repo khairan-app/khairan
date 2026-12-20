@@ -145,8 +145,8 @@ static TABLE: &[(&str, &str)] = &[
     ("exemple trop court : collez un compte rendu complet", "example too short: paste a complete summary"),
     ("l'agent n'a pas proposé de format", "the agent did not suggest a format"),
     (
-        "CLI « steno » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-        "“steno” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
+        "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+        "“khairan” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
     ),
     ("aucun agent compatible trouvé (Claude Code, Codex…)", "no compatible agent found (Claude Code, Codex…)"),
     ("nom de fichier manquant", "missing file name"),
@@ -1470,8 +1470,8 @@ pub(crate) mod tests {
                 "Reinstall Khairan (steno-audio must be next to steno-app): run the install script again, or `make install` if Khairan is built from source.",
             ),
             (
-                "CLI « steno » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-                "“steno” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
+                "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+                "“khairan” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
             ),
         ] {
             assert_eq!(localize("en", fr), en);

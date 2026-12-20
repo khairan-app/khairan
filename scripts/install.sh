@@ -166,7 +166,7 @@ if [ "$OS" = Linux ]; then
   if [ -e "$HOME/.local/lib/steno/steno-app" ]; then
     say "Removing the previous build from source in ~/.local (your data is kept)…"
     rm -rf "$HOME/.local/lib/steno"
-    rm -f "$HOME/.local/bin/steno" "$HOME/.local/bin/steno-app" "$HOME/.local/share/applications/steno.desktop"
+    rm -f "$HOME/.local/bin/khairan" "$HOME/.local/bin/steno" "$HOME/.local/bin/steno-app" "$HOME/.local/share/applications/steno.desktop"
     for s in 32x32 128x128 256x256; do rm -f "$HOME/.local/share/icons/hicolor/$s/apps/steno.png"; done
     # Its `.steno` MIME type: the package installs its own in /usr/share/mime.
     if [ -e "$HOME/.local/share/mime/packages/steno.xml" ]; then
@@ -197,7 +197,13 @@ if [ -d "$TMP/pkg/Khairan.app" ]; then
 elif [ -d "$TMP/pkg/Steno.app" ]; then
   APP_SRC="$TMP/pkg/Steno.app"
 fi
-[ -n "$APP_SRC" ] && [ -f "$TMP/pkg/steno" ] || fail "unexpected archive content."
+CLI_SRC=""
+if [ -f "$TMP/pkg/khairan" ]; then
+  CLI_SRC="$TMP/pkg/khairan"
+elif [ -f "$TMP/pkg/steno" ]; then
+  CLI_SRC="$TMP/pkg/steno"
+fi
+[ -n "$APP_SRC" ] && [ -n "$CLI_SRC" ] || fail "unexpected archive content."
 
 mkdir -p "$APP_DIR" "$BIN_DIR"
 NEW="$APP_DIR/.Khairan.app.new"
@@ -227,7 +233,8 @@ if ! codesign --force --deep "$@" --sign "$ID" "$NEW" 2>/dev/null; then
 fi
 rm -rf "$APP_DIR/Khairan.app"
 mv "$NEW" "$APP_DIR/Khairan.app"
-install -m 755 "$TMP/pkg/steno" "$BIN_DIR/steno"
+install -m 755 "$CLI_SRC" "$BIN_DIR/khairan"
+ln -sf khairan "$BIN_DIR/steno"
 
 if [ "$ID" = "-" ]; then
   say "Ad hoc signature (macOS will ask for permissions again after each update)."
@@ -250,11 +257,11 @@ fi
 
 say ""
 if [ "$AUDIO_OK" = 1 ]; then
-  say "✅ Sténo $VERSION is installed. CLI: $BIN_DIR/steno (add this directory to your PATH if needed)."
-  say "   Launch Sténo from $APP_DIR, then check with: steno doctor"
+  say "✅ Sténo $VERSION is installed. CLI: $BIN_DIR/khairan (add this directory to your PATH if needed)."
+  say "   Launch Khairan from $APP_DIR, then check with: khairan doctor"
 else
   # Exit 0 on purpose: the app is already replaced, and the in-app updater reports any
   # non-zero exit as a failed install (updates/install.rs, run_prebuilt).
   say "⚠️  Sténo $VERSION is installed, but its audio component (steno-audio) could not start: recording will not work and the speech models were not downloaded."
-  say "   Check with: $BIN_DIR/steno doctor"
+  say "   Check with: $BIN_DIR/khairan doctor"
 fi

@@ -12,7 +12,7 @@ import { PORTS } from './e2e/ports';
 
 const UI = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(UI, '../..');
-const STENO = path.join(ROOT, 'target/debug/steno');
+const STENO = path.join(ROOT, 'target/debug/khairan');
 const FAKE_BIN = path.join(ROOT, 'fixtures/fake-bin');
 
 

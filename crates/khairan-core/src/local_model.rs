@@ -212,7 +212,12 @@ pub(crate) fn helper() -> Option<PathBuf> {
     }
     if let Some(h) = dirs::home_dir() {
         candidates.push(h.join(".local/lib/steno").join(crate::paths::exe_name("steno-llm")));
+        if cfg!(target_os = "macos") {
+            candidates.push(h.join("Applications/Khairan.app/Contents/MacOS/steno-llm"));
+            candidates.push(h.join("Applications/Steno.app/Contents/MacOS/steno-llm"));
+        }
     }
+    candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/steno-llm"));
     candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-llm"));
     candidates.into_iter().find(|p| p.is_file()).or_else(|| if dev { crate::paths::resolve_program("steno-llm").ok() } else { None })
 }

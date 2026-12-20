@@ -22,7 +22,7 @@ const TOKEN: &str = "cli-tests-0123456789abcdef0123456789";
 const NO_AGENT_PATH: &str = if cfg!(windows) { r"C:\Windows\System32" } else { "/usr/bin:/bin" };
 
 fn steno(home: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_steno"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_khairan"));
     c.env("STENO_HOME", home)
         .env("PATH", fake_bin::path())
         .env_remove("ANTHROPIC_API_KEY")
@@ -712,7 +712,7 @@ fn simulate_refuses_without_steno_home() {
         let _ = std::fs::remove_dir_all(&user);
         std::fs::create_dir_all(&user).unwrap();
         let path = fake_bin::path();
-        let mut c = Command::new(env!("CARGO_BIN_EXE_steno"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_khairan"));
         c.env("HOME", &user)
             .env("USERPROFILE", &user)
             .env("XDG_DATA_HOME", user.join("data"))
@@ -2055,7 +2055,7 @@ fn a_folder_and_a_granola_export_are_imported_in_bulk() {
 #[test]
 fn a_recording_is_imported_as_a_meeting() {
     let h = tempfile::Builder::new().prefix("steno-cli-recording-").tempdir().unwrap();
-    let sidecar = format!("{} replay {} --speed 0", env!("CARGO_BIN_EXE_steno"), root().join("fixtures/daily-45min.jsonl").display());
+    let sidecar = format!("{} replay {} --speed 0", env!("CARGO_BIN_EXE_khairan"), root().join("fixtures/daily-45min.jsonl").display());
     let import = |file: &Path, args: &[&str]| {
         // The meeting id carries the local time: a fixed zone, whatever the machine's (CI runs in UTC).
         steno(h.path())

@@ -271,7 +271,7 @@ fn local_summary_meets_the_threshold() {
 async fn evaluate(model: &str) {
     let home = PathBuf::from(std::env::var_os("STENO_HOME").unwrap());
     let sidecar = SidecarSpec {
-        program: env!("CARGO_BIN_EXE_steno").into(),
+        program: env!("CARGO_BIN_EXE_khairan").into(),
         args: vec!["replay".into(), root().join("fixtures/daily-45min.jsonl").display().to_string(), "--speed".into(), "0".into()],
     };
     let c = Core::new(Db::open(&home.join("eval.db")).unwrap(), CoreOptions { hook_exe: None, sidecar: Some(sidecar) }).unwrap();

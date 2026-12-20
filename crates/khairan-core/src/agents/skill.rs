@@ -76,13 +76,20 @@ fn target_state(dir: &Path) -> &'static str {
     }
 }
 
-/// CLI `steno` installée par `make install` (`~/.local/bin/steno`), sinon celle du PATH.
+/// CLI `khairan` installée par `make install` (`~/.local/bin/khairan`), sinon celle du PATH
+/// (avec repli sur l'ancien binaire `steno`).
 pub(crate) fn steno_cli(home: &Path) -> Option<PathBuf> {
-    let local = home.join(".local").join("bin").join("steno");
-    if local.is_file() {
-        return Some(local);
+    let bin = home.join(".local").join("bin");
+    for name in ["khairan", "steno"] {
+        let local = bin.join(name);
+        if local.is_file() {
+            return Some(local);
+        }
+        if let Ok(p) = crate::paths::resolve_program(name) {
+            return Some(p);
+        }
     }
-    crate::paths::resolve_program("steno").ok()
+    None
 }
 
 /// How Khairan finds the command an agent runs for the `steno` server.
@@ -254,7 +261,7 @@ async fn status_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Sk
         .map(|(agents, dir)| SkillTarget { agents: agents.into(), state: target_state(&dir).into(), path: dir.display().to_string() })
         .collect();
     let mut mcp = vec![];
-    for c in mcp_clis(home, cli.unwrap_or(Path::new("steno"))) {
+    for c in mcp_clis(home, cli.unwrap_or(Path::new("khairan"))) {
         if let Some(path) = resolve(c.bin) {
             let (registered, stale) = match registration(&c, &path, cli, resolve).await {
                 Registration::Current => (true, None),
@@ -274,7 +281,7 @@ pub async fn install() -> Result<SkillStatus> {
     let home = dirs::home_dir().unwrap_or_default();
     let Some(cli) = steno_cli(&home) else {
         bail!(
-            "CLI « steno » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)"
+            "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)"
         );
     };
     install_in(&home, &cli, &resolve_program).await
@@ -341,7 +348,7 @@ async fn uninstall_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) ->
         let _ = std::fs::remove_dir(&dir);
     }
     let mut errors: Vec<(&str, String)> = vec![];
-    for c in mcp_clis(home, cli.unwrap_or(Path::new("steno"))) {
+    for c in mcp_clis(home, cli.unwrap_or(Path::new("khairan"))) {
         let Some(path) = resolve(c.bin) else { continue };
         if registration(&c, &path, cli, resolve).await == Registration::Missing {
             continue;

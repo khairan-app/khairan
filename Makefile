@@ -264,27 +264,28 @@ else
 	-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t $(DATA_DIR)/icons/hicolor
 endif
 	mkdir -p $(BIN_DIR)
-	cp target/release/steno $(BIN_DIR)/steno
+	cp target/release/khairan $(BIN_DIR)/khairan
+	ln -sf khairan $(BIN_DIR)/steno
 	@echo ""
-	@echo "✅ Installed. CLI: $(BIN_DIR)/steno (add this directory to your PATH if needed)."
+	@echo "✅ Installed. CLI: $(BIN_DIR)/khairan (add this directory to your PATH if needed)."
 ifeq ($(UNAME),Darwin)
-	@echo "   Launch Sténo from $(APP_DIR), then check with: steno doctor"
+	@echo "   Launch Khairan from $(APP_DIR), then check with: khairan doctor"
 else
-	@echo "   Launch Sténo from your applications (or $(BIN_DIR)/steno-app), then: steno doctor"
+	@echo "   Launch Khairan from your applications (or $(BIN_DIR)/steno-app), then: khairan doctor"
 endif
 
-# Removes what `make install` installed, after the skill and MCP server `steno skill install`
+# Removes what `make install` installed, after the skill and MCP server `khairan skill install`
 # added to the agents. Your data, models and logs stay: README, "Uninstalling", says where they
-# are. Quit Sténo first, and untick Settings → Profile → At login.
+# are. Quit Khairan first, and untick Settings → Profile → At login.
 uninstall:
-	-@[ -x "$(BIN_DIR)/steno" ] && "$(BIN_DIR)/steno" skill uninstall
+	-@[ -x "$(BIN_DIR)/khairan" ] && "$(BIN_DIR)/khairan" skill uninstall || ([ -x "$(BIN_DIR)/steno" ] && "$(BIN_DIR)/steno" skill uninstall)
 ifeq ($(UNAME),Darwin)
 	rm -rf "$(APP_DIR)/Khairan.app"
-	rm -f "$(BIN_DIR)/steno"
+	rm -f "$(BIN_DIR)/khairan" "$(BIN_DIR)/steno"
 else
 	rm -f "$(LIB_DIR)/steno-app" "$(LIB_DIR)/steno-audio" "$(LIB_DIR)/steno-llm"
 	-rmdir "$(LIB_DIR)" 2>/dev/null
-	rm -f "$(BIN_DIR)/steno" "$(BIN_DIR)/steno-app" "$(DATA_DIR)/applications/steno.desktop" "$(DATA_DIR)/mime/packages/steno.xml"
+	rm -f "$(BIN_DIR)/khairan" "$(BIN_DIR)/steno" "$(BIN_DIR)/steno-app" "$(DATA_DIR)/applications/steno.desktop" "$(DATA_DIR)/mime/packages/steno.xml"
 	for s in 32 128 256; do rm -f "$(DATA_DIR)/icons/hicolor/$${s}x$${s}/apps/steno.png"; done
 	-command -v update-mime-database >/dev/null && update-mime-database $(DATA_DIR)/mime
 	-command -v update-desktop-database >/dev/null && update-desktop-database -q $(DATA_DIR)/applications
@@ -342,29 +343,29 @@ serve: ui
 	cargo build -p khairan-cli
 	PATH="$(CURDIR)/fixtures/fake-bin:$(CURDIR)/target/debug:$$PATH" \
 	  STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
-	  STENO_SIDECAR="$(CURDIR)/target/debug/steno replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
-	  target/debug/steno serve --port 4180 --ui app/ui/dist
+	  STENO_SIDECAR="$(CURDIR)/target/debug/khairan replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
+	  target/debug/khairan serve --port 4180 --ui app/ui/dist
 
 # Development: UI served by Vite, sidecar simulated with the sample daily, fake agent.
 dev: app/ui/node_modules sidecar-placeholder
 	cargo build -p khairan-cli
 	cd app && PATH="$(CURDIR)/fixtures/fake-bin:$(CURDIR)/target/debug:$$PATH" \
 	  STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
-	  STENO_SIDECAR="$(CURDIR)/target/debug/steno replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
+	  STENO_SIDECAR="$(CURDIR)/target/debug/khairan replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
 	  ui/node_modules/.bin/tauri dev
 
 simulate:
 	cargo build -p khairan-cli
 	PATH="$(CURDIR)/fixtures/fake-bin:$$PATH" STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
-	  target/debug/steno simulate fixtures/daily-45min.jsonl
+	  target/debug/khairan simulate fixtures/daily-45min.jsonl
 
 fixtures:
 	python3 fixtures/generate.py
 
 mcp-config:
 	@echo "To give an agent access to your meetings (read-only):"
-	@echo "  claude mcp add steno -- $(BIN_DIR)/steno mcp"
-	@echo "  codex mcp add steno -- $(BIN_DIR)/steno mcp"
+	@echo "  claude mcp add steno -- $(BIN_DIR)/khairan mcp"
+	@echo "  codex mcp add steno -- $(BIN_DIR)/khairan mcp"
 
 clean:
 	cargo clean

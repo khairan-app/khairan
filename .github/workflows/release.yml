@@ -113,7 +113,7 @@ jobs:
           FILE="Steno-$VERSION-macos-arm64.tar.gz"
           mkdir -p dist/pkg
           cp -R target/release/bundle/macos/Khairan.app dist/pkg/
-          cp target/release/steno dist/pkg/
+          cp target/release/khairan dist/pkg/
           # The installer signs with the same script as `make install` (covered by the
           # attestation, like the rest of the archive).
           cp scripts/local-signing.sh dist/pkg/
@@ -130,7 +130,7 @@ jobs:
           codesign -d -v dist/pkg/Khairan.app 2>&1 | grep -q 'flags=.*runtime' || { echo "::error::no hardened runtime"; exit 1; }
           dist/pkg/Khairan.app/Contents/MacOS/steno-audio --version
           dist/pkg/Khairan.app/Contents/MacOS/steno-llm --version
-          tar -C dist/pkg -czf "dist/$FILE" Khairan.app steno local-signing.sh Steno.entitlements LICENSE NOTICE.md
+          tar -C dist/pkg -czf "dist/$FILE" Khairan.app khairan local-signing.sh Steno.entitlements LICENSE NOTICE.md
           for F in LICENSE NOTICE.md Khairan.app/Contents/Resources/LICENSE Khairan.app/Contents/Resources/NOTICE.md; do
             tar -tzf "dist/$FILE" | grep -qx "$F" || { echo "::error::$F is missing from the archive"; exit 1; }
           done
@@ -196,7 +196,7 @@ jobs:
           # License and third-party notices (tauri.conf.json, deb files).
           test -s /usr/share/doc/steno/copyright && test -s /usr/share/doc/steno/NOTICE.md \
             || { echo "::error::the package does not install its license and NOTICE.md"; exit 1; }
-          steno-app --version && steno-audio --version && steno-llm --version && steno --help >/dev/null
+          steno-app --version && steno-audio --version && steno-llm --version && khairan --help >/dev/null
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$FILE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Package declares the glibc it needs and installs on every supported system
@@ -222,7 +222,7 @@ jobs:
             docker run --rm -v "$PWD/dist:/dist:ro" -e DEB="/dist/$(basename "$FILE")" "$IMAGE" sh -ec '
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$DEB" >/dev/null
-              steno-app --version && steno-audio --version && steno-llm --version && steno --help >/dev/null'
+              steno-app --version && steno-audio --version && steno-llm --version && khairan --help >/dev/null'
             echo "::endgroup::"
           done
       - name: Hand the package over to the next job
@@ -291,7 +291,7 @@ jobs:
           # The CLI goes next to the app. Only here, not in tauri.windows.conf.json: a build of the
           # app alone (CI, development) has no release CLI to bundle.
           cd app && ui/node_modules/.bin/tauri build --bundles nsis \
-            --config '{"bundle":{"resources":{"../../target/release/steno.exe":"steno.exe"}}}' -- --locked
+            --config '{"bundle":{"resources":{"../../target/release/khairan.exe":"khairan.exe"}}}' -- --locked
       - name: Installer installs silently per user, its programs start, and it uninstalls
         id: pkg
         env:
@@ -316,12 +316,12 @@ jobs:
           # As install.ps1 and the in-app update run it: silent, per user, no administrator.
           "./$FILE" /S
           DIR="$LOCAL/Programs/Khairan"
-          for F in steno-app.exe steno-audio.exe steno-llm.exe steno.exe uninstall.exe LICENSE NOTICE.md; do
+          for F in steno-app.exe steno-audio.exe steno-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md; do
             test -f "$DIR/$F" || { echo "::error::$F is missing from the installed app ($DIR)"; exit 1; }
             test ! -e "$DATA/$F" || { echo "::error::$F was installed into the data folder ($DATA)"; exit 1; }
           done
           "$DIR/steno-app.exe" --version && "$DIR/steno-audio.exe" --version && "$DIR/steno-llm.exe" --version
-          "$DIR/steno.exe" --help >/dev/null
+          "$DIR/khairan.exe" --help >/dev/null
           # Installing again over it (an update) keeps the folder.
           "./$FILE" /S
           test -f "$DIR/steno-app.exe" && test ! -e "$DATA/steno-app.exe" \
