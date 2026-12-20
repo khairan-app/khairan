@@ -1272,10 +1272,36 @@
     }
   }
 
+  async function togglePin() {
+    if (saver.id === null || !memo) return;
+    try {
+      const m = await api.setMemoPinned(saver.id, !memo.pinned_at);
+      if (destroyed) return;
+      memo = m;
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function duplicate() {
+    await saver.save();
+    if (destroyed || saver.id === null) return;
+    try {
+      const copy = await api.duplicateMemo(saver.id);
+      if (destroyed) return;
+      navigate(`/notes/${copy.id}`);
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   const menuItems = $derived([
+    { label: memo?.pinned_at ? t('Désépingler') : t('Épingler'), icon: 'pin', action: togglePin },
+    { label: t('Dupliquer'), icon: 'copy', action: duplicate },
     {
       label: t('Exporter en Markdown'),
       icon: 'download',
+      separatorBefore: true,
       action: async () => {
         const md = await markdown();
         if (md !== null) downloadText(`${slug(label(), t('note'))}.md`, md, 'text/markdown');

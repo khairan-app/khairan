@@ -386,6 +386,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   jumps straight to the first match); an **Outline** side list jumps between headings (hidden when
   there are none), and the footer shows the word and character count (for the selection when text
   is selected).
+  Notes can be **pinned** at the top of the Notes list and of their project's Notes tab (local
+  presentation only, never sent to MCP), **sorted** by last edited, creation date or title (choice
+  remembered on this computer), and **duplicated** (keeping text, tags, project and
+  confidentiality).
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").

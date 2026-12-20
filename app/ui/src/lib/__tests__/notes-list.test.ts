@@ -173,7 +173,7 @@ describe('Notes list', () => {
 
   it('searches the notes through list_memo_summaries, best match first', async () => {
     await open();
-    expect(mocks.listMemoSummaries).toHaveBeenLastCalledWith({ limit: 50, ranked: false });
+    expect(mocks.listMemoSummaries).toHaveBeenLastCalledWith({ limit: 50, pinsFirst: true, ranked: false });
     const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
     field.value = 'atelier';
     field.dispatchEvent(new Event('input', { bubbles: true }));

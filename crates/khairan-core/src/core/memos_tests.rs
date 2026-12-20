@@ -417,7 +417,7 @@ fn summaries_page_by_50_by_default_and_200_at_most() {
     assert_eq!(page.memos.len(), 50);
     assert_eq!(page.total, 260);
     let last = page.memos.last().unwrap();
-    assert_eq!(page.next, Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id }));
+    assert_eq!(page.next, Some(MemoCursor { updated_at: last.updated_at.clone(), id: last.id, key: None }));
     let wide = core.list_memo_summaries(&MemoFilter { limit: Some(500), ..Default::default() }).unwrap();
     assert_eq!((wide.memos.len(), wide.total), (200, 260));
     assert!(wide.next.is_some());
@@ -841,4 +841,77 @@ fn the_revision_comes_with_the_note_its_summaries_and_its_events() {
     assert_eq!((page.memos[0].revision, page.total), (2, 1));
     core.set_memo_tags(m.id, &["Phare".to_string()]).unwrap();
     assert_eq!(memo_events(&mut rx)[0].memo.as_ref().map(|s| s.revision), Some(3));
+}
+
+/// Pinning, sort orders (`created`, `title` with keyset cursors) and duplicating notes (#1171).
+#[test]
+fn pin_sort_and_duplicate_memos() {
+    let core = core();
+    let proj = project(&core, "Phare", false);
+    let a = core.create_memo(MemoInput { project_id: Some(Some(proj)), ..input("Zèbre", "Corps Z") }).unwrap();
+    let b = core.create_memo(MemoInput { project_id: Some(Some(proj)), ..input("Alpha", "Corps A") }).unwrap();
+    let c = core.create_memo(MemoInput { project_id: Some(Some(proj)), ..input("Éclair", "Corps E") }).unwrap();
+    core.set_memo_tags(a.id, &["priorité".into()]).unwrap();
+
+    // Explicit created_at / updated_at ordering: created a < b < c, updated b < c < a.
+    core.db()
+        .with(|conn| {
+            conn.execute(
+                "UPDATE memos SET created_at=?2, updated_at=?3 WHERE id=?1",
+                rusqlite::params![a.id, "2026-12-01T10:00:00Z", "2026-12-03T10:00:00Z"],
+            )?;
+            conn.execute(
+                "UPDATE memos SET created_at=?2, updated_at=?3 WHERE id=?1",
+                rusqlite::params![b.id, "2026-12-02T10:00:00Z", "2026-12-01T10:00:00Z"],
+            )?;
+            conn.execute(
+                "UPDATE memos SET created_at=?2, updated_at=?3 WHERE id=?1",
+                rusqlite::params![c.id, "2026-12-03T10:00:00Z", "2026-12-02T10:00:00Z"],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    // Sort by title (accent-folded alphabetical: Alpha, Éclair, Zèbre) with cursor paging (limit 2 + next).
+    let p1 = core.list_memo_summaries(&MemoFilter { sort: Some(MemoSort::Title), limit: Some(2), ..Default::default() }).unwrap();
+    assert_eq!(p1.memos.iter().map(|m| m.id).collect::<Vec<_>>(), vec![b.id, c.id]);
+    assert!(p1.next.is_some());
+    let p2 = core
+        .list_memo_summaries(&MemoFilter { sort: Some(MemoSort::Title), limit: Some(2), after: p1.next, ..Default::default() })
+        .unwrap();
+    assert_eq!(p2.memos.iter().map(|m| m.id).collect::<Vec<_>>(), vec![a.id]);
+    assert!(p2.next.is_none());
+
+    // Sort by created (newest first: c, b, a) with cursor paging.
+    let c1 = core.list_memo_summaries(&MemoFilter { sort: Some(MemoSort::Created), limit: Some(2), ..Default::default() }).unwrap();
+    assert_eq!(c1.memos.iter().map(|m| m.id).collect::<Vec<_>>(), vec![c.id, b.id]);
+    let c2 = core
+        .list_memo_summaries(&MemoFilter { sort: Some(MemoSort::Created), limit: Some(2), after: c1.next, ..Default::default() })
+        .unwrap();
+    assert_eq!(c2.memos.iter().map(|m| m.id).collect::<Vec<_>>(), vec![a.id]);
+
+    // Pinning keeps pin order on the first page and never duplicates pinned notes onto later pages.
+    core.set_memo_pinned(b.id, true).unwrap();
+    core.db().with(|conn| conn.execute("UPDATE memos SET pinned_at='2026-12-10T09:00:00Z' WHERE id=?1", [b.id])).unwrap();
+    core.set_memo_pinned(a.id, true).unwrap();
+    core.db().with(|conn| conn.execute("UPDATE memos SET pinned_at='2026-12-10T10:00:00Z' WHERE id=?1", [a.id])).unwrap();
+
+    let pinned_page =
+        core.list_memo_summaries(&MemoFilter { project_id: Some(proj), pins_first: true, limit: Some(1), ..Default::default() }).unwrap();
+    assert_eq!(pinned_page.pinned.iter().map(|m| m.id).collect::<Vec<_>>(), vec![b.id, a.id]);
+    assert_eq!(pinned_page.memos.iter().map(|m| m.id).collect::<Vec<_>>(), vec![c.id]);
+    assert_eq!(pinned_page.total, 3);
+    // Pin is local presentation only: never populated by `public_memo` (`steno mcp`).
+    assert!(core.db().public_memo(b.id).unwrap().unwrap().pinned_at.is_none());
+
+    // Duplicate copies body, tags, project, and confidentiality, titled « <title> (copie) », unpinned.
+    core.update_memo(a.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    let dup = core.duplicate_memo(a.id).unwrap();
+    assert_ne!(dup.id, a.id);
+    assert_eq!(dup.title, "Zèbre (copie)");
+    assert_eq!(dup.body, "Corps Z");
+    assert_eq!(dup.project_id, Some(proj));
+    assert_eq!(dup.tags, vec!["priorité"]);
+    assert!(dup.confidential);
+    assert!(dup.pinned_at.is_none());
 }

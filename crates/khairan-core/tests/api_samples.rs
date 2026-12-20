@@ -103,6 +103,7 @@ fn memo(full: bool) -> Memo {
         rewrite_pending: full,
         assist: full.then(|| memo_assist(true)),
         assist_pending: full,
+        pinned_at: full.then(|| AT.into()),
     }
 }
 
@@ -119,6 +120,7 @@ fn memo_summary(full: bool) -> MemoSummary {
         created_at: AT.into(),
         updated_at: AT.into(),
         revision: if full { 3 } else { 1 },
+        pinned_at: full.then(|| AT.into()),
     }
 }
 
@@ -134,8 +136,8 @@ fn backlink(confidential: bool) -> Backlink {
     }
 }
 
-fn memo_cursor() -> MemoCursor {
-    MemoCursor { updated_at: AT.into(), id: 1 }
+fn memo_cursor(full: bool) -> MemoCursor {
+    MemoCursor { updated_at: AT.into(), id: 1, key: full.then(|| "idee hublot".into()) }
 }
 
 fn link_target(full: bool) -> LinkTarget {
@@ -1176,9 +1178,11 @@ fn nested_samples() -> Value {
         public_only: true,
         limit: Some(50),
         offset: Some(0),
-        after: Some(memo_cursor()),
+        after: Some(memo_cursor(true)),
         created_from: some(AT),
         ranked: true,
+        sort: Some(MemoSort::Title),
+        pins_first: true,
     };
     let action_filter = ActionFilter { status: some("open"), owner: some("Eux-2"), from: some(AT), to: some(AT), project_id: Some(1) };
     json!({
@@ -1220,13 +1224,14 @@ fn nested_samples() -> Value {
         "AssistActionItem": pair(assist_action_item(true), assist_action_item(false)),
         "MemoAssist": pair(memo_assist(true), memo_assist(false)),
         "MemoFilter": json!([memo_filter]),
+        "MemoSort": variants!(MemoSort: Updated, Created, Title),
         "MemoSummary": pair(memo_summary(true), memo_summary(false)),
-        "MemoCursor": json!([memo_cursor()]),
+        "MemoCursor": pair(memo_cursor(true), memo_cursor(false)),
         "MemoChangeKind": variants!(MemoChangeKind: Body, Meta, Deleted),
         "MemosChanged": pair(MemosChanged::one(memo_summary(true), MemoChangeKind::Body), MemosChanged::many()),
         "MemoPage": pair(
-            MemoPage { memos: vec![memo_summary(true)], next: Some(memo_cursor()), total: 2 },
-            MemoPage { memos: vec![], next: None, total: 0 },
+            MemoPage { memos: vec![memo_summary(true)], pinned: vec![memo_summary(true)], next: Some(memo_cursor(true)), total: 2 },
+            MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
         ),
         "LinkKind": variants!(LinkKind: Note, Meeting, Extract, Person, Project, Action, Decision),
         "LinkRef": json!([LinkRef { kind: LinkKind::Action, target: "m1/7".into() }]),
@@ -1235,7 +1240,7 @@ fn nested_samples() -> Value {
         "ResolvedLink": resolved_links(),
         "Backlink": pair(backlink(false), backlink(true)),
         "BacklinkPage": pair(
-            BacklinkPage { backlinks: vec![backlink(false), backlink(true)], next: Some(memo_cursor()), total: 3 },
+            BacklinkPage { backlinks: vec![backlink(false), backlink(true)], next: Some(memo_cursor(false)), total: 3 },
             BacklinkPage { backlinks: vec![], next: None, total: 0 },
         ),
         "DictationStatus": pair(

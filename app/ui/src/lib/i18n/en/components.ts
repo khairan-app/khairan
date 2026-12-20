@@ -689,5 +689,14 @@ const en: Record<string, string> = {
   '{n} caractère': '{n} character',
   '{n} caractères': '{n} characters',
   'Sélection : {words} · {chars}': 'Selection: {words} · {chars}',
+  // Note pin, sort, duplicate (#1171)
+  'Épingler': 'Pin',
+  'Désépingler': 'Unpin',
+  'Épinglées': 'Pinned',
+  'Dupliquer': 'Duplicate',
+  'Trier les notes': 'Sort notes',
+  'Modifiées récemment': 'Last edited',
+  'Date de création': 'Date created',
+  'Actions sur cette note': 'Actions on this note',
 };
 export default en;

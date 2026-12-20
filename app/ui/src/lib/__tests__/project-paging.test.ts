@@ -163,14 +163,14 @@ describe('ProjectDetail: note paging', () => {
     router.route = parseHash('#/projects/1?tab=notes');
     await open();
     expect(notes()).toHaveLength(100);
-    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 1, limit: 100 });
+    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 1, limit: 100, pinsFirst: true });
     expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('150');
 
     button('Show older notes')!.click();
     await settle();
     // After the last row shown, not the core's cursor: a patched list never skips a note.
     const last = projectNotes[99];
-    expect(mocks.listMemoSummaries).toHaveBeenLastCalledWith({ projectId: 1, limit: 100, after: { updated_at: last.updated_at, id: last.id } });
+    expect(mocks.listMemoSummaries).toHaveBeenLastCalledWith({ projectId: 1, limit: 100, pinsFirst: true, after: { updated_at: last.updated_at, id: last.id } });
     expect(notes()).toHaveLength(150);
     expect(new Set(notes()).size).toBe(150);
     expect(notes().at(-1)).toBe('Project note 150');

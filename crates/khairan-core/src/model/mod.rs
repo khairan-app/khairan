@@ -1136,6 +1136,10 @@ pub struct Memo {
     /// True while an `assist_memo` job is pending or running for this note (#1101).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub assist_pending: bool,
+    /// RFC 3339 when pinned (`memos.pinned_at`, #1171); `None` when not pinned. Local presentation
+    /// only — never populated by `steno mcp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<String>,
 }
 
 /// A file attached to a note (`memo_files`, #1095): what the interface lists of it, never its
@@ -1166,6 +1170,19 @@ pub struct MemoFilesUsage {
     pub bytes: u64,
 }
 
+/// How [`crate::Db::list_memo_summaries`] orders unpinned notes (#1171).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoSort {
+    /// Most recently edited first (`unixepoch(updated_at) DESC, id DESC`).
+    #[default]
+    Updated,
+    /// Most recently created first (`unixepoch(created_at) DESC, id DESC`).
+    Created,
+    /// Alphabetical by displayed title (`title_key ASC, id ASC`).
+    Title,
+}
+
 /// Which memos to list ([`crate::Db::list_memos`]); everything unset keeps every memo.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1191,7 +1208,7 @@ pub struct MemoFilter {
     #[serde(default)]
     pub offset: Option<i64>,
     /// Keyset paging ([`crate::Db::list_memo_summaries`]): only the notes after this one in the
-    /// list's order (`updated_at`, then `id`, both descending).
+    /// list's order.
     #[serde(default)]
     pub after: Option<MemoCursor>,
     /// Only the notes created at or after this instant (RFC 3339, any offset).
@@ -1200,6 +1217,14 @@ pub struct MemoFilter {
     /// With `query`: best match first instead of most recently changed first.
     #[serde(default)]
     pub ranked: bool,
+    /// Sort order for unpinned notes (#1171); defaults to `updated`.
+    #[serde(default)]
+    pub sort: Option<MemoSort>,
+    /// When true (Notes list and Project notes tab, #1171), pinned notes are returned separately
+    /// on the first page (`MemoPage::pinned`, in the order they were pinned) and left out of
+    /// `MemoPage::memos` so they never duplicate across pages.
+    #[serde(default)]
+    pub pins_first: bool,
 }
 
 /// A note without its body: what lists show ([`crate::Db::list_memo_summaries`]).
@@ -1221,6 +1246,9 @@ pub struct MemoSummary {
     pub updated_at: String,
     /// The note's revision ([`Memo::revision`]).
     pub revision: i64,
+    /// RFC 3339 when pinned (#1171); `None` when not pinned. Never populated by `steno mcp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<String>,
 }
 
 /// Where a page of [`MemoSummary`] ends: the last note it holds.
@@ -1228,12 +1256,18 @@ pub struct MemoSummary {
 pub struct MemoCursor {
     pub updated_at: String,
     pub id: i64,
+    /// Sort key for non-default orders (`created_at` for `created`, `title_key` for `title`, #1171).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// A page of notes ([`crate::core::Core::list_memo_summaries`]).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoPage {
     pub memos: Vec<MemoSummary>,
+    /// Pinned notes matching the filter (first page only when `pinsFirst` is set, #1171).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<MemoSummary>,
     /// The `after` of the next page; `None` on the last page and for a ranked search.
     pub next: Option<MemoCursor>,
     /// How many notes the filter keeps, all pages together.

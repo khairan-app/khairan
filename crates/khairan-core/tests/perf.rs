@@ -318,7 +318,7 @@ fn timed<T>(what: &str, budget_ms: u128, f: impl FnOnce() -> T) -> T {
 #[ignore]
 fn ten_thousand_notes_stay_fast() {
     use khairan_core::core::{Core, CoreOptions, MemoInput};
-    use khairan_core::model::{LinkKind, LinkRef, MemoFilter};
+    use khairan_core::model::{LinkKind, LinkRef, MemoFilter, MemoSort};
     let dir = tempfile::tempdir().unwrap();
     let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
     let t = Instant::now();
@@ -340,6 +340,16 @@ fn ten_thousand_notes_stay_fast() {
         });
         assert_eq!(page.memos.len(), 50);
     }
+    // Pinning and extra sort orders (`created`, `title`) walk their own indexes (#1171).
+    core.set_memo_pinned(fx.small, true).unwrap();
+    for (label, sort) in [("sort=created, pins_first", MemoSort::Created), ("sort=title, pins_first", MemoSort::Title)] {
+        let page = best_of(label, 15, 3, || {
+            core.list_memo_summaries(&MemoFilter { sort: Some(sort), pins_first: true, limit: Some(50), ..Default::default() }).unwrap()
+        });
+        assert_eq!(page.pinned.len(), 1);
+        assert_eq!(page.memos.len(), 50);
+    }
+    core.set_memo_pinned(fx.small, false).unwrap();
     // A one- or two-letter query matches almost every note, so ranking it reads far more rows:
     // about 30 ms here and about four times that on a slow CI runner, hence its wider budget.
     for (q, budget) in [("recette budget", 100), ("no", 250), ("n", 250), ("point 42", 100)] {

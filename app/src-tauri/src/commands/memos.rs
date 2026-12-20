@@ -85,6 +85,20 @@ pub(crate) fn set_memo_tags(window: tauri::WebviewWindow, st: State<'_, AppState
     st.core.set_memo_tags(id, &tags).map_err(er)
 }
 
+/// Pins or unpins a note (#1171). Local presentation only.
+#[tauri::command(async)]
+pub(crate) fn set_memo_pinned(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, pinned: bool) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.set_memo_pinned(id, pinned).map_err(er)
+}
+
+/// Duplicates a note (#1171): body, tags, project and confidentiality, unpinned.
+#[tauri::command(async)]
+pub(crate) fn duplicate_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
+    main_window_only(&window)?;
+    st.core.duplicate_memo(id).map_err(er)
+}
+
 /// Queues an AI rewrite of a note on request (#1084).
 #[tauri::command(async)]
 pub(crate) fn rewrite_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
