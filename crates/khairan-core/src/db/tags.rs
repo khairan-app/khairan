@@ -117,6 +117,11 @@ pub(super) fn add_tags(c: &Connection, meeting_id: &str, tags: &[String], strict
     add_tags_to(c, &MEETING_TAGS, &meeting_id, tags, strict)
 }
 
+/// [`add_tags_to`] for a memo.
+pub(super) fn add_memo_tags(c: &Connection, memo_id: i64, tags: &[String], strict: bool) -> Result<bool> {
+    add_tags_to(c, &MEMO_TAGS, &memo_id, tags, strict)
+}
+
 /// The memo's tags, in reading order.
 fn memo_tags(c: &Connection, memo_id: i64) -> rusqlite::Result<Vec<String>> {
     let mut st = c.prepare("SELECT tag FROM memo_tags WHERE memo_id=?1")?;

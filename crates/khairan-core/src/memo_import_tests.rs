@@ -1,0 +1,355 @@
+use super::*;
+use crate::Db;
+use crate::core::{Core, CoreOptions};
+use crate::events::CoreEvent;
+use crate::model::LinkKind;
+use std::io::Write;
+use tempfile::TempDir;
+
+/// Minimal valid 1×1 PNG (67 bytes), recognised as `image/png` by `memo_files`.
+const TINY_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+    0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63,
+    0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
+    let full = root.join(rel);
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(full, bytes).unwrap();
+}
+
+fn core_in_memory() -> Core {
+    Core::new(Db::open_in_memory().unwrap(), CoreOptions::default()).unwrap()
+}
+
+#[test]
+fn obsidian_vault_imports_front_matter_links_attachments_and_preserves_dates() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+
+    // Hidden Obsidian metadata & trash must be skipped.
+    write_file(root, ".obsidian/workspace.md", b"# Hidden config");
+    write_file(root, ".trash/deleted.md", b"# Deleted note");
+
+    // Attachments (one in vault attachments folder, one next to a note).
+    write_file(root, "attachments/diagram.png", TINY_PNG);
+    write_file(root, "sub/spec.pdf", b"%PDF-1.4\nhello");
+
+    // Note A: full front matter + unknown key containing triple backticks + wikilinks + embeds.
+    write_file(
+        root,
+        "Plan.md",
+        b"---\n\
+          title: \"Plan Q3\"\n\
+          created: 2026-04-01T09:15:00+02:00\n\
+          updated: 2026-04-05T18:30:00+02:00\n\
+          tags:\n\
+            - #roadmap\n\
+            - \"Equipe Produit\"\n\
+          status: active\n\
+          snippet: \"contains ``` triple backticks\"\n\
+          ---\n\
+          Voir [[Architecture|l'archi]] et [[sub/Detail#Budget]] et [[Introuvable]].\n\
+          Schema : ![[diagram.png]]\n\
+          Code ignore : `[[Architecture]]`\n\
+          ```\n\
+          [[Architecture]]\n\
+          ```\n",
+    );
+
+    // Note B: inline tags, `date` field, Markdown relative link to Note C and attachment.
+    write_file(
+        root,
+        "Architecture.md",
+        b"---\n\
+          date: 2026-03-20\n\
+          tags: [tech, #roadmap]\n\
+          ---\n\
+          # Architecture cible\n\
+          Lire [le detail](sub/Detail.md) et [la spec](sub/spec.pdf).\n",
+    );
+
+    // Note C: Apple Notes style leading H1, no front matter.
+    write_file(root, "sub/Detail.md", b"# Detail budgetaire\nRetour vers [[Plan]].\n");
+
+    let path = root.to_str().unwrap().to_owned();
+    let preview = core.inspect_memo_import(&path).unwrap();
+    assert_eq!(preview.source, "folder");
+    assert_eq!(preview.items.len(), 3);
+    assert_eq!(preview.new_count, 3);
+    assert_eq!(preview.existing_count, 0);
+    assert_eq!(preview.error_count, 0);
+    assert_eq!(preview.links_converted, 4); // Plan->Arch, Plan->Detail, Arch->Detail, Detail->Plan
+    assert_eq!(preview.unresolved_links, 1); // [[Introuvable]]
+    assert_eq!(preview.attachments, 2); // diagram.png + spec.pdf
+
+    let mut rx = core.subscribe();
+    let outcome = core.import_memos(&MemoImportRequest { path: path.clone(), ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 3);
+    assert_eq!(outcome.existing, 0);
+    assert_eq!(outcome.attachments, 2);
+    assert_eq!(outcome.links_converted, 4);
+    assert!(outcome.failed.is_empty());
+
+    // Exactly one MemosChanged::many() event emitted for the whole batch.
+    let mut memo_events = 0;
+    while let Ok(ev) = rx.try_recv() {
+        if matches!(ev, CoreEvent::Memos(_)) {
+            memo_events += 1;
+        }
+    }
+    assert_eq!(memo_events, 1);
+
+    let memos: HashMap<String, crate::model::Memo> =
+        outcome.created.iter().map(|&id| core.memo(id).unwrap()).map(|m| (m.title.clone(), m)).collect();
+
+    let plan = &memos["Plan Q3"];
+    let arch = &memos["Architecture cible"];
+    let detail = &memos["Detail budgetaire"];
+
+    assert_eq!(plan.source, "imported");
+    assert_eq!(plan.created_at, "2026-04-01T09:15:00+02:00");
+    assert_eq!(plan.updated_at, "2026-04-05T18:30:00+02:00", "updated_at preserved across pass-2 rewrite");
+    assert_eq!(plan.tags, vec!["Equipe Produit", "roadmap"]);
+
+    // Unknown front matter fenced with 4 backticks because content contained ```.
+    assert!(plan.body.starts_with("````yaml\nstatus: active\nsnippet: \"contains ``` triple backticks\"\n````\n\n"), "{}", plan.body);
+    assert!(plan.body.contains(&format!("[l'archi](steno:note/{})", arch.id)));
+    assert!(plan.body.contains(&format!("[sub/Detail#Budget](steno:note/{})", detail.id)));
+    assert!(plan.body.contains("et Introuvable."), "unresolved wikilink became plain text: {}", plan.body);
+    assert!(plan.body.contains("`[[Architecture]]`"), "inline code left untouched");
+
+    // Inline PNG embedded with `!`.
+    let plan_files = core.list_memo_files(plan.id).unwrap();
+    assert_eq!(plan_files.len(), 1);
+    assert!(plan_files[0].inline);
+    assert!(plan.body.contains(&format!("![diagram.png](steno:file/{})", plan_files[0].id)));
+
+    // PDF linked without `!` and H1 stripped from Architecture body.
+    let arch_files = core.list_memo_files(arch.id).unwrap();
+    assert_eq!(arch_files.len(), 1);
+    assert!(!arch_files[0].inline);
+    assert!(!arch.body.contains("# Architecture cible"));
+    assert!(arch.body.contains(&format!("[le detail](steno:note/{})", detail.id)));
+    assert!(arch.body.contains(&format!("[la spec](steno:file/{})", arch_files[0].id)));
+
+    // Backlinks indexed in SQLite (`memo_links`).
+    let plan_refs = references(&plan.body);
+    assert!(plan_refs.iter().any(|r| r.link.kind == LinkKind::Note && r.link.target == arch.id.to_string()));
+    assert!(khairan_protocol::parse_rfc3339(&arch.created_at).is_some(), "date-only front matter normalized to RFC 3339");
+}
+
+#[test]
+fn decodes_utf8_bom_utf16_le_be_and_windows_1252_text_files() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+
+    // UTF-8 with BOM.
+    let mut utf8_bom = vec![0xEF, 0xBB, 0xBF];
+    utf8_bom.extend_from_slice("Résumé été\r\nLigne 2".as_bytes());
+    write_file(root, "utf8.txt", &utf8_bom);
+
+    // UTF-16 LE with BOM.
+    let mut utf16_le = vec![0xFF, 0xFE];
+    for u in "Café UTF-16 LE".encode_utf16() {
+        utf16_le.extend_from_slice(&u.to_le_bytes());
+    }
+    write_file(root, "le.txt", &utf16_le);
+
+    // UTF-16 BE with BOM.
+    let mut utf16_be = vec![0xFE, 0xFF];
+    for u in "Café UTF-16 BE".encode_utf16() {
+        utf16_be.extend_from_slice(&u.to_be_bytes());
+    }
+    write_file(root, "be.txt", &utf16_be);
+
+    // Windows-1252: "Caf\xE9 \x97 10 \x80" -> "Café — 10 €"
+    write_file(root, "win.txt", b"Caf\xE9 \x97 10 \x80");
+
+    let outcome = core.import_memos(&MemoImportRequest { path: root.to_str().unwrap().into(), ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 4);
+    let by_title: HashMap<String, String> = outcome.created.iter().map(|&id| core.memo(id).unwrap()).map(|m| (m.title, m.body)).collect();
+    assert_eq!(by_title["utf8"], "Résumé été\nLigne 2");
+    assert_eq!(by_title["le"], "Café UTF-16 LE");
+    assert_eq!(by_title["be"], "Café UTF-16 BE");
+    assert_eq!(by_title["win"], "Café — 10 €");
+}
+
+#[test]
+fn zip_archive_imports_notes_and_attachments_and_skips_macos_junk_and_traversal() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    let zip_path = dir.path().join("vault.zip");
+
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut w = ::zip::ZipWriter::new(&mut buf);
+        let opts = ::zip::write::SimpleFileOptions::default().compression_method(::zip::CompressionMethod::Deflated);
+        w.start_file("Notes/Accueil.md", opts).unwrap();
+        w.write_all(b"# Accueil\nLien [[Guide]] et image ![](img.png)\n").unwrap();
+        w.start_file("Notes/Guide.md", opts).unwrap();
+        w.write_all(b"# Guide\nContenu du guide.\n").unwrap();
+        w.start_file("Notes/img.png", opts).unwrap();
+        w.write_all(TINY_PNG).unwrap();
+        // Junk & traversal entries that must be ignored.
+        w.start_file("__MACOSX/Notes/._Accueil.md", opts).unwrap();
+        w.write_all(b"junk").unwrap();
+        w.start_file(".hidden.md", opts).unwrap();
+        w.write_all(b"hidden").unwrap();
+        w.start_file("../escape.md", opts).unwrap();
+        w.write_all(b"escape").unwrap();
+        w.finish().unwrap();
+    }
+    std::fs::write(&zip_path, buf.into_inner()).unwrap();
+
+    let path = zip_path.to_str().unwrap().to_owned();
+    let preview = core.inspect_memo_import(&path).unwrap();
+    assert_eq!(preview.source, "zip");
+    assert_eq!(preview.items.len(), 2);
+    assert_eq!(preview.links_converted, 1);
+    assert_eq!(preview.attachments, 1);
+
+    let outcome = core.import_memos(&MemoImportRequest { path, ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 2);
+    assert_eq!(outcome.links_converted, 1);
+    assert_eq!(outcome.attachments, 1);
+}
+
+#[test]
+fn reimport_skips_unchanged_files_and_creates_new_note_when_file_changed() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_file(root, "A.md", b"# Note A\nVersion 1");
+    write_file(root, "B.md", b"# Note B\nStable");
+
+    let path = root.to_str().unwrap().to_owned();
+    let first = core.import_memos(&MemoImportRequest { path: path.clone(), ..Default::default() }).unwrap();
+    assert_eq!(first.created.len(), 2);
+    let b_id = first.created[1];
+
+    // Second inspect sees both as existing.
+    let preview2 = core.inspect_memo_import(&path).unwrap();
+    assert_eq!(preview2.new_count, 0);
+    assert_eq!(preview2.existing_count, 2);
+    let second = core.import_memos(&MemoImportRequest { path: path.clone(), ..Default::default() }).unwrap();
+    assert!(second.created.is_empty());
+    assert_eq!(second.existing, 2);
+
+    // Modify A.md to link to [[B]] -> imported as a NEW note, original A untouched, link to existing B resolved!
+    write_file(root, "A.md", b"# Note A\nVersion 2 avec [[B]]");
+    let third = core.import_memos(&MemoImportRequest { path, ..Default::default() }).unwrap();
+    assert_eq!(third.created.len(), 1);
+    assert_eq!(third.existing, 1);
+    assert_eq!(third.links_converted, 1);
+
+    let orig_a = core.memo(first.created[0]).unwrap();
+    let new_a = core.memo(third.created[0]).unwrap();
+    assert_eq!(orig_a.body, "Version 1");
+    assert_eq!(new_a.body, format!("Version 2 avec [B](steno:note/{b_id})"));
+}
+
+#[test]
+fn neutralizes_forged_steno_links_and_blocks_traversal_and_symlinks() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    write_file(outside.path(), "secret.png", TINY_PNG);
+    write_file(outside.path(), "secret.md", b"# Secret outside");
+
+    let root = dir.path();
+    write_file(
+        root,
+        "Crafted.md",
+        b"# Note\n\
+          Forged note [secret](steno:note/1) and file ![img](steno:file/1) and meeting [m](steno:meeting/2026-01-01-1000-x).\n\
+          Nested [[inner](steno:note/2)](steno:note/1).\n\
+          Traversal ![](../../secret.png) and [abs](/etc/hosts).\n\
+          Symlinked pic ![](link.png).\n",
+    );
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.path().join("secret.md"), root.join("sym.md")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.png"), root.join("link.png")).unwrap();
+    }
+
+    let path = root.to_str().unwrap().to_owned();
+    let preview = core.inspect_memo_import(&path).unwrap();
+    assert_eq!(preview.items.len(), 1, "symlinked .md must be skipped");
+    assert_eq!(preview.attachments, 0, "symlinked .png and traversal must not resolve");
+
+    let outcome = core.import_memos(&MemoImportRequest { path, ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 1);
+    assert_eq!(outcome.attachments, 0);
+
+    let memo = core.memo(outcome.created[0]).unwrap();
+    assert!(references(&memo.body).is_empty(), "no live steno: reference allowed: {}", memo.body);
+    assert!(file_references(&memo.body).is_empty(), "no live steno:file/ reference allowed: {}", memo.body);
+    assert!(memo.body.contains("Forged note secret and file img and meeting m."));
+}
+
+#[test]
+fn reports_invalid_files_in_preview_and_respects_project_and_confidentiality() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+
+    let long_title = format!("---\ntitle: {}\n---\nCorps", "a".repeat(501));
+    write_file(root, "too_long_title.md", long_title.as_bytes());
+
+    let many_tags = format!("---\ntags: [{}]\n---\nCorps", (1..=31).map(|i| format!("t{i}")).collect::<Vec<_>>().join(", "));
+    write_file(root, "too_many_tags.md", many_tags.as_bytes());
+
+    let huge_body = "x".repeat(MAX_BODY_BYTES + 10);
+    write_file(root, "huge.txt", huge_body.as_bytes());
+
+    write_file(root, "valid.md", b"# Valide\nTexte correct.");
+
+    let path = root.to_str().unwrap().to_owned();
+    let preview = core.inspect_memo_import(&path).unwrap();
+    assert_eq!(preview.new_count, 1);
+    assert_eq!(preview.error_count, 3);
+    assert!(preview.items.iter().find(|i| i.key == "too_long_title.md").unwrap().error.is_some());
+    assert!(preview.items.iter().find(|i| i.key == "too_many_tags.md").unwrap().error.is_some());
+    assert!(preview.items.iter().find(|i| i.key == "huge.txt").unwrap().error.is_some());
+
+    // Unknown project fails before writing anything.
+    assert!(core.import_memos(&MemoImportRequest { path: path.clone(), project_id: Some(9999), ..Default::default() }).is_err());
+    assert_eq!(core.list_memo_summaries(&Default::default()).unwrap().total, 0);
+
+    let project_id = core.create_project("Atelier").unwrap().project.id;
+    core.set_project_settings(project_id, &crate::model::ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    let outcome =
+        core.import_memos(&MemoImportRequest { path, project_id: Some(project_id), confidential: false, ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 1);
+    assert_eq!(outcome.failed.len(), 3);
+
+    let memo = core.memo(outcome.created[0]).unwrap();
+    assert_eq!(memo.project_id, Some(project_id));
+    assert!(memo.confidential, "inherits confidentiality from confidential project");
+}
+
+#[test]
+fn single_markdown_file_import_works_and_never_reads_sibling_files() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    write_file(dir.path(), "note.md", b"# Seule\nImage ![](sibling.png)\n");
+    write_file(dir.path(), "sibling.png", TINY_PNG);
+
+    let path = dir.path().join("note.md").to_str().unwrap().to_owned();
+    let preview = core.inspect_memo_import(&path).unwrap();
+    assert_eq!(preview.source, "file");
+    assert_eq!(preview.items.len(), 1);
+    assert_eq!(preview.attachments, 0, "single file import stays confined to that file");
+
+    let outcome = core.import_memos(&MemoImportRequest { path, ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 1);
+    assert_eq!(outcome.attachments, 0);
+}

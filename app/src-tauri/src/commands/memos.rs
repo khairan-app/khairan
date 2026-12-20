@@ -253,6 +253,69 @@ pub(crate) fn list_backlinks(
     st.core.list_backlinks(&LinkRef { kind, target }, limit, cursor.as_ref()).map_err(er)
 }
 
+/// The folder (`folder: true`) or file/archive (`.md`, `.markdown`, `.txt`, `.zip`) picked in the
+/// system's dialog for note import (#1096); `None` when cancelled.
+#[tauri::command]
+pub(crate) async fn pick_memo_import(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    st: State<'_, AppState>,
+    folder: Option<bool>,
+) -> R<Option<String>> {
+    main_window_only(&window)?;
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let lang = st.core.settings().lang();
+    let dialog = app.dialog().file();
+    if folder.unwrap_or(false) {
+        let title = khairan_core::i18n::tr(lang, "Importer un dossier de notes", "Import a folder of notes");
+        dialog.set_title(title).pick_folder(move |f| {
+            let _ = tx.send(f);
+        });
+    } else {
+        let title = khairan_core::i18n::tr(lang, "Importer des notes", "Import notes");
+        let filter = khairan_core::i18n::tr(lang, "Notes (Markdown, texte, archive zip)", "Notes (Markdown, text, zip archive)");
+        dialog.set_title(title).add_filter(filter, &["md", "markdown", "txt", "zip"]).pick_file(move |f| {
+            let _ = tx.send(f);
+        });
+    }
+    let f = rx.await.map_err(e)?;
+    Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+/// Previews notes from a file, folder or `.zip` archive without writing anything (#1096).
+#[tauri::command]
+pub(crate) async fn inspect_memo_import(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    path: String,
+) -> R<khairan_core::memo_import::MemoImportPreview> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.inspect_memo_import(&path)).await.map_err(e)?.map_err(er)
+}
+
+/// Imports the chosen notes from a file, folder or `.zip` archive (#1096).
+#[tauri::command]
+pub(crate) async fn import_memos(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    path: String,
+    keys: Option<Vec<String>>,
+    project_id: Option<i64>,
+    confidential: Option<bool>,
+) -> R<khairan_core::memo_import::MemoImportOutcome> {
+    main_window_only(&window)?;
+    let request = khairan_core::memo_import::MemoImportRequest {
+        path,
+        keys: keys.unwrap_or_default(),
+        project_id,
+        confidential: confidential.unwrap_or(false),
+    };
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.import_memos(&request)).await.map_err(e)?.map_err(er)
+}
+
 /// `Some(Some(p))`: file in `p`; `Some(None)`: no project; `None`: leave it. `clearProject` wins
 /// over a `projectId`, as in the HTTP dispatcher.
 fn project_patch(project_id: Option<i64>, clear_project: Option<bool>) -> Option<Option<i64>> {

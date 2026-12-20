@@ -1243,6 +1243,61 @@ export type TranscriptBatchOutcome = {
   failed: { key: string; title: string; error: string }[];
 };
 
+/** What `inspect_memo_import` previews before importing notes (#1096). */
+export type MemoImportPreview = {
+  /** Absolute path, links resolved. */
+  path: string;
+  name: string;
+  source: 'file' | 'folder' | 'zip';
+  /** One item per discovered note file, sorted by key. */
+  items: MemoImportItem[];
+  /** Files or folders left out past traversal limits. */
+  truncated: boolean;
+  new_count: number;
+  existing_count: number;
+  error_count: number;
+  links_converted: number;
+  unresolved_links: number;
+  attachments: number;
+};
+
+/** One note file inside `MemoImportPreview` (#1096). */
+export type MemoImportItem = {
+  /** Relative POSIX path in the folder or zip, or the file name. */
+  key: string;
+  title: string;
+  created_at: string | null;
+  updated_at: string | null;
+  tags: string[];
+  links: number;
+  unresolved_links: number;
+  attachments: number;
+  /** Existing memo id if already imported from the same path and content. */
+  existing: number | null;
+  /** Why this file cannot be imported (translated). */
+  error: string | null;
+};
+
+/** An item that could not be imported by `import_memos` (#1096). */
+export type MemoImportFailure = {
+  key: string;
+  title: string;
+  error: string;
+};
+
+/** What `import_memos` did (#1096). */
+export type MemoImportOutcome = {
+  /** Ids of created notes, in order. */
+  created: number[];
+  /** Selected items already imported and skipped. */
+  existing: number;
+  /** Attachments stored and linked across imported notes. */
+  attachments: number;
+  /** Intra-import links converted to `steno:note/<id>`. */
+  links_converted: number;
+  failed: MemoImportFailure[];
+};
+
 /** What `import_transcript` made, or found. */
 export type TranscriptImported = {
   meeting_id: string;

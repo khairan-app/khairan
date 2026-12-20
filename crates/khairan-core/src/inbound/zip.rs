@@ -96,6 +96,23 @@ impl Archive<'_> {
         self.zip.name_for_index(index).and_then(Result::ok).map(|n| n.into_owned())
     }
 
+    /// Last-modified date of the entry at `index` from its zip header, when valid. Nothing is
+    /// decompressed.
+    pub(crate) fn last_modified(&mut self, index: usize) -> Option<jiff::civil::DateTime> {
+        let file = self.zip.by_index_raw(index).ok()?;
+        let dt = file.last_modified()?;
+        jiff::civil::DateTime::new(
+            i16::try_from(dt.year()).ok()?,
+            i8::try_from(dt.month()).ok()?,
+            i8::try_from(dt.day()).ok()?,
+            i8::try_from(dt.hour()).ok()?,
+            i8::try_from(dt.minute()).ok()?,
+            i8::try_from(dt.second()).ok()?,
+            0,
+        )
+        .ok()
+    }
+
     /// Bytes decompressed so far, by every read, those that failed included.
     pub(crate) fn unzipped(&self) -> u64 {
         self.limits.max_total_unzipped - self.left

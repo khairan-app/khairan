@@ -12,7 +12,7 @@ import type {
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchItem, TranscriptBatchOutcome, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary, TagCount,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchItem, TranscriptBatchOutcome, MemoImportPreview, MemoImportItem, MemoImportOutcome, MeetingOrigin, Chapter, ExtractSuggestion, Person, PersonRef, PersonSummary, TagCount,
   LinkKind, LinkRef, LinkTarget, ResolvedLink, Backlink, BacklinkPage, MemoCursor,
 } from './types';
 import type { ScannedReference } from './references';
@@ -1469,6 +1469,63 @@ export function createMockBackend(): Backend {
           item('vide.txt', 'vide', null, 0, false, 0, false, 'Ce fichier est vide.'),
         ];
     return { path: p, name, source: csv ? 'granola_csv' : 'folder', items, truncated: false };
+  };
+  /** Notes imported from a file, folder or archive, by `path#key` (`import_memos`, #1096). */
+  const memoImports = new Map<string, number>();
+  /** Made-up preview of notes for the fake backend (`inspect_memo_import`, #1096). */
+  const mockMemoImport = (path: unknown): MemoImportPreview => {
+    const p = String(path ?? '').trim();
+    if (!p.startsWith('/')) throw 'Chemin de l’import invalide.';
+    const name = p.split('/').pop() ?? '';
+    const lower = name.toLowerCase();
+    const isZip = lower.endsWith('.zip');
+    const isNote = lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt');
+    if (!isZip && !isNote && name.includes('.')) {
+      throw 'Fichier non pris en charge (Markdown, texte, archive .zip ou dossier attendu).';
+    }
+    const day = (n: number) => iso(new Date(Date.now() - n * 86_400_000));
+    const item = (
+      key: string,
+      title: string,
+      at: string | null,
+      tags: string[],
+      links: number,
+      unresolved_links: number,
+      attachments: number,
+      error: string | null = null,
+    ): MemoImportItem => ({
+      key,
+      title,
+      created_at: error ? null : at,
+      updated_at: error ? null : at,
+      tags: error ? [] : tags,
+      links: error ? 0 : links,
+      unresolved_links: error ? 0 : unresolved_links,
+      attachments: error ? 0 : attachments,
+      existing: memoImports.get(`${p}#${key}`) ?? null,
+      error,
+    });
+    const items: MemoImportItem[] = isNote
+      ? [item(name, name.replace(/\.(md|markdown|txt)$/i, ''), day(2), ['roadmap'], 0, 0, 0)]
+      : [
+          item('Plan.md', 'Plan Q3', day(5), ['roadmap', 'produit'], 2, 1, 1),
+          item('Architecture.md', 'Architecture cible', day(4), ['tech'], 1, 0, 1),
+          item('vide.txt', 'vide', null, [], 0, 0, 0, 'La note est vide.'),
+        ];
+    const fresh = items.filter((i) => !i.error && !i.existing);
+    return {
+      path: p,
+      name,
+      source: isZip ? 'zip' : isNote ? 'file' : 'folder',
+      items,
+      truncated: false,
+      new_count: fresh.length,
+      existing_count: items.filter((i) => i.existing !== null).length,
+      error_count: items.filter((i) => i.error !== null).length,
+      links_converted: fresh.reduce((s, i) => s + i.links, 0),
+      unresolved_links: fresh.reduce((s, i) => s + i.unresolved_links, 0),
+      attachments: fresh.reduce((s, i) => s + i.attachments, 0),
+    };
   };
   // --- Notes outside meetings (#1081), with the core's checks and messages ---
   let memos: Memo[] = seedMemos();
@@ -3197,6 +3254,44 @@ export function createMockBackend(): Backend {
         }
       }
       if (out.created.length) emit('steno://meetings', null);
+      return out;
+    },
+    pick_memo_import: (a) => (a.folder ? '/home/demo/Coffre' : '/home/demo/Téléchargements/notes.zip'),
+    inspect_memo_import: (a) => mockMemoImport(a.path),
+    import_memos: (a) => {
+      const preview = mockMemoImport(a.path);
+      const project = a.projectId ? findProject(Number(a.projectId)) : null;
+      if (a.projectId && !project) throw 'Projet introuvable.';
+      if (project?.archived) throw 'Ce projet est archivé.';
+      const keys = Array.isArray(a.keys) ? (a.keys as string[]) : [];
+      const out: MemoImportOutcome = { created: [], existing: 0, attachments: 0, links_converted: 0, failed: [] };
+      const now = iso(new Date());
+      for (const item of preview.items) {
+        if (keys.length && !keys.includes(item.key)) continue;
+        if (item.error) out.failed.push({ key: item.key, title: item.title, error: item.error });
+        else if (item.existing !== null) out.existing += 1;
+        else {
+          const id = nextMemoId++;
+          const memo: Memo = {
+            id,
+            title: item.title,
+            body: `Contenu importé de ${item.key}.`,
+            project_id: project?.id ?? null,
+            confidential: !!a.confidential || !!project?.confidential,
+            source: 'imported',
+            tags: [...item.tags],
+            created_at: item.created_at ?? now,
+            updated_at: item.updated_at ?? now,
+            revision: 1,
+          };
+          memos.unshift(memo);
+          memoImports.set(`${preview.path}#${item.key}`, id);
+          out.created.push(id);
+          out.links_converted += item.links;
+          out.attachments += item.attachments;
+        }
+      }
+      if (out.created.length) emit('steno://memos', MANY_MEMOS);
       return out;
     },
     open_meeting_file: () => {

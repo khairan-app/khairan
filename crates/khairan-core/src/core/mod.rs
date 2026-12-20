@@ -18,6 +18,7 @@ mod links;
 mod links_tests;
 mod meetings;
 mod memos;
+pub(crate) use memos::MAX_BODY_BYTES;
 #[cfg(test)]
 mod memos_tests;
 #[cfg(test)]

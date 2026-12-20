@@ -228,6 +228,18 @@ static TABLE: &[(&str, &str)] = &[
     ("chemin de l'import invalide", "invalid import path"),
     ("dossier ou fichier introuvable", "folder or file not found"),
     ("ni un dossier ni un export Granola (.csv)", "neither a folder nor a Granola export (.csv)"),
+    // Note imports (issue #1096).
+    (
+        "fichier non pris en charge (Markdown, texte, archive .zip ou dossier attendu)",
+        "unsupported file (Markdown, text, .zip archive or folder expected)",
+    ),
+    ("le fichier dépasse 1 Mo", "file exceeds 1 MB"),
+    ("fichier non pris en charge", "unsupported file"),
+    ("pièce jointe hors de l'import", "attachment outside the import"),
+    ("chemin de pièce jointe invalide", "invalid attachment path"),
+    ("pièce jointe refusée", "attachment refused"),
+    ("pièce jointe hors du dossier importé", "attachment outside the imported folder"),
+    ("archive zip introuvable", "zip archive not found"),
     ("export Granola trop volumineux (plus de 256 Mo)", "Granola export too large (over 256 MB)"),
     ("lecture de l'export impossible", "cannot read the export"),
     ("export Granola non reconnu : fichier vide", "unrecognized Granola export: empty file"),

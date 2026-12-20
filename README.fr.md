@@ -412,6 +412,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   les graphies fusionnées) et dans l'onglet Notes d'un projet ; chaque extrait d'une réunion indique
   combien de notes le citent. Une note confidentielle n'y figure que par son titre. Cette liste
   reste sur cet ordinateur : ni `steno mcp` ni l'agent ne la voient.
+  Les notes existantes s'importent depuis un fichier `.md`, `.markdown` ou `.txt`, un dossier
+  (coffre Obsidian, export Markdown Notes Apple, Bear, Notion ou Joplin) ou une archive `.zip`
+  depuis le menu `⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, liens
+  entre notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un
+  second import des mêmes fichiers ne crée aucun doublon (un fichier modifié est importé comme
+  nouvelle note). Tout reste local, sans appel d'IA.
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).
