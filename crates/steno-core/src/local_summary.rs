@@ -345,6 +345,7 @@ async fn run(inner: &Inner, m: &Material<'_>, prompt: String, json: JsonOutput, 
         // tests, a fake agent stands in for it).
         agent: if cfg!(test) { None } else { Some(crate::local_model::AGENT_ID.into()) },
         local_only: m.local_only,
+        job: Some(crate::model::JobKind::Report),
         ..AgentCall::new(Some(m.meeting), Tier::Summary, prompt)
     };
     inner.run_agent(call).await

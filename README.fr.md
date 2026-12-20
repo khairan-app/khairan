@@ -768,7 +768,11 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   contenu confidentiel (une réunion, un extrait, un projet, une autre note…) devient
   confidentielle, et indique quelle référence en est la cause ; vous seul la rendez à nouveau
   publique, une fois qu'il n'y a plus de référence confidentielle. Les exports et `steno mcp`
-  montrent une personne citée telle qu'elle est écrite dans la note, sans la rechercher.
+  montrent une personne citée telle qu'elle est écrite dans la note, sans la rechercher. Avec
+  `steno` coché comme connecteur des recherches de Sténo, votre agent peut lire n'importe quelle
+  note publique pendant qu'il répond : dès qu'une note publique non vide devient confidentielle ou
+  est supprimée, une recherche en cours est arrêtée, et les réponses qui peuvent citer une note ne sont plus renvoyées
+  à un agent ni rendues par `steno mcp` (vous les voyez toujours).
 - **Tout est stocké localement** : base `~/Library/Application Support/Steno/steno.db` sur
   macOS, `~/.local/share/Steno/steno.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour

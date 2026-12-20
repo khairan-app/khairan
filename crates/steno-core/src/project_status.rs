@@ -100,7 +100,12 @@ pub(crate) async fn run(inner: &Inner, project_id: i64) -> Result<()> {
     inner.require_agent_features()?;
     let local = inner.settings_for_project(Some(project_id))?.agent.agent_for(Tier::Summary) == crate::local_model::AGENT_ID;
     let tier = if local { Tier::Search } else { Tier::Summary };
-    let call = AgentCall { project: Some(project_id), project_rev: Some(inputs.source_rev), ..AgentCall::new(None, tier, prompt) };
+    let call = AgentCall {
+        project: Some(project_id),
+        project_rev: Some(inputs.source_rev),
+        job: Some(JobKind::ProjectStatus),
+        ..AgentCall::new(None, tier, prompt)
+    };
     let res = inner.run_agent(call).await?;
     let now = inner.db.get_project(project_id)?.context("projet introuvable")?;
     let (md, json) = crate::report::split_json(&res.answer);

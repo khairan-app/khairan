@@ -1,5 +1,5 @@
-//! What an agent run reads, and how it is stopped when a meeting or a project it depends on is
-//! withdrawn (made confidential, deleted, moved).
+//! What an agent run reads, and how it is stopped when a meeting, a project or a note it depends on
+//! is withdrawn (made confidential, deleted, moved).
 //!
 //! A run registers its scope **before** checking it against the database one last time. A change
 //! is committed **before** it looks for the runs to stop. So a change either stops the run, or is
@@ -26,6 +26,16 @@ pub(crate) struct RunScope {
     pub project_rev: Option<i64>,
     /// Other meetings quoted in the prompt, when they are known one by one.
     pub sources: Vec<String>,
+    /// Notes outside meetings the run is about or reads (a job of a note). A note that turns
+    /// confidential or is deleted withdraws the run, a run of the local AI included: no decision
+    /// lets any AI read a confidential note yet (D-013, point 4).
+    pub notes: Vec<i64>,
+    /// The notes' revision when the run was prepared (`Db::notes_rev`), for a run that could read
+    /// any public note: Sténo's own MCP server (`steno mcp`, `list_notes` and `get_note`) is ticked
+    /// as one of its connectors. Any note an agent could have read (public, with text) turning
+    /// confidential or deleted withdraws it (`Withdrawn::notes_rev_raised`), since which notes the
+    /// agent read is not known.
+    pub notes_rev: Option<i64>,
     /// A run of the local AI that never leaves the computer (D-001): a confidential meeting or
     /// project may be read by it, and becoming confidential does not withdraw it.
     pub local: bool,
@@ -35,12 +45,15 @@ impl RunScope {
     fn touched_by(&self, w: &Withdrawn) -> bool {
         let gone = |id: &String| (!self.local && w.confidential.contains(id)) || w.deleted.contains(id);
         let reads = |id: &String| self.meeting.as_ref() == Some(id) || self.sources.contains(id);
+        let note_gone = |id: &i64| w.memos.contains(id) || w.deleted_memos.contains(id);
         self.meeting.iter().chain(&self.sources).any(gone)
             || self.project.is_some_and(|p| {
                 w.projects.contains(&p)
                     || (self.project_rev.is_some() && w.members.contains(&p))
                     || w.moved.iter().any(|(id, from)| *from == p && reads(id))
             })
+            || self.notes.iter().any(note_gone)
+            || (self.notes_rev.is_some() && w.notes_rev_raised)
     }
 }
 
@@ -164,25 +177,11 @@ impl Inner {
         RequestToken { inner: self, id: id.to_string(), cancel }
     }
 
-    /// After a change that withdrew meetings or projects was committed: stops the runs that read
-    /// them, tells the app about the requests it cancelled, and removes the automatic exports of
-    /// the meetings made confidential or deleted.
+    /// After a change that withdrew meetings, projects or notes was committed: stops the runs that
+    /// read them, tells the app about the requests it cancelled, and removes the automatic exports
+    /// of the meetings made confidential or deleted.
     pub(crate) fn settle(&self, w: &Withdrawn) {
-        for run in self.runs.lock().unwrap_or_else(|e| e.into_inner()).runs.values_mut() {
-            if run.scope.touched_by(w) {
-                run.withdrawn = true;
-                run.cancel.cancel();
-            }
-        }
-        for id in &w.requests {
-            let token = self.cancels.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
-            if let Some(token) = token {
-                token.cancel();
-            }
-            if let Err(e) = self.announce_cancelled(id) {
-                tracing::warn!("request {id} cancelled, but not announced: {e:#}");
-            }
-        }
+        self.stop_runs(w);
         // Their kept audio goes (D-004): the rows went with the change.
         for id in w.confidential.iter().chain(&w.deleted) {
             crate::meeting_audio::remove_files(id);
@@ -203,6 +202,27 @@ impl Inner {
         // Notes citing what was withdrawn became confidential.
         if !w.memos.is_empty() {
             self.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+    }
+
+    /// The part of [`Inner::settle`] a change of notes alone needs, without its events (the note
+    /// writes tell the lists themselves): stops the runs that read what was withdrawn, and cancels
+    /// the requests the change cancelled.
+    pub(crate) fn stop_runs(&self, w: &Withdrawn) {
+        for run in self.runs.lock().unwrap_or_else(|e| e.into_inner()).runs.values_mut() {
+            if run.scope.touched_by(w) {
+                run.withdrawn = true;
+                run.cancel.cancel();
+            }
+        }
+        for id in &w.requests {
+            let token = self.cancels.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+            if let Some(token) = token {
+                token.cancel();
+            }
+            if let Err(e) = self.announce_cancelled(id) {
+                tracing::warn!("request {id} cancelled, but not announced: {e:#}");
+            }
         }
     }
 
@@ -288,6 +308,25 @@ mod tests {
             })),
             [false; 4]
         );
+    }
+
+    /// A note's run is touched by its own note only, local or not; a run that could read any note
+    /// by any note withdrawn that an agent could have read; neither by a meeting or a project.
+    #[test]
+    fn a_note_run_is_touched_by_its_note() {
+        let rewrite = RunScope { notes: vec![7], ..Default::default() };
+        let local = RunScope { notes: vec![7], local: true, ..Default::default() };
+        let reader = RunScope { meeting: Some("m1".into()), notes_rev: Some(3), ..Default::default() };
+        let all = [&rewrite, &local, &reader];
+        let touched = |w: &Withdrawn| all.map(|s| s.touched_by(w));
+        assert_eq!(touched(&Withdrawn::notes(vec![7], vec![], true)), [true; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![], vec![7], true)), [true; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![8], vec![], true)), [false, false, true]);
+        // A note no agent could have read (empty, or confidential already): only its own runs.
+        assert_eq!(touched(&Withdrawn::notes(vec![], vec![7], false)), [true, true, false]);
+        assert_eq!(touched(&Withdrawn::notes(vec![8], vec![], false)), [false; 3]);
+        assert_eq!(touched(&Withdrawn::notes(vec![], vec![], false)), [false; 3]);
+        assert_eq!(touched(&withdrawn(|w| w.projects.push(1))), [false; 3]);
     }
 
     #[test]

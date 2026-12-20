@@ -149,15 +149,6 @@ impl Db {
         })
     }
 
-    /// Deletes a note, its attachments with it (the cascade). Returns the SHA-256 of the files they
-    /// named, `None` for an unknown note. The files stay on disk until [`Db::release_memo_files`].
-    pub(crate) fn delete_memo_with_files(&self, id: i64) -> Result<Option<Vec<String>>> {
-        self.tx(|t| {
-            let shas = shas_of_memo(t, id)?;
-            Ok((t.execute("DELETE FROM memos WHERE id = ?1", [id])? > 0).then_some(shas))
-        })
-    }
-
     /// For each of `shas` that no attachment names any more, calls `remove` (which deletes its file),
     /// in one transaction: an attachment of the same content added meanwhile by another process
     /// waits, and then finds the file gone and writes it again.

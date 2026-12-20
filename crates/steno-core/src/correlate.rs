@@ -151,6 +151,7 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
         tools: ToolAccess::ReadOnly { connectors },
         budget,
         repos: Some(sources.repo_paths()),
+        job: Some(JobKind::Correlate),
         ..AgentCall::new(Some(&meeting), Tier::Search, prompt)
     };
     let scope = call.scope();

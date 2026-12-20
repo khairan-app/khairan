@@ -2,8 +2,9 @@
 
 use super::Db;
 use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, PLAIN_LINES_KEY, Seeds, reindex_links, spread};
+use super::memo_files::shas_of_memo;
 use super::memo_lines::{memo_lines, memo_title_key};
-use super::privacy::{attach_memo, project_flags, set_memo_confidential};
+use super::privacy::{Withdrawn, attach_memo, memo_has_text, memos_withdrawn, project_flags, set_memo_confidential};
 use super::search::fts_query;
 use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
 use crate::inbound::links::search_text;
@@ -240,7 +241,7 @@ pub(crate) struct MemoChange<'a> {
 }
 
 /// What [`Db::update_memo`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct MemoWrite {
     /// The note's title, body, project or flag changed (its `updated_at` moved).
     pub changed: bool,
@@ -251,16 +252,30 @@ pub(crate) struct MemoWrite {
     /// The note's references changed (`memo_links`: one added, removed, or flagged): what cites
     /// what may have changed (`MemosChanged::links_changed`).
     pub links_changed: bool,
+    /// The notes the change made confidential, this one included (its switch, its project, what
+    /// it cites): their jobs were cancelled with it, and the core stops their runs
+    /// (`Inner::stop_runs`).
+    pub withdrawn: Withdrawn,
 }
 
 /// What [`Db::insert_memo_flagging`] did.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct MemoInserted {
     pub memo: Memo,
-    /// Other notes were made confidential because they already cited its id (`links::spread`).
-    pub flagged_others: bool,
     /// The note cites something (it has `memo_links` rows).
     pub cites: bool,
+    /// Other notes made confidential because they already cited its id (`links::spread`): their
+    /// jobs were cancelled with it, and the core stops their runs (`Inner::stop_runs`).
+    pub withdrawn: Withdrawn,
+}
+
+/// What [`Db::delete_memo_with_files`] removed.
+#[derive(Debug)]
+pub(crate) struct MemoDeleted {
+    /// SHA-256 of the deleted note's attachments, still on disk until [`Db::release_memo_files`].
+    pub files: Vec<String>,
+    /// What the deletion withdrew, for the core to stop the note's runs.
+    pub withdrawn: Withdrawn,
 }
 
 /// What [`Db::update_memo`] reads of a memo before and after the change: never its body.
@@ -331,12 +346,13 @@ impl Db {
     }
 
     /// Inserts a memo. Refused for an unknown or archived project, as for a meeting; a memo filed
-    /// in a confidential project is confidential from the start. Returns it, whether it made
-    /// other notes confidential (notes that already cited its id, typed ahead, when it is
-    /// confidential) and whether it cites anything.
+    /// in a confidential project is confidential from the start. Returns it, whether it cites
+    /// anything, and the other notes it made confidential: notes that already cited its id (typed
+    /// ahead), when it is confidential (their jobs were cancelled with it; the new note was never
+    /// public).
     pub(crate) fn insert_memo_flagging(&self, m: &NewMemo<'_>) -> Result<MemoInserted> {
         let now = now_iso();
-        let (id, flagged_others, cites) = self.try_tx(|t| {
+        let (id, others, cites, raised) = self.try_tx(|t| {
             let in_secret_project = match m.project_id {
                 Some(p) => {
                     let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
@@ -365,9 +381,15 @@ impl Db {
             // flags the notes that already cited its id (typed ahead). A public note citing nothing
             // confidential changes no flag.
             let flagged = if links.any_confidential || confidential { spread(t, &Seeds::memo(id))? } else { Vec::new() };
-            Ok((id, flagged.iter().any(|&f| f != id), links.changed))
+            let others: Vec<i64> = flagged.into_iter().filter(|&f| f != id).collect();
+            let raised = memos_withdrawn(t, &others, &[], &[])?;
+            Ok((id, others, links.changed, raised))
         })?;
-        Ok(MemoInserted { memo: self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?, flagged_others, cites })
+        Ok(MemoInserted {
+            memo: self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?,
+            cites,
+            withdrawn: Withdrawn::notes(others, Vec::new(), raised),
+        })
     }
 
     pub fn memo(&self, id: i64) -> Result<Option<Memo>> {
@@ -466,19 +488,63 @@ impl Db {
                 ])?;
             }
             let summary = t.prepare_cached(&summary)?.query_row([id], summary_row(MemoStore::Current))?;
+            // What turned confidential: the notes the spread flagged, and this one when its switch or
+            // its project made it so (the spread only flags a note through what it cites).
+            let flagged_others = flagged.iter().any(|&f| f != id);
+            let mut made = flagged;
+            if became_secret && !made.contains(&id) {
+                made.push(id);
+            }
+            // This note could not have been read by an agent if it was confidential already (its
+            // project's flag included), or had no text before the change (it may have just got some).
+            let unread = if made.contains(&id)
+                && (before.secret || (before.title.trim().is_empty() && before.first_line.is_empty() && !memo_has_text(t, id)?))
+            {
+                vec![id]
+            } else {
+                Vec::new()
+            };
+            let raised = memos_withdrawn(t, &made, &[], &unread)?;
             Ok((
                 summary,
-                MemoWrite { changed, body_changed, flagged_others: flagged.iter().any(|&f| f != id), links_changed: refs_changed },
+                MemoWrite {
+                    changed,
+                    body_changed,
+                    flagged_others,
+                    links_changed: refs_changed,
+                    withdrawn: Withdrawn::notes(made, Vec::new(), raised),
+                },
             ))
         })
     }
 
-    /// Deletes a memo (its tags and its attachments' rows go with it; their files stay on disk until
-    /// the next cleanup: the core deletes notes with [`Db::delete_memo_with_files`]). `false` when
-    /// it did not exist.
+    /// Deletes a memo (its tags and its attachments' rows go with it) and its jobs, in one
+    /// transaction. Returns the SHA-256 of its attachments (their files stay on disk until
+    /// [`Db::release_memo_files`]) and what the deletion withdrew (for the core to stop the note's
+    /// runs), `None` when it did not exist.
+    pub(crate) fn delete_memo_with_files(&self, id: i64) -> Result<Option<MemoDeleted>> {
+        self.tx(|t| {
+            // Read before it goes: an empty note (the editor deletes those it leaves) or a
+            // confidential one could not have been read by an agent.
+            let readable = t
+                .prepare_cached(&format!("SELECT NOT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
+                .query_row([id], |r| r.get::<_, bool>(0))
+                .optional()?;
+            let Some(public) = readable else { return Ok(None) };
+            let unread = if public && memo_has_text(t, id)? { Vec::new() } else { vec![id] };
+            let shas = shas_of_memo(t, id)?;
+            t.execute("DELETE FROM memos WHERE id=?1", [id])?;
+            let raised = memos_withdrawn(t, &[], &[id], &unread)?;
+            Ok(Some(MemoDeleted { files: shas, withdrawn: Withdrawn::notes(Vec::new(), vec![id], raised) }))
+        })
+    }
+
+    /// Deletes a memo (its tags, attachments' rows and jobs go with it; their files stay on disk
+    /// until the next cleanup: the core deletes notes with [`Db::delete_memo_with_files`]). `None`
+    /// when it did not exist.
     #[cfg(test)]
-    pub(crate) fn delete_memo(&self, id: i64) -> Result<bool> {
-        Ok(self.delete_memo_with_files(id)?.is_some())
+    pub(crate) fn delete_memo(&self, id: i64) -> Result<Option<Withdrawn>> {
+        Ok(self.delete_memo_with_files(id)?.map(|d| d.withdrawn))
     }
 
     /// The notes the full-text query `q` (already built by `fts_query`) matches, best first, as
@@ -666,8 +732,8 @@ mod tests {
         assert!(up.updated_at >= m.updated_at && up.created_at == m.created_at);
         assert!(db.update_memo(m.id + 100, &MemoChange { title: Some("x"), ..Default::default() }).is_err());
 
-        assert!(db.delete_memo(m.id).unwrap());
-        assert!(!db.delete_memo(m.id).unwrap());
+        assert!(db.delete_memo(m.id).unwrap().is_some());
+        assert!(db.delete_memo(m.id).unwrap().is_none());
         assert!(db.memo(m.id).unwrap().is_none());
     }
 
@@ -769,7 +835,7 @@ mod tests {
         assert!(ids("ecrans").is_empty() && ids("fenetre").is_empty());
         assert_eq!(ids("porte salles"), [a.id]);
         check();
-        assert!(db.delete_memo(b.id).unwrap());
+        assert!(db.delete_memo(b.id).unwrap().is_some());
         assert!(ids("budget").is_empty());
         check();
         let gone: i64 = db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_bodies WHERE memo_id=?1", [b.id], |r| r.get(0))).unwrap();

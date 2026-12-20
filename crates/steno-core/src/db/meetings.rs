@@ -58,8 +58,9 @@ impl Db {
 
     /// Inserts a meeting, confidential if it says so or if its project is. A meeting created
     /// confidential runs the spread: an action or a decision address may already name its id
-    /// (`links::spread`). Returns whether that made notes confidential (the core tells the lists).
-    pub fn insert_meeting(&self, m: &Meeting) -> Result<bool> {
+    /// (`links::spread`). Returns the notes this made confidential (the core stops their runs and
+    /// tells the lists).
+    pub fn insert_meeting(&self, m: &Meeting) -> Result<Vec<i64>> {
         self.tx(|c| {
             c.execute(
                 &format!(
@@ -82,9 +83,9 @@ impl Db {
                 ],
             )?;
             let flagged = if c.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [&m.id], |r| r.get::<_, bool>(0))? {
-                !super::links::spread(c, &super::links::Seeds::meeting(&m.id))?.is_empty()
+                super::privacy::spread_withdrawing(c, &super::links::Seeds::meeting(&m.id))?
             } else {
-                false
+                Vec::new()
             };
             Ok(flagged)
         })

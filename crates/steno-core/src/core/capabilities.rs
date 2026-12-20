@@ -279,6 +279,7 @@ mod tests {
         core.db().set_confidential(&m.id, true).unwrap();
         m.confidential = true;
         let call = |tier| crate::core::AgentCall::new(Some(&m), tier, "Revoir le budget".into());
+        let summary = || crate::core::AgentCall { job: Some(JobKind::Report), ..call(Tier::Summary) };
         let refused = |e: anyhow::Error| e.to_string().contains("réunion confidentielle");
         // Not marked local-only: refused, summary included.
         for tier in [Tier::Summary, Tier::Search, Tier::Quick] {
@@ -290,13 +291,18 @@ mod tests {
             assert!(refused(core.inner.run_agent(c).await.unwrap_err()), "{tier:?}");
         }
         let tools = crate::agents::ToolAccess::ReadOnly { connectors: vec![] };
-        let c = crate::core::AgentCall { local_only: true, tools, ..call(Tier::Summary) };
+        let c = crate::core::AgentCall { local_only: true, tools, ..summary() };
         assert!(refused(core.inner.run_agent(c).await.unwrap_err()));
+        // The summaries' tier is not what lets a run reach the local AI: its job's kind is.
+        for job in [None, Some(JobKind::ProjectStatus), Some(JobKind::Request)] {
+            let c = crate::core::AgentCall { local_only: true, agent: Some("local".into()), job, ..call(Tier::Summary) };
+            assert!(refused(core.inner.run_agent(c).await.unwrap_err()), "{job:?}");
+        }
         // Prepared for the cloud agent of the settings: never sent to it.
-        let c = crate::core::AgentCall { local_only: true, agent: Some("codex".into()), ..call(Tier::Summary) };
+        let c = crate::core::AgentCall { local_only: true, agent: Some("codex".into()), ..summary() };
         assert!(crate::core::SourcesChanged::find(&core.inner.run_agent(c).await.unwrap_err()).is_some());
         // The summary goes to the local AI (here neither its helper nor its model is installed).
-        let c = crate::core::AgentCall { local_only: true, agent: Some("local".into()), ..call(Tier::Summary) };
+        let c = crate::core::AgentCall { local_only: true, agent: Some("local".into()), ..summary() };
         let err = format!("{:#}", core.inner.run_agent(c).await.unwrap_err());
         assert!(err.contains("steno-llm") || err.contains("modèle local"), "{err}");
         assert!(!core.inner.confidential_local_summary(), "no local model: no confidential summary");

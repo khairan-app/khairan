@@ -341,6 +341,11 @@ fn flag_meeting_citers(t: &Connection, id: &str) -> rusqlite::Result<Vec<i64>> {
 ///
 /// [`reindex_all`] (the one-time fill and `reindex_all_memos`) runs [`spread_all`].
 ///
+/// Each of these writes hands the notes it made confidential, the flagged ones and any its own
+/// change made so, to `privacy::memos_withdrawn` in the same transaction (their jobs, the notes'
+/// revision, the sessions that may hold them), and returns their ids so that the core stops their
+/// runs (`Inner::stop_runs`): never a mere "some notes changed".
+///
 /// Nothing else can make the rule true: making something public, deleting a note (its id is never
 /// given again), a public project or meeting created, a title, a body whose references are the
 /// same, tags, an extract (never made in a confidential meeting).
@@ -1064,8 +1069,9 @@ fn reindex_step(t: &Transaction<'_>, batch: usize) -> rusqlite::Result<(usize, b
     }
     if !indexed {
         // A body that already cites confidential content makes its note confidential now, not at
-        // the next save.
-        spread_all(t)?;
+        // the next save; what that withdraws goes with it.
+        let flagged = spread_all(t)?;
+        super::privacy::memos_withdrawn(t, &flagged, &[], &[])?;
     }
     for key in [INDEXED_KEY, LINKS_INDEXED_KEY, PLAIN_LINES_KEY] {
         t.execute(
@@ -1090,8 +1096,9 @@ fn reindex_all(t: &Transaction<'_>) -> rusqlite::Result<()> {
         super::memos::write_summary(t, id, &title, &body, &created_at)?;
     }
     // A body that already cites confidential content makes its note confidential now, not at the
-    // next save.
-    spread_all(t)?;
+    // next save; what that withdraws goes with it.
+    let flagged = spread_all(t)?;
+    super::privacy::memos_withdrawn(t, &flagged, &[], &[])?;
     Ok(())
 }
 
@@ -1152,7 +1159,7 @@ mod tests {
         db.update_memo(m.id, &MemoChange { body: Some("rien"), ..Default::default() }).unwrap();
         assert!(rows(&db, m.id).is_empty());
         db.update_memo(m.id, &MemoChange { body: Some("[A](steno:meeting/m1)"), ..Default::default() }).unwrap();
-        assert!(db.delete_memo(m.id).unwrap());
+        assert!(db.delete_memo(m.id).unwrap().is_some());
         assert!(rows(&db, m.id).is_empty());
     }
 

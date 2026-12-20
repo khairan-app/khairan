@@ -26,13 +26,21 @@ impl Inner {
     }
 
     pub(crate) async fn run_agent_with(&self, call: AgentCall<'_>, parent_cancel: CancellationToken) -> Result<RunResult> {
-        let scope = call.scope();
-        let AgentCall { meeting, tier, mut tools, session, prompt, budget, repos, json_schema, agent, local_only, .. } = call;
+        let mut scope = call.scope();
+        // A run that can read any public note through Sténo's own MCP server is checked against the
+        // notes' revision, even when its caller did not read it (the caller then keeps nothing that
+        // a withdrawal could make stale).
+        if scope.notes_rev.is_none() && reads_notes(&call.tools) {
+            scope.notes_rev = Some(self.db.notes_rev()?);
+        }
+        let AgentCall { meeting, tier, mut tools, session, prompt, budget, repos, json_schema, agent, local_only, job, .. } = call;
+        // What the local AI may do is the job's kind's rule, never the tier's: summaries only.
+        let local_may_run = job.is_some_and(JobKind::runs_on_the_local_ai);
         // Confidential: no AI call that leaves the computer. Only a summary by the local AI (D-001).
         if meeting.is_some_and(|m| m.confidential) && !local_only {
             bail!("réunion confidentielle : aucun appel IA");
         }
-        if local_only && (tier != Tier::Summary || !matches!(tools, ToolAccess::None)) {
+        if local_only && (!local_may_run || !matches!(tools, ToolAccess::None)) {
             bail!("réunion confidentielle : aucun appel IA");
         }
         self.db.check_run(&scope)?;
@@ -47,7 +55,7 @@ impl Inner {
         // The local model only writes summaries (the settings never give it another use), and with
         // it as the main engine nothing else runs, whatever a project's own agents (a job queued
         // before the switch included).
-        if tier != Tier::Summary && (adapter.id() == crate::local_model::AGENT_ID || self.settings().agent.local_only()) {
+        if !local_may_run && (adapter.id() == crate::local_model::AGENT_ID || self.settings().agent.local_only()) {
             return Err(super::LocalOnly.into());
         }
         // The settings changed since the request was prepared for another agent: dropped like a
@@ -142,7 +150,7 @@ impl Inner {
             // A withdrawal committed elsewhere meanwhile ends it as one, before the settings are read.
             self.db.check_run(&scope)?;
             // A new agent process: the settings of now apply, as they did to the first one.
-            if tier != Tier::Summary && self.settings().agent.local_only() {
+            if !local_may_run && self.settings().agent.local_only() {
                 return Err(super::LocalOnly.into());
             }
             let now = self.settings_for_project(scope.project)?;
@@ -250,6 +258,16 @@ fn new_run_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
+/// Whether the run may read notes outside meetings: Sténo's own MCP server (`steno mcp`, registered
+/// as `steno` by `steno skill install`) is among its connectors. Recognised by its name, accents and
+/// case aside: a server the user registered under a name without « steno » is not.
+pub(crate) fn reads_notes(tools: &ToolAccess) -> bool {
+    match tools {
+        ToolAccess::None => false,
+        ToolAccess::ReadOnly { connectors } => connectors.iter().any(|c| crate::text::normalize(c).contains(agents::skill::NAME)),
+    }
+}
+
 /// The adapter is the local AI (in tests, the fake installed in its place).
 fn is_local(adapter: &dyn agents::AgentAdapter) -> bool {
     adapter.id() == crate::local_model::AGENT_ID || (cfg!(test) && adapter.id() == "fake")
@@ -325,6 +343,14 @@ pub(crate) struct AgentCall<'a> {
     pub project_rev: Option<i64>,
     /// See [`RunScope::sources`].
     pub sources: Vec<String>,
+    /// See [`RunScope::notes`].
+    pub notes: Vec<i64>,
+    /// See [`RunScope::notes_rev`]: read by a caller that keeps what the run wrote once the notes
+    /// may have changed (a request's answer); filled by the run itself otherwise.
+    pub notes_rev: Option<i64>,
+    /// Kind of the job the run is for, `None` outside the queue (a title, a plan, the doctor's
+    /// test): what the local AI may run is decided on it ([`JobKind::runs_on_the_local_ai`]).
+    pub job: Option<JobKind>,
     pub tier: Tier,
     pub tools: ToolAccess,
     pub session: SessionMode,
@@ -350,6 +376,8 @@ impl<'a> AgentCall<'a> {
             project: self.meeting.map_or(self.project, |m| m.project_id),
             project_rev: self.project_rev,
             sources: self.sources.clone(),
+            notes: self.notes.clone(),
+            notes_rev: self.notes_rev,
             local: self.local_only,
         }
     }
@@ -361,6 +389,9 @@ impl<'a> AgentCall<'a> {
             project: None,
             project_rev: None,
             sources: vec![],
+            notes: vec![],
+            notes_rev: None,
+            job: None,
             tier,
             tools: ToolAccess::None,
             session: SessionMode::None,

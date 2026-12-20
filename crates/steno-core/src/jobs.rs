@@ -925,6 +925,7 @@ async fn answer_request(inner: &Inner, job: &Job, req: &Request, cancel: &Cancel
                 // An aside neither resumes nor saves the meeting's session.
                 session: if aside { SessionMode::None } else { SessionMode::New(String::new()) },
                 project_rev,
+                job: Some(JobKind::Request),
                 ..AgentCall::new(Some(m), Tier::Quick, prompt)
             }
         }
@@ -956,7 +957,13 @@ async fn answer_request(inner: &Inner, job: &Job, req: &Request, cancel: &Cancel
                 prompt.push_str(&crate::prompts::history_project(&p.name, &p.context, status.as_deref()));
             }
             prompt.push_str(crate::i18n::answer_language(inner.lang()));
-            AgentCall { project: scope.project_id(), project_rev, sources: ids, ..AgentCall::new(None, Tier::Search, prompt) }
+            AgentCall {
+                project: scope.project_id(),
+                project_rev,
+                sources: ids,
+                job: Some(JobKind::Request),
+                ..AgentCall::new(None, Tier::Search, prompt)
+            }
         }
         _ => {
             let sources = inner.sources_for(true, meeting.as_ref())?;
@@ -986,9 +993,14 @@ async fn answer_request(inner: &Inner, job: &Job, req: &Request, cancel: &Cancel
                 }
             }
             let repos = sources.repo_paths();
-            let connectors = sources.connectors.clone();
+            let tools = ToolAccess::ReadOnly { connectors: sources.connectors.clone() };
+            // It may read any public note through Sténo's own MCP server: its answer is kept, and
+            // sent to an agent again, only while no note turned confidential or was deleted since.
+            let notes_rev = if crate::core::reads_notes(&tools) { Some(inner.db.notes_rev()?) } else { None };
             AgentCall {
-                tools: ToolAccess::ReadOnly { connectors },
+                tools,
+                notes_rev,
+                job: Some(JobKind::Request),
                 // An aside neither resumes nor saves the meeting's session.
                 session: if meeting.is_some() && !aside { SessionMode::New(String::new()) } else { SessionMode::None },
                 budget: s.agent.live_tool_budget,

@@ -1077,7 +1077,7 @@ fn every_write_leaves_nothing_to_spread() {
     };
     let recorded_here = Db::open_in_memory().unwrap().insert_imported_recording(&recording).unwrap().0;
     cite(&core, &format!("decision/{recorded_here}/1"));
-    assert_eq!(core.db().insert_imported_recording(&recording).unwrap(), (format!("{recorded_here}-2"), false));
+    assert_eq!(core.db().insert_imported_recording(&recording).unwrap(), (format!("{recorded_here}-2"), Vec::new()));
     closed(&core, "a recording imported confidential");
 
     // Everything that cites confidential content ended up confidential.

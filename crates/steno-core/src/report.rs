@@ -1136,6 +1136,7 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
         agent: Some(origin.agent.clone()),
         // Confidential: the local AI only, and the summary is saved under that scope (D-001).
         local_only: meeting.confidential,
+        job: Some(JobKind::Report),
         ..AgentCall::new(Some(meeting), Tier::Summary, prompt)
     };
     let scope = call.scope();

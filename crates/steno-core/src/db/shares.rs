@@ -127,7 +127,7 @@ pub(super) fn open_project(t: &Transaction<'_>, id: i64) -> Result<bool> {
 /// must exist and not be archived), confidential if asked or if that project is. Its id is made
 /// as for a meeting listened to, from the local time of its start. Returns its id, and whether
 /// creating it confidential made notes confidential.
-fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(String, bool)> {
+fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(String, Vec<i64>)> {
     let project_confidential = match m.options.project_id {
         Some(p) => open_project(t, p)?,
         None => false,
@@ -161,7 +161,7 @@ fn create(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(String, bool)
     )?;
     // `new_meeting_id` gives no id a note cites, so this flags nothing today; it keeps the rule that
     // every write runs the spread (`links::spread`).
-    let flagged = confidential && !super::links::spread(t, &super::links::Seeds::meeting(&id))?.is_empty();
+    let flagged = if confidential { super::privacy::spread_withdrawing(t, &super::links::Seeds::meeting(&id))? } else { Vec::new() };
     Ok((id, flagged))
 }
 
@@ -357,12 +357,12 @@ impl Db {
     /// meeting, or one imported before) writes nothing, unless the file is a newer export of an
     /// imported meeting and `update` is asked: its content is then replaced (the recipient's
     /// title, project and confidentiality stay). Otherwise a new meeting is created. Also returns
-    /// whether creating it confidential made notes confidential (`links::spread`).
+    /// the notes creating it confidential made confidential (`links::spread`).
     ///
     /// # Errors
     ///
     /// Fails, writing nothing, when the chosen project does not exist or is archived.
-    pub(crate) fn import_shared_meeting(&self, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, bool)> {
+    pub(crate) fn import_shared_meeting(&self, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, Vec<i64>)> {
         self.try_tx(|t| import_meeting(t, m))
     }
 
@@ -396,9 +396,9 @@ impl Db {
     ///
     /// Fails, writing nothing, when the existing project does not exist or is archived.
     ///
-    /// Also returns whether creating the project or a meeting confidential made notes confidential
+    /// Also returns the notes creating the project or a meeting confidential made confidential
     /// (`links::spread`).
-    pub(crate) fn import_shared_project(&self, p: &ImportedProject<'_>) -> Result<(ProjectImportOutcome, bool)> {
+    pub(crate) fn import_shared_project(&self, p: &ImportedProject<'_>) -> Result<(ProjectImportOutcome, Vec<i64>)> {
         self.try_tx(|t| {
             let (project_id, project_created, mut flagged) = match &p.into {
                 ProjectInto::New(n) => {
@@ -407,7 +407,7 @@ impl Db {
                 }
                 ProjectInto::Existing(id) => {
                     open_project(t, *id)?;
-                    (*id, false, false)
+                    (*id, false, Vec::new())
                 }
             };
             // A project that already has a share id, or a share id another project already has:
@@ -431,7 +431,7 @@ impl Db {
                         correlation: p.correlation,
                     },
                 )?;
-                flagged |= made_confidential;
+                flagged.extend(made_confidential);
                 meetings.push(outcome);
             }
             Ok((ProjectImportOutcome { project_id, project_created, meetings }, flagged))
@@ -441,16 +441,16 @@ impl Db {
 
 /// [`Db::import_shared_meeting`] within a transaction. A newer export of a file merged into one of
 /// the user's meetings, or of a meeting that took in a merged file, is merged again (its new content
-/// added: `crate::share::merge`) rather than replacing anything. Also returns whether a meeting
-/// created confidential made notes confidential (an update keeps the meeting's confidentiality).
-fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, bool)> {
+/// added: `crate::share::merge`) rather than replacing anything. Also returns the notes a meeting
+/// created confidential made confidential (an update keeps the meeting's confidentiality).
+fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, Vec<i64>)> {
     if let Some(row) = share_row(t, &m.meeting.share_id)? {
         if !(m.options.update && row.older_than(&m.manifest.exported_at)) {
-            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing }, false));
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing }, Vec::new()));
         }
         if row.merged {
             super::merges::merge_file(t, &row.meeting_id, m.manifest, m.meeting)?;
-            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, false));
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, Vec::new()));
         }
         if super::merges::has_merges(t, &row.meeting_id)? {
             // Its own file, newer: its labels are those of the meeting already.
@@ -462,7 +462,7 @@ fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(Impor
             "UPDATE meeting_shares SET imported_from=?2, exported_at=?3 WHERE meeting_id=?1",
             params![row.meeting_id, m.manifest.sender, m.manifest.exported_at],
         )?;
-        return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, false));
+        return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, Vec::new()));
     }
     let (meeting_id, flagged) = create(t, m)?;
     Ok((ImportOutcome { meeting_id, status: ImportStatus::Created }, flagged))
@@ -514,7 +514,7 @@ mod tests {
         assert!(!outcome.project_created);
         assert_eq!(outcome.meetings[0].meeting_id, format!("{meeting_id}-2"));
         assert_eq!(outcome.meetings[0].status, ImportStatus::Created);
-        assert!(!flagged);
+        assert!(flagged.is_empty());
         assert!(!db.memo(citer.id).unwrap().unwrap().confidential);
     }
 }

@@ -53,9 +53,9 @@ impl Db {
     /// project (which must exist and not be archived), confidential when asked or when that project
     /// is, its sentences on channel `them` (`me` for the user's own, none private, none an echo),
     /// each timed from the start of the recording (at its start when untimed), its speakers and
-    /// their names, its notes, its context and its origin. Returns its id, and whether creating it
-    /// confidential made notes confidential (`links::spread`).
-    pub(crate) fn insert_imported_recording(&self, r: &ImportedRecording) -> Result<(String, bool)> {
+    /// their names, its notes, its context and its origin. Returns its id, and the notes creating
+    /// it confidential made confidential (`links::spread`).
+    pub(crate) fn insert_imported_recording(&self, r: &ImportedRecording) -> Result<(String, Vec<i64>)> {
         if r.sentences.is_empty() && r.notes.is_empty() {
             bail!("aucune parole reconnue dans cet enregistrement");
         }
@@ -132,7 +132,8 @@ impl Db {
             }
             // `new_meeting_id` gives no id a note cites, so this flags nothing today; it keeps the
             // rule that every write runs the spread (`links::spread`).
-            let flagged = confidential && !super::links::spread(t, &super::links::Seeds::meeting(&id))?.is_empty();
+            let flagged =
+                if confidential { super::privacy::spread_withdrawing(t, &super::links::Seeds::meeting(&id))? } else { Vec::new() };
             Ok((id, flagged))
         })
     }
