@@ -337,7 +337,7 @@
   </section>
 
   {#if editor}
-    {#key editor.key}<MemoEditor id={editor.id} project={editor.project} oncreated={created} focusEnd={router.route.query.focus === 'end'} />{/key}
+    {#key editor.key}<MemoEditor id={editor.id} project={editor.project} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
   {:else}
     <section class="detailpane" aria-label={t('Détail de la note')}>
       <div class="empty full">

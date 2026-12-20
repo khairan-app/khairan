@@ -85,7 +85,7 @@ describe('Search page', () => {
     components.push(mount(Search, { target }));
     await settle(50);
     const links = [...target.querySelectorAll<HTMLAnchorElement>('a.hit')].map((a) => a.getAttribute('href'));
-    expect(links).toEqual(['#/meetings/synthetic-a?tab=transcript', '#/notes/4', '#/notes/5']);
+    expect(links).toEqual(['#/meetings/synthetic-a?tab=transcript', '#/notes/4?find=export', '#/notes/5?find=export']);
     expect(target.querySelectorAll('section.group')).toHaveLength(2);
     const titles = [...target.querySelectorAll('.gtitle')].map((e) => e.textContent ?? '');
     expect(titles.some((x) => x.includes('Notes'))).toBe(true);

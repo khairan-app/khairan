@@ -254,7 +254,7 @@
         <ul>
           {#each g.hits as h, i (i)}
             <li>
-              <a class="hit" href={href(hitPath(h))}>
+              <a class="hit" href={href(hitPath(h, searched))}>
                 <span class="kind" class:rep={h.kind !== 'segment'}>{h.kind === 'report' ? t('Compte rendu') : h.kind === 'note' || h.kind === 'memo' ? t('Note') : h.kind === 'memo_file' ? t('Pièce jointe') : h.kind === 'extract' ? t('Extrait') : h.ts ? time(h.ts) : t('Transcription')}</span>
                 <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong> {:else if h.kind === 'memo_file'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong>{#if h.file_name} <span class="mfile">· {h.file_name}</span>{/if} {/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
               </a>

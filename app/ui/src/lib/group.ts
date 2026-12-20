@@ -44,8 +44,11 @@ export function groupHits(hits: SearchHit[]): HitGroup[] {
  * Where a hit leads. A report excerpt opens the report, a meeting note the notes; a sentence
  * opens the transcript at that sentence, an extract at its first one; a note opens the note.
  */
-export function hitPath(h: SearchHit): string {
-  if (h.kind === 'memo' || h.kind === 'memo_file') return `/notes/${h.memo_id}`;
+export function hitPath(h: SearchHit, find?: string): string {
+  if (h.kind === 'memo' || h.kind === 'memo_file') {
+    const q = find?.trim();
+    return q && h.kind === 'memo' ? `/notes/${h.memo_id}?find=${encodeURIComponent(q)}` : `/notes/${h.memo_id}`;
+  }
   if (h.kind === 'report') return `/meetings/${h.meeting_id}?tab=report`;
   if (h.kind === 'note') return `/meetings/${h.meeting_id}?tab=notes`;
   return `/meetings/${h.meeting_id}?tab=transcript${h.segment_id != null ? `&segment=${h.segment_id}` : ''}`;
