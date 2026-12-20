@@ -280,3 +280,50 @@ test('notes: embedded extract renders card from real get_extract and exports as 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('notes: voice dictation inserts into an open note and creates a dictated note against the real core (#1083)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const ids: number[] = [];
+  try {
+    // 1. « Dicter ici » inside an existing note inserts at cursor and saves.
+    const existing = (await invoke('create_memo', { title: 'Carnet de dictée', body: 'Introduction.' })) as { id: number };
+    ids.push(existing.id);
+
+    await go(page, `/notes/${existing.id}`);
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    const body = editor.getByRole('textbox', { name: 'Texte de la note' });
+    await expect(body).toContainText('Introduction.');
+    await body.click();
+    await page.keyboard.press('End');
+
+    const dictateBtn = editor.locator('[data-memo-dictate]');
+    await dictateBtn.click();
+    await expect(dictateBtn).toHaveAttribute('aria-pressed', 'true');
+    await dictateBtn.click();
+
+    await expect(body).toContainText('Relire le devis Hublot demain matin.');
+    await expect
+      .poll(async () => (await invoke('get_memo', { id: existing.id })).body)
+      .toBe('Introduction. Relire le devis Hublot demain matin.');
+
+    // 2. Standalone dictation (no memoId) creates a new note with source = "dictated".
+    await invoke('start_dictation', { hold: false });
+    await invoke('stop_dictation');
+    await expect
+      .poll(async () => (await invoke('dictation_state')).state)
+      .toBe('done');
+    const st = (await invoke('dictation_state')) as { memo_id: number | null };
+    expect(st.memo_id).not.toBeNull();
+    ids.push(st.memo_id!);
+    const dictated = (await invoke('get_memo', { id: st.memo_id! })) as { source: string; body: string };
+    expect(dictated.source).toBe('dictated');
+    expect(dictated.body).toBe('Relire le devis Hublot demain matin.');
+  } finally {
+    for (const id of ids) await page.request.post('/api/invoke/delete_memo', { data: { id } });
+  }
+});

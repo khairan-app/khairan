@@ -41,7 +41,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`steno mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/steno-cli/src/mcp.rs` |
 | `steno` CLI | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `steno settings show`, the files `steno export` writes, the one-line JSON of `steno listen status` (`{"listening", "app_running"}`), the exit codes of `steno listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `steno mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `steno listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
+| Desktop app actions (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `steno listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `steno settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
 | Markdown and note-vault exports (`steno export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
@@ -1656,7 +1656,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `stop_meeting` | — | `null` (once the meeting is ended: `LiveState.state` goes `processing` while the sidecar drains, then `idle`) |
 | `set_aside` | `on: boolean` (no effect outside a meeting; a meeting always starts out of aside) | `null` |
 | `set_live_confidential` | `on: boolean` | `null` |
-| `dictation_state` | — | `DictationStatus` (#1083): current or last voice dictation state (`idle \| recording \| transcribing \| done \| empty \| error`) |
+| `dictation_state` | — | `DictationStatus` (#1083): current or last voice dictation state (`idle \| recording \| transcribing \| done \| empty \| error`). Also allowed from `island` (with `text` stripped to `null` for non-main windows) |
 | `start_dictation` | `memoId?: number, hold?: boolean` (`memoId`: target an open note for cursor insertion instead of creating a new note; `hold`: releasing in under 400 ms cancels silently) | `DictationStatus`. Refused during an in-person meeting (« Dictée indisponible pendant une réunion en personne »), when a dictation is already active, for an unknown `memoId`, or when the audio sidecar is absent |
 | `stop_dictation` | — | `null` (stops recording and starts transcription, or cancels silently when `hold` was released in under 400 ms; auto-stopped after 10 minutes) |
 | `cancel_dictation` | — | `null` (cancels the active dictation without saving or inserting text) |
@@ -2451,7 +2451,9 @@ exactly the dispatcher's commands, no more, no less.
 
 `steno-app --toggle` (start / stop listening), `--aside` (aside, as a toggle; toggles during a
 meeting only, no effect otherwise), `--note` (quick note), `--mark` ("mark this moment" in the meeting
-being listened to, with a short notification), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
+being listened to, with a short notification), `--dictate` (voice dictation as a toggle: first call starts
+dictation without hold guard, second call stops it; no-op while transcribing), `--new-note` (open the main
+window on a new empty note), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
 nothing is being listened to, otherwise no effect; the title is one line of at most 200 characters
 as in §9, given as a single `--title=` argument so that it is never read as an action or a file;
 with `--project`, in that project: refused and notified when it is archived or gone) and `--stop`

@@ -25,6 +25,8 @@
     { flag: '--aside', label: tk('Aparté (activer / désactiver)'), key: 'aside' },
     { flag: '--note', label: tk('Note rapide'), key: 'quick_note' },
     { flag: '--mark', label: tk('Marquer ce moment'), key: 'mark' },
+    { flag: '--dictate', label: tk('Dicter une note (démarrer / arrêter)'), key: 'dictate' },
+    { flag: '--new-note', label: tk('Nouvelle note'), key: 'new_note' },
     { flag: '--show', label: tk('Afficher Khairan'), key: null },
   ] as const;
 
@@ -58,7 +60,7 @@
         </li>
       {/each}
     </ul>
-    <p class="tiny faint">{t('L’aparté se bascule (une pression pour l’activer, une autre pour le désactiver) : le maintien n’est pas possible avec un raccourci du bureau.')}</p>
+    <p class="tiny faint">{t('L’aparté et la dictée se basculent (une pression pour démarrer, une autre pour arrêter) : le maintien n’est pas possible avec un raccourci du bureau.')}</p>
   </div>
 {/if}
 

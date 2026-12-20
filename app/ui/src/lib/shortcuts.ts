@@ -23,6 +23,8 @@ export const SHORTCUT_IDS = [
   { id: 'aside', label: tk('Aparté (maintenir)') },
   { id: 'quick_note', label: tk('Note rapide') },
   { id: 'mark', label: tk('Marquer ce moment') },
+  { id: 'dictate', label: tk('Dicter une note (maintenir)') },
+  { id: 'new_note', label: tk('Nouvelle note') },
 ] as const;
 
 export type ShortcutId = (typeof SHORTCUT_IDS)[number]['id'];

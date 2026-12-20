@@ -324,6 +324,9 @@ fn forward_events(app: tauri::AppHandle, core: Core) {
                     tray::refresh(&app, st);
                     island::refresh(&app, st);
                 }
+                CoreEvent::Dictation(st) => {
+                    island::refresh_dictation(&app, &core.live_state(), st);
+                }
                 CoreEvent::Notify { title, body, route } => notify::show(&app, title, body, route.as_deref()),
                 // A stop from the menu bar, the island, a shortcut or the voice too: the main
                 // window comes forward and takes the request, when it starts if it is new.
@@ -344,10 +347,8 @@ fn forward_events(app: tauri::AppHandle, core: Core) {
                 }
                 if name == "steno://dictation" {
                     let _ = app.emit_to("main", name, payload.clone());
-                    // Non-main windows (island, menu bar) never receive confidential text.
-                    if payload.get("confidential").and_then(serde_json::Value::as_bool).unwrap_or(false) {
-                        payload["text"] = serde_json::Value::Null;
-                    }
+                    // Non-main windows (island, menu bar) never receive dictated text.
+                    payload["text"] = serde_json::Value::Null;
                     for label in ["island", "tray"] {
                         let _ = app.emit_to(label, name, payload.clone());
                     }

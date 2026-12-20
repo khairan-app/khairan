@@ -6,7 +6,7 @@
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, isHttp, isTauri, onEvent } from '../../lib/api';
-  import type { LinkRef, Memo, MemoFile, MemosChanged } from '../../lib/types';
+  import type { DictationStatus, LinkRef, Memo, MemoFile, MemosChanged } from '../../lib/types';
   import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
   import { navigate, setLeaveGuard, type Route } from '../../lib/router.svelte';
@@ -70,6 +70,11 @@
   let files = $state<MemoFile[]>([]);
   let externalLinks = $state<ExternalLink[]>([]);
   let draggingOver = $state(false);
+  /** Global dictation state observed by this editor, plus the dictation id started from here. */
+  let dictation = $state<DictationStatus>({ id: null, state: 'idle', memo_id: null, text: null, confidential: false, error: null, level: null });
+  let myDictationId = $state<string | null>(null);
+  let dictationNotice = $state<{ kind: 'info' | 'error'; text: string } | null>(null);
+  let startingDictation = $state(false);
   let destroyed = false;
   /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
   let keptEditor: NoteEditor | undefined;
@@ -190,8 +195,96 @@
   }
 
   function bodyChanged() {
+    dictationNotice = null;
     saver.typed();
     refreshLinksSoon();
+  }
+
+  /** Whether a dictation started from this editor (or targeting this note) is active. */
+  const myDictationActive = $derived(
+    (dictation.state === 'recording' || dictation.state === 'transcribing') &&
+      ((myDictationId !== null && dictation.id === myDictationId) || (saver.id !== null && dictation.memo_id === saver.id)),
+  );
+  const otherDictationActive = $derived(
+    (dictation.state === 'recording' || dictation.state === 'transcribing') && !myDictationActive,
+  );
+  const dictateControlState = $derived<'idle' | 'recording' | 'transcribing'>(
+    myDictationActive ? (dictation.state === 'recording' ? 'recording' : 'transcribing') : 'idle',
+  );
+
+  function onDictationEvent(ev: DictationStatus) {
+    dictation = ev;
+    const isMine =
+      (myDictationId !== null && ev.id === myDictationId) || (saver.id !== null && ev.memo_id === saver.id);
+    if (!isMine) return;
+    if (ev.state === 'done') {
+      myDictationId = null;
+      dictationNotice = null;
+      if (saver.id !== null && ev.memo_id === saver.id && ev.text) {
+        // Inserts at the live cursor/selection so any typing done while transcribing is preserved (#1083).
+        bodyEditor?.insertDictation(ev.text);
+      } else if (saver.id === null && ev.memo_id !== null && !title.trim() && !bodyText().trim()) {
+        // Started on a brand-new empty note: open the created dictated note directly.
+        navigate(`/notes/${ev.memo_id}?focus=end`, { replace: true });
+      }
+    } else if (ev.state === 'empty') {
+      myDictationId = null;
+      dictationNotice = { kind: 'info', text: t('Rien entendu.') };
+    } else if (ev.state === 'error') {
+      myDictationId = null;
+      dictationNotice = { kind: 'error', text: ev.error || t('Impossible de dicter une note') };
+    } else if (ev.state === 'idle') {
+      myDictationId = null;
+    }
+  }
+
+  async function toggleDictation() {
+    if (startingDictation) return;
+    dictationNotice = null;
+    if (myDictationActive && dictation.state === 'recording') {
+      try {
+        await api.stopDictation();
+      } catch (e) {
+        toastError(e);
+      }
+      return;
+    }
+    if (myDictationActive || otherDictationActive) return;
+    startingDictation = true;
+    try {
+      // If the user already typed into a new draft, flush it so the dictation targets that note
+      // instead of creating a second one.
+      if (saver.id === null && (title.trim() || bodyText().trim())) {
+        await saver.save();
+        if (destroyed) return;
+      }
+      const st = await api.startDictation(saver.id, false);
+      if (destroyed) return;
+      myDictationId = st.id;
+      dictation = st;
+    } catch (e) {
+      dictationNotice = { kind: 'error', text: e instanceof Error ? e.message : String(e) };
+    } finally {
+      startingDictation = false;
+    }
+  }
+
+  async function cancelDictation() {
+    if (!myDictationActive || dictation.state !== 'recording') return;
+    try {
+      await api.cancelDictation();
+      myDictationId = null;
+      dictationNotice = null;
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  function editorKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && myDictationActive && dictation.state === 'recording' && !composing(e)) {
+      e.preventDefault();
+      void cancelDictation();
+    }
   }
 
   async function ensureNoteId(fallbackTitle: string): Promise<number | null> {
@@ -531,6 +624,18 @@
     });
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
+    const offDictation = onEvent('steno://dictation', onDictationEvent);
+    api
+      .dictationState()
+      .then((d) => {
+        if (!destroyed && d) {
+          dictation = d;
+          if (saver.id !== null && d.memo_id === saver.id && (d.state === 'recording' || d.state === 'transcribing')) {
+            myDictationId = d.id;
+          }
+        }
+      })
+      .catch(() => {});
     document.addEventListener('visibilitychange', onvisibilitychange);
     window.addEventListener('focus', back);
     return () => {
@@ -538,6 +643,7 @@
       offDrop();
       off();
       offMeetings();
+      offDictation();
       clearTimeout(citedRefresh);
       clearTimeout(linksTimer);
       document.removeEventListener('visibilitychange', onvisibilitychange);
@@ -546,6 +652,9 @@
   });
   onDestroy(() => {
     destroyed = true;
+    if (myDictationActive && dictation.state === 'recording') {
+      void api.cancelDictation().catch(() => {});
+    }
     keptEditor = bodyEditor;
     extractAudio.stop();
     void saver.leave();
@@ -735,7 +844,8 @@
   }
 </script>
 
-<section class="editor" class:dropping={draggingOver} aria-label={t('Détail de la note')}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape cancels an active in-editor dictation) -->
+<section class="editor" class:dropping={draggingOver} aria-label={t('Détail de la note')} onkeydown={editorKeydown}>
   {#if missing}
     <div class="empty full">
       <Icon name="notes" size={26} stroke={1.5} />
@@ -827,7 +937,22 @@
       data-memo-file-input
       onchange={onFilePicked}
     />
-    <FormatBar view={bodyView} onattach={pickAttachFile} />
+    <FormatBar
+      view={bodyView}
+      onattach={pickAttachFile}
+      dictate={{
+        state: dictateControlState,
+        disabled: startingDictation || otherDictationActive,
+        toggle: () => void toggleDictation(),
+        cancel: () => void cancelDictation(),
+      }}
+    />
+    {#if dictationNotice}
+      <div class="dictation-notice" class:err={dictationNotice.kind === 'error'} role={dictationNotice.kind === 'error' ? 'alert' : 'status'} data-memo-dictation-notice>
+        <Icon name={dictationNotice.kind === 'error' ? 'warn' : 'info'} size={14} />
+        <span>{dictationNotice.text}</span>
+      </div>
+    {/if}
     {#if draggingOver}
       <div class="drop-banner" role="status" aria-live="polite">
         <Icon name="paperclip" size={14} />
@@ -905,4 +1030,6 @@
   .cited:empty { display: none; }
   .unsaved { display: flex; align-items: center; gap: 8px; padding: 6px 28px; font-size: var(--fs-meta); color: var(--err-text); background: var(--err-soft); border-bottom: 1px solid var(--line); }
   .unsaved.near { color: var(--warn-text); background: var(--warn-soft); }
+  .dictation-notice { display: flex; align-items: center; gap: 8px; padding: 6px 28px; font-size: var(--fs-meta); color: var(--text-2); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  .dictation-notice.err { color: var(--err-text); background: var(--err-soft); }
 </style>
