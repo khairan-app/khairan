@@ -6,6 +6,7 @@
 
 use super::Db;
 use super::memos::PUBLIC_MEMO;
+use super::search::{extract_snippet, leading_snippet, snippet_terms};
 use super::tags::memo_has_tag;
 use crate::model::{MemoFile, SearchHit};
 use anyhow::Result;
@@ -185,32 +186,54 @@ impl Db {
     /// `file_name`; `meeting_id` empty). Confidential notes included: only the user's own search
     /// calls this (`search_filtered`), never `list_memo_summaries { query }`, an agent or the MCP
     /// server. `project_id` and `tag` filter by the note.
-    pub(crate) fn search_memo_files(&self, q: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
+    pub(crate) fn search_memo_files(
+        &self,
+        q: &str,
+        raw_query: &str,
+        limit: i64,
+        project_id: Option<i64>,
+        tag: Option<&str>,
+    ) -> Result<Vec<SearchHit>> {
+        let terms = snippet_terms(raw_query);
         self.with(|c| {
             let mut st = c.prepare(&format!(
-                "SELECT m.id, m.title, m.updated_at, snippet(memo_files_fts, -1, '', '', '…', 16), f.id, f.name \
+                "SELECT m.id, m.title, m.updated_at, f.id, f.name \
                  FROM memo_files_fts JOIN memo_files f ON f.id = memo_files_fts.rowid JOIN memos m ON m.id = f.memo_id \
                  WHERE memo_files_fts MATCH ?1 AND (?3 IS NULL OR m.project_id = ?3) AND (?4 IS NULL OR {}) \
-                 ORDER BY bm25(memo_files_fts) LIMIT ?2",
+                 ORDER BY memo_files_fts.rank LIMIT ?2",
                 memo_has_tag(4)
             ))?;
-            let rows = st.query_map(params![q, limit, project_id, tag], |r| {
-                let title: String = r.get(1)?;
-                Ok(SearchHit {
+            let rows: Vec<(i64, String, String, i64, String)> = st
+                .query_map(params![q, limit, project_id, tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut text_st = c.prepare_cached("SELECT text FROM memo_files WHERE id = ?1")?;
+            let mut hits = Vec::with_capacity(rows.len());
+            for (memo_id, title, updated_at, file_id, file_name) in rows {
+                let snippet = text_st
+                    .query_row([file_id], |r| {
+                        let body = r.get_ref(0)?.as_str().unwrap_or("");
+                        Ok(extract_snippet(body, &terms, 16).or_else(|| extract_snippet(&file_name, &terms, 16)).unwrap_or_else(|| {
+                            let head = leading_snippet(body, 16);
+                            if head.is_empty() { leading_snippet(&file_name, 16) } else { head }
+                        }))
+                    })
+                    .optional()?
+                    .unwrap_or_else(|| extract_snippet(&file_name, &terms, 16).unwrap_or_else(|| leading_snippet(&file_name, 16)));
+                hits.push(SearchHit {
                     meeting_id: String::new(),
                     title: if title.is_empty() { None } else { Some(title) },
-                    started_at: r.get(2)?,
+                    started_at: updated_at,
                     kind: "memo_file".into(),
-                    snippet: r.get(3)?,
+                    snippet,
                     ts: None,
                     segment_id: None,
                     extract_id: None,
-                    memo_id: Some(r.get(0)?),
-                    file_id: Some(r.get(4)?),
-                    file_name: Some(r.get(5)?),
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()
+                    memo_id: Some(memo_id),
+                    file_id: Some(file_id),
+                    file_name: Some(file_name),
+                });
+            }
+            Ok(hits)
         })
     }
 }

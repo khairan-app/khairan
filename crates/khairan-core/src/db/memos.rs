@@ -5,7 +5,7 @@ use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, PLAIN_LINES_KEY, Seeds, reind
 use super::memo_files::shas_of_memo;
 use super::memo_lines::{memo_lines, memo_title_key};
 use super::privacy::{Withdrawn, attach_memo, memo_has_text, memos_withdrawn, project_flags, set_memo_confidential};
-use super::search::fts_query;
+use super::search::{extract_snippet, fts_query, leading_snippet, snippet_terms};
 use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
 use crate::inbound::links::search_text;
 use crate::inbound::tags::filter_key;
@@ -970,32 +970,66 @@ impl Db {
     /// `memo` hits (`meeting_id` empty, `memo_id` set). Confidential notes included: only the
     /// user's own search calls this (`search_filtered`), never what the agent or the MCP server
     /// reads. `tag`: the key of the tag the notes must have.
-    pub(crate) fn search_memos(&self, q: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
+    ///
+    /// Ranks first without calling FTS5 `snippet()` (which re-tokenizes the entire 200 KB–1 MiB
+    /// body of every large note, #1186), then builds a 16-word extract in Rust around the first
+    /// matching word of each kept note only.
+    pub(crate) fn search_memos(
+        &self,
+        q: &str,
+        raw_query: &str,
+        limit: i64,
+        project_id: Option<i64>,
+        tag: Option<&str>,
+    ) -> Result<Vec<SearchHit>> {
+        let terms = snippet_terms(raw_query);
         self.with(|c| {
+            let store = memo_store(c)?;
             let mut st = c.prepare(&format!(
-                "SELECT m.id, m.title, m.updated_at, snippet(memos_fts, -1, '', '', '…', 16) \
+                "SELECT m.id, m.title, m.updated_at \
                  FROM memos_fts JOIN memos m ON m.id = memos_fts.rowid \
                  WHERE memos_fts MATCH ?1 AND (?3 IS NULL OR m.project_id = ?3) AND (?4 IS NULL OR {}) \
-                 ORDER BY bm25(memos_fts) LIMIT ?2",
+                 ORDER BY memos_fts.rank LIMIT ?2",
                 memo_has_tag(4)
             ))?;
-            let rows = st.query_map(rusqlite::params![q, limit, project_id, tag], |r| {
-                let title: String = r.get(1)?;
-                Ok(SearchHit {
+            let rows: Vec<(i64, String, String)> = st
+                .query_map(rusqlite::params![q, limit, project_id, tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+
+            let body_sql = match store {
+                MemoStore::Legacy => "SELECT body FROM memos WHERE id = ?1",
+                MemoStore::Current | MemoStore::Unfilled => "SELECT search_body FROM memo_bodies WHERE memo_id = ?1",
+            };
+            let mut body_st = c.prepare_cached(body_sql)?;
+            let mut hits = Vec::with_capacity(rows.len());
+            for (id, title, updated_at) in rows {
+                // Zero-copy read of the stored `search_body`: `extract_snippet` stops at the first
+                // matching word instead of tokenizing the whole note.
+                let snippet = body_st
+                    .query_row([id], |r| {
+                        let body = r.get_ref(0)?.as_str().unwrap_or("");
+                        Ok(extract_snippet(body, &terms, 16).or_else(|| extract_snippet(&title, &terms, 16)).unwrap_or_else(|| {
+                            let head = leading_snippet(body, 16);
+                            if head.is_empty() { leading_snippet(&title, 16) } else { head }
+                        }))
+                    })
+                    .optional()?
+                    .unwrap_or_else(|| extract_snippet(&title, &terms, 16).unwrap_or_else(|| leading_snippet(&title, 16)));
+                hits.push(SearchHit {
                     meeting_id: String::new(),
                     title: if title.is_empty() { None } else { Some(title) },
-                    started_at: r.get(2)?,
+                    started_at: updated_at,
                     kind: "memo".into(),
-                    snippet: r.get(3)?,
+                    snippet,
                     ts: None,
                     segment_id: None,
                     extract_id: None,
-                    memo_id: Some(r.get(0)?),
+                    memo_id: Some(id),
                     file_id: None,
                     file_name: None,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()
+                });
+            }
+            Ok(hits)
         })
     }
 

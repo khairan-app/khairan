@@ -389,10 +389,9 @@ fn ten_thousand_notes_stay_fast() {
         });
         assert_eq!(found.is_empty(), q == "zz", "{q}");
     }
-    // The global search, which reads the notes too (#1147). Its cost is the snippets: each reads
-    // its note's whole text, about 15 ms for each of the 20 notes of 200 KB that two common words
-    // bring into the 100 kept (about 330 ms here; 60 ms without them).
-    for (q, budget) in [("recette budget", 2000), ("point 4242", 100)] {
+    // The global search, which reads the notes too (#1147, #1186). Snippets are built in Rust on
+    // the kept rows only, stopping at the first match (~10–25 ms here; 200 ms leaves CI headroom).
+    for (q, budget) in [("recette budget", 200), ("point 4242", 100)] {
         let hits = best_of(&format!("global search « {q} », 10,001 notes"), budget, 3, || core.db().search(q, 100).unwrap());
         assert!(!hits.is_empty(), "{q}");
     }
