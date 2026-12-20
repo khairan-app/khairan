@@ -5,10 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-default-run = "steno"
+default-run = "khairan"
 
 [[bin]]
-name = "steno"
+name = "khairan"
 path = "src/main.rs"
 
 # Test support, never installed (only `steno` is packaged): starts the fake agent CLIs of

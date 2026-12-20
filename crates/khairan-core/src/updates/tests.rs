@@ -764,6 +764,7 @@ fn prebuilt_offered_only_for_a_blocked_source_build() {
 
 #[test]
 fn running_app_folder() {
+    assert_eq!(app_dir_of(Path::new("/Applications/Khairan.app/Contents/MacOS/steno-app")), Some(PathBuf::from("/Applications")));
     assert_eq!(app_dir_of(Path::new("/Applications/Steno.app/Contents/MacOS/steno-app")), Some(PathBuf::from("/Applications")));
     assert_eq!(
         app_dir_of(Path::new("/Users/x/Applications/Steno.app/Contents/MacOS/steno-app")),
@@ -1147,7 +1148,7 @@ fn macos_app_is_signed_with_the_hardened_runtime() {
     // The package carries the entitlements the installer signs with.
     let release = include_str!("../../../../.github/workflows/release.yml");
     assert!(release.contains("cp app/src-tauri/macos/Steno.entitlements dist/pkg/"));
-    assert!(release.contains("steno local-signing.sh Steno.entitlements LICENSE NOTICE.md"));
+    assert!(release.contains("khairan local-signing.sh Steno.entitlements LICENSE NOTICE.md"));
 }
 
 #[test]

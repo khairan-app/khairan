@@ -48,6 +48,8 @@ pub fn installed_sidecar() -> Option<PathBuf> {
     let home = crate::paths::home();
     candidates.push(home.join(".local/lib/steno").join(crate::paths::exe_name("steno-audio")));
     if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/steno-audio"));
+        candidates.push(home.join("Applications/Khairan.app/Contents/MacOS/steno-audio"));
         candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-audio"));
         candidates.push(home.join("Applications/Steno.app/Contents/MacOS/steno-audio"));
     }

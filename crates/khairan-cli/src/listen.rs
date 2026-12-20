@@ -94,6 +94,10 @@ pub(crate) fn find_app(recorded: Option<&str>) -> Option<PathBuf> {
     }
     let mut candidates = Vec::new();
     if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/steno-app"));
+        if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(PathBuf::from(&home).join("Applications/Khairan.app/Contents/MacOS/steno-app"));
+        }
         candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-app"));
         if let Some(home) = std::env::var_os("HOME") {
             candidates.push(PathBuf::from(home).join("Applications/Steno.app/Contents/MacOS/steno-app"));

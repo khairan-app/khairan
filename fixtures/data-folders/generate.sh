@@ -58,10 +58,12 @@ for tag in "$@"; do
   home="$work/home-$tag"
   mkdir -p "$home"
   db="$home/steno.db"
+  cli_bin="$target/debug/steno"
+  [ -x "$target/debug/khairan" ] && cli_bin="$target/debug/khairan"
   # The version's own fake agents, a PATH without any real agent CLI, French.
   run() {
     env -i HOME="$home" PATH="$src/fixtures/fake-bin:/usr/bin:/bin" STENO_HOME="$home" \
-      STENO_SERVE_TOKEN="$token" LANGUAGE=fr LANG=C.UTF-8 RUST_LOG=warn "$target/debug/steno" "$@"
+      STENO_SERVE_TOKEN="$token" LANGUAGE=fr LANG=C.UTF-8 RUST_LOG=warn "$cli_bin" "$@"
   }
   sql() { sqlite3 "$db" "$1"; }
   has_table() { [ "$(sql "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '$1'")" = 1 ]; }

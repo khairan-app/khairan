@@ -115,7 +115,7 @@ async fn stop_core(core: &Core) {
 }
 
 #[derive(Parser)]
-#[command(name = "steno", version, about = "Khairan — Notes and meetings, on your computer", long_about = None)]
+#[command(name = "khairan", version, about = "Khairan — Notes and meetings, on your computer", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -1352,7 +1352,7 @@ async fn run() -> Result<ExitCode> {
 /// MCP server in each agent, in `lang`.
 fn print_skill_status(st: &khairan_core::agents::skill::SkillStatus, uninstall: bool, lang: &str) -> std::io::Result<()> {
     let tr = |fr: &str, en: &str| khairan_core::i18n::tr(lang, fr, en);
-    let cli = st.cli.as_deref().unwrap_or("steno");
+    let cli = st.cli.as_deref().unwrap_or("khairan");
     for t in &st.targets {
         let state = match t.state.as_str() {
             "current" => tr("à jour", "current"),

@@ -125,7 +125,7 @@
         "section": "utils",
         "desktopTemplate": "../../packaging/linux/steno-deb.desktop",
         "files": {
-          "/usr/bin/steno": "../../target/release/steno",
+          "/usr/bin/khairan": "../../target/release/khairan",
           "/usr/share/mime/packages/steno.xml": "../../packaging/linux/steno-mime.xml",
           "/usr/share/doc/steno/copyright": "../../LICENSE",
           "/usr/share/doc/steno/NOTICE.md": "../../NOTICE.md"

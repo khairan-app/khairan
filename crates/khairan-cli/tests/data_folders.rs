@@ -24,7 +24,7 @@ fn root() -> PathBuf {
 }
 
 fn steno(home: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_steno"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_khairan"));
     c.env("STENO_HOME", home)
         .env("PATH", fake_bin::path())
         .env_remove("ANTHROPIC_API_KEY")
