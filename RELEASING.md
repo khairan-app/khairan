@@ -19,8 +19,8 @@ public API, every 6 hours) and offer to install it:
 1. **Version pull request.** On a branch, change the version number everywhere (app, CLI,
    core, UI, sidecar; the script works on macOS and Linux):
    ```sh
-   scripts/bump-version.sh 0.5.0
-   git commit -am "Version 0.5.0"
+   scripts/bump-version.sh 2.0.0
+   git commit -am "Version 2.0.0"
    ```
    The script stops, naming the file, if one of them did not take the new number (edited by
    hand, reformatted), and a core test (`every_copy_of_the_version_agrees`) fails in CI when
@@ -28,50 +28,68 @@ public API, every 6 hours) and offer to install it:
 2. **Tag** (signed with the SSH release key; administrators only):
    ```sh
    git checkout main && git pull
-   git tag -s v0.5.0 -m "Sténo 0.5.0"
-   git push origin v0.5.0
+   git tag -s v2.0.0 -m "Khairan 2.0.0"
+   git push origin v2.0.0
    ```
 3. **The workflow** then, without anything else to do:
    - checks that the tag is annotated, carries its own name, points to a commit on `main`, is
-     signed by a key from `crates/steno-core/release-signers` (read from `main`), and matches
+     signed by a key from `crates/khairan-core/release-signers` (read from `main`), and matches
      the version in `Cargo.toml`;
-   - creates a **draft** release with notes generated from the pull requests;
+   - creates a **draft** release titled `Khairan X.Y.Z` with notes generated from the pull requests;
    - builds both packages, in jobs that can only read the repository;
    - once both are built, a separate job (no checkout, no build) checks that each package is the
      one its build job produced, attests it (GitHub artifact attestation,
      `<file>.sigstore.json`) and attaches both to the draft:
-     - `Steno-X.Y.Z-macos-arm64.tar.gz`: `Steno.app` (with the Swift sidecar), the `steno`
-       CLI and `local-signing.sh`. It is signed ad hoc only: the installer signs it again on
-       the user's Mac with the local "Steno Local Signing 2" identity, so macOS keeps its
-       permissions across versions;
-     - `steno_X.Y.Z_amd64.deb`: the Debian / Ubuntu package, built on Ubuntu 22.04 (the
+     - `Khairan-X.Y.Z-macos-arm64.tar.gz`: `Khairan.app` (with the Swift sidecar and local AI
+       helper), the `khairan` CLI, `Steno.entitlements`, `LICENSE` and `NOTICE.md`, initially
+       ad hoc signed by the runner;
+     - `khairan_X.Y.Z_amd64.deb`: the Debian / Ubuntu package, built on Ubuntu 22.04 (the
        oldest supported system: binaries run on their build system's glibc or a newer one).
        The job fails if a binary needs a newer glibc than the package's `libc6` dependency
        (`tauri.conf.json`, kept equal to `MIN_GLIBC` in `scripts/install.sh` by a test), then
        installs and smoke-tests the package on the runner and in bare Ubuntu 22.04 / 24.04
        and Debian 12 / 13 containers;
    - checks that all four files are on the draft. It never publishes.
-4. **Sign and publish**, on your computer, from an up-to-date clone (needs `gh` signed in,
-   `git` and `ssh-keygen`):
+4. **Sign, notarize, build the `.dmg`, and publish**, on your Mac, from an up-to-date clone
+   (needs `gh` signed in, `git`, `ssh-keygen`, your **Developer ID Application** certificate in
+   the login keychain, and a `notarytool` keychain profile — default `khairan-notary`):
    ```sh
-   scripts/sign-release.sh 0.5.0
+   # One-time setup on the maintainer's Mac:
+   # 1. Create a "Developer ID Application" certificate in Apple Developer → Certificates and
+   #    import it into Keychain Access (login keychain).
+   # 2. Store App Store Connect API credentials for notarization:
+   #    xcrun notarytool store-credentials khairan-notary \
+   #      --apple-id "<you@example.com>" --team-id "<TEAM_ID>" --password "<app-specific-password>"
+   #
+   # For every release:
+   scripts/sign-release.sh 2.0.0
    ```
-   The key is git's `user.signingkey` (the one that signed the tag), or `--key <file>`: a
+   Neither the SSH release key nor the Apple Developer ID certificate ever goes to GitHub.
+   The SSH key is git's `user.signingkey` (the one that signed the tag), or `--key <file>`: a
    private key, or a public key whose private half is in the SSH agent (hardware key,
-   Secretive, 1Password…). The script checks, before uploading anything:
-   - the tag is signed by a key from `crates/steno-core/release-signers` (read from `main`)
+   Secretive, 1Password…). Pass `--apple-identity <name>` if you hold multiple Developer ID
+   certificates, `--notary-profile <name>` to use another keychain profile, or
+   `--skip-apple-sign` for non-macOS/test runs. The script checks, before uploading anything:
+   - the tag is signed by a key from `crates/khairan-core/release-signers` (read from `main`)
      and is on `main`;
-   - the release is still a draft and holds both packages and their attestations;
+   - the release is still a draft and holds the packages and their attestations;
    - each package was built by `release.yml` from this tag (`gh attestation verify`);
+   - on macOS: extracts `Khairan.app` and the `khairan` CLI, signs every binary inside-out with
+     `Developer ID Application` (`--timestamp --options runtime`, never `--deep`), notarizes and
+     staples `Khairan.app`, verifies Gatekeeper (`spctl --assess`), repackages
+     `Khairan-X.Y.Z-macos-arm64.tar.gz`, and builds, signs, notarizes and staples
+     `Khairan-X.Y.Z-macos-arm64.dmg`;
    - the signature of `SHA256SUMS` (namespace `steno-release`) verifies against
      `release-signers`.
 
-   `SHA256SUMS` lists both packages and `install.sh`, the installer as it is in the signed tag.
+   `SHA256SUMS` lists `Khairan-X.Y.Z-macos-arm64.dmg`, `Khairan-X.Y.Z-macos-arm64.tar.gz`,
+   `khairan_X.Y.Z_amd64.deb` and `install.sh`, the installer as it is in the signed tag.
    Before asking, the script shows the keys that installer trusts: only yours should be there.
-   It then attaches `install.sh`, `SHA256SUMS` and `SHA256SUMS.sig`, asks for confirmation
-   (`--yes` to skip) and publishes. Installers refuse a release without a valid
-   `SHA256SUMS.sig`.
-5. **Check** the published release: both packages, both `.sigstore.json` files, `install.sh` and
+   It then uploads the signed `.dmg` and `.tar.gz`, `install.sh`, `SHA256SUMS` and
+   `SHA256SUMS.sig`, asks for confirmation (`--yes` to skip) and publishes. Installers refuse a
+   release without a valid `SHA256SUMS.sig`.
+5. **Check** the published release: `Khairan-X.Y.Z-macos-arm64.dmg`,
+   `Khairan-X.Y.Z-macos-arm64.tar.gz`, `khairan_X.Y.Z_amd64.deb`, `install.sh` and
    `SHA256SUMS` / `SHA256SUMS.sig` are there, and the notes read well. The notes are shown in Settings → Updates; edit them on GitHub if
    needed (the text can change, the files and the tag cannot).
 6. **Keep this version's data folder**, in a small pull request once the release is published:
@@ -87,7 +105,7 @@ public API, every 6 hours) and offer to install it:
 
 ## Windows package (off for now)
 
-The workflow can also build `Steno-X.Y.Z-windows-x64-setup.exe`, a per-user NSIS installer
+The workflow can also build `Khairan-X.Y.Z-windows-x64-setup.exe`, a per-user NSIS installer
 (`app/src-tauri/tauri.windows.conf.json`; issue #971) that installs into
 `%LOCALAPPDATA%\Programs\Steno`, outside Sténo's data folder (`app/src-tauri/windows/installer-hooks.nsh`). Its `windows` job is **off**: it runs only
 when the repository variable `WINDOWS_RELEASE` is `true`. Releases go on without it meanwhile,

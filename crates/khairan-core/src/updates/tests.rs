@@ -296,7 +296,7 @@ fn windows_release_is_off_until_turned_on_and_then_required() {
     let windows = workflow_job(release, "windows");
     assert!(windows.contains("    if: ${{ !cancelled() && vars.WINDOWS_RELEASE == 'true' &&"), "{windows}");
     assert!(!windows.contains("signCommand") && !windows.contains("signtool"), "D-005: unsigned preview");
-    assert!(windows.contains("dist/Steno-$VERSION-windows-x64-setup.exe"), "the asset name install.ps1 and the core download");
+    assert!(windows.contains("dist/Khairan-$VERSION-windows-x64-setup.exe"), "the asset name install.ps1 and the core download");
     let required = "(needs.windows.result == 'success' || (needs.windows.result == 'skipped' && vars.WINDOWS_RELEASE != 'true'))";
     for job in ["handoff", "attach"] {
         assert!(workflow_job(release, job).contains(required), "{job} must require the Windows package when it is on");
@@ -307,7 +307,7 @@ fn windows_release_is_off_until_turned_on_and_then_required() {
         "{complete}"
     );
     let sign = include_str!("../../../../scripts/sign-release.sh");
-    assert!(sign.contains("Steno-$VERSION-windows-x64-setup.exe"), "sign-release.sh signs the Windows installer when the draft has it");
+    assert!(sign.contains("Khairan-$VERSION-windows-x64-setup.exe"), "sign-release.sh signs the Windows installer when the draft has it");
 }
 
 #[test]
@@ -385,8 +385,8 @@ case "$1 $2" in
   "release view")
     case "$*" in
       *isDraft*) echo true ;;
-      *) files="Steno-9.9.9-macos-arm64.tar.gz steno_9.9.9_amd64.deb"
-         if [ "$FAKE_WINDOWS" = 1 ]; then files="$files Steno-9.9.9-windows-x64-setup.exe"; fi
+      *) files="Khairan-9.9.9-macos-arm64.tar.gz khairan_9.9.9_amd64.deb"
+         if [ "$FAKE_WINDOWS" = 1 ]; then files="$files Khairan-9.9.9-windows-x64-setup.exe"; fi
          for f in $files; do echo "$f"; echo "$f.sigstore.json"; done ;;
     esac ;;
   "release download")
@@ -399,7 +399,7 @@ esac
     std::fs::set_permissions(bin.join("gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let out = Command::new("sh")
         .arg(clone.join("scripts/sign-release.sh"))
-        .args(["9.9.9", "--yes", "--key"])
+        .args(["9.9.9", "--yes", "--skip-apple-sign", "--key"])
         .arg(d.join("key"))
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
         .env("FAKE_UPLOADED", &uploaded)
@@ -425,7 +425,7 @@ fn releases_carry_their_signed_installer() {
     assert_eq!(std::fs::read_to_string(uploaded.join("install.sh")).unwrap(), installer, "the installer of the tag, not of main");
     let sums = std::fs::read_to_string(uploaded.join("SHA256SUMS")).unwrap();
     let listed: Vec<&str> = sums.lines().filter_map(|l| l.split_whitespace().nth(1)).collect();
-    assert_eq!(listed, ["Steno-9.9.9-macos-arm64.tar.gz", "steno_9.9.9_amd64.deb", "install.sh"]);
+    assert_eq!(listed, ["Khairan-9.9.9-macos-arm64.tar.gz", "khairan_9.9.9_amd64.deb", "install.sh"]);
     // The Rust verifier accepts what the release script signed, for checksums only.
     let sig = std::fs::read(uploaded.join("SHA256SUMS.sig")).unwrap();
     let signers = std::fs::read_to_string(d.path().join("src/crates/khairan-core/release-signers")).unwrap();
@@ -457,7 +457,7 @@ fn a_windows_installer_on_the_draft_is_signed_with_its_install_script() {
     let sums = std::fs::read_to_string(uploaded.join("SHA256SUMS")).unwrap();
     let listed: Vec<&str> = sums.lines().filter_map(|l| l.split_whitespace().nth(1)).collect();
     let expected =
-        ["Steno-9.9.9-macos-arm64.tar.gz", "steno_9.9.9_amd64.deb", "Steno-9.9.9-windows-x64-setup.exe", "install.sh", "install.ps1"];
+        ["Khairan-9.9.9-macos-arm64.tar.gz", "khairan_9.9.9_amd64.deb", "Khairan-9.9.9-windows-x64-setup.exe", "install.sh", "install.ps1"];
     assert_eq!(listed, expected);
     let ps1 = std::fs::read_to_string(uploaded.join("install.ps1")).unwrap();
     assert!(ps1.contains("function Assert-Release"), "the install.ps1 of the tag");
@@ -1379,8 +1379,8 @@ fn windows_install_script_carries_the_release_keys_and_names_the_release_asset()
     let keys: Vec<&str> = RELEASE_SIGNERS.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).collect();
     let value = INSTALL_PS1.split("\n$ReleaseSigners = '").nth(1).and_then(|r| r.split('\'').next()).expect("no $ReleaseSigners");
     assert_eq!(value.lines().collect::<Vec<_>>(), keys, "update $ReleaseSigners in scripts/install.ps1");
-    assert!(INSTALL_PS1.contains("\"Steno-$Value-windows-x64-setup.exe\""), "install.ps1 and the core name the installer alike");
-    assert_eq!(windows::installer_name("1.2.3"), "Steno-1.2.3-windows-x64-setup.exe");
+    assert!(INSTALL_PS1.contains("\"Khairan-$Value-windows-x64-setup.exe\""), "install.ps1 and the core name the installer alike");
+    assert_eq!(windows::installer_name("1.2.3"), "Khairan-1.2.3-windows-x64-setup.exe");
     // Windows PowerShell 5.1 reads a script without a byte order mark in the system code page.
     assert!(INSTALL_PS1.is_ascii(), "install.ps1 must stay ASCII");
     assert!(INSTALL_PS1.contains("$Value -match '^[0-9]+\\.[0-9]+\\.[0-9]+$'"), "install.ps1 accepts X.Y.Z only");
@@ -1469,13 +1469,13 @@ fn windows_install_script_verifies_before_installing() {
     let ssh_keygen = crate::paths::resolve_program("ssh-keygen").expect("this test needs ssh-keygen (OpenSSH)");
     let (key, stranger) = (TestKey::new(7), TestKey::new(8));
     let signers = format!("# throwaway test key\nrelease@test namespaces=\"git,steno-release\" {}", key.public());
-    let file = "Steno-9.9.9-windows-x64-setup.exe";
+    let file = "Khairan-9.9.9-windows-x64-setup.exe";
     // A release folder: the installer, SHA256SUMS listing it as `listed`, signed by `by`.
     let release = |installer: &[u8], listed: &str, by: &TestKey| {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join(file), installer).unwrap();
         let hash: String = sha2::Sha256::digest(installer).iter().map(|b| format!("{b:02x}")).collect();
-        let sums = format!("{}  steno_9.9.9_amd64.deb\n{hash}  {listed}\n", "0".repeat(64));
+        let sums = format!("{}  khairan_9.9.9_amd64.deb\n{hash}  {listed}\n", "0".repeat(64));
         std::fs::write(d.path().join("SHA256SUMS"), &sums).unwrap();
         std::fs::write(d.path().join("SHA256SUMS.sig"), by.sign("steno-release", sums.as_bytes())).unwrap();
         d
@@ -1495,7 +1495,7 @@ fn windows_install_script_verifies_before_installing() {
     // Signed by a key the script does not carry.
     check(&release(b"installer", file, &stranger), real, false, "SHA256SUMS is not signed by the release key");
     // Not listed (another version's installer).
-    check(&release(b"installer", "Steno-9.9.8-windows-x64-setup.exe", &key), real, false, "is not listed once");
+    check(&release(b"installer", "Khairan-9.9.8-windows-x64-setup.exe", &key), real, false, "is not listed once");
     // No ssh-keygen: refused, saying how to get one.
     check(&release(b"installer", file, &key), &[], false, "OpenSSH Client");
     // A tool that accepts anything is never trusted; one too old to verify is reported.
@@ -1506,4 +1506,150 @@ fn windows_install_script_verifies_before_installing() {
     check(&release(b"installer", file, &key), std::slice::from_ref(&old), false, "OpenSSH 8.1 or later");
     // The first tool that verifies for real is used.
     check(&release(b"installer", file, &key), &[old, ssh_keygen], true, "verified with");
+}
+
+#[cfg(unix)]
+#[test]
+fn sign_release_signs_notarizes_and_builds_dmg() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let (src, bin, uploaded, pkg_src, log) =
+        (d.path().join("src"), d.path().join("bin"), d.path().join("uploaded"), d.path().join("pkg-src"), d.path().join("calls.log"));
+    for dir in [&src.join("scripts"), &src.join("crates/khairan-core"), &bin, &uploaded, &pkg_src.join("Khairan.app/Contents/MacOS")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    // Build a real synthetic macOS .tar.gz with Khairan.app, helper binaries, khairan CLI, entitlements and notices.
+    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/steno-app"), b"main").unwrap();
+    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/steno-audio"), b"audio").unwrap();
+    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/steno-llm"), b"llm").unwrap();
+    std::fs::write(pkg_src.join("khairan"), b"cli").unwrap();
+    std::fs::write(pkg_src.join("local-signing.sh"), b"#!/bin/sh\necho -\n").unwrap();
+    std::fs::write(pkg_src.join("Steno.entitlements"), b"<plist/>").unwrap();
+    std::fs::write(pkg_src.join("LICENSE"), b"MIT").unwrap();
+    std::fs::write(pkg_src.join("NOTICE.md"), b"Notice").unwrap();
+    let tar_path = d.path().join("Khairan-9.9.9-macos-arm64.tar.gz");
+    let tar_ok = Command::new("tar")
+        .args(["-C"])
+        .arg(&pkg_src)
+        .args(["-czf"])
+        .arg(&tar_path)
+        .args(["Khairan.app", "khairan", "local-signing.sh", "Steno.entitlements", "LICENSE", "NOTICE.md"])
+        .status()
+        .unwrap();
+    assert!(tar_ok.success());
+
+    let key = d.path().join("key");
+    assert!(Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&key).status().unwrap().success());
+    let public = std::fs::read_to_string(key.with_extension("pub")).unwrap();
+    let release = format!("publication@test namespaces=\"git,steno-release\" {}", public.trim());
+    let installer: String = INSTALL_SCRIPT
+        .lines()
+        .map(|l| if l.starts_with("RELEASE_SIGNERS=") { format!("RELEASE_SIGNERS='{release}'\n") } else { format!("{l}\n") })
+        .collect();
+    std::fs::write(src.join("scripts/install.sh"), &installer).unwrap();
+    std::fs::write(src.join("scripts/sign-release.sh"), include_str!("../../../../scripts/sign-release.sh")).unwrap();
+    std::fs::write(src.join("crates/khairan-core/release-signers"), format!("{release}\n")).unwrap();
+
+    let key_cfg = format!("user.signingkey={}", key.display());
+    let g = |args: &[&str]| {
+        let identity = ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"];
+        let signing = ["-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen", "-c", &key_cfg];
+        let o = test_git(&src).args(identity).args(signing).args(args).output().unwrap();
+        assert!(o.status.success(), "{args:?} : {}", String::from_utf8_lossy(&o.stderr));
+    };
+    g(&["init", "-q", "-b", "main"]);
+    g(&["add", "-A"]);
+    g(&["commit", "-q", "-m", "9.9.9"]);
+    g(&["tag", "-s", "v9.9.9", "-m", "9.9.9"]);
+    let clone = d.path().join("clone");
+    assert!(test_git(d.path()).args(["clone", "-q"]).arg(&src).arg(&clone).status().unwrap().success());
+
+    let write_shim = |name: &str, body: &str| {
+        let p = bin.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    write_shim(
+        "gh",
+        r#"case "$1 $2" in
+  "auth status" | "attestation verify" | "release edit" | "release delete-asset") ;;
+  "release view")
+    case "$*" in
+      *isDraft*) echo true ;;
+      *) for f in Khairan-9.9.9-macos-arm64.tar.gz khairan_9.9.9_amd64.deb; do echo "$f"; echo "$f.sigstore.json"; done ;;
+    esac ;;
+  "release download")
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -D) dir=$2; shift ;;
+        -p)
+          if [ "$2" = "Khairan-9.9.9-macos-arm64.tar.gz" ]; then cp "$FAKE_TAR" "$dir/$2"; else echo "$2" > "$dir/$2"; fi
+          shift ;;
+      esac
+      shift
+    done ;;
+  "release upload") for a in "$@"; do if [ -f "$a" ]; then cp "$a" "$FAKE_UPLOADED/"; fi; done ;;
+  *) echo "unexpected: gh $*" >&2; exit 1 ;;
+esac"#,
+    );
+    write_shim("codesign", r#"echo "codesign $*" >> "$FAKE_LOG""#);
+    write_shim("xcrun", r#"echo "xcrun $*" >> "$FAKE_LOG""#);
+    write_shim("spctl", r#"echo "spctl $*" >> "$FAKE_LOG""#);
+    write_shim("ditto", r#"echo "ditto $*" >> "$FAKE_LOG"; last=""; for a in "$@"; do last="$a"; done; echo zip > "$last""#);
+    write_shim("hdiutil", r#"echo "hdiutil $*" >> "$FAKE_LOG"; last=""; for a in "$@"; do last="$a"; done; echo dmg > "$last""#);
+
+    let out = Command::new("sh")
+        .arg(clone.join("scripts/sign-release.sh"))
+        .args(["9.9.9", "--yes", "--apple-identity", "Developer ID Application: Test (TEAM123)", "--notary-profile", "test-prof", "--key"])
+        .arg(&key)
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
+        .env("FAKE_UPLOADED", &uploaded)
+        .env("FAKE_TAR", &tar_path)
+        .env("FAKE_LOG", &log)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("SSH_AUTH_SOCK")
+        .env_remove("STENO_RELEASE_KEY")
+        .env_remove("KHAIRAN_RELEASE_KEY")
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{text}");
+
+    // Both the notarized .dmg and re-signed .tar.gz are uploaded and listed in SHA256SUMS.
+    let sums = std::fs::read_to_string(uploaded.join("SHA256SUMS")).unwrap();
+    let listed: Vec<&str> = sums.lines().filter_map(|l| l.split_whitespace().nth(1)).collect();
+    assert_eq!(listed, ["Khairan-9.9.9-macos-arm64.dmg", "Khairan-9.9.9-macos-arm64.tar.gz", "khairan_9.9.9_amd64.deb", "install.sh"]);
+    assert!(uploaded.join("Khairan-9.9.9-macos-arm64.dmg").is_file());
+    assert!(uploaded.join("Khairan-9.9.9-macos-arm64.tar.gz").is_file());
+
+    // Verify inside-out signing order (helpers before app bundle, never --deep on signing),
+    // notarization, stapling, and .dmg creation.
+    let calls = std::fs::read_to_string(&log).unwrap();
+    let audio_pos = calls.find("steno-audio").expect("signed steno-audio");
+    let llm_pos = calls.find("steno-llm").expect("signed steno-llm");
+    let app_pos = calls
+        .find("--sign Developer ID Application: Test (TEAM123) ")
+        .and_then(|_| calls.find("Khairan.app\n"))
+        .expect("signed Khairan.app");
+    assert!(audio_pos < app_pos && llm_pos < app_pos, "helpers must be signed before app bundle:\n{calls}");
+    assert!(!calls.contains("codesign --force --deep"), "never use --deep when Developer ID signing:\n{calls}");
+    assert!(calls.contains("xcrun notarytool submit") && calls.contains("--keychain-profile test-prof --wait"), "{calls}");
+    assert!(calls.contains("xcrun stapler staple") && calls.contains("xcrun stapler validate"), "{calls}");
+    assert!(calls.contains("hdiutil create -volname Khairan 9.9.9"), "{calls}");
+    assert!(calls.contains("spctl --assess --type execute"), "{calls}");
+}
+
+#[test]
+fn install_script_preserves_apple_developer_id_signature() {
+    assert!(
+        INSTALL_SCRIPT.contains("Authority=Developer ID Application:") && INSTALL_SCRIPT.contains("APPLE_SIGNED=1"),
+        "install.sh must keep a valid Apple Developer ID signature instead of overwriting it with local-signing.sh"
+    );
+    assert!(
+        INSTALL_SCRIPT.contains("FIRST_KHAIRAN=2.0.0")
+            && INSTALL_SCRIPT.contains("Khairan-$VERSION-macos-arm64.tar.gz")
+            && INSTALL_SCRIPT.contains("khairan_${VERSION}_amd64.deb"),
+        "install.sh must download Khairan assets from 2.0.0 onwards while keeping 1.x compatibility"
+    );
 }

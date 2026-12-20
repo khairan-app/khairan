@@ -464,41 +464,25 @@ your session's sound server (PipeWire or PulseAudio).
 
 ### Signing
 
-Khairan has no Apple developer account: the macOS app is neither signed with a Developer ID nor
-notarized, however it is installed.
-
-- **Prebuilt release**: the Release workflow (`.github/workflows/release.yml`) builds the
-  packages on GitHub's runners from the signed tag, signs the macOS app **ad hoc** there, and
-  attests each package (GitHub artifact attestation, `<file>.sigstore.json`). The maintainer
-  checks these attestations, then signs `SHA256SUMS` with the release key on their own computer
-  (`scripts/sign-release.sh`). On your Mac, once the download is verified (see Updates above),
-  `scripts/install.sh` removes the quarantine flag and signs the app again with the local
-  "Steno Local Signing 2" identity, using the package's own `local-signing.sh`. If that
-  identity cannot be created or used (for example you refuse the keychain prompt), or the
-  package's signing script still pre-authorizes `codesign` (older versions, see below), it
-  signs the app ad hoc instead and says so: macOS then asks for Khairan's permissions again after
-  each update. On Linux the `.deb` carries no signature of its own: its integrity rests on the
-  signed `SHA256SUMS` checked before `apt-get` installs it.
-- **Built from source**: the app is built on your machine. Build from a trusted source and
-  review the repository before `make install`.
-
-In both cases the app and its helpers are signed with the **hardened runtime**: another program
-running as you cannot load its code into Khairan, or attach to it, to use its microphone, system
-audio or calendar permissions. Their only entitlements are the microphone and the calendar
-(`app/src-tauri/macos/Steno.entitlements`). An update installed by a version from before this
-change is still signed without it, until the following update (or running the current install
-script again).
-
-In both cases, on macOS, the installer (or `make install`) creates once, in your login
-keychain, a self-signed "Steno Local Signing 2" certificate (`scripts/local-signing.sh`) and
-signs the app with it, so macOS keeps its permissions from one version to the next. This
-certificate never leaves your Mac and is only used for apps signed there; you can delete it in
-Keychain Access (the signature then reverts to "ad hoc").
-
-macOS grants Khairan's permissions (microphone, system audio, calendars, accessibility) to any
-app that carries Khairan's identifier and is signed with this key. So no program may use the key
-silently: at each install or update, macOS asks to let `codesign` use it. Choose "Allow", never
-"Always Allow", and refuse a request you did not expect.
+- **Prebuilt macOS release (from 2.0.0)**: the Release workflow (`.github/workflows/release.yml`)
+  builds the packages on GitHub's runners from the signed tag and attests each package (GitHub
+  artifact attestation). On the maintainer's own Mac — so neither the Apple Developer ID
+  certificate nor the SSH release key ever goes to GitHub — `scripts/sign-release.sh` verifies
+  the tag and GitHub attestations first, signs `Khairan.app` (its helpers and bundle inside-out
+  with the **hardened runtime** and minimal entitlements in
+  `app/src-tauri/macos/Steno.entitlements`) and the `khairan` CLI with **Apple Developer ID
+  Application**, notarizes them with Apple (`xcrun notarytool`), staples the notarization ticket,
+  builds a signed and notarized `Khairan-X.Y.Z-macos-arm64.dmg`, and signs `SHA256SUMS` with the
+  SSH release key (`SHA256SUMS.sig`). Gatekeeper verifies the app directly without bypassing
+  macOS security, and `scripts/install.sh` preserves the Developer ID signature as-is so macOS
+  keeps permissions across updates.
+- **Prebuilt Linux release**: the `.deb` carries no signature of its own; its integrity rests on
+  the GitHub attestation and the signed `SHA256SUMS` checked before `apt-get` installs it.
+- **Older prebuilt macOS releases (< 2.0.0) and builds from source**: when the app is not signed
+  with Apple Developer ID (for example `make install`), it is signed with the **hardened
+  runtime** and a self-signed local certificate in your login keychain (`scripts/local-signing.sh`,
+  never leaving your Mac), so macOS keeps permissions across rebuilds. Choose "Allow", never
+  "Always Allow", when macOS asks to let `codesign` use that local key.
 
 Earlier versions created a "Steno Local Signing" identity that `codesign` could use without a
 prompt, so any program running as you could sign an app as Khairan and get its permissions. The

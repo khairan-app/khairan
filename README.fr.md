@@ -506,15 +506,17 @@ installer Khairan et passer son premier lancement, une étape à la fois.
 
 ### Version précompilée (Mac Apple Silicon, Debian / Ubuntu amd64)
 
-Ni Rust, ni Node, ni Xcode : le script d'installation télécharge la dernière version et vérifie
-sa signature : le SHA-256 du paquet doit figurer dans le `SHA256SUMS` de la release, signé avec
-la clé de publication (`ssh-keygen`). Le mainteneur signe chaque release sur son propre
-ordinateur, après avoir vérifié que chaque paquet a bien été produit par le workflow de release
-de ce dépôt, à partir du bon tag (attestation GitHub). Il l'installe ensuite :
-- sur macOS, en signant l'app sur votre Mac avec l'identité locale « Steno Local Signing 2 », pour
-  que les autorisations soient conservées d'une mise à jour à l'autre (macOS demande d'autoriser
-  `codesign` à utiliser la clé : choisissez « Autoriser », pas « Toujours autoriser ») ;
-- sur Linux, en installant le `.deb` avec `apt`.
+Ni Rust, ni Node, ni Xcode :
+
+- **macOS (Apple Silicon) — image disque `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`**
+  depuis la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé
+  avec un certificat Apple Developer ID et notarisé par Apple), ouvrez-le et glissez
+  **Khairan.app** dans **Applications**.
+- **macOS ou Linux (Debian / Ubuntu amd64) — script d'installation** (installe aussi le CLI
+  `khairan` et pré-télécharge les modèles de transcription) : le script vérifie le SHA-256 du
+  paquet dans le `SHA256SUMS` signé (`ssh-keygen`), conserve la signature Apple Developer ID sur
+  macOS (les autorisations sont gardées d'une mise à jour à l'autre) et installe le `.deb` avec
+  `apt` sous Linux.
 
 ```bash
 curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
@@ -524,14 +526,14 @@ curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
 (<https://github.com/khairan-app/khairan/releases/latest/download/install.sh>, utilisable directement).
 C'est [`scripts/install.sh`](scripts/install.sh) tel qu'au tag signé de la version, listé dans
 son `SHA256SUMS` signé : lisez-le avant de le lancer si vous le souhaitez. Une version précise :
-`sh install.sh 0.4.1`.
+`sh install.sh 2.0.0`.
 
 Ce qu'il installe : sur macOS, `/Applications/Khairan.app` (`APP_DIR=…` pour changer) et le CLI
-`~/.local/bin/steno` (`BIN_DIR=…`), puis les modèles de transcription ; sur Linux, le paquet
-`steno` (app, CLI, entrée de menu), puis les modèles de transcription (environ 700 Mo, une seule
-fois). Lancez ensuite Khairan, puis `steno doctor`. Avec le `.deb` seul (`apt install`), les modèles
-sont téléchargés à la première réunion, qui le signale et transcrit dès qu'ils sont prêts ;
-`steno-audio --prefetch-models` les télécharge à l'avance.
+`~/.local/bin/khairan` (`BIN_DIR=…`), puis les modèles de transcription ; sur Linux, le paquet
+Khairan `.deb` (app, CLI, entrée de menu), puis les modèles de transcription (environ 700 Mo, une
+seule fois). Lancez ensuite Khairan, puis `khairan doctor`. Avec le `.deb` seul (`apt install`),
+les modèles sont téléchargés à la première réunion, qui le signale et transcrit dès qu'ils sont
+prêts ; `steno-audio --prefetch-models` les télécharge à l'avance.
 
 Pour compiler depuis les sources (contributeurs, Mac Intel, autres systèmes Linux), suivez les
 sections ci-dessous.

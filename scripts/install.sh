@@ -1,15 +1,16 @@
 #!/bin/sh
-# Installs a prebuilt Sténo release, after checking that it is the published package: its
+# Installs a prebuilt Khairan release, after checking that it is the published package: its
 # SHA-256 is listed in the release's SHA256SUMS, signed with the release key (ssh-keygen). The
 # maintainer signs on their own computer (scripts/sign-release.sh), after checking that each
 # package was built by this repository's Release workflow from the matching tag.
 #
 #   sh install.sh            # latest release
-#   sh install.sh 0.4.1      # a given version
+#   sh install.sh 2.0.0      # a given version
 #
-# macOS (Apple Silicon): Steno.app goes to /Applications (APP_DIR), and is signed on this Mac
-# with the local "Steno Local Signing 2" identity, so macOS keeps its permissions across
-# versions. The `steno` CLI goes to ~/.local/bin (BIN_DIR).
+# macOS (Apple Silicon): Khairan.app goes to /Applications (APP_DIR). Releases from 2.0.0 carry
+# an Apple Developer ID signature and notarization ticket, which are kept as-is (macOS keeps
+# permissions across updates); older unsigned releases fall back to local signing. The `khairan`
+# CLI goes to ~/.local/bin (BIN_DIR).
 # Debian / Ubuntu (amd64): installs the .deb with apt (asks for sudo).
 #
 # Needs curl and ssh-keygen (OpenSSH, present on macOS, Debian and Ubuntu); no account. Nothing
@@ -29,6 +30,8 @@ BIN_DIR=${BIN_DIR:-$HOME/.local/bin}
 RELEASE_SIGNERS='contact@getsteno.app namespaces="git,steno-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMAIevH2R7H67cal0qhf8Mq2mCukK9br0G6TkfNgHbws'
 # First version whose release carries SHA256SUMS.sig.
 FIRST_SIGNED=0.7.1
+# First version whose release assets carry the Khairan name (D-015).
+FIRST_KHAIRAN=2.0.0
 # Oldest glibc the prebuilt .deb runs on: the libc6 dependency in app/src-tauri/tauri.conf.json
 # (a test keeps them identical), set by the system the Release workflow builds it on.
 MIN_GLIBC=2.35
@@ -97,7 +100,11 @@ case "$OS" in
       fail "macOS $MIN_MACOS or later is required (system audio capture), this Mac has macOS $MACOS.
   Update macOS first (System Settings, General, Software Update)."
     fi
-    FILE="Steno-$VERSION-macos-arm64.tar.gz" ;;
+    if older "$VERSION" "$FIRST_KHAIRAN"; then
+      FILE="Steno-$VERSION-macos-arm64.tar.gz"
+    else
+      FILE="Khairan-$VERSION-macos-arm64.tar.gz"
+    fi ;;
   Linux)
     [ "$ARCH" = x86_64 ] || fail "prebuilt packages are for amd64 only; on this machine, build from source (README)."
     command -v apt-get >/dev/null || fail "the prebuilt package is a .deb (Debian / Ubuntu); on this system, build from source (README)."
@@ -107,13 +114,17 @@ case "$OS" in
       fail "the prebuilt package needs a newer system: glibc $MIN_GLIBC or later, this one has glibc $GLIBC.
   Update the system, or build from source (README)."
     fi
-    FILE="steno_${VERSION}_amd64.deb" ;;
+    if older "$VERSION" "$FIRST_KHAIRAN"; then
+      FILE="steno_${VERSION}_amd64.deb"
+    else
+      FILE="khairan_${VERSION}_amd64.deb"
+    fi ;;
   *) fail "unsupported system: $OS" ;;
 esac
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-say "Downloading Sténo ${VERSION}…"
+say "Downloading Khairan ${VERSION}…"
 URL=
 for R in "$REPO" "$LEGACY_REPO"; do
   if curl -fL --retry 3 --progress-bar -o "$TMP/$FILE" "https://github.com/$R/releases/download/v$VERSION/$FILE"; then
@@ -181,10 +192,10 @@ if [ "$OS" = Linux ]; then
   if "$AUDIO" --version >/dev/null 2>&1; then
     say "Downloading the speech models (first install only, about 700 MB, a few minutes)…"
     "$AUDIO" --prefetch-models \
-      || say "Model download failed: Sténo will retry at the first meeting (or run: $AUDIO --prefetch-models)."
+      || say "Model download failed: Khairan will retry at the first meeting (or run: $AUDIO --prefetch-models)."
   fi
   say ""
-  say "✅ Sténo $VERSION is installed. Launch it from your applications, then check with: steno doctor"
+  say "✅ Khairan $VERSION is installed. Launch it from your applications, then check with: khairan doctor"
   exit 0
 fi
 
@@ -211,32 +222,47 @@ rm -rf "$NEW"
 cp -R "$APP_SRC" "$NEW"
 # Verified above: drop the "downloaded from the Internet" flag a browser may have set.
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
-# Same signature as `make install`: the stable local identity, otherwise ad hoc.
-# The signing script of older versions imports its key with `-T /usr/bin/codesign`, which lets
-# any program of the user sign as Sténo without a prompt: never run it, sign ad hoc instead.
-if grep -q -- '-T /usr/bin/codesign' "$TMP/pkg/local-signing.sh"; then
-  say "This version's signing script pre-authorizes codesign: signing ad hoc instead."
-  ID=-
+# Releases from 2.0.0 are signed with Apple Developer ID and notarized: keep that signature
+# intact (re-signing would break notarization and reset macOS permissions). Older releases fall
+# back to the local signing identity (or ad hoc).
+APPLE_SIGNED=0
+if codesign --verify --deep --strict "$NEW" 2>/dev/null \
+  && codesign -dvv "$NEW" 2>&1 | grep -q '^Authority=Developer ID Application:'; then
+  APPLE_SIGNED=1
+  ID="Developer ID"
 else
-  ID=$(sh "$TMP/pkg/local-signing.sh") || ID=-
-fi
-# Hardened runtime (another program cannot load its code into Sténo and use its permissions),
-# with the entitlements the package ships. Older packages have none: signed as before.
-if [ -f "$TMP/pkg/Steno.entitlements" ]; then
-  set -- --options runtime --entitlements "$TMP/pkg/Steno.entitlements"
-else
-  set --
-fi
-if ! codesign --force --deep "$@" --sign "$ID" "$NEW" 2>/dev/null; then
-  ID=-
-  codesign --force --deep "$@" --sign - "$NEW"
+  # The signing script of older versions imports its key with `-T /usr/bin/codesign`, which lets
+  # any program of the user sign as Khairan without a prompt: never run it, sign ad hoc instead.
+  if [ ! -f "$TMP/pkg/local-signing.sh" ]; then
+    ID=-
+  else
+    if grep -q -- '-T /usr/bin/codesign' "$TMP/pkg/local-signing.sh"; then
+      say "This version's signing script pre-authorizes codesign: signing ad hoc instead."
+      ID=-
+    else
+      ID=$(sh "$TMP/pkg/local-signing.sh") || ID=-
+    fi
+  fi
+  # Hardened runtime (another program cannot load its code into Khairan and use its permissions),
+  # with the entitlements the package ships. Older packages have none: signed as before.
+  if [ -f "$TMP/pkg/Steno.entitlements" ]; then
+    set -- --options runtime --entitlements "$TMP/pkg/Steno.entitlements"
+  else
+    set --
+  fi
+  if ! codesign --force --deep "$@" --sign "$ID" "$NEW" 2>/dev/null; then
+    ID=-
+    codesign --force --deep "$@" --sign - "$NEW"
+  fi
 fi
 rm -rf "$APP_DIR/Khairan.app"
 mv "$NEW" "$APP_DIR/Khairan.app"
 install -m 755 "$CLI_SRC" "$BIN_DIR/khairan"
 ln -sf khairan "$BIN_DIR/steno"
 
-if [ "$ID" = "-" ]; then
+if [ "$APPLE_SIGNED" = 1 ]; then
+  say "Signed with Apple Developer ID (notarized): permissions are kept across versions."
+elif [ "$ID" = "-" ]; then
   say "Ad hoc signature (macOS will ask for permissions again after each update)."
 else
   say "Signed with $ID: permissions are kept across versions."
@@ -246,22 +272,22 @@ AUDIO="$APP_DIR/Khairan.app/Contents/MacOS/steno-audio"
 AUDIO_OK=1
 if ! "$AUDIO" --version >/dev/null; then
   # When steno-audio refuses to run (exit 2, e.g. macOS too old), its message above says why.
-  # If the system stops it instead (signature, loader), there may be no message: steno doctor checks it.
+  # If the system stops it instead (signature, loader), there may be no message: khairan doctor checks it.
   # A model download would fail the same way, so skip it.
   AUDIO_OK=0
 else
   say "Downloading the speech models (first install only, a few minutes)…"
   "$AUDIO" --prefetch-models \
-    || say "Model download failed: Sténo will retry on first use."
+    || say "Model download failed: Khairan will retry on first use."
 fi
 
 say ""
 if [ "$AUDIO_OK" = 1 ]; then
-  say "✅ Sténo $VERSION is installed. CLI: $BIN_DIR/khairan (add this directory to your PATH if needed)."
+  say "✅ Khairan $VERSION is installed. CLI: $BIN_DIR/khairan (add this directory to your PATH if needed)."
   say "   Launch Khairan from $APP_DIR, then check with: khairan doctor"
 else
   # Exit 0 on purpose: the app is already replaced, and the in-app updater reports any
   # non-zero exit as a failed install (updates/install.rs, run_prebuilt).
-  say "⚠️  Sténo $VERSION is installed, but its audio component (steno-audio) could not start: recording will not work and the speech models were not downloaded."
+  say "⚠️  Khairan $VERSION is installed, but its audio component (steno-audio) could not start: recording will not work and the speech models were not downloaded."
   say "   Check with: $BIN_DIR/khairan doctor"
 fi
