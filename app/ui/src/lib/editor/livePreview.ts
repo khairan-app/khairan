@@ -18,6 +18,7 @@ import { t } from '../i18n.svelte';
 import { modKey } from '../platform';
 import { plainLine, READ_CHARS } from '../plainLine';
 import { fileReferencesIn } from './attachments';
+import { isEmbeddedExtractCard } from './extractEmbeds';
 import { chipTheme, referenceChip, referencesChanged, referencesIn } from './references';
 
 /**
@@ -280,11 +281,14 @@ export function previewDecorations(
   }
 
   // A chip per reference, except where a selection range overlaps its inside (an empty cursor
-  // at its edge does not): there its raw text shows for editing.
+  // at its edge does not): there its raw text shows for editing. Standalone embedded extracts
+  // rendered as block cards (`extractEmbeds.ts`) own their line and get no inline chip.
   const selected = focused ? state.selection.ranges : [];
-  for (const r of refs)
+  for (const r of refs) {
+    if (r.embed && r.ref.kind === 'extract' && isEmbeddedExtractCard(state, doc.lineAt(r.from).from)) continue;
     if (!selected.some((s) => s.from < r.to && s.to > r.from))
       add(`c${r.from}`, referenceChip(state, r.ref, r.label).range(r.from, r.to));
+  }
 
   // `[label](url)` → only the label. A label whose URL may open is styled as a link and carries
   // the URL for the click handler; any other stays plain text.
@@ -374,7 +378,12 @@ export function livePreview(openLink: (url: string) => void): Extension {
         // On press, before the cursor moves into the line and shows it raw. The webview never
         // navigates: the label is a span, not an anchor.
         mousedown(e) {
-          if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest('.cm-ref, .cm-file-chip, .cm-file-block')) return false;
+          if (
+            e.button !== 0 ||
+            !(e.target instanceof Element) ||
+            e.target.closest('.cm-ref, .cm-file-chip, .cm-file-block, .cm-extract-card')
+          )
+            return false;
           const url = e.target.closest('.cm-link')?.getAttribute('data-url');
           if (url == null || !SAFE_LINK.test(url)) return false;
           e.preventDefault();

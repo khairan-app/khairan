@@ -69,6 +69,7 @@ pub const COMMANDS: &[&str] = &[
     "restore_note",
     "mark_moment",
     "list_extracts",
+    "get_extract",
     "create_extract",
     "rename_extract",
     "delete_extract",
@@ -511,6 +512,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             .map_err(e)?),
         "mark_moment" => ok(core.mark_moment(a.opt::<String>("meetingId")?.as_deref()).map_err(e)?),
         "list_extracts" => ok(core.list_extracts(a.opt::<String>("meetingId")?.as_deref(), a.opt("projectId")?).map_err(e)?),
+        "get_extract" => ok(core.get_extract(a.get("id")?).map_err(e)?),
         "create_extract" => {
             let ids: Vec<i64> = match a.0.get("segmentIds") {
                 None | Some(Value::Null) => vec![],

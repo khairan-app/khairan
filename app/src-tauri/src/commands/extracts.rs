@@ -13,6 +13,11 @@ pub(crate) fn list_extracts(st: State<'_, AppState>, meeting_id: Option<String>,
 }
 
 #[tauri::command(async)]
+pub(crate) fn get_extract(st: State<'_, AppState>, id: i64) -> R<Option<Extract>> {
+    st.core.get_extract(id).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn create_extract(
     window: tauri::WebviewWindow,
     st: State<'_, AppState>,

@@ -2675,6 +2675,10 @@ export function createMockBackend(): Backend {
         .map(extractView)
         .filter((e): e is Extract => !!e && (!a.meetingId || e.meeting_id === a.meetingId) && (!a.projectId || e.project_id === Number(a.projectId)))
         .sort((p, q) => q.meeting_started_at.localeCompare(p.meeting_started_at) || (p.t0 ?? 0) - (q.t0 ?? 0) || p.id - q.id),
+    get_extract: (a) => {
+      const found = extracts.find((e) => e.id === Number(a.id));
+      return found ? extractView(found) : null;
+    },
     create_extract: (a) => {
       const s = find(a.meetingId as string);
       if (s.meeting.confidential) throw 'Réunion confidentielle : pas d’extrait.';

@@ -9,6 +9,7 @@
   import { keymap, type EditorView } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
   import { attachments, setAttachments, type AttachmentHost } from '../editor/attachments';
+  import { extractEmbeds, refreshEmbeddedExtracts, type ExtractEmbedHost } from '../editor/extractEmbeds';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
@@ -24,6 +25,7 @@
     onview,
     references: referenceHost,
     attachments: attachmentHost,
+    extracts: extractHost,
     files = [],
     onAttachFile,
   }: {
@@ -37,6 +39,8 @@
     references?: ReferenceHost;
     /** What attachments need from the page (read once); without it, no image blocks or file chips. */
     attachments?: AttachmentHost;
+    /** What embedded meeting extracts need from the page (read once); without it, no extract cards. */
+    extracts?: ExtractEmbedHost;
     /** Files attached to this note (kept in sync with the editor state). */
     files?: readonly MemoFile[];
     /** When given, the `/` menu offers « Joindre un fichier… ». */
@@ -51,7 +55,10 @@
   onMount(() => {
     const refs = untrack(() => referenceHost);
     const att = untrack(() => attachmentHost);
+    const ext = untrack(() => extractHost);
     const attachAction = untrack(() => onAttachFile);
+    const autoOpts =
+      attachAction || (refs && ext) ? { attachFile: attachAction, embedExtract: Boolean(refs && ext) } : undefined;
     view = createNoteEditor(host, {
       doc: untrack(() => value),
       label: untrack(() => label),
@@ -63,9 +70,10 @@
       // Above the default keymap, which binds Mod-i to "select parent syntax".
       extensions: [
         Prec.high(keymap.of(formatKeymap)),
-        noteAutocomplete(refs, attachAction ? { attachFile: attachAction } : undefined),
+        noteAutocomplete(refs, autoOpts),
         ...(refs ? [references(refs)] : []),
         ...(att ? [attachments(att)] : []),
+        ...(ext ? [extractEmbeds(ext)] : []),
       ],
     });
     if (att) {
@@ -77,15 +85,23 @@
     onview?.(view);
     // A title changed (a note or a meeting was renamed, deleted…): the chips ask again. Not for
     // this note's own body save, which changes no title its chips show.
-    const offs = refs
-      ? [
-          onEvent('steno://memos', (ev) => {
-            if (ev.change === 'body' && ev.id !== null && ev.id === refs.selfId?.()) return;
-            if (view) refreshReferences(view);
-          }),
-          onEvent('steno://meetings', () => view && refreshReferences(view)),
-        ]
-      : [];
+    const offs = [
+      ...(refs
+        ? [
+            onEvent('steno://memos', (ev) => {
+              if (ev.change === 'body' && ev.id !== null && ev.id === refs.selfId?.()) return;
+              if (view) refreshReferences(view);
+            }),
+            onEvent('steno://meetings', () => {
+              if (!view) return;
+              refreshReferences(view);
+              if (ext) refreshEmbeddedExtracts(view);
+            }),
+          ]
+        : ext
+          ? [onEvent('steno://meetings', () => view && refreshEmbeddedExtracts(view))]
+          : []),
+    ];
     return () => {
       for (const off of offs) off();
       onview?.(null);

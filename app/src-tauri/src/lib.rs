@@ -628,6 +628,7 @@ pub fn run() {
             commands::add_note,
             commands::mark_moment,
             commands::list_extracts,
+            commands::get_extract,
             commands::create_extract,
             commands::rename_extract,
             commands::delete_extract,
