@@ -80,7 +80,7 @@ jobs:
             echo "Draft release $GITHUB_REF_NAME already exists"
             exit 0
           fi
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Sténo ${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Khairan ${GITHUB_REF_NAME#v}"
 
   macos:
     name: macOS package (Apple Silicon)
@@ -110,7 +110,7 @@ jobs:
         id: pkg
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          FILE="Steno-$VERSION-macos-arm64.tar.gz"
+          FILE="Khairan-$VERSION-macos-arm64.tar.gz"
           mkdir -p dist/pkg
           cp -R target/release/bundle/macos/Khairan.app dist/pkg/
           cp target/release/khairan dist/pkg/
@@ -181,10 +181,10 @@ jobs:
       - name: Package installs and its programs start
         id: pkg
         run: |
-          # Tauri names the package after the product (Steno_X.Y.Z_amd64.deb); the release
-          # asset is steno_X.Y.Z_amd64.deb, the name scripts/install.sh downloads.
+          # Tauri names the package after the product (Khairan_X.Y.Z_amd64.deb); the release
+          # asset is khairan_X.Y.Z_amd64.deb, the name scripts/install.sh downloads.
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          FILE="dist/steno_${VERSION}_amd64.deb"
+          FILE="dist/khairan_${VERSION}_amd64.deb"
           mkdir -p dist
           cp target/release/bundle/deb/*.deb "$FILE"
           sudo apt-get install -y "./$FILE"
@@ -299,9 +299,9 @@ jobs:
           MSYS_NO_PATHCONV: "1"
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          # Tauri names it after the product (Steno_X.Y.Z_x64-setup.exe); the release asset is
+          # Tauri names it after the product (Khairan_X.Y.Z_x64-setup.exe); the release asset is
           # the name install.ps1 and the in-app update download.
-          FILE="dist/Steno-$VERSION-windows-x64-setup.exe"
+          FILE="dist/Khairan-$VERSION-windows-x64-setup.exe"
           mkdir -p dist
           SETUP=(target/release/bundle/nsis/*-setup.exe)
           test "${#SETUP[@]}" = 1 && test -f "${SETUP[0]}" || { echo "::error::expected one NSIS installer, found: ${SETUP[*]}"; exit 1; }
@@ -394,10 +394,10 @@ jobs:
         run: |
           if [ "$WINDOWS" = true ] && [ -z "$WINDOWS_SHA256" ]; then echo "::error::no hash from the windows job"; exit 1; fi
           {
-            printf '%s  %s\n' "$MACOS_SHA256" dist/macos/Steno-*-macos-arm64.tar.gz \
-              "$LINUX_SHA256" dist/linux/steno_*_amd64.deb
+            printf '%s  %s\n' "$MACOS_SHA256" dist/macos/Khairan-*-macos-arm64.tar.gz \
+              "$LINUX_SHA256" dist/linux/khairan_*_amd64.deb
             if [ "$WINDOWS" = true ]; then
-              printf '%s  %s\n' "$WINDOWS_SHA256" dist/windows/Steno-*-windows-x64-setup.exe
+              printf '%s  %s\n' "$WINDOWS_SHA256" dist/windows/Khairan-*-windows-x64-setup.exe
             fi
           } | sha256sum --check --strict
 
@@ -439,28 +439,28 @@ jobs:
         run: |
           if [ "$WINDOWS" = true ] && [ -z "$WINDOWS_SHA256" ]; then echo "::error::no hash from the windows job"; exit 1; fi
           {
-            printf '%s  %s\n' "$MACOS_SHA256" dist/macos/Steno-*-macos-arm64.tar.gz \
-              "$LINUX_SHA256" dist/linux/steno_*_amd64.deb
+            printf '%s  %s\n' "$MACOS_SHA256" dist/macos/Khairan-*-macos-arm64.tar.gz \
+              "$LINUX_SHA256" dist/linux/khairan_*_amd64.deb
             if [ "$WINDOWS" = true ]; then
-              printf '%s  %s\n' "$WINDOWS_SHA256" dist/windows/Steno-*-windows-x64-setup.exe
+              printf '%s  %s\n' "$WINDOWS_SHA256" dist/windows/Khairan-*-windows-x64-setup.exe
             fi
           } | sha256sum --check --strict
       - name: Attest build provenance (macOS)
         id: attest-macos
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/macos/Steno-*-macos-arm64.tar.gz
+          subject-path: dist/macos/Khairan-*-macos-arm64.tar.gz
       - name: Attest build provenance (Debian / Ubuntu)
         id: attest-linux
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/linux/steno_*_amd64.deb
+          subject-path: dist/linux/khairan_*_amd64.deb
       - name: Attest build provenance (Windows)
         id: attest-windows
         if: needs.windows.result == 'success'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/windows/Steno-*-windows-x64-setup.exe
+          subject-path: dist/windows/Khairan-*-windows-x64-setup.exe
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -471,13 +471,13 @@ jobs:
         run: |
           # The exact names of this tag: scripts/sign-release.sh, install.sh and install.ps1 expect them.
           V="${GITHUB_REF_NAME#v}"
-          MACOS="dist/macos/Steno-$V-macos-arm64.tar.gz"
-          LINUX="dist/linux/steno_${V}_amd64.deb"
+          MACOS="dist/macos/Khairan-$V-macos-arm64.tar.gz"
+          LINUX="dist/linux/khairan_${V}_amd64.deb"
           cp "$MACOS_BUNDLE" "$MACOS.sigstore.json"
           cp "$LINUX_BUNDLE" "$LINUX.sigstore.json"
           set -- "$MACOS" "$MACOS.sigstore.json" "$LINUX" "$LINUX.sigstore.json"
           if [ "$WINDOWS" = true ]; then
-            WINDOWS_FILE="dist/windows/Steno-$V-windows-x64-setup.exe"
+            WINDOWS_FILE="dist/windows/Khairan-$V-windows-x64-setup.exe"
             cp "$WINDOWS_BUNDLE" "$WINDOWS_FILE.sigstore.json"
             set -- "$@" "$WINDOWS_FILE" "$WINDOWS_FILE.sigstore.json"
           fi
@@ -502,8 +502,8 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#v}"
           ASSETS=$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          set -- "Steno-$V-macos-arm64.tar.gz" "steno_${V}_amd64.deb"
-          if [ "$WINDOWS" = true ]; then set -- "$@" "Steno-$V-windows-x64-setup.exe"; fi
+          set -- "Khairan-$V-macos-arm64.tar.gz" "khairan_${V}_amd64.deb"
+          if [ "$WINDOWS" = true ]; then set -- "$@" "Khairan-$V-windows-x64-setup.exe"; fi
           for f in "$@"; do
             for a in "$f" "$f.sigstore.json"; do
               echo "$ASSETS" | grep -qxF "$a" || { echo "::error::$a is missing from the draft release"; exit 1; }

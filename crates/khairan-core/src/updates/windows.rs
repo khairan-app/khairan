@@ -29,7 +29,7 @@ const MAX_INSTALLER: u64 = 1024 * 1024 * 1024;
 
 /// Release asset name of the Windows installer of `version` (`.github/workflows/release.yml`).
 pub(crate) fn installer_name(version: &str) -> String {
-    format!("Steno-{version}-windows-x64-setup.exe")
+    format!("Khairan-{version}-windows-x64-setup.exe")
 }
 
 /// The SHA-256 that the signed `sums` give for `file`: exactly one line `<64 hex>  <file>`, as
@@ -230,7 +230,7 @@ mod tests {
     use super::super::sshsig::testing::TestKey;
     use super::*;
 
-    const FILE: &str = "Steno-9.9.9-windows-x64-setup.exe";
+    const FILE: &str = "Khairan-9.9.9-windows-x64-setup.exe";
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -247,7 +247,7 @@ mod tests {
         let installer = d.path().join(FILE);
         std::fs::write(&installer, content).unwrap();
         let sums = format!(
-            "{}  Steno-9.9.9-macos-arm64.tar.gz\n{}  {FILE}\n{}  install.sh\n",
+            "{}  Khairan-9.9.9-macos-arm64.tar.gz\n{}  {FILE}\n{}  install.sh\n",
             "0".repeat(64),
             hex(&Sha256::digest(content)),
             "1".repeat(64)
@@ -299,7 +299,7 @@ mod tests {
                 &signers(&key, "steno-release"),
                 sums.as_bytes(),
                 sig.as_bytes(),
-                "Steno-9.9.8-windows-x64-setup.exe",
+                "Khairan-9.9.8-windows-x64-setup.exe",
                 &missing,
             ),
             "ne figure pas dans le SHA256SUMS signé",
@@ -357,6 +357,6 @@ mod tests {
     fn the_installer_runs_silently_and_restarts_the_app_only_on_restart() {
         assert_eq!(installer_args(false), ["/S"]);
         assert_eq!(installer_args(true), ["/S", "/R"]);
-        assert_eq!(installer_name("1.2.3"), "Steno-1.2.3-windows-x64-setup.exe");
+        assert_eq!(installer_name("1.2.3"), "Khairan-1.2.3-windows-x64-setup.exe");
     }
 }

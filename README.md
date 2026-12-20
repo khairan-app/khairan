@@ -454,15 +454,15 @@ Codex or Gemini CLI), install Khairan and go through its first launch, one step 
 
 ### Prebuilt release (Apple Silicon Mac, Debian / Ubuntu amd64)
 
-No Rust, Node or Xcode needed: the install script downloads the latest release and checks its
-signature: the package's SHA-256 must be listed in the release's `SHA256SUMS`, signed with the
-release key (`ssh-keygen`). The maintainer signs each release on their own computer, after
-checking that every package was built by this repository's Release workflow from the matching
-tag (GitHub artifact attestation). It then installs it:
-- on macOS, it signs the app on your Mac with the local "Steno Local Signing 2" identity, so
-  permissions are kept across updates (macOS asks to let `codesign` use the key: choose
-  "Allow", not "Always Allow");
-- on Linux, it installs the `.deb` with `apt`.
+No Rust, Node or Xcode needed:
+
+- **macOS (Apple Silicon) — `.dmg` installer**: download **`Khairan-X.Y.Z-macos-arm64.dmg`** from
+  the [latest release](https://github.com/khairan-app/khairan/releases/latest) (signed with Apple
+  Developer ID and notarized by Apple), open it and drag **Khairan.app** into **Applications**.
+- **macOS or Linux (Debian / Ubuntu amd64) — install script** (also installs the `khairan` CLI
+  and pre-downloads the speech models): the script verifies the package's SHA-256 against the
+  release's signed `SHA256SUMS` (`ssh-keygen`), preserves Apple's Developer ID signature on macOS
+  (so permissions are kept across updates), and installs the `.deb` with `apt` on Linux.
 
 ```bash
 curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
@@ -472,12 +472,12 @@ curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
 (<https://github.com/khairan-app/khairan/releases/latest/download/install.sh>, which you can use directly).
 It is [`scripts/install.sh`](scripts/install.sh) as in the release's signed tag, listed in its
 signed `SHA256SUMS`: read it before running it if you like. A given version:
-`sh install.sh 0.4.1`.
+`sh install.sh 2.0.0`.
 
 What it installs: on macOS, `/Applications/Khairan.app` (`APP_DIR=…` to change it) and the CLI
-`~/.local/bin/steno` (`BIN_DIR=…`), then the speech models; on Linux, the `steno` package
+`~/.local/bin/khairan` (`BIN_DIR=…`), then the speech models; on Linux, the Khairan `.deb` package
 (app, CLI, desktop entry), then the speech models (about 700 MB, once). Then launch Khairan and
-run `steno doctor`. With the `.deb` alone (`apt install`), the models are downloaded at the first
+run `khairan doctor`. With the `.deb` alone (`apt install`), the models are downloaded at the first
 meeting, which says so and transcribes once they are ready; `steno-audio --prefetch-models`
 downloads them beforehand.
 

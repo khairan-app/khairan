@@ -43,7 +43,7 @@ function Test-ReleaseVersion([string]$Value) {
 
 # Release asset name of the Windows installer (.github/workflows/release.yml).
 function Get-InstallerName([string]$Value) {
-    return "Steno-$Value-windows-x64-setup.exe"
+    return "Khairan-$Value-windows-x64-setup.exe"
 }
 
 # The SHA-256 that the signed SHA256SUMS text gives for $File: exactly one line

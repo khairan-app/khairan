@@ -1,26 +1,36 @@
 #!/bin/sh
-# Signs a release drafted by the Release workflow, then publishes it. Run it on the
-# maintainer's computer, from a clone of the repository: the release key never goes to GitHub.
+# Signs a Khairan release drafted by the Release workflow, then publishes it. Run it on the
+# maintainer's computer, from a clone of the repository: neither the SSH release key nor the
+# Apple Developer ID certificate ever goes to GitHub.
 #
-#   scripts/sign-release.sh 0.8.0                 # key: git's user.signingkey (the tag's key)
-#   scripts/sign-release.sh 0.8.0 --key ~/.ssh/steno_release.pub
-#   scripts/sign-release.sh 0.8.0 --yes           # publish without asking
+#   scripts/sign-release.sh 2.0.0                 # SSH key: git user.signingkey; auto-detects Developer ID on macOS
+#   scripts/sign-release.sh 2.0.0 --key ~/.ssh/khairan_release.pub
+#   scripts/sign-release.sh 2.0.0 --apple-identity "Developer ID Application: … (TEAMID)" --notary-profile khairan-notary
+#   scripts/sign-release.sh 2.0.0 --skip-apple-sign   # SSH checksums only (tests / non-macOS)
+#   scripts/sign-release.sh 2.0.0 --yes           # publish without asking
 #
 # Steps (nothing is uploaded until every check passes):
 #   1. the tag vX.Y.Z is signed by a key from crates/khairan-core/release-signers (read from main);
-#   2. the release is still a draft and holds both packages and their attestations (and the
+#   2. the release is still a draft and holds the packages and their attestations (and the
 #      Windows installer's, when the draft has it: repository variable WINDOWS_RELEASE);
 #   3. each package was built by .github/workflows/release.yml from this tag (attestation);
-#   4. SHA256SUMS lists the packages and install.sh (and install.ps1 with the Windows
-#      installer), taken from the signed tag (not from main or the working tree), signed with
-#      `ssh-keygen -Y sign -n steno-release`; the signature is checked against release-signers,
-#      and against the keys that install.sh (and install.ps1) carry, before upload;
-#   5. install.sh (install.ps1), SHA256SUMS and SHA256SUMS.sig go on the draft, then the release
-#      is published (and becomes immutable).
+#   4. on macOS (unless --skip-apple-sign): extracts Khairan.app and the khairan CLI from the
+#      attested macOS archive, signs binaries inside-out with Developer ID Application
+#      (--timestamp --options runtime), notarizes and staples Khairan.app, repackages
+#      Khairan-X.Y.Z-macos-arm64.tar.gz, and builds, signs, notarizes and staples
+#      Khairan-X.Y.Z-macos-arm64.dmg;
+#   5. SHA256SUMS lists the packages (including the .dmg when built) and install.sh (and
+#      install.ps1 with the Windows installer), taken from the signed tag (not from main or the
+#      working tree), signed with `ssh-keygen -Y sign -n steno-release`; the signature is checked
+#      against release-signers, and against the keys that install.sh (and install.ps1) carry,
+#      before upload;
+#   6. the signed macOS archives (when Apple-signed), install.sh (install.ps1), SHA256SUMS and
+#      SHA256SUMS.sig go on the draft, then the release is published (and becomes immutable).
 #
-# The key can be a private key file, or a public key whose private half is in the SSH agent
+# The SSH key can be a private key file, or a public key whose private half is in the SSH agent
 # (hardware key, Secretive, 1Password…). Needs gh (signed in), git, ssh-keygen, shasum or
-# sha256sum. Works on macOS and Linux.
+# sha256sum; plus codesign, xcrun (notarytool, stapler), hdiutil, ditto and spctl on macOS when
+# Apple-signing.
 set -eu
 
 REPO=khairan-app/khairan
@@ -30,18 +40,24 @@ say() { printf '%s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
 VERSION=""
-KEY=${STENO_RELEASE_KEY:-}
+KEY=${KHAIRAN_RELEASE_KEY:-${STENO_RELEASE_KEY:-}}
+APPLE_ID=${KHAIRAN_APPLE_SIGNING_IDENTITY:-}
+NOTARY_PROFILE=${KHAIRAN_NOTARY_PROFILE:-khairan-notary}
+SKIP_APPLE=0
 YES=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --key) [ $# -ge 2 ] || fail "--key needs a path"; KEY=$2; shift 2 ;;
+    --apple-identity) [ $# -ge 2 ] || fail "--apple-identity needs an identity name or hash"; APPLE_ID=$2; shift 2 ;;
+    --notary-profile) [ $# -ge 2 ] || fail "--notary-profile needs a keychain profile name"; NOTARY_PROFILE=$2; shift 2 ;;
+    --skip-apple-sign) SKIP_APPLE=1; shift ;;
     --yes) YES=1; shift ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [ -z "$VERSION" ] || fail "one version only"; VERSION=${1#v}; shift ;;
   esac
 done
-[ -n "$VERSION" ] || fail "usage: scripts/sign-release.sh X.Y.Z [--key path] [--yes]"
+[ -n "$VERSION" ] || fail "usage: scripts/sign-release.sh X.Y.Z [--key path] [--apple-identity name] [--notary-profile profile] [--skip-apple-sign] [--yes]"
 echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "invalid version: $VERSION (expected X.Y.Z)"
 TAG="v$VERSION"
 
@@ -56,6 +72,30 @@ else
   fail "sha256sum or shasum is missing."
 fi
 gh auth status >/dev/null 2>&1 || fail "gh is not signed in: run gh auth login."
+
+# On macOS (or when --apple-identity is explicitly given), sign & notarize the macOS app + CLI
+# and build a signed & notarized .dmg unless --skip-apple-sign was passed.
+DO_APPLE=0
+if [ "$SKIP_APPLE" = 0 ] && { [ "$(uname -s)" = Darwin ] || [ -n "$APPLE_ID" ]; }; then
+  DO_APPLE=1
+  for tool in codesign xcrun hdiutil ditto spctl tar; do
+    command -v "$tool" >/dev/null || fail "$tool is missing (required for macOS signing & notarization; or pass --skip-apple-sign)."
+  done
+  if [ -z "$APPLE_ID" ]; then
+    IDS=$(security find-identity -v -p codesigning 2>/dev/null \
+      | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' || true)
+    COUNT=$(printf '%s\n' "$IDS" | awk 'NF' | wc -l | tr -d ' ')
+    if [ "$COUNT" = 1 ]; then
+      APPLE_ID=$(printf '%s\n' "$IDS" | awk 'NF {print; exit}')
+    elif [ "$COUNT" = 0 ]; then
+      fail "no \"Developer ID Application\" certificate found in your keychain.
+  Create one in Apple Developer → Certificates (Developer ID Application), import it into Keychain Access,
+  or pass --apple-identity <name> (or --skip-apple-sign to skip Apple signing)."
+    else
+      fail "multiple \"Developer ID Application\" certificates found: pass --apple-identity <name>."
+    fi
+  fi
+fi
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || fail "run this script from a clone of $REPO."
 cd "$ROOT"
@@ -82,14 +122,18 @@ say "Tag $TAG: signed by a release key, on main."
 DRAFT=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null) \
   || fail "no release $TAG on GitHub (has the Release workflow run?)."
 [ "$DRAFT" = true ] || fail "release $TAG is already published: it cannot be signed any more. Release the next version."
-PACKAGES="Steno-$VERSION-macos-arm64.tar.gz steno_${VERSION}_amd64.deb"
+MACOS_TAR="Khairan-$VERSION-macos-arm64.tar.gz"
+MACOS_DMG="Khairan-$VERSION-macos-arm64.dmg"
+LINUX_DEB="khairan_${VERSION}_amd64.deb"
+WINDOWS_EXE="Khairan-$VERSION-windows-x64-setup.exe"
+PACKAGES="$MACOS_TAR $LINUX_DEB"
 ASSETS=$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name')
 # The Windows installer, when the workflow built it (repository variable WINDOWS_RELEASE,
 # RELEASING.md): signed with the rest, and install.ps1 with it. It is checked like the others.
 WINDOWS=0
-if echo "$ASSETS" | grep -qxF "Steno-$VERSION-windows-x64-setup.exe"; then
+if echo "$ASSETS" | grep -qxF "$WINDOWS_EXE"; then
   WINDOWS=1
-  PACKAGES="$PACKAGES Steno-$VERSION-windows-x64-setup.exe"
+  PACKAGES="$PACKAGES $WINDOWS_EXE"
 fi
 for f in $PACKAGES; do
   for a in "$f" "$f.sigstore.json"; do
@@ -97,17 +141,89 @@ for f in $PACKAGES; do
   done
 done
 
-# 3. Download and check where each package comes from.
+# 3. Download and check where each package comes from (BEFORE any local macOS signing).
 say "Downloading the packages…"
 for f in $PACKAGES; do
   gh release download "$TAG" -R "$REPO" -D "$TMP" -p "$f" -p "$f.sigstore.json"
 done
-: > "$TMP/SHA256SUMS"
 for f in $PACKAGES; do
   gh attestation verify "$TMP/$f" --bundle "$TMP/$f.sigstore.json" --repo "$REPO" \
     --signer-workflow "$REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG" >/dev/null \
     || fail "$f was not built by the Release workflow from $TAG: not signing."
   say "Attestation OK: $f"
+done
+
+# 4. macOS Apple Developer ID signing, notarization, and .dmg packaging (Option A).
+if [ "$DO_APPLE" = 1 ]; then
+  say ""
+  say "Signing and notarizing macOS binaries with \"$APPLE_ID\" (profile: $NOTARY_PROFILE)…"
+  mkdir -p "$TMP/macos"
+  tar -xzf "$TMP/$MACOS_TAR" -C "$TMP/macos"
+  APP="$TMP/macos/Khairan.app"
+  CLI="$TMP/macos/khairan"
+  ENT="$TMP/macos/Steno.entitlements"
+  [ -d "$APP" ] && [ -f "$CLI" ] && [ -f "$ENT" ] \
+    || fail "unexpected macOS archive content (expected Khairan.app, khairan, Steno.entitlements)."
+
+  # Inside-out signing (never --deep on notarized apps): dynamic libraries/frameworks first,
+  # then helper executables in Contents/MacOS, then the app bundle, then the standalone CLI.
+  if [ -d "$APP/Contents/Frameworks" ]; then
+    find "$APP/Contents/Frameworks" \( -name '*.dylib' -o -name '*.so' -o -name '*.framework' \) -maxdepth 3 | while IFS= read -r lib; do
+      codesign --force --timestamp --options runtime --sign "$APPLE_ID" "$lib"
+    done
+  fi
+  MAIN_EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist" 2>/dev/null || echo "steno-app")
+  for bin in "$APP/Contents/MacOS/"*; do
+    [ -f "$bin" ] || continue
+    [ "$(basename "$bin")" = "$MAIN_EXE" ] && continue
+    codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$APPLE_ID" "$bin"
+  done
+  codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$APPLE_ID" "$APP"
+  codesign --force --timestamp --options runtime --sign "$APPLE_ID" "$CLI"
+
+  codesign --verify --deep --strict --verbose=2 "$APP"
+  codesign --verify --strict --verbose=2 "$CLI"
+  say "Developer ID signature OK."
+
+  # Notarize Khairan.app + khairan CLI together in one zip, then staple Khairan.app.
+  say "Submitting Khairan.app and khairan CLI to Apple notarization…"
+  ditto -c -k --keepParent "$APP" "$TMP/notarize-app.zip"
+  # Also include the standalone CLI in the submission archive so Gatekeeper trusts it too.
+  mkdir -p "$TMP/notarize-stage"
+  cp -R "$APP" "$TMP/notarize-stage/"
+  cp "$CLI" "$TMP/notarize-stage/"
+  rm -f "$TMP/notarize-app.zip"
+  ditto -c -k "$TMP/notarize-stage" "$TMP/notarize-app.zip"
+  xcrun notarytool submit "$TMP/notarize-app.zip" --keychain-profile "$NOTARY_PROFILE" --wait \
+    || fail "Apple notarization of Khairan.app failed."
+  xcrun stapler staple "$APP" || fail "stapling Khairan.app failed."
+  spctl --assess --type execute --verbose=2 "$APP" || fail "Gatekeeper assessment of Khairan.app failed."
+  say "Khairan.app notarized and stapled."
+
+  # Repackage the .tar.gz with the Developer-ID-signed, notarized and stapled binaries.
+  tar -C "$TMP/macos" -czf "$TMP/$MACOS_TAR" Khairan.app khairan local-signing.sh Steno.entitlements LICENSE NOTICE.md
+
+  # Build drag-and-drop .dmg, sign it, notarize it, and staple it.
+  say "Building and notarizing ${MACOS_DMG}…"
+  mkdir -p "$TMP/dmg-stage"
+  cp -R "$APP" "$TMP/dmg-stage/"
+  ln -s /Applications "$TMP/dmg-stage/Applications"
+  cp "$TMP/macos/LICENSE" "$TMP/macos/NOTICE.md" "$TMP/dmg-stage/"
+  hdiutil create -volname "Khairan $VERSION" -srcfolder "$TMP/dmg-stage" -ov -format UDZO "$TMP/$MACOS_DMG" >/dev/null
+  codesign --force --timestamp --sign "$APPLE_ID" "$TMP/$MACOS_DMG"
+  xcrun notarytool submit "$TMP/$MACOS_DMG" --keychain-profile "$NOTARY_PROFILE" --wait \
+    || fail "Apple notarization of $MACOS_DMG failed."
+  xcrun stapler staple "$TMP/$MACOS_DMG" || fail "stapling $MACOS_DMG failed."
+  xcrun stapler validate "$TMP/$MACOS_DMG" || fail "stapler validation of $MACOS_DMG failed."
+  say "Notarized and stapled: $MACOS_DMG"
+fi
+
+# 5. Compute SHA256SUMS and sign with the SSH release key.
+: > "$TMP/SHA256SUMS"
+if [ "$DO_APPLE" = 1 ]; then
+  printf '%s  %s\n' "$(sha256 "$TMP/$MACOS_DMG")" "$MACOS_DMG" >> "$TMP/SHA256SUMS"
+fi
+for f in $PACKAGES; do
   printf '%s  %s\n' "$(sha256 "$TMP/$f")" "$f" >> "$TMP/SHA256SUMS"
 done
 # The installer of this version, served by the release itself: from the tag verified above.
@@ -125,11 +241,11 @@ if [ "$WINDOWS" = 1 ]; then
   [ -s "$TMP/ps1-signers" ] || fail "no \$ReleaseSigners in the install.ps1 of $TAG."
 fi
 
-# 4. Sign. A literal key in git's config (`key::ssh-…` or `ssh-…`) is written to a file:
+# A literal key in git's config (`key::ssh-…` or `ssh-…`) is written to a file:
 # ssh-keygen then signs with the agent.
 if [ -z "$KEY" ]; then
   KEY=$(git config --get user.signingkey || true)
-  [ -n "$KEY" ] || fail "no key: pass --key, set STENO_RELEASE_KEY, or git config user.signingkey."
+  [ -n "$KEY" ] || fail "no key: pass --key, set KHAIRAN_RELEASE_KEY, or git config user.signingkey."
 fi
 case "$KEY" in
   key::*) printf '%s\n' "${KEY#key::}" > "$TMP/key.pub"; KEY="$TMP/key.pub" ;;
@@ -140,7 +256,7 @@ esac
 [ -f "$KEY" ] || fail "key not found: $KEY"
 
 say ""
-say "SHA256SUMS for Sténo $VERSION:"
+say "SHA256SUMS for Khairan $VERSION:"
 sed 's/^/  /' "$TMP/SHA256SUMS"
 say "Signing with $KEY (namespace $NAMESPACE)…"
 ssh-keygen -Y sign -q -f "$KEY" -n "$NAMESPACE" "$TMP/SHA256SUMS" \
@@ -168,17 +284,25 @@ fi
 say "Signature OK. The install.sh of this release trusts:"
 grep -v '^#' "$TMP/installer-signers" | awk 'NF' | sed 's/^/  /'
 
-# 5. Upload, then publish.
+# 6. Upload, then publish.
 set -- "$TMP/install.sh"
 [ "$WINDOWS" = 1 ] && set -- "$@" "$TMP/install.ps1"
+if [ "$DO_APPLE" = 1 ]; then
+  set -- "$TMP/$MACOS_DMG" "$TMP/$MACOS_TAR" "$@"
+fi
 gh release upload --clobber "$TAG" -R "$REPO" "$@" "$TMP/SHA256SUMS" "$TMP/SHA256SUMS.sig"
+if [ "$DO_APPLE" = 1 ]; then
+  # The macOS .tar.gz was re-signed and notarized locally, so the pre-signing CI attestation no
+  # longer matches its hash; delete the stale bundle from the draft if gh supports it.
+  gh release delete-asset "$TAG" "$MACOS_TAR.sigstore.json" -R "$REPO" --yes >/dev/null 2>&1 || true
+fi
 if [ "$WINDOWS" = 1 ]; then
   say "install.sh, install.ps1, SHA256SUMS and SHA256SUMS.sig are on the draft."
 else
   say "install.sh, SHA256SUMS and SHA256SUMS.sig are on the draft."
 fi
 if [ "$YES" != 1 ]; then
-  printf 'Publish Sténo %s now? The release becomes immutable. [y/N] ' "$VERSION"
+  printf 'Publish Khairan %s now? The release becomes immutable. [y/N] ' "$VERSION"
   read -r answer < /dev/tty || answer=""
   case "$answer" in
     y|Y|yes|o|O|oui) ;;
@@ -186,4 +310,4 @@ if [ "$YES" != 1 ]; then
   esac
 fi
 gh release edit "$TAG" -R "$REPO" --draft=false >/dev/null
-say "✅ Sténo $VERSION is published: https://github.com/$REPO/releases/tag/$TAG"
+say "✅ Khairan $VERSION is published: https://github.com/$REPO/releases/tag/$TAG"
