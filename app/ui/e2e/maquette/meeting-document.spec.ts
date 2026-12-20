@@ -593,11 +593,13 @@ test.describe('meeting page as one document', () => {
     late.setHours(18, 0, 0, 0);
     await page.clock.install({ time: late });
     await open(page);
+    const timestamps = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ });
+    const before = await timestamps.count();
     const lastLine = detail(page).locator('#notes .cm-line').last();
     await lastLine.click();
     await page.keyboard.type('Une note prise après la réunion.');
-    const last = detail(page).getByRole('button', { name: 'Voir la transcription à 18:00' });
-    await expect(last).toBeVisible();
+    await expect(timestamps).toHaveCount(before + 1);
+    const last = timestamps.last();
     await expect(detail(page).locator('#notes .cm-line').last()).toContainText('Une note prise après la réunion.');
     await last.click();
     await expect(panel(page)).toBeVisible();
