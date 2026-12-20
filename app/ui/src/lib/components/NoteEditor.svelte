@@ -6,11 +6,12 @@
   // never at every key, which would copy a large note each time.
   import { onMount, untrack } from 'svelte';
   import { EditorSelection, Prec, type Text } from '@codemirror/state';
-  import { keymap, type EditorView } from '@codemirror/view';
+  import { EditorView, keymap } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
   import { attachments, setAttachments, type AttachmentHost } from '../editor/attachments';
   import { extractEmbeds, refreshEmbeddedExtracts, type ExtractEmbedHost } from '../editor/extractEmbeds';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
+  import { noteFindExtension, setFindHighlights, type MatchRange } from '../editor/noteTools';
   import { dictationInsertion } from '../dictation';
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
@@ -24,6 +25,7 @@
     onchange,
     onblur,
     onview,
+    onselection,
     references: referenceHost,
     attachments: attachmentHost,
     extracts: extractHost,
@@ -36,6 +38,8 @@
     onchange: () => void;
     onblur: () => void;
     onview?: (view: EditorView | null) => void;
+    /** Called when the editor selection changes (empty string when collapsed). */
+    onselection?: (selected: string) => void;
     /** What references need from the page (read once); without it, no chips and no `[[` menu. */
     references?: ReferenceHost;
     /** What attachments need from the page (read once); without it, no image blocks or file chips. */
@@ -71,6 +75,13 @@
       // Above the default keymap, which binds Mod-i to "select parent syntax".
       extensions: [
         Prec.high(keymap.of(formatKeymap)),
+        noteFindExtension(),
+        EditorView.updateListener.of((u) => {
+          if (u.selectionSet && onselection) {
+            const { from, to } = u.state.selection.main;
+            onselection(from < to ? u.state.sliceDoc(from, to) : '');
+          }
+        }),
         noteAutocomplete(refs, autoOpts),
         ...(refs ? [references(refs)] : []),
         ...(att ? [attachments(att)] : []),
@@ -225,6 +236,25 @@
       userEvent: 'input',
     });
     view.focus();
+  }
+
+  /** Updates the visible find-match highlights without moving the cursor (#1174). */
+  export function setHighlights(matches: readonly MatchRange[], active: number): void {
+    if (!view) return;
+    view.dispatch({ effects: setFindHighlights.of({ matches, active }) });
+  }
+
+  /** Moves the cursor/selection to `[from, to]` and scrolls it into view (#1174). */
+  export function jumpTo(from: number, to = from, focusEditor = true): void {
+    if (!view) return;
+    const len = view.state.doc.length;
+    const a = Math.max(0, Math.min(from, len));
+    const b = Math.max(a, Math.min(to, len));
+    view.dispatch({
+      selection: EditorSelection.range(a, b),
+      scrollIntoView: true,
+    });
+    if (focusEditor) view.focus();
   }
 </script>
 

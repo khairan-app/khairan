@@ -424,6 +424,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   proposer des liens vérifiés vers vos réunions, notes, projets et personnes publics, ou d'extraire
   des actions en liste de cases — rien n'est écrit avant validation, un seul Annuler revient en
   arrière, et l'assistant reste désactivé sur les notes confidentielles.
+  Dans une note, **⌘F / Ctrl+F** ouvre la barre Rechercher et remplacer (les libellés des liens
+  sont cherchés sans jamais réécrire leur adresse `steno:`, « Tout remplacer » s'annule en une fois,
+  et ouvrir une note depuis la recherche globale saute directement à la première occurrence) ; un
+  **Plan** latéral liste les titres (masqué s'il n'y en a aucun), et le bas de la note affiche le
+  nombre de mots et de caractères (ou celui de la sélection).
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).

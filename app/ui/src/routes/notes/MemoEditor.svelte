@@ -31,7 +31,7 @@
   import { registerMemoDrop } from '../../lib/memoDrop.svelte';
   import { fileMarkdown, refKey, scanExternalLinks, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
-  import { i18n, t } from '../../lib/i18n.svelte';
+  import { i18n, t, tn } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import Backlinks from '../../lib/components/Backlinks.svelte';
@@ -41,6 +41,18 @@
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
   import FormatBar from '../../lib/components/FormatBar.svelte';
   import MemoAssistPanel from './MemoAssistPanel.svelte';
+  import NoteFindBar from './NoteFindBar.svelte';
+  import NoteOutline from './NoteOutline.svelte';
+  import {
+    countWordsAndChars,
+    extractHeadings,
+    findNoteMatches,
+    replaceAllNoteMatches,
+    replaceNoteMatch,
+    type MatchRange,
+    type NoteHeading,
+    type TextStats,
+  } from '../../lib/editor/noteTools';
   import { composing } from '../../lib/composition';
   import type { EditorView } from '@codemirror/view';
 
@@ -48,8 +60,22 @@
    * `id`: the note, or `null` for a new one. Read once: a new note keeps this editor when its route
    * becomes `/notes/<id>` (`oncreated`), and another note gets another editor.
    */
-  let { id, oncreated, project = null, focusEnd = false }: { id: number | null; oncreated?: (id: number) => void; project?: number | null; focusEnd?: boolean } = $props();
+  let {
+    id,
+    oncreated,
+    project = null,
+    focusEnd = false,
+    initialFind = '',
+  }: {
+    id: number | null;
+    oncreated?: (id: number) => void;
+    project?: number | null;
+    focusEnd?: boolean;
+    /** Query carried from global Search (`/notes/<id>?find=...`) to jump to the first match (#1174). */
+    initialFind?: string;
+  } = $props();
   const initialId = untrack(() => id);
+  const initialFindQuery = untrack(() => initialFind.trim());
 
   let title = $state('');
   /**
@@ -97,6 +123,19 @@
   let assist = $state<MemoAssist | null>(null);
   let assistPending = $state(false);
   let startingAssist = $state(false);
+  /** Find & replace, heading outline, and word/character count (#1174). */
+  let findBar: NoteFindBar | undefined = $state();
+  let findOpen = $state(false);
+  let findQuery = $state('');
+  let findReplacement = $state('');
+  let findMatchCase = $state(false);
+  let findShowReplace = $state(false);
+  let findMatches = $state<MatchRange[]>([]);
+  let findActive = $state(-1);
+  let outlineOpen = $state(false);
+  let headings = $state<NoteHeading[]>([]);
+  let docStats = $state<TextStats>({ words: 0, chars: 0 });
+  let selStats = $state<TextStats | null>(null);
   let hasBody = $state(false);
   let destroyed = false;
   /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
@@ -198,7 +237,7 @@
     assist = m.assist ?? null;
     assistPending = !!m.assist_pending;
     saver.loaded(m);
-    externalLinks = scanExternalLinks(m.body);
+    syncDerivedTools(m.body);
     void loadFiles(m.id);
   }
 
@@ -229,12 +268,125 @@
     }
   }
 
+  function syncDerivedTools(text: string) {
+    externalLinks = scanExternalLinks(text);
+    headings = extractHeadings(text);
+    if (headings.length === 0) outlineOpen = false;
+    docStats = countWordsAndChars(text);
+  }
+
   let linksTimer: ReturnType<typeof setTimeout> | undefined;
   function refreshLinksSoon() {
     clearTimeout(linksTimer);
     linksTimer = setTimeout(() => {
-      if (!destroyed) externalLinks = scanExternalLinks(bodyText());
+      if (!destroyed) syncDerivedTools(bodyText());
     }, 250);
+  }
+
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
+  function computeFind(jump: 'first' | 'keep' | 'none' = 'none') {
+    if (!findOpen || !findQuery) {
+      findMatches = [];
+      findActive = -1;
+      bodyEditor?.setHighlights([], -1);
+      return;
+    }
+    const matches = findNoteMatches(bodyText(), findQuery, { matchCase: findMatchCase });
+    findMatches = matches;
+    if (matches.length === 0) {
+      findActive = -1;
+      bodyEditor?.setHighlights([], -1);
+      return;
+    }
+    if (jump === 'first') {
+      findActive = 0;
+    } else if (jump === 'keep') {
+      findActive = findActive >= 0 && findActive < matches.length ? findActive : 0;
+    } else {
+      findActive = findActive >= 0 && findActive < matches.length ? findActive : 0;
+    }
+    bodyEditor?.setHighlights(matches, findActive);
+    if (jump === 'first') {
+      const m = matches[findActive];
+      bodyEditor?.jumpTo(m.from, m.to, false);
+    }
+  }
+
+  function refreshFindSoon(jump: 'first' | 'keep' | 'none' = 'keep') {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => {
+      if (!destroyed) computeFind(jump);
+    }, 120);
+  }
+
+  async function openFind(withReplace = false) {
+    if (!findOpen) {
+      const sel = bodyEditor?.getSelection() ?? '';
+      if (sel && !sel.includes('\n') && sel.length <= 120) findQuery = sel;
+    }
+    findOpen = true;
+    if (withReplace) findShowReplace = true;
+    computeFind('keep');
+    await tick();
+    await findBar?.focusFind(true);
+  }
+
+  function closeFind() {
+    clearTimeout(findTimer);
+    findOpen = false;
+    findMatches = [];
+    findActive = -1;
+    bodyEditor?.setHighlights([], -1);
+    bodyEditor?.focus();
+  }
+
+  function stepFind(delta: 1 | -1) {
+    clearTimeout(findTimer);
+    if (findMatches.length === 0) computeFind('keep');
+    if (findMatches.length === 0) return;
+    findActive = (findActive + delta + findMatches.length) % findMatches.length;
+    bodyEditor?.setHighlights(findMatches, findActive);
+    const m = findMatches[findActive];
+    bodyEditor?.jumpTo(m.from, m.to, false);
+  }
+
+  function replaceOne() {
+    clearTimeout(findTimer);
+    if (!bodyView) return;
+    if (findMatches.length === 0) computeFind('keep');
+    if (findMatches.length === 0) return;
+    const idx = findActive >= 0 && findActive < findMatches.length ? findActive : 0;
+    replaceNoteMatch(bodyView, findMatches[idx], findReplacement);
+    computeFind('keep');
+    if (findMatches.length > 0 && findActive >= 0) {
+      const next = findMatches[findActive];
+      bodyEditor?.jumpTo(next.from, next.to, false);
+    }
+  }
+
+  function replaceAll() {
+    clearTimeout(findTimer);
+    if (!bodyView) return;
+    if (findMatches.length === 0) computeFind('keep');
+    if (findMatches.length === 0) return;
+    replaceAllNoteMatches(bodyView, findMatches, findReplacement);
+    computeFind('none');
+  }
+
+  let selTimer: ReturnType<typeof setTimeout> | undefined;
+  function onEditorSelection(selected: string) {
+    clearTimeout(selTimer);
+    if (!selected) {
+      selStats = null;
+      return;
+    }
+    if (selected.length <= 4_000) {
+      selStats = countWordsAndChars(selected);
+    } else {
+      selTimer = setTimeout(() => {
+        if (!destroyed) selStats = countWordsAndChars(selected);
+      }, 100);
+    }
   }
 
   function bodyChanged() {
@@ -242,6 +394,7 @@
     hasBody = bodyText().trim().length > 0;
     saver.typed();
     refreshLinksSoon();
+    if (findOpen) refreshFindSoon('keep');
   }
 
   const needsLocalModelForRewrite = $derived((confidential || capabilities.local_only) && !capabilities.local_ready);
@@ -512,6 +665,15 @@
     if (e.key === 'Escape' && myDictationActive && dictation.state === 'recording' && !composing(e)) {
       e.preventDefault();
       void cancelDictation();
+      return;
+    }
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openFind(e.altKey);
+    } else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      openFind(true);
     }
   }
 
@@ -788,7 +950,8 @@
     if (editor) editor.setValue(v);
     else initialBody = v;
     hasBody = v.trim().length > 0;
-    externalLinks = scanExternalLinks(v);
+    syncDerivedTools(v);
+    if (findOpen) computeFind('keep');
   }
 
   function left(f: MemoField) {
@@ -844,6 +1007,31 @@
   onMount(() => {
     void load().then(async () => {
       if (initialId !== null) {
+        // Opened from global Search (`/notes/<id>?find=...`): jump to the first match and highlight it (#1174).
+        if (initialFindQuery && memo) {
+          await tick();
+          let q = initialFindQuery;
+          let matches = findNoteMatches(bodyText(), q, { matchCase: false });
+          if (matches.length === 0) {
+            const firstWord = q.split(/\s+/).find((w) => w.length > 0);
+            if (firstWord && firstWord !== q) {
+              const fallback = findNoteMatches(bodyText(), firstWord, { matchCase: false });
+              if (fallback.length > 0) {
+                q = firstWord;
+                matches = fallback;
+              }
+            }
+          }
+          findQuery = q;
+          findOpen = true;
+          findMatches = matches;
+          findActive = matches.length > 0 ? 0 : -1;
+          bodyEditor?.setHighlights(matches, findActive);
+          if (matches.length > 0) {
+            bodyEditor?.jumpTo(matches[0].from, matches[0].to, false);
+          }
+          return;
+        }
         // Opened from the home screen's capture field: the caret goes after what was typed there.
         if (focusEnd && memo) {
           await tick();
@@ -884,6 +1072,8 @@
       offDictation();
       clearTimeout(citedRefresh);
       clearTimeout(linksTimer);
+      clearTimeout(findTimer);
+      clearTimeout(selTimer);
       document.removeEventListener('visibilitychange', onvisibilitychange);
       window.removeEventListener('focus', back);
     };
@@ -1203,7 +1393,34 @@
         reason: assistReason,
         run: (action, targetLang) => void requestAssist(action, targetLang),
       }}
+      find={{
+        open: findOpen,
+        toggle: () => (findOpen ? closeFind() : openFind(false)),
+      }}
+      outline={{
+        count: headings.length,
+        open: outlineOpen,
+        toggle: () => (outlineOpen = !outlineOpen),
+      }}
     />
+    {#if findOpen}
+      <NoteFindBar
+        bind:this={findBar}
+        bind:query={findQuery}
+        bind:replacement={findReplacement}
+        bind:matchCase={findMatchCase}
+        bind:showReplace={findShowReplace}
+        total={findMatches.length}
+        active={findActive}
+        onQueryInput={() => refreshFindSoon('first')}
+        onMatchCaseChange={() => computeFind('first')}
+        onPrev={() => stepFind(-1)}
+        onNext={() => stepFind(1)}
+        onReplaceOne={replaceOne}
+        onReplaceAll={replaceAll}
+        onClose={closeFind}
+      />
+    {/if}
     {#if rewritePending}
       <div class="dictation-notice" role="status" data-memo-rewrite-pending>
         <Icon name="ask" size={14} />
@@ -1230,7 +1447,7 @@
         <span>{t('Déposez vos fichiers pour les joindre à cette note')}</span>
       </div>
     {/if}
-    <div class="body-split" class:with-rewrite={!!rewrite || !!assist}>
+    <div class="body-split" class:with-rewrite={!!rewrite || !!assist} class:with-outline={!rewrite && !assist && outlineOpen && headings.length > 0}>
       <NoteEditor
         bind:this={bodyEditor}
         value={initialBody}
@@ -1239,6 +1456,7 @@
         onchange={bodyChanged}
         onblur={() => left('body')}
         onview={(v) => (bodyView = v)}
+        onselection={onEditorSelection}
         references={host}
         attachments={attachmentHost}
         extracts={extractHost}
@@ -1272,6 +1490,22 @@
             <button type="button" class="btn ghost sm" data-memo-rewrite-dismiss onclick={() => void dismissRewrite()}>{t('Annuler')}</button>
           </footer>
         </aside>
+      {:else if outlineOpen && headings.length > 0}
+        <NoteOutline
+          {headings}
+          onJump={(from) => bodyEditor?.jumpTo(from, from, true)}
+          onClose={() => (outlineOpen = false)}
+        />
+      {/if}
+    </div>
+    <div class="note-stats tnum" data-note-stats>
+      {#if selStats}
+        <span>{t('Sélection : {words} · {chars}', {
+          words: tn(selStats.words, '{n} mot', '{n} mots'),
+          chars: tn(selStats.chars, '{n} caractère', '{n} caractères'),
+        })}</span>
+      {:else}
+        <span>{tn(docStats.words, '{n} mot', '{n} mots')} · {tn(docStats.chars, '{n} caractère', '{n} caractères')}</span>
       {/if}
     </div>
     {#if files.length > 0 || externalLinks.length > 0}
@@ -1335,6 +1569,17 @@
   .dictation-notice.err { color: var(--err-text); background: var(--err-soft); }
   .body-split { flex: 1; min-height: 0; display: flex; }
   .body-split.with-rewrite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 42%); }
+  .body-split.with-outline { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 240px); }
+  .note-stats {
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    padding: 4px 28px;
+    font-size: var(--fs-micro);
+    color: var(--text-3);
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
   .rewrite-pane {
     display: flex;
     flex-direction: column;
@@ -1349,7 +1594,8 @@
   .rewrite-body { flex: 1; min-height: 0; padding: 14px 16px; white-space: pre-wrap; line-height: 1.55; font-size: var(--fs-body); color: var(--text); }
   .rewrite-actions { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
   @media (max-width: 820px) {
-    .body-split.with-rewrite { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 1fr) minmax(180px, 45%); }
+    .body-split.with-rewrite,
+    .body-split.with-outline { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 1fr) minmax(180px, 45%); }
     .rewrite-pane { border-left: 0; border-top: 1px solid var(--line); }
   }
 </style>
