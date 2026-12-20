@@ -6,7 +6,7 @@
 //  - sinon (navigateur seul) : le faux backend en mémoire `mock.ts`.
 
 import type {
-  Action, ActionFilter, AgentInfo, AudioDevices, Connector, Decision, DoctorItem, EventMap, EventName,
+  Action, ActionFilter, AgentInfo, AudioDevices, Connector, Decision, DictationStatus, DoctorItem, EventMap, EventName,
   LiveState, Meeting, MeetingAudio, MeetingDetail, MeetingFilter, MeetingSummary, ModelInfo, Note, Repo, Report,
   Permissions, PermissionKind, Request, SearchHit, Segment, Settings, TestAgentResult, VariantCheck, WakeCheck, WakeDetect, WakeText,
   ContextFile, MeetingContext, ReportTemplate, TemplateDraft, SkillStatus, UpdateStatus, Participant, PrepAnswer, Upcoming,
@@ -388,6 +388,11 @@ export const api = {
   setAside: (on: boolean) => call<null>('set_aside', { on }),
   setMicMuted: (on: boolean) => call<null>('set_mic_muted', { on }),
   setLiveConfidential: (on: boolean) => call<null>('set_live_confidential', { on }),
+  dictationState: () => call<DictationStatus>('dictation_state'),
+  startDictation: (memoId?: number | null, hold = false) =>
+    call<DictationStatus>('start_dictation', { ...(memoId != null ? { memoId } : {}), ...(hold ? { hold: true } : {}) }),
+  stopDictation: () => call<null>('stop_dictation'),
+  cancelDictation: () => call<null>('cancel_dictation'),
 
   // Demandes
   ask: (query: string, meetingId?: string) =>

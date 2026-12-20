@@ -84,8 +84,8 @@ pub fn stop_in_background<S: Send + Sync + 'static>(
 /// [`STOP_ANSWER_WITHIN`] with a recoverable `asr_failed` before it. Stopped is a drain boundary:
 /// no segment from this session may follow it. A session that takes too long goes on writing
 /// its audio in the background (`diarize`, `retranscribe` and `shutdown` wait for it), but sends
-/// nothing more. The model is then unloaded unless another capture started.
-pub fn answer_stop(done: Arc<StopSignal>, models: &SpeechModels, active: &Arc<AtomicBool>) {
+/// nothing more. The model is then unloaded unless another capture or dictation is active.
+pub fn answer_stop(done: Arc<StopSignal>, models: &SpeechModels, active: &Arc<AtomicBool>, dictation_active: &Arc<AtomicBool>) {
     if !done.wait(Some(STOP_ANSWER_WITHIN)) {
         done.output.close();
         log::warn("the session is still draining: answering `stopped`, its audio is still being written");
@@ -94,10 +94,12 @@ pub fn answer_stop(done: Arc<StopSignal>, models: &SpeechModels, active: &Arc<At
     log::info("capture stopped");
     log::send(&Outgoing::State(CaptureState::Stopped));
     // Retour au niveau de repos, jamais pendant que les derniers énoncés sont transcrits.
-    let (models, active) = (models.clone(), active.clone());
+    let (models, active, dictation_active) = (models.clone(), active.clone(), dictation_active.clone());
     std::thread::spawn(move || {
         done.wait(None);
-        unload_if_idle(&models, &active);
+        if !dictation_active.load(Ordering::SeqCst) {
+            unload_if_idle(&models, &active);
+        }
     });
 }
 

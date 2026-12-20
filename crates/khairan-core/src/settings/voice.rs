@@ -77,6 +77,12 @@ pub struct Shortcuts {
     /// "Mark this moment" in the meeting being listened to (#944). Absent from settings saved
     /// before it existed: the default then.
     pub mark: String,
+    /// "Dictate a note (hold)" (#1083). Absent from older saved settings: default unless it
+    /// collides with an already saved shortcut.
+    pub dictate: String,
+    /// "New note" (#1083). Absent from older saved settings: default unless it collides with an
+    /// already saved shortcut.
+    pub new_note: String,
 }
 
 impl Default for Shortcuts {
@@ -86,6 +92,8 @@ impl Default for Shortcuts {
             aside: "Ctrl+Alt+Space".into(),
             quick_note: "Ctrl+Alt+N".into(),
             mark: "Ctrl+Alt+M".into(),
+            dictate: "Ctrl+Alt+D".into(),
+            new_note: "Ctrl+Alt+J".into(),
         }
     }
 }

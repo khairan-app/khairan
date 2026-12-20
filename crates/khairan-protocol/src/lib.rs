@@ -21,12 +21,12 @@ mod types;
 pub use command::SidecarCommand;
 pub use event::SidecarEvent;
 pub use types::{
-    AudioDevice, AudioDevices, CalendarAttendee, CalendarEvent, CaptureState, Channel, ErrorCode, HotkeyBinding, PermissionValue,
-    RetranscribeItem, RetranscribedItem, Turn, WatchApp, bundle_match_length,
+    AudioDevice, AudioDevices, CalendarAttendee, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, HotkeyBinding,
+    PermissionValue, RetranscribeItem, RetranscribedItem, Turn, WatchApp, bundle_match_length,
 };
 
 /// Sounds a `play` command accepts.
-pub const SOUNDS: [&str; 1] = ["detect"];
+pub const SOUNDS: [&str; 2] = ["detect", "dictate"];
 
 /// Permissions a `request_permission` command accepts, and the fields of the `permissions` event.
 pub const PERMISSION_KINDS: [&str; 4] = ["microphone", "system_audio", "accessibility", "calendar"];
@@ -53,6 +53,16 @@ pub const SILENCE_RANGE: (u32, u32) = (300, 3000);
 /// Bounds of `wake_test.seconds`, inclusive: a sidecar clamps the value into them, so the core
 /// never asks for more.
 pub const WAKE_TEST_SECONDS: (u32, u32) = (1, 30);
+
+/// Longest a single note dictation may record, in seconds (10 minutes, #1083).
+pub const DICTATE_MAX_SECONDS: u64 = 600;
+
+/// Shortest press of the hold-to-dictate shortcut that starts a dictation, in milliseconds (#1083).
+pub const DICTATE_MIN_MS: u64 = 400;
+
+/// Idle delay before a sidecar frees the live recognizer after a dictation outside a capture, in
+/// seconds (5 minutes, #1083).
+pub const DICTATE_IDLE_UNLOAD_SECONDS: u64 = 300;
 
 /// Rounds `value` to `decimals` decimal places; a non-finite value becomes `0.0` (JSON has no
 /// infinity or NaN).

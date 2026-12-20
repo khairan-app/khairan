@@ -34,6 +34,16 @@ actor Controller {
     /// Records the microphone for a wake-word test outside a capture: seconds, microphone UID
     /// (nil = system default). Replaced in tests.
     private let recordMic: (Double, String?) async throws -> [Float]
+    /// Starts a microphone stream for a dictation outside a capture. Replaced in tests.
+    private let makeDictationStream: (String?, Output) throws -> DictationStream
+    /// How long the live recognizer stays warm after a dictation outside a capture.
+    private let dictationIdleDelay: TimeInterval
+    /// Active dictation (at most one at a time: recording or transcribing).
+    private var activeDictation: ActiveDictation?
+    /// Id of a dictation currently waiting for `microphone.request()` before recording starts.
+    private var pendingDictationId: String?
+    /// Cancellable timer that unloads the live recognizer after `dictationIdleDelay` of idle time.
+    private var dictationIdleUnload: Task<Void, Never>?
     /// Program and arguments that run a post-meeting job (`diarize`, `retranscribe`,
     /// `transcribe_file`) in a child process (`JobProcess`); nil runs them in this process (job
     /// process itself, tests).
@@ -43,17 +53,36 @@ actor Controller {
     /// The job process of the file being transcribed, which `cancel_file` reaches.
     private var fileProcess: JobProcess?
 
+    private struct ActiveDictation {
+        enum Source {
+            case capture(CaptureSession)
+            case standalone(DictationStream)
+            case transcribing(CancelFlag)
+        }
+
+        let id: String
+        let language: String?
+        let vocabulary: [String]
+        var source: Source
+    }
+
     init(output: Output, backend: SpeechBackend = FluidAudioBackend(),
          microphone: MicrophoneAuthorization = .system,
          recordMic: @escaping (Double, String?) async throws -> [Float] = { seconds, device in
              try await MicRecorder.record(seconds: seconds, inputDevice: device)
          },
+         makeDictationStream: @escaping (String?, Output) throws -> DictationStream = { device, output in
+             try LiveDictationStream(inputDevice: device, output: output)
+         },
+         dictationIdleDelay: TimeInterval = DictationLimits.idleUnloadSeconds,
          jobProgram: (URL, [String])? = nil)
     {
         self.output = output
         self.models = SpeechModels(backend: backend)
         self.microphone = microphone
         self.recordMic = recordMic
+        self.makeDictationStream = makeDictationStream
+        self.dictationIdleDelay = dictationIdleDelay
         self.jobProgram = jobProgram
     }
 
@@ -178,6 +207,15 @@ actor Controller {
             // En tâche séparée : la boucle de commandes reste disponible pendant l'enregistrement.
             Task { await self.runWakeTest(seconds: seconds, language: language) }
 
+        case let .dictateStart(id, language, vocabulary):
+            await startDictation(id: id, language: language, vocabulary: vocabulary)
+
+        case let .dictateStop(id):
+            stopDictation(id: id)
+
+        case let .dictateCancel(id):
+            cancelDictation(id: id)
+
         case let .diarize(meetingId, audioDir, file):
             Task { await self.diarize(meetingId: meetingId, audioDir: audioDir, file: file) }
 
@@ -241,6 +279,7 @@ actor Controller {
             output.send(.state(.listening))
             return
         }
+        cancelDictationIdleUnload()
         await models.retryIfFailed()
         await models.preload()
         // `input_device` absent : on garde le choix mémorisé (`set_input` hors capture).
@@ -301,6 +340,11 @@ actor Controller {
             output.send(.state(.stopped))
             return
         }
+        // If a dictation is recording on this capture session, finish collecting its samples and
+        // hand them off to transcription BEFORE tearing down the capture session.
+        if let active = activeDictation, case let .capture(captured) = active.source, captured === s {
+            stopDictation(id: active.id)
+        }
         session = nil
         let stopping = Task { await s.stop() }
         pendingStop = stopping
@@ -310,7 +354,7 @@ actor Controller {
         Log.info("capture stopped")
         output.send(.state(.stopped))
         // Retour au niveau de repos (modèles rechargés au prochain `start`), mais jamais pendant
-        // que les derniers énoncés sont encore transcrits.
+        // que les derniers énoncés sont encore transcrits ou qu'une dictée garde le modèle prêt.
         Task { [weak self] in
             await stopping.value
             await self?.unloadIfIdle()
@@ -318,8 +362,172 @@ actor Controller {
     }
 
     private func unloadIfIdle() async {
-        guard session == nil else { return }
+        guard session == nil, activeDictation == nil, pendingDictationId == nil, dictationIdleUnload == nil else { return }
         await models.unload()
+    }
+
+    // MARK: Dictation
+
+    private func startDictation(id: String, language: String?, vocabulary: [String]) async {
+        guard activeDictation == nil, pendingDictationId == nil else {
+            output.send(.error(code: .dictateFailed, message: "Une dictée est déjà en cours.", recoverable: true))
+            return
+        }
+        cancelDictationIdleUnload()
+        await models.retryIfFailed()
+        await models.preload()
+
+        if let s = session {
+            s.startDictation(maxSamples: DictationLimits.maxSamples)
+            activeDictation = ActiveDictation(
+                id: id,
+                language: language ?? captureLanguage,
+                vocabulary: vocabulary,
+                source: .capture(s)
+            )
+            output.send(.dictation(id: id, state: .recording))
+            Log.info("dictation \(id) started on capture microphone")
+            return
+        }
+
+        // Outside a capture: request microphone permission without blocking cancel/stop.
+        pendingDictationId = id
+        let perm = await microphone.request()
+        // Could have been cancelled or shutdown while waiting for the prompt.
+        guard pendingDictationId == id, !shuttingDown else { return }
+        pendingDictationId = nil
+
+        guard perm != .denied else {
+            output.send(.permissions(permissions.snapshot()))
+            output.send(.error(code: .dictateFailed, message: "Accès au micro refusé : dictée impossible.", recoverable: false))
+            scheduleDictationIdleUnloadIfIdle()
+            return
+        }
+
+        // A capture may have started while waiting for permission: attach to it if so.
+        if let s = session {
+            s.startDictation(maxSamples: DictationLimits.maxSamples)
+            activeDictation = ActiveDictation(
+                id: id,
+                language: language ?? captureLanguage,
+                vocabulary: vocabulary,
+                source: .capture(s)
+            )
+            output.send(.dictation(id: id, state: .recording))
+            Log.info("dictation \(id) started on capture microphone")
+            return
+        }
+
+        do {
+            let stream = try makeDictationStream(inputSelection.uid, output)
+            activeDictation = ActiveDictation(
+                id: id,
+                language: language,
+                vocabulary: vocabulary,
+                source: .standalone(stream)
+            )
+            output.send(.dictation(id: id, state: .recording))
+            Log.info("dictation \(id) started (standalone microphone)")
+        } catch {
+            output.send(.error(code: .dictateFailed, message: "Micro indisponible pour la dictée : \(error)", recoverable: true))
+            scheduleDictationIdleUnloadIfIdle()
+        }
+    }
+
+    private func stopDictation(id: String) {
+        if pendingDictationId == id {
+            // Stopped before the microphone prompt returned: nothing recorded.
+            pendingDictationId = nil
+            output.send(.dictationDone(id: id, text: ""))
+            scheduleDictationIdleUnloadIfIdle()
+            return
+        }
+        guard var active = activeDictation, active.id == id else { return }
+        let samples: [Float]
+        switch active.source {
+        case let .capture(s):
+            samples = s.finishDictation()
+        case let .standalone(stream):
+            samples = stream.stop()
+        case .transcribing:
+            return
+        }
+        let cancel = CancelFlag()
+        active.source = .transcribing(cancel)
+        activeDictation = active
+        output.send(.dictation(id: id, state: .transcribing))
+
+        let language = active.language
+        let vocabulary = active.vocabulary
+        Task { await self.finishDictationTranscription(id: id, samples: samples, language: language, vocabulary: vocabulary, cancel: cancel) }
+    }
+
+    private func cancelDictation(id: String) {
+        if pendingDictationId == id {
+            pendingDictationId = nil
+            scheduleDictationIdleUnloadIfIdle()
+            return
+        }
+        guard let active = activeDictation, active.id == id else { return }
+        activeDictation = nil
+        switch active.source {
+        case let .capture(s):
+            s.cancelDictation()
+        case let .standalone(stream):
+            stream.cancel()
+        case let .transcribing(cancel):
+            cancel.cancel()
+        }
+        Log.info("dictation \(id) cancelled")
+        scheduleDictationIdleUnloadIfIdle()
+    }
+
+    private func finishDictationTranscription(id: String, samples: [Float], language: String?, vocabulary: [String], cancel: CancelFlag) async {
+        do {
+            let text = try await DictationTranscriber.transcribe(
+                samples: samples,
+                language: language,
+                vocabulary: vocabulary,
+                models: models,
+                cancel: cancel
+            )
+            guard !cancel.isCancelled, !shuttingDown else { return }
+            if activeDictation?.id == id { activeDictation = nil }
+            output.send(.dictationDone(id: id, text: text))
+            Log.info("dictation \(id) transcribed (\(text.count) chars)")
+        } catch DictationError.cancelled {
+            if activeDictation?.id == id { activeDictation = nil }
+        } catch {
+            if activeDictation?.id == id { activeDictation = nil }
+            guard !cancel.isCancelled, !shuttingDown else { return }
+            output.send(.error(code: .dictateFailed, message: "Transcription de la dictée impossible : \(error)", recoverable: true))
+        }
+        scheduleDictationIdleUnloadIfIdle()
+    }
+
+    private func cancelDictationIdleUnload() {
+        dictationIdleUnload?.cancel()
+        dictationIdleUnload = nil
+    }
+
+    /// Keeps the live recognizer warm for `dictationIdleDelay` (5 minutes) after a dictation outside
+    /// a capture so back-to-back dictations stay instant without holding RAM indefinitely.
+    private func scheduleDictationIdleUnloadIfIdle() {
+        guard session == nil, activeDictation == nil, pendingDictationId == nil, !shuttingDown else { return }
+        cancelDictationIdleUnload()
+        let delay = dictationIdleDelay
+        dictationIdleUnload = Task { [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            guard !Task.isCancelled else { return }
+            await self?.fireDictationIdleUnload()
+        }
+    }
+
+    private func fireDictationIdleUnload() async {
+        dictationIdleUnload = nil
+        await unloadIfIdle()
     }
 
     /// A test from Settings outside any capture frees the transcription model afterwards, as the
@@ -481,7 +689,8 @@ actor Controller {
         if request == nil, let pendingStop {
             await pendingStop.value
         }
-        if session == nil {
+        if session == nil, activeDictation == nil {
+            cancelDictationIdleUnload()
             await models.unload()
         }
         let output = self.output
@@ -588,7 +797,8 @@ actor Controller {
             output.send(.error(code: failure.code, message: failure.description, recoverable: true))
         }
         await models.releaseDiarizer()
-        if session == nil {
+        if session == nil, activeDictation == nil {
+            cancelDictationIdleUnload()
             await models.unload()
         }
     }
@@ -647,6 +857,16 @@ actor Controller {
         hotkeyMonitor.update([])
         deviceWatcher.stop()
         feedback.stop()
+        cancelDictationIdleUnload()
+        pendingDictationId = nil
+        if let active = activeDictation {
+            activeDictation = nil
+            switch active.source {
+            case let .capture(s): s.cancelDictation()
+            case let .standalone(stream): stream.cancel()
+            case let .transcribing(cancel): cancel.cancel()
+            }
+        }
         for job in jobProcesses.values {
             job.terminate()
         }

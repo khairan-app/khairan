@@ -72,6 +72,14 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
             SidecarEvent::Hotkey { id: single_line(&id, MAX_HOTKEY_ID_CHARS), state }
         }
         SidecarEvent::Hotkey { .. } => SidecarEvent::Unknown,
+        SidecarEvent::Dictation { id, state } if state == "recording" || state == "transcribing" => {
+            SidecarEvent::Dictation { id: single_line(&id, MAX_NAME_CHARS), state }
+        }
+        SidecarEvent::Dictation { .. } => SidecarEvent::Unknown,
+        SidecarEvent::DictationDone { id, text } => SidecarEvent::DictationDone {
+            id: single_line(&id, MAX_NAME_CHARS),
+            text: inbound::text::clean_dictation(&text, crate::core::MEMO_MAX_BODY_BYTES),
+        },
         other => other,
     }
 }

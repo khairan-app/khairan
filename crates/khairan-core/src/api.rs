@@ -19,6 +19,10 @@ pub const COMMANDS: &[&str] = &[
     "resume_stopped_meeting",
     "set_aside",
     "set_live_confidential",
+    "dictation_state",
+    "start_dictation",
+    "stop_dictation",
+    "cancel_dictation",
     "ask",
     "ask_history",
     "cancel_request",
@@ -417,6 +421,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(())
         }
         "set_live_confidential" => ok(core.set_live_confidential(a.get("on")?).map_err(e)?),
+        "dictation_state" => ok(core.dictation_state()),
+        "start_dictation" => ok(core.start_dictation(a.opt("memoId")?, a.opt("hold")?.unwrap_or(false)).await.map_err(e)?),
+        "stop_dictation" => ok(core.stop_dictation().await.map_err(e)?),
+        "cancel_dictation" => ok(core.cancel_dictation().await.map_err(e)?),
         "ask" => ok(core.ask(&a.s("query")?, a.opt::<String>("meetingId")?.as_deref(), "text").map_err(e)?),
         "ask_history" => ok(core.ask_history_in(&a.s("query")?, "text", RequestScope::asked(a.opt("projectId")?)).map_err(e)?),
         "cancel_request" => ok(core.cancel_request(&a.s("id")?).map_err(e)?),

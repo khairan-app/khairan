@@ -131,6 +131,25 @@ pub enum CaptureState {
     Stopped,
 }
 
+/// Phase of a note dictation (`dictation` event, #1083).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DictationPhase {
+    Recording,
+    Transcribing,
+}
+
+impl DictationPhase {
+    /// Wire name of the phase.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DictationPhase::Recording => "recording",
+            DictationPhase::Transcribing => "transcribing",
+        }
+    }
+}
+
 /// Audio channel of a segment: the user's microphone (`me`) or the call app (`them`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -172,6 +191,8 @@ pub enum ErrorCode {
     RetranscribeFailed,
     /// A `wake_test` command failed (microphone or recognizer unavailable, transcription error).
     WakeTestFailed,
+    /// A note dictation failed (microphone denied/unavailable, recognizer unavailable, #1083).
+    DictateFailed,
     /// `transcribe_file`: no decoder for this file's format or codec.
     FileUnsupported,
     /// `transcribe_file`: the file is damaged or truncated (its container or audio cannot be read).
@@ -203,6 +224,7 @@ impl ErrorCode {
             ErrorCode::DiarizeFailed => "diarize_failed",
             ErrorCode::RetranscribeFailed => "retranscribe_failed",
             ErrorCode::WakeTestFailed => "wake_test_failed",
+            ErrorCode::DictateFailed => "dictate_failed",
             ErrorCode::FileUnsupported => "file_unsupported",
             ErrorCode::FileDamaged => "file_damaged",
             ErrorCode::FileProtected => "file_protected",
@@ -239,6 +261,7 @@ mod tests {
             ErrorCode::DiarizeFailed,
             ErrorCode::RetranscribeFailed,
             ErrorCode::WakeTestFailed,
+            ErrorCode::DictateFailed,
             ErrorCode::FileUnsupported,
             ErrorCode::FileDamaged,
             ErrorCode::FileProtected,
@@ -251,6 +274,8 @@ mod tests {
         assert_eq!(ErrorCode::RecordingFailed.as_str(), "recording_failed");
         assert_eq!(wire(PermissionValue::Granted), "granted");
         assert_eq!(wire(CaptureState::Listening), "listening");
+        assert_eq!(wire(DictationPhase::Recording), DictationPhase::Recording.as_str());
+        assert_eq!(wire(DictationPhase::Transcribing), DictationPhase::Transcribing.as_str());
     }
 
     #[test]

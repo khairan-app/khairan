@@ -46,6 +46,7 @@ impl Session {
                     self.last_level_emit = Instant::now();
                     let l = self.levels.clone();
                     self.inner.set_live_state(|s| s.levels = l);
+                    self.on_dictation_level(me);
                 }
             }
             SidecarEvent::State { state } => {
@@ -70,6 +71,8 @@ impl Session {
                     let _ = w.send(Ok(text));
                 }
             }
+            SidecarEvent::Dictation { id, state } => self.on_dictation_phase(&id, &state),
+            SidecarEvent::DictationDone { id, text } => self.on_dictation_done(id, text),
             SidecarEvent::Diarization { meeting_id, turns } => {
                 let key = if self.diarize_waiters.contains_key(&meeting_id) {
                     Some(meeting_id)
@@ -122,6 +125,11 @@ impl Session {
                     if code == "wake_test_failed" {
                         return;
                     }
+                }
+                if code == "dictate_failed" {
+                    self.on_dictation_error(&message);
+                    // A dictation failure never marks the live meeting capture as failed.
+                    return;
                 }
                 if code == "model_missing" && recoverable {
                     // The live model is being downloaded (Linux, first use): a notice, not an
@@ -211,6 +219,7 @@ impl Session {
         for (_, w) in self.retranscribe_waiters.drain() {
             let _ = w.send(Err(anyhow!("le sidecar audio s'est arrêté")));
         }
+        self.on_dictation_sidecar_exit();
         self.fail_calendar_requests("le sidecar audio s'est arrêté");
         self.inner.set_live_state(|s| s.sidecar = "error".into());
         self.restart_at = Some(Instant::now() + self.backoff);
@@ -454,6 +463,7 @@ impl Session {
             tracing::error!("fin de réunion : {e:#}");
         }
         self.expire_calendar_request(now);
+        self.check_dictation_cap(now);
         if self.restart_at.map(|t| now >= t).unwrap_or(false) && self.sidecar.is_none() {
             self.restart_at = None;
             self.start_sidecar().await;

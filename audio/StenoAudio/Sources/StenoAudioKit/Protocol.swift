@@ -30,6 +30,10 @@ enum CaptureState: String, Codable, Equatable {
     case listening, paused, stopped
 }
 
+enum DictationPhase: String, Codable, Equatable {
+    case recording, transcribing
+}
+
 enum Channel: String, Codable, Equatable, CaseIterable {
     case me, them
 }
@@ -53,6 +57,8 @@ enum ErrorCode: String, Codable, Equatable {
     case retranscribeFailed = "retranscribe_failed"
     /// A `wake_test` command failed (microphone or recognizer unavailable, transcription error).
     case wakeTestFailed = "wake_test_failed"
+    /// A voice dictation failed (already running, microphone denied/unavailable, ASR failed).
+    case dictateFailed = "dictate_failed"
     /// `transcribe_file`: no decoder for this file's format or codec.
     case fileUnsupported = "file_unsupported"
     /// `transcribe_file`: the file is damaged or truncated.
@@ -178,6 +184,8 @@ enum OutgoingMessage: Equatable {
     case devices(AudioDeviceList)
     case state(CaptureState)
     case wakeTest(text: String)
+    case dictation(id: String, state: DictationPhase)
+    case dictationDone(id: String, text: String)
     case diarization(meetingId: String, turns: [DiarizationTurn])
     /// Événements du calendrier (réponse à `calendar_events`).
     case calendar(events: [CalendarEvent])
@@ -272,6 +280,16 @@ extension OutgoingMessage: Encodable {
 
         case let .wakeTest(text):
             try c.encode("wake_test", forKey: .type)
+            try c.encode(text, forKey: .text)
+
+        case let .dictation(id, state):
+            try c.encode("dictation", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(state, forKey: .state)
+
+        case let .dictationDone(id, text):
+            try c.encode("dictation_done", forKey: .type)
+            try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
 
         case let .diarization(meetingId, turns):
@@ -416,6 +434,12 @@ enum Command: Equatable {
     /// `language`: spoken language hint for the test outside a capture (ISO code, lowercased);
     /// nil = field absent. During a capture, the language of `start` applies.
     case wakeTest(seconds: Double, language: String? = nil)
+    /// Start a voice dictation (memory-only audio, never written to disk).
+    case dictateStart(id: String, language: String? = nil, vocabulary: [String] = [])
+    /// End recording of dictation `id` and transcribe it.
+    case dictateStop(id: String)
+    /// Cancel dictation `id` without emitting `dictation_done`.
+    case dictateCancel(id: String)
     /// `file` : fichier de `audioDir` à analyser (`them.wav` par défaut, `me.wav` en présentiel).
     case diarize(meetingId: String, audioDir: String, file: String = "them.wav")
     /// Retranscription de fin de réunion, langue imposée (`fr`…).
@@ -577,6 +601,32 @@ enum CommandParser {
                 let language = p.language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 return .success(.wakeTest(seconds: min(max(seconds, 1), 30),
                                           language: language?.isEmpty == false ? language : nil))
+
+            case "dictate_start":
+                let p = try decoder.decode(DictateStartPayload.self, from: data)
+                guard let id = p.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+                    return .failure(.invalidField(command: cmd, field: "id"))
+                }
+                let language = p.language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return .success(.dictateStart(
+                    id: id,
+                    language: language?.isEmpty == false ? language : nil,
+                    vocabulary: uniqueTrimmed(p.vocabulary ?? [])
+                ))
+
+            case "dictate_stop":
+                let p = try decoder.decode(DictateIdPayload.self, from: data)
+                guard let id = p.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+                    return .failure(.invalidField(command: cmd, field: "id"))
+                }
+                return .success(.dictateStop(id: id))
+
+            case "dictate_cancel":
+                let p = try decoder.decode(DictateIdPayload.self, from: data)
+                guard let id = p.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+                    return .failure(.invalidField(command: cmd, field: "id"))
+                }
+                return .success(.dictateCancel(id: id))
 
             case "diarize":
                 let p = try decoder.decode(DiarizePayload.self, from: data)
@@ -803,6 +853,16 @@ enum CommandParser {
     private struct WakeTestPayload: Decodable {
         let seconds: Double?
         let language: String?
+    }
+
+    private struct DictateStartPayload: Decodable {
+        let id: String?
+        let language: String?
+        let vocabulary: [String]?
+    }
+
+    private struct DictateIdPayload: Decodable {
+        let id: String?
     }
 
     private struct CalendarEventsPayload: Decodable {

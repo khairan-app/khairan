@@ -27,13 +27,26 @@ pub fn cleaned(devices: Vec<AudioDevice>) -> Vec<AudioDevice> {
 
 pub const TONE_RATE: u32 = 48_000;
 
-/// Deux notes douces (mi5 puis la5, 55 + 65 ms ≈ 120 ms, crête ≈ −15 dBFS, fondus de 8 ms).
+/// Two gentle rising notes (E5 then A5, 55 + 65 ms ≈ 120 ms, peak ≈ -15 dBFS, 8 ms fades).
 pub fn detect_tone() -> Vec<f32> {
-    let notes = [(659.25f64, 0.055f64), (880.0, 0.065)];
+    synthesize_tone(&[(659.25, 0.055), (880.0, 0.065)])
+}
+
+/// Short start cue for voice dictation (D5 then G5, 45 + 55 ms = 100 ms).
+pub fn dictate_tone() -> Vec<f32> {
+    synthesize_tone(&[(587.33, 0.045), (783.99, 0.055)])
+}
+
+/// Samples for a named sound cue (`play.sound`).
+pub fn tone(sound: &str) -> Vec<f32> {
+    if sound == "dictate" { dictate_tone() } else { detect_tone() }
+}
+
+fn synthesize_tone(notes: &[(f64, f64)]) -> Vec<f32> {
     let gain = 0.18f64;
     let rate = TONE_RATE as f64;
     let mut out = vec![];
-    for (freq, dur) in notes {
+    for &(freq, dur) in notes {
         let n = samples((dur * rate).round());
         let fade_n = samples(0.008 * rate).min(n / 2).max(1);
         let w = 2.0 * std::f64::consts::PI * freq / rate;
@@ -80,5 +93,10 @@ mod tests {
         let peak = t.iter().fold(0f32, |m, s| m.max(s.abs()));
         assert!(peak > 0.1 && peak < 0.19);
         assert_eq!(t[0], 0.0);
+        let d = dictate_tone();
+        assert!(!d.is_empty());
+        assert_ne!(t, d);
+        assert_eq!(tone("dictate"), d);
+        assert_eq!(tone("detect"), t);
     }
 }

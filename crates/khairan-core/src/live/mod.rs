@@ -3,6 +3,9 @@
 
 mod calendar;
 mod commands;
+mod dictation;
+#[cfg(test)]
+mod dictation_tests;
 mod events;
 mod post_meeting;
 mod recording;
@@ -72,6 +75,17 @@ pub(crate) enum LiveCmd {
     WakeTest {
         seconds: u32,
         reply: oneshot::Sender<Result<String>>,
+    },
+    DictateStart {
+        memo_id: Option<i64>,
+        hold: bool,
+        reply: oneshot::Sender<Result<crate::events::DictationStatus>>,
+    },
+    DictateStop {
+        reply: oneshot::Sender<Result<()>>,
+    },
+    DictateCancel {
+        reply: oneshot::Sender<Result<()>>,
     },
     Diarize {
         meeting_id: String,
@@ -181,6 +195,9 @@ struct Session {
     /// Shortcuts reported `pressed` and not yet `released`: released when the sidecar goes or their
     /// binding leaves the list.
     held_hotkeys: BTreeSet<String>,
+    /// Active voice dictation (#1083), at most one at a time.
+    dictation: Option<dictation::ActiveDictation>,
+    next_dictation_id: u64,
 }
 
 /// `close_stale`: close a meeting left live by a crash. False when another process (the app)
@@ -235,6 +252,8 @@ impl Session {
             hotkey_ids: BTreeSet::new(),
             sent_hotkeys: None,
             held_hotkeys: BTreeSet::new(),
+            dictation: None,
+            next_dictation_id: 0,
         }
     }
 }

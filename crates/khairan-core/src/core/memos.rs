@@ -14,7 +14,7 @@ use anyhow::{Result, anyhow, bail};
 /// Characters of a memo's title.
 const MAX_TITLE_CHARS: usize = 500;
 /// Bytes of a memo's body (1 MiB).
-const MAX_BODY_BYTES: usize = 1_048_576;
+pub(crate) const MAX_BODY_BYTES: usize = 1_048_576;
 /// Summaries of a page of [`Core::list_memo_summaries`] when `limit` is not given.
 const PAGE_DEFAULT: i64 = 50;
 /// Most summaries of a page, and of a ranked search (which has no next page).
@@ -74,6 +74,32 @@ fn checked_title(title: &str) -> Result<String> {
 
 fn checked_body(body: &str) -> Result<String> {
     checked_block("texte de la note", body, Max::Bytes(MAX_BODY_BYTES))
+}
+
+impl super::Inner {
+    /// Creates a new note with `source = "dictated"`, emits `steno://memos`, and stops any runs
+    /// withdrawn by confidentiality spreading (#1083).
+    pub(crate) fn insert_dictated_memo(&self, body: &str, project_id: Option<i64>, confidential: bool) -> Result<Memo> {
+        let body = checked_body(body)?;
+        if body.trim().is_empty() {
+            bail!("la note est vide");
+        }
+        let inserted = self.db.insert_memo_flagging(&NewMemo { title: "", body: &body, project_id, confidential, source: "dictated" })?;
+        self.stop_runs(&inserted.withdrawn);
+        let changed = match self.db.memo_summary(inserted.memo.id) {
+            Ok(Some(memo)) => MemosChanged { links_changed: inserted.cites, ..MemosChanged::one(memo, MemoChangeKind::Body) },
+            Ok(None) => MemosChanged::many(),
+            Err(e) => {
+                tracing::warn!("cannot read dictated note {} for steno://memos: {e:#}", inserted.memo.id);
+                MemosChanged::many()
+            }
+        };
+        self.emit(CoreEvent::Memos(changed));
+        if !inserted.withdrawn.memos.is_empty() {
+            self.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        Ok(inserted.memo)
+    }
 }
 
 impl Core {

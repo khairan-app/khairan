@@ -8,6 +8,7 @@
 {"cmd":"set_input","device":"usb-casque-42"}
 {"cmd":"devices"}
 {"cmd":"play","sound":"detect","device":null}
+{"cmd":"play","sound":"dictate","device":null}
 {"cmd":"play","sound":"detect","device":"BuiltInSpeakerDevice"}
 {"cmd":"stop"}
 {"cmd":"aside","on":true}
@@ -15,6 +16,10 @@
 {"cmd":"pause"}
 {"cmd":"resume"}
 {"cmd":"wake_test","seconds":8}
+{"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}
+{"cmd":"dictate_start","id":"d-2","vocabulary":[]}
+{"cmd":"dictate_stop","id":"d-1"}
+{"cmd":"dictate_cancel","id":"d-2"}
 {"cmd":"diarize","meeting_id":"2026-11-26-daily","audio_dir":"/tmp/steno/2026-11-26-daily"}
 {"cmd":"diarize","meeting_id":"2026-11-27-atelier","audio_dir":"/tmp/steno/2026-11-27-atelier","file":"me.wav"}
 {"cmd":"retranscribe","meeting_id":"2026-11-26-daily","audio_dir":"/tmp/steno/2026-11-26-daily","language":"fr","vocabulary":["Hublot"],"items":[{"id":12,"file":"them.wav","t0":3.5,"t1":7.25},{"id":13,"file":"me.wav","t0":8.0,"t1":11.0}]}

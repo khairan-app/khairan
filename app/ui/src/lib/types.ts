@@ -603,6 +603,20 @@ export type LiveState = {
   keep_audio: boolean;
 };
 
+/** State of an in-progress or last-finished voice dictation (`steno://dictation`, #1083). */
+export type DictationStatus = {
+  id: string | null;
+  state: 'idle' | 'recording' | 'transcribing' | 'done' | 'empty' | 'error';
+  /** Target note for in-editor dictation, or the newly created note once `done`. */
+  memo_id: number | null;
+  /** Transcribed text once `done` (`null` for standalone confidential notes and non-main windows). */
+  text: string | null;
+  confidential: boolean;
+  error: string | null;
+  /** Microphone level in dBFS while `recording` (`null` otherwise). */
+  level: number | null;
+};
+
 /** Kept audio of a meeting (D-004). Never the audio itself: the player reads it from its own address. */
 export type MeetingAudio = {
   meeting_id: string;
@@ -795,7 +809,7 @@ export type Settings = {
     call_apps: CallApp[];
     silence_ms: number;
     vocabulary: string[];
-    shortcuts: { toggle: string; aside: string; quick_note: string; mark: string };
+    shortcuts: { toggle: string; aside: string; quick_note: string; mark: string; dictate: string; new_note: string };
     /** Retranscription de fin de réunion, langue imposée (`fr`…) ; `off` = transcription du direct. `auto` (default): the interface language. */
     final_transcription?: string;
     /** macOS: island at the top centre of the screen while listening (the core fills it in: on by default). */
@@ -1245,6 +1259,7 @@ export type RecordingImport = {
 
 export type EventMap = {
   'steno://live': LiveState;
+  'steno://dictation': DictationStatus;
   'steno://segment': Segment;
   'steno://segment_deleted': { meeting_id: string; id: number };
   'steno://notes': { meeting_id: string };

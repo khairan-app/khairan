@@ -436,6 +436,22 @@ impl Session {
         self.core.collector_take(id)
     }
 
+    pub(crate) fn language(&self) -> Option<&str> {
+        self.core.cfg.language.as_deref()
+    }
+
+    pub(crate) fn start_dictation(&self) {
+        self.core.start_dictation();
+    }
+
+    pub(crate) fn finish_dictation(&self) -> Vec<f32> {
+        self.core.finish_dictation()
+    }
+
+    pub(crate) fn cancel_dictation(&self) {
+        self.core.cancel_dictation();
+    }
+
     // MARK: Stop
 
     pub(crate) fn output(&self) -> SessionOutput {

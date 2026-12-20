@@ -34,6 +34,9 @@ struct Chunk {
     at: Instant,
     /// Wall clock at the same moment: it keeps counting during a sleep.
     wall: jiff::Timestamp,
+    /// Whether this chunk feeds the level meter (false while dictation silences `me` after
+    /// measuring the raw microphone level).
+    measure_level: bool,
 }
 
 #[derive(Debug)]
@@ -168,8 +171,18 @@ pub struct PipelineFeed {
 
 impl PipelineFeed {
     pub fn feed(&self, samples: Vec<f32>) {
+        self.send_chunk(samples, true);
+    }
+
+    /// Feeds silence into the pipeline without diluting the level meter (used while dictation
+    /// diverts the live microphone and measures the raw `me` level directly).
+    pub fn feed_without_level(&self, samples: Vec<f32>) {
+        self.send_chunk(samples, false);
+    }
+
+    fn send_chunk(&self, samples: Vec<f32>, measure_level: bool) {
         if let (Some(tx), false) = (&self.tx, samples.is_empty()) {
-            let _ = tx.send(Chunk { samples, at: Instant::now(), wall: jiff::Timestamp::now() });
+            let _ = tx.send(Chunk { samples, at: Instant::now(), wall: jiff::Timestamp::now(), measure_level });
         }
     }
 
@@ -277,7 +290,9 @@ fn consume_chunks(
         }
         // 3. Audio réel.
         write_wav(&mut wav, &mut |w| w.append(&chunk.samples));
-        meter.add(&chunk.samples, channel);
+        if chunk.measure_level {
+            meter.add(&chunk.samples, channel);
+        }
         pending.extend_from_slice(&chunk.samples);
         let mut offset = 0;
         while pending.len() - offset >= VAD_FRAME {
@@ -468,7 +483,7 @@ mod tests {
             for (offset, count) in [(0, 16_000), (16_000, 16_000), (64_000, 16_000), (80_000, 512)] {
                 let after = Duration::from_secs_f64((offset + count) as f64 / 16_000.0);
                 let wall = start_wall + jiff::SignedDuration::try_from(after).unwrap();
-                tx.send(Chunk { samples: vec![0.25; count], at: start + after, wall }).unwrap();
+                tx.send(Chunk { samples: vec![0.25; count], at: start + after, wall, measure_level: true }).unwrap();
             }
             drop(tx);
             let (on_error, errors) = error_sink();
@@ -505,7 +520,7 @@ mod tests {
             for (offset, count, value) in [(0, initial, 0.25), (16_000, 512, 0.5), (32_000, 100, 0.25), (48_000, 512, 0.5)] {
                 let after = Duration::from_secs_f64((offset + count) as f64 / 16_000.0);
                 let wall = start_wall + jiff::SignedDuration::try_from(after).unwrap();
-                tx.send(Chunk { samples: vec![value; count], at: start + after, wall }).unwrap();
+                tx.send(Chunk { samples: vec![value; count], at: start + after, wall, measure_level: true }).unwrap();
             }
             drop(tx);
             let elapsed = consume_chunks(
@@ -538,7 +553,7 @@ mod tests {
                 position += 1_600;
                 let at = Duration::from_secs_f64(position as f64 / 16_000.0);
                 let wall = start_wall + jiff::SignedDuration::from_secs_f64(at.as_secs_f64() + slept);
-                tx.send(Chunk { samples: vec![value; 1_600], at: start + at, wall }).unwrap();
+                tx.send(Chunk { samples: vec![value; 1_600], at: start + at, wall, measure_level: true }).unwrap();
             }
         }
         drop(tx);

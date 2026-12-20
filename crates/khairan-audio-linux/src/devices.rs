@@ -7,7 +7,7 @@
 //! The order, the cleaning of the lists and the sound signal do not depend on the system: they
 //! are in `khairan_audio_common::devices`, re-exported here.
 
-pub(crate) use khairan_audio_common::devices::{TONE_RATE, cleaned, detect_tone};
+pub(crate) use khairan_audio_common::devices::{TONE_RATE, cleaned, tone};
 
 /// Propriétés utiles d'une source ou d'un puits.
 #[derive(Debug, Clone, Default)]

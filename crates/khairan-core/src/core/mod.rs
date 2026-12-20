@@ -58,7 +58,7 @@ pub use capabilities::{AgentCapabilities, LocalOnly};
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
 pub(crate) use link_match::LinkQuery;
 pub(crate) use links::MAX_TITLE_CHARS;
-pub(crate) use memos::invalid_created_from;
+pub(crate) use memos::{MAX_BODY_BYTES as MEMO_MAX_BODY_BYTES, invalid_created_from};
 pub use memos::{MemoConflict, MemoInput};
 pub(crate) use projects::{MAX_NAME_CHARS as MAX_PROJECT_NAME_CHARS, join_series_project};
 pub(crate) use requests::{create_request, run_control};
@@ -146,6 +146,11 @@ pub(crate) struct Inner {
     /// Every person and the state of the names they were read at (`people_index`).
     menu_people: Mutex<Option<MenuPeople>>,
     pub live_state: Mutex<LiveState>,
+    /// Current state of an in-progress or last-finished voice dictation (`steno://dictation`).
+    pub dictation_state: Mutex<crate::events::DictationStatus>,
+    /// Notes created by dictation during a live meeting, keyed by `meeting_id`: if that meeting is
+    /// made confidential later while still live, those notes are flagged confidential too (#1083).
+    pub live_dictated_memos: Mutex<HashMap<String, Vec<i64>>>,
     pub live: Mutex<Option<LiveHandle>>,
     /// Dernière liste de périphériques reçue du sidecar.
     pub audio_devices: Mutex<crate::sidecar::AudioDevices>,
@@ -428,6 +433,40 @@ impl Inner {
         self.emit(CoreEvent::Live(self.localized_live(st)));
     }
 
+    /// Publishes a new voice dictation state (`steno://dictation`) with its error localized.
+    pub(crate) fn set_dictation_state(&self, mut st: crate::events::DictationStatus) {
+        if let Some(e) = &st.error {
+            st.error = Some(crate::i18n_messages::localize(self.lang(), e));
+        }
+        *self.dictation_state.lock().unwrap_or_else(|e| e.into_inner()) = st.clone();
+        self.emit(CoreEvent::Dictation(st));
+    }
+
+    /// Flags every note dictated during the live meeting `meeting_id` as confidential when that
+    /// meeting becomes confidential while still live (#1083).
+    pub(crate) fn flag_live_dictated_memos_confidential(&self, meeting_id: &str) {
+        let ids = self.live_dictated_memos.lock().unwrap_or_else(|e| e.into_inner()).get(meeting_id).cloned().unwrap_or_default();
+        if ids.is_empty() {
+            return;
+        }
+        let mut any_changed = false;
+        for memo_id in ids {
+            let change = crate::db::memos::MemoChange { confidential: Some(true), ..Default::default() };
+            match self.db.update_memo(memo_id, &change) {
+                Ok((_, write)) => {
+                    self.stop_runs(&write.withdrawn);
+                    if write.changed || write.flagged_others {
+                        any_changed = true;
+                    }
+                }
+                Err(e) => tracing::debug!("dictated note {memo_id} not flagged confidential: {e:#}"),
+            }
+        }
+        if any_changed {
+            self.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
+        }
+    }
+
     /// Updates the meeting being listened to in the live state, when it is this one.
     pub(crate) fn set_live_state_of(&self, meeting_id: &str, f: impl FnOnce(&mut Meeting)) {
         let listened = self.live_state.lock().unwrap_or_else(|e| e.into_inner()).meeting.as_ref().is_some_and(|m| m.id == meeting_id);
@@ -518,6 +557,8 @@ impl Core {
                 meeting_locks: Mutex::new(HashMap::new()),
                 menu_people: Mutex::new(None),
                 live_state: Mutex::new(LiveState::default()),
+                dictation_state: Mutex::new(crate::events::DictationStatus::default()),
+                live_dictated_memos: Mutex::new(HashMap::new()),
                 live: Mutex::new(None),
                 audio_devices: Mutex::new(Default::default()),
                 sidecar_spec: opts.sidecar,

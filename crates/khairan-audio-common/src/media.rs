@@ -65,8 +65,12 @@ impl Cancel {
         self.0.store(true, Ordering::SeqCst);
     }
 
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
     pub fn check(&self) -> Result<(), FileError> {
-        if self.0.load(Ordering::SeqCst) { Err(FileError::Cancelled) } else { Ok(()) }
+        if self.is_cancelled() { Err(FileError::Cancelled) } else { Ok(()) }
     }
 }
 

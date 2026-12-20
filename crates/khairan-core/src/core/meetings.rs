@@ -29,6 +29,9 @@ impl Core {
         let summary_coming = self.inner.db.has_job(JobKind::Report, id, &["pending", "running"])? || self.inner.db.summary_asked(id)?;
         let withdrawn = self.inner.db.change_confidentiality(id, on)?;
         self.inner.settle(&withdrawn);
+        if on {
+            self.inner.flag_live_dictated_memos_confidential(id);
+        }
         // Going back (misclick): the summary cancelled by the switch to confidential is restarted.
         if !on
             && self.inner.db.get_meeting(id)?.is_some_and(|m| m.status != "live")

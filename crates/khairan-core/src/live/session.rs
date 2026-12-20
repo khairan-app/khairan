@@ -156,20 +156,7 @@ impl Session {
     /// Commande vocale détectée : signal discret joué par le sidecar sur la sortie choisie
     /// (jamais dans le son de l'appel) ; sans sidecar, l'app peut le jouer elle-même.
     pub(super) fn signal_command(&self) {
-        let s = self.inner.settings();
-        let mut played = false;
-        if s.voice.feedback != "none" && self.sidecar.is_some() {
-            let device = match (s.voice.feedback.as_str(), &s.voice.feedback_device) {
-                (_, Some(d)) => Some(Some(d.clone())),
-                // « Casque uniquement » sans sortie choisie : la sortie par défaut si c'est un casque.
-                ("headset", None) => headset_default(&self.inner.audio_devices.lock().unwrap_or_else(|e| e.into_inner())).map(Some),
-                _ => Some(None),
-            };
-            if let Some(device) = device {
-                self.send(SidecarCommand::Play { sound: "detect".into(), device });
-            }
-            played = true;
-        }
+        let played = self.play_cue("detect");
         self.inner.emit(CoreEvent::CommandDetected { played });
     }
 
@@ -445,6 +432,9 @@ impl Session {
             return Ok(());
         }
         self.end_at = None;
+        // Finish any active dictation recording BEFORE stopping the meeting capture so its
+        // samples are handed off to transcription instead of being lost.
+        self.handoff_dictation_for_stop();
         if self.send(SidecarCommand::Stop) {
             // Own the meeting until the sidecar drains. Commands, including the next
             // Start, stay queued while final segments are persisted to this meeting:
@@ -478,6 +468,7 @@ impl Session {
         self.flush_aside();
         self.clear_capture_failure();
         let Some(m) = self.meeting.take() else { return Ok(()) };
+        self.inner.live_dictated_memos.lock().unwrap_or_else(|e| e.into_inner()).remove(&m.id);
         let ended = self.inner.db.end_meeting(&m.id, &now_iso());
         // Published even if the write failed: the session no longer holds the meeting, and a
         // state left `processing` would keep the UI's start button disabled.

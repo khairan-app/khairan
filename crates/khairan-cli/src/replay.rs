@@ -157,13 +157,22 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
     // avant la commande `start` ; `stop` met la capture en pause (reprise au `start` suivant).
     let mut aside = false;
     let mut capturing = false;
-    let handle_cmd = |c: &Value, aside: &mut bool, capturing: &mut bool| -> bool {
+    let mut dictating: Option<String> = None;
+    let finish_dictation = |id: String| {
+        emit(&json!({"type": "dictation", "id": id, "state": "transcribing"}));
+        let text = std::env::var("STENO_REPLAY_DICTATION").unwrap_or_else(|_| "Relire le devis Hublot demain matin.".into());
+        emit(&json!({"type": "dictation_done", "id": id, "text": text}));
+    };
+    let handle_cmd = |c: &Value, aside: &mut bool, capturing: &mut bool, dictating: &mut Option<String>| -> bool {
         match c.get("cmd").and_then(|x| x.as_str()).unwrap_or("") {
             "start" => {
                 *capturing = true;
                 emit(&json!({"type": "state", "state": "listening"}));
             }
             "stop" => {
+                if let Some(id) = dictating.take() {
+                    finish_dictation(id);
+                }
                 *capturing = false;
                 emit(&json!({"type": "state", "state": "stopped"}));
             }
@@ -181,6 +190,33 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
             c if is_ignored(c) => {}
             "devices" => emit(&fake_devices()),
             "wake_test" => emit(&json!({"type": "wake_test", "text": "Khairan, cherche quelque chose."})),
+            "dictate_start" => {
+                let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                if id.is_empty() {
+                    emit(&json!({"type": "error", "code": "bad_command", "message": "dictate_start: missing id", "recoverable": true}));
+                } else if dictating.is_some() {
+                    emit(&json!({"type": "error", "code": khairan_protocol::ErrorCode::DictateFailed.as_str(),
+                                 "message": "Une dictée est déjà en cours.", "recoverable": true}));
+                } else {
+                    *dictating = Some(id.clone());
+                    emit(&json!({"type": "dictation", "id": id, "state": "recording"}));
+                    emit(&json!({"type": "level", "me": -24.0, "them": -100.0}));
+                }
+            }
+            "dictate_stop" => {
+                let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("").trim();
+                if dictating.as_deref() == Some(id)
+                    && let Some(active_id) = dictating.take()
+                {
+                    finish_dictation(active_id);
+                }
+            }
+            "dictate_cancel" => {
+                let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("").trim();
+                if dictating.as_deref() == Some(id) {
+                    *dictating = None;
+                }
+            }
             // The core recognises the failure by its code, whatever the message says.
             "diarize" => emit(&json!({"type": "error", "code": khairan_protocol::ErrorCode::DiarizeFailed.as_str(),
                                       "message": "Diarization is not available in the simulation", "recoverable": true})),
@@ -215,7 +251,7 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
             anchor = None;
             match rx.recv() {
                 Ok(c) => {
-                    if !handle_cmd(&c, &mut aside, &mut capturing) {
+                    if !handle_cmd(&c, &mut aside, &mut capturing, &mut dictating) {
                         return Ok(());
                     }
                     continue;
@@ -236,7 +272,7 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
                     }
                     match rx.recv_timeout(due - now) {
                         Ok(c) => {
-                            if !handle_cmd(&c, &mut aside, &mut capturing) {
+                            if !handle_cmd(&c, &mut aside, &mut capturing, &mut dictating) {
                                 return Ok(());
                             }
                             if !capturing {
@@ -254,11 +290,15 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
             }
         }
         while let Ok(c) = rx.try_recv() {
-            if !handle_cmd(&c, &mut aside, &mut capturing) {
+            if !handle_cmd(&c, &mut aside, &mut capturing, &mut dictating) {
                 return Ok(());
             }
         }
         if !capturing {
+            continue;
+        }
+        if dictating.is_some() && ev.get("channel").and_then(|c| c.as_str()) == Some("me") {
+            idx += 1;
             continue;
         }
         if aside && ev.get("channel").and_then(|c| c.as_str()) == Some("me") {
@@ -274,7 +314,7 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
     }
     // Reste en vie (comme un vrai sidecar) jusqu'à `shutdown` ou la fin de stdin.
     while let Ok(c) = rx.recv() {
-        if !handle_cmd(&c, &mut aside, &mut capturing) {
+        if !handle_cmd(&c, &mut aside, &mut capturing, &mut dictating) {
             break;
         }
     }

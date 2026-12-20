@@ -1655,6 +1655,7 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
             outln!("⬆ {}{} {} {}", tr("mise à jour", "update"), tr(" :", ":"), u.state, u.message.clone().unwrap_or_default())
         }
         CoreEvent::Live(_)
+        | CoreEvent::Dictation(_)
         | CoreEvent::MeetingsChanged
         | CoreEvent::Memos(_)
         | CoreEvent::SegmentDeleted { .. }

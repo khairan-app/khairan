@@ -21,6 +21,9 @@ final class ChannelPipeline {
         let uptime: TimeInterval
         /// Wall clock at the same moment: unlike `uptime`, it keeps counting while the Mac sleeps.
         let date: Date
+        /// Whether this chunk feeds the level meter (false while dictation silences `me` after
+        /// measuring the raw mic level).
+        let measureLevel: Bool
     }
 
     let channel: Channel
@@ -81,10 +84,10 @@ final class ChannelPipeline {
 
     /// Fournit des échantillons 16 kHz mono. Sûr depuis n'importe quel thread.
     func feed(_ samples: [Float], uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
-              date: Date = Date())
+              date: Date = Date(), measureLevel: Bool = true)
     {
         guard !samples.isEmpty else { return }
-        chunkContinuation.yield(Chunk(samples: samples, uptime: uptime, date: date))
+        chunkContinuation.yield(Chunk(samples: samples, uptime: uptime, date: date, measureLevel: measureLevel))
     }
 
     func start() {
@@ -146,7 +149,9 @@ final class ChannelPipeline {
 
             // 3. Audio réel.
             writeWav { try $0.append(chunk.samples) }
-            meter.add(chunk.samples, channel: channel)
+            if chunk.measureLevel {
+                meter.add(chunk.samples, channel: channel)
+            }
             pending += chunk.samples
             while pending.count >= frameSize {
                 let frame = Array(pending.prefix(frameSize))

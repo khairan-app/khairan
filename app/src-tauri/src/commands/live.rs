@@ -2,7 +2,7 @@
 
 use super::{R, e, er, main_window_only};
 use crate::AppState;
-use khairan_core::events::LiveState;
+use khairan_core::events::{DictationStatus, LiveState};
 use khairan_core::model::{Meeting, Request, RequestScope};
 use tauri::State;
 
@@ -62,6 +62,35 @@ pub(crate) fn set_live_confidential(st: State<'_, AppState>, on: bool) -> R<()> 
 #[tauri::command]
 pub(crate) fn set_mic_muted(st: State<'_, AppState>, on: bool) {
     st.core.set_mic_muted(on);
+}
+
+#[tauri::command(async)]
+pub(crate) fn dictation_state(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<DictationStatus> {
+    main_window_only(&window)?;
+    Ok(st.core.dictation_state())
+}
+
+#[tauri::command]
+pub(crate) async fn start_dictation(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    memo_id: Option<i64>,
+    hold: Option<bool>,
+) -> R<DictationStatus> {
+    main_window_only(&window)?;
+    st.core.start_dictation(memo_id, hold.unwrap_or(false)).await.map_err(er)
+}
+
+#[tauri::command]
+pub(crate) async fn stop_dictation(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<()> {
+    main_window_only(&window)?;
+    st.core.stop_dictation().await.map_err(er)
+}
+
+#[tauri::command]
+pub(crate) async fn cancel_dictation(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<()> {
+    main_window_only(&window)?;
+    st.core.cancel_dictation().await.map_err(er)
 }
 
 #[tauri::command(async)]

@@ -16,6 +16,8 @@ import Foundation
 enum FeedbackSound: String, Equatable, CaseIterable {
     /// Détection d'une commande vocale.
     case detect
+    /// Start of a voice dictation.
+    case dictate
 }
 
 // MARK: - Synthèse (pure)
@@ -30,6 +32,8 @@ enum FeedbackTone {
 
     /// Mi5 puis La5 (quarte montante), 55 + 65 ms ≈ 120 ms.
     static let detectNotes = [Note(frequency: 659.25, duration: 0.055), Note(frequency: 880.0, duration: 0.065)]
+    /// Re5 then Sol5 (gentle rising fourth), 45 + 55 ms = 100 ms.
+    static let dictateNotes = [Note(frequency: 587.33, duration: 0.045), Note(frequency: 783.99, duration: 0.055)]
     /// Amplitude crête ≈ −15 dBFS : audible sans couvrir la voix des participants.
     static let detectGain: Float = 0.18
     /// Fondu d'entrée et de sortie de chaque note (évite les clics).
@@ -39,6 +43,8 @@ enum FeedbackTone {
         switch sound {
         case .detect:
             return synthesize(notes: detectNotes, gain: detectGain, sampleRate: sampleRate)
+        case .dictate:
+            return synthesize(notes: dictateNotes, gain: detectGain, sampleRate: sampleRate)
         }
     }
 

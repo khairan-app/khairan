@@ -70,6 +70,20 @@ pub enum SidecarEvent {
     WakeTest {
         text: String,
     },
+    /// Dictation state change (`"recording"` or `"transcribing"`, #1083).
+    Dictation {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        state: String,
+    },
+    /// End of a dictation: transcribed text (empty when nothing was understood, #1083).
+    DictationDone {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        text: String,
+    },
     Diarization {
         #[serde(default)]
         meeting_id: String,
@@ -169,6 +183,14 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"file_done","request_id":"r1"}"#),
             SidecarEvent::FileDone { request_id: "r1".into(), duration: 0.0, turns: vec![] }
+        );
+        assert_eq!(
+            parse(r#"{"type":"dictation","id":"d-1","state":"recording"}"#),
+            SidecarEvent::Dictation { id: "d-1".into(), state: "recording".into() }
+        );
+        assert_eq!(
+            parse(r#"{"type":"dictation_done","id":"d-1","text":"Relire le devis."}"#),
+            SidecarEvent::DictationDone { id: "d-1".into(), text: "Relire le devis.".into() }
         );
     }
 }
