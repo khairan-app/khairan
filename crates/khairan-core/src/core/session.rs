@@ -245,6 +245,42 @@ impl Core {
         self.inner.audio_devices.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Current voice dictation state (`steno://dictation`, #1083).
+    pub fn dictation_state(&self) -> crate::events::DictationStatus {
+        self.inner.dictation_state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Starts a voice dictation (#1083). When `memo_id` is `None`, the transcribed text creates a
+    /// new note (`source = "dictated"`); when `Some(id)`, the note must exist and the text is
+    /// delivered on `steno://dictation` for the open editor to insert at the cursor. When `hold`
+    /// is true, releasing in under 400 ms cancels the dictation silently.
+    pub async fn start_dictation(&self, memo_id: Option<i64>, hold: bool) -> Result<crate::events::DictationStatus> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::DictateStart { memo_id, hold, reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
+    /// Stops the active voice dictation and starts transcription (or cancels it silently when a
+    /// held shortcut was released in under 400 ms).
+    pub async fn stop_dictation(&self) -> Result<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::DictateStop { reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
+    /// Cancels the active voice dictation without saving or inserting text.
+    pub async fn cancel_dictation(&self) -> Result<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::DictateCancel { reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
     /// Records the microphone for `seconds`, clamped to the bounds every sidecar applies
     /// ([`khairan_protocol::WAKE_TEST_SECONDS`]), and returns what was heard. Gives up 30 s after
     /// the recording should have ended.

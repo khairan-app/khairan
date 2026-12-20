@@ -4,7 +4,7 @@
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
-  Action, ActionFilter, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
+  Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
   MeetingFilter, MeetingSummary, Memo, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
@@ -413,6 +413,19 @@ export function createMockBackend(): Backend {
     call: { active: true, app: 'teams', app_name: 'Microsoft Teams', title: TEAMS_TITLE },
     keep_audio: false,
   };
+  let dictation: DictationStatus = {
+    id: null,
+    state: 'idle',
+    memo_id: null,
+    text: null,
+    confidential: false,
+    error: null,
+    level: null,
+  };
+  let dictationSeq = 0;
+  let dictationStartedAt = 0;
+  let dictationHold = false;
+  const emitDictation = () => emit('steno://dictation', clone(dictation));
   const appName = (id: string) => settings.audio.call_apps.find((a) => a.id === id)?.name ?? id;
   // Kept meeting audio (D-004), as the core keeps it: never for a confidential meeting.
   const keptAudio = new Map<string, MeetingAudio>();
@@ -2388,6 +2401,79 @@ export function createMockBackend(): Backend {
       emitLive();
       emit('steno://meetings', null);
       if (a.on) spreadAndTell();
+      return null;
+    },
+    dictation_state: () => clone(dictation),
+    start_dictation: (a) => {
+      const s = liveStore();
+      if (s?.meeting.call_app === 'room') throw 'Dictée indisponible pendant une réunion en personne';
+      if (dictation.state === 'recording' || dictation.state === 'transcribing') throw 'une dictée est déjà en cours';
+      const memoId = a.memoId == null ? null : Number(a.memoId);
+      if (memoId != null && !memos.some((m) => m.id === memoId)) throw 'note introuvable';
+      dictationSeq += 1;
+      dictationStartedAt = Date.now();
+      dictationHold = !!a.hold;
+      const memoConf = memoId != null && !!memos.find((m) => m.id === memoId)?.confidential;
+      dictation = {
+        id: `d-${dictationSeq}`,
+        state: 'recording',
+        memo_id: memoId,
+        text: null,
+        confidential: !!(s?.meeting.confidential || memoConf),
+        error: null,
+        level: -24.0,
+      };
+      emitDictation();
+      return clone(dictation);
+    },
+    stop_dictation: () => {
+      if (dictation.state !== 'recording') return null;
+      if (dictationHold && Date.now() - dictationStartedAt < 400) {
+        dictation = { id: null, state: 'idle', memo_id: null, text: null, confidential: false, error: null, level: null };
+        emitDictation();
+        return null;
+      }
+      const id = dictation.id;
+      const memoId = dictation.memo_id;
+      const conf = dictation.confidential;
+      dictation = { id, state: 'transcribing', memo_id: memoId, text: null, confidential: conf, error: null, level: null };
+      emitDictation();
+      const text = 'Relire le devis Hublot demain matin.';
+      if (memoId == null) {
+        const s = liveStore();
+        const now = iso(new Date());
+        const created: Memo = {
+          id: nextMemoId++,
+          title: '',
+          body: text,
+          project_id: s?.meeting.project_id ?? null,
+          confidential: !!(s?.meeting.confidential),
+          source: 'dictated',
+          tags: [],
+          created_at: now,
+          updated_at: now,
+          revision: 1,
+        };
+        memos.unshift(created);
+        emit('steno://memos', { id: created.id, change: 'body', memo: summaryOf(created), write_id: null, links_changed: false });
+        dictation = {
+          id,
+          state: 'done',
+          memo_id: created.id,
+          text: created.confidential ? null : text,
+          confidential: created.confidential,
+          error: null,
+          level: null,
+        };
+      } else {
+        dictation = { id, state: 'done', memo_id: memoId, text, confidential: conf, error: null, level: null };
+      }
+      emitDictation();
+      return null;
+    },
+    cancel_dictation: () => {
+      dictation = { id: null, state: 'idle', memo_id: null, text: null, confidential: false, error: null, level: null };
+      emitDictation();
       return null;
     },
     ask: (a) => {

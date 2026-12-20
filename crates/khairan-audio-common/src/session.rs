@@ -135,6 +135,12 @@ pub struct Shared {
     /// publishes no other memory, and a buffer racing with a toggle may land on either side.
     muted: AtomicBool,
     paused: AtomicBool,
+    /// Separate from `muted`: while dictating, `me` feeds silence into the meeting pipeline and
+    /// collects raw microphone samples in `dictation_buf` without altering `muted`.
+    dictating: AtomicBool,
+    dictation_buf: Mutex<Option<Vec<f32>>>,
+    /// Level meter shared with the pipelines so `on_mic` can measure raw `me` level while dictating.
+    meter: Arc<LevelMeter>,
     /// `!flags.collectors.is_empty()`, written under the `flags` lock, so microphone buffers only
     /// take that lock while a wake-word test records. `Relaxed`: the collectors themselves are
     /// read under the lock; a buffer racing with `collector_start` may be missed.
@@ -164,6 +170,23 @@ impl Shared {
             for c in f.collectors.values_mut() {
                 c.extend_from_slice(&processed);
             }
+        }
+        if self.dictating.load(Ordering::Relaxed) {
+            // Measure raw microphone level for the VU meter before zeroing `me` for the meeting
+            // pipeline (so `me.wav` and live ASR stay silent without diluting the meter).
+            self.meter.add(&processed, Channel::Me);
+            {
+                let mut buf = lock(&self.dictation_buf);
+                if let Some(buf) = buf.as_mut() {
+                    crate::dictation::push_bounded(buf, &processed);
+                }
+            }
+            processed.fill(0.0);
+            let feed = lock(&self.me_feed);
+            if let Some(feed) = feed.as_ref() {
+                feed.feed_without_level(processed);
+            }
+            return;
         }
         // Muted microphone or pause: silence instead (silent VAD, continuous WAV and clock).
         if self.muted.load(Ordering::Relaxed) || self.paused.load(Ordering::Relaxed) {
@@ -228,6 +251,21 @@ impl Shared {
         let samples = f.collectors.remove(&id).unwrap_or_default();
         self.collecting.store(!f.collectors.is_empty(), Ordering::Relaxed);
         samples
+    }
+
+    pub fn start_dictation(&self) {
+        *lock(&self.dictation_buf) = Some(Vec::new());
+        self.dictating.store(true, Ordering::SeqCst);
+    }
+
+    pub fn finish_dictation(&self) -> Vec<f32> {
+        self.dictating.store(false, Ordering::SeqCst);
+        lock(&self.dictation_buf).take().unwrap_or_default()
+    }
+
+    pub fn cancel_dictation(&self) {
+        self.dictating.store(false, Ordering::SeqCst);
+        *lock(&self.dictation_buf) = None;
     }
 }
 
@@ -359,6 +397,9 @@ impl SessionCore {
             flags: flags.clone(),
             muted: AtomicBool::new(muted),
             paused: AtomicBool::new(false),
+            dictating: AtomicBool::new(false),
+            dictation_buf: Mutex::new(None),
+            meter: meter.clone(),
             collecting: AtomicBool::new(false),
             aec: Mutex::new(aec),
             mixer: Mutex::new(Mixer::default()),
@@ -431,6 +472,18 @@ impl SessionCore {
 
     pub fn collector_take(&self, id: u64) -> Vec<f32> {
         self.shared.collector_take(id)
+    }
+
+    pub fn start_dictation(&self) {
+        self.shared.start_dictation();
+    }
+
+    pub fn finish_dictation(&self) -> Vec<f32> {
+        self.shared.finish_dictation()
+    }
+
+    pub fn cancel_dictation(&self) {
+        self.shared.cancel_dictation();
     }
 
     // MARK: Arrêt
@@ -524,6 +577,9 @@ mod tests {
             flags: Arc::default(),
             muted: AtomicBool::new(muted),
             paused: AtomicBool::new(false),
+            dictating: AtomicBool::new(false),
+            dictation_buf: Mutex::new(None),
+            meter: Arc::new(LevelMeter::default()),
             collecting: AtomicBool::new(false),
             aec: Mutex::new(None),
             mixer: Mutex::default(),
@@ -594,5 +650,17 @@ mod tests {
         assert_eq!(me(), vec![vec![0.5; 4]]);
         assert_eq!(them(), vec![vec![0.25; 4]]);
         assert_eq!(s.collector_take(id), vec![0.5; 4]);
+    }
+
+    #[test]
+    fn dictation_silences_me_measures_raw_level_and_preserves_mute() {
+        let (s, me, _) = shared(true);
+        s.start_dictation();
+        s.on_mic(vec![0.25; 320]);
+        assert_eq!(me(), vec![vec![0.0; 320]], "meeting pipeline receives silence during dictation");
+        let (me_db, _) = s.meter.take();
+        assert!(me_db > -20.0, "VU meter measures raw dictation level ({me_db} dB)");
+        assert_eq!(s.finish_dictation(), vec![0.25; 320]);
+        assert!(s.muted.load(Ordering::Relaxed), "mute flag is never touched by dictation");
     }
 }

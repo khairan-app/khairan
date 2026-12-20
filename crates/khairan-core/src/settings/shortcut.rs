@@ -105,7 +105,8 @@ impl ShortcutKind {
 
 /// The shortcuts and whether each one is held (active while the key is held): one line to add
 /// an id.
-pub const SHORTCUT_IDS: &[(&str, bool)] = &[("toggle", false), ("aside", true), ("quick_note", false), ("mark", false)];
+pub const SHORTCUT_IDS: &[(&str, bool)] =
+    &[("toggle", false), ("aside", true), ("quick_note", false), ("mark", false), ("dictate", true), ("new_note", false)];
 
 /// The French label of a shortcut, as the settings screen shows it (`i18n_messages` has the
 /// English duplicate message for each). Every id of `SHORTCUT_IDS` has one.
@@ -115,6 +116,8 @@ pub fn shortcut_label(id: &str) -> &'static str {
         "aside" => "Aparté (maintenir)",
         "quick_note" => "Note rapide",
         "mark" => "Marquer ce moment",
+        "dictate" => "Dicter une note (maintenir)",
+        "new_note" => "Nouvelle note",
         other => unreachable!("shortcut {other} has no label"),
     }
 }
@@ -174,6 +177,8 @@ impl Shortcuts {
             "aside" => Some(&self.aside),
             "quick_note" => Some(&self.quick_note),
             "mark" => Some(&self.mark),
+            "dictate" => Some(&self.dictate),
+            "new_note" => Some(&self.new_note),
             _ => None,
         }
     }
@@ -231,7 +236,14 @@ mod tests {
 
     #[test]
     fn sidecar_bindings_lists_only_double_presses() {
-        let sc = Shortcuts { aside: "Alt+Alt".into(), toggle: "Shift+Shift".into(), mark: "Ctrl+Alt+M".into(), quick_note: "S".into() };
+        let sc = Shortcuts {
+            aside: "Alt+Alt".into(),
+            toggle: "Shift+Shift".into(),
+            mark: "Ctrl+Alt+M".into(),
+            quick_note: "S".into(),
+            dictate: "Ctrl+Alt+D".into(),
+            new_note: "Ctrl+Alt+J".into(),
+        };
         let b = |id: &str, keys: &str, hold| khairan_protocol::HotkeyBinding { id: id.into(), keys: keys.into(), hold };
         assert_eq!(sidecar_bindings(&sc), vec![b("toggle", "Shift+Shift", false), b("aside", "Alt+Alt", true)]);
     }

@@ -7,7 +7,7 @@ use crate::hotkeys::Mod;
 use khairan_protocol::{AudioDevice, CalendarAttendee, HotkeyBinding as WireBinding, SidecarCommand, SidecarEvent, WatchApp};
 
 /// Number of `SidecarCommand` variants: `command_index` stops compiling when one is added.
-const COMMAND_VARIANTS: usize = 20;
+const COMMAND_VARIANTS: usize = 23;
 
 fn command_index(c: &SidecarCommand) -> usize {
     match c {
@@ -31,11 +31,14 @@ fn command_index(c: &SidecarCommand) -> usize {
         SidecarCommand::TranscribeFile { .. } => 17,
         SidecarCommand::CancelFile { .. } => 18,
         SidecarCommand::Hotkeys { .. } => 19,
+        SidecarCommand::DictateStart { .. } => 20,
+        SidecarCommand::DictateStop { .. } => 21,
+        SidecarCommand::DictateCancel { .. } => 22,
     }
 }
 
 /// Number of `Outgoing` variants: `outgoing_index` stops compiling when one is added.
-const OUTGOING_VARIANTS: usize = 16;
+const OUTGOING_VARIANTS: usize = 18;
 
 fn outgoing_index(o: &Outgoing) -> usize {
     match o {
@@ -55,6 +58,8 @@ fn outgoing_index(o: &Outgoing) -> usize {
         Outgoing::FileSegment { .. } => 13,
         Outgoing::FileDone { .. } => 14,
         Outgoing::Hotkey { .. } => 15,
+        Outgoing::Dictation { .. } => 16,
+        Outgoing::DictationDone { .. } => 17,
     }
 }
 
@@ -134,6 +139,7 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
             Command::Play { sound: SOUNDS[0].into(), device: Some("bluez_output.headset".into()) },
         ),
         (SidecarCommand::Play { sound: SOUNDS[0].into(), device: None }, Command::Play { sound: SOUNDS[0].into(), device: None }),
+        (SidecarCommand::Play { sound: SOUNDS[1].into(), device: None }, Command::Play { sound: SOUNDS[1].into(), device: None }),
         (SidecarCommand::Stop, Command::Stop),
         (SidecarCommand::Aside { on: true }, Command::Aside(true)),
         (SidecarCommand::Mute { on: false }, Command::Mute(false)),
@@ -203,6 +209,16 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
         ),
         (SidecarCommand::Hotkeys { keys: vec![] }, Command::Hotkeys(vec![])),
         (SidecarCommand::CancelFile { request_id: "import-1".into() }, Command::CancelFile { request_id: "import-1".into() }),
+        (
+            SidecarCommand::DictateStart { id: "d-1".into(), language: "fr".into(), vocabulary: strings(&["Hublot", " Hublot "]) },
+            Command::DictateStart { id: "d-1".into(), language: Some("fr".into()), vocabulary: strings(&["Hublot"]) },
+        ),
+        (
+            SidecarCommand::DictateStart { id: "d-2".into(), language: String::new(), vocabulary: vec![] },
+            Command::DictateStart { id: "d-2".into(), language: None, vocabulary: vec![] },
+        ),
+        (SidecarCommand::DictateStop { id: "d-1".into() }, Command::DictateStop { id: "d-1".into() }),
+        (SidecarCommand::DictateCancel { id: "d-2".into() }, Command::DictateCancel { id: "d-2".into() }),
     ];
     // Every duration the core may ask for is recorded as is: the core clamps to the same bounds.
     for seconds in [WAKE_TEST_SECONDS.0, 8, WAKE_TEST_SECONDS.1] {
@@ -306,6 +322,18 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         ),
         (Outgoing::WakeTest { text: "steno cherche".into() }, SidecarEvent::WakeTest { text: "steno cherche".into() }),
         (
+            Outgoing::Dictation { id: "d-1".into(), state: DictationPhase::Recording },
+            SidecarEvent::Dictation { id: "d-1".into(), state: "recording".into() },
+        ),
+        (
+            Outgoing::Dictation { id: "d-1".into(), state: DictationPhase::Transcribing },
+            SidecarEvent::Dictation { id: "d-1".into(), state: "transcribing".into() },
+        ),
+        (
+            Outgoing::DictationDone { id: "d-1".into(), text: "Relire le devis Hublot.".into() },
+            SidecarEvent::DictationDone { id: "d-1".into(), text: "Relire le devis Hublot.".into() },
+        ),
+        (
             Outgoing::Diarization { meeting_id: "m1".into(), turns: turns.clone() },
             SidecarEvent::Diarization { meeting_id: "m1".into(), turns },
         ),
@@ -353,6 +381,7 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         ErrorCode::DiarizeFailed,
         ErrorCode::RetranscribeFailed,
         ErrorCode::WakeTestFailed,
+        ErrorCode::DictateFailed,
         ErrorCode::FileUnsupported,
         ErrorCode::FileDamaged,
         ErrorCode::FileProtected,

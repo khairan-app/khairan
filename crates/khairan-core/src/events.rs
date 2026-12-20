@@ -126,9 +126,36 @@ impl MemosChanged {
     }
 }
 
+/// State of an in-progress or just-finished voice dictation (`steno://dictation`, #1083).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct DictationStatus {
+    pub id: Option<String>,
+    /// `"idle" | "recording" | "transcribing" | "done" | "empty" | "error"`.
+    pub state: String,
+    /// Open note targeted by « Dicter ici », or the newly created note once `state == "done"`.
+    pub memo_id: Option<i64>,
+    /// Transcribed text once `done` (never set for standalone confidential notes; stripped for
+    /// non-main windows when `confidential` is true).
+    pub text: Option<String>,
+    /// Whether the resulting note is confidential.
+    pub confidential: bool,
+    /// Localized error message when `state == "error"`.
+    pub error: Option<String>,
+    /// Microphone level in dBFS while `recording` (`None` otherwise).
+    pub level: Option<f64>,
+}
+
+impl Default for DictationStatus {
+    fn default() -> Self {
+        DictationStatus { id: None, state: "idle".into(), memo_id: None, text: None, confidential: false, error: None, level: None }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum CoreEvent {
     Live(LiveState),
+    /// Voice dictation state change (`steno://dictation`, #1083).
+    Dictation(DictationStatus),
     Segment(Segment),
     /// Phrase retirée de la transcription (jamais dite).
     SegmentDeleted {
@@ -186,6 +213,7 @@ impl CoreEvent {
     pub fn to_wire(&self) -> Option<(&'static str, serde_json::Value)> {
         Some(match self {
             CoreEvent::Live(st) => ("steno://live", serde_json::to_value(st).ok()?),
+            CoreEvent::Dictation(st) => ("steno://dictation", serde_json::to_value(st).ok()?),
             CoreEvent::Segment(s) => ("steno://segment", serde_json::to_value(s).ok()?),
             CoreEvent::SegmentDeleted { meeting_id, id } => {
                 ("steno://segment_deleted", serde_json::json!({ "meeting_id": meeting_id, "id": id }))

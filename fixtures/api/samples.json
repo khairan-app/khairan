@@ -668,6 +668,26 @@
       "text": "Livrer vendredi"
     }
   ],
+  "DictationStatus": [
+    {
+      "confidential": false,
+      "error": "Accès au micro refusé : dictée impossible.",
+      "id": "d-1",
+      "level": -24.5,
+      "memo_id": 1,
+      "state": "done",
+      "text": "Relire le devis Hublot demain matin."
+    },
+    {
+      "confidential": false,
+      "error": null,
+      "id": null,
+      "level": null,
+      "memo_id": null,
+      "state": "idle",
+      "text": null
+    }
+  ],
   "DoctorItem": [
     {
       "fix": "brancher un micro",
@@ -702,6 +722,17 @@
       "id": 1,
       "kind": "message",
       "target": null
+    }
+  ],
+  "EventMap['steno://dictation']": [
+    {
+      "confidential": false,
+      "error": null,
+      "id": null,
+      "level": null,
+      "memo_id": null,
+      "state": "idle",
+      "text": null
     }
   ],
   "EventMap['steno://island']": [
@@ -951,7 +982,9 @@
         "island": true,
         "shortcuts": {
           "aside": "Ctrl+Alt+Space",
+          "dictate": "Ctrl+Alt+D",
           "mark": "Ctrl+Alt+M",
+          "new_note": "Ctrl+Alt+J",
           "quick_note": "Ctrl+Alt+N",
           "toggle": "Ctrl+Alt+S"
         },
@@ -3329,7 +3362,9 @@
         "island": true,
         "shortcuts": {
           "aside": "Ctrl+Alt+Space",
+          "dictate": "Ctrl+Alt+D",
           "mark": "Ctrl+Alt+M",
+          "new_note": "Ctrl+Alt+J",
           "quick_note": "Ctrl+Alt+N",
           "toggle": "Ctrl+Alt+S"
         },
@@ -3500,7 +3535,9 @@
         "island": true,
         "shortcuts": {
           "aside": "Ctrl+Alt+Space",
+          "dictate": "Ctrl+Alt+D",
           "mark": "Ctrl+Alt+M",
+          "new_note": "Ctrl+Alt+J",
           "quick_note": "Ctrl+Alt+N",
           "toggle": "Ctrl+Alt+S"
         },

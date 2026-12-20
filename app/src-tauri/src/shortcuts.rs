@@ -472,14 +472,28 @@ mod tests {
     }
 
     fn settings(toggle: &str, aside: &str, quick_note: &str) -> Shortcuts {
-        Shortcuts { toggle: toggle.into(), aside: aside.into(), quick_note: quick_note.into(), mark: String::new() }
+        Shortcuts {
+            toggle: toggle.into(),
+            aside: aside.into(),
+            quick_note: quick_note.into(),
+            mark: String::new(),
+            dictate: String::new(),
+            new_note: String::new(),
+        }
     }
 
     #[test]
     fn invalid_shortcut_is_refused_not_registered() {
         for bad in ["S", "Ctrl+Alt+Shift+K"] {
             let mut tried = Vec::new();
-            let sc = Shortcuts { toggle: bad.into(), aside: String::new(), quick_note: String::new(), mark: String::new() };
+            let sc = Shortcuts {
+                toggle: bad.into(),
+                aside: String::new(),
+                quick_note: String::new(),
+                mark: String::new(),
+                dictate: String::new(),
+                new_note: String::new(),
+            };
             let refused = try_all(&sc, |which, _| {
                 tried.push(which);
                 Ok(())
@@ -491,7 +505,14 @@ mod tests {
 
     #[test]
     fn sidecar_shortcuts_skip_the_plugin() {
-        let sc = Shortcuts { toggle: String::new(), aside: "Alt+Alt".into(), quick_note: String::new(), mark: String::new() };
+        let sc = Shortcuts {
+            toggle: String::new(),
+            aside: "Alt+Alt".into(),
+            quick_note: String::new(),
+            mark: String::new(),
+            dictate: String::new(),
+            new_note: String::new(),
+        };
         let refused = try_all(&sc, |_, _| panic!("a double press is not for the plugin"));
         assert!(refused.is_empty());
     }

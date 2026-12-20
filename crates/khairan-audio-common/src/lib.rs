@@ -37,6 +37,7 @@ compile_error!(
 pub mod aec;
 pub mod calls;
 pub mod devices;
+pub mod dictation;
 pub mod filejob;
 pub mod filters;
 pub mod hotkeys;

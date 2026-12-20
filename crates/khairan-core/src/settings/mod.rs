@@ -445,7 +445,7 @@ impl Settings {
         let mut s = match Settings::deserialize(&serde_json::Value::Object(stored.clone())) {
             Ok(s) => s,
             Err(_) => {
-                let (s, dropped) = read_leniently::<Settings>(stored);
+                let (s, dropped) = read_leniently::<Settings>(stored.clone());
                 for path in dropped {
                     let mut parts = path.splitn(2, '.');
                     let Some(section) = parts.next().and_then(|p| SECTIONS.into_iter().find(|s| *s == p)) else { continue };
@@ -457,6 +457,7 @@ impl Settings {
                 s
             }
         };
+        resolve_new_shortcut_defaults(&stored, &mut s.audio.shortcuts);
         if cfg!(target_os = "linux") {
             complete_linux_bundles(&mut s.audio.call_apps);
         } else if cfg!(windows) {
@@ -627,6 +628,39 @@ impl Settings {
             }
         }
         Ok(self)
+    }
+}
+
+/// Clears newly added shortcut defaults (`dictate`, `new_note`) when upgrading from settings
+/// saved before they existed and the user had already assigned that same binding to an existing
+/// shortcut (#1083): prevents a duplicate-shortcut error on upgrade.
+fn resolve_new_shortcut_defaults(stored: &serde_json::Map<String, serde_json::Value>, shortcuts: &mut Shortcuts) {
+    let Some(stored_sc) = stored.get("audio").and_then(|a| a.get("shortcuts")).and_then(|v| v.as_object()) else {
+        return;
+    };
+    let existing: Vec<String> = ["toggle", "aside", "quick_note", "mark"]
+        .into_iter()
+        .filter_map(|id| shortcuts.get(id))
+        .filter_map(|t| parse_shortcut(t).ok())
+        .filter(|k| !matches!(k, ShortcutKind::Off))
+        .map(|k| k.canonical())
+        .collect();
+    if !stored_sc.contains_key("dictate")
+        && let Ok(kind) = parse_shortcut(&shortcuts.dictate)
+        && !matches!(kind, ShortcutKind::Off)
+        && existing.contains(&kind.canonical())
+    {
+        shortcuts.dictate.clear();
+    }
+    if !stored_sc.contains_key("new_note")
+        && let Ok(kind) = parse_shortcut(&shortcuts.new_note)
+        && !matches!(kind, ShortcutKind::Off)
+        && (existing.contains(&kind.canonical())
+            || parse_shortcut(&shortcuts.dictate)
+                .ok()
+                .is_some_and(|d| !matches!(d, ShortcutKind::Off) && d.canonical() == kind.canonical()))
+    {
+        shortcuts.new_note.clear();
     }
 }
 

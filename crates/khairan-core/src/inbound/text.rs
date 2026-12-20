@@ -90,6 +90,22 @@ pub(crate) fn checked_block(field: &str, s: &str, max: Max) -> Result<String> {
     Ok(lines(s))
 }
 
+/// Cleans a dictated transcript coming from the sidecar (`dictation_done.text`): strips control
+/// characters, normalizes line breaks and whitespace runs, trims both ends, and bounds its UTF-8
+/// length to `max_bytes` on a character boundary (never refuses valid audio output).
+pub(crate) fn clean_dictation(raw: &str, max_bytes: usize) -> String {
+    let cleaned: String = lines(raw).chars().map(|c| if matches!(c, '\u{2028}' | '\u{2029}' | '\n' | '\t') { ' ' } else { c }).collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.len() <= max_bytes {
+        return collapsed;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !collapsed.is_char_boundary(end) {
+        end -= 1;
+    }
+    collapsed[..end].trim_end().to_string()
+}
+
 fn within(field: &str, s: &str, max: Max) -> Result<()> {
     match max {
         Max::Chars(max) if s.chars().count() > max => Err(anyhow!("{field} trop long (plus de {max} caractères)")),

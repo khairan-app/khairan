@@ -37,6 +37,9 @@ final class WireFixtureTests: XCTestCase {
         case .pause: return "pause"
         case .resume: return "resume"
         case .wakeTest: return "wake_test"
+        case .dictateStart: return "dictate_start"
+        case .dictateStop: return "dictate_stop"
+        case .dictateCancel: return "dictate_cancel"
         case .diarize: return "diarize"
         case .retranscribe: return "retranscribe"
         case .transcribeFile: return "transcribe_file"
@@ -87,6 +90,7 @@ final class WireFixtureTests: XCTestCase {
             .setInput(.uid("usb-casque-42")),
             .devices,
             .play(sound: .detect, device: .systemDefault),
+            .play(sound: .dictate, device: .systemDefault),
             .play(sound: .detect, device: .uid("BuiltInSpeakerDevice")),
             .stop,
             .aside(on: true),
@@ -94,6 +98,10 @@ final class WireFixtureTests: XCTestCase {
             .pause,
             .resume,
             .wakeTest(seconds: 8),
+            .dictateStart(id: "d-1", language: "fr", vocabulary: ["Hublot"]),
+            .dictateStart(id: "d-2", language: nil, vocabulary: []),
+            .dictateStop(id: "d-1"),
+            .dictateCancel(id: "d-2"),
             .diarize(meetingId: "2026-11-26-daily", audioDir: "/tmp/steno/2026-11-26-daily", file: "them.wav"),
             .diarize(meetingId: "2026-11-27-atelier", audioDir: "/tmp/steno/2026-11-27-atelier", file: "me.wav"),
             .retranscribe(meetingId: "2026-11-26-daily", audioDir: "/tmp/steno/2026-11-26-daily", language: "fr",
@@ -123,7 +131,8 @@ final class WireFixtureTests: XCTestCase {
         }
         let all: Set<String> = [
             "watch", "hotkeys", "start", "set_input", "devices", "play", "stop", "aside", "mute", "pause", "resume",
-            "wake_test", "diarize", "retranscribe", "transcribe_file", "cancel_file", "permissions", "calendar_events", "request_permission", "shutdown",
+            "wake_test", "dictate_start", "dictate_stop", "dictate_cancel", "diarize", "retranscribe", "transcribe_file",
+            "cancel_file", "permissions", "calendar_events", "request_permission", "shutdown",
         ]
         XCTAssertEqual(Set(expected.map(commandName)), all, "every command is in commands.jsonl")
     }
@@ -142,6 +151,8 @@ final class WireFixtureTests: XCTestCase {
         case .devices: return "devices"
         case .state: return "state"
         case .wakeTest: return "wake_test"
+        case .dictation: return "dictation"
+        case .dictationDone: return "dictation_done"
         case .diarization: return "diarization"
         case .calendar: return "calendar"
         case .retranscription: return "retranscription"
@@ -167,6 +178,7 @@ final class WireFixtureTests: XCTestCase {
         case .diarizeFailed: return "diarize_failed"
         case .retranscribeFailed: return "retranscribe_failed"
         case .wakeTestFailed: return "wake_test_failed"
+        case .dictateFailed: return "dictate_failed"
         case .fileUnsupported: return "file_unsupported"
         case .fileDamaged: return "file_damaged"
         case .fileProtected: return "file_protected"
@@ -202,6 +214,10 @@ final class WireFixtureTests: XCTestCase {
             .state(.paused),
             .state(.stopped),
             .wakeTest(text: "Khairan, ouvre le tableau des tâches"),
+            .dictation(id: "d-1", state: .recording),
+            .dictation(id: "d-1", state: .transcribing),
+            .dictationDone(id: "d-1", text: "Relire le devis Hublot demain matin."),
+            .dictationDone(id: "d-2", text: ""),
             .diarization(meetingId: "2026-11-26-daily", turns: [
                 DiarizationTurn(t0: 0, t1: 12.5, speaker: "S1"),
                 DiarizationTurn(t0: 12.5, t1: 30.25, speaker: "S2"),
@@ -245,6 +261,7 @@ final class WireFixtureTests: XCTestCase {
             .error(code: .diarizeFailed, message: "Diarisation impossible.", recoverable: true),
             .error(code: .retranscribeFailed, message: "Retranscription impossible.", recoverable: true),
             .error(code: .wakeTestFailed, message: "Transcription du test impossible.", recoverable: true),
+            .error(code: .dictateFailed, message: "Dictée impossible.", recoverable: true),
             .error(code: .fileUnsupported, message: "Format de fichier non pris en charge.", recoverable: true),
             .error(code: .fileDamaged, message: "Fichier endommagé ou incomplet.", recoverable: true),
             .error(code: .fileProtected, message: "Fichier protégé (DRM).", recoverable: true),
@@ -269,7 +286,8 @@ final class WireFixtureTests: XCTestCase {
 
         let types: Set<String> = [
             "ready", "permissions", "call", "segment", "hotkey", "level", "devices", "state", "wake_test",
-            "diarization", "calendar", "retranscription", "file_progress", "file_segment", "file_done", "error",
+            "dictation", "dictation_done", "diarization", "calendar", "retranscription", "file_progress",
+            "file_segment", "file_done", "error",
         ]
         XCTAssertEqual(Set(sent.map(messageType)), types, "every message type is in events.jsonl")
         let codes: [String] = sent.compactMap {
@@ -279,7 +297,7 @@ final class WireFixtureTests: XCTestCase {
         XCTAssertEqual(Set(codes), [
             "mic_denied", "system_audio_denied", "tap_failed", "device_changed", "device_missing", "recording_failed",
             "asr_failed", "model_missing", "bad_command", "diarize_failed", "retranscribe_failed", "wake_test_failed",
-            "file_unsupported", "file_damaged", "file_protected", "file_empty", "file_failed", "file_cancelled",
+            "dictate_failed", "file_unsupported", "file_damaged", "file_protected", "file_empty", "file_failed", "file_cancelled",
         ], "every error code is in events.jsonl")
     }
 }

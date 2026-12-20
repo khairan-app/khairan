@@ -342,10 +342,21 @@ fn forward_events(app: tauri::AppHandle, core: Core) {
                 if name == "steno://live" {
                     payload["pending_requests"] = core.db().count_active_requests().unwrap_or(0).into();
                 }
-                let _ = match event_window(name) {
-                    Some(window) => app.emit_to(window, name, payload),
-                    None => app.emit(name, payload),
-                };
+                if name == "steno://dictation" {
+                    let _ = app.emit_to("main", name, payload.clone());
+                    // Non-main windows (island, menu bar) never receive confidential text.
+                    if payload.get("confidential").and_then(serde_json::Value::as_bool).unwrap_or(false) {
+                        payload["text"] = serde_json::Value::Null;
+                    }
+                    for label in ["island", "tray"] {
+                        let _ = app.emit_to(label, name, payload.clone());
+                    }
+                } else {
+                    let _ = match event_window(name) {
+                        Some(window) => app.emit_to(window, name, payload),
+                        None => app.emit(name, payload),
+                    };
+                }
             }
         }
     });
@@ -581,6 +592,10 @@ pub fn run() {
             commands::resume_stopped_meeting,
             commands::set_aside,
             commands::set_live_confidential,
+            commands::dictation_state,
+            commands::start_dictation,
+            commands::stop_dictation,
+            commands::cancel_dictation,
             commands::ask,
             commands::ask_history,
             commands::cancel_request,

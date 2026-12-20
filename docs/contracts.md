@@ -443,6 +443,8 @@ it. How the core reads the sidecar's lines and log
 {"type":"devices","inputs":[{"id":"BuiltInMicrophoneDevice","name":"Micro du MacBook Pro","default":true,"transport":"builtin"}],"outputs":[{"id":"AirPodsUID","name":"AirPods Pro","default":true,"transport":"bluetooth"}]}
 {"type":"state","state":"listening"}
 {"type":"wake_test","text":"steno cherche quelque chose"}
+{"type":"dictation","id":"d-1","state":"recording"}
+{"type":"dictation_done","id":"d-1","text":"Relire le devis Hublot demain matin."}
 {"type":"diarization","meeting_id":"…","turns":[{"t0":12.0,"t1":18.5,"speaker":"S1"}]}
 {"type":"retranscription","meeting_id":"…","items":[{"id":42,"text":"Ce deuxième sujet…"}]}
 {"type":"calendar","events":[{"id":"…","title":"Revue Nova","start":"…","end":"…","all_day":false,"location":"Salle Héron","url":"https://visio.exemple.fr/nova","notes":"Ordre du jour…","calendar":"Travail","series":"…","attendees":[{"name":"Inès","email":"ines@exemple.fr","status":"accepted","organizer":false,"me":false}]}]}
@@ -493,11 +495,11 @@ it. How the core reads the sidecar's lines and log
   notification (« Audio de la réunion non enregistré ») that opens the live screen.
 - Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
-  `wake_test_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
+  `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
   `file_damaged`, `file_protected`, `file_empty`, `file_failed`, `file_cancelled`.
-- The `error` event does not say which command it answers: a failed `diarize`, `retranscribe` or
-  `wake_test` carries its own code (`diarize_failed`, `retranscribe_failed`, `wake_test_failed`,
-  whatever the cause: audio file or model missing, unsupported language, microphone denied,
+- The `error` event does not say which command it answers: a failed `diarize`, `retranscribe`,
+  `wake_test` or dictation carries its own code (`diarize_failed`, `retranscribe_failed`, `wake_test_failed`,
+  `dictate_failed`, whatever the cause: audio file or model missing, unsupported language, microphone denied,
   processing error), and `message` gives the cause for the log. The core ends the matching request
   on that code, at once, whatever the message's language. These failures concern that request only:
   whatever `recoverable` says, the core never marks the audio capture as failed for them
@@ -533,6 +535,9 @@ it. How the core reads the sidecar's lines and log
 {"cmd":"resume"}            // resumed (`state: listening`)
 {"cmd":"mute","on":true}     // microphone muted in Sténo: silence instead of the microphone
 {"cmd":"wake_test","seconds":8,"language":"fr"}
+{"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}
+{"cmd":"dictate_stop","id":"d-1"}
+{"cmd":"dictate_cancel","id":"d-1"}
 {"cmd":"diarize","meeting_id":"…","audio_dir":"/…/Caches/Steno/<meeting_id>"}
 {"cmd":"diarize","meeting_id":"…","audio_dir":"…","file":"me.wav"}   // in person: the microphone (default: them.wav)
 {"cmd":"retranscribe","meeting_id":"…","audio_dir":"…","language":"fr","vocabulary":["Atlas"],
@@ -585,8 +590,20 @@ it. How the core reads the sidecar's lines and log
   keeps handling every command (`stop`, `pause`, `aside`, `shutdown`…), and starts the microphone
   when the answer comes (`mic_denied` if refused), unless the capture has stopped meanwhile. The
   Linux sidecar has no prompt and starts the microphone at once.
-- `play`: plays the discreet command-detected cue (`sound`: `detect`) on the output `device`
+- `play`: plays the discreet command-detected (`sound`: `detect`) or dictation-start (`sound`: `dictate`) cue on the output `device`
   (`null` = default output). Never injected into the call app's sound.
+- `dictate_start` / `dictate_stop` / `dictate_cancel` (#1083): records the user's microphone in
+  memory only (never written to disk, hard-capped at 10 minutes / 600 s), one dictation at a time.
+  During a meeting capture, dictation uses its own flag (never modifying `mute`), measures the raw
+  `me` level for the VU meter, feeds pure silence into `me` (`me.wav` and live `me` ASR never hear
+  the dictated note), and leaves `them` untouched; stopping the meeting (`stop`) finishes any active
+  dictation first so its text is delivered. Outside a capture, the sidecar opens the microphone
+  directly, emits `level { me, them: -100 }` every 250 ms while recording, and keeps the live
+  recognizer warm for 5 minutes (300 s) after the dictation ends before unloading it. On
+  `dictate_stop`, the sidecar emits `dictation { id, state: "transcribing" }`, segments the audio
+  into <= 25 s utterances, transcribes them with the live recognizer + `language` hint +
+  `vocabulary` correction, and emits `dictation_done { id, text }`. `dictate_cancel` aborts
+  silently without emitting `dictation_done`. Failures emit `error` with `code: "dictate_failed"`.
 - `wake_test.seconds`: recording length, clamped to 1–30 s by both sidecars (default 8); the
   core never asks for more.
 - `wake_test.language`: ISO code hinted to the recognizer for the test, so that it transcribes
@@ -983,7 +1000,7 @@ Structure (default values):
     ],
     "silence_ms": 1000,
     "vocabulary": [],
-    "shortcuts": { "toggle": "Ctrl+Alt+S", "aside": "Ctrl+Alt+Space", "quick_note": "Ctrl+Alt+N", "mark": "Ctrl+Alt+M" }, // mark: "mark this moment" in the meeting being listened to (absent from older files: the default)
+    "shortcuts": { "toggle": "Ctrl+Alt+S", "aside": "Ctrl+Alt+Space", "quick_note": "Ctrl+Alt+N", "mark": "Ctrl+Alt+M", "dictate": "Ctrl+Alt+D", "new_note": "Ctrl+Alt+J" }, // mark: "mark this moment"; dictate: "dictate a note (hold)"; new_note: "new note" (absent from older files: default unless it collides with an existing saved shortcut)
     "final_transcription": "auto", // end-of-meeting retranscription language: "auto" (interface language), an ISO code ("fr"…) or "off"
     "island": true                // macOS: island at the top centre of the screen while listening
   },
@@ -1142,7 +1159,7 @@ Structure (default values):
   detaching it (`delete_project` without its meetings) queues its export again, so the file is
   rewritten under its new name. Switching `auto_export_vault` or `auto_export_wikilinks` (same
   folder) queues the export of every summarized, non-confidential meeting in the new format.
-- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`): each is empty (off) or one of two forms.
+- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`, `dictate`, `new_note`): each is empty (off) or one of two forms.
   - One or two different modifiers (`Ctrl`, `Alt`/`Option`, `Shift`, `Cmd`/`Command`/`Super`) and exactly one other key: `Ctrl+Alt+D`, `Cmd+Shift+Space`. Names are case-insensitive; the canonical order is Ctrl, Alt, Shift, Cmd, then the key. Fn is not accepted with a key.
   - The same modifier twice, a double press (second press within 400 ms): `Alt+Alt`, `Fn+Fn` (macOS only). The audio sidecar watches it; the global shortcut plugin cannot.
   - Everything else is refused (a key alone, modifiers only, three modifiers, two regular keys). `save_settings` refuses a shortcut that changed and is invalid, or equal (once canonical) to another shortcut's, with the message « Un raccourci doit combiner… » (naming the keys as the system does: ⌃ ⌥ ⇧ ⌘ on macOS, Ctrl, Alt, Maj and Super on Linux, Win instead of Super on Windows) or « Ce raccourci est déjà utilisé par « <label> » ». An unchanged invalid value saved by an older version passes, and `import_settings` and loading never refuse: the app reports it when registering the shortcuts and leaves it unregistered. The rules are `settings/shortcut.rs`, copied in the UI and kept identical by `fixtures/shortcuts/rules.json`.
@@ -1639,6 +1656,10 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `stop_meeting` | — | `null` (once the meeting is ended: `LiveState.state` goes `processing` while the sidecar drains, then `idle`) |
 | `set_aside` | `on: boolean` (no effect outside a meeting; a meeting always starts out of aside) | `null` |
 | `set_live_confidential` | `on: boolean` | `null` |
+| `dictation_state` | — | `DictationStatus` (#1083): current or last voice dictation state (`idle \| recording \| transcribing \| done \| empty \| error`) |
+| `start_dictation` | `memoId?: number, hold?: boolean` (`memoId`: target an open note for cursor insertion instead of creating a new note; `hold`: releasing in under 400 ms cancels silently) | `DictationStatus`. Refused during an in-person meeting (« Dictée indisponible pendant une réunion en personne »), when a dictation is already active, for an unknown `memoId`, or when the audio sidecar is absent |
+| `stop_dictation` | — | `null` (stops recording and starts transcription, or cancels silently when `hold` was released in under 400 ms; auto-stopped after 10 minutes) |
+| `cancel_dictation` | — | `null` (cancels the active dictation without saving or inserting text) |
 | `ask` | `query: string, meetingId?: string` | `Request` |
 | `ask_history` | `query: string, projectId?: number` | `Request`. With `projectId`: only that project's meetings are searched, its base context and status are added, its agent answers (`Request.project_id`); refused for a confidential project |
 | `cancel_request` | `id: string` | `null` |
@@ -2321,6 +2342,7 @@ unzipped; the archive itself has no manifest.
 | Event | Payload |
 |---|---|
 | `steno://live` | `LiveState` (on every state change, levels at most 4×/s) |
+| `steno://dictation` | `DictationStatus` (#1083): voice dictation phase (`recording`, `transcribing`, `done`, `empty`, `error`, `idle`), live microphone level while recording, created/target `memo_id`, and transcribed `text` once `done` (`text` is `null` for standalone confidential notes and always stripped before reaching non-main windows when `confidential` is true) |
 | `steno://segment` | `Segment` |
 | `steno://segment_deleted` | `{ meeting_id, id }` (sentence removed) |
 | `steno://request` | `Request` (creation and every status change) |
@@ -2714,6 +2736,8 @@ kinds). Unknown fields and event types are ignored. Then, per event:
   `Eux-3`), and the label at most 60 characters; anything else gives `Eux`.
 - `retranscription`: each item's `text` is a sentence ([Transcripts](#transcripts)).
 - `wake_test`: `text` is a sentence.
+- `dictation`: `state` is `recording` or `transcribing`, otherwise the event is dropped; `id` on a single line, at most 64 characters.
+- `dictation_done`: `id` on a single line, at most 64 characters; `text` has control characters removed, whitespace normalized, and is bounded to 1 MiB (1,048,576 bytes, `clean_dictation`).
 - `call` and `teams_call`: `title` is a [call-window title](#call-window-titles); `app` on a single
   line, at most 64 characters.
 - `error`: `code` on a single line, at most 64 characters; `message` on a single line, at most 300

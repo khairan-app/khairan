@@ -11,8 +11,8 @@
 
 use crate::hotkeys::HotkeyBinding;
 use khairan_protocol::{
-    AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, ErrorCode, PERMISSION_KINDS, PermissionValue, RetranscribeItem,
-    RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, WAKE_TEST_SECONDS, round,
+    AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, PERMISSION_KINDS, PermissionValue,
+    RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, WAKE_TEST_SECONDS, round,
 };
 use serde_json::{Map, Value, json};
 
@@ -198,6 +198,14 @@ pub enum Outgoing {
     WakeTest {
         text: String,
     },
+    Dictation {
+        id: String,
+        state: DictationPhase,
+    },
+    DictationDone {
+        id: String,
+        text: String,
+    },
     Diarization {
         meeting_id: String,
         turns: Vec<Turn>,
@@ -264,6 +272,8 @@ impl Outgoing {
             Outgoing::Devices(list) => json!({"type": "devices", "inputs": list.inputs, "outputs": list.outputs}),
             Outgoing::State(s) => json!({"type": "state", "state": s}),
             Outgoing::WakeTest { text } => json!({"type": "wake_test", "text": text}),
+            Outgoing::Dictation { id, state } => json!({"type": "dictation", "id": id, "state": state}),
+            Outgoing::DictationDone { id, text } => json!({"type": "dictation_done", "id": id, "text": text}),
             Outgoing::Diarization { meeting_id, turns } => json!({"type": "diarization", "meeting_id": meeting_id, "turns": turns}),
             Outgoing::Calendar { events } => json!({"type": "calendar", "events": events}),
             Outgoing::Retranscription { meeting_id, items } => {
@@ -349,6 +359,17 @@ pub enum Command {
     Resume,
     WakeTest {
         seconds: f64,
+    },
+    DictateStart {
+        id: String,
+        language: Option<String>,
+        vocabulary: Vec<String>,
+    },
+    DictateStop {
+        id: String,
+    },
+    DictateCancel {
+        id: String,
     },
     Diarize {
         meeting_id: String,
@@ -594,6 +615,20 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             }
             let (min, max) = WAKE_TEST_SECONDS;
             Ok(Command::WakeTest { seconds: s.clamp(f64::from(min), f64::from(max)) })
+        }
+        "dictate_start" => {
+            let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
+            let language = f.string("language")?.map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty());
+            let vocabulary = unique_trimmed(&f.strings("vocabulary")?.unwrap_or_default());
+            Ok(Command::DictateStart { id, language, vocabulary })
+        }
+        "dictate_stop" => {
+            let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
+            Ok(Command::DictateStop { id })
+        }
+        "dictate_cancel" => {
+            let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
+            Ok(Command::DictateCancel { id })
         }
         "diarize" => {
             let meeting_id = f.string("meeting_id")?.filter(|s| !s.is_empty()).ok_or_else(|| f.bad("meeting_id"))?;

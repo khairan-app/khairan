@@ -84,11 +84,14 @@ final class CaptureSession {
     private var wakeObserver: NSObjectProtocol?
     private let systemAudioSeen = OnceFlag()
 
-    // Aparté et collecteurs (test du mot d'appel pendant une réunion).
+    // Aparté, dictée et collecteurs (test du mot d'appel pendant une réunion).
     private let lock = NSLock()
     private var asideIntervals: [(start: Double, end: Double?)] = []
     private var micMuted = false
     private var paused = false
+    /// Separate from `micMuted`: a dictation silences `me` without altering the user's mute state.
+    private var dictating = false
+    private var dictationBuffer: BoundedSampleBuffer?
     private var micCollectors: [UUID: ([Float]) -> Void] = [:]
 
     init(config: Config, output: Output, permissions: PermissionsTracker, models: SpeechModels,
@@ -360,14 +363,68 @@ final class CaptureSession {
         let out = meResampler.process(samples, sampleRate: sampleRate)
         guard !out.isEmpty else { return }
         lock.lock()
+        let isDictating = dictating
         let muted = micMuted || paused
-        lock.unlock()
-        // Micro coupé : du silence à la place (VAD muette, WAV et horloge continus).
-        mePipeline.feed(muted ? [Float](repeating: 0, count: out.count) : out)
-        lock.lock()
+        let dictBuf = dictationBuffer
         let collectors = Array(micCollectors.values)
         lock.unlock()
+        if isDictating {
+            // Dictation diverts the microphone into memory: measure the raw mic level for the VU
+            // meter, feed pure silence into `mePipeline` (`me.wav` and live ASR stay silent)
+            // without diluting the meter, and leave `micMuted` untouched.
+            meter.add(out, channel: .me)
+            mePipeline.feed([Float](repeating: 0, count: out.count), measureLevel: false)
+            dictBuf?.append(out)
+        } else {
+            // Micro coupé : du silence à la place (VAD muette, WAV et horloge continus).
+            mePipeline.feed(muted ? [Float](repeating: 0, count: out.count) : out)
+        }
         for c in collectors { c(out) }
+    }
+
+    /// Test hook to inject microphone audio without hardware.
+    func feedMicSamplesForTesting(_ samples: [Float], sampleRate: Double = AudioFormat.sampleRate) {
+        handleMicSamples(samples, sampleRate: sampleRate)
+    }
+
+    /// Reads the current `micMuted` flag (used in tests to verify dictation never alters mute).
+    var isMicMuted: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return micMuted
+    }
+
+    /// Takes the current levels directly (used in tests).
+    func takeLevelsForTesting() -> (me: Double, them: Double) {
+        meter.take()
+    }
+
+    // MARK: Dictation
+
+    /// Diverts `me` microphone samples into an in-memory dictation buffer while keeping `me.wav`
+    /// and live `me` transcription silent.
+    func startDictation(maxSamples: Int = DictationLimits.maxSamples) {
+        lock.lock()
+        dictating = true
+        dictationBuffer = BoundedSampleBuffer(maxSamples: maxSamples)
+        lock.unlock()
+    }
+
+    /// Ends dictation capture on this session and returns the collected 16 kHz mono samples.
+    func finishDictation() -> [Float] {
+        lock.lock()
+        dictating = false
+        let buf = dictationBuffer
+        dictationBuffer = nil
+        lock.unlock()
+        return buf?.samples ?? []
+    }
+
+    /// Cancels dictation capture on this session and drops its samples.
+    func cancelDictation() {
+        lock.lock()
+        dictating = false
+        dictationBuffer = nil
+        lock.unlock()
     }
 
     private func handleTapSamples(_ samples: [Float], sampleRate: Double) {

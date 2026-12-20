@@ -90,6 +90,15 @@ impl Session {
                     let _ = reply.send(Err(anyhow!("la capture audio n'est pas disponible (sidecar absent)")));
                 }
             }
+            LiveCmd::DictateStart { memo_id, hold, reply } => {
+                let _ = reply.send(self.start_dictation(memo_id, hold));
+            }
+            LiveCmd::DictateStop { reply } => {
+                let _ = reply.send(self.stop_dictation(false));
+            }
+            LiveCmd::DictateCancel { reply } => {
+                let _ = reply.send(self.cancel_dictation());
+            }
             LiveCmd::Diarize { meeting_id, reply } => {
                 let dir = crate::paths::cache_dir().join(&meeting_id);
                 let file = match self.inner.db.get_meeting(&meeting_id) {

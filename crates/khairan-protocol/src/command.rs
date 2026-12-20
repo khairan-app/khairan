@@ -64,6 +64,24 @@ pub enum SidecarCommand {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         language: String,
     },
+    /// Starts dictating a note (#1083): samples stay in memory only, never written to disk.
+    /// During a capture, the microphone channel emits silence to `me.wav` and no live `me`
+    /// segments while keeping `them` running.
+    DictateStart {
+        id: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        language: String,
+        #[serde(default)]
+        vocabulary: Vec<String>,
+    },
+    /// Stops recording dictation `id` and transcribes the collected speech (#1083).
+    DictateStop {
+        id: String,
+    },
+    /// Cancels dictation `id` and drops its audio without transcribing (#1083).
+    DictateCancel {
+        id: String,
+    },
     Diarize {
         meeting_id: String,
         audio_dir: String,
@@ -155,6 +173,16 @@ mod tests {
         );
         let c = SidecarCommand::CancelFile { request_id: "r1".into() };
         assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"cmd":"cancel_file","request_id":"r1"}"#);
+        let ds = SidecarCommand::DictateStart { id: "d-1".into(), language: "fr".into(), vocabulary: vec!["Hublot".into()] };
+        assert_eq!(serde_json::to_string(&ds).unwrap(), r#"{"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}"#);
+        assert_eq!(
+            serde_json::to_string(&SidecarCommand::DictateStop { id: "d-1".into() }).unwrap(),
+            r#"{"cmd":"dictate_stop","id":"d-1"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&SidecarCommand::DictateCancel { id: "d-1".into() }).unwrap(),
+            r#"{"cmd":"dictate_cancel","id":"d-1"}"#
+        );
     }
 
     #[test]

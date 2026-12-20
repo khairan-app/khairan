@@ -39,6 +39,9 @@ fn command_name(c: &SidecarCommand) -> &'static str {
         SidecarCommand::Pause => "pause",
         SidecarCommand::Resume => "resume",
         SidecarCommand::WakeTest { .. } => "wake_test",
+        SidecarCommand::DictateStart { .. } => "dictate_start",
+        SidecarCommand::DictateStop { .. } => "dictate_stop",
+        SidecarCommand::DictateCancel { .. } => "dictate_cancel",
         SidecarCommand::Diarize { .. } => "diarize",
         SidecarCommand::Retranscribe { .. } => "retranscribe",
         SidecarCommand::TranscribeFile { .. } => "transcribe_file",
@@ -50,7 +53,7 @@ fn command_name(c: &SidecarCommand) -> &'static str {
     }
 }
 
-const ALL_COMMANDS: [&str; 20] = [
+const ALL_COMMANDS: [&str; 23] = [
     "watch",
     "hotkeys",
     "start",
@@ -63,6 +66,9 @@ const ALL_COMMANDS: [&str; 20] = [
     "pause",
     "resume",
     "wake_test",
+    "dictate_start",
+    "dictate_stop",
+    "dictate_cancel",
     "diarize",
     "retranscribe",
     "transcribe_file",
@@ -120,6 +126,7 @@ fn commands() -> Vec<SidecarCommand> {
         SidecarCommand::SetInput { device: Some(s("usb-casque-42")) },
         SidecarCommand::Devices,
         SidecarCommand::Play { sound: s("detect"), device: None },
+        SidecarCommand::Play { sound: s("dictate"), device: None },
         SidecarCommand::Play { sound: s("detect"), device: Some(s("BuiltInSpeakerDevice")) },
         SidecarCommand::Stop,
         SidecarCommand::Aside { on: true },
@@ -128,6 +135,10 @@ fn commands() -> Vec<SidecarCommand> {
         SidecarCommand::Resume,
         // Built from its JSON so that a new optional field does not break this list.
         serde_json::from_str(r#"{"cmd":"wake_test","seconds":8}"#).unwrap(),
+        SidecarCommand::DictateStart { id: s("d-1"), language: s("fr"), vocabulary: vec![s("Hublot")] },
+        SidecarCommand::DictateStart { id: s("d-2"), language: String::new(), vocabulary: vec![] },
+        SidecarCommand::DictateStop { id: s("d-1") },
+        SidecarCommand::DictateCancel { id: s("d-2") },
         SidecarCommand::Diarize { meeting_id: s("2026-11-26-daily"), audio_dir: s("/tmp/steno/2026-11-26-daily"), file: None },
         SidecarCommand::Diarize {
             meeting_id: s("2026-11-27-atelier"),
@@ -208,6 +219,8 @@ fn event_name(e: &SidecarEvent) -> Option<&'static str> {
         SidecarEvent::Devices { .. } => "devices",
         SidecarEvent::State { .. } => "state",
         SidecarEvent::WakeTest { .. } => "wake_test",
+        SidecarEvent::Dictation { .. } => "dictation",
+        SidecarEvent::DictationDone { .. } => "dictation_done",
         SidecarEvent::Diarization { .. } => "diarization",
         SidecarEvent::Calendar { .. } => "calendar",
         SidecarEvent::Retranscription { .. } => "retranscription",
@@ -271,6 +284,10 @@ fn expected_events() -> Vec<SidecarEvent> {
         SidecarEvent::State { state: s("paused") },
         SidecarEvent::State { state: s("stopped") },
         SidecarEvent::WakeTest { text: s("Khairan, ouvre le tableau des tâches") },
+        SidecarEvent::Dictation { id: s("d-1"), state: s("recording") },
+        SidecarEvent::Dictation { id: s("d-1"), state: s("transcribing") },
+        SidecarEvent::DictationDone { id: s("d-1"), text: s("Relire le devis Hublot demain matin.") },
+        SidecarEvent::DictationDone { id: s("d-2"), text: String::new() },
         SidecarEvent::Diarization {
             meeting_id: s("2026-11-26-daily"),
             turns: vec![Turn { t0: 0.0, t1: 12.5, speaker: s("S1") }, Turn { t0: 12.5, t1: 30.25, speaker: s("S2") }],
@@ -344,6 +361,7 @@ fn expected_events() -> Vec<SidecarEvent> {
         error("diarize_failed", "Diarisation impossible.", true),
         error("retranscribe_failed", "Retranscription impossible.", true),
         error("wake_test_failed", "Transcription du test impossible.", true),
+        error("dictate_failed", "Dictée impossible.", true),
         error("file_unsupported", "Format de fichier non pris en charge.", true),
         error("file_damaged", "Fichier endommagé ou incomplet.", true),
         error("file_protected", "Fichier protégé (DRM).", true),
@@ -377,6 +395,8 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
         "devices",
         "state",
         "wake_test",
+        "dictation",
+        "dictation_done",
         "diarization",
         "calendar",
         "retranscription",
@@ -401,7 +421,7 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
     assert_eq!(codes, known);
 }
 
-const ERROR_CODES: [ErrorCode; 18] = [
+const ERROR_CODES: [ErrorCode; 19] = [
     ErrorCode::MicDenied,
     ErrorCode::SystemAudioDenied,
     ErrorCode::TapFailed,
@@ -414,6 +434,7 @@ const ERROR_CODES: [ErrorCode; 18] = [
     ErrorCode::DiarizeFailed,
     ErrorCode::RetranscribeFailed,
     ErrorCode::WakeTestFailed,
+    ErrorCode::DictateFailed,
     ErrorCode::FileUnsupported,
     ErrorCode::FileDamaged,
     ErrorCode::FileProtected,
@@ -440,6 +461,7 @@ fn error_codes_are_all_listed() {
             | ErrorCode::DiarizeFailed
             | ErrorCode::RetranscribeFailed
             | ErrorCode::WakeTestFailed
+            | ErrorCode::DictateFailed
             | ErrorCode::FileUnsupported
             | ErrorCode::FileDamaged
             | ErrorCode::FileProtected

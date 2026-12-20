@@ -21,7 +21,9 @@ use khairan_core::agents::{AgentInfo, Capabilities, ModelInfo, Support};
 use khairan_core::context::{ContextFile, JobFailure, MeetingContext};
 use khairan_core::core::{AgentCapabilities, BulkOutcome, SkipReason, Skipped};
 use khairan_core::doctor::DoctorItem;
-use khairan_core::events::{CallState, CoreEvent, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch};
+use khairan_core::events::{
+    CallState, CoreEvent, DictationStatus, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch,
+};
 use khairan_core::local_model::{CatalogModel, Download, LocalModelEntry, LocalModelStatus, Machine, Quality};
 use khairan_core::model::*;
 use khairan_core::permissions::Permissions;
@@ -1099,6 +1101,18 @@ fn nested_samples() -> Value {
             BacklinkPage { backlinks: vec![backlink(false), backlink(true)], next: Some(memo_cursor()), total: 3 },
             BacklinkPage { backlinks: vec![], next: None, total: 0 },
         ),
+        "DictationStatus": pair(
+            DictationStatus {
+                id: some("d-1"),
+                state: "done".into(),
+                memo_id: Some(1),
+                text: some("Relire le devis Hublot demain matin."),
+                confidential: false,
+                error: some("Accès au micro refusé : dictée impossible."),
+                level: Some(-24.5),
+            },
+            DictationStatus::default(),
+        ),
     })
 }
 
@@ -1107,6 +1121,7 @@ fn nested_samples() -> Value {
 fn event_samples() -> serde_json::Map<String, Value> {
     let core = [
         CoreEvent::Live(LiveState::default()),
+        CoreEvent::Dictation(DictationStatus::default()),
         CoreEvent::Segment(segment(true)),
         CoreEvent::SegmentDeleted { meeting_id: "m1".into(), id: 1 },
         CoreEvent::Request(request(true)),
