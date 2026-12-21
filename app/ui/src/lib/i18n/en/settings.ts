@@ -429,7 +429,7 @@ const en: Record<string, string> = {
   'Aucun agent compatible trouvé (Claude Code, Codex…).': 'No compatible agent found (Claude Code, Codex…).',
   'à jour': 'up to date',
   'ancienne version': 'older version',
-  'Serveur MCP « steno » dans {agent}': '“steno” MCP server in {agent}',
+  'Serveur MCP « khairan » dans {agent}': '“khairan” MCP server in {agent}',
   '{agent} a répondu : {error}': '{agent} answered: {error}',
   'déclaré': 'registered',
   'non déclaré': 'not registered',
