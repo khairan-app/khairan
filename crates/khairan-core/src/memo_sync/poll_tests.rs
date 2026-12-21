@@ -5,7 +5,7 @@
 
 use super::disk::probe;
 use super::plan::{DiskStat, DiskView, Scope};
-use super::poll::{DELETE_GRACE, DELETE_MAX_WAIT, LinkPoll, POLL_INTERVAL, Polled, Polls, RETRY_AFTER, TRASH_WINDOW, poll_links};
+use super::poll::{DELETE_GRACE, DELETE_MAX_WAIT, LinkPoll, POLL_INTERVAL, Polled, Polls, TRASH_WINDOW, poll_links};
 use super::worker::STARTUP_DELAY;
 use crate::Db;
 use crate::core::{Core, MemoInput};
@@ -645,8 +645,8 @@ fn a_file_unreadable_for_a_moment_is_read_again_later() {
         assert_eq!(v.poll(POLL_INTERVAL * i), 0);
     }
     // Tried again after a while.
-    v.poll(RETRY_AFTER + POLL_INTERVAL * 2);
-    assert_eq!(v.poll(RETRY_AFTER + POLL_INTERVAL * 3), 1);
+    v.poll(super::poll::RETRY_AFTER + POLL_INTERVAL * 2);
+    assert_eq!(v.poll(super::poll::RETRY_AFTER + POLL_INTERVAL * 3), 1);
     assert!(v.titles().contains(&"Idées".to_string()));
 }
 
