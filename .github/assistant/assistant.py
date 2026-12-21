@@ -37,7 +37,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"}
 EFFORT = "high"
 NO_COMMENT = "NO_COMMENT"
-# The model's answer when an issue or pull request has nothing to do with Sténo: no comment.
+# The model's answer when an issue or pull request has nothing to do with Khairan: no comment.
 OFF_TOPIC = "OFF_TOPIC:"
 # Input caps, so that one huge issue or diff cannot run up the bill. The model is told when a
 # part was cut, and says so.
@@ -265,7 +265,7 @@ def verdict(text: str) -> str:
         return ""
     if text.startswith(OFF_TOPIC):
         reason = " ".join(text[len(OFF_TOPIC):].split())[:300]
-        print(f"not about Sténo, no comment: {reason!r}")
+        print(f"not about Khairan, no comment: {reason!r}")
         return ""
     return text
 
@@ -282,7 +282,7 @@ REF_DEF = re.compile(r"^((?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[
 AUTOLINK = re.compile(r"<([a-z][a-z0-9.+-]{1,31}:[^\s<>]*)>", re.I)
 EMAIL = re.compile(r"(?<![\w.+`/:-])(?:(?:mailto|xmpp):)?[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
 ENTITY = re.compile(r"&(?=#\d+;|#x[0-9a-f]+;|[a-z][a-z0-9]*;)", re.I)
-OWN = re.compile(r"(?:https?://)?(?:www\.)?github\.com/GetSteno/Steno(?:[/?#][^\s\\]*)?$", re.I)
+OWN = re.compile(r"(?:https?://)?(?:www\.)?github\.com/khairan-app/khairan(?:[/?#][^\s\\]*)?$", re.I)
 # `/../`, also percent-encoded, would leave the repository once the browser resolves the path.
 OUT_OF_PATH = re.compile(r"/(?:\.|%2e){1,2}(?:[/?#]|$)|%2f|%5c", re.I)
 

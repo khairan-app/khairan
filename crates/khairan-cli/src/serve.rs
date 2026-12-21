@@ -164,7 +164,7 @@ async fn guard(State(access): State<Access>, req: Request, next: Next) -> Respon
         return (status, Json(json!({ "error": msg }))).into_response();
     }
     if !token_ok(&access.token, req.headers(), req.uri().query()) {
-        let msg = "jeton d'API absent ou invalide : ouvrir l'adresse affichée au lancement de `steno serve`";
+        let msg = "jeton d'API absent ou invalide : ouvrir l'adresse affichée au lancement de `khairan serve`";
         return (StatusCode::UNAUTHORIZED, Json(json!({ "error": msg }))).into_response();
     }
     next.run(req).await

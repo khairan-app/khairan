@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This repository is public: **use made-up data only** in examples. Sténo's core rules
+        This repository is public: **use made-up data only** in examples. Khairan's core rules
         are not up for change: audio never leaves the computer, the agent only reads, and
         listening never starts or stops on its own.
   - type: textarea
@@ -19,7 +19,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What Sténo could do instead.
+      description: What Khairan could do instead.
     validations:
       required: true
   - type: textarea

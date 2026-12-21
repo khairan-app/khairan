@@ -45,9 +45,9 @@ describe('audio helper state label', () => {
 
   it('is translated', () => {
     i18n.lang = 'fr';
-    expect(sidecarLabel('missing')).toBe('Module audio introuvable : lancez steno doctor');
+    expect(sidecarLabel('missing')).toBe('Module audio introuvable : lancez khairan doctor');
     i18n.lang = 'en';
-    expect(sidecarLabel('missing')).toBe('Audio helper not found: run steno doctor');
+    expect(sidecarLabel('missing')).toBe('Audio helper not found: run khairan doctor');
     expect(sidecarLabel('starting')).toBe('Starting audio…');
   });
 
@@ -92,7 +92,7 @@ describe('Live screen audio warning', () => {
   }
 
   it('shows a translated sentence, not the raw state', async () => {
-    expect(await render('missing', 'fr')).toBe('Module audio introuvable : lancez steno doctor');
+    expect(await render('missing', 'fr')).toBe('Module audio introuvable : lancez khairan doctor');
   });
 
   it('in English too', async () => {

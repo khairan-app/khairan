@@ -1,4 +1,4 @@
-//! CLI `steno` : ask · doctor · init · export · import · mcp · skill, plus outils de développement
+//! CLI `khairan` : ask · doctor · init · export · import · mcp · skill, plus outils de développement
 //! (replay, simulate, daemon) et le crochet `policy-hook` appelé par les agents.
 #![forbid(unsafe_code)]
 
@@ -170,29 +170,30 @@ enum Cmd {
     /// Exports a meeting (or all of them): the full summary in markdown, or the transcript only
     /// (txt, srt / vtt subtitles).
     Export {
-        /// Id of the meeting (`steno meetings` lists them).
+        /// Id of the meeting (`khairan meetings` lists them).
         id: Option<String>,
         /// Every meeting (needs --out).
         #[arg(long)]
         all: bool,
-        /// md (or markdown), txt, srt, vtt, or steno: a `<id>.steno` file that another Khairan user
-        /// imports with `steno import` (one meeting, never to the standard output).
+        /// md (or markdown), txt, srt, vtt, or khairan: a `<id>.khairan` file that another Khairan user
+        /// imports with `khairan import` (one meeting, never to the standard output; `steno`, the former
+        /// name, still works).
         #[arg(long, default_value = "md")]
         format: String,
-        /// With --format steno: include the transcript (private sentences and echoes are never in it).
+        /// With --format khairan: include the transcript (private sentences and echoes are never in it).
         #[arg(long)]
         transcript: bool,
-        /// With --format steno: protect the file with the password written on the first line of
+        /// With --format khairan: protect the file with the password written on the first line of
         /// this file (8 to 1,024 characters, used as typed). Never on the command line, where other
         /// programs of the computer could read it.
         #[arg(long, value_name = "FILE")]
         password_file: Option<PathBuf>,
         /// Output folder (otherwise the standard output for one meeting, the current folder for
-        /// --format steno).
+        /// --format khairan).
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Exports a project as a `.steno` file that another Khairan user imports with `steno import`:
+    /// Exports a project as a `.khairan` file that another Khairan user imports with `khairan import`:
     /// its template (no repositories, connectors, documents) and its meetings, confidential ones
     /// left out (and named on the standard error).
     ExportProject {
@@ -210,12 +211,12 @@ enum Cmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Shares several meetings, or several projects, at once: a `.zip` holding one `.steno` file per
-    /// meeting (or per project, with its meetings) that another Khairan user imports with `steno
+    /// Shares several meetings, or several projects, at once: a `.zip` holding one `.khairan` file per
+    /// meeting (or per project, with its meetings) that another Khairan user imports with `khairan
     /// import`. What cannot be shared (confidential, planned or live meetings, confidential projects)
     /// is left out and named on the standard error.
     ExportSelection {
-        /// Ids of the meetings (`steno meetings` lists them), 500 at most.
+        /// Ids of the meetings (`khairan meetings` lists them), 500 at most.
         #[arg(long, num_args = 1.., value_name = "ID", conflicts_with = "projects", required_unless_present = "projects")]
         meetings: Vec<String>,
         /// Ids of the projects, 500 at most.
@@ -233,15 +234,15 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         password_file: Option<PathBuf>,
     },
-    /// Imports a `.steno` file (a meeting or a project another Khairan user exported). A meeting
+    /// Imports a `.khairan` file (a meeting or a project another Khairan user exported). A meeting
     /// already there is left as it is, unless the file is a newer export of it and --update is given.
     /// A project file creates a new project from its template, or adds its meetings to the project
     /// already imported from a file of the same project, or to --project. With --merge-into, a
-    /// meeting file is merged into one of your meetings instead. A `.zip` of `.steno` files
-    /// (`steno export-selection`) imports each of its files the same way (its meetings into
+    /// meeting file is merged into one of your meetings instead. A `.zip` of `.khairan` files
+    /// (`khairan export-selection`) imports each of its files the same way (its meetings into
     /// --project, each project into a new one or the one already imported from it), never merged.
     Import {
-        /// The `.steno` file, a `.zip` of `.steno` files, an audio or video recording (WAV, MP3,
+        /// The `.khairan` file, a `.zip` of `.khairan` files, an audio or video recording (WAV, MP3,
         /// M4A, MP4, MOV, OGG, Opus, FLAC…), transcribed into a new meeting, or a transcript made by
         /// another tool (WebVTT `.vtt`, SubRip `.srt`, text `.txt`, Markdown `.md` for notes), or
         /// many at once: a folder of transcripts, or the CSV file Granola exports (each file or row
@@ -277,7 +278,7 @@ enum Cmd {
         #[arg(long)]
         context: Option<String>,
     },
-    /// Local read-only MCP server (stdio); `steno mcp call` runs one tool once.
+    /// Local read-only MCP server (stdio); `khairan mcp call` runs one tool once.
     Mcp {
         #[command(subcommand)]
         action: Option<McpCmd>,
@@ -289,7 +290,7 @@ enum Cmd {
         action: ListenCmd,
     },
     /// The "Khairan" skill for your agent (Claude Code, Codex…): meetings, summaries, decisions and
-    /// actions through `steno mcp`.
+    /// actions through `khairan mcp`.
     Skill {
         #[command(subcommand)]
         action: SkillCmd,
@@ -343,7 +344,7 @@ enum Cmd {
     },
     /// Core without a window: live session and job queue (event log on the standard output).
     Daemon {
-        /// Sidecar command, one word per flag (e.g. --sidecar steno --sidecar replay --sidecar
+        /// Sidecar command, one word per flag (e.g. --sidecar khairan --sidecar replay --sidecar
         /// file.jsonl).
         #[arg(long)]
         sidecar: Vec<String>,
@@ -365,12 +366,12 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum SkillCmd {
-    /// Copies the skill into the skills folders and declares the `steno` MCP server.
+    /// Copies the skill into the skills folders and declares the `khairan` MCP server.
     Install,
     /// Shows where the skill and the MCP server are installed.
     Status,
-    /// Removes the skill from the skills folders and the `steno` MCP server from the agents
-    /// (before uninstalling Khairan).
+    /// Removes the skill from the skills folders and the `khairan` MCP server (and the former `steno`
+    /// one) from the agents (before uninstalling Khairan).
     Uninstall,
 }
 
@@ -380,7 +381,7 @@ enum MeetingsCmd {
     /// is left out (a meeting being listened to or planned, an unknown id), then asks for
     /// confirmation; without a terminal on the standard input, --yes is required.
     Delete {
-        /// Ids of the meetings (`steno meetings` lists them), 1,000 at most.
+        /// Ids of the meetings (`khairan meetings` lists them), 1,000 at most.
         #[arg(required = true)]
         ids: Vec<String>,
         /// Deletes without asking for confirmation.
@@ -415,7 +416,7 @@ fn recording_sidecar() -> Option<SidecarSpec> {
     khairan_core::recording_import::installed_sidecar().map(|p| SidecarSpec { program: p.display().to_string(), args: vec![] })
 }
 
-/// `steno import <recording>`: transcribes the recording into a new meeting, with its progress on
+/// `khairan import <recording>`: transcribes the recording into a new meeting, with its progress on
 /// standard error. Ctrl+C cancels it: no meeting, no file left.
 /// The project `--project` names: its id, or its name (case-insensitive, archived ones included,
 /// the core then refusing them with its own message).
@@ -526,7 +527,7 @@ fn saved_lang() -> &'static str {
         .lang()
 }
 
-/// `steno listen` subcommands.
+/// `khairan listen` subcommands.
 #[derive(Subcommand)]
 enum ListenCmd {
     /// Prints `{"listening":…,"app_running":…}` (one JSON line).
@@ -545,7 +546,7 @@ enum ListenCmd {
     Stop,
 }
 
-/// `steno mcp` subcommands.
+/// `khairan mcp` subcommands.
 #[derive(Subcommand)]
 enum McpCmd {
     /// Runs one tool once and prints its JSON result (one line).
@@ -558,19 +559,19 @@ enum McpCmd {
     },
 }
 
-/// Exit status of `steno ask` for a request refused by design (confidential meeting or project,
+/// Exit status of `khairan ask` for a request refused by design (confidential meeting or project,
 /// local AI only, publishing outside): no answer, but nothing failed either. 2 is clap's usage
 /// error.
 const ASK_REFUSED: u8 = 3;
 
-/// `steno ask --help`: the exit statuses, for scripts.
+/// `khairan ask --help`: the exit statuses, for scripts.
 const ASK_EXIT_STATUS_HELP: &str = "\
 Exit status: 0 answer printed; 1 no answer (agent failure, request cancelled, timed out); \
 3 request refused (confidential meeting or project, local AI only, publishing); \
 130 interrupted (Ctrl+C: the request is cancelled).";
 
-/// Prints a finished request and returns the exit status of `steno ask`: success only when an
-/// answer was printed, so that `steno ask … > answer.md && …` stops otherwise.
+/// Prints a finished request and returns the exit status of `khairan ask`: success only when an
+/// answer was printed, so that `khairan ask … > answer.md && …` stops otherwise.
 fn print_request(r: &khairan_core::model::Request, lang: &str) -> std::io::Result<ExitCode> {
     let tr = |fr: &str, en: &str| khairan_core::i18n::tr(lang, fr, en);
     let code = match r.status.as_str() {
@@ -700,7 +701,7 @@ fn main() -> ExitCode {
     exit_code(runtime.block_on(run()))
 }
 
-/// Exit status of a finished command. A closed stdout (`steno meetings | head -n 1`) is not a
+/// Exit status of a finished command. A closed stdout (`khairan meetings | head -n 1`) is not a
 /// failure: the reader stopped once it had what it wanted.
 fn exit_code(res: Result<ExitCode>) -> ExitCode {
     match res {
@@ -857,13 +858,13 @@ async fn run() -> Result<ExitCode> {
                             outln!(
                                 "{}",
                                 tr(
-                                    "Autre possibilité : remplacer cette version compilée par la version précompilée vérifiée : steno update --install --prebuilt",
-                                    "Alternatively, replace this build from source with the verified prebuilt release: steno update --install --prebuilt"
+                                    "Autre possibilité : remplacer cette version compilée par la version précompilée vérifiée : khairan update --install --prebuilt",
+                                    "Alternatively, replace this build from source with the verified prebuilt release: khairan update --install --prebuilt"
                                 )
                             )?;
                         }
                     } else {
-                        outln!("{}", tr("Pour l'installer : steno update --install", "To install it: steno update --install"))?;
+                        outln!("{}", tr("Pour l'installer : khairan update --install", "To install it: khairan update --install"))?;
                     }
                 }
             }
@@ -911,7 +912,7 @@ async fn run() -> Result<ExitCode> {
         {
             // A binary file: written to a folder (the current one by default), never to stdout.
             if all {
-                bail!("--format steno exporte une seule réunion : précisez son identifiant");
+                bail!("--format khairan exporte une seule réunion : précisez son identifiant");
             }
             let id = id.context("précisez un identifiant de réunion")?;
             let password = password_file.as_deref().map(khairan_core::share::crypt::read_password_file).transpose()?;
@@ -1124,13 +1125,13 @@ async fn run() -> Result<ExitCode> {
             // `md` stays the CLI default; the core names it `markdown`.
             let format = if format == "md" { "markdown".to_string() } else { format };
             if transcript {
-                bail!("--transcript ne s'applique qu'au format steno");
+                bail!("--transcript ne s'applique qu'au format khairan");
             }
             if password_file.is_some() {
-                bail!("--password-file ne s'applique qu'au format steno");
+                bail!("--password-file ne s'applique qu'au format khairan");
             }
             if !khairan_core::export::FORMATS.contains(&format.as_str()) {
-                bail!("format non pris en charge : {format} (md, txt, srt, vtt ou steno)");
+                bail!("format non pris en charge : {format} (md, txt, srt, vtt ou khairan)");
             }
             let core = open_core(None)?;
             let ids: Vec<String> = if all {
@@ -1170,7 +1171,7 @@ async fn run() -> Result<ExitCode> {
             }
         }
         Cmd::Listen { action } => {
-            // Read-only like `steno mcp`; the app does the work.
+            // Read-only like `khairan mcp`; the app does the work.
             let lang = saved_lang();
             if let Err(err) = run_listen(action) {
                 // Nothing on stdout: a caller parses it as JSON.
@@ -1292,7 +1293,7 @@ async fn run() -> Result<ExitCode> {
         }
         Cmd::Simulate { file, speed, timeout } => simulate(file, speed, timeout).await?,
         Cmd::Serve { port, ui } => {
-            // Sidecar : KHAIRAN_SIDECAR (ex. « steno replay fichier.jsonl --speed 20 »), sinon aucun.
+            // Sidecar : KHAIRAN_SIDECAR (ex. « khairan replay fichier.jsonl --speed 20 »), sinon aucun.
             let spec = khairan_core::paths::env_var("SIDECAR").and_then(|c| {
                 let parts: Vec<String> = c.split_whitespace().map(String::from).collect();
                 parts.split_first().map(|(p, a)| SidecarSpec { program: p.clone(), args: a.to_vec() })
@@ -1348,7 +1349,7 @@ async fn run() -> Result<ExitCode> {
     Ok(code)
 }
 
-/// `steno skill install | status | uninstall`: the state of each skills folder and of the `steno`
+/// `khairan skill install | status | uninstall`: the state of each skills folder and of the `khairan`
 /// MCP server in each agent, in `lang`.
 fn print_skill_status(st: &khairan_core::agents::skill::SkillStatus, uninstall: bool, lang: &str) -> std::io::Result<()> {
     let tr = |fr: &str, en: &str| khairan_core::i18n::tr(lang, fr, en);
@@ -1383,8 +1384,8 @@ fn print_skill_status(st: &khairan_core::agents::skill::SkillStatus, uninstall: 
     for agent in &st.manual {
         let what = if uninstall {
             tr(
-                &format!("{agent} : retirez le serveur « steno » de sa configuration"),
-                &format!("{agent}: remove the “steno” server from its configuration"),
+                &format!("{agent} : retirez le serveur « khairan » (ou « steno », son ancien nom) de sa configuration"),
+                &format!("{agent}: remove the “khairan” server (or “steno”, its former name) from its configuration"),
             )
         } else {
             tr(&format!("{agent} : ajoutez « {cli} mcp » à sa configuration"), &format!("{agent}: add “{cli} mcp” to its configuration"))
@@ -1402,7 +1403,7 @@ fn one_line(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
-/// `steno import <file> --merge-into <meeting id>`: the meeting file (`plain`, decrypted) merged into
+/// `khairan import <file> --merge-into <meeting id>`: the meeting file (`plain`, decrypted) merged into
 /// `target` by the core, then what was added.
 fn merge_meeting_file(core: &Core, plain: &[u8], target: &str) -> Result<()> {
     let lang = core.settings().lang();
@@ -1423,7 +1424,7 @@ fn merge_meeting_file(core: &Core, plain: &[u8], target: &str) -> Result<()> {
     Ok(())
 }
 
-/// `steno import` of a project file (`plain`, decrypted, previewed as `preview`): into `project`
+/// `khairan import` of a project file (`plain`, decrypted, previewed as `preview`): into `project`
 /// when given, otherwise into the project already imported from a file of the same project (or
 /// the user's own, when it is not archived), otherwise into a new project made of its template.
 fn import_project_file(
@@ -1473,7 +1474,7 @@ fn import_project_file(
     Ok(())
 }
 
-/// `steno export-selection`: the items left out of the archive, and the meetings left out of its
+/// `khairan export-selection`: the items left out of the archive, and the meetings left out of its
 /// projects' files, on the standard error.
 fn print_left_out(core: &Core, share: &khairan_core::share::archive::SelectionShare) {
     use khairan_core::share::archive::{SelectedId, SelectionLeftOutReason as Why};
@@ -1507,7 +1508,7 @@ fn print_left_out(core: &Core, share: &khairan_core::share::archive::SelectionSh
     }
 }
 
-/// `steno import <archive>.zip`: what the import of each file did, then how many were imported.
+/// `khairan import <archive>.zip`: what the import of each file did, then how many were imported.
 /// Exit code 1 when a file was not imported (the others were).
 fn print_archive_import(core: &Core, done: &khairan_core::share::archive::ArchiveImportOutcome) -> Result<ExitCode> {
     use khairan_core::share::ImportStatus;
@@ -1552,7 +1553,7 @@ fn print_archive_import(core: &Core, done: &khairan_core::share::archive::Archiv
     Ok(if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-/// `steno meetings delete`: the core's bulk deletion (`Core::delete_meetings`, the one the app
+/// `khairan meetings delete`: the core's bulk deletion (`Core::delete_meetings`, the one the app
 /// uses), once the user has seen what it deletes and what it leaves out, and confirmed on a
 /// terminal unless `yes`. Without a terminal and without `yes`, nothing is deleted. Exit code 1
 /// when a meeting was left out or the user said no.
@@ -1679,11 +1680,11 @@ async fn simulate(file: PathBuf, speed: f64, timeout: u64) -> Result<()> {
             "{}",
             khairan_core::i18n::tr(
                 lang,
-                "steno simulate rejoue une réunion inventée dans tout le pipeline : sans KHAIRAN_HOME, elle irait dans \
+                "khairan simulate rejoue une réunion inventée dans tout le pipeline : sans KHAIRAN_HOME, elle irait dans \
                  vos vraies données (historique, recherche) et votre agent en rédigerait le compte rendu. Lancez-la \
                  avec `make simulate` (dossier .dev-home du dépôt, faux agent de fixtures/fake-bin) ou fixez \
                  KHAIRAN_HOME vers un dossier de test.",
-                "steno simulate replays a made-up meeting through the whole pipeline: without KHAIRAN_HOME it would land \
+                "khairan simulate replays a made-up meeting through the whole pipeline: without KHAIRAN_HOME it would land \
                  in your real data (history, search) and your agent would write its summary. Run it with \
                  `make simulate` (the repository's .dev-home folder, fake agent from fixtures/fake-bin) or set \
                  KHAIRAN_HOME to a test folder.",

@@ -1373,7 +1373,7 @@ export function createMockBackend(): Backend {
   /** Name of a project's file, as the core names it: lowercase ASCII words joined by `-`. */
   const mockProjectFileName = (p: ProjectDetail) => {
     const slug = p.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    return `${slug || `projet-${p.id}`}.steno`;
+    return `${slug || `projet-${p.id}`}.khairan`;
   };
   /** `name`, or `<stem>-2.<ext>`… when a file of the archive already has it (compared without case). */
   function uniqueName(name: string, taken: Set<string>): string {

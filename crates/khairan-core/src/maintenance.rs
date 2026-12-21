@@ -141,8 +141,8 @@ fn record_backup_failure(inner: &Inner, error: &anyhow::Error) -> Result<()> {
         inner.emit(CoreEvent::Notify {
             title: inner.tr("Sauvegarde de Khairan impossible", "Khairan could not back up its data"),
             body: inner.tr(
-                "La sauvegarde quotidienne de la base échoue (disque plein ?). Lancez « steno doctor » pour en voir la cause.",
-                "The daily backup of the database is failing (disk full?). Run “steno doctor” to see why.",
+                "La sauvegarde quotidienne de la base échoue (disque plein ?). Lancez « khairan doctor » pour en voir la cause.",
+                "The daily backup of the database is failing (disk full?). Run “khairan doctor” to see why.",
             ),
             route: None,
         });

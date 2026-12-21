@@ -4,7 +4,7 @@
 #   make deps       Linux: installs the build packages (apt, asks for sudo)
 #   make deb        Linux: Debian/Ubuntu package (target/release/bundle/deb/)
 #   make test       all tests: Rust (unit, functional, acceptance, perf), UI, e2e
-#   make test-e2e   Playwright e2e (mock + real: UI → steno serve → core → fake agent)
+#   make test-e2e   Playwright e2e (mock + real: UI → khairan serve → core → fake agent)
 #   make serve      UI + real core in a browser: the address it prints (with its API token)
 #   make dev        app in development mode (UI hot reload)
 #   make simulate   replays the sample daily through the whole pipeline (fake agent, no Mac or subscription)
@@ -27,7 +27,7 @@ DATA_DIR ?= $(HOME)/.local/share
 SIDECAR := app/src-tauri/binaries/khairan-audio-$(TRIPLE)$(EXE)
 # Local AI helper (crates/khairan-llm, llama.cpp): its Cargo binary is khairan-llm-runner, installed
 # as khairan-llm (see AGENTS.md, pitfalls). On x86-64 it is built for AVX2 CPUs (2013 and later);
-# `steno doctor` tells an older CPU apart. Apple Silicon: Metal, chosen by the crate. The same
+# `khairan doctor` tells an older CPU apart. Apple Silicon: Metal, chosen by the crate. The same
 # GGML_* variables work with MSVC on Windows: llama-cpp-sys-2 hands them to CMake as they are, and
 # ggml turns them into `/arch:AVX2` and its feature macros.
 LLM := app/src-tauri/binaries/khairan-llm-$(TRIPLE)$(EXE)
@@ -189,7 +189,7 @@ endif
 # Placeholders for `bundle.externalBin`, so that the app builds without the real helpers. On
 # Windows they are shell scripts named `.exe`: tauri-build only copies them, but Windows refuses to
 # start them (the core then reports the sidecar as not started). Run the app there with
-# KHAIRAN_SIDECAR set to the fake sidecar (`steno replay`, see `make dev`).
+# KHAIRAN_SIDECAR set to the fake sidecar (`khairan replay`, see `make dev`).
 sidecar-placeholder:
 	@mkdir -p app/src-tauri/binaries
 	@if [ ! -f $(SIDECAR) ]; then \
@@ -351,7 +351,7 @@ test-rust: sidecar-placeholder ui $(if $(filter Linux,$(UNAME)),$(SHERPA_ARCHIVE
 test-ui: ui
 	cd app/ui && npm run check && npm run test:unit
 
-# Playwright e2e: mock + real (UI → steno serve → core → fake agent → SQLite).
+# Playwright e2e: mock + real (UI → khairan serve → core → fake agent → SQLite).
 # On a fresh Mac: run `cd app/ui && npx playwright install chromium` once.
 # Playwright is called directly, as in CI: `npm run test:e2e` would build the UI and the CLI again.
 test-e2e: ui
@@ -385,8 +385,8 @@ fixtures:
 
 mcp-config:
 	@echo "To give an agent access to your meetings (read-only):"
-	@echo "  claude mcp add steno -- $(BIN_DIR)/khairan mcp"
-	@echo "  codex mcp add steno -- $(BIN_DIR)/khairan mcp"
+	@echo "  claude mcp add khairan -- $(BIN_DIR)/khairan mcp"
+	@echo "  codex mcp add khairan -- $(BIN_DIR)/khairan mcp"
 
 clean:
 	cargo clean
