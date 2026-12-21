@@ -194,7 +194,7 @@ jobs:
             echo "::error::a shared library is missing: add its package to tauri.conf.json (deb depends)"; exit 1
           fi
           # License and third-party notices (tauri.conf.json, deb files).
-          test -s /usr/share/doc/steno/copyright && test -s /usr/share/doc/steno/NOTICE.md \
+          test -s /usr/share/doc/khairan/copyright && test -s /usr/share/doc/khairan/NOTICE.md \
             || { echo "::error::the package does not install its license and NOTICE.md"; exit 1; }
           khairan-app --version && khairan-audio --version && khairan-llm --version && khairan --help >/dev/null
           echo "file=$FILE" >> "$GITHUB_OUTPUT"

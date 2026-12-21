@@ -77,7 +77,7 @@ versions, not the licenses. To list the licenses:
 
 The macOS archive (`Steno-X.Y.Z-macos-arm64.tar.gz`) carries `LICENSE` and this file at its
 top level and in `Steno.app/Contents/Resources/`. The `.deb` installs them as
-`/usr/share/doc/steno/copyright` and `/usr/share/doc/steno/NOTICE.md`.
+`/usr/share/doc/khairan/copyright` and `/usr/share/doc/khairan/NOTICE.md`.
 
 ## AI agents
 
