@@ -280,7 +280,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   chose en ligne de commande : `khairan export <id> --format khairan [--transcript]
   [--password-file <fichier>]`, `khairan import <fichier>.khairan [--update] [--merge-into <id de
   réunion>] [--password-file <fichier>]` (le mot de passe sur la première ligne du fichier, jamais
-  sur la ligne de commande). Un fichier `.steno` de Sténo 1.x s'ouvre de la même façon.
+  sur la ligne de commande). Un fichier `.steno` de Sténo 1.x s'ouvre et s'importe de la même façon, double-clic compris.
   Jamais une réunion confidentielle ; rien n'est envoyé nulle part, vous transmettez le fichier
   vous-même.
 - **Partager tout un projet** : sur la page d'un projet, « Partager le projet (fichier Khairan)… »

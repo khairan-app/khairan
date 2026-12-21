@@ -249,4 +249,35 @@ mod tests {
         files.push(paths.clone());
         assert_eq!(files.take().len(), MAX_FILES);
     }
+
+    /// Files written by Sténo 1.x (`.steno`) still open with a double-click, as `.khairan` files
+    /// do: the bundle's file association (macOS Info.plist, the Windows installer), the Linux MIME
+    /// type installed by the .deb and `make install`, and the desktop entries all name both.
+    #[test]
+    fn steno_files_from_1_x_still_open_with_the_app() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let assoc = conf["bundle"]["fileAssociations"].as_array().unwrap();
+        let exts: Vec<&str> = assoc.iter().flat_map(|a| a["ext"].as_array().unwrap().iter().filter_map(|e| e.as_str())).collect();
+        for ext in khairan_core::share::EXTENSIONS {
+            assert!(exts.contains(ext), "tauri.conf.json associates .{ext}: {exts:?}");
+        }
+        let windows: serde_json::Value = serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+        assert!(windows["bundle"].get("fileAssociations").is_none(), "the Windows config keeps the shared associations");
+        assert_eq!(
+            conf["bundle"]["linux"]["deb"]["files"]["/usr/share/mime/packages/khairan.xml"], "../../packaging/linux/khairan-mime.xml",
+            "the .deb installs the MIME types"
+        );
+        let mime = include_str!("../../../packaging/linux/khairan-mime.xml");
+        for (kind, glob) in [("application/x-khairan", "*.khairan"), ("application/x-steno", "*.steno")] {
+            assert!(mime.contains(&format!("<mime-type type=\"{kind}\">")), "MIME type {kind}");
+            assert!(mime.contains(&format!("<glob pattern=\"{glob}\"/>")), "glob {glob}");
+        }
+        for entry in
+            [include_str!("../../../packaging/linux/khairan.desktop"), include_str!("../../../packaging/linux/khairan-deb.desktop")]
+        {
+            assert!(entry.lines().any(|l| l == "MimeType=application/x-khairan;application/x-steno;"), "desktop entry MimeType");
+        }
+        let makefile = include_str!("../../../Makefile");
+        assert!(makefile.contains("khairan-mime.xml"), "make install installs the MIME types");
+    }
 }

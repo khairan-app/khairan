@@ -256,7 +256,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   only its new content is added). Same from the command line: `khairan
   export <id> --format khairan [--transcript] [--password-file <file>]`, `khairan import <file>.khairan
   [--update] [--merge-into <meeting id>] [--password-file <file>]` (the password on the file's first
-  line, never on the command line); a `.steno` file from Sténo 1.x opens the same way. Never a confidential meeting; nothing is sent anywhere, you pass
+  line, never on the command line); a `.steno` file from Sténo 1.x opens and imports the same way, a double-click included. Never a confidential meeting; nothing is sent anywhere, you pass
   the file on yourself.
 - **Share a whole project**: on a project's page, "Share the project (Khairan file)…" saves one
   `.khairan` file with the project's template (base context, format, language, settings; no
