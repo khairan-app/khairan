@@ -345,6 +345,8 @@ const theme = EditorView.baseTheme({
     fontSize: '0.92em',
     backgroundColor: 'var(--surface-2)',
   },
+  // A block's fences and language name: `--text-3` does not reach 4.5:1 on the block's background.
+  '.cm-codeblock .cm-md-dim, .cm-codeblock .cm-md-dim *': { color: 'var(--text-2)' },
   '.cm-table': { fontFamily: 'var(--mono)', fontSize: '0.92em' },
   '.cm-md-dim': { color: 'var(--text-3)' },
 });

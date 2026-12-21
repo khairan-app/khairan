@@ -7,6 +7,7 @@ import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@
 import { Language, LanguageSupport } from '@codemirror/language';
 import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { indentListItem, outdentListItem, toggleTasks } from './format';
+import { codeBlockView } from './codeBlocks';
 import { livePreview } from './livePreview';
 import { tablePreview } from './tablePreview';
 import { noteMarkdown, parseToEnd } from './noteMarkdown';
@@ -170,6 +171,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         theme,
         livePreview(o.openLink),
         tablePreview(),
+        codeBlockView(),
         EditorView.updateListener.of((u) => {
           if (silent.has(u.view)) return;
           if (u.docChanged) o.onChange();
