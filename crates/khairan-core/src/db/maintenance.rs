@@ -55,6 +55,7 @@ impl Db {
                 "memo_rewrites",
                 "memo_assists",
                 "memos",
+                "memo_folders",
                 "person_merges",
                 "project_shares",
                 "repos",

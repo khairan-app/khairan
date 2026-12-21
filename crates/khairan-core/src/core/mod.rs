@@ -17,6 +17,10 @@ mod links;
 #[cfg(test)]
 mod links_tests;
 mod meetings;
+mod memo_folders;
+pub(crate) use memo_folders::imported_folder_name;
+#[cfg(test)]
+mod memo_folders_tests;
 mod memos;
 pub(crate) use memos::MAX_BODY_BYTES;
 #[cfg(test)]

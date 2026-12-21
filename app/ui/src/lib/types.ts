@@ -106,6 +106,8 @@ export type Memo = {
   assist_pending?: boolean;
   /** RFC 3339 when pinned (#1171); absent/null when not pinned. Local presentation only. */
   pinned_at?: string | null;
+  /** The folder holding the note (#1221), one of its project's; null at the project's root. */
+  folder_id?: number | null;
 };
 
 /** Sort order of unpinned notes in `list_memo_summaries` (#1171). */
@@ -117,6 +119,8 @@ export type MemoFilter = {
   projectId?: number;
   noProject?: boolean;
   tag?: string;
+  /** The notes of this folder and of its sub-folders (#1221). */
+  folderId?: number;
   limit?: number;
   offset?: number;
   /** Keyset paging: the notes after this one in the list's order. */
@@ -151,7 +155,40 @@ export type MemoSummary = {
   pinned_at?: string | null;
   /** RFC 3339 when moved to the 30-day trash (#1169); absent/null for active notes. */
   deleted_at?: string | null;
+  /** The note's folder (`Memo.folder_id`, #1221). */
+  folder_id?: number | null;
 };
+
+/**
+ * A note folder (#1221): in one project (or « No project ») with its parent, which a sub-folder
+ * shares. It has no confidentiality of its own.
+ */
+export type MemoFolder = {
+  id: number;
+  /** null for a folder at its project's root. */
+  parent_id: number | null;
+  project_id: number | null;
+  name: string;
+  /** Order among its siblings, from 0. */
+  position: number;
+  created_at: string;
+  /** The notes directly in it (trash aside). */
+  notes: number;
+  /** The notes in it and in its sub-folders. */
+  total: number;
+};
+
+/** A project's root in the folder tree (`project_id` null: « No project »). */
+export type MemoFolderRoot = {
+  project_id: number | null;
+  /** The notes at the root, in no folder. */
+  notes: number;
+  /** Every note of the project. */
+  total: number;
+};
+
+/** `list_memo_folders`: every folder, by `position` then id, and the root of « No project » (always, first) and of each project with notes. */
+export type MemoFolderTree = { folders: MemoFolder[]; roots: MemoFolderRoot[] };
 
 /** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */
 export type MemoCursor = { updated_at: string; id: number; key?: string | null };

@@ -461,3 +461,54 @@ fn a_folder_import_reads_within_a_total_budget() {
     assert_eq!(MAX_FOLDER_TOTAL_BYTES, ZIP_LIMITS.max_total_unzipped);
     assert_eq!(load_source(path, false).unwrap().notes.iter().filter(|n| n.parsed.is_ok()).count(), 3);
 }
+
+/// Each note goes into the folder matching its path in the import (#1221), created under the
+/// chosen project, or reused when one with the same name (case aside) is already there; a note at
+/// the root of the import goes to the project's root. A zip's paths work the same way.
+#[test]
+fn imported_notes_keep_their_folders() {
+    let core = core_in_memory();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let existing = core.create_memo_folder("lectures", None, Some(cygne)).unwrap().id;
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_file(root, "Accueil.md", b"# Accueil\nBienvenue.\n");
+    write_file(root, "Lectures/Dune.md", b"# Dune\nPlanete desert.\n");
+    write_file(root, "Lectures/Romans/Fondation.md", b"# Fondation\nPsychohistoire.\n");
+    write_file(root, "Projets/Atelier/Plan.md", b"# Plan\nTrois etapes.\n");
+    let path = root.to_str().unwrap().to_owned();
+    let outcome = core.import_memos(&MemoImportRequest { path, project_id: Some(cygne), ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 4);
+    let tree = core.memo_folder_tree().unwrap();
+    let paths = core.db().memo_folder_paths().unwrap();
+    let mut names: Vec<&str> = paths.values().map(|(_, p)| p.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Projets", "Projets/Atelier", "lectures", "lectures/Romans"]);
+    assert!(tree.folders.iter().all(|f| f.project_id == Some(cygne)));
+    let folder_of = |title: &str| {
+        let m = core.list_memos(&crate::model::MemoFilter { query: Some(title.into()), ..Default::default() }).unwrap().remove(0);
+        assert_eq!(m.project_id, Some(cygne));
+        m.folder_id.map(|f| paths[&f].1.clone())
+    };
+    assert_eq!(folder_of("Accueil"), None);
+    assert_eq!(folder_of("Dune").as_deref(), Some("lectures"));
+    assert_eq!(folder_of("Fondation").as_deref(), Some("lectures/Romans"));
+    assert_eq!(folder_of("Plan").as_deref(), Some("Projets/Atelier"));
+    assert_eq!(tree.folders.iter().find(|f| f.id == existing).map(|f| (f.notes, f.total)), Some((1, 2)));
+
+    // A zip into « No project »: its top folder too.
+    let zip_path = dir.path().join("export.zip");
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut w = ::zip::ZipWriter::new(&mut buf);
+        let opts = ::zip::write::SimpleFileOptions::default();
+        w.start_file("Export/Idees/Velo.md", opts).unwrap();
+        w.write_all(b"# Velo\nRoue libre.\n").unwrap();
+        w.finish().unwrap();
+    }
+    std::fs::write(&zip_path, buf.into_inner()).unwrap();
+    let outcome = core.import_memos(&MemoImportRequest { path: zip_path.to_str().unwrap().into(), ..Default::default() }).unwrap();
+    let velo = core.memo(outcome.created[0]).unwrap();
+    assert_eq!(velo.project_id, None);
+    assert_eq!(core.db().memo_folder_paths().unwrap()[&velo.folder_id.unwrap()], (None, "Export/Idees".to_string()));
+}

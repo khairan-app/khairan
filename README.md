@@ -308,7 +308,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **History**: full-text search, decisions and actions, natural-language questions, and a
   read-only MCP server (`khairan mcp`) for your agents, which also exposes projects (status, open
   actions with their checks, standing decisions), your extracts and your notes outside meetings
-  (`list_notes`, `get_note`), and filters every tool by project.
+  (`list_notes`, `get_note`, with their folder), and filters every tool by project and notes by
+  folder.
 - **Today**: Khairan opens on "Today" (first in the sidebar, then Notes, Meetings, Projects,
   Decisions & actions, Live and Settings, ⌘1 to ⌘7). It lists the day's meetings, notes and calendar
   events in time order, with a "now" line, a field to write a note straight away, the open actions
@@ -373,7 +374,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   mcp` nor the agent sees it.
   Existing notes can be imported from `.md`, `.markdown` or `.txt` files, folders (Obsidian vaults,
   Apple Notes Markdown exports, Bear, Notion or Joplin exports) or `.zip` archives via the Notes
-  page `⋯` menu ("Import notes…"): titles, dates, tags, links between imported notes and
+  page `⋯` menu ("Import notes…"): titles, dates, tags, folders, links between imported notes and
   referenced attachments are preserved, previewed before writing anything, and re-importing the
   same files creates no duplicates (a modified file is imported as a new note, and a file whose
   note is in the Trash is imported again). A folder import reads at most 512 MB, as a `.zip`.

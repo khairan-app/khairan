@@ -338,7 +338,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Historique** : recherche plein texte, décisions et actions, questions en langage naturel,
   et serveur MCP `khairan mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
   actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors réunion
-  (`list_notes`, `get_note`), et filtre chaque outil par projet.
+  (`list_notes`, `get_note`, avec leur dossier), et filtre chaque outil par projet et les notes par
+  dossier.
 - **Aujourd’hui** : Khairan s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
   Réunions, Projets, Décisions & actions, En direct et Réglages, ⌘1 à ⌘7). Il liste dans l'ordre
   du temps les réunions, les notes et les événements du calendrier du jour, avec une ligne
@@ -414,8 +415,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   reste sur cet ordinateur : ni `khairan mcp` ni l'agent ne la voient.
   Les notes existantes s'importent depuis un fichier `.md`, `.markdown` ou `.txt`, un dossier
   (coffre Obsidian, export Markdown Notes Apple, Bear, Notion ou Joplin) ou une archive `.zip`
-  depuis le menu `⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, liens
-  entre notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un
+  depuis le menu `⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, dossiers,
+  liens entre notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un
   second import des mêmes fichiers ne crée aucun doublon (un fichier modifié est importé comme
   nouvelle note, et un fichier dont la note est dans la corbeille est importé à nouveau). Un
   import de dossier lit au plus 512 Mo, comme une archive `.zip`. Tout reste local, sans appel d'IA.

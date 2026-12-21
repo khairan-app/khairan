@@ -53,6 +53,12 @@ pub const COMMANDS: &[&str] = &[
     "set_memo_tags",
     "set_memo_pinned",
     "duplicate_memo",
+    "move_memo",
+    "list_memo_folders",
+    "create_memo_folder",
+    "rename_memo_folder",
+    "move_memo_folder",
+    "delete_memo_folder",
     "rewrite_memo",
     "accept_memo_rewrite",
     "dismiss_memo_rewrite",
@@ -471,7 +477,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
-        "create_memo" => ok(core.create_memo_as(a.memo_input()?, a.opt("writeId")?).map_err(e)?),
+        "create_memo" => ok(core.create_memo_in(a.memo_input()?, a.opt("folderId")?, a.opt("writeId")?).map_err(e)?),
         "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
         "list_trashed_memos" => ok(core.list_trashed_memos(a.opt("limit")?, a.opt("offset")?).map_err(e)?),
@@ -487,6 +493,20 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
         "set_memo_pinned" => ok(core.set_memo_pinned(a.get("id")?, a.get("pinned")?).map_err(e)?),
         "duplicate_memo" => ok(core.duplicate_memo(a.get("id")?).map_err(e)?),
+        "move_memo" => ok(core.move_memo(a.get("id")?, a.opt("folderId")?, a.opt("projectId")?).map_err(e)?),
+        "list_memo_folders" => ok(core.memo_folder_tree().map_err(e)?),
+        "create_memo_folder" => ok(core.create_memo_folder(&a.s("name")?, a.opt("parentId")?, a.opt("projectId")?).map_err(e)?),
+        "rename_memo_folder" => ok(core.rename_memo_folder(a.get("id")?, &a.s("name")?).map_err(e)?),
+        "move_memo_folder" => {
+            // A folder of thousands of notes moved to another project: blocking work.
+            let (c, id, parent, project, position) =
+                (core.clone(), a.get("id")?, a.opt("parentId")?, a.opt("projectId")?, a.opt("position")?);
+            ok(blocking(move || c.move_memo_folder(id, parent, project, position)).await?.map_err(e)?)
+        }
+        "delete_memo_folder" => {
+            let (c, id) = (core.clone(), a.get("id")?);
+            ok(blocking(move || c.delete_memo_folder(id)).await?.map_err(e)?)
+        }
         "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
         "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "dismiss_memo_rewrite" => ok(core.dismiss_memo_rewrite(a.get("id")?).map_err(e)?),

@@ -104,6 +104,21 @@ fn memo(full: bool) -> Memo {
         assist: full.then(|| memo_assist(true)),
         assist_pending: full,
         pinned_at: full.then(|| AT.into()),
+        folder_id: full.then_some(2),
+    }
+}
+
+/// A folder of notes (#1221): in a project, nested, with notes; or at the root of « No project ».
+fn memo_folder(full: bool) -> MemoFolder {
+    MemoFolder {
+        id: if full { 2 } else { 1 },
+        parent_id: full.then_some(1),
+        project_id: full.then_some(1),
+        name: if full { "Romans".into() } else { "Lectures".into() },
+        position: i64::from(full),
+        created_at: AT.into(),
+        notes: if full { 3 } else { 0 },
+        total: if full { 5 } else { 0 },
     }
 }
 
@@ -122,6 +137,7 @@ fn memo_summary(full: bool) -> MemoSummary {
         revision: if full { 3 } else { 1 },
         pinned_at: full.then(|| AT.into()),
         deleted_at: full.then(|| AT.into()),
+        folder_id: full.then_some(2),
     }
 }
 
@@ -1194,6 +1210,7 @@ fn nested_samples() -> Value {
         after: Some(memo_cursor(true)),
         created_from: some(AT),
         ranked: true,
+        folder_id: Some(2),
         sort: Some(MemoSort::Title),
         pins_first: true,
     };
@@ -1247,6 +1264,18 @@ fn nested_samples() -> Value {
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
         ),
         "MemoDeletion": pair(MemoDeletion { trashed: true }, MemoDeletion { trashed: false }),
+        "MemoFolder": pair(memo_folder(true), memo_folder(false)),
+        "MemoFolderRoot": pair(
+            MemoFolderRoot { project_id: Some(1), notes: 2, total: 7 },
+            MemoFolderRoot { project_id: None, notes: 0, total: 0 },
+        ),
+        "MemoFolderTree": pair(
+            MemoFolderTree {
+                folders: vec![memo_folder(false), memo_folder(true)],
+                roots: vec![MemoFolderRoot { project_id: None, notes: 0, total: 0 }, MemoFolderRoot { project_id: Some(1), notes: 2, total: 7 }],
+            },
+            MemoFolderTree { folders: vec![], roots: vec![] },
+        ),
         "MemoTrashPage": pair(
             MemoTrashPage { memos: vec![memo_summary(true)], total: 1 },
             MemoTrashPage { memos: vec![], total: 0 },

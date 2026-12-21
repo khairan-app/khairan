@@ -78,6 +78,12 @@ pub(super) fn has_deleted_at(c: &Connection) -> rusqlite::Result<bool> {
     c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('memos') WHERE name = 'deleted_at')", [], |r| r.get(0))
 }
 
+/// What reads a memo's folder in the database `c` (#1221): the column, or `NULL` in a database
+/// opened read-only before migration `046`.
+pub(super) fn folder_col(c: &Connection) -> rusqlite::Result<&'static str> {
+    Ok(if super::memo_folders::has_folders(c)? { "m.folder_id" } else { "NULL" })
+}
+
 /// `" AND m.deleted_at IS NULL"` when migration 045 is present, `""` on an older read-only DB.
 pub(super) fn not_deleted_m(c: &Connection) -> rusqlite::Result<&'static str> {
     Ok(if has_deleted_at(c)? { " AND m.deleted_at IS NULL" } else { "" })
@@ -90,14 +96,15 @@ pub(super) fn not_deleted_memos(c: &Connection) -> rusqlite::Result<&'static str
 
 /// `SELECT` of the columns [`memo_row`] reads, tags included (one query, no lookup per memo), from
 /// the memos `m` with their bodies. A memo without a body row reads as an empty body. `revision`:
-/// what [`revision_col`] gives; `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP).
-fn select_memos(store: MemoStore, revision: &str, pinned: &str) -> String {
+/// what [`revision_col`] gives; `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP); `folder`:
+/// what [`folder_col`] gives.
+fn select_memos(store: MemoStore, revision: &str, pinned: &str, folder: &str) -> String {
     let (body, from) = match store {
         MemoStore::Legacy => ("m.body", "memos m"),
         MemoStore::Current | MemoStore::Unfilled => ("coalesce(b.body, '')", "memos m LEFT JOIN memo_bodies b ON b.memo_id = m.id"),
     };
     format!(
-        "SELECT m.id, m.title, {body}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned} \
+        "SELECT m.id, m.title, {body}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}, {folder} \
          FROM {from}"
     )
 }
@@ -105,15 +112,15 @@ fn select_memos(store: MemoStore, revision: &str, pinned: &str) -> String {
 /// The columns [`summary_row`] reads, from the memos `m`: never a body, but for a database whose
 /// summaries are not stored yet ([`MemoStore`]). `revision`: what [`revision_col`] gives;
 /// `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP); `deleted`: `"m.deleted_at"` for
-/// trash queries or `"NULL"` for active lists.
-fn summary_cols(store: MemoStore, revision: &str, pinned: &str, deleted: &str) -> String {
+/// trash queries or `"NULL"` for active lists; `folder`: what [`folder_col`] gives.
+fn summary_cols(store: MemoStore, revision: &str, pinned: &str, deleted: &str, folder: &str) -> String {
     let lines = match store {
         MemoStore::Current => "m.first_line, m.excerpt",
         MemoStore::Unfilled => "coalesce((SELECT body FROM memo_bodies WHERE memo_id = m.id), ''), NULL",
         MemoStore::Legacy => "m.body, NULL",
     };
     format!(
-        "m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}, {deleted}"
+        "m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}, {deleted}, {folder}"
     )
 }
 
@@ -141,6 +148,7 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
             revision: r.get(10)?,
             pinned_at: r.get(11)?,
             deleted_at: r.get(12)?,
+            folder_id: r.get(13)?,
         })
     }
 }
@@ -169,6 +177,12 @@ fn memo_conditions(f: &MemoFilter, fts_joined: bool, not_deleted: &str) -> Optio
     }
     if f.no_project {
         sql.push_str(" AND m.project_id IS NULL");
+    }
+    if let Some(folder) = f.folder_id {
+        // The folder and its sub-folders: a walk of `memo_folders_parent` from the folder, then
+        // the notes of each on `memos_folder`.
+        args.push(Value::Integer(folder));
+        sql.push_str(&format!(" AND m.folder_id IN ({})", super::memo_folders::subtree_sql(args.len())));
     }
     if let Some(key) = f.tag.as_deref().and_then(filter_key) {
         args.push(Value::Text(key));
@@ -215,6 +229,7 @@ fn summaries_query(
     revision: &str,
     pinned: &str,
     not_deleted: &str,
+    folder: &str,
     cutoff: Option<PinCutoff>,
 ) -> Option<(String, Vec<Value>)> {
     let ranked = f.ranked && f.query.is_some();
@@ -241,7 +256,7 @@ fn summaries_query(
     } else {
         ("memos m", sort_order_sql(sort))
     };
-    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned, "NULL"));
+    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned, "NULL", folder));
     push_paging(f, sort, order, &mut sql, &mut args);
     Some((sql, args))
 }
@@ -347,6 +362,7 @@ fn memo_row(r: &Row<'_>) -> rusqlite::Result<Memo> {
         assist: None,
         assist_pending: false,
         pinned_at: r.get(10)?,
+        folder_id: r.get(11)?,
     })
 }
 
@@ -412,7 +428,10 @@ fn require_running(t: &rusqlite::Transaction<'_>, job: &Job) -> Result<()> {
 
 /// [`Db::update_memo`] inside the caller's transaction.
 fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
-    let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL"));
+    let summary = format!(
+        "SELECT {} FROM memos m WHERE m.id=?1",
+        summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL", "m.folder_id")
+    );
     let before = narrow(t, id)?.context("note introuvable")?;
     if change.base_revision.is_some_and(|base| base != before.revision) {
         return Err(crate::core::MemoConflict.into());
@@ -455,8 +474,23 @@ fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_
         }
         None => {}
     }
-    if let Some(project) = change.project_id {
+    // A folder takes the note to its project: the project rules (confidentiality included)
+    // apply as for any project change, then the note goes into the folder.
+    let folder_project = match change.folder_id {
+        Some(Some(f)) => {
+            let p = super::memo_folders::folder_project(t, f)?;
+            if change.project_id.is_some_and(|wanted| wanted != p) {
+                bail!("ce dossier n'est pas dans ce projet");
+            }
+            Some(p)
+        }
+        _ => None,
+    };
+    if let Some(project) = folder_project.or(change.project_id) {
         attach_memo(t, id, project)?;
+    }
+    if let Some(folder) = change.folder_id {
+        t.prepare_cached("UPDATE memos SET folder_id=?2 WHERE id=?1 AND folder_id IS NOT ?2")?.execute(rusqlite::params![id, folder])?;
     }
     if let Some(on) = change.confidential {
         links_changed |= set_memo_confidential(t, id, on)?;
@@ -470,6 +504,7 @@ fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_
     let after = if flagged.contains(&id) { narrow(t, id)?.context("note introuvable")? } else { moved };
     let changed =
         body_changed || (&before.title, before.project_id, before.confidential) != (&after.title, after.project_id, after.confidential);
+    let folder_moved = before.folder_id != after.folder_id;
     if changed {
         // One step for the whole call, whatever the project move, the confidential switch or
         // the spread raised on the way: a client that knows `before.revision` and gets this
@@ -502,6 +537,7 @@ fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_
         summary,
         MemoWrite {
             changed,
+            moved: folder_moved,
             body_changed,
             flagged_others,
             links_changed: refs_changed,
@@ -601,6 +637,8 @@ pub(crate) struct ImportedMemo<'a> {
     pub tags: &'a [String],
     pub source_path: &'a str,
     pub content_sha256: &'a str,
+    /// The folder matching its path in the import (#1221), one of `project_id`'s.
+    pub folder_id: Option<i64>,
 }
 
 /// What [`Db::update_memo`] changes; `None` leaves a field as it is.
@@ -608,8 +646,12 @@ pub(crate) struct ImportedMemo<'a> {
 pub(crate) struct MemoChange<'a> {
     pub title: Option<&'a str>,
     pub body: Option<&'a str>,
-    /// `Some(None)`: out of any project.
+    /// `Some(None)`: out of any project. A note whose project changes leaves its folder, unless
+    /// `folder_id` puts it in one of the new project's.
     pub project_id: Option<Option<i64>>,
+    /// `Some(Some(folder))`: into that folder, and into its project (#1221); `Some(None)`: out of any
+    /// folder, at the root of the note's project.
+    pub folder_id: Option<Option<i64>>,
     pub confidential: Option<bool>,
     /// The revision the change was made on: refused, nothing changed, when the note's is another
     /// ([`crate::core::MemoConflict`]). `None` changes the note whatever its revision.
@@ -621,6 +663,9 @@ pub(crate) struct MemoChange<'a> {
 pub(crate) struct MemoWrite {
     /// The note's title, body, project or flag changed (its `updated_at` moved).
     pub changed: bool,
+    /// The note's folder changed (#1221). Alone, it moves neither `updated_at` nor `revision`: a
+    /// place in the tree is not the note's content.
+    pub moved: bool,
     /// The body changed.
     pub body_changed: bool,
     /// Other notes were made confidential because they cite this one (`links::spread`).
@@ -665,11 +710,12 @@ struct Narrow {
     first_line: String,
     created_at: String,
     revision: i64,
+    folder_id: Option<i64>,
 }
 
 fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
     t.prepare_cached(&format!(
-        "SELECT title, project_id, confidential <> 0, {MEMO_CONFIDENTIAL}, first_line, created_at, revision \
+        "SELECT title, project_id, confidential <> 0, {MEMO_CONFIDENTIAL}, first_line, created_at, revision, folder_id \
          FROM memos WHERE id=?1 AND deleted_at IS NULL"
     ))?
     .query_row([id], |r| {
@@ -681,6 +727,7 @@ fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
             first_line: r.get(4)?,
             created_at: r.get(5)?,
             revision: r.get(6)?,
+            folder_id: r.get(7)?,
         })
     })
     .optional()
@@ -728,8 +775,17 @@ impl Db {
     /// ahead), when it is confidential (their jobs were cancelled with it; the new note was never
     /// public).
     pub(crate) fn insert_memo_flagging(&self, m: &NewMemo<'_>) -> Result<MemoInserted> {
+        self.insert_memo_in(m, None)
+    }
+
+    /// [`Db::insert_memo_flagging`] into `folder` (#1221), which must be one of `m.project_id`'s
+    /// (« ce dossier n'est pas dans ce projet » otherwise).
+    pub(crate) fn insert_memo_in(&self, m: &NewMemo<'_>, folder: Option<i64>) -> Result<MemoInserted> {
         let now = now_iso();
         let (id, others, cites, raised) = self.try_tx(|t| {
+            if let Some(f) = folder {
+                super::memo_folders::check_folder_in(t, f, m.project_id)?;
+            }
             let in_secret_project = match m.project_id {
                 Some(p) => {
                     let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
@@ -744,9 +800,9 @@ impl Db {
             let lines = memo_lines(m.body);
             let title_key = memo_title_key(m.title, &lines.first_line, &now);
             t.execute(
-                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key) \
-                 VALUES (?1,?2,?3,?4,?5,?5,?6,?7,?8)",
-                rusqlite::params![m.title, m.project_id, confidential, m.source, now, lines.first_line, lines.excerpt, title_key],
+                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id) \
+                 VALUES (?1,?2,?3,?4,?5,?5,?6,?7,?8,?9)",
+                rusqlite::params![m.title, m.project_id, confidential, m.source, now, lines.first_line, lines.excerpt, title_key, folder],
             )?;
             let id = t.last_insert_rowid();
             t.execute(
@@ -779,15 +835,16 @@ impl Db {
     pub(crate) fn duplicate_memo(&self, src: i64, title: &str, tags: &[String]) -> Result<MemoInserted> {
         let now = now_iso();
         let (id, others, cites, raised) = self.try_tx(|t| {
-            let found: Option<(Option<i64>, bool, String)> = t
+            let found: Option<(Option<i64>, bool, String, Option<i64>)> = t
                 .query_row(
-                    "SELECT m.project_id, m.confidential <> 0, COALESCE(b.body, '') FROM memos m \
+                    "SELECT m.project_id, m.confidential <> 0, COALESCE(b.body, ''), m.folder_id FROM memos m \
                      LEFT JOIN memo_bodies b ON b.memo_id = m.id WHERE m.id=?1 AND m.deleted_at IS NULL",
                     [src],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?;
-            let Some((project_id, flag, body)) = found else { bail!("note introuvable") };
+            // The copy goes in the same folder (#1221).
+            let Some((project_id, flag, body, folder_id)) = found else { bail!("note introuvable") };
             let in_secret_project = match project_id {
                 Some(p) => {
                     let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
@@ -800,9 +857,9 @@ impl Db {
             };
             let confidential = flag || in_secret_project;
             t.execute(
-                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key) \
-                 VALUES (?1,?2,?3,'typed',?4,?4,'','','')",
-                rusqlite::params![title, project_id, confidential, now],
+                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id) \
+                 VALUES (?1,?2,?3,'typed',?4,?4,'','','',?5)",
+                rusqlite::params![title, project_id, confidential, now, folder_id],
             )?;
             let id = t.last_insert_rowid();
             // The attachments, in the order they were added: old id -> the copy's id.
@@ -869,6 +926,9 @@ impl Db {
     pub(crate) fn insert_imported_memo(&self, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
         let imported_at = now_iso();
         self.try_tx(|t| {
+            if let Some(f) = m.folder_id {
+                super::memo_folders::check_folder_in(t, f, m.project_id)?;
+            }
             let in_secret_project = match m.project_id {
                 Some(p) => {
                     let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
@@ -883,8 +943,8 @@ impl Db {
             let lines = memo_lines(m.body);
             let title_key = memo_title_key(m.title, &lines.first_line, m.created_at);
             t.execute(
-                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key) \
-                 VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8)",
+                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id) \
+                 VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8,?9)",
                 rusqlite::params![
                     m.title,
                     m.project_id,
@@ -893,7 +953,8 @@ impl Db {
                     m.updated_at,
                     lines.first_line,
                     lines.excerpt,
-                    title_key
+                    title_key,
+                    m.folder_id
                 ],
             )?;
             let id = t.last_insert_rowid();
@@ -944,7 +1005,10 @@ impl Db {
             let not_deleted = not_deleted_m(c)?;
             let Some(mut m) = c
                 .query_row(
-                    &format!("{} WHERE m.id=?1{not_deleted}", select_memos(memo_store(c)?, revision_col(c)?, pinned_col(c)?)),
+                    &format!(
+                        "{} WHERE m.id=?1{not_deleted}",
+                        select_memos(memo_store(c)?, revision_col(c)?, pinned_col(c)?, folder_col(c)?)
+                    ),
                     [id],
                     memo_row,
                 )
@@ -1174,7 +1238,10 @@ impl Db {
             // Pins are local presentation only (#1171): never populated for `steno mcp`.
             let not_deleted = not_deleted_m(c)?;
             c.query_row(
-                &format!("{} WHERE m.id=?1{not_deleted} AND {PUBLIC_MEMO}", select_memos(memo_store(c)?, revision_col(c)?, "NULL")),
+                &format!(
+                    "{} WHERE m.id=?1{not_deleted} AND {PUBLIC_MEMO}",
+                    select_memos(memo_store(c)?, revision_col(c)?, "NULL", folder_col(c)?)
+                ),
                 [id],
                 memo_row,
             )
@@ -1229,7 +1296,7 @@ impl Db {
             let sql = format!(
                 "SELECT {} FROM memos m WHERE 1=1{conditions} AND m.pinned_at IS NOT NULL \
                  ORDER BY unixepoch(m.pinned_at) ASC, m.id ASC LIMIT ?{}",
-                summary_cols(store, revision_col(c)?, pinned, "NULL"),
+                summary_cols(store, revision_col(c)?, pinned, "NULL", folder_col(c)?),
                 args.len()
             );
             let mut st = c.prepare_cached(&sql)?;
@@ -1292,6 +1359,13 @@ impl Db {
             if updated == 0 {
                 return Ok(None);
             }
+            // Its folder is gone (deleted with its notes, #1221) or, against every write's rule, in
+            // another project: back at its project's root.
+            t.execute(
+                "UPDATE memos SET folder_id=NULL WHERE id=?1 AND folder_id IS NOT NULL \
+                 AND NOT EXISTS (SELECT 1 FROM memo_folders f WHERE f.id = memos.folder_id AND f.project_id IS memos.project_id)",
+                [id],
+            )?;
             let flagged = spread(t, &Seeds::memo(id))?;
             let raised = memos_withdrawn(t, &flagged, &[], &[])?;
             Ok(Some(Withdrawn::notes(flagged, Vec::new(), raised)))
@@ -1359,7 +1433,7 @@ impl Db {
             let sql = format!(
                 "SELECT {} FROM memos m WHERE m.deleted_at IS NOT NULL \
                  ORDER BY unixepoch(m.deleted_at) DESC, m.id DESC LIMIT ?1 OFFSET ?2",
-                summary_cols(store, revision_col(c)?, pinned_col(c)?, "m.deleted_at")
+                summary_cols(store, revision_col(c)?, pinned_col(c)?, "m.deleted_at", folder_col(c)?)
             );
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(rusqlite::params![limit, offset], summary_row(store))?;
@@ -1468,7 +1542,7 @@ impl Db {
             let store = memo_store(c)?;
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
             let sort = effective_sort(f, store);
-            let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(store, revision_col(c)?, pinned));
+            let mut sql = format!("{} WHERE 1=1{conditions}", select_memos(store, revision_col(c)?, pinned, folder_col(c)?));
             push_paging(f, sort, sort_order_sql(sort), &mut sql, &mut args);
             let mut st = c.prepare(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), memo_row)?;
@@ -1485,7 +1559,9 @@ impl Db {
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
             let not_deleted = not_deleted_m(c)?;
             let cutoff = if splits_pins(f, pinned) { pin_cutoff(c, f, not_deleted)? } else { None };
-            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned, not_deleted, cutoff) else { return Ok(Vec::new()) };
+            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned, not_deleted, folder_col(c)?, cutoff) else {
+                return Ok(Vec::new());
+            };
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
             rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
@@ -1515,13 +1591,13 @@ impl Db {
                    ORDER BY score, at DESC, m.id DESC LIMIT ?{limit_arg}) \
                  SELECT {}, h.total FROM hits h JOIN memos m ON m.id = h.id \
                  ORDER BY h.score, h.at DESC, h.id DESC",
-                summary_cols(store, revision_col(c)?, pinned, "NULL")
+                summary_cols(store, revision_col(c)?, pinned, "NULL", folder_col(c)?)
             );
             let mut st = c.prepare_cached(&sql)?;
             let read = summary_row(store);
             let mut total = 0;
             let rows = st.query_map(params_from_iter(args.iter()), |r| {
-                total = r.get(13)?;
+                total = r.get(14)?;
                 read(r)
             })?;
             let memos = rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()?;
@@ -1546,7 +1622,7 @@ impl Db {
             let not_deleted = not_deleted_m(c)?;
             c.prepare_cached(&format!(
                 "SELECT {} FROM memos m WHERE m.id=?1{not_deleted}",
-                summary_cols(store, revision_col(c)?, pinned_col(c)?, "NULL")
+                summary_cols(store, revision_col(c)?, pinned_col(c)?, "NULL", folder_col(c)?)
             ))?
             .query_row([id], summary_row(store))
             .optional()
@@ -1578,7 +1654,8 @@ mod tests {
             MemoFilter { project_id: Some(1), limit: Some(51), after: Some(after), ..Default::default() },
         ] {
             let (sql, args) =
-                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", None).unwrap();
+                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", "m.folder_id", None)
+                    .unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1627,7 +1704,8 @@ mod tests {
         let cutoffs = [None, Some(PinCutoff { at: 1_790_000_000, id: 7 })];
         for ((f, expected_index), cutoff) in cases.into_iter().flat_map(|c| cutoffs.map(|cut| (c.clone(), cut))) {
             let (sql, args) =
-                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", cutoff).unwrap();
+                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", "m.folder_id", cutoff)
+                    .unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1974,7 +2052,8 @@ mod tests {
             for after in [None, Some(after.clone())] {
                 let f = MemoFilter { limit: Some(51), after, public_only, ..Default::default() };
                 let (sql, args) =
-                    summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", None).unwrap();
+                    summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", "m.folder_id", None)
+                        .unwrap();
                 let plan: Vec<String> = db
                     .with(|c| {
                         let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;

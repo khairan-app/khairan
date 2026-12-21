@@ -480,22 +480,22 @@ export function seedMemos(): Memo[] {
   const at = (days: number, h: number, m: number) => iso(new Date(Math.min(dayAt(days, h, m).getTime(), latest)));
   return [
     {
-      id: 1, title: 'Pistes pour la réservation de salles', source: 'typed', project_id: 1, confidential: false, tags: [],
+      id: 1, title: 'Pistes pour la réservation de salles', source: 'typed', project_id: 1, folder_id: null, confidential: false, tags: [],
       body: '- Verrou de créneau : tester une file d’attente par salle.\n- Revoir le message d’erreur 409.\n',
       created_at: at(4, 9, 15), updated_at: at(2, 16, 5), revision: 3,
     },
     {
-      id: 2, title: 'Atelier du jeudi', source: 'typed', project_id: null, confidential: false, tags: ['idée'],
+      id: 2, title: 'Atelier du jeudi', source: 'typed', project_id: null, folder_id: null, confidential: false, tags: ['idée'],
       body: 'Un atelier court pour présenter la nouvelle page d’accueil à l’équipe.\n',
       created_at: at(6, 11, 0), updated_at: at(6, 11, 20), revision: 2,
     },
     {
-      id: 3, title: 'Préparer mon point individuel', source: 'typed', project_id: null, confidential: true, tags: [],
+      id: 3, title: 'Préparer mon point individuel', source: 'typed', project_id: null, folder_id: null, confidential: true, tags: [],
       body: 'Sujets à aborder : charge de travail, formation, prochain trimestre.\n',
       created_at: at(1, 18, 30), updated_at: at(1, 18, 30), revision: 1,
     },
     {
-      id: 4, title: 'Idées pour la reprise sur erreur', source: 'typed', project_id: null, confidential: false, tags: [],
+      id: 4, title: 'Idées pour la reprise sur erreur', source: 'typed', project_id: null, folder_id: null, confidential: false, tags: [],
       body: 'Voir [Daily CYGNE](steno:meeting/daily-cygne) pour le contexte.\nReprendre au dernier créneau confirmé plutôt qu’au début.\n',
       created_at: at(0, 10, 12), updated_at: at(0, 10, 12), revision: 1,
     },

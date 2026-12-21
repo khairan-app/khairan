@@ -1760,8 +1760,10 @@ fn delete_everything_empties_memo_links() {
     let m =
         db.insert_memo(&memos::NewMemo { title: "Idée", body: "Texte", project_id: None, confidential: false, source: "typed" }).unwrap();
     db.with(|c| c.execute("INSERT INTO memo_links (memo_id, kind, target) VALUES (?1, 'meeting', 'm1')", [m.id])).unwrap();
+    db.create_memo_folder("Lectures", None, None).unwrap();
     db.delete_all().unwrap();
     assert_eq!(db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_links", [], |r| r.get::<_, i64>(0))).unwrap(), 0);
+    assert_eq!(db.with(|c| c.query_row("SELECT COUNT(*) FROM memo_folders", [], |r| r.get::<_, i64>(0))).unwrap(), 0);
 }
 
 /// Every table that references a rebuilt table when 034 runs has its rows saved and put back by

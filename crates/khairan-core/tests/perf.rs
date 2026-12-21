@@ -747,6 +747,110 @@ fn fifty_thousand_notes_stay_fast() {
     });
 }
 
+/// Note folders (#1221) with 50,000 notes and about 500,000 references: the tree with its counts,
+/// a folder's page (its sub-folders included), a note moved, a folder of 5,000 notes reordered,
+/// nested elsewhere, moved to another project, then to a confidential one (its notes made
+/// confidential, and what cites them), and deleted to the trash.
+#[test]
+#[ignore]
+fn note_folders_with_fifty_thousand_notes() {
+    use khairan_core::core::{Core, CoreOptions};
+    use khairan_core::model::{MemoFilter, ProjectSettings};
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_50k_unindexed_notes(dir.path());
+    let core = Core::new(Db::open(&path).unwrap(), CoreOptions::default()).unwrap();
+    let (cygne, hublot) = (1, 2);
+    // A confidential project no note cites (one they cite would make them all confidential).
+    let phare = core.create_project("Phare").unwrap().project.id;
+    core.set_project_settings(phare, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+
+    // 200 folders out of any project, 20 with 10 sub-folders each; « Archives » and its sub-folders
+    // hold 5,000 public notes, the other ones 25,000; « Suivi » in Cygne, 1,000 of its notes.
+    let t = Instant::now();
+    let mut leaves = Vec::new();
+    let mut archives = 0;
+    for top in 0..20 {
+        let name = if top == 0 { "Archives".to_owned() } else { format!("Classeur {top}") };
+        let id = core.create_memo_folder(&name, None, None).unwrap().id;
+        if top == 0 {
+            archives = id;
+        }
+        for sub in 0..10 {
+            leaves.push(core.create_memo_folder(&format!("Intercalaire {sub}"), Some(id), None).unwrap().id);
+        }
+    }
+    let suivi = core.create_memo_folder("Suivi", None, Some(cygne)).unwrap().id;
+    {
+        // The notes are filed straight in the database: the fill is not what is measured.
+        let mut c = rusqlite::Connection::open(&path).unwrap();
+        let tx = c.transaction().unwrap();
+        let loose: Vec<i64> = tx
+            // The most recent first: as in `fifty_thousand_notes_stay_fast`, a recent note has few
+            // citers (references point to older notes), and « Archives » gets the 5,000 most recent.
+            .prepare("SELECT id FROM memos WHERE project_id IS NULL AND confidential = 0 ORDER BY id DESC LIMIT 30000")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(loose.len(), 30_000);
+        let mut set = tx.prepare("UPDATE memos SET folder_id=?2 WHERE id=?1").unwrap();
+        for (i, id) in loose.iter().enumerate() {
+            let leaf = if i < 5_000 { leaves[i / 500] } else { leaves[10 + (i - 5_000) % 190] };
+            set.execute([*id, leaf]).unwrap();
+        }
+        tx.execute(
+            &format!("UPDATE memos SET folder_id={suivi} WHERE id IN (SELECT id FROM memos WHERE project_id={cygne} LIMIT 1000)"),
+            [],
+        )
+        .unwrap();
+        drop(set);
+        tx.commit().unwrap();
+    }
+    eprintln!("fill: {:?} (201 folders, 31,000 notes filed)", t.elapsed());
+
+    let tree = best_of("list_memo_folders, 201 folders, 50,000 notes", 60, 3, || core.memo_folder_tree().unwrap());
+    let total = |tree: &khairan_core::model::MemoFolderTree, id: i64| tree.folders.iter().find(|f| f.id == id).unwrap().total;
+    assert_eq!(total(&tree, archives), 5_000);
+    let page = best_of("a folder's page with its sub-folders, 5,000 of 50,000 notes", 30, 3, || {
+        core.list_memo_summaries(&MemoFilter { folder_id: Some(archives), limit: Some(50), ..Default::default() }).unwrap()
+    });
+    assert_eq!((page.memos.len(), page.total), (50, 5_000));
+    let note = page.memos[0].id;
+    let mut to = 0;
+    best_of("a note moved to another folder, 50,000 notes", 5, 5, || {
+        to += 1;
+        core.move_memo(note, Some(leaves[to]), None).unwrap()
+    });
+    best_of("a folder of 5,000 notes reordered among its siblings", 10, 3, || {
+        core.move_memo_folder(archives, None, None, Some(0)).unwrap()
+    });
+    timed("a folder of 5,000 notes nested in another folder", 10, || {
+        core.move_memo_folder(archives, Some(leaves[199]), None, None).unwrap()
+    });
+    timed("a folder of 5,000 notes moved to another project", 250, || core.move_memo_folder(archives, None, Some(hublot), None).unwrap());
+    let secret = || -> i64 {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.query_row("SELECT count(*) FROM memos WHERE confidential = 1", [], |r| r.get(0)).unwrap()
+    };
+    let before = secret();
+    let moved = timed("a folder of 5,000 notes moved to a confidential project", 1_000, || {
+        core.move_memo_folder(archives, None, Some(phare), None).unwrap()
+    });
+    eprintln!("  {} notes made confidential, its own and those citing them", secret() - before);
+    assert_eq!((moved.project_id, moved.total), (Some(phare), 5_000));
+    assert!(
+        core.list_memo_summaries(&MemoFilter { folder_id: Some(archives), ..Default::default() })
+            .unwrap()
+            .memos
+            .iter()
+            .all(|m| m.confidential)
+    );
+    let trashed = timed("a folder of 5,000 notes deleted to the trash", 250, || core.delete_memo_folder(archives).unwrap());
+    assert_eq!(trashed, 5_000);
+    best_of("list_memo_folders after the deletion", 60, 3, || core.memo_folder_tree().unwrap());
+}
+
 // ------------------------------------------------------------------ « Cité dans » (#1094)
 
 /// « Cité dans » reads a page of citing notes from the `(kind, target)` index, and only the bodies
