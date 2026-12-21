@@ -1,5 +1,5 @@
 /* French texts of the macOS permission prompts (keys of Info.plist, which holds the same
-   French texts as a fallback). Shipped in Steno.app/Contents/Resources/fr.lproj by
+   French texts as a fallback). Shipped in Khairan.app/Contents/Resources/fr.lproj by
    `bundle.macOS.files` in tauri.conf.json; keep in sync with en.lproj/InfoPlist.strings. */
 "NSCalendarsFullAccessUsageDescription" = "Khairan lit vos réunions à venir et leurs invités pour préparer les comptes rendus et nommer les participants. Rien n’est modifié dans votre calendrier.";
 "NSCalendarsUsageDescription" = "Khairan lit vos réunions à venir et leurs invités pour préparer les comptes rendus et nommer les participants. Rien n’est modifié dans votre calendrier.";

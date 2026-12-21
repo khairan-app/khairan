@@ -457,7 +457,7 @@
         <h3 class="bh" id="rp-edit-h"><Icon name="pencil" size={15} />{t('Modifier le compte rendu')}</h3>
         <label class="lbl-p" for="rp-edit">{t('Texte (Markdown)')}</label>
         <textarea id="rp-edit" class="input" bind:value={draft} rows="24" spellcheck="true"></textarea>
-        <p class="faint small hint">{t('Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .steno et steno mcp. Les cases des actions et la page Décisions & actions ne changent pas : elles gardent ce que le compte rendu avait écrit.')}</p>
+        <p class="faint small hint">{t('Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .khairan et khairan mcp. Les cases des actions et la page Décisions & actions ne changent pas : elles gardent ce que le compte rendu avait écrit.')}</p>
       </section>
     {:else}
     <article class="report" aria-busy={busy ? 'true' : undefined} lang={reportLang(m.project_id)}>

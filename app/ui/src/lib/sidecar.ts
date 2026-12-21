@@ -9,7 +9,7 @@ export const SIDECAR_LABEL: Record<LiveState['sidecar'], string> = {
   running: tk('Audio actif'),
   starting: tk('Démarrage de l’audio…'),
   stopped: tk('Audio arrêté'),
-  missing: tk('Module audio introuvable : lancez steno doctor'),
+  missing: tk('Module audio introuvable : lancez khairan doctor'),
   error: tk('Erreur audio : voir Réglages → Son et raccourcis'),
 };
 

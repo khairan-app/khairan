@@ -188,7 +188,7 @@ export function extractMenu(
     {
       label: t('Partager en fichier Khairan…'),
       icon: 'share',
-      hint: '.steno',
+      hint: `.${SHARE_EXTENSION}`,
       action: () => void (stenoFiles.shareExtract = e),
       disabled: !!blocked || empty,
       title: blocked ?? (empty ? t('Ce passage n’est plus dans la transcription.') : t('Pour une personne qui utilise Khairan : elle l’ouvre comme une courte réunion.')),

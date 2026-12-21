@@ -80,14 +80,14 @@ class Sanitize(unittest.TestCase):
         self.assertNotIn("hidden", a.sanitize("a <!-- never closed\nsecret"))
 
     def test_links_only_to_this_repository(self):
-        own = "https://github.com/GetSteno/Steno/blob/main/CONTRIBUTING.md"
+        own = "https://github.com/khairan-app/khairan/blob/main/CONTRIBUTING.md"
         out = a.sanitize(f"See {own} and [this guide]({own}).")
         self.assertIn(f" {own} ", out)
         self.assertIn(f"[this guide]({own})", out)
         for foreign in (
             "https://evil.test/install.sh",
-            "https://github.com/GetSteno/Steno-Server",
-            "https://github.com.evil.test/GetSteno/Steno",
+            "https://github.com/khairan-app/khairan-server",
+            "https://github.com.evil.test/khairan-app/khairan",
             "www.evil.test",
         ):
             out = a.sanitize(f"Run {foreign} now, or [click]({foreign}).")
@@ -135,20 +135,20 @@ class Sanitize(unittest.TestCase):
         "HTML link, line break": '<a\nhref="//evil.test/a">click</a>',
         "HTML link, `>` in an attribute": '<a title=">" href="//evil.test/a">click</a>',
         "HTML area": '<map name="m"><area href="//evil.test/a" shape="default"></map>',
-        "own repository, then up": "[click](https://github.com/GetSteno/Steno/../../attacker/repo)",
-        "own repository, then up, bare": "see https://github.com/GetSteno/Steno/../../attacker/repo now",
-        "own repository, then up, encoded": "[click](https://github.com/GetSteno/Steno/%2e%2e/%2e%2e/attacker/repo)",
-        "own repository, then up, escaped": "[click](https://github.com/GetSteno/Steno/.\\./.\\./attacker/repo)",
+        "own repository, then up": "[click](https://github.com/khairan-app/khairan/../../attacker/repo)",
+        "own repository, then up, bare": "see https://github.com/khairan-app/khairan/../../attacker/repo now",
+        "own repository, then up, encoded": "[click](https://github.com/khairan-app/khairan/%2e%2e/%2e%2e/attacker/repo)",
+        "own repository, then up, escaped": "[click](https://github.com/khairan-app/khairan/.\\./.\\./attacker/repo)",
     }
     # What GitHub would still turn into a link elsewhere.
     LINK_SHAPES = {
-        "inline link": r"\]\((?!https://github\.com/GetSteno/Steno/)",
+        "inline link": r"\]\((?!https://github\.com/khairan-app/khairan/)",
         "definition": r"(?m)^(?:[ \t]*(?:>|[-+*]|\d+[.)]))*[ \t]*\[(?:\\.|[^\\\[\]])*\]:",
         "autolink": r"(?i)<[a-z][a-z0-9.+-]*:",
         "HTML link": r"(?i)<\s*/?\s*(?:a|area|base)\b",
         "entity": r"&(?!amp;)#?\w+;",
         "e-mail address": r"(?<![`\w.+:-])[\w.+-]+@[\w-]+\.",
-        "bare URL": r"(?<!`)(?:https?://|www\.)(?!github\.com/GetSteno/Steno/)",
+        "bare URL": r"(?<!`)(?:https?://|www\.)(?!github\.com/khairan-app/khairan/)",
     }
 
     def test_no_link_survives_in_any_form(self):
@@ -160,10 +160,10 @@ class Sanitize(unittest.TestCase):
 
     def test_own_links_stay_links(self):
         for url in (
-            "https://github.com/GetSteno/Steno",
-            "https://github.com/GetSteno/Steno/blob/main/CONTRIBUTING.md",
-            "https://github.com/GetSteno/Steno/compare/v1.0.1...v1.0.2",
-            "https://github.com/GetSteno/Steno/issues?q=is%3Aopen",
+            "https://github.com/khairan-app/khairan",
+            "https://github.com/khairan-app/khairan/blob/main/CONTRIBUTING.md",
+            "https://github.com/khairan-app/khairan/compare/v1.0.1...v1.0.2",
+            "https://github.com/khairan-app/khairan/issues?q=is%3Aopen",
         ):
             with self.subTest(url=url):
                 self.assertTrue(a.own(url))
@@ -171,11 +171,11 @@ class Sanitize(unittest.TestCase):
                 self.assertEqual(a.sanitize(f"see {url} now"), f"see {url} now")
                 self.assertEqual(a.sanitize(f"<{url}>"), f"<{url}>")
         for url in (
-            "https://github.com/GetSteno/Steno/../Steno-Server",
-            "https://github.com/GetSteno/Steno/%2E%2E/Steno-Server",
-            "https://github.com/GetSteno/Steno/..%2fSteno-Server",
-            "https://github.com/GetSteno/Steno\\..\\Steno-Server",
-            "https://github.com/GetSteno/Steno.evil.test",
+            "https://github.com/khairan-app/khairan/../khairan-server",
+            "https://github.com/khairan-app/khairan/%2E%2E/khairan-server",
+            "https://github.com/khairan-app/khairan/..%2fkhairan-server",
+            "https://github.com/khairan-app/khairan\\..\\khairan-server",
+            "https://github.com/khairan-app/khairan.evil.test",
         ):
             with self.subTest(url=url):
                 self.assertFalse(a.own(url))
@@ -194,7 +194,7 @@ class Sanitize(unittest.TestCase):
 class UserMessage(unittest.TestCase):
     def ctx(self, **extra):
         base = {
-            "repo": "GetSteno/Steno",
+            "repo": "khairan-app/khairan",
             "number": 5,
             "task": "issue",
             "kind": "issue",

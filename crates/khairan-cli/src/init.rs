@@ -1,4 +1,4 @@
-//! `steno init` : assistant de premier lancement en ligne de commande (PLAN §14).
+//! `khairan init` : assistant de premier lancement en ligne de commande (PLAN §14).
 
 use anyhow::Result;
 use khairan_core::core::Core;
@@ -116,8 +116,8 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
         outln!(
             "{}\n",
             tr(
-                "   demandés au premier lancement de Steno.app. Vérification : `steno doctor`.",
-                "   when Steno.app first starts. To check: `steno doctor`."
+                "   demandés au premier lancement de Khairan.app. Vérification : `khairan doctor`.",
+                "   when Khairan.app first starts. To check: `khairan doctor`."
             )
         )?;
     } else {
@@ -149,12 +149,12 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
             outln!(
                 "{}\n",
                 tr(
-                    "   personnalisés (Paramètres → Clavier). Vérification : `steno doctor`.",
-                    "   (Settings → Keyboard). To check: `steno doctor`."
+                    "   personnalisés (Paramètres → Clavier). Vérification : `khairan doctor`.",
+                    "   (Settings → Keyboard). To check: `khairan doctor`."
                 )
             )?;
         } else {
-            outln!("{}\n", tr("   Vérification : `steno doctor`.", "   To check: `steno doctor`."))?;
+            outln!("{}\n", tr("   Vérification : `khairan doctor`.", "   To check: `khairan doctor`."))?;
         }
     }
 
@@ -326,7 +326,7 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
         }
     };
     core.save_settings(s)?;
-    outln!("\n{}", tr("✅ Terminé. Lancez `steno doctor` pour tout vérifier.", "✅ Done. Run `steno doctor` to check everything."))?;
+    outln!("\n{}", tr("✅ Terminé. Lancez `khairan doctor` pour tout vérifier.", "✅ Done. Run `khairan doctor` to check everything."))?;
     Ok(())
 }
 

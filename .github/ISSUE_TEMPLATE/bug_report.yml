@@ -9,7 +9,7 @@ body:
         meeting content, company, customer or colleague names, personal paths, keys or tokens,
         in the text, logs or screenshots.
 
-        A security problem? Do not open an issue: see [SECURITY.md](https://github.com/GetSteno/Steno/blob/main/SECURITY.md).
+        A security problem? Do not open an issue: see [SECURITY.md](https://github.com/khairan-app/khairan/blob/main/SECURITY.md).
   - type: textarea
     id: what
     attributes:
@@ -35,8 +35,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Sténo version
-      description: "`steno --version`, or Settings → Updates."
+      label: Khairan version
+      description: "`khairan --version`, or Settings → Updates."
     validations:
       required: true
   - type: dropdown
@@ -91,8 +91,9 @@ body:
     attributes:
       label: Logs
       description: |
-        The output of `steno doctor`, and the relevant lines of `khairan.log`: in
-        `~/Library/Application Support/Steno/logs/` on macOS, `~/.local/share/Steno/logs/` on Linux.
+        The output of `khairan doctor`, and the relevant lines of `khairan.log`: in
+        `~/Library/Application Support/Khairan/logs/` on macOS, `~/.local/share/Khairan/logs/` on Linux
+        (`Steno` instead of `Khairan` for an install made before the rename).
         Read them before pasting: log lines can hold meeting titles, names or paths. Replace any
         real data with made-up values.
       render: text

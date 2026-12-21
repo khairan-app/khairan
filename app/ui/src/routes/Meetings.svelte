@@ -313,7 +313,7 @@
         <button class="btn ghost sm icon" onclick={pickRecording} title={t('Importer un enregistrement audio ou vidéo comme réunion (ou déposez le fichier sur la fenêtre)')} aria-label={t('Importer un enregistrement…')}><Icon name="mic" size={14} /></button>
         <button class="btn ghost sm icon" onclick={pickTranscript} title={t('Importer une transcription faite par un autre outil (VTT, SRT, texte, Markdown) comme réunion (ou déposez le fichier sur la fenêtre)')} aria-label={t('Importer une transcription…')}><Icon name="note" size={14} /></button>
         <button class="btn ghost sm icon" onclick={openTranscriptBatch} title={t('Importer plusieurs transcriptions : un dossier, ou un export Granola (.csv)')} aria-label={t('Importer un dossier ou un export Granola…')}><Icon name="folder" size={14} /></button>
-        <button class="btn ghost sm icon" onclick={pickStenoFile} title={t('Ouvrir une réunion, un projet ou une archive reçus en fichiers Khairan (.steno, .zip)')} aria-label={t('Ouvrir un fichier Khairan…')}><Icon name="file" size={14} /></button>
+        <button class="btn ghost sm icon" onclick={pickStenoFile} title={t('Ouvrir une réunion, un projet ou une archive reçus en fichiers Khairan (.khairan, .zip)')} aria-label={t('Ouvrir un fichier Khairan…')}><Icon name="file" size={14} /></button>
         <button class="btn ghost sm" class:on={showFilters || activeFilters > 0} onclick={() => (showFilters = !showFilters)} aria-expanded={showFilters} aria-controls="mfilters">
           {t('Filtres')}{#if activeFilters}{' · '}{activeFilters}{/if}
         </button>
