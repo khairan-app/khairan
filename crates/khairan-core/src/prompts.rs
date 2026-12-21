@@ -282,7 +282,9 @@ pub(crate) fn live_project(name: &str, actions: &[crate::model::Action], decisio
             a.text,
             a.due.as_deref().map(|d| format!(" (échéance {d})")).unwrap_or_default()
         ));
-        if let Some(c) = &a.check {
+        // A check whose run could have read a note that has since turned confidential or been
+        // deleted (`stale`, #1191) is never sent to an agent again.
+        if let Some(c) = a.check.as_ref().filter(|c| !c.stale) {
             lines.push_str(&format!(" [vérifiée par l'agent : {} — {}]", c.status, crate::text::truncate(&c.evidence, 200)));
         }
         lines.push('\n');

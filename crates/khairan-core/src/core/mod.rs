@@ -122,6 +122,9 @@ pub(crate) struct Inner {
     pub(crate) drainer: OnceLock<Drainer>,
     /// Cancellation tokens of the requests being answered.
     pub cancels: Mutex<HashMap<String, CancellationToken>>,
+    /// Cancellation tokens of the note jobs (rewrite, assistant) whose agent is running, by job id:
+    /// dismissing the proposal stops the run (see `run_scope::JobRunToken`).
+    pub(crate) job_cancels: Mutex<HashMap<i64, CancellationToken>>,
     /// Agent runs in flight (see `run_scope`).
     pub(super) runs: Mutex<run_scope::ActiveRuns>,
     /// Meetings whose immediate automatic summary waits for the user to be done with the window
@@ -546,6 +549,7 @@ impl Core {
                 owns_heartbeat: AtomicBool::new(false),
                 drainer: OnceLock::new(),
                 cancels: Mutex::new(HashMap::new()),
+                job_cancels: Mutex::new(HashMap::new()),
                 runs: Mutex::default(),
                 summary_holds: Mutex::default(),
                 post_meeting: Mutex::default(),

@@ -486,7 +486,9 @@ nice -n 10 khairan-llm generate --model <data>/models/llm/<file>.gguf --job -
   `max_tokens`, `max_json_tokens`, `temperature`, `seed`.
 - Output: the Markdown on stdout; progress events (`loaded`, `prompt`, `generated`, `done` with
   timings) as JSON lines on stderr, copied to the log. Exit code 3: the request does not fit in
-  the model's context window.
+  the model's context window. Exit code 4 (`rewrite` mode only): the rewrite reached its token
+  limit before the model ended it (one more token is sampled at the limit to tell); nothing is
+  printed, since replacing the note with a cut text would drop its end.
 - `markdown_json`: the model writes the Markdown freely; when it opens the ```` ```json ```` fence
   (searched in all the new output, a fence cut across tokens included) or stops without it, the
   helper writes the fence itself and generates the block under a grammar built from the JSON

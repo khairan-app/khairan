@@ -25,7 +25,7 @@ use crate::db::memos::SafeAssistCandidate;
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound::text::{Max, checked_block, single_line};
 use crate::local_model;
-use crate::model::{AssistActionItem, AssistLinkSuggestion, JobKind, LinkKind, Memo, MemoAssist, MemoAssistAction, Tier};
+use crate::model::{AssistActionItem, AssistLinkSuggestion, Job, JobKind, LinkKind, Memo, MemoAssist, MemoAssistAction, Tier};
 
 /// Max candidates sent to the agent for the « Link » action (keeps the prompt compact and focused).
 const MAX_LINK_CANDIDATES: usize = 80;
@@ -381,8 +381,8 @@ pub(crate) fn parse_actions_answer(raw: &str) -> Vec<AssistActionItem> {
 }
 
 /// Executes a queued `assist_memo` job for `memo_id`.
-pub(crate) async fn run(inner: &Inner, memo_id: i64, payload: &serde_json::Value) -> Result<()> {
-    let req: AssistPayload = serde_json::from_value(payload.clone()).context("charge utile d'assistance invalide")?;
+pub(crate) async fn run(inner: &Inner, job: &Job, memo_id: i64) -> Result<()> {
+    let req: AssistPayload = serde_json::from_value(job.payload.clone()).context("charge utile d'assistance invalide")?;
     let memo = inner.db.memo(memo_id)?.context("note introuvable")?;
     let source_text = match req.selection.as_deref() {
         Some(sel) if !sel.trim().is_empty() => sel.to_owned(),
@@ -418,7 +418,9 @@ pub(crate) async fn run(inner: &Inner, memo_id: i64, payload: &serde_json::Value
         ..AgentCall::new(None, Tier::Quick, String::new())
     };
     let scope = call.scope();
-    let res = inner.run_agent(call).await?;
+    // Dismissing the proposal, or asking for a new one, while it runs stops the run.
+    let token = inner.register_job_run(job.id);
+    let res = inner.run_agent_with(call, token.cancel.clone()).await?;
 
     let assist = match req.action {
         MemoAssistAction::Link => {
@@ -469,7 +471,7 @@ pub(crate) async fn run(inner: &Inner, memo_id: i64, payload: &serde_json::Value
         }
     };
 
-    inner.db.save_memo_assist(memo_id, &scope, &assist)?;
+    inner.db.save_memo_assist(memo_id, job, &scope, &assist)?;
     emit_meta(inner, memo_id);
     Ok(())
 }
@@ -496,6 +498,24 @@ mod tests {
 
     fn core() -> Core {
         Core::new(Db::open_in_memory().unwrap(), CoreOptions::default()).unwrap()
+    }
+
+    /// A claimed `assist_memo` job of `memo_id`, as the job runner hands it to [`run`].
+    fn claimed(core: &Core, memo_id: i64, payload: &serde_json::Value) -> Job {
+        core.db().enqueue_memo_job(JobKind::AssistMemo, memo_id, payload).unwrap().expect("no other assist job waits");
+        core.db().claim_job(&[JobKind::AssistMemo]).unwrap().unwrap()
+    }
+
+    /// Runs `job` to its end, as the job runner would, with the fake agent answering `answer`.
+    async fn run_to_end(core: &Core, agent: &mut crate::agents::fake::FakeAgent, job: Job, answer: &str) -> Result<()> {
+        let inner = core.inner.clone();
+        let j = job.clone();
+        let memo_id = job.memo_id.unwrap();
+        let task = tokio::spawn(async move { run(&inner, &j, memo_id).await });
+        agent.run().await.answer(answer);
+        let res = task.await.unwrap();
+        core.db().finish_job(&job, if res.is_ok() { "done" } else { "error" }, None).unwrap();
+        res
     }
 
     #[test]
@@ -692,11 +712,7 @@ mod tests {
             target_lang: None,
         })
         .unwrap();
-        let inner = core.inner.clone();
-        let task = tokio::spawn(async move { run(&inner, m.id, &payload).await });
-        let run_handle = agent.run().await;
-        run_handle.answer("Nous progressons sur Projet Phare.");
-        task.await.unwrap().unwrap();
+        run_to_end(&core, &mut agent, claimed(&core, m.id, &payload), "Nous progressons sur Projet Phare.").await.unwrap();
 
         let loaded = core.memo(m.id).unwrap();
         let assist = loaded.assist.as_ref().expect("assist proposal saved");
@@ -710,13 +726,10 @@ mod tests {
 
         // 2. Link proposal verifies candidate + quote verbatim and drops hallucinations.
         let payload = serde_json::to_value(AssistPayload { action: MemoAssistAction::Link, selection: None, target_lang: None }).unwrap();
-        let inner = core.inner.clone();
-        let task = tokio::spawn(async move { run(&inner, m.id, &payload).await });
-        let run_handle = agent.run().await;
-        run_handle.answer(&format!(
+        let answer = format!(
             r#"{{"links":[{{"quote":"Projet Phare","kind":"project","target":"{proj}"}},{{"quote":"Projet Phare","kind":"project","target":"9999"}}]}}"#
-        ));
-        task.await.unwrap().unwrap();
+        );
+        run_to_end(&core, &mut agent, claimed(&core, m.id, &payload), &answer).await.unwrap();
 
         let loaded = core.memo(m.id).unwrap();
         let assist = loaded.assist.as_ref().expect("link proposal replaced edit proposal");
@@ -727,11 +740,8 @@ mod tests {
         // 3. Extract actions proposal.
         let payload =
             serde_json::to_value(AssistPayload { action: MemoAssistAction::ExtractActions, selection: None, target_lang: None }).unwrap();
-        let inner = core.inner.clone();
-        let task = tokio::spawn(async move { run(&inner, m.id, &payload).await });
-        let run_handle = agent.run().await;
-        run_handle.answer(r#"{"actions":[{"text":"Envoyer le devis","owner":"Claire","due":"vendredi"}]}"#);
-        task.await.unwrap().unwrap();
+        let answer = r#"{"actions":[{"text":"Envoyer le devis","owner":"Claire","due":"vendredi"}]}"#;
+        run_to_end(&core, &mut agent, claimed(&core, m.id, &payload), answer).await.unwrap();
 
         let loaded = core.memo(m.id).unwrap();
         let assist = loaded.assist.as_ref().expect("actions proposal saved");
@@ -749,6 +759,7 @@ mod tests {
         // and refuses saving an in-flight answer.
         core.assist_memo(m.id, MemoAssistAction::Fix, None, None).unwrap();
         assert!(core.memo(m.id).unwrap().assist_pending);
+        let job = core.db().claim_job(&[JobKind::AssistMemo]).unwrap().unwrap();
         let scope = RunScope { notes: vec![m.id], ..Default::default() };
         let sample = MemoAssist {
             action: MemoAssistAction::Fix,
@@ -761,13 +772,63 @@ mod tests {
             agent: "claude-code".into(),
             created_at: crate::now_iso(),
         };
-        core.inner.db.save_memo_assist(m.id, &scope, &sample).unwrap();
+        core.inner.db.save_memo_assist(m.id, &job, &scope, &sample).unwrap();
         assert!(core.memo(m.id).unwrap().assist.is_some());
 
         core.update_memo(m.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
         let secret = core.memo(m.id).unwrap();
         assert!(!secret.assist_pending, "pending assist job must be cancelled");
         assert!(secret.assist.is_none(), "waiting remote assist must be removed");
-        assert!(core.inner.db.save_memo_assist(m.id, &scope, &sample).is_err());
+        assert!(core.inner.db.save_memo_assist(m.id, &job, &scope, &sample).is_err());
+    }
+
+    /// « Annuler », or a new request, while the agent writes a proposal stops the run; an answer
+    /// that still comes (an agent that does not stop) never lands over the newer request.
+    #[tokio::test]
+    async fn dismissing_or_replacing_a_running_assist_stops_it_and_drops_its_answer() {
+        use crate::agents::fake::FakeAgent;
+
+        let core = core();
+        let mut agent = FakeAgent::install(&core);
+        let m = core.create_memo(MemoInput { body: Some("On avance sur le devis.".into()), ..Default::default() }).unwrap();
+        let fix = serde_json::to_value(AssistPayload { action: MemoAssistAction::Fix, selection: None, target_lang: None }).unwrap();
+
+        let job = claimed(&core, m.id, &fix);
+        let inner = core.inner.clone();
+        let j = job.clone();
+        let task = tokio::spawn(async move { run(&inner, &j, m.id).await });
+        let handle = agent.run().await;
+        core.dismiss_memo_assist(m.id).unwrap();
+        let err = task.await.unwrap().unwrap_err();
+        assert!(crate::agents::AgentError::is_cancelled(&err), "{err:#}");
+        assert!(handle.abandoned(), "the agent run was stopped");
+        assert!(core.inner.job_cancels.lock().unwrap().is_empty());
+        let after = core.memo(m.id).unwrap();
+        assert!(after.assist.is_none() && !after.assist_pending);
+
+        // A new request while one runs stops the older run too.
+        let job = claimed(&core, m.id, &fix);
+        let inner = core.inner.clone();
+        let j = job.clone();
+        let task = tokio::spawn(async move { run(&inner, &j, m.id).await });
+        let handle = agent.run().await;
+        core.assist_memo(m.id, MemoAssistAction::Shorten, None, None).unwrap();
+        assert!(task.await.unwrap().is_err());
+        assert!(handle.abandoned(), "the older run was stopped by the newer request");
+        core.dismiss_memo_assist(m.id).unwrap();
+
+        // An agent that answers anyway: its answer is refused, the newer request stays.
+        let mut deaf = FakeAgent::install_deaf(&core);
+        let job = claimed(&core, m.id, &fix);
+        let inner = core.inner.clone();
+        let j = job.clone();
+        let task = tokio::spawn(async move { run(&inner, &j, m.id).await });
+        let handle = deaf.run().await;
+        core.assist_memo(m.id, MemoAssistAction::Shorten, None, None).unwrap();
+        handle.answer("Ancienne proposition.");
+        assert!(task.await.unwrap().is_err(), "the replaced run's answer is not saved");
+        let after = core.memo(m.id).unwrap();
+        assert!(after.assist.is_none(), "{:?}", after.assist);
+        assert!(after.assist_pending, "the newer request still waits");
     }
 }

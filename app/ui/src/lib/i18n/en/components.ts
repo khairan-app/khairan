@@ -663,6 +663,8 @@ const en: Record<string, string> = {
     'Unavailable with the local AI: choose an AI agent in Settings → AI agent.',
   'Écrivez du texte avant de solliciter votre agent.': 'Write some text before asking your agent.',
   'Le passage sélectionné a changé depuis cette proposition.': 'The selected passage has changed since this proposal.',
+  'Ce passage apparaît plusieurs fois dans la note : sélectionnez-le de nouveau et relancez l’assistant.':
+    'This passage appears several times in the note: select it again and ask the assistant again.',
   'Appliquer ces changements ?': 'Apply these changes?',
   'La note a été modifiée depuis cette proposition. Appliquer quand même ? (Vous pourrez annuler avec Ctrl+Z.)':
     'The note has changed since this proposal. Apply anyway? (You can undo with Ctrl+Z.)',

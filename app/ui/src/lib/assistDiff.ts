@@ -2,6 +2,7 @@
 // - content-anchored line-level tracked-change diff (raw Markdown, per-hunk accept/reject),
 // - safe link wrapping (skipping code blocks, inline code, and existing Markdown links),
 // - checklist formatting for extracted actions.
+import { formatAddress } from './references';
 import type { AssistActionItem, AssistLinkSuggestion } from './types';
 
 export type EditHunk =
@@ -111,22 +112,39 @@ export function buildEditedText(hunks: EditHunk[], accepted: Record<number, bool
 }
 
 /**
- * Replaces `original` with `replacement` in `body` (content-anchored, never offset-based).
- * When `isSelection` is false, replaces the whole body and reports `found = (body === original)`.
+ * Where the selected passage `original` is in `body`: at `at` (where it was selected, while the
+ * editor still knows) if it is still there, else its only occurrence. `null` when it is gone, or
+ * when it appears several times and nothing tells which one was selected (`ambiguous`): replacing
+ * the first one could change a passage the user never selected.
+ */
+export function locateSelection(body: string, original: string, at?: number): { index: number | null; ambiguous: boolean } {
+  if (!original) return { index: null, ambiguous: false };
+  if (at !== undefined && at >= 0 && body.startsWith(original, at)) return { index: at, ambiguous: false };
+  const first = body.indexOf(original);
+  if (first === -1) return { index: null, ambiguous: false };
+  if (body.indexOf(original, first + 1) !== -1) return { index: null, ambiguous: true };
+  return { index: first, ambiguous: false };
+}
+
+/**
+ * Replaces `original` with `replacement` in `body` (content-anchored: at `at` when the passage is
+ * still there, else at its only occurrence, see [`locateSelection`]). When `isSelection` is false,
+ * replaces the whole body and reports `found = (body === original)`.
  */
 export function replaceAnchored(
   body: string,
   original: string,
   replacement: string,
   isSelection: boolean,
-): { next: string; found: boolean } {
+  at?: number,
+): { next: string; found: boolean; ambiguous?: boolean } {
   if (!isSelection) {
     return { next: replacement, found: body === original };
   }
-  const idx = body.indexOf(original);
-  if (idx === -1) return { next: body, found: false };
+  const { index, ambiguous } = locateSelection(body, original, at);
+  if (index === null) return ambiguous ? { next: body, found: false, ambiguous } : { next: body, found: false };
   return {
-    next: body.slice(0, idx) + replacement + body.slice(idx + original.length),
+    next: body.slice(0, index) + replacement + body.slice(index + original.length),
     found: true,
   };
 }
@@ -152,21 +170,24 @@ function overlaps(ranges: Array<[number, number]>, start: number, end: number): 
 
 /**
  * Wraps the first unprotected occurrence of each ticked suggestion's verbatim `quote` inside
- * `original` (or the whole note) into `[quote](steno:<kind>/<target>)`.
+ * `original` (or the whole note) into `[quote](steno:<kind>/<target>)`, the address written as the
+ * core parses it (`formatAddress`: a person's name, which may hold spaces, percent-encoded). A
+ * selection is found as by [`replaceAnchored`].
  */
 export function applySelectedLinks(
   body: string,
   original: string,
   isSelection: boolean,
   links: AssistLinkSuggestion[],
-): { next: string; applied: number; found: boolean } {
+  at?: number,
+): { next: string; applied: number; found: boolean; ambiguous?: boolean } {
   let sliceStart = 0;
   let sliceEnd = body.length;
   if (isSelection) {
-    const idx = body.indexOf(original);
-    if (idx === -1) return { next: body, applied: 0, found: false };
-    sliceStart = idx;
-    sliceEnd = idx + original.length;
+    const { index, ambiguous } = locateSelection(body, original, at);
+    if (index === null) return ambiguous ? { next: body, applied: 0, found: false, ambiguous } : { next: body, applied: 0, found: false };
+    sliceStart = index;
+    sliceEnd = index + original.length;
   }
   const slice = body.slice(sliceStart, sliceEnd);
   const blocked = protectedRanges(slice);
@@ -185,7 +206,7 @@ export function applySelectedLinks(
       const end = idx + link.quote.length;
       if (!overlaps(blocked, idx, end)) {
         const label = link.quote.replaceAll(']', '\\]');
-        replacements.push({ start: idx, end, md: `[${label}](steno:${link.kind}/${link.target})` });
+        replacements.push({ start: idx, end, md: `[${label}](${formatAddress({ kind: link.kind, target: link.target })})` });
         blocked.push([idx, end]);
         seenQuotes.add(link.quote);
         break;

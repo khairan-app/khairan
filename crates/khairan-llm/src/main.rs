@@ -9,7 +9,8 @@
 //! khairan-llm --version
 //! ```
 //!
-//! Exit codes: 0 done, 3 the request does not fit in the context window, 1 any other failure.
+//! Exit codes: 0 done, 3 the request does not fit in the context window, 4 a rewrite reached its
+//! length limit before its end (never printed cut), 1 any other failure.
 
 mod engine;
 mod job;
@@ -49,11 +50,13 @@ fn run(args: &[String]) -> Result<i32> {
                     println!("{answer}");
                     Ok(0)
                 }
-                Err(e) if e.downcast_ref::<engine::ContextOverflow>().is_some() => {
-                    job::Event::Error { code: "context_overflow", message: e.to_string() }.emit();
-                    Ok(job::EXIT_CONTEXT_OVERFLOW)
-                }
-                Err(e) => Err(e),
+                Err(e) => match told_apart(&e) {
+                    Some((code, exit)) => {
+                        job::Event::Error { code, message: e.to_string() }.emit();
+                        Ok(exit)
+                    }
+                    None => Err(e),
+                },
             }
         }
         Some("info") => {
@@ -65,6 +68,17 @@ fn run(args: &[String]) -> Result<i32> {
             eprintln!("{}", usage());
             Ok(2)
         }
+    }
+}
+
+/// The failures the core tells apart: their event code and exit code.
+fn told_apart(e: &anyhow::Error) -> Option<(&'static str, i32)> {
+    if e.downcast_ref::<engine::ContextOverflow>().is_some() {
+        Some(("context_overflow", job::EXIT_CONTEXT_OVERFLOW))
+    } else if e.downcast_ref::<engine::LengthLimit>().is_some() {
+        Some(("length_limit", job::EXIT_LENGTH_LIMIT))
+    } else {
+        None
     }
 }
 
@@ -86,4 +100,20 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The core reads the exit code: a context overflow and a rewrite cut at its limit are told
+    /// apart from any other failure (`agents/local.rs`, `answer_of`).
+    #[test]
+    fn overflow_and_length_limit_have_their_own_exit_codes() {
+        let overflow = anyhow::Error::from(engine::ContextOverflow { tokens: 9_000, n_ctx: 8_192 });
+        assert_eq!(told_apart(&overflow), Some(("context_overflow", 3)));
+        let cut = anyhow::Error::from(engine::LengthLimit { max_tokens: 4_096 }).context("rewrite");
+        assert_eq!(told_apart(&cut), Some(("length_limit", 4)));
+        assert_eq!(told_apart(&anyhow::anyhow!("decode: failed")), None);
+    }
 }

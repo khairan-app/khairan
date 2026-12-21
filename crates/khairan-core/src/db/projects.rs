@@ -413,14 +413,25 @@ impl Db {
     }
 
     /// Every report of the project's meetings but the confidential ones (the export is made to be
-    /// shared), oldest first.
+    /// shared), oldest first. A stale correlation section (#1191) is stripped, as from
+    /// [`Db::public_report`].
     pub(crate) fn project_reports_for_export(&self, id: i64) -> Result<Vec<ExportedReport>> {
         self.with(|c| {
-            let mut st = c.prepare(
-                "SELECT m.title, m.started_at, COALESCE(r.markdown, '') FROM reports r JOIN meetings m ON m.id = r.meeting_id \
-                 WHERE m.project_id = ?1 AND m.confidential = 0 ORDER BY unixepoch(m.started_at)",
-            )?;
-            let rows = st.query_map([id], |r| Ok(ExportedReport { title: r.get(0)?, started_at: r.get(1)?, markdown: r.get(2)? }))?;
+            let rev = super::privacy::notes_rev(c)?;
+            let col = super::reports::report_notes_rev_col(c, "reports", "r.")?;
+            let mut st = c.prepare(&format!(
+                "SELECT m.title, m.started_at, COALESCE(r.markdown, ''), {col} FROM reports r JOIN meetings m ON m.id = r.meeting_id \
+                 WHERE m.project_id = ?1 AND m.confidential = 0 ORDER BY unixepoch(m.started_at)"
+            ))?;
+            let rows = st.query_map([id], |r| {
+                let markdown: String = r.get(2)?;
+                let stale = r.get::<_, Option<i64>>(3)?.is_some_and(|at| at != rev);
+                Ok(ExportedReport {
+                    title: r.get(0)?,
+                    started_at: r.get(1)?,
+                    markdown: if stale { crate::report::remove_section(&markdown, crate::correlate::SECTION) } else { markdown },
+                })
+            })?;
             rows.collect()
         })
     }

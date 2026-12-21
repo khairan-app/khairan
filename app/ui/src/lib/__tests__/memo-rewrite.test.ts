@@ -177,6 +177,29 @@ describe('MemoEditor « Reformuler » (#1084)', () => {
     expect(bodyView().state.doc.toString()).toBe('Texte modifié depuis.');
   });
 
+  it('asks confirmation before replacing when keys typed since the proposal are not saved yet', async () => {
+    mocks.getMemo.mockResolvedValue(
+      baseMemo({
+        rewrite: { body: 'Première phrase avec majuscule.', base_revision: 1, agent: 'local', created_at: '2026-12-20T10:01:00Z' },
+      }),
+    );
+    component = mount(MemoEditor, { target, props: { id: 12 } });
+    await settle();
+
+    // Same revision as the proposal, but the last keys are still waiting for the autosave.
+    const view = bodyView();
+    view.dispatch({ changes: { from: view.state.doc.length, insert: ' et la fin' }, userEvent: 'input' });
+    flushSync();
+    target.querySelector<HTMLButtonElement>('[data-memo-rewrite-accept]')!.click();
+    await settle();
+
+    expect(dialogs.current).not.toBeNull();
+    expect(bodyView().state.doc.toString()).toBe('premiere phrase sans majuscule et la fin');
+    dialogs.current?.resolve(false);
+    await settle();
+    expect(bodyView().state.doc.toString()).toBe('premiere phrase sans majuscule et la fin');
+  });
+
   it('dismisses the proposal on Cancel without altering the note body', async () => {
     mocks.getMemo.mockResolvedValue(
       baseMemo({

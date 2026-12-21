@@ -370,6 +370,146 @@ fn memo_rewrite_pending(c: &Connection, memo_id: i64) -> rusqlite::Result<bool> 
         .query_row(rusqlite::params![memo_id, JobKind::RewriteMemo], |r| r.get(0))
 }
 
+/// What dismissing a note's waiting AI proposal did.
+#[derive(Debug, Default)]
+pub(crate) struct Dismissed {
+    /// A proposal or a job was removed.
+    pub changed: bool,
+    /// The jobs that were running: their runs are to be stopped.
+    pub running: Vec<i64>,
+}
+
+/// Deletes the waiting proposal of `memo_id` from `table` (`memo_rewrites` or `memo_assists`) and
+/// cancels its pending and running `kind` jobs.
+fn dismiss_proposal(t: &rusqlite::Transaction<'_>, memo_id: i64, table: &str, kind: JobKind) -> Result<Dismissed> {
+    let exists: bool = t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1 AND deleted_at IS NULL)", [memo_id], |r| r.get(0))?;
+    if !exists {
+        bail!("note introuvable");
+    }
+    let deleted = t.execute(&format!("DELETE FROM {table} WHERE memo_id=?1"), [memo_id])?;
+    let running = t
+        .prepare_cached("SELECT id FROM jobs WHERE memo_id=?1 AND type=?2 AND status='running'")?
+        .query_map(rusqlite::params![memo_id, kind], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    let cancelled = t.execute(
+        "UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running')",
+        rusqlite::params![memo_id, kind],
+    )?;
+    Ok(Dismissed { changed: deleted > 0 || cancelled > 0, running })
+}
+
+/// Refuses to save what `job` wrote unless this run of it is still running: the user dismissed its
+/// proposal or asked for a new one meanwhile (the row was cancelled), or another run took it over.
+fn require_running(t: &rusqlite::Transaction<'_>, job: &Job) -> Result<()> {
+    let running: bool = t
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM jobs WHERE id=?1 AND claim IS ?2 AND status='running')")?
+        .query_row(rusqlite::params![job.id, job.claim], |r| r.get(0))?;
+    if !running {
+        return Err(crate::agents::AgentError::Cancelled.into());
+    }
+    Ok(())
+}
+
+/// [`Db::update_memo`] inside the caller's transaction.
+fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
+    let summary = format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL"));
+    let before = narrow(t, id)?.context("note introuvable")?;
+    if change.base_revision.is_some_and(|base| base != before.revision) {
+        return Err(crate::core::MemoConflict.into());
+    }
+    // The body first: a note may drop its last confidential reference and go public in the
+    // same call. Neither the body nor the title is rewritten with the same value: the
+    // full-text index would be updated for nothing.
+    let mut body_changed = false;
+    let mut links_changed = false;
+    let mut refs_changed = false;
+    let mut lines = None;
+    if let Some(body) = change.body {
+        body_changed = t
+            .prepare_cached("SELECT body IS NOT ?2 FROM memo_bodies WHERE memo_id=?1")?
+            .query_row(rusqlite::params![id, body], |r| r.get::<_, bool>(0))
+            .optional()?
+            .unwrap_or(true);
+        if body_changed {
+            write_body(t, id, body)?;
+            links_changed = reindex_links(t, id, body)?.changed;
+            refs_changed = links_changed;
+            lines = Some(memo_lines(body));
+        }
+    }
+    // The summary columns follow the title and the body.
+    let title = change.title.unwrap_or(&before.title);
+    match &lines {
+        Some(lines) => {
+            let title_key = memo_title_key(title, &lines.first_line, &before.created_at);
+            // An edit past the first lines leaves the summary as it is: not rewritten.
+            t.prepare_cached(
+                "UPDATE memos SET title=?2, first_line=?3, excerpt=?4, title_key=?5 \
+                     WHERE id=?1 AND NOT (title=?2 AND first_line=?3 AND excerpt=?4 AND title_key=?5)",
+            )?
+            .execute(rusqlite::params![id, title, lines.first_line, lines.excerpt, title_key])?;
+        }
+        None if title != before.title => {
+            let title_key = memo_title_key(title, &before.first_line, &before.created_at);
+            t.prepare_cached("UPDATE memos SET title=?2, title_key=?3 WHERE id=?1")?.execute(rusqlite::params![id, title, title_key])?;
+        }
+        None => {}
+    }
+    if let Some(project) = change.project_id {
+        attach_memo(t, id, project)?;
+    }
+    if let Some(on) = change.confidential {
+        links_changed |= set_memo_confidential(t, id, on)?;
+    }
+    let moved = narrow(t, id)?.context("note introuvable")?;
+    // Flags only go up, and every other change of what the spread reads (a meeting, a
+    // project) runs it in its own transaction: without a new reference and without this
+    // note becoming confidential, it would flag nothing.
+    let became_secret = (!before.confidential && moved.confidential) || (!before.secret && moved.secret);
+    let flagged = if links_changed || became_secret { spread(t, &Seeds::memo(id))? } else { Vec::new() };
+    let after = if flagged.contains(&id) { narrow(t, id)?.context("note introuvable")? } else { moved };
+    let changed =
+        body_changed || (&before.title, before.project_id, before.confidential) != (&after.title, after.project_id, after.confidential);
+    if changed {
+        // One step for the whole call, whatever the project move, the confidential switch or
+        // the spread raised on the way: a client that knows `before.revision` and gets this
+        // one back knows no other write came in between.
+        t.prepare_cached("UPDATE memos SET updated_at=?2, revision=?3 WHERE id=?1")?.execute(rusqlite::params![
+            id,
+            now_iso(),
+            before.revision + 1
+        ])?;
+    }
+    let summary = t.prepare_cached(&summary)?.query_row([id], summary_row(MemoStore::Current))?;
+    // What turned confidential: the notes the spread flagged, and this one when its switch or
+    // its project made it so (the spread only flags a note through what it cites).
+    let flagged_others = flagged.iter().any(|&f| f != id);
+    let mut made = flagged;
+    if became_secret && !made.contains(&id) {
+        made.push(id);
+    }
+    // This note could not have been read by an agent if it was confidential already (its
+    // project's flag included), or had no text before the change (it may have just got some).
+    let unread = if made.contains(&id)
+        && (before.secret || (before.title.trim().is_empty() && before.first_line.is_empty() && !memo_has_text(t, id)?))
+    {
+        vec![id]
+    } else {
+        Vec::new()
+    };
+    let raised = memos_withdrawn(t, &made, &[], &unread)?;
+    Ok((
+        summary,
+        MemoWrite {
+            changed,
+            body_changed,
+            flagged_others,
+            links_changed: refs_changed,
+            withdrawn: Withdrawn::notes(made, Vec::new(), raised),
+        },
+    ))
+}
+
 /// Whether the database has migration 043 (`memo_assists`): always true when opened to write,
 /// checked on a read-only database (`steno mcp`).
 fn has_memo_assists(c: &Connection) -> rusqlite::Result<bool> {
@@ -826,16 +966,19 @@ impl Db {
 
     /// Saves a waiting AI rewrite proposal for `memo_id` (#1084), replacing any older proposal,
     /// only if `scope` is still readable (dropped atomically if the note turned confidential during
-    /// a remote run or was deleted).
+    /// a remote run or was deleted) and `job`, the run that wrote it, is still running: a proposal
+    /// the user dismissed, or replaced by a newer request, while it was being written is dropped.
     pub(crate) fn save_memo_rewrite(
         &self,
         memo_id: i64,
+        job: &Job,
         scope: &crate::core::RunScope,
         body: &str,
         base_revision: i64,
         agent: &str,
     ) -> Result<()> {
         self.try_tx(|t| {
+            require_running(t, job)?;
             super::privacy::require_readable(t, scope)?;
             t.execute(
                 "INSERT INTO memo_rewrites (memo_id, body, base_revision, agent, created_at) VALUES (?1,?2,?3,?4,?5) \
@@ -848,44 +991,42 @@ impl Db {
     }
 
     /// Removes the waiting rewrite proposal of `memo_id` and cancels any pending or running
-    /// `rewrite_memo` job for it. Returns whether a proposal or job was removed.
-    pub(crate) fn dismiss_memo_rewrite(&self, memo_id: i64) -> Result<bool> {
-        self.try_tx(|t| {
-            let exists: bool =
-                t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1 AND deleted_at IS NULL)", [memo_id], |r| r.get(0))?;
-            if !exists {
-                bail!("note introuvable");
-            }
-            let deleted = t.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [memo_id])?;
-            let cancelled = t.execute(
-                "UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running')",
-                rusqlite::params![memo_id, JobKind::RewriteMemo],
-            )?;
-            Ok(deleted > 0 || cancelled > 0)
-        })
+    /// `rewrite_memo` job for it. The core stops the runs of the jobs it returns as running
+    /// ([`Dismissed::running`]); their answer could no longer be saved anyway ([`Db::save_memo_rewrite`]).
+    pub(crate) fn dismiss_memo_rewrite(&self, memo_id: i64) -> Result<Dismissed> {
+        self.try_tx(|t| dismiss_proposal(t, memo_id, "memo_rewrites", JobKind::RewriteMemo))
     }
 
     /// Applies the waiting rewrite proposal of `memo_id` to the note's body and removes the
-    /// proposal in one transaction. Refuses with [`crate::core::MemoConflict`] when `base_revision`
-    /// is given and differs from the note's current revision (#1152).
+    /// proposal, in one transaction. Refuses with [`crate::core::MemoConflict`], nothing changed,
+    /// when the note was edited since the proposal was written (its `base_revision` is no longer
+    /// the note's revision: the proposal would overwrite those edits), or when `base_revision` is
+    /// given and differs from the note's revision (#1152).
     pub(crate) fn accept_memo_rewrite(&self, memo_id: i64, base_revision: Option<i64>) -> Result<(MemoSummary, MemoWrite)> {
-        let proposed = self.with(|c| load_memo_rewrite(c, memo_id))?.context("aucune reformulation en attente")?;
-        let change = MemoChange { body: Some(&proposed.body), base_revision, ..Default::default() };
-        let res = self.update_memo(memo_id, &change)?;
-        self.with(|c| c.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [memo_id]))?;
-        Ok(res)
+        self.try_tx(|t| {
+            let proposed = load_memo_rewrite(t, memo_id)?.context("aucune reformulation en attente")?;
+            if base_revision.is_some_and(|base| base != proposed.base_revision) {
+                return Err(crate::core::MemoConflict.into());
+            }
+            let change = MemoChange { body: Some(&proposed.body), base_revision: Some(proposed.base_revision), ..Default::default() };
+            let res = update_memo_in(t, memo_id, &change)?;
+            t.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [memo_id])?;
+            Ok(res)
+        })
     }
 
     /// Saves a waiting ✨ agent proposal for `memo_id` (#1101, D-017), replacing any older proposal,
     /// only if `scope` is still readable (dropped atomically if the note turned confidential or
-    /// was deleted while the agent ran).
-    pub(crate) fn save_memo_assist(&self, memo_id: i64, scope: &crate::core::RunScope, assist: &MemoAssist) -> Result<()> {
+    /// was deleted while the agent ran) and `job`, the run that wrote it, is still running (see
+    /// [`Db::save_memo_rewrite`]).
+    pub(crate) fn save_memo_assist(&self, memo_id: i64, job: &Job, scope: &crate::core::RunScope, assist: &MemoAssist) -> Result<()> {
         let payload_json = serde_json::to_string(&StoredAssistPayload {
             text: assist.text.clone(),
             links: assist.links.clone(),
             actions: assist.actions.clone(),
         })?;
         self.try_tx(|t| {
+            require_running(t, job)?;
             super::privacy::require_readable(t, scope)?;
             t.execute(
                 "INSERT INTO memo_assists (memo_id, action, selection, original, payload_json, base_revision, agent, created_at) \
@@ -909,21 +1050,9 @@ impl Db {
     }
 
     /// Removes the waiting ✨ assist proposal of `memo_id` and cancels any pending or running
-    /// `assist_memo` job for it. Returns whether a proposal or job was removed.
-    pub(crate) fn dismiss_memo_assist(&self, memo_id: i64) -> Result<bool> {
-        self.try_tx(|t| {
-            let exists: bool =
-                t.query_row("SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1 AND deleted_at IS NULL)", [memo_id], |r| r.get(0))?;
-            if !exists {
-                bail!("note introuvable");
-            }
-            let deleted = t.execute("DELETE FROM memo_assists WHERE memo_id=?1", [memo_id])?;
-            let cancelled = t.execute(
-                "UPDATE jobs SET status='cancelled' WHERE memo_id=?1 AND type=?2 AND status IN ('pending','running')",
-                rusqlite::params![memo_id, JobKind::AssistMemo],
-            )?;
-            Ok(deleted > 0 || cancelled > 0)
-        })
+    /// `assist_memo` job for it (see [`Db::dismiss_memo_rewrite`]).
+    pub(crate) fn dismiss_memo_assist(&self, memo_id: i64) -> Result<Dismissed> {
+        self.try_tx(|t| dismiss_proposal(t, memo_id, "memo_assists", JobKind::AssistMemo))
     }
 
     /// Safe public link candidates for the ✨ « Link » action (#1101):
@@ -1120,106 +1249,7 @@ impl Db {
     /// summarized and reindexed only when it differs; the confidentiality spread runs only when the
     /// references changed or the note became confidential (`links::spread`).
     pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
-        let summary =
-            format!("SELECT {} FROM memos m WHERE m.id=?1", summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL"));
-        self.try_tx(|t| {
-            let before = narrow(t, id)?.context("note introuvable")?;
-            if change.base_revision.is_some_and(|base| base != before.revision) {
-                return Err(crate::core::MemoConflict.into());
-            }
-            // The body first: a note may drop its last confidential reference and go public in the
-            // same call. Neither the body nor the title is rewritten with the same value: the
-            // full-text index would be updated for nothing.
-            let mut body_changed = false;
-            let mut links_changed = false;
-            let mut refs_changed = false;
-            let mut lines = None;
-            if let Some(body) = change.body {
-                body_changed = t
-                    .prepare_cached("SELECT body IS NOT ?2 FROM memo_bodies WHERE memo_id=?1")?
-                    .query_row(rusqlite::params![id, body], |r| r.get::<_, bool>(0))
-                    .optional()?
-                    .unwrap_or(true);
-                if body_changed {
-                    write_body(t, id, body)?;
-                    links_changed = reindex_links(t, id, body)?.changed;
-                    refs_changed = links_changed;
-                    lines = Some(memo_lines(body));
-                }
-            }
-            // The summary columns follow the title and the body.
-            let title = change.title.unwrap_or(&before.title);
-            match &lines {
-                Some(lines) => {
-                    let title_key = memo_title_key(title, &lines.first_line, &before.created_at);
-                    // An edit past the first lines leaves the summary as it is: not rewritten.
-                    t.prepare_cached(
-                        "UPDATE memos SET title=?2, first_line=?3, excerpt=?4, title_key=?5 \
-                         WHERE id=?1 AND NOT (title=?2 AND first_line=?3 AND excerpt=?4 AND title_key=?5)",
-                    )?
-                    .execute(rusqlite::params![id, title, lines.first_line, lines.excerpt, title_key])?;
-                }
-                None if title != before.title => {
-                    let title_key = memo_title_key(title, &before.first_line, &before.created_at);
-                    t.prepare_cached("UPDATE memos SET title=?2, title_key=?3 WHERE id=?1")?
-                        .execute(rusqlite::params![id, title, title_key])?;
-                }
-                None => {}
-            }
-            if let Some(project) = change.project_id {
-                attach_memo(t, id, project)?;
-            }
-            if let Some(on) = change.confidential {
-                links_changed |= set_memo_confidential(t, id, on)?;
-            }
-            let moved = narrow(t, id)?.context("note introuvable")?;
-            // Flags only go up, and every other change of what the spread reads (a meeting, a
-            // project) runs it in its own transaction: without a new reference and without this
-            // note becoming confidential, it would flag nothing.
-            let became_secret = (!before.confidential && moved.confidential) || (!before.secret && moved.secret);
-            let flagged = if links_changed || became_secret { spread(t, &Seeds::memo(id))? } else { Vec::new() };
-            let after = if flagged.contains(&id) { narrow(t, id)?.context("note introuvable")? } else { moved };
-            let changed = body_changed
-                || (&before.title, before.project_id, before.confidential) != (&after.title, after.project_id, after.confidential);
-            if changed {
-                // One step for the whole call, whatever the project move, the confidential switch or
-                // the spread raised on the way: a client that knows `before.revision` and gets this
-                // one back knows no other write came in between.
-                t.prepare_cached("UPDATE memos SET updated_at=?2, revision=?3 WHERE id=?1")?.execute(rusqlite::params![
-                    id,
-                    now_iso(),
-                    before.revision + 1
-                ])?;
-            }
-            let summary = t.prepare_cached(&summary)?.query_row([id], summary_row(MemoStore::Current))?;
-            // What turned confidential: the notes the spread flagged, and this one when its switch or
-            // its project made it so (the spread only flags a note through what it cites).
-            let flagged_others = flagged.iter().any(|&f| f != id);
-            let mut made = flagged;
-            if became_secret && !made.contains(&id) {
-                made.push(id);
-            }
-            // This note could not have been read by an agent if it was confidential already (its
-            // project's flag included), or had no text before the change (it may have just got some).
-            let unread = if made.contains(&id)
-                && (before.secret || (before.title.trim().is_empty() && before.first_line.is_empty() && !memo_has_text(t, id)?))
-            {
-                vec![id]
-            } else {
-                Vec::new()
-            };
-            let raised = memos_withdrawn(t, &made, &[], &unread)?;
-            Ok((
-                summary,
-                MemoWrite {
-                    changed,
-                    body_changed,
-                    flagged_others,
-                    links_changed: refs_changed,
-                    withdrawn: Withdrawn::notes(made, Vec::new(), raised),
-                },
-            ))
-        })
+        self.try_tx(|t| update_memo_in(t, id, change))
     }
 
     /// Moves an active memo to the 30-day trash (#1169, D-018), or permanently deletes it at once

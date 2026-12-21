@@ -448,14 +448,30 @@
   const assistDisabled = $derived(startingAssist || assistPending || !hasBody || confidential || capabilities.local_only);
   const assistStale = $derived(!!assist && !!memo && assist.base_revision !== memo.revision);
 
+  /**
+   * Where the passage sent to the assistant was selected, while this editor is open: a passage that
+   * appears several times is changed where it was selected, not at its first occurrence.
+   */
+  let assistSelection: { memoId: number; text: string; at: number } | null = null;
+  function assistAt(a: MemoAssist): number | undefined {
+    const s = assistSelection;
+    return s && s.memoId === saver.id && s.text === a.original ? s.at : undefined;
+  }
+
   async function requestAssist(action: MemoAssistAction, targetLang?: string) {
     if (assistDisabled || startingAssist) return;
     const rawSelection = bodyEditor?.getSelection() ?? '';
     const selection = rawSelection.trim().length > 0 ? rawSelection : undefined;
+    const from = selection ? (bodyEditor?.getSelectionStart() ?? null) : null;
     startingAssist = true;
     try {
       await saver.save();
       if (destroyed || saver.id === null) return;
+      // The core keeps the selection trimmed: so does its position.
+      assistSelection =
+        selection && from !== null
+          ? { memoId: saver.id, text: selection.trim(), at: from + selection.length - selection.trimStart().length }
+          : null;
       const m = await api.assistMemo(saver.id, action, { selection, targetLang });
       if (destroyed) return;
       assist = m.assist ?? null;
@@ -471,9 +487,13 @@
     if (!assist || saver.id === null || !bodyEditor) return;
     const isSel = !!assist.selection;
     const current = bodyText();
-    const { next, found } = replaceAnchored(current, assist.original, edited, isSel);
+    const { next, found, ambiguous } = replaceAnchored(current, assist.original, edited, isSel, assistAt(assist));
     if (isSel && !found) {
-      toast(t('Le passage sélectionné a changé depuis cette proposition.'));
+      toast(
+        ambiguous
+          ? t('Ce passage apparaît plusieurs fois dans la note : sélectionnez-le de nouveau et relancez l’assistant.')
+          : t('Le passage sélectionné a changé depuis cette proposition.'),
+      );
       return;
     }
     if (!isSel && (assistStale || !found)) {
@@ -498,9 +518,14 @@
 
   async function applyAssistLinks(selected: AssistLinkSuggestion[]) {
     if (!assist || saver.id === null || !bodyEditor || selected.length === 0) return;
-    const { next, applied, found } = applySelectedLinks(bodyText(), assist.original, !!assist.selection, selected);
+    const at = assistAt(assist);
+    const { next, applied, found, ambiguous } = applySelectedLinks(bodyText(), assist.original, !!assist.selection, selected, at);
     if (!found) {
-      toast(t('Le passage sélectionné a changé depuis cette proposition.'));
+      toast(
+        ambiguous
+          ? t('Ce passage apparaît plusieurs fois dans la note : sélectionnez-le de nouveau et relancez l’assistant.')
+          : t('Le passage sélectionné a changé depuis cette proposition.'),
+      );
       return;
     }
     if (applied === 0) {
@@ -569,7 +594,8 @@
 
   async function acceptRewrite() {
     if (!rewrite || saver.id === null || !bodyEditor) return;
-    if (rewriteStale) {
+    // Edited since the proposal was written, saved or not (the last keys typed may not be saved yet).
+    if (rewriteStale || !saver.unchangedSince(rewrite.base_revision)) {
       const ok = await confirmDialog({
         title: t('Remplacer par la reformulation ?'),
         message: t('La note a été modifiée depuis cette reformulation. Remplacer quand même ? (Vous pourrez annuler avec Ctrl+Z.)'),
