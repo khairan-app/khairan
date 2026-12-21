@@ -35,6 +35,8 @@
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
   import { i18n, t, tn } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
+  import { placeOptions } from '../../lib/memoFolders';
+  import { memoFolders, useFolders } from '../../lib/memoFolders.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import Backlinks from '../../lib/components/Backlinks.svelte';
   import MemoAttachments from '../../lib/components/MemoAttachments.svelte';
@@ -68,12 +70,15 @@
     id,
     oncreated,
     project = null,
+    folder = null,
     focusEnd = false,
     initialFind = '',
   }: {
     id: number | null;
     oncreated?: (id: number) => void;
     project?: number | null;
+    /** A new note's folder (`/notes/new?folder=<id>`, #1221): its project comes with it. */
+    folder?: number | null;
     focusEnd?: boolean;
     /** Query carried from global Search (`/notes/<id>?find=...`) to jump to the first match (#1174). */
     initialFind?: string;
@@ -104,8 +109,19 @@
   // `project` (from `/notes/new?project=<id>`) counts only for an active project we know: a stale
   // or pasted id would make the core refuse the note. It applies once the projects are loaded.
   let chosenProject = $state<number | null | undefined>(undefined);
-  const wantedProject = $derived(project !== null && projects.list.some((p) => p.id === project && !p.archived) ? project : null);
+  // `folder` (from `/notes/new?folder=<id>`) counts only for a folder the tree knows, in an active
+  // project or in none: it gives the note its project.
+  let chosenFolder = $state<number | null | undefined>(undefined);
+  const wantedFolder = $derived.by(() => {
+    const f = folder === null ? undefined : memoFolders.tree.folders.find((x) => x.id === folder);
+    if (!f) return null;
+    return f.project_id === null || projects.list.some((p) => p.id === f.project_id && !p.archived) ? f : null;
+  });
+  const wantedProject = $derived(
+    wantedFolder ? wantedFolder.project_id : project !== null && projects.list.some((p) => p.id === project && !p.archived) ? project : null,
+  );
   const draftProject = $derived(chosenProject !== undefined ? chosenProject : wantedProject);
+  const draftFolder = $derived(chosenFolder !== undefined ? chosenFolder : chosenProject !== undefined ? null : (wantedFolder?.id ?? null));
   let draftConfidential = $state(false);
   let titleField: HTMLInputElement | undefined = $state();
   let bodyEditor: NoteEditor | undefined = $state();
@@ -168,7 +184,14 @@
     {
       read: () => ({ title, body: bodyText() }),
       size: () => editorNow()?.length() ?? initialBody.length,
-      create: (text) => api.createMemo({ ...text, projectId: draftProject, confidential: draftConfidential, writeId: ownWrite() }),
+      // A folder gives the core the note's project: the project is then not sent apart.
+      create: (text) =>
+        api.createMemo({
+          ...text,
+          ...(draftFolder !== null ? { folderId: draftFolder } : { projectId: draftProject }),
+          confidential: draftConfidential,
+          writeId: ownWrite(),
+        }),
       update: (memoId, patch, baseRevision) => api.updateMemo(memoId, { ...patch, baseRevision, writeId: ownWrite() }),
       get: (memoId) => api.getMemo(memoId),
       remove: (memoId) => api.deleteMemo(memoId),
@@ -218,6 +241,10 @@
 
   const isConfidentialProject = (pid: number | null) => pid !== null && !!projects.list.find((p) => p.id === pid)?.confidential;
   const projectId = $derived(memo ? memo.project_id : draftProject);
+  /** The note's folder (#1221); `null` at its project's root. */
+  const folderId = $derived(memo ? (memo.folder_id ?? null) : draftFolder);
+  /** The folders of the note's project, depth first, for the folder picker. */
+  const folderChoices = $derived(placeOptions(memoFolders.tree, projects.list, null, projectId).filter((o) => o.projectId === projectId && o.folderId !== null));
   const lockedByProject = $derived(isConfidentialProject(projectId));
   const confidential = $derived(lockedByProject || (memo ? memo.confidential : draftConfidential));
   const loaded = $derived(initialId === null || memo !== null);
@@ -1120,6 +1147,7 @@
     void explainConfidential();
   }
 
+  onMount(() => useFolders());
   onMount(() => {
     void load().then(async () => {
       if (initialId !== null) {
@@ -1227,10 +1255,32 @@
     void saver.run(async () => {
       if (saver.id === null) {
         chosenProject = pid;
+        // A folder belongs to one project: the new note goes to the root of the one chosen.
+        chosenFolder = null;
         return;
       }
       try {
         metaWritten(await api.updateMemo(saver.id, { projectId: pid }));
+      } catch (err) {
+        select.value = before === null ? '' : String(before);
+        toastError(err);
+      }
+    });
+  }
+
+  /** Moves the note to a folder of its project, or to its root (#1221): neither its text nor its revision changes. */
+  function changeFolder(e: Event & { currentTarget: HTMLSelectElement }) {
+    const select = e.currentTarget;
+    const fid = select.value ? Number(select.value) : null;
+    const before = folderId;
+    const pid = projectId;
+    void saver.run(async () => {
+      if (saver.id === null) {
+        chosenFolder = fid;
+        return;
+      }
+      try {
+        metaWritten(await api.moveMemo(saver.id, fid !== null ? { folderId: fid } : { projectId: pid }));
       } catch (err) {
         select.value = before === null ? '' : String(before);
         toastError(err);
@@ -1481,6 +1531,15 @@
             {#each pickable(projects.list, projectId) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
           </select>
         </label>
+        {#if folderChoices.length || folderId !== null}
+          <label class="mi proj">
+            <Icon name="folder" size={13} />
+            <select class="projsel" data-memo-folder value={folderId === null ? '' : String(folderId)} onchange={changeFolder} aria-label={t('Dossier de la note')}>
+              <option value="">{t('Aucun dossier')}</option>
+              {#each folderChoices as o (o.value)}<option value={String(o.folderId)}>{'\u00a0\u00a0'.repeat(o.depth - 1)}{o.label}</option>{/each}
+            </select>
+          </label>
+        {/if}
         <div class="tags grow"><MemoTags memoId={memo?.id ?? null} tags={memo?.tags ?? []} /></div>
         <label class="mi conf" title={lockedByProject ? t('Le projet de cette note est confidentiel.') : t('Une note confidentielle n’est transmise à aucune IA qui quitte l’ordinateur.')}>
           <Icon name="lock" size={13} />

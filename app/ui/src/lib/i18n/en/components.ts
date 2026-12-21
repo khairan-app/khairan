@@ -728,5 +728,41 @@ const en: Record<string, string> = {
   '{n} jour restant': '{n} day left',
   '{n} jours restants': '{n} days left',
   'bientôt supprimée': 'removing soon',
+  // Note folders (#1221)
+  'Dossiers': 'Folders',
+  'Nouveau dossier': 'New folder',
+  'Nouveau dossier…': 'New folder…',
+  'Nouveau sous-dossier…': 'New subfolder…',
+  'Nouveau dossier dans « {name} »': 'New folder in “{name}”',
+  'Nouveau sous-dossier de « {name} »': 'New subfolder of “{name}”',
+  'Nom du dossier': 'Folder name',
+  'Renommer le dossier': 'Rename folder',
+  'Déplacer…': 'Move…',
+  'Déplacer': 'Move',
+  'Déplacer vers…': 'Move to…',
+  'Destination': 'Destination',
+  'Déplacer le dossier « {name} »': 'Move folder “{name}”',
+  'Déplacer la note': 'Move note',
+  'Déplacer « {name} » dans un projet confidentiel ?': 'Move “{name}” into a confidential project?',
+  'Ses notes deviendront confidentielles et le resteront si le dossier en sort.':
+    'Its notes will become confidential, and stay so if the folder leaves the project.',
+  'Dans un projet confidentiel, la note devient confidentielle et le reste.':
+    'In a confidential project, the note becomes confidential and stays so.',
+  'Supprimer le dossier « {name} » ?': 'Delete folder “{name}”?',
+  'Ses sous-dossiers sont supprimés aussi, et sa note va dans la corbeille pendant 30 jours.':
+    'Its subfolders are deleted too, and its note goes to the trash for 30 days.',
+  'Ses sous-dossiers sont supprimés aussi, et ses {n} notes vont dans la corbeille pendant 30 jours.':
+    'Its subfolders are deleted too, and its {n} notes go to the trash for 30 days.',
+  'Ses sous-dossiers sont supprimés aussi. Il ne contient aucune note.': 'Its subfolders are deleted too. It holds no notes.',
+  'Dossier supprimé.': 'Folder deleted.',
+  'Dossier supprimé, {n} note mise à la corbeille.': 'Folder deleted, {n} note moved to the trash.',
+  'Dossier supprimé, {n} notes mises à la corbeille.': 'Folder deleted, {n} notes moved to the trash.',
+  'Actions sur « {name} »': 'Actions on “{name}”',
+  'Actions sur les dossiers': 'Folder actions',
+  '{n} note': '{n} note',
+  '{n} notes': '{n} notes',
+  'Ne plus filtrer par dossier': 'Stop filtering by folder',
+  'Dossier de la note': 'Note folder',
+  'Aucun dossier': 'No folder',
 };
 export default en;

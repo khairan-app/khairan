@@ -6,7 +6,7 @@
   import { debounce, isoDate, shortDate, time } from '../lib/format';
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
-  import { toastError } from '../lib/ui.svelte';
+  import { selectDialog, toastError } from '../lib/ui.svelte';
   import { announceMemoDeletion } from '../lib/memoDeletion';
   import Icon from '../lib/components/Icon.svelte';
   import Menu from '../lib/components/Menu.svelte';
@@ -17,10 +17,16 @@
   import MemoTrash from './notes/MemoTrash.svelte';
   import { newNote, newNoteClick } from '../lib/newNote.svelte';
   import { openMemoImport } from '../lib/memoImport.svelte';
+  import { folderKey, folderPath, placeOf, placeOptions, rootKey } from '../lib/memoFolders';
+  import { memoFolders, notesPlace, shownFolders, useFolders } from '../lib/memoFolders.svelte';
+  import { endNoteDrag, startNoteDrag } from '../lib/noteDrag';
 
   let query = $state('');
-  /** `all`, `none` (sans projet) ou l'identifiant d'un projet. */
-  let project = $state('all');
+  // The project filter (`all`, `none` for no project, or a project id) and the folder filter
+  // (#1221) live in `notesPlace`: the sidebar's folder tree sets them too.
+  // Each visit of the Notes page starts on every note, as its own filters do.
+  notesPlace.project = 'all';
+  notesPlace.folder = null;
   /** `''` for every note. */
   let tag = $state('');
   const SORT_KEY = 'khairan.notes.sort';
@@ -75,14 +81,18 @@
   /** A list is being read: until it lands, the rows shown belong to the previous query. */
   let listing = false;
 
-  const filtered = $derived(!!query.trim() || project !== 'all' || !!tag);
+  const filtered = $derived(!!query.trim() || notesPlace.project !== 'all' || notesPlace.folder !== null || !!tag);
+  /** The folder the list shows, as a path (`Lectures › Romans`). */
+  const folderLabel = $derived(notesPlace.folder === null ? '' : folderPath(memoFolders.tree.folders, notesPlace.folder).join(' › '));
+  /** A note's folder name, for its row. */
+  const folderName = (id: number | null | undefined) => (id == null ? null : (memoFolders.tree.folders.find((f) => f.id === id)?.name ?? null));
   const selected = $derived(router.route.parts[1]);
   const selectedId = $derived(selected && /^\d+$/.test(selected) ? Number(selected) : null);
 
   // One editor per note: another note gets a new one (the old one saves, or deletes an emptied
   // note, as it goes). A new note keeps its editor when its route becomes `/notes/<id>`, so the
   // focus, the caret and what is typed meanwhile stay.
-  let editor = $state<{ key: string; id: number | null; project: number | null } | null>(null);
+  let editor = $state<{ key: string; id: number | null; project: number | null; folder: number | null } | null>(null);
   /** The note the new note's editor just created: its route keeps that editor. */
   let adoptedId: number | null = null;
   let newVisits = 0;
@@ -95,9 +105,12 @@
       if (id !== null && id === adoptedId) return;
       adoptedId = null;
       // `/notes/new?project=<id>`: « Nouvelle note » from a project page files the note there.
+      // `/notes/new?folder=<id>`: « Nouvelle note » while a folder is shown files the note there (#1221).
       const p = router.route.query.project;
-      if (part === 'new') editor = { key: `new-${++newVisits}`, id: null, project: p && /^\d+$/.test(p) ? Number(p) : null };
-      else editor = id === null ? null : { key: `memo-${id}`, id, project: null };
+      const f = router.route.query.folder;
+      if (part === 'new') {
+        editor = { key: `new-${++newVisits}`, id: null, project: p && /^\d+$/.test(p) ? Number(p) : null, folder: f && /^\d+$/.test(f) ? Number(f) : null };
+      } else editor = id === null ? null : { key: `memo-${id}`, id, project: null, folder: null };
     });
   });
   function created(id: number) {
@@ -108,8 +121,9 @@
   function filter(): MemoFilter {
     const f: MemoFilter = {};
     if (query.trim()) f.query = query.trim();
-    if (project === 'none') f.noProject = true;
-    else if (project !== 'all') f.projectId = Number(project);
+    if (notesPlace.folder !== null) f.folderId = notesPlace.folder;
+    else if (notesPlace.project === 'none') f.noProject = true;
+    else if (notesPlace.project !== 'all') f.projectId = Number(notesPlace.project);
     if (tag) f.tag = tag;
     if (!f.query) {
       f.pinsFirst = true;
@@ -205,19 +219,21 @@
   function matchesFilter(m: MemoSummary, f: MemoFilter = shown.filter): boolean {
     if (f.noProject && m.project_id !== null) return false;
     if (f.projectId !== undefined && m.project_id !== f.projectId) return false;
+    // The folder shown and its sub-folders, as the tree last gave them.
+    if (f.folderId !== undefined && (m.folder_id == null || !shownFolders(f.folderId)?.has(m.folder_id))) return false;
     return !f.tag || m.tags.some((x) => tagKey(x) === tagKey(f.tag ?? ''));
   }
 
   $effect(() => {
     // Reload on every filter or sort change. The text query goes through the debounce (`loadSoon`).
-    void [project, tag, sort];
+    void [notesPlace.project, notesPlace.folder, tag, sort];
     saveSort(sort);
     untrack(() => load(true));
   });
 
   function openRowContext(e: MouseEvent, memo: MemoSummary) {
     e.preventDefault();
-    ctxMenu = { memo, x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 90) };
+    ctxMenu = { memo, x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 124) };
   }
 
   async function toggleRowPin(m: MemoSummary) {
@@ -234,6 +250,30 @@
     try {
       const copy = await api.duplicateMemo(m.id);
       navigate(`/notes/${copy.id}`);
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  /** « Déplacer vers… » (#1221): a folder, or a project's root. */
+  async function moveRow(m: MemoSummary) {
+    ctxMenu = null;
+    const options = placeOptions(memoFolders.tree, projects.list, null, m.project_id).map((o) => ({
+      value: o.value,
+      label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
+    }));
+    const value = await selectDialog({
+      title: t('Déplacer la note'),
+      message: m.confidential ? undefined : t('Dans un projet confidentiel, la note devient confidentielle et le reste.'),
+      label: t('Destination'),
+      options,
+      value: m.folder_id != null ? folderKey(m.folder_id) : rootKey(m.project_id),
+      confirm: t('Déplacer'),
+    });
+    const to = value ? placeOf(value, memoFolders.tree) : null;
+    if (!to) return;
+    try {
+      await api.moveMemo(m.id, to.folderId !== null ? { folderId: to.folderId } : { projectId: to.projectId });
     } catch (e) {
       toastError(e);
     }
@@ -296,6 +336,7 @@
       tagsTimer = setTimeout(() => void loadTags(), RELOAD_DELAY_MS);
     }
   }
+  onMount(() => useFolders());
   onMount(() => {
     void loadTags();
     void loadTrashCount();
@@ -354,7 +395,7 @@
     <header class="lhead">
       <div class="row">
         <h1 class="grow">{t('Notes')}</h1>
-        <a class="btn sm" href={href('/notes/new')} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
+        <a class="btn sm" href={href(notesPlace.folder !== null ? `/notes/new?folder=${notesPlace.folder}` : '/notes/new')} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
         <Menu icon="dots" items={[{ label: t('Importer des notes…'), icon: 'folder', action: openMemoImport }]} title={t('Actions sur les notes')} />
       </div>
       <label class="searchbox">
@@ -369,12 +410,19 @@
           oninput={loadSoon}
         />
       </label>
+      {#if notesPlace.folder !== null}
+        <div class="folder-chip" data-notes-folder>
+          <Icon name="folder" size={13} />
+          <span class="grow ellipsis" title={folderLabel}>{folderLabel}</span>
+          <button type="button" class="chip-x" onclick={() => (notesPlace.folder = null)} aria-label={t('Ne plus filtrer par dossier')} title={t('Ne plus filtrer par dossier')}><Icon name="x" size={12} /></button>
+        </div>
+      {/if}
       <div class="filters">
-        {#if projects.list.length}
-          <select class="input" bind:value={project} aria-label={t('Projet')}>
+        {#if projects.list.length && notesPlace.folder === null}
+          <select class="input" bind:value={notesPlace.project} aria-label={t('Projet')}>
             <option value="all">{t('Tous les projets')}</option>
             <option value="none">{t('Sans projet')}</option>
-            {#each pickable(projects.list, project === 'all' || project === 'none' ? null : Number(project)) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+            {#each pickable(projects.list, notesPlace.project === 'all' || notesPlace.project === 'none' ? null : Number(notesPlace.project)) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
           </select>
         {/if}
         {#if tagList.length || tag}
@@ -422,15 +470,18 @@
             aria-current={selectedId === m.id ? 'true' : undefined}
             data-pinned-note={m.id}
             oncontextmenu={(e) => openRowContext(e, m)}
+            ondragstart={(e) => startNoteDrag(e, m.id)}
+            ondragend={endNoteDrag}
           >
             <div class="row top">
               <span class="title grow ellipsis">{label}</span>
               <span class="when">{when(m)}</span>
             </div>
             {#if first}<p class="snippet">{first}</p>{/if}
-            {#if projectName(projects.list, m.project_id) || m.tags.length || m.confidential}
+            {#if projectName(projects.list, m.project_id) || folderName(m.folder_id) || m.tags.length || m.confidential}
               <div class="row meta">
                 {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
+                {#if folderName(m.folder_id)}<span class="pill" title={t('Dossier')}><Icon name="folder" size={11} /> {folderName(m.folder_id)}</span>{/if}
                 {#each m.tags as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
                 {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
               </div>
@@ -447,15 +498,18 @@
           href={href(`/notes/${m.id}`)}
           aria-current={selectedId === m.id ? 'true' : undefined}
           oncontextmenu={(e) => openRowContext(e, m)}
+          ondragstart={(e) => startNoteDrag(e, m.id)}
+          ondragend={endNoteDrag}
         >
           <div class="row top">
             <span class="title grow ellipsis">{label}</span>
             <span class="when">{when(m)}</span>
           </div>
           {#if first}<p class="snippet">{first}</p>{/if}
-          {#if projectName(projects.list, m.project_id) || m.tags.length || m.confidential}
+          {#if projectName(projects.list, m.project_id) || folderName(m.folder_id) || m.tags.length || m.confidential}
             <div class="row meta">
               {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
+                {#if folderName(m.folder_id)}<span class="pill" title={t('Dossier')}><Icon name="folder" size={11} /> {folderName(m.folder_id)}</span>{/if}
               {#each m.tags as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
               {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
             </div>
@@ -486,7 +540,7 @@
   {#if selected === 'trash'}
     <MemoTrash />
   {:else if editor}
-    {#key editor.key}<MemoEditor id={editor.id} project={editor.project} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
+    {#key editor.key}<MemoEditor id={editor.id} project={editor.project} folder={editor.folder} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
   {:else}
     <section class="detailpane" aria-label={t('Détail de la note')}>
       <div class="empty full">
@@ -513,6 +567,10 @@
     <button type="button" role="menuitem" class="ctx-item" onclick={() => void duplicateRow(ctxMenu!.memo)}>
       <Icon name="copy" size={13} />
       <span>{t('Dupliquer')}</span>
+    </button>
+    <button type="button" role="menuitem" class="ctx-item" onclick={() => void moveRow(ctxMenu!.memo)} data-note-move>
+      <Icon name="folder" size={13} />
+      <span>{t('Déplacer vers…')}</span>
     </button>
     <button type="button" role="menuitem" class="ctx-item danger-item" onclick={() => void trashRow(ctxMenu!.memo)}>
       <Icon name="trash" size={13} />
@@ -550,6 +608,21 @@
   .searchbox input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
   .searchbox input::-webkit-search-cancel-button { opacity: 0.5; }
   .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .folder-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 4px 0 10px;
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .chip-x { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
+  .chip-x:hover { background: var(--hover); color: var(--text); }
   .filters .input { flex: 1; min-width: 90px; height: 28px; font-size: 12.5px; }
   .pin-heading {
     display: flex;

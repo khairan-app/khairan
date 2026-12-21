@@ -395,6 +395,13 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   remembered on this computer), and **duplicated** (keeping text, tags, project,
   confidentiality and attachments). Deleted notes move to a **30-day Trash** at the bottom of Notes
   (with an Undo toast — an empty note is simply deleted, with nothing to undo —, Restore, Delete permanently and Empty trash) before being permanently erased automatically.
+  Notes are filed in **folders**: under "Notes" in the sidebar, one tree holds your projects and
+  "No project", each with nested folders you create, rename, move (drag and drop, or "Move…") and
+  delete (its notes go to the Trash). A note is in one place: move it from the list (drag it onto
+  a folder, or right-click → "Move to…") or from its editor. Choosing a folder shows its notes and
+  those of its sub-folders. A folder has no confidentiality of its own: a note moved into a
+  confidential project becomes confidential and stays so, and the tree is keyboard friendly
+  (arrows, Enter, F2 to rename, Delete).
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").

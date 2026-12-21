@@ -88,6 +88,8 @@ export type DialogReq = {
   confirm: string;
   danger?: boolean;
   input?: { value: string; placeholder?: string; label?: string };
+  /** A list to choose from (answers the chosen `value`). */
+  choices?: { value: string; options: { value: string; label: string; disabled?: boolean }[]; label: string };
   /** Texte à retaper pour confirmer (double confirmation). */
   typeToConfirm?: string;
   /** Label of a third choice, apart from the other two (answers `false`). */
@@ -121,6 +123,26 @@ export function promptDialog(o: { title: string; message?: string; value?: strin
       message: o.message,
       confirm: o.confirm ?? t('Enregistrer'),
       input: { value: o.value ?? '', placeholder: o.placeholder, label: o.label },
+      resolve: (v) => resolve(typeof v === 'string' ? v : null),
+    };
+  });
+}
+
+/** A choice in a list (`<select>`): the chosen value, or `null` when cancelled. */
+export function selectDialog(o: {
+  title: string;
+  message?: string;
+  label: string;
+  options: { value: string; label: string; disabled?: boolean }[];
+  value?: string;
+  confirm?: string;
+}): Promise<string | null> {
+  return new Promise((resolve) => {
+    dialogs.current = {
+      title: o.title,
+      message: o.message,
+      confirm: o.confirm ?? t('Confirmer'),
+      choices: { value: o.value ?? o.options.find((x) => !x.disabled)?.value ?? '', options: o.options, label: o.label },
       resolve: (v) => resolve(typeof v === 'string' ? v : null),
     };
   });
