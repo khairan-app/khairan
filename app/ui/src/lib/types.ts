@@ -990,6 +990,8 @@ export type SkillStatus = {
 };
 /** What `link_cli` did: `~/.local/bin/khairan` → the CLI inside Khairan.app.
  * `path_line`: the line to add to `profile` when `~/.local/bin` is not in the login shell's PATH. */
+/** macOS: Sténo 1.x's app left next to Khairan (`old_app_status`); `running`: one of its processes runs, so it is not moved. */
+export type OldApp = { path: string; running: boolean };
 export type CliLink = { state: 'created' | 'present' | 'conflict'; link: string; target: string; path_line?: string; profile?: string };
 /** Format proposé par l'agent à partir d'un exemple. */
 export type TemplateDraft = { name: string; instructions: string };

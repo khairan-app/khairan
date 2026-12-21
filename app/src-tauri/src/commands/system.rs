@@ -36,6 +36,41 @@ pub(crate) async fn restart_app(window: tauri::WebviewWindow, app: AppHandle, st
     Ok(())
 }
 
+/// macOS: Sténo 1.x's app left next to Khairan, to offer to move it to the Trash (`null`: nothing
+/// to offer).
+#[tauri::command(async)]
+pub(crate) fn old_app_status(st: State<'_, AppState>) -> R<Option<khairan_core::old_app::OldApp>> {
+    st.core.old_app_status().map_err(er)
+}
+
+/// « Plus tard » (until the app restarts) or « Ne plus demander » (`forever`).
+#[tauri::command(async)]
+pub(crate) fn dismiss_old_app(window: tauri::WebviewWindow, st: State<'_, AppState>, forever: Option<bool>) -> R<()> {
+    main_window_only(&window)?;
+    st.core.dismiss_old_app(forever.unwrap_or(false)).map_err(er)
+}
+
+/// Moves Sténo 1.x's app to the Trash, on the user's click, unless it is running (it is never
+/// quit). Once moved, the login item it registered (`Steno.plist`) is removed too: it would start
+/// an app that is gone, and Sténo 1.x would no longer be there to write it back.
+#[tauri::command(async)]
+pub(crate) fn trash_old_app(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<Option<khairan_core::old_app::OldApp>> {
+    main_window_only(&window)?;
+    let mut moved = false;
+    let left = st
+        .core
+        .trash_old_app(|path| {
+            crate::trash::move_to_trash(path)?;
+            moved = true;
+            Ok(())
+        })
+        .map_err(er)?;
+    if moved {
+        crate::autostart::remove_legacy_entry();
+    }
+    Ok(left)
+}
+
 /// Impression de la fenêtre principale (« Enregistrer au format PDF » dans la fenêtre système).
 #[tauri::command]
 pub(crate) fn print_window(window: tauri::WebviewWindow) -> R<()> {

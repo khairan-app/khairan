@@ -46,9 +46,10 @@ dirs.workspace = true
 # crates and versions.
 # Notification clicks (#1000): NSUserNotificationCenter and its delegate, NSBundle for the
 # bundle identifier; the notification plugin does not report clicks on macOS.
+# Moving Sténo 1.x's app to the Trash (NSFileManager, NSURL, NSError): same crate and version.
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSImage", "NSResponder", "NSScreen", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSGeometry", "NSString", "NSUserNotification"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL", "NSUserNotification"] }
 
 [lints]
 workspace = true

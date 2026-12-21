@@ -464,3 +464,10 @@ RUST_LOG=debug                # verbose logs (app: ~/Library/Application Support
   process exists, and cannot be tested in CI. Anything that must survive such a change belongs in
   the core's database, not in `localStorage`. The launch-at-login entry registered under the former
   name (`Steno`) is replaced at start (`app/src-tauri/src/autostart.rs`).
+- Sténo 1.x's `Steno.app` left next to Khairan.app (macOS: dragged from the .dmg, or still open
+  when `install.sh` / `make install` ran): the Today screen offers to move it to the Trash
+  (`crates/khairan-core/src/old_app.rs`, `OldAppNotice.svelte`). Only a bundle whose `Info.plist`
+  says `app.getsteno.steno`, only on the user's click, never while one of its processes runs
+  (`/bin/ps`; it is never quit), through `NSFileManager trashItemAtURL` (`app/src-tauri/src/trash.rs`),
+  then its `Steno.plist` login item is removed. A login item the user added by hand in System
+  Settings → Login Items is not touched (it needs Apple events, which the app is not entitled to).

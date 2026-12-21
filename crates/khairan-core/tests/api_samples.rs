@@ -27,6 +27,7 @@ use khairan_core::events::{
 use khairan_core::local_model::{CatalogModel, Download, LocalModelEntry, LocalModelStatus, Machine, Quality};
 use khairan_core::memo_import::{MemoImportFailure, MemoImportItem, MemoImportOutcome, MemoImportPreview};
 use khairan_core::model::*;
+use khairan_core::old_app::OldApp;
 use khairan_core::permissions::Permissions;
 use khairan_core::planning::{CalendarAttendee, CalendarEvent, Participant, PrepAnswer, Upcoming, UpcomingEvent};
 use khairan_core::quota::QuotaWait;
@@ -919,6 +920,10 @@ fn system_samples() -> Value {
         "TemplateDraft": json!([draft]),
         "SkillStatus": pair(skill_status(true), skill_status(false)),
         "CliLink": pair(cli_link(true), cli_link(false)),
+        "OldApp": json!([
+            OldApp { path: "/Applications/Steno.app".into(), running: false },
+            OldApp { path: "/Users/sacha/Applications/Steno.app".into(), running: true },
+        ]),
         "Participant": pair(participant(true), participant(false)),
         "PrepAnswer": json!([PrepAnswer { question: "Qui présente ?".into(), answer: "Sacha".into() }]),
         "CalendarAttendee": pair(attendee(true), attendee(false)),

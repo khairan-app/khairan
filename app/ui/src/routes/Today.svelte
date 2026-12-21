@@ -16,6 +16,7 @@
   import { clearHomeDraft, discardHomeDraft, homeDraft, homeDraftTyped } from '../lib/homeDraft.svelte';
   import { composing } from '../lib/composition';
   import Icon from '../lib/components/Icon.svelte';
+  import OldAppNotice from '../lib/components/OldAppNotice.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
 
   const RAIL_ITEMS = 5;
@@ -31,6 +32,7 @@
   let recent = $state.raw<MemoSummary[]>([]);
   let openActions = $state<Action[]>([]);
   let announcement = $state('');
+  let captureEl: HTMLInputElement | undefined = $state();
 
   const nowLabel = $derived(t('maintenant · {time}', { time: time(now.toISOString()) }));
   const day = $derived(buildDay({ now, meetings, planned, events, memos: dayMemos }));
@@ -263,7 +265,11 @@
       <h1>{t('Aujourd’hui')}</h1>
     </header>
 
+    <!-- macOS: Sténo 1.x's app still installed next to Khairan (nothing elsewhere). -->
+    <OldAppNotice onclosed={() => captureEl?.focus()} />
+
     <input
+      bind:this={captureEl}
       class="capture"
       type="text"
       placeholder={t('Écrire une note…')}
