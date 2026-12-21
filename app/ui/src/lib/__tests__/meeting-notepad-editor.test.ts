@@ -29,15 +29,15 @@ const note = (id: number, text: string, extra: Partial<Note> = {}): Note => ({
   ...extra,
 });
 
-function setup(initial: Note[], mode: 'live' | 'meeting' = 'meeting') {
+function setup(initial: Note[], mode: 'live' | 'meeting' = 'meeting', onNotesMutated?: (notes: Note[]) => void) {
   const parent = document.createElement('div');
   document.body.appendChild(parent);
   const { doc, metas } = buildNotepadDoc(initial, initial.length > 0);
   const field = createNotepadLinesField(metas);
   const calls = {
     addNote: vi.fn(async (_m: string, text: string) => note(100, text)),
-    updateNote: vi.fn(async () => null),
-    deleteNote: vi.fn(async () => null),
+    updateNote: vi.fn(async (_id: number, _text: string) => null),
+    deleteNote: vi.fn(async (_id: number) => null),
     restoreNote: vi.fn(async (_m: string, n: Pick<Note, 'text' | 'ts' | 'at_s' | 'kind' | 'private' | 'source'>) => ({
       id: 200,
       meeting_id: ID,
@@ -74,6 +74,7 @@ function setup(initial: Note[], mode: 'live' | 'meeting' = 'meeting') {
     field,
     api: calls,
     onError: () => {},
+    onNotesMutated,
     saveDelayMs: 50,
   });
   return {
@@ -180,6 +181,8 @@ describe('meeting notepad editor (#1100)', () => {
     try {
       const l2 = ctx.view.state.doc.line(2);
       ctx.view.dispatch({ changes: { from: l2.from - 1, to: l2.to, insert: '' } });
+      // Deletes go to the core in order, after the writes queued before them.
+      await new Promise((r) => setTimeout(r, 0));
       expect(ctx.calls.deleteNote).toHaveBeenCalledWith(2);
 
       undo(ctx.view);
@@ -192,6 +195,169 @@ describe('meeting notepad editor (#1100)', () => {
         private: false,
         source: 'voice',
       });
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
+
+/** Lets queued writes, binds and debounced saves (50 ms here) run. */
+async function drain(ms = 120) {
+  for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+}
+
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+describe('meeting notepad: saving (#1199 review)', () => {
+  it('still saves text typed while a save was in flight, even when its own snapshot comes back as data', async () => {
+    const ctx = setup([note(1, 'Relancer Malo')]);
+    try {
+      const first = deferred<null>();
+      ctx.calls.updateNote.mockImplementationOnce(() => first.promise);
+      const l1 = ctx.view.state.doc.line(1);
+      ctx.view.dispatch({ changes: { from: l1.to, insert: ' abc' } });
+      await drain();
+      expect(ctx.calls.updateNote).toHaveBeenCalledWith(1, 'Relancer Malo abc');
+
+      // Typed while « abc » is being saved, then the save answers.
+      ctx.view.dispatch({ changes: { from: ctx.view.state.doc.line(1).to, insert: 'd' } });
+      first.resolve(null);
+      await new Promise((r) => setTimeout(r, 0));
+      // What the page had (the editor's own lines) must not count as saved.
+      ctx.sync.syncRemote([note(1, 'Relancer Malo abcd')]);
+      await drain();
+      expect(ctx.calls.updateNote).toHaveBeenLastCalledWith(1, 'Relancer Malo abcd');
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('creates and deletes many lines one at a time, in order, with a single snapshot for the page', async () => {
+    const snapshots: Note[][] = [];
+    const ctx = setup([], 'meeting', (n) => void snapshots.push(n));
+    try {
+      let inFlight = 0;
+      let most = 0;
+      let id = 1000;
+      ctx.calls.addNote.mockImplementation(async (_m: string, text: string) => {
+        most = Math.max(most, ++inFlight);
+        await new Promise((r) => setTimeout(r, 0));
+        inFlight--;
+        return note(id++, text);
+      });
+      const lines = Array.from({ length: 200 }, (_, i) => `Point ${i + 1}`);
+      ctx.view.dispatch({ changes: { from: 0, insert: lines.join('\n') } });
+      await vi.waitFor(() => expect(ctx.calls.addNote).toHaveBeenCalledTimes(200), { timeout: 5000 });
+      await drain();
+      expect(ctx.calls.addNote.mock.calls.map((c) => c[1])).toEqual(lines);
+      expect(most).toBe(1);
+      expect(ctx.view.state.field(ctx.field).every((m) => m.id !== null)).toBe(true);
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]).toHaveLength(200);
+
+      ctx.view.dispatch({ changes: { from: 0, to: ctx.view.state.doc.length, insert: '' } });
+      await vi.waitFor(() => expect(ctx.calls.deleteNote).toHaveBeenCalledTimes(200), { timeout: 5000 });
+      await drain();
+      // The first line is kept, emptied, and removed after the save delay: one more snapshot.
+      expect(snapshots.length).toBeLessThanOrEqual(3);
+      expect(snapshots.at(-1)).toEqual([]);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
+
+describe('meeting notepad: asides stay private (#1199 review)', () => {
+  const ASIDE_TS = '2026-11-24T10:12:00+01:00';
+
+  it('keeps both halves private when Enter splits an aside line', async () => {
+    const ctx = setup([note(1, 'Salaire de Paul : 50k', { private: true, ts: ASIDE_TS, at_s: 720 })]);
+    try {
+      ctx.view.dispatch({ changes: { from: 'Salaire de Paul :'.length, insert: '\n' } });
+      const metas = ctx.view.state.field(ctx.field);
+      expect(metas[0].private && metas[1].private).toBe(true);
+      await drain();
+      expect(ctx.calls.addNote).not.toHaveBeenCalled();
+      expect(ctx.calls.restoreNote).toHaveBeenCalledWith(ID, {
+        text: ' 50k',
+        ts: ASIDE_TS,
+        at_s: 720,
+        kind: 'text',
+        private: true,
+        source: 'user',
+      });
+      expect(ctx.calls.updateNote).toHaveBeenCalledWith(1, 'Salaire de Paul :');
+      expect(ctx.view.state.field(ctx.field)[1]).toMatchObject({ id: 200, private: true });
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('makes the joined line private when Backspace joins an aside line to a public one', async () => {
+    const ctx = setup([note(1, 'Budget validé. '), note(2, 'Salaire de Paul : 50k', { private: true, ts: ASIDE_TS })]);
+    try {
+      const l2 = ctx.view.state.doc.line(2);
+      ctx.view.dispatch({ changes: { from: l2.from - 1, to: l2.from, insert: '' } });
+      expect(ctx.view.state.field(ctx.field)[0].private).toBe(true);
+      await drain();
+      // The public note never receives the aside's text: it is replaced by a private copy.
+      expect(ctx.calls.updateNote).not.toHaveBeenCalled();
+      expect(ctx.calls.addNote).not.toHaveBeenCalled();
+      expect(ctx.calls.deleteNote.mock.calls.map((c) => c[0]).sort()).toEqual([1, 2]);
+      expect(ctx.calls.restoreNote).toHaveBeenCalledWith(ID, {
+        text: 'Budget validé. Salaire de Paul : 50k',
+        ts: '2026-11-24T10:05:00+01:00',
+        at_s: 300,
+        kind: 'text',
+        private: true,
+        source: 'user',
+      });
+      expect(ctx.view.state.field(ctx.field)[0]).toMatchObject({ id: 200, private: true });
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('replaces a line being created public by a private one when an aside line joins it', async () => {
+    const ctx = setup([note(2, 'Salaire de Paul : 50k', { private: true, ts: ASIDE_TS })]);
+    try {
+      const created = deferred<Note>();
+      ctx.calls.addNote.mockImplementationOnce(() => created.promise);
+      ctx.view.dispatch({ changes: { from: 0, insert: 'Budget validé. \n' } });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(ctx.calls.addNote).toHaveBeenCalledWith(ID, 'Budget validé. ');
+      expect(ctx.view.state.field(ctx.field)[0].private).toBe(false);
+
+      // Backspace at the start of the aside line while « Budget validé. » is being created.
+      const l2 = ctx.view.state.doc.line(2);
+      ctx.view.dispatch({ changes: { from: l2.from - 1, to: l2.from, insert: '' } });
+      created.resolve(note(100, 'Budget validé. '));
+      await drain();
+      expect(ctx.calls.deleteNote.mock.calls.map((c) => c[0]).sort()).toEqual([100, 2]);
+      expect(ctx.calls.updateNote).not.toHaveBeenCalled();
+      expect(ctx.calls.restoreNote).toHaveBeenCalledWith(ID, expect.objectContaining({ text: 'Budget validé. Salaire de Paul : 50k', private: true }));
+      expect(ctx.view.state.field(ctx.field)[0]).toMatchObject({ id: 200, private: true });
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('leaves a new line typed after an aside line (Enter at its end) to the usual rule', async () => {
+    const ctx = setup([note(1, 'Salaire de Paul : 50k', { private: true })]);
+    try {
+      const end = ctx.view.state.doc.line(1).to;
+      ctx.view.dispatch({ changes: { from: end, insert: '\nProchain point' } });
+      expect(ctx.view.state.field(ctx.field)[1].private).toBe(false);
+      await drain();
+      expect(ctx.calls.addNote).toHaveBeenCalledWith(ID, 'Prochain point');
+      expect(ctx.calls.restoreNote).not.toHaveBeenCalled();
+      expect(ctx.calls.updateNote).not.toHaveBeenCalled();
     } finally {
       ctx.cleanup();
     }

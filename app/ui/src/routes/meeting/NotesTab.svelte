@@ -1,9 +1,12 @@
 <script lang="ts">
   // « Mes notes » on the meeting page (#1100): the same live-preview markdown editor as during the
   // meeting (`MeetingNotepad`), with clickable timestamps (open the transcript at that moment),
-  // marked moments (with "Save as an extract") and aside locks.
-  import { onMount } from 'svelte';
-  import { api, onEvent } from '../../lib/api';
+  // marked moments (with "Save as an extract") and aside locks. The editor reads the core again on
+  // `steno://notes` itself; `onNotesChange` gets its current lines so the page (the summary's
+  // copy of the notes) stays up to date. Those lines never come back into the editor: it only
+  // merges `detail.notes` when the page replaces `detail` with a new read from the core.
+  import { untrack } from 'svelte';
+  import { api } from '../../lib/api';
   import type { MeetingDetail, Note } from '../../lib/types';
   import { toast, toastError } from '../../lib/ui.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -16,6 +19,17 @@
   const m = $derived(detail.meeting);
   let pad: MeetingNotepad | undefined = $state();
 
+  // Tracks `detail` itself, not `detail.notes`: `onNotesChange` only sets the latter.
+  let shown = untrack(() => detail);
+  $effect(() => {
+    const d = detail;
+    untrack(() => {
+      if (d === shown) return;
+      shown = d;
+      if (d.meeting.id === m.id) pad?.mergeFromCore(d.notes);
+    });
+  });
+
   async function saveExtract(noteId: number) {
     try {
       const e = await api.createExtract(m.id, { noteId });
@@ -26,23 +40,6 @@
       toastError(err);
     }
   }
-
-  onMount(() => {
-    const off = onEvent('steno://notes', ({ meeting_id }) => {
-      if (meeting_id !== m.id) return;
-      void api
-        .getMeeting(m.id)
-        .then((d) => {
-          if (d?.meeting?.id === m.id) {
-            const fresh = d.notes ?? [];
-            onNotesChange?.(fresh);
-            pad?.syncRemote(fresh);
-          }
-        })
-        .catch(() => {});
-    });
-    return () => off();
-  });
 </script>
 
 <div class="wrap">
