@@ -126,6 +126,8 @@ pub(crate) struct Plan {
     pub needs_full: bool,
     /// The note folder of each folder of the disk the plan knows (`""`: the link's root).
     pub dirs: HashMap<String, Option<i64>>,
+    /// Notes matched to their file by the import that made them (first pass).
+    pub origins: HashSet<i64>,
 }
 
 fn dir_of(rel: &str) -> &str {
@@ -519,6 +521,7 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
             _ => false,
         };
         let rel_path = path.to_string();
+        p.origins.insert(m);
         match (disk_changed, note_changed) {
             (false, false) => p.actions.push(Action::Adopt { memo: m, rel_path }),
             (true, false) => p.actions.push(Action::ApplyDisk { memo: m, rel_path, base_revision: n.revision }),

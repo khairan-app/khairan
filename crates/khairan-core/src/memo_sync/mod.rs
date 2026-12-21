@@ -16,6 +16,9 @@ pub(crate) mod plan;
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod plan_tests;
+pub(crate) mod run;
+#[cfg(test)]
+mod tests;
 
 /// Most Markdown files a walk of a linked folder looks at (past them the walk is incomplete and
 /// deletes nothing).

@@ -1,0 +1,693 @@
+//! One pass of a link: snapshot the database (short reads), walk and read the folder with no
+//! connection held, plan, then apply: each note's database write in its own short transaction
+//! through the core, the file operations between them, never inside one.
+
+use super::disk;
+use super::format::{RenderInput, addresses, conflict_title, insert_uid, keep_known_references, render_file};
+use super::plan::{Action, DiskStat, DiskView, Elsewhere, Plan, ReadFile, Scope, Snapshot, files_to_read, plan};
+use crate::core::{Core, MemoConflict};
+use crate::db::memo_sync::{LinkRow, SyncRow};
+use crate::db::memos::{ImportedMemo, NewMemo};
+use crate::events::{CoreEvent, MemosChanged};
+use crate::i18n::tr;
+use crate::memo_import::{decode_text, fence_unknown_front_matter, sha256_hex, title_from_key};
+use crate::model::{MemoSyncFileError, MemoSyncState};
+use anyhow::{Context, Result, anyhow, bail};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// Files read at a time.
+const READ_BATCH: usize = 500;
+
+/// Route of the notifications about a link.
+pub(crate) const SETTINGS_ROUTE: &str = "/settings?section=notes-sync";
+
+/// What one pass of a link did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PassReport {
+    /// Files written, moved or removed.
+    pub wrote: usize,
+    /// Notes changed from their file.
+    pub applied: usize,
+    /// Notes made from new files.
+    pub imported: usize,
+    /// Notes sent to the trash because their file was removed.
+    pub trashed: usize,
+    /// Conflicts: the note, and the copy holding the file's version.
+    pub conflicts: Vec<(i64, i64)>,
+    /// Notes whose file was removed because they became confidential.
+    pub removed_secret: Vec<i64>,
+    /// The link's state after the pass.
+    pub state: MemoSyncState,
+    /// A pass of some notes saw a file gone: a full pass is to follow.
+    pub needs_full: bool,
+}
+
+impl PassReport {
+    fn new(state: MemoSyncState) -> PassReport {
+        PassReport {
+            wrote: 0,
+            applied: 0,
+            imported: 0,
+            trashed: 0,
+            conflicts: Vec::new(),
+            removed_secret: Vec::new(),
+            state,
+            needs_full: false,
+        }
+    }
+
+    /// Whether the pass changed a note in the database.
+    pub(crate) fn changed_notes(&self) -> bool {
+        self.applied > 0 || self.imported > 0 || self.trashed > 0 || !self.conflicts.is_empty()
+    }
+}
+
+/// A local date for a conflict copy's title (« 2026-03-12 10-00 »).
+fn local_stamp() -> String {
+    jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H-%M").to_string()
+}
+
+fn dir_of(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+fn stem_of(rel: &str) -> String {
+    title_from_key(rel)
+}
+
+/// RFC 3339 local time of a modification time in nanoseconds.
+fn mtime_iso(ns: i64) -> Option<String> {
+    jiff::Timestamp::from_nanosecond(i128::from(ns)).ok().map(crate::transcript_import::local_time)
+}
+
+/// The body to render: without the fenced block of unknown keys an import put at its top
+/// (`memo_import`), when those keys are the file's own front matter now.
+fn rendered_body<'a>(body: &'a str, extras: &str) -> &'a str {
+    if extras.is_empty() {
+        return body;
+    }
+    let lines: Vec<String> = extras.lines().map(str::to_string).collect();
+    match fence_unknown_front_matter(&lines) {
+        Some(fenced) => body.strip_prefix(fenced.as_str()).map_or(body, |rest| rest.trim_start_matches('\n')),
+        None => body,
+    }
+}
+
+/// What a pass applies with: the link, its folder, what it read.
+struct Pass<'a> {
+    core: &'a Core,
+    link: &'a LinkRow,
+    root: PathBuf,
+    project: Option<i64>,
+    rows: HashMap<i64, SyncRow>,
+    reads: HashMap<String, ReadFile>,
+    stats: HashMap<String, DiskStat>,
+    plan: &'a Plan,
+    report: PassReport,
+    errors: Vec<MemoSyncFileError>,
+    lang: &'static str,
+}
+
+impl Pass<'_> {
+    fn db(&self) -> &crate::db::Db {
+        &self.core.inner.db
+    }
+
+    fn fail(&mut self, path: &str, e: &anyhow::Error) {
+        tracing::warn!(link = self.link.id, "notes sync: {path}: {e:#}");
+        self.errors.push(MemoSyncFileError { path: path.to_string(), error: crate::i18n_messages::localize(self.lang, &format!("{e:#}")) });
+    }
+
+    /// The note folder of the disk folder `dir`, made with the folders it lacks.
+    fn folder_for(&self, dir: &str) -> Result<Option<i64>> {
+        if let Some(f) = self.plan.dirs.get(dir) {
+            return Ok(*f);
+        }
+        // The nearest folder the plan knows, then the rest of the path created under it.
+        let mut known = dir;
+        let mut rest: Vec<&str> = Vec::new();
+        loop {
+            if let Some(f) = self.plan.dirs.get(known) {
+                let names: Vec<String> = rest.iter().rev().filter_map(|s| crate::core::imported_folder_name(s)).collect();
+                return self.db().memo_folder_for_path(self.project, *f, &names);
+            }
+            if known.is_empty() {
+                break;
+            }
+            rest.push(known.rsplit_once('/').map_or(known, |(_, n)| n));
+            known = dir_of(known);
+        }
+        let names: Vec<String> = dir.split('/').filter_map(crate::core::imported_folder_name).collect();
+        self.db().memo_folder_for_path(self.project, self.link.folder_id, &names)
+    }
+
+    /// Renders the note `id` (`None`: confidential, never written) with what its row keeps of
+    /// its file.
+    fn render(&self, id: i64, row: Option<&SyncRow>) -> Result<Option<(String, crate::model::Memo)>> {
+        let Some(memo) = self.db().public_memo(id)? else { return Ok(None) };
+        let uid = self.db().ensure_memo_uid(id)?;
+        let extras = row.map_or("", |r| r.extra_front_matter.as_str());
+        let text = render_file(&RenderInput {
+            uid: &uid,
+            title: &memo.title,
+            title_key: row.is_some_and(|r| r.title_key),
+            created: &memo.created_at,
+            updated: &memo.updated_at,
+            tags: &memo.tags,
+            extras,
+            body: rendered_body(&memo.body, extras),
+        });
+        Ok(Some((text, memo)))
+    }
+
+    /// Writes the note `id` to `rel` and records its row. Nothing for a confidential note.
+    fn write(&mut self, id: i64, rel: &str) -> Result<()> {
+        let row = self.rows.get(&id).cloned();
+        if row.is_none()
+            && let Some((other, dir)) = self.db().sync_row(id)?
+            && other.link_id != self.link.id
+            && let Some(old) = other.rel_path.as_deref()
+        {
+            // The note came from another link's scope: its file there goes to that vault's trash.
+            disk::remove_file(Path::new(&dir), old, true)?;
+        }
+        let Some((text, memo)) = self.render(id, row.as_ref())? else { return Ok(()) };
+        let db = self.db().clone();
+        let stat = disk::write_atomic(&self.root, rel, &text, || db.memo_writable(id).unwrap_or(false))?;
+        let sha = sha256_hex(text.as_bytes());
+        let base = row.unwrap_or_default();
+        let new = SyncRow {
+            memo_id: id,
+            link_id: self.link.id,
+            rel_path: Some(rel.to_string()),
+            disk_sha256: Some(sha.clone()),
+            disk_size: i64::try_from(stat.size).ok(),
+            disk_mtime_ns: Some(stat.mtime_ns),
+            note_sha256: Some(sha),
+            synced_revision: memo.revision,
+            synced_title: memo.title.clone(),
+            refs: addresses(&memo.body),
+            ..base
+        };
+        self.db().upsert_sync_row(&new)?;
+        self.rows.insert(id, new);
+        self.stats.insert(rel.to_string(), stat);
+        self.report.wrote += 1;
+        Ok(())
+    }
+
+    /// Writes the note's id into its file read for this pass (nothing else changes), if the file
+    /// is still what was read.
+    fn write_id(&mut self, id: i64, rel: &str) -> Result<()> {
+        if !self.db().memo_writable(id)? {
+            return Ok(());
+        }
+        let uid = self.db().ensure_memo_uid(id)?;
+        let raw = disk::read_raw(&self.root, rel)?;
+        let read_sha = self.reads.get(rel).map(|r| r.sha256.clone());
+        if read_sha.as_deref().is_some_and(|s| s != sha256_hex(&raw)) {
+            // Changed since it was read: the next pass sees it.
+            return Ok(());
+        }
+        let text = match String::from_utf8(raw) {
+            Ok(t) => t,
+            Err(e) => decode_text(e.as_bytes()),
+        };
+        let text = insert_uid(&text, &uid);
+        let db = self.db().clone();
+        let stat = disk::write_atomic(&self.root, rel, &text, || db.memo_writable(id).unwrap_or(false))?;
+        if let Some(row) = self.rows.get_mut(&id) {
+            row.disk_sha256 = Some(sha256_hex(text.as_bytes()));
+            row.disk_size = i64::try_from(stat.size).ok();
+            row.disk_mtime_ns = Some(stat.mtime_ns);
+            let row = row.clone();
+            self.db().upsert_sync_row(&row)?;
+        }
+        self.stats.insert(rel.to_string(), stat);
+        Ok(())
+    }
+
+    fn read_of(&self, rel: &str) -> Result<(ReadFile, super::format::DiskNote)> {
+        let r = self.reads.get(rel).cloned().with_context(|| format!("chemin illisible : {rel}"))?;
+        let n = r.note.clone().map_err(|e| anyhow!(e))?;
+        Ok((r, n))
+    }
+
+    /// The row a file's version is recorded with.
+    fn row_for(&self, id: i64, rel: &str, read: &ReadFile, n: &super::format::DiskNote, base: Option<&SyncRow>, title: &str) -> SyncRow {
+        let stat = self.stats.get(rel);
+        SyncRow {
+            memo_id: id,
+            link_id: self.link.id,
+            rel_path: Some(rel.to_string()),
+            disk_sha256: Some(read.sha256.clone()),
+            disk_size: stat.and_then(|s| i64::try_from(s.size).ok()),
+            disk_mtime_ns: stat.map(|s| s.mtime_ns),
+            note_sha256: base.and_then(|b| b.note_sha256.clone()),
+            synced_revision: 0,
+            synced_title: title.to_string(),
+            title_key: n.title.is_some(),
+            extra_front_matter: n.extras.join("\n"),
+            refs: Vec::new(),
+            conflict_at: base.and_then(|b| b.conflict_at.clone()),
+        }
+    }
+
+    /// The file `rel`'s version goes to the note `id`, made on `base_revision`. Without a base
+    /// (the file came back with its id after the link was dropped and made again), a different
+    /// text is a conflict: both are kept.
+    fn apply_disk(&mut self, id: i64, rel: &str, base_revision: i64) -> Result<()> {
+        let (read, n) = self.read_of(rel)?;
+        let Some(memo) = self.db().memo(id)? else { bail!("note introuvable") };
+        let base: Option<SyncRow> = match self.rows.get(&id) {
+            Some(r) => Some(r.clone()),
+            None => self.db().sync_row(id)?.map(|(r, _)| r),
+        };
+        let origin = self.plan.origins.contains(&id);
+        let mut known: HashSet<String> = base.as_ref().map(|b| b.refs.iter().cloned().collect()).unwrap_or_default();
+        known.extend(addresses(&memo.body));
+        let body = keep_known_references(&n.body, &known);
+        let disk_changed = base.as_ref().is_none_or(|b| b.disk_sha256.as_deref() != Some(read.sha256.as_str()));
+        if base.is_none() && !origin && body != memo.body {
+            return self.conflict(id, rel);
+        }
+        // The title: the file's `title:` key, else its name when it was renamed, else the note's.
+        let renamed = base.as_ref().and_then(|b| b.rel_path.as_deref()).is_some_and(|old| stem_of(old) != stem_of(rel));
+        let title = match &n.title {
+            Some(t) => Some(t.clone()),
+            None if renamed => Some(crate::inbound::text::single_line(&stem_of(rel), 500)),
+            None => None,
+        }
+        .filter(|t| *t != memo.title);
+        let new_title = title.clone().unwrap_or_else(|| memo.title.clone());
+        let body_change = (disk_changed && body != memo.body).then_some(body.as_str());
+        let tags = (disk_changed && n.has_front_matter).then_some(n.tags.as_slice());
+        let mut row = self.row_for(id, rel, &read, &n, base.as_ref(), &new_title);
+        row.refs = addresses(body_change.unwrap_or(&memo.body));
+        let (summary, write) = match self.db().apply_synced_edit(id, title.as_deref(), body_change, tags, base_revision, &row) {
+            Ok(done) => done,
+            Err(e) if MemoConflict::find(&e) => return self.conflict(id, rel),
+            Err(e) => return Err(e),
+        };
+        self.core.inner.stop_runs(&write.withdrawn);
+        row.synced_revision = summary.revision;
+        self.rows.insert(id, row);
+        if write.changed {
+            self.report.applied += 1;
+        }
+        if n.uid.as_deref() != Some(self.db().ensure_memo_uid(id)?.as_str()) {
+            self.write_id(id, rel)?;
+        }
+        Ok(())
+    }
+
+    /// Both sides changed: the note keeps its text and is written to its file; a copy beside it
+    /// (same project and folder) holds the file's version, and gets its own file at the next pass.
+    fn conflict(&mut self, id: i64, rel: &str) -> Result<()> {
+        let (read, n) = self.read_of(rel)?;
+        let memo = self.db().memo(id)?.context("note introuvable")?;
+        let mut known: HashSet<String> = self.rows.get(&id).map(|b| b.refs.iter().cloned().collect()).unwrap_or_default();
+        known.extend(addresses(&memo.body));
+        let body = keep_known_references(&n.body, &known);
+        let named = if memo.title.trim().is_empty() { stem_of(rel) } else { memo.title.clone() };
+        let title = conflict_title(&named, &local_stamp(), self.lang);
+        let inserted = self.db().insert_memo_in(
+            &NewMemo { title: &title, body: &body, project_id: memo.project_id, confidential: memo.confidential, source: "typed" },
+            memo.folder_id,
+        )?;
+        self.core.inner.stop_runs(&inserted.withdrawn);
+        let copy = inserted.memo.id;
+        if !n.tags.is_empty() {
+            self.db().set_memo_tags(copy, &n.tags)?;
+        }
+        // The copy's row has no file yet: it is written at the next pass, under its own name.
+        let revision = self.db().memo(copy)?.map_or(0, |m| m.revision);
+        self.db().upsert_sync_row(&SyncRow {
+            memo_id: copy,
+            link_id: self.link.id,
+            synced_revision: revision,
+            synced_title: title.clone(),
+            extra_front_matter: n.extras.join("\n"),
+            title_key: n.title.is_some(),
+            conflict_at: Some(crate::now_iso()),
+            ..Default::default()
+        })?;
+        // The note's own row now holds the file's place, then its text goes to the file.
+        let base = self.rows.get(&id).cloned();
+        let mut row = self.row_for(id, rel, &read, &n, base.as_ref(), &memo.title);
+        row.synced_revision = memo.revision;
+        self.rows.insert(id, row);
+        self.report.conflicts.push((id, copy));
+        self.write(id, rel)
+    }
+
+    fn import(&mut self, rel: &str, uid: Option<&str>) -> Result<()> {
+        let (read, n) = self.read_of(rel)?;
+        let title = match &n.title {
+            Some(t) => t.clone(),
+            None => crate::inbound::text::single_line(&stem_of(rel), 500),
+        };
+        let body = keep_known_references(&n.body, &HashSet::new());
+        let mtime = self.stats.get(rel).and_then(|s| mtime_iso(s.mtime_ns)).unwrap_or_else(crate::now_iso);
+        let created = n.created.clone().or_else(|| n.updated.clone()).unwrap_or_else(|| mtime.clone());
+        let mut updated = n.updated.clone().unwrap_or(mtime);
+        if let (Some(c), Some(u)) = (khairan_protocol::parse_rfc3339(&created), khairan_protocol::parse_rfc3339(&updated))
+            && u.timestamp() < c.timestamp()
+        {
+            updated.clone_from(&created);
+        }
+        let folder_id = self.folder_for(dir_of(rel))?;
+        let uid = match uid {
+            Some(u) if !self.db().uid_taken(u)? => u.to_string(),
+            _ => uuid::Uuid::new_v4().to_string(),
+        };
+        let mut row = self.row_for(0, rel, &read, &n, None, &title);
+        row.refs = addresses(&body);
+        let m = ImportedMemo {
+            title: &title,
+            body: &body,
+            project_id: self.project,
+            confidential: false,
+            created_at: &created,
+            updated_at: &updated,
+            tags: &n.tags,
+            source_path: rel,
+            content_sha256: &read.sha256,
+            folder_id,
+        };
+        let (id, withdrawn) = self.db().insert_synced_memo(&m, &uid, &row)?;
+        self.core.inner.stop_runs(&withdrawn);
+        row.memo_id = id;
+        row.synced_revision = self.db().memo(id)?.map_or(1, |m| m.revision);
+        self.rows.insert(id, row);
+        self.report.imported += 1;
+        if n.uid.as_deref() != Some(uid.as_str()) {
+            self.write_id(id, rel)?;
+        }
+        Ok(())
+    }
+
+    /// A note an earlier import made from this file, unchanged on both sides since: it takes the
+    /// file's text (the import had moved its first heading into the title and its unknown keys
+    /// into a block of its text), keeps its title, and the file gets its id.
+    fn adopt(&mut self, id: i64, rel: &str) -> Result<()> {
+        let (read, n) = self.read_of(rel)?;
+        let memo = self.db().memo(id)?.context("note introuvable")?;
+        let known: HashSet<String> = addresses(&memo.body).into_iter().collect();
+        let body = keep_known_references(&n.body, &known);
+        let mut row = self.row_for(id, rel, &read, &n, None, &memo.title);
+        row.refs = addresses(&body);
+        let change = (body != memo.body).then_some(body.as_str());
+        let (summary, write) = self.db().apply_synced_edit(id, None, change, None, memo.revision, &row)?;
+        self.core.inner.stop_runs(&write.withdrawn);
+        row.synced_revision = summary.revision;
+        self.rows.insert(id, row);
+        self.write_id(id, rel)
+    }
+
+    fn apply(&mut self, a: &Action) -> Result<()> {
+        match a {
+            Action::Write { memo, rel_path } => self.write(*memo, rel_path),
+            Action::Move { memo, from, to } => {
+                let stat = disk::move_file(&self.root, from, to)?;
+                if let Some(row) = self.rows.get_mut(memo) {
+                    row.rel_path = Some(to.clone());
+                    row.disk_size = i64::try_from(stat.size).ok();
+                    row.disk_mtime_ns = Some(stat.mtime_ns);
+                    let row = row.clone();
+                    self.db().upsert_sync_row(&row)?;
+                }
+                self.stats.insert(to.clone(), stat);
+                self.report.wrote += 1;
+                Ok(())
+            }
+            Action::Remove { memo, rel_path, to_trash, keep_row } => {
+                disk::remove_file(&self.root, rel_path, *to_trash)?;
+                self.report.wrote += 1;
+                if !to_trash {
+                    self.report.removed_secret.push(*memo);
+                }
+                if *keep_row {
+                    if let Some(row) = self.rows.get_mut(memo) {
+                        row.rel_path = None;
+                        row.disk_sha256 = None;
+                        row.disk_size = None;
+                        row.disk_mtime_ns = None;
+                        let row = row.clone();
+                        self.db().upsert_sync_row(&row)?;
+                    }
+                } else {
+                    self.db().delete_sync_row(*memo)?;
+                    self.rows.remove(memo);
+                }
+                Ok(())
+            }
+            Action::Import { rel_path, uid } => self.import(rel_path, uid.as_deref()),
+            Action::Adopt { memo, rel_path } => self.adopt(*memo, rel_path),
+            Action::ApplyDisk { memo, rel_path, base_revision } => self.apply_disk(*memo, rel_path, *base_revision),
+            Action::Conflict { memo, rel_path } => self.conflict(*memo, rel_path),
+            Action::Trash { memo } => {
+                self.core.delete_memo(*memo)?;
+                if let Some(row) = self.rows.get_mut(memo) {
+                    row.rel_path = None;
+                    row.disk_sha256 = None;
+                    row.disk_size = None;
+                    row.disk_mtime_ns = None;
+                    let row = row.clone();
+                    // A blank note is deleted outright, its row with it.
+                    if self.db().sync_row(*memo)?.is_some() {
+                        self.db().upsert_sync_row(&row)?;
+                    }
+                }
+                self.report.trashed += 1;
+                Ok(())
+            }
+            Action::Restore { memo, rel_path, apply_disk } => {
+                self.core.restore_memo(*memo)?;
+                self.report.applied += 1;
+                if *apply_disk {
+                    let revision = self.db().memo(*memo)?.context("note introuvable")?.revision;
+                    self.apply_disk(*memo, rel_path, revision)?;
+                }
+                Ok(())
+            }
+            Action::MoveNote { memo, dir } => {
+                let folder = self.folder_for(dir)?;
+                let summary = self.core.move_memo(*memo, folder, self.project)?;
+                if let Some(row) = self.rows.get_mut(memo) {
+                    row.synced_revision = summary.revision;
+                    let row = row.clone();
+                    self.db().upsert_sync_row(&row)?;
+                }
+                self.report.applied += 1;
+                Ok(())
+            }
+            Action::WriteId { memo, rel_path } => self.write_id(*memo, rel_path),
+        }
+    }
+
+    /// Files touched but not changed (same content, a new modification time): their row takes
+    /// the new stat, so the next pass does not read them again.
+    fn restat(&mut self) -> Result<()> {
+        let by_path: HashMap<String, i64> = self.rows.values().filter_map(|r| Some((r.rel_path.clone()?, r.memo_id))).collect();
+        for (path, r) in &self.reads {
+            let (Some(memo), Some(stat)) = (by_path.get(path), self.stats.get(path)) else { continue };
+            let Some(row) = self.rows.get(memo) else { continue };
+            if row.disk_sha256.as_deref() == Some(r.sha256.as_str())
+                && (row.disk_size != i64::try_from(stat.size).ok() || row.disk_mtime_ns != Some(stat.mtime_ns))
+            {
+                let row = SyncRow { disk_size: i64::try_from(stat.size).ok(), disk_mtime_ns: Some(stat.mtime_ns), ..row.clone() };
+                self.core.inner.db.upsert_sync_row(&row)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Core {
+    /// One pass of the link `link_id` over `scope`: brings its notes and its folder in step (see
+    /// the module), records the link's state, and tells the lists when notes changed. A link whose
+    /// project is confidential pauses (its files left as they are); a folder gone pauses it as
+    /// `missing` and comes back by itself; a pass that sees many files disappear pauses it until
+    /// the user says what to do.
+    ///
+    /// # Errors
+    ///
+    /// An unknown link (« dossier synchronisé introuvable ») and database errors. A file that
+    /// cannot be read or written is no error: it is listed in the link's `file_errors`.
+    pub(crate) fn reconcile_link(&self, link_id: i64, scope: &Scope) -> Result<PassReport> {
+        let db = &self.inner.db;
+        let mut link = db.sync_link(link_id)?.context("dossier synchronisé introuvable")?;
+        // A link's first pass looks at everything (imported notes are matched to their files then).
+        let scope = if link.last_sync_at.is_none() { &Scope::All } else { scope };
+        let lang = self.settings().lang();
+        let before = link.state;
+        if db.sync_link_secret(&link)? {
+            if before != MemoSyncState::PausedConfidential {
+                db.set_sync_link_state(link.id, MemoSyncState::PausedConfidential, 0, None, &[])?;
+                self.notify_link(&link, MemoSyncState::PausedConfidential, 0, lang);
+            }
+            return Ok(PassReport::new(MemoSyncState::PausedConfidential));
+        }
+        if before.paused() && before != MemoSyncState::Missing {
+            return Ok(PassReport::new(before));
+        }
+        // (1) The database: short reads only.
+        let (notes, rows, folders) = db.sync_scope(&link)?;
+        let project = db.sync_link_project(&link)?;
+        // (2) The disk, with no connection held.
+        let root = PathBuf::from(&link.dir);
+        let view: DiskView = disk::walk(&root);
+        if view.root_missing {
+            if before != MemoSyncState::Missing {
+                db.set_sync_link_state(link.id, MemoSyncState::Missing, 0, None, &[])?;
+                self.notify_link(&link, MemoSyncState::Missing, 0, lang);
+            }
+            return Ok(PassReport::new(MemoSyncState::Missing));
+        }
+        if before == MemoSyncState::Missing {
+            // The folder is back (a drive mounted again).
+            link.state = MemoSyncState::Active;
+        }
+        let mut snapshot = Snapshot { link: link.clone(), notes, rows, folders, elsewhere: HashMap::new(), origins: HashMap::new() };
+        let mut reads: Vec<ReadFile> = Vec::new();
+        for batch in files_to_read(&snapshot, &view, scope).chunks(READ_BATCH) {
+            reads.extend(batch.iter().map(|rel| disk::read_note(&root, rel)));
+        }
+        // What the files read point at outside this link's notes: short reads again.
+        let own: HashSet<&str> = snapshot.notes.iter().filter_map(|n| n.uid.as_deref()).collect();
+        let uids: Vec<String> =
+            reads.iter().filter_map(|r| r.note.as_ref().ok()?.uid.clone()).filter(|u| !own.contains(u.as_str())).collect();
+        for (uid, memo, other, revision, deleted) in db.sync_rows_by_uid(&uids)? {
+            if other != link.id {
+                snapshot.elsewhere.insert(uid, Elsewhere { memo, link: other, revision, deleted });
+            }
+        }
+        if link.last_sync_at.is_none() {
+            let rowed: HashSet<&str> = snapshot.rows.iter().filter_map(|r| r.rel_path.as_deref()).collect();
+            let paths: Vec<String> = reads.iter().map(|r| r.rel_path.clone()).filter(|p| !rowed.contains(p.as_str())).collect();
+            for (path, memo, sha, at) in db.memos_by_origin_path(&link, &paths)? {
+                snapshot.origins.entry(path).or_insert((memo, sha, at));
+            }
+        }
+        // (3) The plan.
+        let planned = plan(&snapshot, &view, &reads, scope);
+        if let Some(state) = planned.pause {
+            db.set_sync_link_state(link.id, state, planned.pending_deletions, None, &[])?;
+            if state != before {
+                self.notify_link(&link, state, planned.pending_deletions, lang);
+            }
+            return Ok(PassReport::new(state));
+        }
+        // (4) Apply, one note at a time.
+        let mut pass = Pass {
+            core: self,
+            link: &link,
+            root: root.clone(),
+            project,
+            rows: snapshot.rows.iter().map(|r| (r.memo_id, r.clone())).collect(),
+            reads: reads.into_iter().map(|r| (r.rel_path.clone(), r)).collect(),
+            stats: view.stats.iter().map(|s| (s.rel_path.clone(), s.clone())).collect(),
+            plan: &planned,
+            report: PassReport::new(MemoSyncState::Active),
+            errors: planned
+                .errors
+                .iter()
+                .map(|e| MemoSyncFileError { path: e.path.clone(), error: crate::i18n_messages::localize(lang, &e.error) })
+                .collect(),
+            lang,
+        };
+        for action in &planned.actions {
+            if let Err(e) = pass.apply(action) {
+                let path = match action {
+                    Action::Write { rel_path, .. }
+                    | Action::Remove { rel_path, .. }
+                    | Action::Import { rel_path, .. }
+                    | Action::Adopt { rel_path, .. }
+                    | Action::ApplyDisk { rel_path, .. }
+                    | Action::Conflict { rel_path, .. }
+                    | Action::Restore { rel_path, .. }
+                    | Action::WriteId { rel_path, .. } => rel_path.clone(),
+                    Action::Move { to, .. } => to.clone(),
+                    Action::MoveNote { dir, .. } => dir.clone(),
+                    Action::Trash { memo } => format!("#{memo}"),
+                };
+                pass.fail(&path, &e);
+            }
+        }
+        pass.restat()?;
+        let mut report = pass.report;
+        let errors = pass.errors;
+        report.needs_full = planned.needs_full;
+        // (5) The link's state.
+        let last_error =
+            (!errors.is_empty()).then(|| tr(lang, "certains fichiers n'ont pas été synchronisés", "some files were not synced"));
+        db.set_sync_link_state(link.id, MemoSyncState::Active, 0, last_error.as_deref(), &errors)?;
+        db.mark_link_synced(link.id, &crate::now_iso())?;
+        if report.changed_notes() {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        self.notify_report(&link, &report, lang);
+        Ok(report)
+    }
+
+    /// Tells the user a link paused, or went on again.
+    fn notify_link(&self, link: &LinkRow, state: MemoSyncState, pending: i64, lang: &str) {
+        let dir = &link.dir;
+        let body = match state {
+            MemoSyncState::PausedConfidential => tr(
+                lang,
+                "Le projet est confidentiel : plus rien n'est écrit dans {dir}. Les fichiers déjà écrits y restent.",
+                "The project is confidential: nothing more is written to {dir}. The files already written stay there.",
+            ),
+            MemoSyncState::PausedDeletions => tr(
+                lang,
+                "{n} fichiers ont disparu de {dir} d'un coup : la synchronisation attend votre choix, aucune note n'a été mise à la corbeille.",
+                "{n} files disappeared from {dir} at once: syncing waits for your choice, no note was moved to the trash.",
+            ),
+            MemoSyncState::Missing => tr(
+                lang,
+                "Dossier introuvable : {dir}. La synchronisation reprendra quand il sera de retour.",
+                "Folder not found: {dir}. Syncing resumes when it is back.",
+            ),
+            MemoSyncState::Active | MemoSyncState::Syncing => return,
+        };
+        self.inner.emit(CoreEvent::Notify {
+            title: tr(lang, "Synchronisation en pause", "Sync paused"),
+            body: body.replace("{dir}", dir).replace("{n}", &pending.to_string()),
+            route: Some(SETTINGS_ROUTE.into()),
+        });
+    }
+
+    /// Tells the user about the conflicts and the files removed because their note became
+    /// confidential.
+    fn notify_report(&self, link: &LinkRow, report: &PassReport, lang: &str) {
+        for (_, copy) in &report.conflicts {
+            let title = self.inner.db.memo(*copy).ok().flatten().map(|m| m.title).unwrap_or_default();
+            self.inner.emit(CoreEvent::Notify {
+                title: tr(lang, "Conflit de synchronisation", "Sync conflict"),
+                body: tr(
+                    lang,
+                    "La note a changé dans Khairan et dans {dir} : la version du fichier est gardée dans « {title} ».",
+                    "The note changed both in Khairan and in {dir}: the file's version is kept in “{title}”.",
+                )
+                .replace("{dir}", &link.dir)
+                .replace("{title}", &title),
+                route: Some(SETTINGS_ROUTE.into()),
+            });
+        }
+        if !report.removed_secret.is_empty() {
+            self.inner.emit(CoreEvent::Notify {
+                title: tr(lang, "Note confidentielle retirée du dossier", "Confidential note removed from the folder"),
+                body: tr(
+                    lang,
+                    "Son fichier a été supprimé de {dir}. Si ce dossier est suivi par git ou sauvegardé, son historique peut encore en garder des versions.",
+                    "Its file was deleted from {dir}. If this folder is tracked by git or backed up, its history may still hold earlier versions.",
+                )
+                .replace("{dir}", &link.dir),
+                route: Some(SETTINGS_ROUTE.into()),
+            });
+        }
+    }
+}

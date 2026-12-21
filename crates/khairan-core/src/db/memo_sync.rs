@@ -265,19 +265,84 @@ impl Db {
         })
     }
 
-    /// For each of `uids` that a synced note holds: the uid, the note and its link.
-    pub(crate) fn sync_rows_by_uid(&self, uids: &[String]) -> Result<Vec<(String, i64, i64)>> {
+    /// For each of `uids` that a synced note holds: the uid, the note, its link, its revision and
+    /// whether it is in the trash.
+    pub(crate) fn sync_rows_by_uid(&self, uids: &[String]) -> Result<Vec<(String, i64, i64, i64, bool)>> {
         if uids.is_empty() {
             return Ok(Vec::new());
         }
         let json = serde_json::to_string(uids)?;
         self.with(|c| {
             let mut st = c.prepare_cached(
-                "SELECT m.uid, s.memo_id, s.link_id FROM memos m JOIN memo_sync_files s ON s.memo_id = m.id \
-                 WHERE m.uid IN (SELECT value FROM json_each(?1))",
+                "SELECT m.uid, s.memo_id, s.link_id, m.revision, m.deleted_at IS NOT NULL FROM memos m \
+                 JOIN memo_sync_files s ON s.memo_id = m.id WHERE m.uid IN (SELECT value FROM json_each(?1))",
             )?;
-            let rows = st.query_map([json], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let rows = st.query_map([json], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
             rows.collect()
+        })
+    }
+
+    /// The sync row of the note `memo_id`, whichever link it belongs to, with that link's folder.
+    pub(crate) fn sync_row(&self, memo_id: i64) -> Result<Option<(SyncRow, String)>> {
+        self.with(|c| {
+            c.prepare_cached(&format!(
+                "SELECT {}, l.dir FROM memo_sync_files s JOIN memo_sync_links l ON l.id = s.link_id WHERE s.memo_id=?1",
+                ROW_COLS.split(", ").map(|col| format!("s.{}", col.trim())).collect::<Vec<_>>().join(", ")
+            ))?
+            .query_row([memo_id], |r| Ok((sync_row(r)?, r.get(13)?)))
+            .optional()
+        })
+    }
+
+    /// Whether the link's project (a folder link: its folder's) is confidential.
+    pub(crate) fn sync_link_secret(&self, link: &LinkRow) -> Result<bool> {
+        self.with(|c| {
+            c.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM projects p WHERE p.confidential <> 0 AND p.id = \
+                 COALESCE(?1, (SELECT f.project_id FROM memo_folders f WHERE f.id = ?2)))",
+            )?
+            .query_row(params![link.project_id, link.folder_id], |r| r.get(0))
+        })
+    }
+
+    /// The project of the link's notes (a folder link: its folder's; `None`: « No project »).
+    pub(crate) fn sync_link_project(&self, link: &LinkRow) -> Result<Option<i64>> {
+        if link.project_id.is_some() {
+            return Ok(link.project_id);
+        }
+        self.with(|c| {
+            Ok(c.prepare_cached("SELECT project_id FROM memo_folders WHERE id=?1")?
+                .query_row([link.folder_id], |r| r.get::<_, Option<i64>>(0))
+                .optional()?
+                .flatten())
+        })
+    }
+
+    /// Whether the live note `id` may be written to a linked folder: not confidential, in no
+    /// project or a public one (the rule of [`Db::public_memo`]), without reading its body.
+    pub(crate) fn memo_writable(&self, id: i64) -> Result<bool> {
+        self.with(|c| {
+            c.prepare_cached(&format!(
+                "SELECT EXISTS (SELECT 1 FROM memos m WHERE m.id=?1 AND m.deleted_at IS NULL AND {})",
+                super::memos::PUBLIC_MEMO
+            ))?
+            .query_row([id], |r| r.get(0))
+        })
+    }
+
+    /// Whether a note holds the stable id `uid`.
+    pub(crate) fn uid_taken(&self, uid: &str) -> Result<bool> {
+        self.with(|c| c.prepare_cached("SELECT EXISTS (SELECT 1 FROM memos WHERE uid=?1)")?.query_row([uid], |r| r.get(0)))
+    }
+
+    /// Conflict copies of the link still out of the trash.
+    pub(crate) fn sync_conflicts(&self, link_id: i64) -> Result<i64> {
+        self.with(|c| {
+            c.prepare_cached(
+                "SELECT count(*) FROM memo_sync_files s JOIN memos m ON m.id = s.memo_id \
+                 WHERE s.link_id=?1 AND s.conflict_at IS NOT NULL AND m.deleted_at IS NULL",
+            )?
+            .query_row([link_id], |r| r.get(0))
         })
     }
 
