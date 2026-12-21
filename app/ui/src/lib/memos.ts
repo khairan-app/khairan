@@ -383,8 +383,8 @@ export class MemoAutosave {
       if (this.done) return;
       if (this.conflicting) {
         // Nothing written over the other version (the user was asked before leaving).
-      } else if (!blankMemo(this.io.read())) await this.write();
-      else if (this.id !== null && this.touched && !this.io.hasFiles?.()) {
+      } else if (!blankMemo(this.io.read()) || this.keepsBlank()) await this.write();
+      else if (this.id !== null && this.touched) {
         // Not something the user asked for in so many words: a failure (already deleted
         // elsewhere) is not reported.
         await this.io.remove(this.id).catch(() => {});
@@ -576,12 +576,18 @@ export class MemoAutosave {
     this.io.conflict?.(false);
   }
 
+  /** An emptied note that stays because it still has attached files (#1095): its blank text is saved. */
+  private keepsBlank(): boolean {
+    return this.id !== null && (this.io.hasFiles?.() ?? false);
+  }
+
   /** `attempt`: how many times this write was made again on a revision moved by a change of something else than the text. */
   private async write(attempt = 0): Promise<void> {
     if (this.done || this.conflicting) return;
     const text = this.io.read();
-    // Emptied: nothing to write (leaving deletes it).
-    if (blankMemo(text)) return this.succeeded();
+    // Emptied: nothing to write (leaving deletes it), unless the note stays for its attached
+    // files: then its emptied text is saved, or the old one would come back.
+    if (blankMemo(text) && !this.keepsBlank()) return this.succeeded();
     try {
       // Measured here, not at each key: a save of a large note waits 1 s or more already.
       const bytes = memoBodyBytes(text.body);
