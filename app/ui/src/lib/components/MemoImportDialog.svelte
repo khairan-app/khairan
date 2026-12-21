@@ -4,11 +4,16 @@
   // converted links, unresolved links, attachments, already-imported items and errors before writing
   // anything. The destination (a folder at any depth, a project's root or « Sans projet », picked in
   // the same tree as the sidebar's: #1243) and confidentiality apply to all selected notes.
+  // A folder can instead be kept in sync (#1245): a note folder named after it is created at the
+  // destination and linked to it, and the core's first pass brings in every file.
+  import { tick } from 'svelte';
   import { api, isTauri } from '../api';
   import { navigate } from '../router.svelte';
   import { closeMemoImport, memoImport, openMemoImportPath, pickMemoImport } from '../memoImport.svelte';
   import { loadProjects, projects } from '../projects.svelte';
-  import { loadFolders, memoFolders } from '../memoFolders.svelte';
+  import { loadFolders, memoFolders, setExpanded, showFolder } from '../memoFolders.svelte';
+  import { coveringLink, freeFolderName } from '../memoSync';
+  import { loadMemoSync, memoSync, putLink } from '../memoSync.svelte';
   import { folderKey, placeOf, placeOptions, rootKey } from '../memoFolders';
   import { shortDate } from '../format';
   import { toast } from '../ui.svelte';
@@ -21,6 +26,8 @@
   /** The destination's option value (`p:<id>`, `p:none` or `f:<id>`). */
   let place = $state(rootKey(null));
   let confidential = $state(false);
+  /** « Garder synchronisé avec ce dossier » (#1245). */
+  let keepSynced = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let outcome = $state<MemoImportOutcome | null>(null);
@@ -35,6 +42,13 @@
   const dest = $derived(placeOf(chosenPlace, memoFolders.tree) ?? { projectId: null, folderId: null });
   /** A confidential project makes its notes confidential, whatever is ticked. */
   const secretDest = $derived(dest.projectId !== null && !!projects.list.find((p) => p.id === dest.projectId)?.confidential);
+  /** Why the folder cannot be kept in sync at this destination, as the core would refuse it. */
+  const syncBlocker = $derived.by(() => {
+    if (secretDest) return t('Un projet confidentiel ne peut pas être synchronisé.');
+    const l = coveringLink(memoSync.links, dest, memoFolders.tree.folders);
+    return l ? t('La destination est déjà synchronisée avec {dir}.', { dir: l.dir }) : null;
+  });
+  const syncing = $derived(preview?.source === 'folder' && keepSynced && syncBlocker === null);
 
   $effect(() => {
     if (memoImport.open && el && !el.open) {
@@ -52,10 +66,12 @@
     const d = memoImport.dest;
     place = d.folderId !== null ? folderKey(d.folderId) : rootKey(d.projectId);
     confidential = false;
+    keepSynced = false;
     error = null;
     outcome = null;
     void loadProjects();
     void loadFolders();
+    if (p.source === 'folder') void loadMemoSync();
   });
 
   function toggle(key: string, on: boolean) {
@@ -90,7 +106,41 @@
     await openMemoImportPath(path.trim());
   }
 
+  /** Creates a note folder named after the source at the destination and links it: the core's first pass imports every file. */
+  async function submitSync() {
+    if (!preview || busy) return;
+    busy = true;
+    error = null;
+    const at = dest;
+    try {
+      const name = freeFolderName(preview.name, at, memoFolders.tree.folders);
+      const f = await api.createMemoFolder(name, at.folderId !== null ? { parentId: at.folderId } : { projectId: at.projectId });
+      try {
+        putLink(await api.linkMemoFolder(preview.path, { folderId: f.id }));
+      } catch (e) {
+        // Refused (a folder already linked…): the empty folder just created goes.
+        try {
+          await api.deleteMemoFolder(f.id);
+        } catch {
+          // Left empty in the tree: the refusal below is what matters.
+        }
+        throw e;
+      }
+      closeMemoImport();
+      setExpanded(at.folderId !== null ? folderKey(at.folderId) : rootKey(at.projectId), true);
+      navigate('/notes');
+      await tick();
+      showFolder(f.id);
+      toast(t('« {name} » est synchronisé avec ce dossier : ses notes arrivent au fil de la lecture.', { name }));
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function submit() {
+    if (syncing) return submitSync();
     if (!preview || busy || chosen.size === 0) return;
     busy = true;
     error = null;
@@ -172,14 +222,14 @@
           </div>
           {#if preview.items.length}
             <label class="check">
-              <input type="checkbox" checked={allChosen} disabled={!importable.length} onchange={(e) => toggleAll(e.currentTarget.checked)} />
+              <input type="checkbox" checked={allChosen} disabled={!importable.length || syncing} onchange={(e) => toggleAll(e.currentTarget.checked)} />
               <span>{t('Tout sélectionner')}</span>
             </label>
             <ul class="items" aria-label={t('Notes à importer')}>
               {#each preview.items as i (i.key)}
                 <li class="item">
                   <label class="check">
-                    <input type="checkbox" checked={chosen.has(i.key)} disabled={!!i.error || i.existing !== null} onchange={(e) => toggle(i.key, e.currentTarget.checked)} />
+                    <input type="checkbox" checked={chosen.has(i.key)} disabled={!!i.error || i.existing !== null || syncing} onchange={(e) => toggle(i.key, e.currentTarget.checked)} />
                     <span class="col tight">
                       <span class="name">{i.title}</span>
                       {#if i.error}<span class="err small">{i.error}</span>
@@ -199,17 +249,26 @@
               {#each places as o (o.value)}<option value={o.value}>{'\u00a0\u00a0\u00a0'.repeat(o.depth)}{o.label ?? t('Sans projet')}</option>{/each}
             </select>
           </label>
-          {#if dest.folderId !== null}<p class="faint small">{t('Les sous-dossiers de l’import sont recréés dans ce dossier.')}</p>{/if}
+          {#if dest.folderId !== null && !syncing}<p class="faint small">{t('Les sous-dossiers de l’import sont recréés dans ce dossier.')}</p>{/if}
+          {#if preview.source === 'folder'}
+            <label class="check">
+              <input type="checkbox" checked={syncing} disabled={syncBlocker !== null} onchange={(e) => (keepSynced = e.currentTarget.checked)} data-memo-import-sync />
+              <span>{t('Garder synchronisé avec ce dossier')}<span class="faint small">{' — '}{syncBlocker ?? t('ce que vous modifiez dans Khairan ou dans le dossier est reporté de l’autre côté')}</span></span>
+            </label>
+            {#if syncing}
+              <p class="faint small">{t('Un dossier « {name} » est créé dans la destination. Tous les fichiers du dossier sont synchronisés. Un dossier synchronisé ne peut pas être confidentiel.', { name: freeFolderName(preview.name, dest, memoFolders.tree.folders) })}</p>
+            {/if}
+          {/if}
           <label class="check">
-            <input type="checkbox" checked={confidential || secretDest} disabled={secretDest} onchange={(e) => (confidential = e.currentTarget.checked)} />
+            <input type="checkbox" checked={!syncing && (confidential || secretDest)} disabled={secretDest || syncing} onchange={(e) => (confidential = e.currentTarget.checked)} />
             <span>{t('Confidentielles')}<span class="faint small">{' — '}{secretDest ? t('comme toutes les notes de ce projet confidentiel') : t('aucun appel à une IA qui quitte l’ordinateur')}</span></span>
           </label>
-          <p class="faint small">{t('Les fichiers sont lus sur cet ordinateur, sans appel d’IA. Les originaux ne sont pas modifiés.')}</p>
+          <p class="faint small">{syncing ? t('Les fichiers sont lus et écrits sur cet ordinateur, sans appel d’IA. Khairan ne lance jamais git.') : t('Les fichiers sont lus sur cet ordinateur, sans appel d’IA. Les originaux ne sont pas modifiés.')}</p>
           {#if error}<p class="err small" role="alert">{error}</p>{/if}
           <div class="row actions">
             <button type="button" class="btn" onclick={closeMemoImport}>{t('Annuler')}</button>
-            <button type="submit" class="btn primary" disabled={busy || chosen.size === 0}>
-              {chosen.size ? tn(chosen.size, 'Importer {n} note', 'Importer {n} notes') : t('Importer')}
+            <button type="submit" class="btn primary" disabled={busy || (!syncing && chosen.size === 0)}>
+              {syncing ? t('Importer et synchroniser') : chosen.size ? tn(chosen.size, 'Importer {n} note', 'Importer {n} notes') : t('Importer')}
             </button>
           </div>
         </form>

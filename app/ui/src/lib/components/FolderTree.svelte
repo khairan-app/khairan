@@ -2,7 +2,8 @@
   // The note folders' tree (#1221), in the sidebar under « Notes »: the projects (and « Sans
   // projet ») with their nested folders. A click (or Enter) shows that place's notes in the list;
   // folders are created, renamed, moved (drag and drop, or « Déplacer… ») and deleted here, and
-  // notes imported into one (« Importer des notes ici… », #1243).
+  // notes imported into one (« Importer des notes ici… », #1243), and a project or a folder kept in
+  // sync with a folder on disk (« Synchroniser avec un dossier… », #1245; a badge on linked rows).
   // Keyboard: the WAI-ARIA tree pattern (arrows, Home/End, Enter), F2 renames, Delete deletes.
   import { onMount, tick } from 'svelte';
   import { api } from '../api';
@@ -14,10 +15,13 @@
   import { expandedNodes, loadFolders, memoFolders, notesPlace, setExpanded, showFolder, showRoot, useFolders } from '../memoFolders.svelte';
   import { NOTE_DRAG_TYPE, draggedNote } from '../noteDrag';
   import { openMemoImport } from '../memoImport.svelte';
+  import { linkBlocker, linkForRow, syncStatus } from '../memoSync';
+  import { memoSync, openMemoSync, unlinkMemoSync, useMemoSync } from '../memoSync.svelte';
   import Icon from './Icon.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
 
   onMount(() => useFolders());
+  onMount(() => useMemoSync());
 
   const expanded = $derived(new Set(expandedNodes.keys));
   const rows = $derived(treeRows(memoFolders.tree, projects.list, expanded));
@@ -31,6 +35,19 @@
   let treeEl: HTMLElement | undefined = $state();
 
   const rowLabel = (r: TreeRow) => r.label ?? t('Sans projet');
+  /** Each linked row's link and state, by row key. */
+  const synced = $derived(
+    new Map(
+      rows.flatMap((r) => {
+        const link = linkForRow(memoSync.links, r);
+        return link ? [[r.key, { link, status: syncStatus(link) }] as const] : [];
+      }),
+    ),
+  );
+  const currentLink = $derived(current ? (synced.get(current.key)?.link ?? null) : null);
+  const syncBlocker = $derived(
+    current ? linkBlocker({ projectId: current.projectId, folderId: current.folder?.id ?? null }, memoSync.links, memoFolders.tree.folders, projects.list) : null,
+  );
 
   function focusRow(key: string) {
     focusKey = key;
@@ -220,6 +237,15 @@
       action: () => (current ? openMemoImport({ projectId: current.projectId, folderId: current.folder?.id ?? null }) : undefined),
       disabled: !current || archivedProject(current.projectId),
     },
+    currentLink
+      ? { label: t('Délier le dossier…'), icon: 'link2', action: () => void unlinkMemoSync(currentLink), title: currentLink.dir }
+      : {
+          label: t('Synchroniser avec un dossier…'),
+          icon: 'link2',
+          action: () => (current ? openMemoSync({ projectId: current.projectId, folderId: current.folder?.id ?? null, name: rowLabel(current) }) : undefined),
+          disabled: !current || syncBlocker !== null,
+          title: syncBlocker ?? undefined,
+        },
     { label: t('Supprimer…'), icon: 'trash', action: () => (current ? remove(current) : undefined), disabled: !current?.folder, separatorBefore: true },
   ]);
 
@@ -279,6 +305,7 @@
   <ul class="tree" role="tree" aria-labelledby="folder-tree-label" bind:this={treeEl} {onkeydown}>
     {#each rows as r (r.key)}
       {@const open = expanded.has(r.key)}
+      {@const sync = synced.get(r.key)}
       <!-- svelte-ignore a11y_click_events_have_key_events (Enter and Space select it through the tree's delegated keys: WAI-ARIA tree pattern) -->
       <li
         role="treeitem"
@@ -290,7 +317,7 @@
         aria-level={r.level}
         aria-expanded={r.hasChildren ? open : undefined}
         aria-selected={selectedKey === r.key}
-        aria-label={`${rowLabel(r)}, ${tn(r.total, '{n} note', '{n} notes')}`}
+        aria-label={`${rowLabel(r)}, ${tn(r.total, '{n} note', '{n} notes')}${sync ? `, ${sync.status.text}` : ''}`}
         tabindex={current?.key === r.key ? 0 : -1}
         draggable={r.folder ? 'true' : undefined}
         data-tree-key={r.key}
@@ -315,6 +342,11 @@
         ><Icon name="chevron" size={11} /></span>
         <Icon name={r.kind === 'root' ? (r.projectId === null ? 'notes' : 'project') : 'folder'} size={13} />
         <span class="grow ellipsis name">{rowLabel(r)}</span>
+        {#if sync}
+          <span class="sync {sync.status.tone}" title={sync.status.text} aria-hidden="true" data-sync-badge={sync.status.tone}>
+            <Icon name={sync.status.tone === 'ok' ? 'link2' : 'warn'} size={12} />{#if sync.link.conflicts}<span class="tnum">{sync.link.conflicts}</span>{/if}
+          </span>
+        {/if}
         {#if r.total}<span class="count tnum" aria-hidden="true">{r.total}</span>{/if}
       </li>
     {/each}
@@ -359,4 +391,8 @@
   .twisty.open { transform: rotate(90deg); }
   .twisty.none { visibility: hidden; }
   .count { font-size: 11px; color: var(--side-text-2); }
+  /* The sidebar is dark in every theme: bright amber and red, 3:1 or more on it (WCAG 1.4.11). */
+  .sync { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: 11px; color: var(--side-text-2); }
+  .sync.warn { color: #f2b45a; }
+  .sync.error { color: #ff9c94; }
 </style>

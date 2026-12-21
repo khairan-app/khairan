@@ -4,6 +4,7 @@ import type { MemoImportPreview } from '../types';
 import { closeMemoImport, memoImport, openMemoImport, openMemoImportPath, shownPlace } from '../memoImport.svelte';
 import { memoFolders, notesPlace } from '../memoFolders.svelte';
 import { toasts } from '../ui.svelte';
+import { memoSync } from '../memoSync.svelte';
 import MemoImportDialog from '../components/MemoImportDialog.svelte';
 
 const env = vi.hoisted(() => ({ tauri: true }));
@@ -13,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   importMemos: vi.fn(),
   listProjects: vi.fn(),
   listMemoFolders: vi.fn(),
+  listMemoSyncLinks: vi.fn(),
+  createMemoFolder: vi.fn(),
+  linkMemoFolder: vi.fn(),
+  deleteMemoFolder: vi.fn(),
 }));
 vi.mock('../api', () => ({
   get isTauri() {
@@ -24,6 +29,10 @@ vi.mock('../api', () => ({
     importMemos: (...a: unknown[]) => mocks.importMemos(...a),
     listProjects: (...a: unknown[]) => mocks.listProjects(...a),
     listMemoFolders: (...a: unknown[]) => mocks.listMemoFolders(...a),
+    listMemoSyncLinks: (...a: unknown[]) => mocks.listMemoSyncLinks(...a),
+    createMemoFolder: (...a: unknown[]) => mocks.createMemoFolder(...a),
+    linkMemoFolder: (...a: unknown[]) => mocks.linkMemoFolder(...a),
+    deleteMemoFolder: (...a: unknown[]) => mocks.deleteMemoFolder(...a),
   },
   onEvent: () => () => {},
 }));
@@ -78,6 +87,8 @@ beforeEach(() => {
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.listProjects.mockResolvedValue([]);
   mocks.listMemoFolders.mockResolvedValue({ folders: [], roots: [] });
+  mocks.listMemoSyncLinks.mockResolvedValue([]);
+  memoSync.links = [];
   notesPlace.project = 'all';
   notesPlace.folder = null;
   target = document.createElement('div');
@@ -246,6 +257,93 @@ describe('memo import dialog', () => {
       expect(shownPlace()).toEqual({ projectId: 3, folderId: 8 });
       openMemoImport();
       expect(memoImport.dest).toEqual({ projectId: 3, folderId: 8 });
+    });
+  });
+
+  describe('« Garder synchronisé avec ce dossier » (#1245)', () => {
+    const syncBox = () => target.querySelector<HTMLInputElement>('input[data-memo-import-sync]');
+    const syncLink = { id: 5, project_id: null, folder_id: 31, dir: '/home/demo/Coffre', state: 'syncing', last_sync_at: null, last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false };
+    const tree = { folders: [{ id: 9, name: 'Coffre', parent_id: null, project_id: null, position: 0, created_at: '2026-01-05T09:00:00Z', notes: 0, total: 0 }], roots: [] };
+
+    it('is offered for a folder only', async () => {
+      components.push(mount(MemoImportDialog, { target }));
+      for (const source of ['file', 'zip'] as const) {
+        mocks.inspectMemoImport.mockResolvedValue({ ...preview, source });
+        await openMemoImportPath(preview.path);
+        await settle();
+        expect(syncBox()).toBeNull();
+      }
+      mocks.inspectMemoImport.mockResolvedValue(preview);
+      await openMemoImportPath(preview.path);
+      await settle();
+      expect(syncBox()).not.toBeNull();
+    });
+
+    it('links a new folder named after the source instead of importing the chosen notes', async () => {
+      mocks.listMemoFolders.mockResolvedValue(tree);
+      memoFolders.tree = tree;
+      components.push(mount(MemoImportDialog, { target }));
+      openMemoImport({ projectId: null, folderId: null });
+      mocks.inspectMemoImport.mockResolvedValue(preview);
+      await openMemoImportPath(preview.path);
+      await settle();
+      syncBox()!.click();
+      await settle();
+      // Every file is synced, and a synced folder is never confidential.
+      expect(boxes().every((b) => b.disabled)).toBe(true);
+      const secret = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)!;
+      expect([secret.checked, secret.disabled]).toEqual([false, true]);
+      expect(target.textContent).toContain('Un dossier « Coffre 2 » est créé dans la destination.');
+      mocks.createMemoFolder.mockResolvedValue({ ...tree.folders[0], id: 31, name: 'Coffre 2' });
+      mocks.linkMemoFolder.mockResolvedValue(syncLink);
+      button('Importer et synchroniser').click();
+      await settle();
+      expect(mocks.importMemos).not.toHaveBeenCalled();
+      expect(mocks.createMemoFolder).toHaveBeenCalledWith('Coffre 2', { projectId: null });
+      expect(mocks.linkMemoFolder).toHaveBeenCalledWith('/home/demo/Coffre', { folderId: 31 });
+      expect(memoSync.links.map((l) => l.id)).toEqual([5]);
+      expect(memoImport.open).toBe(false);
+      expect(notesPlace.folder).toBe(31);
+    });
+
+    it('removes the folder it created when the link is refused, and is refused at a synced destination', async () => {
+      components.push(mount(MemoImportDialog, { target }));
+      openMemoImport({ projectId: null, folderId: null });
+      mocks.inspectMemoImport.mockResolvedValue(preview);
+      await openMemoImportPath(preview.path);
+      await settle();
+      syncBox()!.click();
+      await settle();
+      mocks.createMemoFolder.mockResolvedValue({ ...tree.folders[0], id: 32 });
+      mocks.linkMemoFolder.mockRejectedValue(new Error('Ce dossier est déjà synchronisé.'));
+      button('Importer et synchroniser').click();
+      await settle();
+      expect(mocks.deleteMemoFolder).toHaveBeenCalledWith(32);
+      expect(target.querySelector('[role="alert"]')?.textContent).toBe('Ce dossier est déjà synchronisé.');
+      expect(memoImport.open).toBe(true);
+    });
+
+    it('is refused at a destination already synced, and in a confidential project', async () => {
+      const cygne = { id: 3, name: 'Cygne', confidential: false, archived: false, created_at: '2026-01-05T09:00:00Z', updated_at: null, meeting_count: 0, last_meeting_at: null };
+      mocks.listProjects.mockResolvedValue([cygne, { ...cygne, id: 4, name: 'Phare', confidential: true }]);
+      mocks.listMemoSyncLinks.mockResolvedValue([{ ...syncLink, folder_id: null, project_id: 3, dir: '/home/demo/Cygne' }]);
+      components.push(mount(MemoImportDialog, { target }));
+      openMemoImport({ projectId: 3, folderId: null });
+      mocks.inspectMemoImport.mockResolvedValue(preview);
+      await openMemoImportPath(preview.path);
+      await settle();
+      expect([syncBox()!.checked, syncBox()!.disabled]).toEqual([false, true]);
+      expect(target.textContent).toContain('La destination est déjà synchronisée avec /home/demo/Cygne.');
+      const select = target.querySelector<HTMLSelectElement>('select[data-memo-import-dest]')!;
+      select.value = 'p:4';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      expect(syncBox()!.disabled).toBe(true);
+      expect(target.textContent).toContain('Un projet confidentiel ne peut pas être synchronisé.');
+      select.value = 'p:none';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      expect(syncBox()!.disabled).toBe(false);
     });
   });
 });

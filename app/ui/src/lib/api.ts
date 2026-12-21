@@ -709,6 +709,8 @@ export const api = {
     }),
   /** App: folder (`folder: true`) or note file/archive picked in the system's dialog; `null` when cancelled or outside the app (#1096). */
   pickMemoImport: (folder: boolean) => call<string | null>('pick_memo_import', { folder }),
+  /** Opens the system's folder picker (app only) for a folder to keep in sync with notes (#1245); `null` when cancelled. */
+  pickMemoSyncFolder: () => call<string | null>('pick_memo_sync_folder'),
   /** Previews notes from a file, folder or `.zip` archive without writing anything (#1096). */
   inspectMemoImport: (path: string) => call<MemoImportPreview>('inspect_memo_import', { path }),
   /**
