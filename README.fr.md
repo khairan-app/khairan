@@ -511,15 +511,11 @@ installer Khairan et passer son premier lancement, une étape à la fois.
 
 Ni Rust, ni Node, ni Xcode :
 
-- **macOS (Apple Silicon) — image disque `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`**
-  depuis la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé
-  avec un certificat Apple Developer ID et notarisé par Apple), ouvrez-le et glissez
-  **Khairan.app** dans **Applications**.
-- **macOS ou Linux (Debian / Ubuntu amd64) — script d'installation** (installe aussi le CLI
-  `khairan` et pré-télécharge les modèles de transcription) : le script vérifie le SHA-256 du
-  paquet dans le `SHA256SUMS` signé (`ssh-keygen`), conserve la signature Apple Developer ID sur
-  macOS (les autorisations sont gardées d'une mise à jour à l'autre) et installe le `.deb` avec
-  `apt` sous Linux.
+- **macOS ou Linux (Debian / Ubuntu amd64) — script d'installation, recommandé** (installe aussi
+  le CLI `khairan` et pré-télécharge les modèles de transcription) : le script vérifie le SHA-256
+  du paquet dans le `SHA256SUMS` signé (`ssh-keygen`), conserve la signature Apple Developer ID
+  sur macOS (les autorisations sont gardées d'une mise à jour à l'autre) et installe le `.deb`
+  avec `apt` sous Linux.
 
 ```bash
 curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
@@ -537,6 +533,24 @@ Khairan `.deb` (app, CLI, entrée de menu), puis les modèles de transcription (
 seule fois). Lancez ensuite Khairan, puis `khairan doctor`. Avec le `.deb` seul (`apt install`),
 les modèles sont téléchargés à la première réunion, qui le signale et transcrit dès qu'ils sont
 prêts ; `khairan-audio --prefetch-models` les télécharge à l'avance.
+
+Sur macOS, une fois Khairan.app installé, le script supprime le `Steno.app` de Sténo 1.x du même
+dossier, seulement si son identifiant d'app est celui de Sténo (`app.getsteno.steno`) et que
+Sténo ne tourne pas : un Sténo ouvert n'est jamais quitté (il enregistre peut-être une réunion),
+le script le signale ; quittez Sténo, puis supprimez `Steno.app` ou relancez le script. Vos
+données sont gardées : Khairan les lit. `~/.local/bin/steno` devient un lien vers `khairan`, pour que les agents qui lancent encore
+`steno mcp` continuent de fonctionner jusqu'à ce que vous réinstalliez le skill (Réglages → Agent
+IA). `make install` fait de même.
+
+**macOS, installation manuelle — `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`** depuis
+la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé avec un
+certificat Apple Developer ID et notarisé par Apple), ouvrez-le et glissez **Khairan.app** dans
+**Applications**. Le CLI `khairan` est dans l'app (`Khairan.app/Contents/MacOS/khairan`), qui s'en
+sert pour le skill des agents ; pour taper `khairan` dans le Terminal, cliquez sur **Rendre
+disponible** dans Réglages → Agent IA (cela crée le lien `~/.local/bin/khairan`, et vous donne la
+ligne à ajouter au profil de votre shell si `~/.local/bin` n'est pas dans votre `PATH`). Les
+modèles de transcription se téléchargent à la première réunion, et le `.dmg` laisse en place un
+ancien `Steno.app` : mettez-le vous-même à la corbeille.
 
 Pour compiler depuis les sources (contributeurs, Mac Intel, autres systèmes Linux), suivez les
 sections ci-dessous.

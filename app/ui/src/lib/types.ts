@@ -948,7 +948,12 @@ export type SkillStatus = {
   /** Agents present whose `steno` MCP server must be added by hand (OpenCode). */
   manual: string[];
   cli: string | null;
+  /** macOS: `cli` is only the one inside Khairan.app; Settings offers `linkCli`. */
+  offer_cli_link: boolean;
 };
+/** What `link_cli` did: `~/.local/bin/khairan` → the CLI inside Khairan.app.
+ * `path_line`: the line to add to `profile` when `~/.local/bin` is not in the login shell's PATH. */
+export type CliLink = { state: 'created' | 'present' | 'conflict'; link: string; target: string; path_line?: string; profile?: string };
 /** Format proposé par l'agent à partir d'un exemple. */
 export type TemplateDraft = { name: string; instructions: string };
 

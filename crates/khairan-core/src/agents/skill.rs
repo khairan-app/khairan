@@ -56,6 +56,9 @@ pub struct SkillStatus {
     pub manual: Vec<String>,
     /// CLI `khairan` utilisée par le serveur MCP (`None` : introuvable).
     pub cli: Option<String>,
+    /// macOS: `cli` is the one inside `Khairan.app` and the terminal has no `khairan` command;
+    /// [`link_cli`] makes it available there.
+    pub offer_cli_link: bool,
 }
 
 /// Dossiers de skills des agents présents sur la machine : `~/.claude/skills` (Claude Code) et
@@ -103,20 +106,43 @@ fn target_state(dir: &Path) -> &'static str {
     }
 }
 
-/// CLI `khairan` installée par `make install` (`~/.local/bin/khairan`), sinon celle du PATH
-/// (avec repli sur l'ancien binaire `steno`).
-pub(crate) fn steno_cli(home: &Path) -> Option<PathBuf> {
+/// Where the `khairan` CLI was found.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FoundCli {
+    pub path: PathBuf,
+    /// Only next to the running executable (inside `Khairan.app` on macOS): the terminal has no
+    /// `khairan` command.
+    pub bundled: bool,
+}
+
+/// The `khairan` CLI: the one `make install` and the install script put in `~/.local/bin`, else
+/// the one in the `PATH`; as a last resort, the one next to the running executable
+/// (`Khairan.app/Contents/MacOS/khairan`, which the .dmg ships; `/usr/bin/khairan` next to the
+/// packaged app on Linux), before Sténo 1.x's `steno` binary, which is older than any of them.
+pub(crate) fn find_cli(home: &Path) -> Option<FoundCli> {
+    find_cli_in(home, current_exe_dir().as_deref(), &resolve_program)
+}
+
+/// The folder of the running executable (the app, or the CLI itself).
+fn current_exe_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
+}
+
+/// The CLI shipped next to the executable in `exe_dir`, if it is there.
+fn bundled_cli(exe_dir: &Path) -> Option<PathBuf> {
+    Some(exe_dir.join(crate::paths::exe_name(NAME))).filter(|p| p.is_file())
+}
+
+fn find_cli_in(home: &Path, exe_dir: Option<&Path>, resolve: &Resolve<'_>) -> Option<FoundCli> {
     let bin = home.join(".local").join("bin");
-    for name in ["khairan", "steno"] {
-        let local = bin.join(name);
-        if local.is_file() {
-            return Some(local);
-        }
-        if let Ok(p) = crate::paths::resolve_program(name) {
-            return Some(p);
-        }
+    let installed = |name: &str| Some(bin.join(name)).filter(|p| p.is_file()).or_else(|| resolve(name));
+    if let Some(path) = installed(NAME) {
+        return Some(FoundCli { path, bundled: false });
     }
-    None
+    if let Some(path) = exe_dir.and_then(bundled_cli) {
+        return Some(FoundCli { path, bundled: true });
+    }
+    installed(LEGACY_NAME).map(|path| FoundCli { path, bundled: false })
 }
 
 /// How Khairan finds the command an agent runs for the `khairan` server.
@@ -293,8 +319,21 @@ fn resolve_program(bin: &str) -> Option<PathBuf> {
 /// État du skill et du serveur MCP.
 pub async fn status() -> SkillStatus {
     let home = dirs::home_dir().unwrap_or_default();
-    let cli = steno_cli(&home);
-    status_in(&home, cli.as_deref(), &resolve_program).await
+    let cli = find_cli(&home);
+    let mut st = status_in(&home, cli.as_ref().map(|c| c.path.as_path()), &resolve_program).await;
+    st.offer_cli_link = offers_link(cli.as_ref());
+    st
+}
+
+/// Whether Settings offers [`link_cli`] for `cli`: on macOS, when it is only found inside the app
+/// bundle.
+pub(crate) fn offers_link(cli: Option<&FoundCli>) -> bool {
+    cfg!(target_os = "macos") && cli.is_some_and(|c| c.bundled && c.path.parent().is_some_and(in_app_bundle))
+}
+
+/// Whether `dir` is the `Contents/MacOS` folder of a `.app` bundle.
+fn in_app_bundle(dir: &Path) -> bool {
+    dir.ends_with("Contents/MacOS") && dir.parent().and_then(Path::parent).and_then(Path::extension).is_some_and(|e| e == "app")
 }
 
 async fn status_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> SkillStatus {
@@ -315,19 +354,21 @@ async fn status_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Sk
         }
     }
     let manual = manual_agents(home, resolve);
-    SkillStatus { targets, mcp, manual, cli: cli.map(|c| c.display().to_string()) }
+    SkillStatus { targets, mcp, manual, cli: cli.map(|c| c.display().to_string()), offer_cli_link: false }
 }
 
 /// Copie le skill dans les dossiers des agents présents et déclare le serveur MCP là où il
 /// manque, or replaces it where it runs another command. Relancer met le skill à jour.
 pub async fn install() -> Result<SkillStatus> {
     let home = dirs::home_dir().unwrap_or_default();
-    let Some(cli) = steno_cli(&home) else {
+    let Some(cli) = find_cli(&home) else {
         bail!(
             "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)"
         );
     };
-    install_in(&home, &cli, &resolve_program).await
+    let mut st = install_in(&home, &cli.path, &resolve_program).await?;
+    st.offer_cli_link = offers_link(Some(&cli));
+    Ok(st)
 }
 
 async fn install_in(home: &Path, cli: &Path, resolve: &Resolve<'_>) -> Result<SkillStatus> {
@@ -386,8 +427,10 @@ async fn install_in(home: &Path, cli: &Path, resolve: &Resolve<'_>) -> Result<Sk
 /// for the user to remove (`manual`).
 pub async fn uninstall() -> Result<SkillStatus> {
     let home = dirs::home_dir().unwrap_or_default();
-    let cli = steno_cli(&home);
-    uninstall_in(&home, cli.as_deref(), &resolve_program).await
+    let cli = find_cli(&home);
+    let mut st = uninstall_in(&home, cli.as_ref().map(|c| c.path.as_path()), &resolve_program).await?;
+    st.offer_cli_link = offers_link(cli.as_ref());
+    Ok(st)
 }
 
 async fn uninstall_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Result<SkillStatus> {
@@ -416,6 +459,98 @@ async fn uninstall_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) ->
         m.error = errors.iter().find(|(a, _)| *a == m.agent).map(|(_, e)| e.clone());
     }
     Ok(st)
+}
+
+/// What [`link_cli`] did.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct CliLink {
+    /// `created`: the link was made (or replaced a link to a file that is gone); `present`: it was
+    /// already there; `conflict`: another file is there, left as it is.
+    pub state: String,
+    /// `~/.local/bin/khairan`.
+    pub link: String,
+    /// The CLI inside the app bundle.
+    pub target: String,
+    /// The line to add to `profile` when `~/.local/bin` is not in the `PATH` of the user's login
+    /// shell (not given when that `PATH` is unknown).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path_line: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+}
+
+/// macOS: makes the CLI bundled in `Khairan.app` available in the terminal, as
+/// `~/.local/bin/khairan` (a symbolic link to it). Never replaces another file: `conflict` then.
+pub async fn link_cli() -> Result<CliLink> {
+    if !cfg!(target_os = "macos") {
+        bail!("disponible sur macOS uniquement");
+    }
+    let home = dirs::home_dir().unwrap_or_default();
+    let Some(target) = current_exe_dir().filter(|d| in_app_bundle(d)).as_deref().and_then(bundled_cli) else {
+        bail!("pas de CLI « khairan » dans l'app : réinstallez Khairan");
+    };
+    if runs_from_a_temporary_place(&target) {
+        bail!("Khairan tourne depuis l'image disque : glissez-le dans Applications, ouvrez-le de là, puis réessayez");
+    }
+    crate::paths::program_lookup_ready().await;
+    let path = crate::paths::terminal_path();
+    let shell = std::env::var_os("SHELL").unwrap_or_default();
+    Ok(link_cli_in(&home, &target, path.as_deref(), &shell)?)
+}
+
+/// Whether `path` is in the mounted .dmg (`/Volumes/…`) or in the read-only copy macOS runs a
+/// downloaded app from until it is moved (App Translocation): a link there breaks once the image
+/// is ejected or the app moved.
+fn runs_from_a_temporary_place(path: &Path) -> bool {
+    path.starts_with("/Volumes") || path.components().any(|c| c.as_os_str() == "AppTranslocation")
+}
+
+fn link_cli_in(home: &Path, target: &Path, terminal_path: Option<&std::ffi::OsStr>, shell: &std::ffi::OsStr) -> std::io::Result<CliLink> {
+    let dir = home.join(".local").join("bin");
+    let link = dir.join(NAME);
+    let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
+    let state = match std::fs::symlink_metadata(&link) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(&dir)?;
+            symlink(target, &link)?;
+            "created"
+        }
+        Err(e) => return Err(e),
+        Ok(_) if same(&link, target) => "present",
+        // A link to a file that is gone (the app moved since): nothing is lost by replacing it.
+        Ok(meta) if meta.file_type().is_symlink() && !link.exists() => {
+            std::fs::remove_file(&link)?;
+            symlink(target, &link)?;
+            "created"
+        }
+        Ok(_) => "conflict",
+    };
+    let in_path = |p: &std::ffi::OsStr| std::env::split_paths(p).any(|d| d == dir);
+    let advice = terminal_path.filter(|p| state != "conflict" && !p.is_empty() && !in_path(p)).map(|_| path_advice(shell));
+    let (profile, path_line) = advice.map_or((None, None), |(f, l)| (Some(f.to_string()), Some(l.to_string())));
+    Ok(CliLink { state: state.into(), link: link.display().to_string(), target: target.display().to_string(), path_line, profile })
+}
+
+/// The profile file of the login shell `shell` (macOS: zsh when unknown) and the line that adds
+/// `~/.local/bin` to its `PATH`.
+fn path_advice(shell: &std::ffi::OsStr) -> (&'static str, &'static str) {
+    const EXPORT: &str = r#"export PATH="$HOME/.local/bin:$PATH""#;
+    match Path::new(shell).file_name().and_then(|n| n.to_str()).unwrap_or("") {
+        "bash" => ("~/.bash_profile", EXPORT),
+        "fish" => ("~/.config/fish/config.fish", "fish_add_path $HOME/.local/bin"),
+        "zsh" | "" => ("~/.zprofile", EXPORT),
+        _ => ("~/.profile", EXPORT),
+    }
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn symlink(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "symbolic links: Unix only"))
 }
 
 #[cfg(test)]
@@ -750,5 +885,118 @@ esac"#
         assert_eq!(target_state(dir), "outdated");
         std::fs::write(dir.join("SKILL.md"), SKILL_MD).unwrap();
         assert_eq!(target_state(dir), "current");
+    }
+
+    /// `~/.local/bin` first, then the `PATH`, then the CLI next to the running executable (the one
+    /// the .dmg ships in Khairan.app), and Sténo 1.x's `steno` only after all of them.
+    #[test]
+    fn the_cli_next_to_the_app_is_the_last_resort_before_the_former_steno() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let app = d.path().join("Khairan.app/Contents/MacOS");
+        let path_dir = d.path().join("path");
+        for dir in [&home.join(".local/bin"), &app, &path_dir] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let in_path = |b: &str| Some(path_dir.join(b)).filter(|p| p.is_file());
+        assert_eq!(find_cli_in(&home, Some(&app), &in_path), None);
+
+        std::fs::write(home.join(".local/bin/steno"), "").unwrap();
+        assert_eq!(find_cli_in(&home, Some(&app), &in_path), Some(FoundCli { path: home.join(".local/bin/steno"), bundled: false }));
+
+        let bundled = app.join(crate::paths::exe_name("khairan"));
+        std::fs::write(&bundled, "").unwrap();
+        let found = find_cli_in(&home, Some(&app), &in_path);
+        assert_eq!(found, Some(FoundCli { path: bundled.clone(), bundled: true }));
+        assert_eq!(offers_link(found.as_ref()), cfg!(target_os = "macos"));
+        assert_eq!(find_cli_in(&home, None, &in_path).map(|c| c.path), Some(home.join(".local/bin/steno")));
+
+        std::fs::write(path_dir.join("khairan"), "").unwrap();
+        assert_eq!(find_cli_in(&home, Some(&app), &in_path), Some(FoundCli { path: path_dir.join("khairan"), bundled: false }));
+
+        std::fs::write(home.join(".local/bin/khairan"), "").unwrap();
+        let found = find_cli_in(&home, Some(&app), &in_path);
+        assert_eq!(found, Some(FoundCli { path: home.join(".local/bin/khairan"), bundled: false }));
+        assert!(!offers_link(found.as_ref()));
+    }
+
+    /// The link is offered only for a CLI inside a `.app` bundle: not for one next to a
+    /// development build (`target/debug`) or the packaged Linux app (`/usr/bin`).
+    #[test]
+    fn only_a_cli_inside_an_app_bundle_is_offered_a_link() {
+        assert!(in_app_bundle(Path::new("/Applications/Khairan.app/Contents/MacOS")));
+        assert!(in_app_bundle(Path::new("/Users/x/Applications/Khairan.app/Contents/MacOS")));
+        assert!(!in_app_bundle(Path::new("/usr/bin")));
+        assert!(!in_app_bundle(Path::new("/src/khairan/target/debug")));
+        assert!(!in_app_bundle(Path::new("/Applications/Khairan/Contents/MacOS")));
+        let dev = FoundCli { path: PathBuf::from("/src/khairan/target/debug/khairan"), bundled: true };
+        assert!(!offers_link(Some(&dev)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_cli_creates_the_link_and_never_replaces_another_file() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let app = d.path().join("Khairan.app/Contents/MacOS");
+        std::fs::create_dir_all(&app).unwrap();
+        let target = app.join("khairan");
+        std::fs::write(&target, "#!/bin/sh\n").unwrap();
+        let link = home.join(".local/bin/khairan");
+        let bin = home.join(".local/bin");
+        let with_bin = std::env::join_paths([Path::new("/usr/bin"), &bin]).unwrap();
+
+        // No ~/.local/bin yet, and a login shell PATH without it: created, with the line to add.
+        let r = link_cli_in(&home, &target, Some(std::ffi::OsStr::new("/usr/bin:/bin")), std::ffi::OsStr::new("/bin/zsh")).unwrap();
+        assert_eq!(r.state, "created");
+        assert_eq!(std::fs::read_link(&link).unwrap(), target);
+        assert_eq!((r.profile.as_deref(), r.path_line.as_deref()), (Some("~/.zprofile"), Some(r#"export PATH="$HOME/.local/bin:$PATH""#)));
+        assert_eq!((r.link, r.target), (link.display().to_string(), target.display().to_string()));
+
+        // Already there, in the PATH: nothing to do, nothing to add.
+        let r = link_cli_in(&home, &target, Some(&with_bin), std::ffi::OsStr::new("/bin/zsh")).unwrap();
+        assert_eq!((r.state.as_str(), r.path_line), ("present", None));
+        // The PATH could not be read: no advice either.
+        let r = link_cli_in(&home, &target, None, std::ffi::OsStr::new("/bin/zsh")).unwrap();
+        assert_eq!((r.state.as_str(), r.path_line), ("present", None));
+
+        // A link to a file that is gone (the app moved): replaced.
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(d.path().join("gone/khairan"), &link).unwrap();
+        let r = link_cli_in(&home, &target, Some(&with_bin), std::ffi::OsStr::new("")).unwrap();
+        assert_eq!(r.state, "created");
+        assert_eq!(std::fs::read_link(&link).unwrap(), target);
+
+        // Another file (the user's own script, a link to another program): left as it is.
+        std::fs::remove_file(&link).unwrap();
+        std::fs::write(&link, "mine").unwrap();
+        let r = link_cli_in(&home, &target, Some(std::ffi::OsStr::new("/usr/bin")), std::ffi::OsStr::new("/bin/zsh")).unwrap();
+        assert_eq!((r.state.as_str(), r.path_line), ("conflict", None));
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "mine");
+        std::fs::remove_file(&link).unwrap();
+        let other = d.path().join("other");
+        std::fs::write(&other, "other").unwrap();
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        assert_eq!(link_cli_in(&home, &target, None, std::ffi::OsStr::new("")).unwrap().state, "conflict");
+        assert_eq!(std::fs::read_link(&link).unwrap(), other);
+    }
+
+    #[test]
+    fn no_link_to_the_disk_image_or_a_translocated_app() {
+        assert!(runs_from_a_temporary_place(Path::new("/Volumes/Khairan 9.9.9/Khairan.app/Contents/MacOS/khairan")));
+        assert!(runs_from_a_temporary_place(Path::new(
+            "/private/var/folders/xy/T/AppTranslocation/0000-1111/d/Khairan.app/Contents/MacOS/khairan"
+        )));
+        assert!(!runs_from_a_temporary_place(Path::new("/Applications/Khairan.app/Contents/MacOS/khairan")));
+    }
+
+    #[test]
+    fn path_advice_follows_the_login_shell() {
+        let advice = |s: &str| path_advice(std::ffi::OsStr::new(s));
+        assert_eq!(advice("/bin/zsh").0, "~/.zprofile");
+        assert_eq!(advice("").0, "~/.zprofile");
+        assert_eq!(advice("/opt/homebrew/bin/bash").0, "~/.bash_profile");
+        assert_eq!(advice("/usr/local/bin/fish"), ("~/.config/fish/config.fish", "fish_add_path $HOME/.local/bin"));
+        assert_eq!(advice("/bin/ksh").0, "~/.profile");
     }
 }

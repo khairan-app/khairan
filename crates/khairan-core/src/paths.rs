@@ -543,6 +543,17 @@ fn ask_login_shell() -> OsString {
 
 static LOGIN_PATH: OnceLock<OsString> = OnceLock::new();
 
+/// The `PATH` a new terminal gets: this process's own when it was started from one, else the
+/// login shell's (Windows: the registry's). `None` when it could not be read. Call
+/// [`program_lookup_ready`] first from async code.
+pub(crate) fn terminal_path() -> Option<OsString> {
+    #[cfg(not(windows))]
+    if has_controlling_terminal() {
+        return std::env::var_os("PATH");
+    }
+    Some(login_shell_path().to_os_string()).filter(|p| !p.is_empty())
+}
+
 /// Asks the login shell for its `PATH` now, on a thread of its own, rather than at the first
 /// program lookup: `steno serve` and the app call it as they start (#375).
 pub fn warm_up_program_lookup() {

@@ -633,6 +633,20 @@
       "ts": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "CliLink": [
+    {
+      "link": "/srv/nova/.local/bin/khairan",
+      "path_line": "export PATH=\"$HOME/.local/bin:$PATH\"",
+      "profile": "~/.zprofile",
+      "state": "created",
+      "target": "/srv/nova/Khairan.app/Contents/MacOS/khairan"
+    },
+    {
+      "link": "/srv/nova/.local/bin/khairan",
+      "state": "conflict",
+      "target": "/srv/nova/Khairan.app/Contents/MacOS/khairan"
+    }
+  ],
   "Connector": [
     {
       "detected_at": "2026-03-02T09:00:00+01:00",
@@ -4085,6 +4099,7 @@
           "registered": true
         }
       ],
+      "offer_cli_link": true,
       "targets": [
         {
           "agents": "Claude Code",
@@ -4102,6 +4117,7 @@
           "registered": true
         }
       ],
+      "offer_cli_link": false,
       "targets": []
     }
   ],

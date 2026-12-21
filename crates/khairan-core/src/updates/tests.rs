@@ -1617,7 +1617,14 @@ esac"#,
     write_shim("xcrun", r#"echo "xcrun $*" >> "$FAKE_LOG""#);
     write_shim("spctl", r#"echo "spctl $*" >> "$FAKE_LOG""#);
     write_shim("ditto", r#"echo "ditto $*" >> "$FAKE_LOG"; last=""; for a in "$@"; do last="$a"; done; echo zip > "$last""#);
-    write_shim("hdiutil", r#"echo "hdiutil $*" >> "$FAKE_LOG"; last=""; for a in "$@"; do last="$a"; done; echo dmg > "$last""#);
+    // Also lists what goes into the .dmg (`-srcfolder`).
+    write_shim(
+        "hdiutil",
+        r#"echo "hdiutil $*" >> "$FAKE_LOG"; last=""; src=""
+for a in "$@"; do [ "$last" = -srcfolder ] && src="$a"; last="$a"; done
+[ -n "$src" ] && (cd "$src" && find . | sed 's/^/dmg: /' | sort >> "$FAKE_LOG")
+echo dmg > "$last""#,
+    );
 
     let out = Command::new("sh")
         .arg(clone.join("scripts/sign-release.sh"))
@@ -1654,6 +1661,24 @@ esac"#,
         .and_then(|_| calls.find("Khairan.app\n"))
         .expect("signed Khairan.app");
     assert!(audio_pos < app_pos && llm_pos < app_pos, "helpers must be signed before app bundle:\n{calls}");
+    // The archive predates the CLI inside the app: the standalone one is copied there, signed
+    // before the bundle like the standalone CLI (without the app's entitlements), and ships in
+    // both the .tar.gz and the .dmg.
+    assert!(text.contains("Adding the khairan CLI to Khairan.app/Contents/MacOS"), "{text}");
+    let bundled_sign = calls
+        .lines()
+        .find(|l| l.starts_with("codesign --force") && l.ends_with("Khairan.app/Contents/MacOS/khairan"))
+        .unwrap_or_else(|| panic!("bundled CLI not signed:\n{calls}"));
+    assert!(!bundled_sign.contains("--entitlements"), "{bundled_sign}");
+    assert!(calls.find(bundled_sign).unwrap() < app_pos, "the bundled CLI is signed before the app bundle:\n{calls}");
+    assert!(calls.lines().any(|l| l.starts_with("codesign --verify") && l.ends_with("Khairan.app/Contents/MacOS/khairan")), "{calls}");
+    assert!(calls.contains("dmg: ./Khairan.app/Contents/MacOS/khairan\n"), "the .dmg holds the CLI inside the app:\n{calls}");
+    assert!(!calls.contains("dmg: ./khairan\n"), "the .dmg holds no standalone CLI:\n{calls}");
+    let listed = Command::new("tar").arg("-tzf").arg(uploaded.join("Khairan-9.9.9-macos-arm64.tar.gz")).output().unwrap();
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    for entry in ["Khairan.app/Contents/MacOS/khairan", "khairan"] {
+        assert!(listed.lines().any(|l| l == entry), "{entry} missing from the signed archive:\n{listed}");
+    }
     assert!(!calls.contains("codesign --force --deep"), "never use --deep when Developer ID signing:\n{calls}");
     assert!(calls.contains("xcrun notarytool submit") && calls.contains("--keychain-profile test-prof --wait"), "{calls}");
     assert!(calls.contains("xcrun stapler staple") && calls.contains("xcrun stapler validate"), "{calls}");
@@ -1673,4 +1698,124 @@ fn install_script_preserves_apple_developer_id_signature() {
             && INSTALL_SCRIPT.contains("khairan_${VERSION}_amd64.deb"),
         "install.sh must download Khairan assets from 2.0.0 onwards while keeping 1.x compatibility"
     );
+}
+
+/// The macOS packages carry the CLI inside the app (`Khairan.app/Contents/MacOS/khairan`), put
+/// there before the app is signed, so the .dmg (Khairan.app only) has it too; the release
+/// archive keeps the standalone copy install.sh and the 1.x updater use. Never through
+/// `bundle.externalBin`, which would also put it in the .deb (it ships /usr/bin/khairan).
+#[test]
+fn macos_packages_bundle_the_cli_inside_the_app() {
+    let release = include_str!("../../../../.github/workflows/release.yml");
+    let pos = |text: &str, needle: &str| text.find(needle).unwrap_or_else(|| panic!("missing: {needle}"));
+    let copy = pos(release, "cp target/release/khairan dist/pkg/Khairan.app/Contents/MacOS/khairan\n");
+    assert!(copy < pos(release, "codesign --force --deep"), "copied before the app is signed");
+    assert!(release.contains("cp target/release/khairan dist/pkg/\n"), "the standalone CLI stays in the archive");
+    assert!(release.contains("dist/pkg/Khairan.app/Contents/MacOS/khairan --version"));
+    assert!(release.contains("Khairan.app/Contents/Resources/NOTICE.md Khairan.app/Contents/MacOS/khairan; do"));
+
+    let makefile = include_str!("../../../../Makefile");
+    let copy = pos(makefile, "cp target/release/khairan \"$(APP_DIR)/Khairan.app/Contents/MacOS/khairan\"");
+    assert!(copy < pos(makefile, "codesign --force --deep"), "copied before the app is signed");
+    assert!(makefile.contains("cp target/release/khairan $(BIN_DIR)/khairan"));
+
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.conf.json")).unwrap();
+    assert_eq!(conf["bundle"]["externalBin"], serde_json::json!(["binaries/khairan-audio", "binaries/khairan-llm"]));
+
+    let sign = include_str!("../../../../scripts/sign-release.sh");
+    assert!(sign.contains(r#"BUNDLED_CLI="$APP/Contents/MacOS/khairan""#) && sign.contains(r#"cp "$CLI" "$BUNDLED_CLI""#));
+}
+
+/// The body of the shell function `name` in `script`, from its first line to its closing brace.
+#[cfg(unix)]
+fn shell_function<'a>(script: &'a str, name: &str) -> &'a str {
+    let start = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("no {name}()"));
+    let end = script[start..].find("\n}\n").map(|i| start + i + 3).unwrap_or_else(|| panic!("{name}() is not closed"));
+    &script[start..end]
+}
+
+/// Installing Khairan.app removes Sténo 1.x's app next to it, and only that one: install.sh and
+/// `make install` (scripts/remove-steno-app.sh) share the same function, called once Khairan.app
+/// is in place. A `Steno.app` with another bundle identifier stays, and so does a running Sténo:
+/// it is never quit (AGENTS.md rule 4: it may be recording, and a quit from outside skips its
+/// "meeting in progress" question).
+#[cfg(unix)]
+#[test]
+fn installing_khairan_removes_steno_1_x_s_app_and_nothing_else() {
+    let script = include_str!("../../../../scripts/remove-steno-app.sh");
+    assert_eq!(shell_function(INSTALL_SCRIPT, "remove_steno_app"), shell_function(script, "remove_steno_app"));
+    for text in [INSTALL_SCRIPT, script] {
+        assert!(!text.contains("osascript") && !text.contains("STENO_QUIT"), "Sténo 1.x is never quit");
+    }
+    let pos = |text: &str, needle: &str| text.find(needle).unwrap_or_else(|| panic!("missing: {needle}"));
+    assert!(pos(INSTALL_SCRIPT, r#"mv "$NEW" "$APP_DIR/Khairan.app""#) < pos(INSTALL_SCRIPT, r#"remove_steno_app "$APP_DIR""#));
+    // Sténo 1.x's CLI name keeps running the new CLI (agents that declared `steno mcp`).
+    assert!(INSTALL_SCRIPT.contains(r#"ln -sf khairan "$BIN_DIR/steno""#));
+    let makefile = include_str!("../../../../Makefile");
+    assert!(pos(makefile, "Signed with $$ID") < pos(makefile, r#"@sh scripts/remove-steno-app.sh "$(APP_DIR)""#));
+    assert!(makefile.contains("ln -sf khairan $(BIN_DIR)/steno"));
+
+    let d = tempfile::tempdir().unwrap();
+    let bundle = |dir: &Path, name: &str, id: &str| {
+        let contents = dir.join(name).join("Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        std::fs::write(
+            contents.join("Info.plist"),
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>
+"#
+            ),
+        )
+        .unwrap();
+    };
+    let run = |dir: &Path| {
+        let out = Command::new("sh")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/remove-steno-app.sh"))
+            .arg(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    // Nothing to remove: nothing said.
+    let empty = d.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert_eq!(run(&empty), "");
+
+    // Another app named Steno.app: left as it is.
+    let other = d.path().join("other");
+    bundle(&other, "Steno.app", "org.example.steno");
+    bundle(&other, "Khairan.app", "app.khairan.app");
+    let said = run(&other);
+    assert!(other.join("Steno.app").is_dir() && said.contains("is not Sténo 1.x"), "{said}");
+
+    // Sténo 1.x's app (not running): removed, Khairan.app kept. Its bundle identifier is read
+    // with macOS's PlistBuddy.
+    if cfg!(target_os = "macos") {
+        let old = d.path().join("old");
+        bundle(&old, "Steno.app", "app.getsteno.steno");
+        bundle(&old, "Khairan.app", "app.khairan.app");
+        let said = run(&old);
+        assert!(!old.join("Steno.app").exists(), "{said}");
+        assert!(old.join("Khairan.app").is_dir());
+        assert!(said.contains("Removed Sténo 1.x"), "{said}");
+
+        // Running (it may be recording a meeting): never quit, left in place with what to do.
+        use std::os::unix::fs::PermissionsExt;
+        let running = d.path().join("running");
+        bundle(&running, "Steno.app", "app.getsteno.steno");
+        let exe = running.join("Steno.app/Contents/MacOS/steno-app");
+        std::fs::write(&exe, "#!/bin/sh\nsleep 30\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut child = Command::new(&exe).spawn().unwrap();
+        let said = run(&running);
+        let alive = child.try_wait().unwrap().is_none();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(alive, "the running Sténo is not quit");
+        assert!(exe.is_file(), "a running Sténo is left in place: {said}");
+        assert!(said.contains("Sténo 1.x is running") && said.contains("quit Sténo, then delete"), "{said}");
+    }
 }

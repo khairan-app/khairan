@@ -150,6 +150,13 @@ pub(crate) async fn install_steno_skill(
     st.core.install_steno_skill().await.map_err(er)
 }
 
+/// macOS: makes the CLI bundled in Khairan.app available in the terminal (`~/.local/bin/khairan`).
+#[tauri::command]
+pub(crate) async fn link_cli(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<khairan_core::agents::skill::CliLink> {
+    main_window_only(&window)?;
+    st.core.link_cli().await.map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn check_wake_word(st: State<'_, AppState>, word: String, strict: bool) -> R<WakeCheck> {
     st.core.check_wake_word(&word, strict).map_err(er)

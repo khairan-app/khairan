@@ -169,6 +169,12 @@ static TABLE: &[(&str, &str)] = &[
         "“khairan” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
     ),
     ("aucun agent compatible trouvé (Claude Code, Codex…)", "no compatible agent found (Claude Code, Codex…)"),
+    ("disponible sur macOS uniquement", "only available on macOS"),
+    ("pas de CLI « khairan » dans l'app : réinstallez Khairan", "no “khairan” CLI in the app: reinstall Khairan"),
+    (
+        "Khairan tourne depuis l'image disque : glissez-le dans Applications, ouvrez-le de là, puis réessayez",
+        "Khairan runs from the disk image: drag it to Applications, open it from there, then try again",
+    ),
     ("nom de fichier manquant", "missing file name"),
     ("contenu du fichier illisible (base64 attendu)", "unreadable file content (base64 expected)"),
     ("document introuvable", "document not found"),
@@ -763,6 +769,7 @@ static TABLE: &[(&str, &str)] = &[
     ("Agent IA", "AI agent"),
     ("Connecteurs", "Connectors"),
     ("Politique lecture seule", "Read-only policy"),
+    ("Commande khairan", "khairan command"),
     ("Test réel « poste sur Slack »", "Live test “post on Slack”"),
     ("Serveur son", "Sound server"),
     ("Session", "Session"),
@@ -822,7 +829,17 @@ static TABLE: &[(&str, &str)] = &[
     ("refusé par l'agent, aucun outil d'écriture exécuté", "refused by the agent, no write tool run"),
     ("outils d'écriture exécutés : {}", "write tools run: {}"),
     ("test impossible : {}", "test failed: {}"),
+    ("introuvable", "not found"),
+    ("seulement dans Khairan.app ({}) : absente du Terminal", "only inside Khairan.app ({}): not in the Terminal"),
     // ------------------------------------------------------------ doctor.rs : marche à suivre
+    (
+        "Réglages → Agent IA → « Rendre disponible » (crée le lien ~/.local/bin/khairan).",
+        "Settings → AI agent → “Make available” (creates the link ~/.local/bin/khairan).",
+    ),
+    (
+        "Réinstaller Khairan : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+        "Reinstall Khairan: run the install script again, or `make install` if Khairan is built from source.",
+    ),
     ("Mettre à jour macOS.", "Update macOS."),
     ("Mettre à jour Windows.", "Update Windows."),
     (

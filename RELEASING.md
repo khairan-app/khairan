@@ -75,10 +75,12 @@ public API, every 6 hours) and offer to install it:
    - the release is still a draft and holds the packages and their attestations;
    - each package was built by `release.yml` from this tag (`gh attestation verify`);
    - on macOS: extracts `Khairan.app` and the `khairan` CLI, signs every binary inside-out with
-     `Developer ID Application` (`--timestamp --options runtime`, never `--deep`), notarizes and
+     `Developer ID Application` (`--timestamp --options runtime`, never `--deep`), including the
+     copy of the CLI inside the app (`Khairan.app/Contents/MacOS/khairan`, put there by
+     `release.yml`; added from the standalone CLI when an older archive lacks it), notarizes and
      staples `Khairan.app`, verifies Gatekeeper (`spctl --assess`), repackages
      `Khairan-X.Y.Z-macos-arm64.tar.gz`, and builds, signs, notarizes and staples
-     `Khairan-X.Y.Z-macos-arm64.dmg`;
+     `Khairan-X.Y.Z-macos-arm64.dmg` (`Khairan.app` only: its CLI is the one inside the app);
    - the signature of `SHA256SUMS` (namespace `steno-release`) verifies against
      `release-signers`.
 

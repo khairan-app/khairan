@@ -16,9 +16,11 @@
 #   3. each package was built by .github/workflows/release.yml from this tag (attestation);
 #   4. on macOS (unless --skip-apple-sign): extracts Khairan.app and the khairan CLI from the
 #      attested macOS archive, signs binaries inside-out with Developer ID Application
-#      (--timestamp --options runtime), notarizes and staples Khairan.app, repackages
+#      (--timestamp --options runtime), the copy of the CLI inside the app
+#      (Khairan.app/Contents/MacOS/khairan, added from the standalone one when the archive
+#      predates it) included, notarizes and staples Khairan.app, repackages
 #      Khairan-X.Y.Z-macos-arm64.tar.gz, and builds, signs, notarizes and staples
-#      Khairan-X.Y.Z-macos-arm64.dmg;
+#      Khairan-X.Y.Z-macos-arm64.dmg (Khairan.app only: the CLI is the one inside it);
 #   5. SHA256SUMS lists the packages (including the .dmg when built) and install.sh (and
 #      install.ps1 with the Windows installer), taken from the signed tag (not from main or the
 #      working tree), signed with `ssh-keygen -Y sign -n steno-release`; the signature is checked
@@ -52,7 +54,7 @@ while [ $# -gt 0 ]; do
     --notary-profile) [ $# -ge 2 ] || fail "--notary-profile needs a keychain profile name"; NOTARY_PROFILE=$2; shift 2 ;;
     --skip-apple-sign) SKIP_APPLE=1; shift ;;
     --yes) YES=1; shift ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [ -z "$VERSION" ] || fail "one version only"; VERSION=${1#v}; shift ;;
   esac
@@ -164,9 +166,18 @@ if [ "$DO_APPLE" = 1 ]; then
   ENT="$TMP/macos/Khairan.entitlements"
   [ -d "$APP" ] && [ -f "$CLI" ] && [ -f "$ENT" ] \
     || fail "unexpected macOS archive content (expected Khairan.app, khairan, Khairan.entitlements)."
+  # The CLI inside the app: the .dmg ships nothing else, and the app finds it next to itself.
+  # The Release workflow puts it there; an archive built before that gets the standalone copy.
+  BUNDLED_CLI="$APP/Contents/MacOS/khairan"
+  if [ ! -f "$BUNDLED_CLI" ]; then
+    say "Adding the khairan CLI to Khairan.app/Contents/MacOS (the archive predates it)."
+    cp "$CLI" "$BUNDLED_CLI"
+    chmod 755 "$BUNDLED_CLI"
+  fi
 
   # Inside-out signing (never --deep on notarized apps): dynamic libraries/frameworks first,
-  # then helper executables in Contents/MacOS, then the app bundle, then the standalone CLI.
+  # then helper executables in Contents/MacOS (the CLI's copy included: signed like the
+  # standalone CLI, without the app's entitlements), then the app bundle, then the standalone CLI.
   if [ -d "$APP/Contents/Frameworks" ]; then
     find "$APP/Contents/Frameworks" \( -name '*.dylib' -o -name '*.so' -o -name '*.framework' \) -maxdepth 3 | while IFS= read -r lib; do
       codesign --force --timestamp --options runtime --sign "$APPLE_ID" "$lib"
@@ -176,12 +187,17 @@ if [ "$DO_APPLE" = 1 ]; then
   for bin in "$APP/Contents/MacOS/"*; do
     [ -f "$bin" ] || continue
     [ "$(basename "$bin")" = "$MAIN_EXE" ] && continue
-    codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$APPLE_ID" "$bin"
+    if [ "$bin" = "$BUNDLED_CLI" ]; then
+      codesign --force --timestamp --options runtime --sign "$APPLE_ID" "$bin"
+    else
+      codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$APPLE_ID" "$bin"
+    fi
   done
   codesign --force --timestamp --options runtime --entitlements "$ENT" --sign "$APPLE_ID" "$APP"
   codesign --force --timestamp --options runtime --sign "$APPLE_ID" "$CLI"
 
   codesign --verify --deep --strict --verbose=2 "$APP"
+  codesign --verify --strict --verbose=2 "$BUNDLED_CLI"
   codesign --verify --strict --verbose=2 "$CLI"
   say "Developer ID signature OK."
 

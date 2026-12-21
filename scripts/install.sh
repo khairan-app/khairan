@@ -76,6 +76,26 @@ macos_version() {
   sw_vers -productVersion 2>/dev/null | grep -Eo '^[0-9]+(\.[0-9]+)?' | awk -F. '{print $1 "." ($2 + 0)}' || true
 }
 
+# remove_steno_app DIR (macOS; the same function as in scripts/remove-steno-app.sh): removes
+# DIR/Steno.app when it is Sténo 1.x's app and is not running (it is never quit).
+remove_steno_app() {
+  OLD_APP="${1}/Steno.app"
+  [ -d "$OLD_APP" ] || return 0
+  OLD_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${OLD_APP}/Contents/Info.plist" 2>/dev/null) || OLD_ID=""
+  if [ "$OLD_ID" != app.getsteno.steno ]; then
+    printf '%s\n' "${OLD_APP} is not Sténo 1.x (bundle identifier: ${OLD_ID:-none}): left as it is."
+    return 0
+  fi
+  # Never quit it: it may be recording a meeting, and a quit sent from outside skips its
+  # "meeting in progress" question.
+  if pgrep -f "${OLD_APP}/Contents/MacOS/" >/dev/null 2>&1; then
+    printf '%s\n' "Sténo 1.x is running, so ${OLD_APP} was left in place. Khairan replaces it: quit Sténo, then delete ${OLD_APP} (or run this installer again)."
+    return 0
+  fi
+  rm -rf "$OLD_APP"
+  printf '%s\n' "Removed Sténo 1.x (${OLD_APP}): Khairan replaces it, and your data is kept."
+}
+
 # Version: argument, otherwise the latest published release.
 VERSION=${1:-}
 if [ -z "$VERSION" ]; then
@@ -264,7 +284,12 @@ fi
 rm -rf "$APP_DIR/Khairan.app"
 mv "$NEW" "$APP_DIR/Khairan.app"
 install -m 755 "$CLI_SRC" "$BIN_DIR/khairan"
+# Sténo 1.x's name: agents whose MCP server was declared as `steno mcp` keep working until the
+# skill is installed again (Settings, or `khairan skill install`).
 ln -sf khairan "$BIN_DIR/steno"
+# Sténo 1.x's app, replaced by Khairan.app: otherwise both stay installed, the old one still
+# opens .steno files and may start at login.
+remove_steno_app "$APP_DIR"
 
 if [ "$APPLE_SIGNED" = 1 ]; then
   say "Signed with Apple Developer ID (notarized): permissions are kept across versions."

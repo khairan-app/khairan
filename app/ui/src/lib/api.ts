@@ -9,7 +9,7 @@ import type {
   Action, ActionFilter, AgentInfo, AudioDevices, Connector, Decision, DictationStatus, DoctorItem, EventMap, EventName,
   LiveState, Meeting, MeetingAudio, MeetingDetail, MeetingFilter, MeetingSummary, ModelInfo, Note, Repo, Report,
   Permissions, PermissionKind, Request, SearchHit, Segment, Settings, TestAgentResult, VariantCheck, WakeCheck, WakeDetect, WakeText,
-  ContextFile, MeetingContext, ReportTemplate, TemplateDraft, SkillStatus, UpdateStatus, Participant, PrepAnswer, Upcoming,
+  ContextFile, MeetingContext, ReportTemplate, TemplateDraft, SkillStatus, CliLink, UpdateStatus, Participant, PrepAnswer, Upcoming,
   ProjectBrief, ProjectDetail, ProjectFile, ProjectReport, ProjectSettings, ProjectSuggestion, ProjectSummary,
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
@@ -582,6 +582,8 @@ export const api = {
   stenoSkillStatus: () => call<SkillStatus>('steno_skill_status'),
   /** Copie le skill « Khairan » dans les agents présents et déclare le serveur MCP `steno`. */
   installStenoSkill: () => call<SkillStatus>('install_steno_skill'),
+  /** macOS: makes the CLI bundled in Khairan.app available in the terminal (`~/.local/bin/khairan`). */
+  linkCli: () => call<CliLink>('link_cli'),
   /** Format proposé par l'agent à partir d'un compte rendu collé (à relire, non enregistré). */
   templateFromExample: (example: string) => call<TemplateDraft>('template_from_example', { example }),
   /** La rédaction du compte rendu part sans attendre la fin du délai de contexte. */
