@@ -129,6 +129,9 @@
         "replaces": [
           "steno"
         ],
+        "provides": [
+          "steno"
+        ],
         "desktopTemplate": "../../packaging/linux/khairan-deb.desktop",
         "files": {
           "/usr/bin/khairan": "../../target/release/khairan",

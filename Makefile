@@ -215,17 +215,18 @@ app: check-prereqs ui sidecar llm
 models:
 	$(SIDECAR) --prefetch-models
 
-# Linux: a build from source next to the steno package (.deb) would leave two "Sténo" in the
-# applications menu (another desktop-file id), and ~/.local/bin/steno would come before the
-# packaged /usr/bin/steno in PATH. scripts/install.sh removes a build from source after
-# installing the package; this is the other direction. FORCE=1 installs anyway.
+# Linux: a build from source next to the khairan package (.deb), or Sténo's former steno package,
+# would leave two apps in the applications menu (another desktop-file id), and ~/.local/bin/khairan
+# would come before the packaged /usr/bin/khairan in PATH. scripts/install.sh removes a build from
+# source after installing the package; this is the other direction. FORCE=1 installs anyway.
 check-no-package:
 ifneq ($(UNAME),Darwin)
-	@if [ -z "$(FORCE)" ] && dpkg-query -W -f='$${Status}' steno 2>/dev/null | grep -q 'install ok installed'; then \
-	  echo "❌ The steno package (.deb) is installed: make install would add a second Sténo to the"; \
-	  echo "   applications menu, and $(BIN_DIR)/steno would hide the packaged CLI."; \
-	  echo "   Remove the package first: sudo apt remove steno   (your data in ~/.local/share/Steno is kept)"; \
-	  echo "   or keep using it. To install the build from source anyway: make install FORCE=1"; exit 1; fi
+	@if [ -z "$(FORCE)" ]; then for P in khairan steno; do \
+	  if dpkg-query -W -f='$${Status}' $$P 2>/dev/null | grep -q 'install ok installed'; then \
+	  echo "❌ The $$P package (.deb) is installed: make install would add a second Khairan to the"; \
+	  echo "   applications menu, and $(BIN_DIR)/khairan would hide the packaged CLI."; \
+	  echo "   Remove the package first: sudo apt remove $$P   (your data is kept)"; \
+	  echo "   or keep using it. To install the build from source anyway: make install FORCE=1"; exit 1; fi; done; fi
 endif
 
 # check-no-package first: it stops before the build, which takes minutes.

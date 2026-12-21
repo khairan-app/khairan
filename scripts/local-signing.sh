@@ -30,6 +30,7 @@ NAME="Khairan Local Signing"
 OLD_NAME="Steno Local Signing"
 PREVIOUS_NAME="Steno Local Signing 2"
 BUNDLE_ID="app.khairan.app"
+LEGACY_BUNDLE_ID="app.getsteno.steno"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 # `find-certificate -c` matches a substring: "Steno Local Signing" would also find
@@ -65,11 +66,14 @@ if has_identity "$OLD_NAME"; then
   fi
   # Permissions recorded for the old certificate: an app signed with the old key would still
   # get them. macOS asks again for the microphone, system audio, calendars and accessibility.
-  if tccutil reset All "$BUNDLE_ID" >/dev/null 2>&1; then
-    echo "macOS permissions of Khairan reset: grant them again at the next launch." >&2
-  else
-    echo "Could not reset Khairan's macOS permissions: run \`tccutil reset All $BUNDLE_ID\`." >&2
-  fi
+  # They were recorded for Sténo's identifier, before the rename (D-015): both are reset.
+  for ID in "$BUNDLE_ID" "$LEGACY_BUNDLE_ID"; do
+    if tccutil reset All "$ID" >/dev/null 2>&1; then
+      echo "macOS permissions of $ID reset: grant them again at the next launch." >&2
+    else
+      echo "Could not reset the macOS permissions of $ID: run \`tccutil reset All $ID\`." >&2
+    fi
+  done
 fi
 
 if has_identity "$NAME"; then
