@@ -102,9 +102,15 @@ pub(crate) enum Scope {
     All,
     /// These notes only (saved in Khairan): no import, no trash.
     Notes(Vec<i64>),
-    /// These files changed on disk (live detection, next step): planned as [`Scope::All`] for now.
-    #[expect(dead_code, reason = "built by the live detection of disk changes, which comes next")]
-    Paths(Vec<String>),
+    /// These files changed on disk and settled, or stayed gone past their grace (live detection,
+    /// `poll`): only they are read, and only the notes they belong to (by their row or by the id
+    /// a file read holds) are planned; a file gone is trashed only if it is among `paths`.
+    Paths {
+        paths: Vec<String>,
+        /// Files gone and still within their grace: never trashed by this pass, but counted by
+        /// the mass-deletion guard with the files gone of `paths`.
+        gone_later: Vec<String>,
+    },
 }
 
 /// One step of a pass.
@@ -191,7 +197,15 @@ fn instant(s: &str) -> Option<jiff::Timestamp> {
 fn in_scope(scope: &Scope, memo: i64) -> bool {
     match scope {
         Scope::Notes(ids) => ids.contains(&memo),
-        Scope::All | Scope::Paths(_) => true,
+        Scope::All | Scope::Paths { .. } => true,
+    }
+}
+
+/// The files a [`Scope::Paths`] pass is about (`None` for the other scopes).
+fn scope_paths(scope: &Scope) -> Option<HashSet<&str>> {
+    match scope {
+        Scope::Paths { paths, .. } => Some(paths.iter().map(String::as_str).collect()),
+        Scope::All | Scope::Notes(_) => None,
     }
 }
 
@@ -199,9 +213,11 @@ fn in_scope(scope: &Scope, memo: i64) -> bool {
 /// not the synced one (for a pass of some notes: their files only). Sorted.
 pub(crate) fn files_to_read(s: &Snapshot, d: &DiskView, scope: &Scope) -> Vec<String> {
     let by_path: HashMap<&str, &SyncRow> = s.rows.iter().filter_map(|r| Some((r.rel_path.as_deref()?, r))).collect();
+    let only = scope_paths(scope);
     let mut out: Vec<String> = d
         .stats
         .iter()
+        .filter(|st| only.as_ref().is_none_or(|o| o.contains(st.rel_path.as_str())))
         .filter(|st| match by_path.get(st.rel_path.as_str()) {
             Some(row) => {
                 in_scope(scope, row.memo_id)
@@ -407,6 +423,12 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
         }
     }
     let found: HashMap<i64, &str> = owner.iter().map(|(path, m)| (*m, *path)).collect();
+    // A pass of some files: the notes they belong to, by their row or by the id a file holds.
+    let touched: Option<HashSet<i64>> = scope_paths(scope).map(|only| {
+        let by_row = s.rows.iter().filter(|r| r.rel_path.as_deref().is_some_and(|p| only.contains(p))).map(|r| r.memo_id);
+        let by_file = owner.iter().filter(|(p, _)| only.contains(**p)).map(|(_, m)| *m);
+        by_row.chain(by_file).collect()
+    });
     let changed_on_disk = |path: &str, row: Option<&SyncRow>| -> bool {
         match reads.get(path) {
             Some(r) => r.note.is_ok() && row.and_then(|r| r.disk_sha256.as_deref()) != Some(r.sha256.as_str()),
@@ -420,7 +442,7 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
     ids.dedup();
     let mut fresh_writes = Vec::new();
     for id in ids {
-        if !in_scope(scope, id) {
+        if !in_scope(scope, id) || touched.as_ref().is_some_and(|t| !t.contains(&id)) {
             continue;
         }
         let row = rows.get(&id).copied();
@@ -587,9 +609,23 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
     p.actions.extend(fresh_writes);
 
     let with_file = s.rows.iter().filter(|r| r.rel_path.is_some()).count();
-    if !s.deletions_confirmed && trashes.len() > MASS_DELETION_FILES && trashes.len() * MASS_DELETION_SHARE > with_file {
+    // Files gone that a later pass of some files would trash (still within their grace, their
+    // note found nowhere else): a removal spread over a few polls counts as one.
+    let later = match scope {
+        Scope::Paths { gone_later, .. } if !trashes.is_empty() => {
+            let later: HashSet<&str> = gone_later.iter().map(String::as_str).collect();
+            s.rows
+                .iter()
+                .filter(|r| r.rel_path.as_deref().is_some_and(|p| later.contains(p)) && !found.contains_key(&r.memo_id))
+                .filter(|r| notes.get(&r.memo_id).is_some_and(|n| !n.deleted && !n.secret))
+                .count()
+        }
+        _ => 0,
+    };
+    let gone = trashes.len() + later;
+    if !s.deletions_confirmed && !trashes.is_empty() && gone > MASS_DELETION_FILES && gone * MASS_DELETION_SHARE > with_file {
         p.pause = Some(MemoSyncState::PausedDeletions);
-        p.pending_deletions = i64::try_from(trashes.len()).unwrap_or(i64::MAX);
+        p.pending_deletions = i64::try_from(gone).unwrap_or(i64::MAX);
         p.actions.clear();
         return p;
     }

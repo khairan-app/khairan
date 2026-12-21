@@ -19,6 +19,10 @@ pub(crate) mod plan;
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod plan_tests;
+pub(crate) mod poll;
+#[cfg(test)]
+#[path = "poll_tests.rs"]
+mod poll_tests;
 pub(crate) mod run;
 #[cfg(test)]
 mod tests;
@@ -191,6 +195,24 @@ impl Core {
             self.inner.memo_sync.link_dirty(id);
         }
         self.memo_sync_link(&db.sync_link(id)?.context("dossier synchronisé introuvable")?)
+    }
+
+    /// One poll of every linked folder, now, in this thread, whichever process owns the heartbeat
+    /// (performance tests: the background loop polls by itself). Returns how many files changed
+    /// on disk the passes were about.
+    #[doc(hidden)]
+    pub fn poll_memo_sync_now(&self) -> usize {
+        poll::poll_links(self, tokio::time::Instant::now(), poll::wall_ns()).1
+    }
+
+    /// One full pass of the link `id`, now, in this thread (performance tests).
+    ///
+    /// # Errors
+    ///
+    /// An unknown link, database errors.
+    #[doc(hidden)]
+    pub fn sync_memo_folder_now(&self, id: i64) -> Result<()> {
+        self.reconcile_link(id, &Scope::All).map(|_| ())
     }
 
     /// The rows of the link's files gone from its folder lose their file: the next pass writes

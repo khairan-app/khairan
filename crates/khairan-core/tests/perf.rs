@@ -995,3 +995,47 @@ fn five_thousand_notes_imported_into_a_deep_folder() {
     // than a fraction of the import itself.
     assert!(deep.as_millis() < root.as_millis() * 3 / 2 + 200, "into a deep folder {deep:?}, into a root {root:?}");
 }
+
+// ------------------------------------------------------------------ Linked note folders (#1245)
+
+/// A project of 10,000 notes in 100 folders linked to a folder on disk: while Khairan runs, the
+/// folder is polled every 5 s for the changes made there. A poll that finds nothing changed reads
+/// only names and stats (no file opened): under 150 ms, so polling stays under 3 % of one core. An
+/// edit is then applied by one pass over that file alone.
+#[test]
+#[ignore]
+fn polling_ten_thousand_linked_files() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let folders: Vec<i64> = (0..100).map(|f| core.create_memo_folder(&format!("Classeur {f}"), None, Some(cygne)).unwrap().id).collect();
+    let t = Instant::now();
+    for n in 0..10_000usize {
+        let body = format!("Point {n} sur la {}.\n", NOTE_WORDS[n % NOTE_WORDS.len()]);
+        let input = MemoInput { title: Some(format!("Note {n}")), body: Some(body), project_id: Some(Some(cygne)), ..Default::default() };
+        let id = core.create_memo(input).unwrap().id;
+        core.move_memo(id, Some(folders[n / 100]), Some(cygne)).unwrap();
+    }
+    eprintln!("fill: {:?} (10,000 notes in 100 folders)", t.elapsed());
+    let vault = std::fs::canonicalize(dir.path()).unwrap().join("Coffre");
+    std::fs::create_dir_all(&vault).unwrap();
+    let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
+    let t = Instant::now();
+    core.sync_memo_folder_now(link.id).unwrap();
+    eprintln!("first pass: {:?} (10,000 files written)", t.elapsed());
+    assert_eq!(core.list_memo_sync_links().unwrap()[0].files, 10_000);
+
+    // The first poll after a pass reads once what the link's rows hold of its files.
+    timed("first poll of 10,000 linked files (index read from the database)", 500, || assert_eq!(core.poll_memo_sync_now(), 0));
+    best_of("poll of 10,000 linked files, nothing changed", 150, 5, || assert_eq!(core.poll_memo_sync_now(), 0));
+
+    // An edit, old enough to have settled by the next poll: one pass over that file.
+    let edited = vault.join("Classeur 42").join("Note 4242.md");
+    let text = std::fs::read_to_string(&edited).unwrap().replace("Point 4242", "Point 4242, revu dans l'éditeur");
+    std::fs::write(&edited, text).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    timed("poll of 10,000 linked files, one edit applied", 1_500, || assert_eq!(core.poll_memo_sync_now(), 1));
+    // The sync's own writes are not changes made on disk.
+    best_of("poll of 10,000 linked files after the edit", 500, 2, || assert_eq!(core.poll_memo_sync_now(), 0));
+}

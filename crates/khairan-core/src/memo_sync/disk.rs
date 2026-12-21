@@ -43,6 +43,10 @@ pub(crate) fn walk(root: &Path) -> DiskView {
         Ok(m) if m.is_dir() => {}
         _ => return DiskView { root_missing: true, ..DiskView::default() },
     }
+    #[cfg(test)]
+    {
+        probe::walking(root);
+    }
     let mut view = DiskView { complete: true, ..DiskView::default() };
     let mut folders = 0usize;
     // (folder, its path from the root, its depth)
@@ -106,6 +110,41 @@ pub(crate) fn walk(root: &Path) -> DiskView {
     view
 }
 
+/// What the tests watch of the disk operations, per linked folder (tests run side by side, each
+/// with its own folder): the files read, and a check run while a walk is going on.
+#[cfg(test)]
+pub(crate) mod probe {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    type Check = Arc<dyn Fn() + Send + Sync>;
+
+    static READS: Mutex<Option<HashMap<PathBuf, usize>>> = Mutex::new(None);
+    static ON_WALK: Mutex<Option<HashMap<PathBuf, Check>>> = Mutex::new(None);
+
+    pub(crate) fn read(root: &Path) {
+        *READS.lock().unwrap().get_or_insert_with(HashMap::new).entry(root.to_path_buf()).or_default() += 1;
+    }
+
+    /// Files read under `root` so far (notes and raw reads before a write).
+    pub(crate) fn reads(root: &Path) -> usize {
+        READS.lock().unwrap().as_ref().and_then(|m| m.get(root).copied()).unwrap_or(0)
+    }
+
+    pub(crate) fn walking(root: &Path) {
+        let check = ON_WALK.lock().unwrap().as_ref().and_then(|m| m.get(root).cloned());
+        if let Some(check) = check {
+            check();
+        }
+    }
+
+    /// Runs `check` each time `root` is walked.
+    pub(crate) fn on_walk(root: &Path, check: impl Fn() + Send + Sync + 'static) {
+        ON_WALK.lock().unwrap().get_or_insert_with(HashMap::new).insert(root.to_path_buf(), Arc::new(check));
+    }
+}
+
 /// `rel` when it is a plain relative path inside the folder (no absolute path, no `..`, no hidden
 /// segment).
 fn confined(rel: &str) -> Result<&str> {
@@ -140,6 +179,10 @@ fn stat_of(rel: &str, path: &Path) -> Result<DiskStat> {
 /// Reads the file `rel` of `root` for a pass: at most 2 MiB, its title, body and tags checked as a
 /// note's (a refusal is the file's error, in French).
 pub(crate) fn read_note(root: &Path, rel: &str) -> ReadFile {
+    #[cfg(test)]
+    {
+        probe::read(root);
+    }
     let path = root.join(rel);
     let bytes = match crate::inbound::bytes::read_bounded_file(&path, MAX_RAW_NOTE_BYTES) {
         Ok(b) => b,
@@ -163,6 +206,10 @@ pub(crate) fn read_note(root: &Path, rel: &str) -> ReadFile {
 
 /// The raw bytes of the file `rel` (at most 2 MiB), for a minimal edit.
 pub(crate) fn read_raw(root: &Path, rel: &str) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    {
+        probe::read(root);
+    }
     crate::inbound::bytes::read_bounded_file(&root.join(confined(rel)?), MAX_RAW_NOTE_BYTES)
 }
 

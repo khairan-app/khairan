@@ -536,3 +536,81 @@ fn a_light_read_keeps_what_the_plan_needs_only() {
     let full = read("Note 1.md", "sha-new", Some(1), "Texte.");
     assert_eq!(plan(&s, &d, std::slice::from_ref(&full), &Scope::All), plan(&s, &d, &[full.light()], &Scope::All));
 }
+
+// ------------------------------------------------------------------ Passes of some files (live detection)
+
+fn paths(paths: &[&str], gone_later: &[&str]) -> Scope {
+    Scope::Paths {
+        paths: paths.iter().map(|p| (*p).to_string()).collect(),
+        gone_later: gone_later.iter().map(|p| (*p).to_string()).collect(),
+    }
+}
+
+#[test]
+fn a_pass_of_some_files_reads_and_plans_only_them() {
+    let (mut s, mut d) = fixture(3);
+    // Note 2 saved in Khairan (its own pass writes it), Note 1 and Note 3 edited on disk, Note 3
+    // still being written: the pass is about Note 1 only.
+    s.notes[1].revision = 2;
+    d.stats[0] = changed("Note 1.md");
+    d.stats[2] = changed("Note 3.md");
+    d.stats.push(stat("Nouvelle.md"));
+    let scope = paths(&["Note 1.md"], &[]);
+    assert_eq!(files_to_read(&s, &d, &scope), vec!["Note 1.md".to_string()]);
+    let r = read("Note 1.md", "sha-new", Some(1), "Modifiée.");
+    let p = plan(&s, &d, &[r], &scope);
+    assert_eq!(p.actions, vec![Action::ApplyDisk { memo: 1, rel_path: "Note 1.md".into(), base_revision: 1 }]);
+}
+
+#[test]
+fn a_pass_of_some_files_trashes_only_the_files_gone_past_their_grace() {
+    let (s, mut d) = fixture(10);
+    // Note 1 and Note 2 gone, only Note 1 past its grace.
+    d.stats.retain(|st| st.rel_path != "Note 1.md" && st.rel_path != "Note 2.md");
+    let p = plan(&s, &d, &[], &paths(&["Note 1.md"], &["Note 2.md"]));
+    assert_eq!(p.actions, vec![Action::Trash { memo: 1 }]);
+    // An incomplete walk trashes nothing, even past the grace.
+    d.complete = false;
+    assert_eq!(plan(&s, &d, &[], &paths(&["Note 1.md"], &[])).actions, vec![]);
+}
+
+#[test]
+fn a_file_renamed_seen_by_a_pass_of_some_files_is_a_rename() {
+    let (s, mut d) = fixture(3);
+    d.stats.retain(|st| st.rel_path != "Note 1.md");
+    d.stats.push(stat("Budget.md"));
+    let r = read("Budget.md", "sha-Note 1.md", Some(1), "x");
+    // The old name past its grace, or still within it: either way a rename, never a trash.
+    for scope in [paths(&["Budget.md", "Note 1.md"], &[]), paths(&["Budget.md"], &["Note 1.md"])] {
+        let p = plan(&s, &d, std::slice::from_ref(&r), &scope);
+        assert_eq!(p.actions, vec![Action::ApplyDisk { memo: 1, rel_path: "Budget.md".into(), base_revision: 1 }], "{scope:?}");
+    }
+}
+
+#[test]
+fn a_copy_seen_by_a_pass_of_some_files_becomes_a_new_note() {
+    let (s, mut d) = fixture(3);
+    d.stats.push(stat("Note 1 copie.md"));
+    let r = read("Note 1 copie.md", "sha-Note 1.md", Some(1), "x");
+    let p = plan(&s, &d, &[r], &paths(&["Note 1 copie.md"], &[]));
+    assert_eq!(p.actions, vec![Action::Import { rel_path: "Note 1 copie.md".into(), uid: None }]);
+}
+
+#[test]
+fn files_gone_within_their_grace_count_for_the_mass_deletion_guard() {
+    // 15 files gone past their grace and 15 more within it, out of 100: one removal.
+    let (s, mut d) = fixture(100);
+    d.stats.truncate(70);
+    let ready: Vec<String> = (71..=85).map(|i| format!("Note {i}.md")).collect();
+    let later: Vec<String> = (86..=100).map(|i| format!("Note {i}.md")).collect();
+    let scope = Scope::Paths { paths: ready.clone(), gone_later: later };
+    let p = plan(&s, &d, &[], &scope);
+    assert_eq!(p.pause, Some(MemoSyncState::PausedDeletions));
+    assert_eq!(p.pending_deletions, 30);
+    assert_eq!(trashes(&p), 0);
+    // Alone, the 15 past their grace are trashed.
+    assert_eq!(trashes(&plan(&s, &d, &[], &Scope::Paths { paths: ready, gone_later: vec![] })), 15);
+    // Files within their grace and nothing to trash yet: no pause (they may be renames).
+    let scope = Scope::Paths { paths: vec![], gone_later: (71..=100).map(|i| format!("Note {i}.md")).collect() };
+    assert_eq!(plan(&s, &d, &[], &scope).pause, None);
+}

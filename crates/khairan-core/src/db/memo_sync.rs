@@ -57,6 +57,9 @@ pub(crate) struct SyncRow {
     pub conflict_at: Option<String>,
 }
 
+/// A synced file as its row knows it: its path, size and modification time at the last sync.
+pub(crate) type FileStat = (String, Option<i64>, Option<i64>);
+
 /// A synced note found by its stable id ([`Db::sync_rows_by_uid`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UidRow {
@@ -387,6 +390,25 @@ impl Db {
                 .query_row(params![link.project_id, link.folder_id], |r| r.get(0))?;
             Ok((files, withheld))
         })
+    }
+
+    /// What the link's rows know of its files: each file's path, size and modification time at
+    /// the last sync (the live detection compares the folder with them, `memo_sync::poll`).
+    pub(crate) fn sync_file_stats(&self, link_id: i64) -> Result<Vec<FileStat>> {
+        self.with(|c| {
+            let mut st = c.prepare_cached(
+                "SELECT rel_path, disk_size, disk_mtime_ns FROM memo_sync_files WHERE link_id=?1 AND rel_path IS NOT NULL",
+            )?;
+            let rows = st.query_map([link_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect()
+        })
+    }
+
+    /// Whether the connection is free (no read nor write holds it): a pass must never hold it
+    /// while it reads or writes files.
+    #[cfg(test)]
+    pub(crate) fn connection_free(&self) -> bool {
+        self.conn.try_lock().is_ok()
     }
 
     /// The links each of the notes `ids` belongs to: the one whose scope holds it (its project's,
