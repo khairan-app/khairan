@@ -607,6 +607,11 @@ static TABLE: &[(&str, &str)] = &[
     ("ce processeur ne peut pas faire tourner le modèle local (AVX2 requis)", "this processor cannot run the local model (AVX2 required)"),
     ("le modèle local n'a accès à aucun outil", "the local model has no access to any tool"),
     ("réunion trop longue pour le modèle local", "meeting too long for the local model"),
+    (
+        "note trop longue pour l'IA locale : sa reformulation serait coupée, rien n'est proposé",
+        "note too long for the local AI: its rewrite would be cut off, nothing is proposed",
+    ),
+    ("note trop longue pour le modèle local", "note too long for the local model"),
     ("écoute en cours : compte rendu local repris après la réunion", "listening in progress: local summary resumed after the meeting"),
     ("compte rendu local des réunions confidentielles désactivé", "local summary of confidential meetings turned off"),
     ("sources modifiées pendant chaque rédaction : relancez-la", "sources changed during every attempt: start it again"),

@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
   appendExtractedActions,
@@ -8,6 +7,7 @@ import {
   formatExtractedActions,
   replaceAnchored,
 } from '../assistDiff';
+import { parseAddress } from '../references';
 
 describe('assistDiff', () => {
   it('computes lossless hunks and applies partial accept/reject preserving raw Markdown', () => {
@@ -65,6 +65,33 @@ describe('assistDiff', () => {
     });
   });
 
+  it('replaces the selected occurrence of a repeated passage, never just the first one', () => {
+    const body = 'À faire. Relire. Puis encore : À faire.';
+    const second = body.lastIndexOf('À faire.');
+    // Where the user selected it.
+    expect(replaceAnchored(body, 'À faire.', 'Terminé.', true, second)).toEqual({
+      next: 'À faire. Relire. Puis encore : Terminé.',
+      found: true,
+    });
+    // The position no longer holds the passage (text typed before it) and it appears twice: refused.
+    expect(replaceAnchored(`Note. ${body}`, 'À faire.', 'Terminé.', true, second)).toEqual({
+      next: `Note. ${body}`,
+      found: false,
+      ambiguous: true,
+    });
+    // Unknown position (the proposal outlived the editor): only a single occurrence is replaced.
+    expect(replaceAnchored(body, 'À faire.', 'Terminé.', true).ambiguous).toBe(true);
+    expect(replaceAnchored('Relire. À faire.', 'À faire.', 'Terminé.', true)).toEqual({ next: 'Relire. Terminé.', found: true });
+  });
+
+  it('wraps links inside the selected occurrence of a repeated passage only', () => {
+    const body = 'Projet Phare. Puis : Projet Phare.';
+    const at = body.lastIndexOf('Projet Phare.');
+    const links = [{ quote: 'Projet Phare', kind: 'project' as const, target: '7', title: 'Projet Phare' }];
+    expect(applySelectedLinks(body, 'Projet Phare.', true, links, at).next).toBe('Projet Phare. Puis : [Projet Phare](steno:project/7).');
+    expect(applySelectedLinks(body, 'Projet Phare.', true, links)).toEqual({ next: body, applied: 0, found: false, ambiguous: true });
+  });
+
   it('wraps verified quotes into steno links while skipping existing links and code', () => {
     const body = [
       'Déjà lié : [Projet Phare](steno:project/7).',
@@ -75,14 +102,17 @@ describe('assistDiff', () => {
 
     const res = applySelectedLinks(body, body, false, [
       { quote: 'Projet Phare', kind: 'project', target: '7', title: 'Projet Phare' },
-      { quote: 'Claire Moreau', kind: 'person', target: 'claire-moreau', title: 'Claire Moreau' },
+      // A person's target is the core's normalized name (`text::normalize`): it keeps its spaces.
+      { quote: 'Claire Moreau', kind: 'person', target: 'claire moreau', title: 'Claire Moreau' },
     ]);
     expect(res.found).toBe(true);
     expect(res.applied).toBe(2);
     expect(res.next).toContain('Déjà lié : [Projet Phare](steno:project/7).');
     expect(res.next).toContain('Dans du code : `Projet Phare`.');
     expect(res.next).toContain('```\nProjet Phare\n```');
-    expect(res.next).toContain('À lier : [Projet Phare](steno:project/7) avec [Claire Moreau](steno:person/claire-moreau).');
+    expect(res.next).toContain('À lier : [Projet Phare](steno:project/7) avec [Claire Moreau](steno:person/claire%20moreau).');
+    // An address the editor and the core read back (no raw space).
+    expect(parseAddress('steno:person/claire%20moreau')).toEqual({ kind: 'person', target: 'claire moreau' });
   });
 
   it('formats and appends extracted actions cleanly', () => {

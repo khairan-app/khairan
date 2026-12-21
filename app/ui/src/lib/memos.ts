@@ -322,6 +322,14 @@ export class MemoAutosave {
     return this.revision !== null && revision === this.revision + 1;
   }
 
+  /**
+   * Whether the text shown is the note's body as stored at `revision`, nothing typed since: what a
+   * proposal written from that revision may replace without losing an edit (saved or not).
+   */
+  unchangedSince(revision: number): boolean {
+    return this.revision === revision && this.io.read().body === this.saved.body;
+  }
+
   /** Whether `revision` is one this editor's text is already based on, or older. */
   knows(revision: number): boolean {
     return this.revision !== null && revision <= this.revision;

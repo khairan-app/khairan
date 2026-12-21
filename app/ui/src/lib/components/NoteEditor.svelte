@@ -169,6 +169,13 @@
     return from < to ? view.state.sliceDoc(from, to) : '';
   }
 
+  /** Where the current selection starts (an offset in [`getValue`]'s text), or `null` without a selection. */
+  export function getSelectionStart(): number | null {
+    if (!view) return null;
+    const { from, to } = view.state.selection.main;
+    return from < to ? from : null;
+  }
+
   /** The length of the text now, in characters, without copying it. */
   export function length(): number {
     return doc().length;

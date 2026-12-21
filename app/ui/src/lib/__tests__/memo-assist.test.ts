@@ -197,7 +197,7 @@ describe('MemoEditor remote agent assist (#1101)', () => {
           text: null,
           links: [
             { quote: 'Projet Phare', kind: 'project', target: '7', title: 'Projet Phare' },
-            { quote: 'Claire Moreau', kind: 'person', target: 'claire-moreau', title: 'Claire Moreau' },
+            { quote: 'Claire Moreau', kind: 'person', target: 'claire moreau', title: 'Claire Moreau' },
           ],
           actions: [],
           base_revision: 4,
@@ -260,5 +260,40 @@ describe('MemoEditor remote agent assist (#1101)', () => {
     expect(mocks.dismissMemoAssist).toHaveBeenCalledWith(21);
     undo(bodyView());
     expect(bodyView().state.doc.toString()).toBe(body);
+  });
+
+  it('changes the selected occurrence of a passage that appears twice, not the first one', async () => {
+    const body = 'À faire. Relire le devis.\nÀ faire. Envoyer le devis.';
+    mocks.getMemo.mockResolvedValue(baseMemo({ body }));
+    const proposal = {
+      action: 'clarify' as const,
+      selection: 'À faire.',
+      original: 'À faire.',
+      text: 'Reste à faire :',
+      links: [],
+      actions: [],
+      base_revision: 4,
+      agent: 'claude-code',
+      created_at: AT,
+    };
+    mocks.assistMemo.mockResolvedValue(baseMemo({ body, assist: proposal }));
+
+    component = mount(MemoEditor, { target, props: { id: 21 } });
+    await settle();
+
+    // The second « À faire. », with a space before it in the selection (the core trims it).
+    const at = body.lastIndexOf('À faire.');
+    bodyView().dispatch({ selection: { anchor: at - 1, head: at + 'À faire.'.length } });
+    flushSync();
+    target.querySelector<HTMLButtonElement>('[data-memo-assist-trigger]')!.click();
+    await settle();
+    target.querySelector<HTMLButtonElement>('[data-memo-assist-action="clarify"]')!.click();
+    await settle();
+    expect(mocks.assistMemo).toHaveBeenCalledWith(21, 'clarify', expect.objectContaining({ selection: '\nÀ faire.' }));
+
+    target.querySelector('[data-memo-assist-panel]')!.querySelector<HTMLButtonElement>('[data-assist-apply]')!.click();
+    await settle();
+
+    expect(bodyView().state.doc.toString()).toBe('À faire. Relire le devis.\nReste à faire : Envoyer le devis.');
   });
 });

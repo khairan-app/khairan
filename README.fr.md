@@ -140,7 +140,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Markdown et PDF, les fichiers `.steno` (avec la transcription) et la recherche.
 - **IA locale pour les comptes rendus et la reformulation de notes** (facultative, prise en charge en 1.0 ; les mesures sont dans
   [`docs/local-model.md`](docs/local-model.md)) : un modèle qui tourne
-  sur votre ordinateur rédige les comptes rendus et reformule vos notes sur demande (bouton « Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Réglages → Agent IA
+  sur votre ordinateur rédige les comptes rendus et reformule vos notes sur demande (bouton « Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Une note trop longue pour lui est refusée avec un message, jamais reformulée en partie. Réglages → Agent IA
   → IA locale propose un catalogue de modèles (rapide, équilibré, meilleure qualité) avec leur
   taille de téléchargement, la mémoire nécessaire, leurs langues et leur licence, et ceux que
   cet ordinateur peut faire tourner avec une estimation du temps par réunion ; téléchargez celui

@@ -76,6 +76,13 @@ impl Job {
         Ok(())
     }
 
+    /// Whether an answer cut at its token limit is refused instead of returned: a rewrite replaces
+    /// the whole note, so a cut one would drop the note's end (`LengthLimit`, exit code
+    /// [`EXIT_LENGTH_LIMIT`]). A summary cut short is still a summary.
+    pub(crate) fn refuses_cut(&self) -> bool {
+        self.mode == Mode::Rewrite
+    }
+
     /// Output token limit for this job. In [`Mode::Rewrite`], the cap scales with the input
     /// length (`1.5 * input_tokens + 64`, bounded by `self.max_tokens`) so a short note never
     /// rambles on for thousands of tokens.
@@ -234,6 +241,10 @@ impl Event<'_> {
 /// Exit code when the request does not fit in the context window: the core cuts it and asks again.
 pub(crate) const EXIT_CONTEXT_OVERFLOW: i32 = 3;
 
+/// Exit code when a rewrite reached its token limit before its end ([`Job::refuses_cut`]): the
+/// core refuses to propose it.
+pub(crate) const EXIT_LENGTH_LIMIT: i32 = 4;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,6 +264,10 @@ mod tests {
         assert_eq!(j.effective_max_tokens(20), 94);
         assert_eq!(j.effective_max_tokens(1_000), 1_564);
         assert_eq!(j.effective_max_tokens(3_000), 3_000);
+        assert!(j.refuses_cut(), "a rewrite cut at its limit would drop the note's end");
+        for mode in [Mode::Text, Mode::MarkdownJson, Mode::Json] {
+            assert!(!Job { mode, ..Job::default() }.refuses_cut(), "{mode:?}");
+        }
         assert!(serde_json::from_str::<Job>(r#"{"user":" "}"#).unwrap().validate().is_err());
         assert!(serde_json::from_str::<Job>(r#"{"user":"u","temperature":5}"#).unwrap().validate().is_err());
     }

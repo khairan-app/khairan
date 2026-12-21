@@ -226,8 +226,11 @@ pub(super) fn memos_withdrawn(t: &Connection, confidential: &[i64], deleted: &[i
              AND NOT (type = 'rewrite_memo' AND json_extract(payload, '$.local') = 1)",
         )?
         .execute([id])?;
-        // A note that turned confidential must not keep an earlier remote agent proposal (D-017).
+        // A note that turned confidential must not keep an earlier remote agent proposal (D-017),
+        // nor a rewrite a remote agent wrote; one by the local AI may stay (D-016).
         t.prepare_cached("DELETE FROM memo_assists WHERE memo_id=?1")?.execute([id])?;
+        t.prepare_cached("DELETE FROM memo_rewrites WHERE memo_id=?1 AND agent <> ?2")?
+            .execute(params![id, crate::local_model::AGENT_ID])?;
     }
     for &id in deleted {
         t.prepare_cached("DELETE FROM jobs WHERE memo_id=?1")?.execute([id])?;

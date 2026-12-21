@@ -106,6 +106,20 @@ impl Drop for RequestToken<'_> {
     }
 }
 
+/// Registration of a note job's run (`Inner::register_job_run`), removed when it is dropped.
+#[must_use = "dropping it unregisters the run, which dismissing the proposal can no longer stop"]
+pub(crate) struct JobRunToken<'a> {
+    inner: &'a Inner,
+    job: i64,
+    pub(crate) cancel: CancellationToken,
+}
+
+impl Drop for JobRunToken<'_> {
+    fn drop(&mut self) {
+        self.inner.job_cancels.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.job);
+    }
+}
+
 /// What a run that reads sources was given to work with.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct RunOrigin {
@@ -177,6 +191,25 @@ impl Inner {
         RequestToken { inner: self, id: id.to_string(), cancel }
     }
 
+    /// Registers the run of note job `job` (a rewrite or an assistant proposal): its agent run is
+    /// started with `cancel` as parent, so that [`Inner::cancel_job_runs`] stops it.
+    pub(crate) fn register_job_run(&self, job: i64) -> JobRunToken<'_> {
+        let cancel = CancellationToken::new();
+        self.job_cancels.lock().unwrap_or_else(|e| e.into_inner()).insert(job, cancel.clone());
+        JobRunToken { inner: self, job, cancel }
+    }
+
+    /// Stops the runs of the note jobs `jobs` (their rows were cancelled: the user dismissed the
+    /// proposal, or asked for a new one). A job not running here has nothing to stop.
+    pub(crate) fn cancel_job_runs(&self, jobs: &[i64]) {
+        let mut cancels = self.job_cancels.lock().unwrap_or_else(|e| e.into_inner());
+        for id in jobs {
+            if let Some(token) = cancels.remove(id) {
+                token.cancel();
+            }
+        }
+    }
+
     /// After a change that withdrew meetings, projects or notes was committed: stops the runs that
     /// read them, tells the app about the requests it cancelled, and removes the automatic exports
     /// of the meetings made confidential or deleted.
@@ -241,6 +274,9 @@ impl Inner {
             run.cancel.cancel();
         }
         for (_, token) in self.cancels.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+            token.cancel();
+        }
+        for (_, token) in self.job_cancels.lock().unwrap_or_else(|e| e.into_inner()).drain() {
             token.cancel();
         }
     }

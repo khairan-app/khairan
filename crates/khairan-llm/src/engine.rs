@@ -36,6 +36,21 @@ impl std::fmt::Display for ContextOverflow {
 
 impl std::error::Error for ContextOverflow {}
 
+/// A rewrite reached its length limit before the model ended it: the text would be cut, and
+/// replacing the note with it would drop the note's end.
+#[derive(Debug)]
+pub(crate) struct LengthLimit {
+    pub max_tokens: u32,
+}
+
+impl std::fmt::Display for LengthLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the rewrite reached its limit of {} tokens before its end", self.max_tokens)
+    }
+}
+
+impl std::error::Error for LengthLimit {}
+
 /// Threads for the CPU work: all cores but one (the live transcription of a meeting that
 /// starts meanwhile keeps one), at most 8 (more rarely helps on laptops).
 pub(crate) fn default_threads() -> u32 {
@@ -246,7 +261,14 @@ pub(crate) fn generate(model_path: &Path, job: &Job) -> Result<String> {
     let tokens = prompt_tokens(&model, job)?;
     let user_tokens = if job.mode == Mode::Rewrite { model.vocab().tokenize(job.user.as_bytes(), false, false).len() } else { 0 };
     let max_tokens = job.effective_max_tokens(user_tokens);
-    let answer_budget = max_tokens as usize + if job.mode == Mode::MarkdownJson { job.max_json_tokens as usize + 16 } else { 0 };
+    // A rewrite has room for one more token than its limit: the one that tells whether the model
+    // ends there or would go on (`Job::refuses_cut`).
+    let answer_budget = max_tokens as usize
+        + match job.mode {
+            Mode::MarkdownJson => job.max_json_tokens as usize + 16,
+            _ if job.refuses_cut() => 1,
+            _ => 0,
+        };
     let limit = job.n_ctx.min(model.n_ctx_train().max(512));
     let needed = tokens.len() + answer_budget;
     if needed > limit as usize {
@@ -290,8 +312,10 @@ pub(crate) fn generate(model_path: &Path, job: &Job) -> Result<String> {
         let mut free = 0u32;
         let mut searched = 0;
         let mut opened = false;
+        let mut ended = false;
         while free < max_tokens {
             if s.step(&mut sampler)?.is_none() {
+                ended = true;
                 break;
             }
             free += 1;
@@ -306,6 +330,10 @@ pub(crate) fn generate(model_path: &Path, job: &Job) -> Result<String> {
                 }
                 searched = s.out.len();
             }
+        }
+        // At the limit, a rewrite the model would go on with is refused rather than cut.
+        if job.refuses_cut() && !ended && s.step(&mut sampler)?.is_some() {
+            return Err(LengthLimit { max_tokens }.into());
         }
         if job.mode == Mode::MarkdownJson && !opened {
             // The model ended (or ran out of room) without the block: it is opened for it.

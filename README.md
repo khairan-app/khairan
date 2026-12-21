@@ -130,7 +130,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **Local AI for summaries and note rewrites** (optional, supported in 1.0; the measurements are in
   [`docs/local-model.md`](docs/local-model.md)): a model that runs on your computer writes the
   summaries and rewrites notes on request ("Rewrite" button, confidential notes included), offline
-  and without a subscription. Settings → AI agent → Local AI lists
+  and without a subscription. A note too long for it is refused with a message, never rewritten in
+  part. Settings → AI agent → Local AI lists
   a catalogue of models (fast, balanced, best quality) with their download size, the memory
   they need, their languages and license, and which ones this computer can run with an
   estimated time per meeting; download the one you want (nothing is downloaded at install

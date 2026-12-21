@@ -94,8 +94,9 @@ impl ProjectExport {
         if let Some(m) = &a.meeting_started_at {
             l.push_str(&format!(" ({})", day(m)));
         }
+        // A stale check (#1191) is left out: the export is made to be shared.
         if a.status == "open"
-            && let Some(c) = &a.check
+            && let Some(c) = a.check.as_ref().filter(|c| !c.stale)
         {
             let evidence = match c.url.as_deref() {
                 Some(url) => format!("[{}]({url})", if c.evidence.is_empty() { url } else { &c.evidence }),

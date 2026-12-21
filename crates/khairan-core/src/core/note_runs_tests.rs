@@ -476,6 +476,13 @@ async fn a_correlation_with_steno_ticked_turns_stale_when_a_note_becomes_confide
     assert_eq!(still_found.len(), 1);
     assert!(core.db().get_meeting("m1").unwrap().unwrap().agent_session_id.is_none());
 
+    // The project export strips the stale correlation section too.
+    let project_id = core.create_project("Cygne").unwrap().project.id;
+    core.set_meeting_project("m1", Some(project_id)).unwrap();
+    let exported = core.export_project_markdown(project_id).unwrap();
+    assert!(!exported.contains("42891"), "project export must not leak stale correlation: {exported}");
+    assert!(exported.contains("Points habituels."), "{exported}");
+
     // Re-running correlation produces a fresh correlation (`correlation_stale == false`).
     core.correlate("m1").unwrap();
     let jobs = run_jobs(&core);
@@ -538,6 +545,9 @@ async fn an_action_check_with_steno_ticked_turns_stale_when_a_note_becomes_confi
     assert!(!before.stale);
     let shared_before = &crate::share::read(&core.export_meeting_file("m1", false, None).unwrap()).unwrap().meetings[0];
     assert!(shared_before.actions[0].check.is_some());
+    let live = || crate::jobs::live_project_block(&core.inner, &core.db().get_meeting("m1").unwrap().unwrap()).unwrap().unwrap_or_default();
+    assert!(live().contains("Tarifs 99k"), "a fresh check goes into a live request: {}", live());
+    assert!(core.export_project_markdown(project_id).unwrap().contains("Tarifs 99k"));
 
     set_confidential(&core, note_id, true);
 
@@ -545,6 +555,12 @@ async fn an_action_check_with_steno_ticked_turns_stale_when_a_note_becomes_confi
     assert!(after.stale, "action check marked stale after note turned confidential");
     let shared_after = &crate::share::read(&core.export_meeting_file("m1", false, None).unwrap()).unwrap().meetings[0];
     assert!(shared_after.actions[0].check.is_none(), ".steno share must drop stale action check");
+    // The remote agent of a live request never gets the stale evidence; the action itself still goes.
+    let block = live();
+    assert!(!block.contains("99k") && !block.contains("vérifiée par l'agent"), "stale check sent in a live request: {block}");
+    assert!(block.contains("publier les tarifs"), "{block}");
+    let exported = core.export_project_markdown(project_id).unwrap();
+    assert!(!exported.contains("99k"), "project export must drop the stale check: {exported}");
 }
 
 /// `steno mcp` opens a database read-only before migration 042 without failing on missing columns.

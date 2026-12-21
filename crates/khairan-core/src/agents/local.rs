@@ -43,6 +43,23 @@ impl std::fmt::Display for TooLong {
 
 impl std::error::Error for TooLong {}
 
+/// Exit code of the helper when a note's rewrite reached its length limit before the model ended
+/// it: the helper never prints a cut text.
+pub(crate) const EXIT_LENGTH_LIMIT: i32 = 4;
+
+/// The local AI would have cut the note's rewrite at its length limit: nothing is proposed, since
+/// replacing the note with it would drop the note's end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CutOff;
+
+impl std::fmt::Display for CutOff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("note trop longue pour l'IA locale : sa reformulation serait coupée, rien n'est proposé")
+    }
+}
+
+impl std::error::Error for CutOff {}
+
 /// Generation request written for the helper (`khairan-llm generate --job`).
 pub(crate) fn job(system: &str, prompt: &str, json: Option<&JsonOutput>, n_ctx: u32, rewrite: bool) -> serde_json::Value {
     let (mode, max_tokens) = if rewrite {
@@ -121,6 +138,9 @@ fn answer_of(out: ProcOutput) -> Result<String> {
     }
     if out.code == Some(EXIT_CONTEXT_OVERFLOW) {
         return Err(TooLong.into());
+    }
+    if out.code == Some(EXIT_LENGTH_LIMIT) {
+        return Err(CutOff.into());
     }
     if !out.success() {
         return Err(out.failure("Le modèle local").into());
@@ -248,6 +268,26 @@ mod tests {
         assert_eq!(crate::i18n_messages::localize("en", &err.to_string()), "meeting too long for the local model");
         let err = answer_of(out(1)).unwrap_err();
         assert!(err.downcast_ref::<TooLong>().is_none(), "{err:#}");
+    }
+
+    /// Exit code 4 of the helper: a rewrite cut at its length limit is refused, never proposed.
+    #[test]
+    fn a_rewrite_cut_at_its_length_limit_is_refused() {
+        let out = ProcOutput {
+            code: Some(EXIT_LENGTH_LIMIT),
+            stdout: String::new(),
+            stdout_truncated: false,
+            stdout_line_dropped: false,
+            stderr_tail: r#"{"event":"error","code":"length_limit"}"#.into(),
+            timed_out: false,
+            cancelled: false,
+        };
+        let err = answer_of(out).unwrap_err();
+        assert!(err.downcast_ref::<CutOff>().is_some(), "{err:#}");
+        assert_eq!(
+            crate::i18n_messages::localize("en", &err.to_string()),
+            "note too long for the local AI: its rewrite would be cut off, nothing is proposed"
+        );
     }
 
     #[tokio::test]

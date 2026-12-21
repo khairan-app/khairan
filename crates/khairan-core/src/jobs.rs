@@ -577,11 +577,11 @@ async fn run(inner: &Inner, job: &Job) -> Result<()> {
         JobKind::Diarize => run_diarize(inner, job).await,
         JobKind::Export => run_export(inner, job),
         JobKind::RewriteMemo => match job.memo_id {
-            Some(mid) => crate::rewrite::run(inner, mid).await,
+            Some(mid) => crate::rewrite::run(inner, job, mid).await,
             None => Err(anyhow::anyhow!("note introuvable")),
         },
         JobKind::AssistMemo => match job.memo_id {
-            Some(mid) => crate::assist::run(inner, mid, &job.payload).await,
+            Some(mid) => crate::assist::run(inner, job, mid).await,
             None => Err(anyhow::anyhow!("note introuvable")),
         },
     }

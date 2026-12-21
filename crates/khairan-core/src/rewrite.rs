@@ -15,7 +15,7 @@ use crate::core::{AgentCall, Inner, MEMO_MAX_BODY_BYTES};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound::text::{Max, checked_block};
 use crate::local_model;
-use crate::model::{JobKind, Memo, Tier};
+use crate::model::{Job, JobKind, Memo, Tier};
 use anyhow::{Context, Result, bail};
 
 /// Chosen agent for rewriting a note, and whether the run must stay offline on the local AI.
@@ -136,8 +136,9 @@ pub(crate) fn clean_answer(raw: &str, original_body: &str) -> String {
     out
 }
 
-/// Executes a queued `rewrite_memo` job for `memo_id`.
-pub(crate) async fn run(inner: &Inner, memo_id: i64) -> Result<()> {
+/// Executes `job`, a queued `rewrite_memo` job for `memo_id`. Dismissing the proposal while it
+/// runs stops the run (`Inner::cancel_job_runs`).
+pub(crate) async fn run(inner: &Inner, job: &Job, memo_id: i64) -> Result<()> {
     let memo = inner.db.memo(memo_id)?.context("note introuvable")?;
     if memo.body.trim().is_empty() {
         bail!("la note est vide");
@@ -158,13 +159,17 @@ pub(crate) async fn run(inner: &Inner, memo_id: i64) -> Result<()> {
         ..AgentCall::new(None, Tier::Quick, String::new())
     };
     let scope = call.scope();
-    let res = inner.run_agent(call).await?;
+    let token = inner.register_job_run(job.id);
+    let res = inner.run_agent_with(call, token.cancel.clone()).await.map_err(|e| {
+        // The local AI's context window is told for a note, not for a meeting.
+        if e.chain().any(|c| c.is::<crate::agents::LocalTooLong>()) { anyhow::anyhow!("note trop longue pour le modèle local") } else { e }
+    })?;
     let cleaned = clean_answer(&res.answer, &memo.body);
     let checked = checked_block("texte de la note", &cleaned, Max::Bytes(MEMO_MAX_BODY_BYTES))?;
     if checked.trim().is_empty() {
         bail!("la reformulation est vide");
     }
-    inner.db.save_memo_rewrite(memo_id, &scope, &checked, memo.revision, &tgt.agent)?;
+    inner.db.save_memo_rewrite(memo_id, job, &scope, &checked, memo.revision, &tgt.agent)?;
     emit_meta(inner, memo_id);
     Ok(())
 }
@@ -242,15 +247,22 @@ mod tests {
         assert!(err.contains("modèle local"), "{err}");
     }
 
+    /// A claimed `rewrite_memo` job of `memo_id`, as the job runner hands it to [`run`].
+    fn claimed(core: &crate::core::Core, memo_id: i64) -> Job {
+        core.rewrite_memo(memo_id).unwrap();
+        core.db().claim_job(&[JobKind::RewriteMemo]).unwrap().expect("the rewrite was queued")
+    }
+
     #[test]
-    fn accept_checks_base_revision_and_dismiss_clears_proposal_and_job() {
+    fn accept_refuses_a_proposal_older_than_the_note_and_dismiss_clears_proposal_and_job() {
         use crate::core::{Core, MemoConflict, MemoInput, RunScope};
 
         let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
         let m = core.create_memo(MemoInput { body: Some("texte initial".into()), ..Default::default() }).unwrap();
         let scope = RunScope { notes: vec![m.id], ..Default::default() };
 
-        core.inner.db.save_memo_rewrite(m.id, &scope, "Texte reformulé.", m.revision, "claude-code").unwrap();
+        let job = claimed(&core, m.id);
+        core.inner.db.save_memo_rewrite(m.id, &job, &scope, "Texte reformulé.", m.revision, "claude-code").unwrap();
         let loaded = core.memo(m.id).unwrap();
         assert_eq!(loaded.rewrite.as_ref().map(|r| r.body.as_str()), Some("Texte reformulé."));
         assert_eq!(loaded.rewrite.as_ref().map(|r| r.base_revision), Some(m.revision));
@@ -258,30 +270,80 @@ mod tests {
         assert!(core.db().public_memo(m.id).unwrap().unwrap().rewrite.is_none());
 
         // A newer rewrite replaces the older proposal.
-        core.inner.db.save_memo_rewrite(m.id, &scope, "Texte reformulé v2.", m.revision, "local").unwrap();
+        core.inner.db.save_memo_rewrite(m.id, &job, &scope, "Texte reformulé v2.", m.revision, "local").unwrap();
         assert_eq!(core.memo(m.id).unwrap().rewrite.unwrap().body, "Texte reformulé v2.");
+        core.db().finish_job(&job, "done", None).unwrap();
 
-        // Editing the note raises revision: accepting with the stale base_revision fails with MemoConflict.
+        // Editing the note after the proposal was written: accepting it would overwrite that edit,
+        // whatever revision the caller gives (the old one, the current one, or none).
         core.update_memo(m.id, MemoInput { body: Some("texte modifié entre-temps".into()), ..Default::default() }).unwrap();
-        let err = core.accept_memo_rewrite(m.id, Some(m.revision), None).unwrap_err();
-        assert!(MemoConflict::find(&err), "{err:#}");
-        assert_eq!(core.memo(m.id).unwrap().body, "texte modifié entre-temps");
-        assert!(core.memo(m.id).unwrap().rewrite.is_some(), "proposal kept after conflict");
-
-        // Accepting with the current revision replaces the body and removes the proposal.
         let now_rev = core.memo(m.id).unwrap().revision;
+        for base in [Some(m.revision), Some(now_rev), None] {
+            let err = core.accept_memo_rewrite(m.id, base, None).unwrap_err();
+            assert!(MemoConflict::find(&err), "{base:?}: {err:#}");
+            let kept = core.memo(m.id).unwrap();
+            assert_eq!(kept.body, "texte modifié entre-temps", "{base:?}");
+            assert_eq!(kept.revision, now_rev, "{base:?}");
+            assert!(kept.rewrite.is_some(), "proposal kept after conflict ({base:?})");
+        }
+
+        // A proposal written from the current revision replaces the body and goes, in one write.
+        let job = claimed(&core, m.id);
+        core.inner.db.save_memo_rewrite(m.id, &job, &scope, "Texte modifié entre-temps.", now_rev, "claude-code").unwrap();
+        core.db().finish_job(&job, "done", None).unwrap();
         let accepted = core.accept_memo_rewrite(m.id, Some(now_rev), None).unwrap();
-        assert_eq!(accepted.body, "Texte reformulé v2.");
+        assert_eq!(accepted.body, "Texte modifié entre-temps.");
         assert!(accepted.rewrite.is_none());
         assert_eq!(accepted.revision, now_rev + 1);
 
         // Dismiss cancels a pending rewrite job and drops a waiting proposal.
+        let job = claimed(&core, m.id);
+        core.inner.db.save_memo_rewrite(m.id, &job, &scope, "Autre proposition.", accepted.revision, "claude-code").unwrap();
+        core.db().finish_job(&job, "done", None).unwrap();
         core.rewrite_memo(m.id).unwrap();
         assert!(core.memo(m.id).unwrap().rewrite_pending);
-        core.inner.db.save_memo_rewrite(m.id, &scope, "Autre proposition.", accepted.revision, "claude-code").unwrap();
         let dismissed = core.dismiss_memo_rewrite(m.id).unwrap();
         assert!(!dismissed.rewrite_pending);
         assert!(dismissed.rewrite.is_none());
+    }
+
+    /// « Annuler » while the agent writes the rewrite stops the run; an answer that still comes
+    /// (an agent that does not stop) is dropped, and never lands over a newer request.
+    #[tokio::test]
+    async fn dismissing_a_running_rewrite_stops_it_and_drops_its_answer() {
+        use crate::agents::fake::FakeAgent;
+        use crate::core::{Core, MemoInput};
+
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let mut agent = FakeAgent::install(&core);
+        let m = core.create_memo(MemoInput { body: Some("brouillon de la note".into()), ..Default::default() }).unwrap();
+        let job = claimed(&core, m.id);
+        let inner = core.inner.clone();
+        let j = job.clone();
+        let task = tokio::spawn(async move { run(&inner, &j, m.id).await });
+        let handle = agent.run().await;
+        core.dismiss_memo_rewrite(m.id).unwrap();
+        let err = task.await.unwrap().unwrap_err();
+        assert!(crate::agents::AgentError::is_cancelled(&err), "{err:#}");
+        assert!(handle.abandoned(), "the agent run was stopped");
+        assert!(core.inner.job_cancels.lock().unwrap().is_empty());
+        let after = core.memo(m.id).unwrap();
+        assert!(after.rewrite.is_none() && !after.rewrite_pending);
+
+        // An agent that answers anyway: its answer is refused, the newer request stays.
+        let mut deaf = FakeAgent::install_deaf(&core);
+        let job = claimed(&core, m.id);
+        let inner = core.inner.clone();
+        let j = job.clone();
+        let task = tokio::spawn(async move { run(&inner, &j, m.id).await });
+        let handle = deaf.run().await;
+        core.dismiss_memo_rewrite(m.id).unwrap();
+        core.rewrite_memo(m.id).unwrap();
+        handle.answer("Ancienne reformulation.");
+        assert!(task.await.unwrap().is_err(), "the dismissed run's answer is not saved");
+        let after = core.memo(m.id).unwrap();
+        assert!(after.rewrite.is_none(), "{:?}", after.rewrite);
+        assert!(after.rewrite_pending, "the newer request still waits");
     }
 
     #[test]
@@ -290,21 +352,38 @@ mod tests {
 
         let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
         let m = core.create_memo(MemoInput { body: Some("brouillon".into()), ..Default::default() }).unwrap();
-        // Queue a remote rewrite job.
-        core.rewrite_memo(m.id).unwrap();
+        // A remote proposal waits; another remote rewrite job runs.
+        let scope = RunScope { notes: vec![m.id], ..Default::default() };
+        let first = claimed(&core, m.id);
+        core.inner.db.save_memo_rewrite(m.id, &first, &scope, "Brouillon.", m.revision, "claude-code").unwrap();
+        core.db().finish_job(&first, "done", None).unwrap();
+        let job = claimed(&core, m.id);
         assert!(core.memo(m.id).unwrap().rewrite_pending);
 
-        // Turning the note confidential cancels the remote job and rejects saving a remote proposal.
+        // Turning the note confidential cancels the remote job, drops the remote proposal that
+        // waited, and rejects saving a remote proposal.
         core.update_memo(m.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
         assert!(!core.memo(m.id).unwrap().rewrite_pending, "remote rewrite job must be cancelled");
+        assert!(core.memo(m.id).unwrap().rewrite.is_none(), "the remote proposal goes with the note's turn");
 
         let remote_scope = RunScope { notes: vec![m.id], local: false, ..Default::default() };
-        assert!(core.inner.db.save_memo_rewrite(m.id, &remote_scope, "Texte distant.", m.revision, "claude-code").is_err());
+        assert!(core.inner.db.save_memo_rewrite(m.id, &job, &remote_scope, "Texte distant.", m.revision, "claude-code").is_err());
         assert!(core.memo(m.id).unwrap().rewrite.is_none());
 
         // By contrast, a local-AI rewrite (D-016) is allowed to save for a confidential note.
+        core.db().enqueue_local_memo_rewrite(m.id, &serde_json::json!({ "local": true })).unwrap().unwrap();
+        let local_job = core.db().claim_job(&[JobKind::RewriteMemo]).unwrap().unwrap();
         let local_scope = RunScope { notes: vec![m.id], local: true, ..Default::default() };
-        core.inner.db.save_memo_rewrite(m.id, &local_scope, "Texte local.", m.revision, "local").unwrap();
+        core.inner.db.save_memo_rewrite(m.id, &local_job, &local_scope, "Texte local.", m.revision, "local").unwrap();
         assert_eq!(core.memo(m.id).unwrap().rewrite.unwrap().body, "Texte local.");
+
+        // A proposal of the local AI waiting on a public note stays when the note turns confidential.
+        let other = core.create_memo(MemoInput { body: Some("autre brouillon".into()), ..Default::default() }).unwrap();
+        core.db().enqueue_local_memo_rewrite(other.id, &serde_json::json!({ "local": true })).unwrap().unwrap();
+        let local_job = core.db().claim_job(&[JobKind::RewriteMemo]).unwrap().unwrap();
+        let local_scope = RunScope { notes: vec![other.id], local: true, ..Default::default() };
+        core.inner.db.save_memo_rewrite(other.id, &local_job, &local_scope, "Autre brouillon.", other.revision, "local").unwrap();
+        core.update_memo(other.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+        assert_eq!(core.memo(other.id).unwrap().rewrite.map(|r| r.body).as_deref(), Some("Autre brouillon."));
     }
 }

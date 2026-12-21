@@ -451,10 +451,11 @@ impl Core {
     }
 
     /// Dismisses the waiting rewrite proposal of note `id` and cancels any pending or running
-    /// rewrite job for it.
+    /// rewrite job for it: a running one is stopped, and what it would still write is dropped.
     pub fn dismiss_memo_rewrite(&self, id: i64) -> Result<Memo> {
-        let changed = self.inner.db.dismiss_memo_rewrite(id)?;
-        if changed {
+        let dismissed = self.inner.db.dismiss_memo_rewrite(id)?;
+        self.inner.cancel_job_runs(&dismissed.running);
+        if dismissed.changed {
             self.emit_memo(id, MemoChangeKind::Meta, None, false);
         }
         self.memo(id)
@@ -478,8 +479,10 @@ impl Core {
             bail!("la note est vide");
         }
         crate::assist::target(&self.inner, &memo)?;
-        // A new request replaces any older waiting proposal or pending assist job.
-        self.inner.db.dismiss_memo_assist(id)?;
+        // A new request replaces any older waiting proposal or pending assist job, and stops a
+        // running one: its answer must never land after, and over, the new one.
+        let dismissed = self.inner.db.dismiss_memo_assist(id)?;
+        self.inner.cancel_job_runs(&dismissed.running);
         let payload = serde_json::to_value(crate::assist::AssistPayload { action, selection: sel, target_lang })?;
         let queued = self.inner.db.enqueue_memo_job(crate::model::JobKind::AssistMemo, id, &payload)?;
         if queued.is_some() {
@@ -490,10 +493,12 @@ impl Core {
     }
 
     /// Dismisses the waiting ✨ assist proposal of note `id` and cancels any pending or running
-    /// `assist_memo` job for it (#1101).
+    /// `assist_memo` job for it (#1101): a running one is stopped, and what it would still write is
+    /// dropped.
     pub fn dismiss_memo_assist(&self, id: i64) -> Result<Memo> {
-        let changed = self.inner.db.dismiss_memo_assist(id)?;
-        if changed {
+        let dismissed = self.inner.db.dismiss_memo_assist(id)?;
+        self.inner.cancel_job_runs(&dismissed.running);
+        if dismissed.changed {
             self.emit_memo(id, MemoChangeKind::Meta, None, false);
         }
         self.memo(id)
