@@ -1,6 +1,7 @@
 # Releasing a version
 
-A version is a **signed tag** `vX.Y.Z` on `main`. Pushing it runs the **Release** workflow
+A version is a **signed tag** `vX.Y.Z` on `main`, from 2.0.0 (the 1.2.x bridge comes from
+`release/1.2`: "Bridge releases (1.2.x)" below). Pushing it runs the **Release** workflow
 (`.github/workflows/release.yml`), which builds the prebuilt packages, attests them and
 attaches them to a draft release. The maintainer then signs and publishes it from their own
 computer (`scripts/sign-release.sh`): **the release key never goes to GitHub**, and the
@@ -33,8 +34,9 @@ public API, every 6 hours) and offer to install it:
    ```
 3. **The workflow** then, without anything else to do:
    - checks that the tag is annotated, carries its own name, points to a commit on `main`, is
-     signed by a key from `crates/khairan-core/release-signers` (read from `main`), and matches
-     the version in `Cargo.toml`;
+     signed by a key from `crates/khairan-core/release-signers` (read from `main`), is 2.0.0 or
+     later (`main` publishes no 1.x release, `docs/decisions.md`, D-019), and matches the
+     version in `Cargo.toml`;
    - creates a **draft** release titled `Khairan X.Y.Z` with notes generated from the pull requests;
    - builds both packages, in jobs that can only read the repository;
    - once both are built, a separate job (no checkout, no build) checks that each package is the
@@ -67,13 +69,17 @@ public API, every 6 hours) and offer to install it:
    Neither the SSH release key nor the Apple Developer ID certificate ever goes to GitHub.
    The SSH key is git's `user.signingkey` (the one that signed the tag), or `--key <file>`: a
    private key, or a public key whose private half is in the SSH agent (hardware key,
-   Secretive, 1Password…). Pass `--apple-identity <name>` if you hold multiple Developer ID
-   certificates, `--notary-profile <name>` to use another keychain profile, or
+   Secretive, 1Password…). The script finds your Developer ID Application certificate with
+   `security find-identity` and signs with its SHA-1 hash (the same certificate in the login and
+   System keychains counts once). Pass `--apple-identity <SHA-1 or name>` if you hold several
+   different ones, `--notary-profile <name>` to use another keychain profile, or
    `--skip-apple-sign` for non-macOS/test runs. The script checks, before uploading anything:
-   - the tag is signed by a key from `crates/khairan-core/release-signers` (read from `main`)
-     and is on `main`;
-   - the release is still a draft and holds the packages and their attestations;
-   - each package was built by `release.yml` from this tag (`gh attestation verify`);
+   - the version is 2.0.0 or later (D-019), and the tag is signed by a key from
+     `crates/khairan-core/release-signers` (read from `main`) and is on `main`;
+   - the release is still a draft and holds the packages;
+   - each package was built by `release.yml` from this tag (`gh attestation verify`, with the
+     `.sigstore.json` bundle on the draft, or the attestation fetched from GitHub when the bundle
+     is gone);
    - on macOS: extracts `Khairan.app` and the `khairan` CLI, signs every binary inside-out with
      `Developer ID Application` (`--timestamp --options runtime`, never `--deep`), including the
      copy of the CLI inside the app (`Khairan.app/Contents/MacOS/khairan`, put there by
@@ -96,14 +102,45 @@ public API, every 6 hours) and offer to install it:
    needed (the text can change, the files and the tag cannot).
 6. **Keep this version's data folder**, in a small pull request once the release is published:
    ```sh
-   fixtures/data-folders/generate.sh v0.5.0
+   fixtures/data-folders/generate.sh v2.0.0
    ```
    The script builds the tagged `khairan` CLI and plays a made-up scenario with it (sample
    meeting, confidential meeting, project, settings, `.khairan` export); the result goes to
-   `fixtures/data-folders/v0.5.0/`. `crates/khairan-cli/tests/data_folders.rs` opens every such
+   `fixtures/data-folders/v2.0.0/`. `crates/khairan-cli/tests/data_folders.rs` opens every such
    folder with the current core, so a later change that loses data written by this version
    fails CI. A folder is never regenerated: it stands for what that version's users have on
    disk.
+
+## Bridge releases (1.2.x)
+
+Sténo 1.x installs reach Khairan 2.0 through **1.2.1**, a bridge release (`docs/decisions.md`,
+D-019): Sténo 1.2.0 plus an updater that knows the Khairan asset names, archive layout and
+binaries of 2.0.0 and later. `main` already carries the rename, so the bridge has its own branch:
+
+- **`release/1.2`**, created from the `v1.2.0` tag, is protected like `main` by the ruleset
+  "Protection de release/1.2" (`.github/rulesets/release-1.2.json`, checked by
+  `scripts/check-rulesets.sh`): pull requests only, the green `CI` check, signed commits, linear
+  history, no force-push or deletion. Changes reach it by pull request into `release/1.2`; they
+  do not go to `main`, and `main`'s changes do not go to it.
+- Its tags (`v1.2.1`, and `v1.2.2`… if the bridge needs a fix) are signed by an administrator
+  like any other, on a commit of `release/1.2`. A tag runs the workflow file of the commit it
+  points to: **that branch's own** `.github/workflows/release.yml` builds the draft (Sténo names:
+  `Steno-1.2.1-macos-arm64.tar.gz`, `steno_1.2.1_amd64.deb`), and that branch's own
+  `scripts/sign-release.sh` signs and publishes it: run it from a checkout of `release/1.2`.
+  `main`'s copies refuse any version below 2.0.0. The copies at `v1.2.0` still require the
+  tagged commit to be on `main` (and `sign-release.sh` still names `GetSteno/Steno`): the
+  bridge's pull request into `release/1.2` makes both accept a commit of `release/1.2` instead,
+  before `v1.2.1` is tagged.
+- **Order** (D-019):
+  1. publish 1.2.1 (its notes say that 1.x users update to 1.2.1 first, then to 2.0.0);
+  2. keep it the latest release long enough for 1.x installs to pick it up (they check every 6
+     hours while running);
+  3. then release 2.0.0 from `main`. Its notes repeat the order, and that macOS asks for its
+     permissions again (new bundle identifier, D-015). A 1.x install that skipped 1.2.1 is
+     reinstalled with the README's install command.
+
+  A bridge fix published after 2.0.0 must not become the repository's "Latest" release (what the
+  apps' update check reads): publish it with `gh release edit v1.2.Y --draft=false --latest=false`.
 
 ## Windows package (off for now)
 
@@ -127,7 +164,7 @@ To turn it on, in this order:
    `README.md` and `README.fr.md` (what SmartScreen shows and how to go on, Smart App Control may
    refuse it, `install.ps1`), and the preview label in the release notes.
 3. Turn the variable on (repository administrators): Settings → Secrets and variables → Actions →
-   Variables, or `gh variable set WINDOWS_RELEASE --body true -R GetSteno/Steno`.
+   Variables, or `gh variable set WINDOWS_RELEASE --body true -R khairan-app/khairan`.
 
 From then on, `attach` and `draft-complete` require the Windows installer and its attestation
 like the other two packages, and `scripts/sign-release.sh` signs it with the rest: when the draft
@@ -147,7 +184,12 @@ download). Once Windows is published for good, make the installer mandatory in
 - **The code itself is wrong**: never move or delete the tag. Delete the draft, fix it on
   `main`, and release the next patch version.
 - **Signed, not published** (answered no, or `gh` failed): run the script again, or publish
-  the draft on GitHub; it already carries the signature.
+  the draft on GitHub; it already carries the signature. A run that stopped half way can be run
+  again too. The first run replaced the draft's macOS archive with the Developer-ID-signed one
+  and removed its attestation bundle, which no longer matched. The next run signs and notarizes
+  again from the attested original: the copy kept in `.git/khairan-release/vX.Y.Z/` (removed
+  once published), or the Release workflow's artifact (kept 7 days) from another clone. A
+  missing `.sigstore.json` is fetched from GitHub.
 - **Already published**: releases are immutable (repository setting): files can no longer
   be added or replaced and the tag cannot move. Release the next version.
 
@@ -165,29 +207,45 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 and that it was built by this workflow from this tag (the signing script runs this check):
 
 ```sh
-gh attestation verify Steno-0.5.0-macos-arm64.tar.gz \
-  --bundle Steno-0.5.0-macos-arm64.tar.gz.sigstore.json \
-  --repo GetSteno/Steno \
-  --signer-workflow GetSteno/Steno/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.5.0
+gh attestation verify khairan_2.0.0_amd64.deb \
+  --bundle khairan_2.0.0_amd64.deb.sigstore.json \
+  --repo khairan-app/khairan \
+  --signer-workflow khairan-app/khairan/.github/workflows/release.yml \
+  --source-ref refs/tags/v2.0.0
 ```
 
-Without `--bundle`, `gh` fetches the attestation from GitHub instead. Versions up to 1.0.1 were
-built in `NakileSolutions/Steno` (D-010): give that repository to `--repo` and `--signer-workflow`.
+Without `--bundle`, `gh` fetches the attestation from GitHub instead. The macOS
+`.tar.gz` and `.dmg` of a published release are the Developer-ID-signed ones (step 4), which no
+attestation covers: check them with `SHA256SUMS`. An attestation names the repository as it was
+called when the package was built, and keeps that name:
+
+- **2.0.0 and later**: `khairan-app/khairan`, as above.
+- **1.0.2 to 1.2.0** (`Steno-…` / `steno_…` files): built in `GetSteno/Steno`, since renamed
+  `khairan-app/khairan`. Give `GetSteno/Steno` to `--repo` and `--signer-workflow`; with
+  `khairan-app/khairan`, `gh` finds the attestation but refuses it (`expected
+  SourceRepositoryOwnerURI to be https://github.com/khairan-app, got https://github.com/GetSteno`).
+  GitHub redirects the old name, so this works with or without `--bundle`.
+- **Up to 1.0.1**: built in `NakileSolutions/Steno` (D-010): give that repository to `--repo` and
+  `--signer-workflow`, **with `--bundle`** (the release's `.sigstore.json`). GitHub no longer
+  serves those attestations: the recreated `NakileSolutions/Steno` (D-011) has none, and neither
+  `khairan-app/khairan` nor `GetSteno/Steno` returns them.
 
 ## Rules
 
-- Versions are published on `GetSteno/Steno` only. `NakileSolutions/Steno`, where Sténo lived up
-  to 1.0.1, stays archived with a copy of the 1.0.2 release, which moves the installs still
-  following it to `GetSteno/Steno` (`docs/decisions.md`, D-010 and D-011): never push a tag or
-  publish a release there again, and never delete that repository or its 1.0.2 release.
+- Versions are published on `khairan-app/khairan` only (formerly `GetSteno/Steno`, renamed
+  with the product: D-015; GitHub redirects the old name). `NakileSolutions/Steno`, where Sténo
+  lived up to 1.0.1, stays archived with a copy of the 1.0.2 release, which moves the installs
+  still following it to `GetSteno/Steno` (`docs/decisions.md`, D-010 and D-011): never push a tag
+  or publish a release there again, and never delete that repository or its 1.0.2 release.
+- `main` publishes 2.0.0 and later only (D-019): its `release.yml` and `sign-release.sh`
+  refuse a lower version. 1.x versions come from `release/1.2` only (next section).
 
 - `main` only accepts pull requests, with green CI and signed commits. The ruleset requires the
   `CI` check (`.github/rulesets/main.json`), which passes only when every CI job passed or was
   skipped by its path filter. The files in `.github/rulesets/` are the source of truth for the
   branch and tag rulesets: `scripts/check-rulesets.sh` (read-only) shows how the rulesets
   GitHub enforces differ from them; apply a file with
-  `gh api -X PUT repos/GetSteno/Steno/rulesets/<id> --input .github/rulesets/<file>.json`.
+  `gh api -X PUT repos/khairan-app/khairan/rulesets/<id> --input .github/rulesets/<file>.json`.
 - Only the version pull request changes the version number.
 - From 1.0, the version number follows the stable interfaces listed in `docs/contracts.md`
   (Compatibility): a 1.x version only adds to them; a change that breaks one waits for 2.0.

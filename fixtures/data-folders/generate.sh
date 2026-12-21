@@ -3,11 +3,12 @@
 # and plays the same made-up scenario with it, then keeps what it wrote under
 # `fixtures/data-folders/<tag>/`:
 #
-#   - `steno.db`: the sample daily (`steno simulate`, fake agent: transcript, report, decisions,
+#   - `steno.db` (`khairan.db` from v2.0.0): the sample daily (`steno simulate`, fake agent: transcript, report, decisions,
 #     actions), one action marked done, a note, a named speaker, a second meeting marked
 #     confidential, a project holding the daily (from v0.6.0), team settings changed from their
 #     defaults (`team-settings.toml`);
-#   - `daily.steno`: the daily exported as a `.steno` file with its transcript (from v0.9.0).
+#   - `daily.steno` (`daily.khairan` from v2.0.0): the daily exported as a shared file with its
+#     transcript (from v0.9.0).
 #
 #   fixtures/data-folders/generate.sh v0.12.0 [v0.13.0 …]
 #
@@ -57,7 +58,8 @@ for tag in "$@"; do
 
   home="$work/home-$tag"
   mkdir -p "$home"
-  db="$home/steno.db"
+  # Sténo 1.x writes `steno.db`, Khairan (2.0 and later) `khairan.db`: known once it has run.
+  db="$home/khairan.db"
   cli_bin="$target/debug/steno"
   [ -x "$target/debug/khairan" ] && cli_bin="$target/debug/khairan"
   # The version's own fake agents, a PATH without any real agent CLI, French.
@@ -69,6 +71,7 @@ for tag in "$@"; do
   has_table() { [ "$(sql "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '$1'")" = 1 ]; }
 
   run simulate "$src/fixtures/daily-45min.jsonl" --timeout 600 >/dev/null
+  [ -f "$db" ] || db="$home/steno.db"
   run simulate "$here/confidential-meeting.jsonl" --timeout 600 >/dev/null
   run settings import "$here/team-settings.toml" >/dev/null
   daily=$(sql "SELECT id FROM meetings WHERE title = 'Daily CYGNE'")
@@ -109,10 +112,12 @@ for tag in "$@"; do
 
   mkdir -p "$dest"
   if run export --help | grep -q -- '--transcript'; then
+    # `--format steno` is accepted by every version; Khairan names the file `.khairan`.
     run export "$daily" --format steno --transcript --out "$work/export-$tag" >/dev/null
-    mv "$work/export-$tag/$daily.steno" "$dest/daily.steno"
+    exported=$(ls "$work/export-$tag"/*)
+    mv "$exported" "$dest/daily.${exported##*.}"
   fi
-  # One file, without the write-ahead log, its free pages dropped.
-  sqlite3 "$db" "VACUUM INTO '$dest/steno.db'"
-  echo "$dest: schema $(sqlite3 "$dest/steno.db" 'PRAGMA user_version')" >&2
+  # One file, without the write-ahead log, its free pages dropped, under the version's own name.
+  sqlite3 "$db" "VACUUM INTO '$dest/$(basename "$db")'"
+  echo "$dest: schema $(sqlite3 "$dest/$(basename "$db")" 'PRAGMA user_version')" >&2
 done

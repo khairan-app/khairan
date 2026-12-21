@@ -32,6 +32,10 @@
       "parameters": {
         "required_approving_review_count": 0,
         "dismiss_stale_reviews_on_push": true,
+        "dismissal_restriction": {
+          "enabled": false,
+          "allowed_actors": []
+        },
         "required_reviewers": [],
         "require_code_owner_review": false,
         "require_last_push_approval": false,

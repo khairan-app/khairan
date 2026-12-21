@@ -243,6 +243,11 @@ fn committed_main_ruleset_requires_the_aggregate_ci_check() {
     }
     let tags: serde_json::Value = serde_json::from_str(include_str!("../../../../.github/rulesets/tags.json")).unwrap();
     assert_eq!(tags["target"], "tag");
+    // The 1.2.x bridge branch (D-019) is protected like main: pull request, green CI, signed
+    // commits, linear history.
+    let bridge: serde_json::Value = serde_json::from_str(include_str!("../../../../.github/rulesets/release-1.2.json")).unwrap();
+    assert_eq!(bridge["conditions"]["ref_name"]["include"], serde_json::json!(["refs/heads/release/1.2"]));
+    assert_eq!((&bridge["rules"], &bridge["bypass_actors"], &bridge["target"]), (&main["rules"], &main["bypass_actors"], &main["target"]));
 }
 
 #[test]
@@ -327,6 +332,39 @@ fn releases_are_x_y_z_only() {
         assert!(script.contains(x_y_z), "{name} checks the version with {x_y_z}");
     }
     assert!(valid_version("0.5.0") && !valid_version("0.5.0-rc1"));
+}
+
+/// The `run: |` script of the step named `name` in a workflow, without its indentation.
+#[cfg(unix)]
+fn workflow_step_script(workflow: &str, name: &str) -> String {
+    let step = workflow.split(&format!("      - name: {name}\n")).nth(1).unwrap_or_else(|| panic!("no step named {name}"));
+    let script = step.split("        run: |\n").nth(1).unwrap();
+    script.lines().take_while(|l| l.is_empty() || l.starts_with("          ")).map(|l| format!("{}\n", l.trim_start())).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn main_publishes_no_release_below_2_0_0() {
+    // D-019: the 1.x bridge (1.2.x) is tagged on release/1.2 and built and signed with that
+    // branch's own release.yml and sign-release.sh. main's copies refuse any version below 2.0.0.
+    let release = include_str!("../../../../.github/workflows/release.yml");
+    let guard = workflow_step_script(release, "Version is 2.0.0 or later (D-019)");
+    assert!(workflow_job(release, "release").contains("Version is 2.0.0 or later (D-019)"), "the job that checks the tag runs the guard");
+    for (tag, accepted) in
+        [("v1.2.1", false), ("v0.9.0", false), ("v1.99.99", false), ("v2.0.0", true), ("v2.1.3", true), ("v10.0.0", true)]
+    {
+        let out = Command::new("sh").args(["-ec", &guard]).env("GITHUB_REF_NAME", tag).output().unwrap();
+        assert_eq!(out.status.success(), accepted, "release.yml, {tag}: {}", String::from_utf8_lossy(&out.stdout));
+    }
+    // sign-release.sh stops before it fetches or downloads anything.
+    let d = tempfile::tempdir().unwrap();
+    let script = d.path().join("sign-release.sh");
+    std::fs::write(&script, include_str!("../../../../scripts/sign-release.sh")).unwrap();
+    for version in ["1.2.1", "v1.2.1", "0.9.0"] {
+        let out = Command::new("sh").arg(&script).args([version, "--skip-apple-sign"]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && text.contains("below 2.0.0") && text.contains("D-019"), "{version}: {text}");
+    }
 }
 
 /// Runs scripts/sign-release.sh on a throwaway repository: its own key, `main` moved on after
@@ -1529,120 +1567,187 @@ fn windows_install_script_verifies_before_installing() {
     check(&release(b"installer", file, &key), &[old, ssh_keygen], true, "verified with");
 }
 
+/// A draft of v9.9.9 for scripts/sign-release.sh with Apple signing: a throwaway repository (its
+/// own release key, the signed tag), a real macOS archive, and fakes. `gh` keeps the draft in
+/// `draft/` (`.published` once published), verifies an attestation for a copy of a file of
+/// `attested/` (logged to `calls.log`), and serves the Release workflow's macOS artifact from
+/// `artifact/` when `FAKE_RUN` names a run. The Apple tools log their calls to `calls.log`, `uname`
+/// says Darwin and `security` lists the identities written to `identities`.
 #[cfg(unix)]
-#[test]
-fn sign_release_signs_notarizes_and_builds_dmg() {
-    use std::os::unix::fs::PermissionsExt;
-    let d = tempfile::tempdir().unwrap();
-    let (src, bin, uploaded, pkg_src, log) =
-        (d.path().join("src"), d.path().join("bin"), d.path().join("uploaded"), d.path().join("pkg-src"), d.path().join("calls.log"));
-    for dir in [&src.join("scripts"), &src.join("crates/khairan-core"), &bin, &uploaded, &pkg_src.join("Khairan.app/Contents/MacOS")] {
-        std::fs::create_dir_all(dir).unwrap();
-    }
-    // Build a real synthetic macOS .tar.gz with Khairan.app, helper binaries, khairan CLI, entitlements and notices.
-    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-app"), b"main").unwrap();
-    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-audio"), b"audio").unwrap();
-    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-llm"), b"llm").unwrap();
-    std::fs::write(pkg_src.join("khairan"), b"cli").unwrap();
-    std::fs::write(pkg_src.join("local-signing.sh"), b"#!/bin/sh\necho -\n").unwrap();
-    std::fs::write(pkg_src.join("Khairan.entitlements"), b"<plist/>").unwrap();
-    std::fs::write(pkg_src.join("LICENSE"), b"MIT").unwrap();
-    std::fs::write(pkg_src.join("NOTICE.md"), b"Notice").unwrap();
-    let tar_path = d.path().join("Khairan-9.9.9-macos-arm64.tar.gz");
-    let tar_ok = Command::new("tar")
-        .args(["-C"])
-        .arg(&pkg_src)
-        .args(["-czf"])
-        .arg(&tar_path)
-        .args(["Khairan.app", "khairan", "local-signing.sh", "Khairan.entitlements", "LICENSE", "NOTICE.md"])
-        .status()
-        .unwrap();
-    assert!(tar_ok.success());
+struct AppleSigning {
+    dir: tempfile::TempDir,
+}
 
-    let key = d.path().join("key");
-    assert!(Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&key).status().unwrap().success());
-    let public = std::fs::read_to_string(key.with_extension("pub")).unwrap();
-    let release = format!("publication@test namespaces=\"git,steno-release\" {}", public.trim());
-    let installer: String = INSTALL_SCRIPT
-        .lines()
-        .map(|l| if l.starts_with("RELEASE_SIGNERS=") { format!("RELEASE_SIGNERS='{release}'\n") } else { format!("{l}\n") })
-        .collect();
-    std::fs::write(src.join("scripts/install.sh"), &installer).unwrap();
-    std::fs::write(src.join("scripts/sign-release.sh"), include_str!("../../../../scripts/sign-release.sh")).unwrap();
-    std::fs::write(src.join("crates/khairan-core/release-signers"), format!("{release}\n")).unwrap();
+#[cfg(unix)]
+impl AppleSigning {
+    const TAR: &'static str = "Khairan-9.9.9-macos-arm64.tar.gz";
+    const DEB: &'static str = "khairan_9.9.9_amd64.deb";
 
-    let key_cfg = format!("user.signingkey={}", key.display());
-    let g = |args: &[&str]| {
-        let identity = ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"];
-        let signing = ["-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen", "-c", &key_cfg];
-        let o = test_git(&src).args(identity).args(signing).args(args).output().unwrap();
-        assert!(o.status.success(), "{args:?} : {}", String::from_utf8_lossy(&o.stderr));
-    };
-    g(&["init", "-q", "-b", "main"]);
-    g(&["add", "-A"]);
-    g(&["commit", "-q", "-m", "9.9.9"]);
-    g(&["tag", "-s", "v9.9.9", "-m", "9.9.9"]);
-    let clone = d.path().join("clone");
-    assert!(test_git(d.path()).args(["clone", "-q"]).arg(&src).arg(&clone).status().unwrap().success());
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let h = AppleSigning { dir: tempfile::tempdir().unwrap() };
+        let (src, bin, pkg_src) = (h.path("src"), h.path("bin"), h.path("pkg-src"));
+        for dir in [&src.join("scripts"), &src.join("crates/khairan-core"), &bin, &pkg_src.join("Khairan.app/Contents/MacOS")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        for dir in ["uploaded", "draft", "attested", "artifact"] {
+            std::fs::create_dir_all(h.path(dir)).unwrap();
+        }
+        // A real synthetic macOS .tar.gz with Khairan.app, helper binaries, khairan CLI, entitlements and notices.
+        std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-app"), b"main").unwrap();
+        std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-audio"), b"audio").unwrap();
+        std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-llm"), b"llm").unwrap();
+        std::fs::write(pkg_src.join("khairan"), b"cli").unwrap();
+        std::fs::write(pkg_src.join("local-signing.sh"), b"#!/bin/sh\necho -\n").unwrap();
+        std::fs::write(pkg_src.join("Khairan.entitlements"), b"<plist/>").unwrap();
+        std::fs::write(pkg_src.join("LICENSE"), b"MIT").unwrap();
+        std::fs::write(pkg_src.join("NOTICE.md"), b"Notice").unwrap();
+        let tar = h.path("draft").join(Self::TAR);
+        let tar_ok = Command::new("tar")
+            .args(["-C"])
+            .arg(&pkg_src)
+            .args(["-czf"])
+            .arg(&tar)
+            .args(["Khairan.app", "khairan", "local-signing.sh", "Khairan.entitlements", "LICENSE", "NOTICE.md"])
+            .status()
+            .unwrap();
+        assert!(tar_ok.success());
+        std::fs::write(h.path("draft").join(Self::DEB), b"deb").unwrap();
+        for f in [Self::TAR, Self::DEB] {
+            std::fs::write(h.path("draft").join(format!("{f}.sigstore.json")), b"bundle").unwrap();
+            std::fs::copy(h.path("draft").join(f), h.path("attested").join(f)).unwrap();
+        }
+        std::fs::copy(&tar, h.path("artifact").join(Self::TAR)).unwrap();
+        std::fs::write(h.path("identities"), "     0 valid identities found\n").unwrap();
 
-    let write_shim = |name: &str, body: &str| {
-        let p = bin.join(name);
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    };
-    write_shim(
-        "gh",
-        r#"case "$1 $2" in
-  "auth status" | "attestation verify" | "release edit" | "release delete-asset") ;;
+        let key = h.path("key");
+        assert!(Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&key).status().unwrap().success());
+        let public = std::fs::read_to_string(key.with_extension("pub")).unwrap();
+        let release = format!("publication@test namespaces=\"git,steno-release\" {}", public.trim());
+        let installer: String = INSTALL_SCRIPT
+            .lines()
+            .map(|l| if l.starts_with("RELEASE_SIGNERS=") { format!("RELEASE_SIGNERS='{release}'\n") } else { format!("{l}\n") })
+            .collect();
+        std::fs::write(src.join("scripts/install.sh"), &installer).unwrap();
+        std::fs::write(src.join("scripts/sign-release.sh"), include_str!("../../../../scripts/sign-release.sh")).unwrap();
+        std::fs::write(src.join("crates/khairan-core/release-signers"), format!("{release}\n")).unwrap();
+        let key_cfg = format!("user.signingkey={}", key.display());
+        let g = |args: &[&str]| {
+            let identity = ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"];
+            let signing = ["-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen", "-c", &key_cfg];
+            let o = test_git(&src).args(identity).args(signing).args(args).output().unwrap();
+            assert!(o.status.success(), "{args:?} : {}", String::from_utf8_lossy(&o.stderr));
+        };
+        g(&["init", "-q", "-b", "main"]);
+        g(&["add", "-A"]);
+        g(&["commit", "-q", "-m", "9.9.9"]);
+        g(&["tag", "-s", "v9.9.9", "-m", "9.9.9"]);
+
+        let write_shim = |name: &str, body: &str| {
+            let p = bin.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        write_shim(
+            "gh",
+            r#"case "$1 $2" in
+  "auth status") ;;
+  "attestation verify")
+    file=$3; bundle=""
+    while [ $# -gt 0 ]; do if [ "$1" = --bundle ]; then bundle=$2; fi; shift; done
+    echo "gh attestation verify $(basename "$file") bundle=${bundle:+yes}" >> "$FAKE_LOG"
+    if [ -n "$bundle" ] && [ ! -f "$bundle" ]; then exit 1; fi
+    for a in "$FAKE_ATTESTED"/*; do if cmp -s "$a" "$file"; then exit 0; fi; done
+    echo "no attestation for $(basename "$file")" >&2; exit 1 ;;
   "release view")
     case "$*" in
-      *isDraft*) echo true ;;
-      *) for f in Khairan-9.9.9-macos-arm64.tar.gz khairan_9.9.9_amd64.deb; do echo "$f"; echo "$f.sigstore.json"; done ;;
+      *isDraft*) if [ -f "$FAKE_DRAFT/.published" ]; then echo false; else echo true; fi ;;
+      *) ls "$FAKE_DRAFT" ;;
     esac ;;
   "release download")
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        -D) dir=$2; shift ;;
-        -p)
-          if [ "$2" = "Khairan-9.9.9-macos-arm64.tar.gz" ]; then cp "$FAKE_TAR" "$dir/$2"; else echo "$2" > "$dir/$2"; fi
-          shift ;;
-      esac
-      shift
-    done ;;
-  "release upload") for a in "$@"; do if [ -f "$a" ]; then cp "$a" "$FAKE_UPLOADED/"; fi; done ;;
+    while [ $# -gt 0 ]; do case "$1" in -D) dir=$2; shift ;; -p) cp "$FAKE_DRAFT/$2" "$dir/$2" || exit 1; shift ;; esac; shift; done ;;
+  "release upload") for a in "$@"; do if [ -f "$a" ]; then cp "$a" "$FAKE_UPLOADED/"; cp "$a" "$FAKE_DRAFT/"; fi; done ;;
+  "release delete-asset") rm -f "$FAKE_DRAFT/$4" ;;
+  "release edit") if [ "${FAKE_PUBLISH_FAILS:-0}" = 1 ]; then echo "publishing failed" >&2; exit 1; fi; touch "$FAKE_DRAFT/.published" ;;
+  "run list") if [ -n "${FAKE_RUN:-}" ]; then echo "$FAKE_RUN"; fi ;;
+  "run download")
+    dir=""; while [ $# -gt 0 ]; do if [ "$1" = -D ]; then dir=$2; fi; shift; done
+    mkdir -p "$dir" && cp "$FAKE_ARTIFACT"/* "$dir/" ;;
   *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac"#,
-    );
-    write_shim("codesign", r#"echo "codesign $*" >> "$FAKE_LOG""#);
-    write_shim("xcrun", r#"echo "xcrun $*" >> "$FAKE_LOG""#);
-    write_shim("spctl", r#"echo "spctl $*" >> "$FAKE_LOG""#);
-    write_shim("ditto", r#"echo "ditto $*" >> "$FAKE_LOG"; last=""; for a in "$@"; do last="$a"; done; echo zip > "$last""#);
-    // Also lists what goes into the .dmg (`-srcfolder`).
-    write_shim(
-        "hdiutil",
-        r#"echo "hdiutil $*" >> "$FAKE_LOG"; last=""; src=""
+        );
+        write_shim("codesign", r#"echo "codesign $*" >> "$FAKE_LOG""#);
+        write_shim("xcrun", r#"echo "xcrun $*" >> "$FAKE_LOG""#);
+        write_shim("spctl", r#"echo "spctl $*" >> "$FAKE_LOG""#);
+        write_shim("uname", "echo Darwin");
+        write_shim("security", r#"cat "$FAKE_IDENTITIES""#);
+        write_shim("ditto", r#"echo "ditto $*" >> "$FAKE_LOG"; last=""; for a in "$@"; do last="$a"; done; echo zip > "$last""#);
+        // Also lists what goes into the .dmg (`-srcfolder`).
+        write_shim(
+            "hdiutil",
+            r#"echo "hdiutil $*" >> "$FAKE_LOG"; last=""; src=""
 for a in "$@"; do [ "$last" = -srcfolder ] && src="$a"; last="$a"; done
 [ -n "$src" ] && (cd "$src" && find . | sed 's/^/dmg: /' | sort >> "$FAKE_LOG")
 echo dmg > "$last""#,
-    );
+        );
+        h
+    }
 
-    let out = Command::new("sh")
-        .arg(clone.join("scripts/sign-release.sh"))
-        .args(["9.9.9", "--yes", "--apple-identity", "Developer ID Application: Test (TEAM123)", "--notary-profile", "test-prof", "--key"])
-        .arg(&key)
-        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
-        .env("FAKE_UPLOADED", &uploaded)
-        .env("FAKE_TAR", &tar_path)
-        .env("FAKE_LOG", &log)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env_remove("SSH_AUTH_SOCK")
-        .env_remove("KHAIRAN_RELEASE_KEY")
-        .env_remove("STENO_RELEASE_KEY")
-        .output()
-        .unwrap();
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(out.status.success(), "{text}");
+    fn path(&self, p: &str) -> PathBuf {
+        self.dir.path().join(p)
+    }
+
+    /// A new clone of the repository, as the maintainer's.
+    fn clone(&self, name: &str) -> PathBuf {
+        let clone = self.path(name);
+        assert!(test_git(self.dir.path()).args(["clone", "-q"]).arg(self.path("src")).arg(&clone).status().unwrap().success());
+        clone
+    }
+
+    /// Runs the clone's sign-release.sh for v9.9.9 (`--yes`) with `args`; returns its success and output.
+    fn run(&self, clone: &Path, args: &[&str], env: &[(&str, &str)]) -> (bool, String) {
+        let out = Command::new("sh")
+            .arg(clone.join("scripts/sign-release.sh"))
+            .args(["9.9.9", "--yes", "--notary-profile", "test-prof", "--key"])
+            .arg(self.path("key"))
+            .args(args)
+            .env("PATH", format!("{}:{}", self.path("bin").display(), std::env::var("PATH").unwrap()))
+            .env("FAKE_DRAFT", self.path("draft"))
+            .env("FAKE_UPLOADED", self.path("uploaded"))
+            .env("FAKE_ATTESTED", self.path("attested"))
+            .env("FAKE_ARTIFACT", self.path("artifact"))
+            .env("FAKE_IDENTITIES", self.path("identities"))
+            .env("FAKE_LOG", self.path("calls.log"))
+            .envs(env.iter().copied())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("SSH_AUTH_SOCK")
+            .env_remove("KHAIRAN_RELEASE_KEY")
+            .env_remove("STENO_RELEASE_KEY")
+            .env_remove("KHAIRAN_APPLE_SIGNING_IDENTITY")
+            .output()
+            .unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    }
+
+    fn calls(&self) -> String {
+        std::fs::read_to_string(self.path("calls.log")).unwrap_or_default()
+    }
+
+    fn published(&self) -> bool {
+        self.path("draft/.published").exists()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn sign_release_signs_notarizes_and_builds_dmg() {
+    let h = AppleSigning::new();
+    let clone = h.clone("clone");
+    let (ok, text) = h.run(&clone, &["--apple-identity", "Developer ID Application: Test (TEAM123)"], &[]);
+    assert!(ok, "{text}");
+    assert!(h.published(), "{text}");
+    let uploaded = h.path("uploaded");
 
     // Both the notarized .dmg and re-signed .tar.gz are uploaded and listed in SHA256SUMS.
     let sums = std::fs::read_to_string(uploaded.join("SHA256SUMS")).unwrap();
@@ -1653,7 +1758,7 @@ echo dmg > "$last""#,
 
     // Verify inside-out signing order (helpers before app bundle, never --deep on signing),
     // notarization, stapling, and .dmg creation.
-    let calls = std::fs::read_to_string(&log).unwrap();
+    let calls = h.calls();
     let audio_pos = calls.find("khairan-audio").expect("signed khairan-audio");
     let llm_pos = calls.find("khairan-llm").expect("signed khairan-llm");
     let app_pos = calls
@@ -1684,6 +1789,81 @@ echo dmg > "$last""#,
     assert!(calls.contains("xcrun stapler staple") && calls.contains("xcrun stapler validate"), "{calls}");
     assert!(calls.contains("hdiutil create -volname Khairan 9.9.9"), "{calls}");
     assert!(calls.contains("spctl --assess --type execute"), "{calls}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sign_release_runs_again_after_a_partial_run() {
+    // A first run uploads the Developer-ID-signed archive over the attested one and removes its
+    // stale bundle, then fails to publish ("Signed, not published" in RELEASING.md). Someone also
+    // deleted the .deb's bundle from the draft.
+    let identity = ["--apple-identity", "Developer ID Application: Test (TEAM123)"];
+    let h = AppleSigning::new();
+    let clone = h.clone("clone");
+    let (ok, text) = h.run(&clone, &identity, &[("FAKE_PUBLISH_FAILS", "1")]);
+    assert!(!ok && text.contains("publishing failed") && !h.published(), "{text}");
+    let tar = AppleSigning::TAR;
+    let draft = h.path("draft");
+    assert!(!draft.join(format!("{tar}.sigstore.json")).exists(), "{text}");
+    assert_ne!(std::fs::read(draft.join(tar)).unwrap(), std::fs::read(h.path("attested").join(tar)).unwrap(), "{text}");
+    assert!(clone.join(".git/khairan-release/v9.9.9").join(tar).is_file(), "the attested archive is kept for a rerun");
+    std::fs::remove_file(draft.join(format!("{}.sigstore.json", AppleSigning::DEB))).unwrap();
+    let partial = h.path("draft-after-partial-run");
+    assert!(Command::new("cp").arg("-R").arg(&draft).arg(&partial).status().unwrap().success());
+
+    // Run again from the same clone: the kept original is verified and signed again, the .deb's
+    // attestation comes from GitHub.
+    std::fs::remove_file(h.path("calls.log")).unwrap();
+    let (ok, text) = h.run(&clone, &identity, &[]);
+    assert!(ok && h.published(), "{text}");
+    assert!(text.contains("signed by an earlier run: using the original it kept"), "{text}");
+    let calls = h.calls();
+    assert!(calls.contains(&format!("gh attestation verify {} bundle=\n", AppleSigning::DEB)), "{calls}");
+    assert!(calls.contains("xcrun notarytool submit"), "signed and notarized again:\n{calls}");
+    let sums = std::fs::read_to_string(draft.join("SHA256SUMS")).unwrap();
+    assert!(sums.lines().any(|l| l.ends_with(&format!("  {tar}"))), "{sums}");
+    assert!(!clone.join(".git/khairan-release/v9.9.9").exists(), "the kept archive goes once published");
+
+    // From another clone, which kept nothing: the original comes from the Release workflow run.
+    std::fs::remove_dir_all(&draft).unwrap();
+    assert!(Command::new("cp").arg("-R").arg(&partial).arg(&draft).status().unwrap().success());
+    let other = h.clone("other-clone");
+    let (ok, text) = h.run(&other, &identity, &[]);
+    assert!(!ok && text.contains(&format!("{tar} was not built by the Release workflow")) && !h.published(), "{text}");
+    let (ok, text) = h.run(&other, &identity, &[("FAKE_RUN", "42")]);
+    assert!(ok && h.published(), "{text}");
+    assert!(text.contains("downloading the original from workflow run 42"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sign_release_picks_a_developer_id_listed_twice_by_its_hash() {
+    // The same certificate in the login and System keychains: two lines, one SHA-1.
+    let hash = "0123456789ABCDEF0123456789ABCDEF01234567";
+    let h = AppleSigning::new();
+    let identities = format!(
+        "  1) {hash} \"Developer ID Application: Test (TEAM123)\"\n  2) 89ABCDEF0123456789ABCDEF0123456789ABCDEF \"Apple Development: Test (DEV456)\"\n  3) {hash} \"Developer ID Application: Test (TEAM123)\"\n     3 valid identities found\n"
+    );
+    std::fs::write(h.path("identities"), identities).unwrap();
+    let clone = h.clone("clone");
+    let (ok, text) = h.run(&clone, &[], &[]);
+    assert!(ok && h.published(), "{text}");
+    assert!(text.contains(&format!("\"Developer ID Application: Test (TEAM123) ({hash})\"")), "{text}");
+    let calls = h.calls();
+    let signs: Vec<&str> = calls.lines().filter(|l| l.contains("--sign ")).collect();
+    assert!(!signs.is_empty() && signs.iter().all(|l| l.contains(&format!("--sign {hash} "))), "codesign gets the hash:\n{calls}");
+
+    // Two different certificates: the maintainer picks one.
+    let h = AppleSigning::new();
+    let identities = format!(
+        "  1) {hash} \"Developer ID Application: Test (TEAM123)\"\n  2) FEDCBA9876543210FEDCBA9876543210FEDCBA98 \"Developer ID Application: Test (TEAM123)\"\n     2 valid identities found\n"
+    );
+    std::fs::write(h.path("identities"), identities).unwrap();
+    let clone = h.clone("clone");
+    let (ok, text) = h.run(&clone, &[], &[]);
+    assert!(!ok && text.contains("multiple \"Developer ID Application\" certificates"), "{text}");
+    assert!(text.contains(hash) && text.contains("FEDCBA9876543210FEDCBA9876543210FEDCBA98"), "{text}");
+    assert_eq!(std::fs::read_dir(h.path("uploaded")).unwrap().count(), 0, "{text}");
 }
 
 #[test]

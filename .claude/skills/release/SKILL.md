@@ -15,12 +15,14 @@ prepares the PR and stops there, unless the maintainer explicitly asks for more.
 3. Signed commit "Version X.Y.Z", then a PR listing the user-visible changes since the
    previous version (`git log --oneline vPREVIOUS..`). The maintainer merges.
 4. After the merge, by an administrator:
-   `git checkout main && git pull && git tag -s vX.Y.Z -m "Sténo X.Y.Z" && git push origin vX.Y.Z`.
+   `git checkout main && git pull && git tag -s vX.Y.Z -m "Khairan X.Y.Z" && git push origin vX.Y.Z`.
    The release workflow (`.github/workflows/release.yml`) checks the tag and drafts the GitHub
    release with both packages and their attestations. It holds no key and never publishes.
 5. Then, on the maintainer's computer only (the release key never goes to GitHub or to an
    agent): `scripts/sign-release.sh X.Y.Z` checks the tag and attestations, signs
    `SHA256SUMS`, attaches it with `SHA256SUMS.sig` and publishes. Never run it for them.
+   From 2.0.0 only: `main`'s workflow and script refuse a lower version (D-019); a 1.2.x bridge
+   release comes from the `release/1.2` branch (`RELEASING.md`, "Bridge releases (1.2.x)").
 6. A published tag is never moved or deleted: if something is wrong, release the next version.
 7. Once the release is published, a small PR with its data folder:
    `fixtures/data-folders/generate.sh vX.Y.Z` (builds the tagged CLI, plays the made-up scenario,

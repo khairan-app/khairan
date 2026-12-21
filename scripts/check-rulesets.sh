@@ -4,7 +4,7 @@
 # is any. Read-only: it never changes a ruleset. Needs jq and gh, signed in with read access to
 # the repository's rulesets.
 #
-#   scripts/check-rulesets.sh                  # GetSteno/Steno
+#   scripts/check-rulesets.sh                  # khairan-app/khairan
 #   scripts/check-rulesets.sh owner/repo
 #
 # To apply a committed file (maintainer, after review):
