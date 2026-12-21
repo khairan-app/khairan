@@ -393,6 +393,7 @@ export const api = {
     call<DictationStatus>('start_dictation', { ...(memoId != null ? { memoId } : {}), ...(hold ? { hold: true } : {}) }),
   stopDictation: () => call<null>('stop_dictation'),
   cancelDictation: () => call<null>('cancel_dictation'),
+  handOverDictation: (id: string) => call<null>('hand_over_dictation', { id }),
 
   // Demandes
   ask: (query: string, meetingId?: string) =>

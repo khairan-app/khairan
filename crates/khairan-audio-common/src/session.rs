@@ -652,15 +652,32 @@ mod tests {
         assert_eq!(s.collector_take(id), vec![0.5; 4]);
     }
 
+    /// With the microphone on (not muted), the meeting pipeline hears the voice before and after
+    /// the dictation but only silence of the same length during it, while the dictation and the VU
+    /// meter get the raw voice; a muted microphone stays muted.
     #[test]
     fn dictation_silences_me_measures_raw_level_and_preserves_mute() {
-        let (s, me, _) = shared(true);
+        let (s, me, them) = shared(false);
+        s.on_mic(vec![0.25; 160]);
+        assert_eq!(me(), vec![vec![0.25; 160]], "the unmuted microphone reaches the meeting");
+        s.meter.take();
         s.start_dictation();
         s.on_mic(vec![0.25; 320]);
+        s.on_app(3, vec![0.5; 320]);
         assert_eq!(me(), vec![vec![0.0; 320]], "meeting pipeline receives silence during dictation");
+        assert_eq!(them(), vec![vec![0.5; 320]], "the call's sound goes on");
         let (me_db, _) = s.meter.take();
         assert!(me_db > -20.0, "VU meter measures raw dictation level ({me_db} dB)");
         assert_eq!(s.finish_dictation(), vec![0.25; 320]);
+        assert!(!s.muted.load(Ordering::Relaxed), "mute flag is never touched by dictation");
+        s.on_mic(vec![0.25; 160]);
+        assert_eq!(me(), vec![vec![0.25; 160]], "the meeting hears the microphone again");
+
+        let (s, me, _) = shared(true);
+        s.start_dictation();
+        s.on_mic(vec![0.25; 320]);
+        assert_eq!(me(), vec![vec![0.0; 320]]);
+        assert_eq!(s.finish_dictation(), vec![0.25; 320], "a muted meeting still lets the dictation hear the voice");
         assert!(s.muted.load(Ordering::Relaxed), "mute flag is never touched by dictation");
     }
 }

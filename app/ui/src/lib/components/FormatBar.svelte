@@ -204,7 +204,7 @@
       <Icon name={dictate.state === 'recording' ? 'stop' : 'mic'} size={14} />
       <span>{dictate.state === 'recording' ? t('Arrêter la dictée') : dictate.state === 'transcribing' ? t('Transcription…') : t('Dicter ici')}</span>
     </button>
-    {#if dictate.state === 'recording'}
+    {#if dictate.state === 'recording' || dictate.state === 'transcribing'}
       <button
         type="button"
         class="fbtn"

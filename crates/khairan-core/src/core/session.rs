@@ -272,10 +272,22 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
-    /// Cancels the active voice dictation without saving or inserting text.
+    /// Cancels the active voice dictation, recording or transcribing, without saving or inserting
+    /// text.
     pub async fn cancel_dictation(&self) -> Result<()> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         if !self.inner.send_live(LiveCmd::DictateCancel { reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
+    /// The note editor that started the dictation `id` is closing before its text came: the core
+    /// appends the text to the note itself (a recording dictation is stopped first, its words
+    /// kept). Called only by an editor that has not inserted the text, so it is written once.
+    pub async fn hand_over_dictation(&self, id: &str) -> Result<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::DictateHandOver { id: id.to_string(), reply: tx }) {
             bail!("la session en direct n'est pas démarrée");
         }
         rx.await.context("session en direct arrêtée")?

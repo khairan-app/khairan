@@ -37,6 +37,12 @@ static TABLE: &[(&str, &str)] = &[
     ("Accès au micro refusé : dictée impossible.", "Microphone access denied: dictation unavailable."),
     ("Micro indisponible pour la dictée : {}", "Microphone unavailable for dictation: {}"),
     ("Transcription de la dictée impossible : {}", "Dictation transcription failed: {}"),
+    (
+        "La transcription de la dictée n'a pas abouti à temps : dictée annulée.",
+        "Dictation transcription did not finish in time: dictation cancelled.",
+    ),
+    // The macOS sidecar's `DictationError.modelUnavailable`, inside « Transcription de la dictée impossible : {} ».
+    ("Modèle de transcription indisponible.", "Transcription model unavailable."),
     ("agent inconnu", "unknown agent"),
     // `steno listen`.
     ("projet introuvable ou archivé : {}", "project not found or archived: {}"),
@@ -1157,6 +1163,24 @@ pub(crate) mod tests {
         assert_eq!(for_log("projet « Cygne"), "projet «…»");
         // Nothing quoted: unchanged, context included.
         assert_eq!(for_log("lecture de la note : base verrouillée"), "lecture de la note : base verrouillée");
+    }
+
+    #[test]
+    fn dictation_failures_are_translated() {
+        // macOS sidecar: `DictationError.modelUnavailable` inside `dictate_failed`.
+        assert_eq!(
+            localize("en", "Transcription de la dictée impossible : Modèle de transcription indisponible."),
+            "Dictation transcription failed: Transcription model unavailable."
+        );
+        // Linux and Windows sidecars.
+        assert_eq!(
+            localize("en", "Transcription de la dictée impossible : Modèle de transcription indisponible : no network"),
+            "Dictation transcription failed: Transcription model unavailable: no network"
+        );
+        assert_eq!(
+            localize("en", "La transcription de la dictée n'a pas abouti à temps : dictée annulée."),
+            "Dictation transcription did not finish in time: dictation cancelled."
+        );
     }
 
     #[test]

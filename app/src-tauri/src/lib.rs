@@ -597,6 +597,7 @@ pub fn run() {
             commands::start_dictation,
             commands::stop_dictation,
             commands::cancel_dictation,
+            commands::hand_over_dictation,
             commands::ask,
             commands::ask_history,
             commands::cancel_request,

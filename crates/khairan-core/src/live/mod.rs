@@ -87,6 +87,10 @@ pub(crate) enum LiveCmd {
     DictateCancel {
         reply: oneshot::Sender<Result<()>>,
     },
+    DictateHandOver {
+        id: String,
+        reply: oneshot::Sender<Result<()>>,
+    },
     Diarize {
         meeting_id: String,
         reply: oneshot::Sender<Result<Vec<Turn>>>,
@@ -198,6 +202,8 @@ struct Session {
     /// Active voice dictation (#1083), at most one at a time.
     dictation: Option<dictation::ActiveDictation>,
     next_dictation_id: u64,
+    /// Text last delivered to a note editor, kept until a `hand_over_dictation` or the next dictation.
+    dictation_undelivered: Option<dictation::UndeliveredDictation>,
 }
 
 /// `close_stale`: close a meeting left live by a crash. False when another process (the app)
@@ -254,6 +260,7 @@ impl Session {
             held_hotkeys: BTreeSet::new(),
             dictation: None,
             next_dictation_id: 0,
+            dictation_undelivered: None,
         }
     }
 }

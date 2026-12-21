@@ -249,6 +249,185 @@ async fn dictate_failed_does_not_corrupt_live_state() {
     }
 }
 
+fn notifications(events: &mut tokio::sync::broadcast::Receiver<CoreEvent>) -> Vec<(String, String, Option<String>)> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|e| match e {
+            CoreEvent::Notify { title, body, route } => Some((title, body, route)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The editor closed while the text was being transcribed: the core appends it to the note, on top
+/// of what was written elsewhere meanwhile, once, and says where it went.
+#[tokio::test]
+async fn editor_closed_while_transcribing_gets_the_text_appended_by_the_core() {
+    let (core, mut session) = session_with_sidecar().await;
+    let note = core.create_memo(MemoInput { title: Some("Plan".into()), body: Some("Début".into()), ..Default::default() }).unwrap();
+    let st = session.start_dictation(Some(note.id), false).unwrap();
+    let id = st.id.unwrap();
+    session.stop_dictation(false).unwrap();
+    session.hand_over_dictation(&id).unwrap();
+    // Changed elsewhere while transcribing: that change is kept.
+    core.update_memo(note.id, MemoInput { body: Some("Début revu".into()), ..Default::default() }).unwrap();
+    let mut events = core.subscribe();
+    session.on_event(SidecarEvent::DictationDone { id: id.clone(), text: "Texte dicté".into() }).await;
+
+    assert_eq!(core.db().memo(note.id).unwrap().unwrap().body, "Début revu\n\nTexte dicté");
+    let st = core.dictation_state();
+    assert_eq!((st.state.as_str(), st.memo_id), ("done", Some(note.id)));
+    assert!(st.text.is_none(), "no editor may insert it a second time");
+    let notes = notifications(&mut events);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].0, "Dictée ajoutée à la note");
+    assert_eq!(notes[0].2.as_deref(), Some(format!("/notes/{}", note.id).as_str()));
+
+    // A late second hand-over writes nothing more.
+    session.hand_over_dictation(&id).unwrap();
+    assert_eq!(core.db().memo(note.id).unwrap().unwrap().body, "Début revu\n\nTexte dicté");
+    assert_eq!(core.db().list_memos(&Default::default()).unwrap().len(), 1);
+
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
+/// The text came just before the editor closed, which never inserted it: the hand-over appends it.
+/// Without a hand-over (the editor inserted it), the core writes nothing.
+#[tokio::test]
+async fn text_delivered_as_the_editor_closed_is_appended_on_hand_over_only() {
+    let (core, mut session) = session_with_sidecar().await;
+    let note = core.create_memo(MemoInput { body: Some("Liste\n".into()), ..Default::default() }).unwrap();
+
+    let id = session.start_dictation(Some(note.id), false).unwrap().id.unwrap();
+    session.stop_dictation(false).unwrap();
+    session.on_event(SidecarEvent::DictationDone { id: id.clone(), text: "Inséré par l'éditeur".into() }).await;
+    assert_eq!(core.dictation_state().text.as_deref(), Some("Inséré par l'éditeur"));
+    assert_eq!(core.db().memo(note.id).unwrap().unwrap().body, "Liste\n", "the editor inserts it, not the core");
+
+    // The next dictation forgets the previous text: a stale hand-over appends nothing.
+    let next = session.start_dictation(Some(note.id), false).unwrap().id.unwrap();
+    session.hand_over_dictation(&id).unwrap();
+    assert_eq!(core.db().memo(note.id).unwrap().unwrap().body, "Liste\n");
+    session.stop_dictation(false).unwrap();
+    session.on_event(SidecarEvent::DictationDone { id: next.clone(), text: "Jamais vu".into() }).await;
+    session.hand_over_dictation(&next).unwrap();
+    assert_eq!(core.db().memo(note.id).unwrap().unwrap().body, "Liste\n\nJamais vu");
+    session.hand_over_dictation(&next).unwrap();
+    assert_eq!(core.db().memo(note.id).unwrap().unwrap().body, "Liste\n\nJamais vu", "appended once");
+
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
+/// Closing the editor while recording stops the dictation (the microphone is released) and keeps
+/// the words; a note trashed meanwhile gets them as a new dictated note instead.
+#[tokio::test]
+async fn editor_closed_while_recording_keeps_the_words_even_if_the_note_is_gone() {
+    let (core, mut session) = session_with_sidecar().await;
+    let note = core.create_memo(MemoInput { body: Some("Brouillon".into()), ..Default::default() }).unwrap();
+    let id = session.start_dictation(Some(note.id), false).unwrap().id.unwrap();
+    session.hand_over_dictation(&id).unwrap();
+    assert_eq!(core.dictation_state().state, "transcribing");
+    core.delete_memo(note.id).unwrap();
+    session.on_event(SidecarEvent::DictationDone { id, text: "Rien ne se perd".into() }).await;
+
+    let st = core.dictation_state();
+    assert_eq!(st.state, "done");
+    let saved = core.db().memo(st.memo_id.unwrap()).unwrap().unwrap();
+    assert_ne!(saved.id, note.id);
+    assert_eq!((saved.body.as_str(), saved.source.as_str()), ("Rien ne se perd", "dictated"));
+
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
+/// A transcription can be cancelled, and one that never ends is cancelled after the deadline with
+/// an error the user sees.
+#[tokio::test]
+async fn transcription_can_be_cancelled_and_times_out() {
+    let (core, mut session) = session_with_sidecar().await;
+    let id = session.start_dictation(None, false).unwrap().id.unwrap();
+    session.stop_dictation(false).unwrap();
+    session.cancel_dictation().unwrap();
+    assert_eq!(core.dictation_state(), DictationStatus::default());
+    session.on_event(SidecarEvent::DictationDone { id, text: "Trop tard".into() }).await;
+    assert!(core.db().list_memos(&Default::default()).unwrap().is_empty(), "a cancelled transcription saves nothing");
+
+    let mut events = core.subscribe();
+    let id = session.start_dictation(None, false).unwrap().id.unwrap();
+    session.stop_dictation(false).unwrap();
+    let since = session.dictation.as_ref().and_then(|d| d.transcribing_since).unwrap();
+    session.check_dictation_cap(since + dictation::TRANSCRIBE_DEADLINE - Duration::from_secs(1));
+    assert_eq!(core.dictation_state().state, "transcribing");
+    session.check_dictation_cap(since + dictation::TRANSCRIBE_DEADLINE);
+    let st = core.dictation_state();
+    assert_eq!(st.state, "error");
+    assert!(st.error.as_deref().is_some_and(|e| e.contains("à temps")), "{st:?}");
+    assert!(session.dictation.is_none(), "a new dictation can start");
+    assert!(notifications(&mut events).iter().any(|(title, _, _)| title == "Impossible de dicter une note"));
+    session.on_event(SidecarEvent::DictationDone { id, text: "Trop tard".into() }).await;
+    assert!(core.db().list_memos(&Default::default()).unwrap().is_empty());
+
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
+/// Starting a meeting during a stand-alone dictation stops the dictation before the capture starts:
+/// the sidecar gets `dictate_stop` before `start`, so it never holds the microphone twice nor
+/// records the dictated words into the meeting, and the words still become a note of their own.
+#[cfg(unix)]
+#[tokio::test]
+async fn starting_a_meeting_stops_a_standalone_dictation_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("commands.log");
+    let script = r#"
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$1"
+    case "$line" in
+        *'"cmd":"start"'*) printf '%s\n' '{"type":"state","state":"listening"}' ;;
+        *'"cmd":"shutdown"'*) exit 0 ;;
+    esac
+done
+"#;
+    let spec =
+        SidecarSpec { program: "sh".into(), args: vec!["-c".into(), script.into(), "fake-sidecar".into(), log.display().to_string()] };
+    let core = Core::new(Db::open_in_memory().unwrap(), CoreOptions { sidecar: Some(spec), ..Default::default() }).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+
+    let id = session.start_dictation(None, false).unwrap().id.unwrap();
+    let meeting = session.create_meeting(Some("Point Hublot".into()), "user", None, None).await.unwrap();
+    assert_eq!(core.dictation_state().state, "transcribing");
+
+    let commands = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            if text.contains(r#""cmd":"start""#) {
+                return text;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let position = |cmd: &str| commands.lines().position(|l| l.contains(&format!(r#""cmd":"{cmd}""#))).unwrap();
+    assert!(position("dictate_stop") < position("start"), "{commands}");
+
+    session.on_event(SidecarEvent::DictationDone { id, text: "Idée notée avant la réunion".into() }).await;
+    let saved = core.db().memo(core.dictation_state().memo_id.unwrap()).unwrap().unwrap();
+    assert_eq!(saved.body, "Idée notée avant la réunion");
+    let of_meeting = core.inner.live_dictated_memos.lock().unwrap().get(&meeting.id).cloned().unwrap_or_default();
+    assert!(of_meeting.is_empty(), "not a note of the meeting");
+
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 #[test]
 fn upgrading_shortcuts_clears_new_defaults_on_collision() {
     let db = Db::open_in_memory().unwrap();

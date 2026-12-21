@@ -21,7 +21,7 @@ use crate::capture::{Session, SessionConfig, TapTargets};
 use crate::hotkeys::Hotkeys;
 use crate::pulse::{DeviceSnapshot, Pulse, PulseEvent, RecordSource};
 use khairan_audio_common::calls::resolve_capture;
-use khairan_audio_common::dictation::{self, IdleUnload, StandaloneLevels};
+use khairan_audio_common::dictation::{self, DictationActive, IdleUnload, StandaloneLevels};
 use khairan_audio_common::hotkeys::supported;
 use khairan_audio_common::jobs::{self, FileJobs, StopSignal};
 use khairan_audio_common::log;
@@ -69,6 +69,8 @@ struct ActiveDictation {
     language: Option<String>,
     vocabulary: Vec<String>,
     source: DictationSource,
+    /// Its claim on `Controller::dictation_active`, released only by this dictation (#1083).
+    generation: u64,
 }
 
 pub(crate) struct Controller {
@@ -81,7 +83,7 @@ pub(crate) struct Controller {
     session_active: Arc<AtomicBool>,
     pending_stop: Option<Arc<StopSignal>>,
     dictation: Option<ActiveDictation>,
-    dictation_active: Arc<AtomicBool>,
+    dictation_active: DictationActive,
     idle_unload: IdleUnload,
     mic_muted: bool,
     input_selection: Option<String>,
@@ -116,7 +118,7 @@ impl Controller {
             session_active: Arc::new(AtomicBool::new(false)),
             pending_stop: None,
             dictation: None,
-            dictation_active: Arc::new(AtomicBool::new(false)),
+            dictation_active: DictationActive::default(),
             idle_unload: IdleUnload::default(),
             mic_muted: false,
             input_selection: None,
@@ -502,7 +504,7 @@ impl Controller {
     fn clear_finished_dictation(&mut self) {
         if let Some(d) = &self.dictation
             && matches!(d.source, DictationSource::Transcribing(_))
-            && !self.dictation_active.load(Ordering::SeqCst)
+            && !self.dictation_active.is_owned_by(d.generation)
         {
             self.dictation = None;
         }
@@ -524,9 +526,10 @@ impl Controller {
 
         if let Some(s) = self.session.clone() {
             s.start_dictation();
-            self.dictation_active.store(true, Ordering::SeqCst);
+            let generation = self.dictation_active.claim();
             let lang = language.or_else(|| s.language().map(String::from));
-            self.dictation = Some(ActiveDictation { id: id.clone(), language: lang, vocabulary, source: DictationSource::Capture(s) });
+            self.dictation =
+                Some(ActiveDictation { id: id.clone(), language: lang, vocabulary, source: DictationSource::Capture(s), generation });
             log::send(&Outgoing::Dictation { id, state: DictationPhase::Recording });
             return;
         }
@@ -543,11 +546,11 @@ impl Controller {
             }),
         ) {
             Ok((stream_id, _)) => {
-                self.dictation_active.store(true, Ordering::SeqCst);
                 self.dictation = Some(ActiveDictation {
                     id: id.clone(),
                     language,
                     vocabulary,
+                    generation: self.dictation_active.claim(),
                     source: DictationSource::Standalone { stream_id, buf, levels },
                 });
                 log::send(&Outgoing::Dictation { id, state: DictationPhase::Recording });
@@ -588,16 +591,18 @@ impl Controller {
             language: d.language.clone(),
             vocabulary: d.vocabulary.clone(),
             source: DictationSource::Transcribing(cancel.clone()),
+            generation: d.generation,
         });
         log::send(&Outgoing::Dictation { id: d.id.clone(), state: DictationPhase::Transcribing });
         let (models, active, dict_active, idle) =
             (self.models.clone(), self.session_active.clone(), self.dictation_active.clone(), self.idle_unload.clone());
+        let generation = d.generation;
         let spawned = std::thread::Builder::new().name("steno.dictate".into()).spawn(move || {
-            dictation::run(d.id, samples, d.language, d.vocabulary, cancel, models, active, dict_active, idle);
+            dictation::run(d.id, samples, d.language, d.vocabulary, cancel, models, active, dict_active, generation, idle);
         });
         if let Err(e) = spawned {
             self.dictation = None;
-            self.dictation_active.store(false, Ordering::SeqCst);
+            self.dictation_active.release(generation);
             log::send(&Outgoing::Error {
                 code: ErrorCode::DictateFailed,
                 message: format!("Transcription de la dictée impossible : {e}"),
@@ -616,17 +621,18 @@ impl Controller {
         match d.source {
             DictationSource::Capture(s) => {
                 s.cancel_dictation();
-                self.dictation_active.store(false, Ordering::SeqCst);
+                self.dictation_active.release(d.generation);
             }
             DictationSource::Standalone { stream_id, levels, .. } => {
                 self.pulse.close(stream_id);
                 levels.stop();
-                self.dictation_active.store(false, Ordering::SeqCst);
+                self.dictation_active.release(d.generation);
             }
+            // Its thread releases its claim when it ends; a new dictation may start meanwhile.
             DictationSource::Transcribing(cancel) => cancel.cancel(),
         }
         log::info(&format!("dictation {id} cancelled"));
-        if !self.session_active.load(Ordering::SeqCst) && !self.dictation_active.load(Ordering::SeqCst) {
+        if !self.session_active.load(Ordering::SeqCst) && !self.dictation_active.is_active() {
             self.idle_unload.schedule(
                 self.models.clone(),
                 self.session_active.clone(),
@@ -696,7 +702,7 @@ impl Controller {
                     }
                     DictationSource::Transcribing(cancel) => cancel.cancel(),
                 }
-                self.dictation_active.store(false, Ordering::SeqCst);
+                self.dictation_active.release(d.generation);
             }
             self.monitor.stop();
             if let Some(done) = self.stop_session() {

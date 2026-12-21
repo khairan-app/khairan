@@ -99,6 +99,9 @@ impl Session {
             LiveCmd::DictateCancel { reply } => {
                 let _ = reply.send(self.cancel_dictation());
             }
+            LiveCmd::DictateHandOver { id, reply } => {
+                let _ = reply.send(self.hand_over_dictation(&id));
+            }
             LiveCmd::Diarize { meeting_id, reply } => {
                 let dir = crate::paths::cache_dir().join(&meeting_id);
                 let file = match self.inner.db.get_meeting(&meeting_id) {
