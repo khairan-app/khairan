@@ -21,8 +21,8 @@
 |---|---|---|---|
 | S1 Capture | ✅ passed on a Mac (Teams, Slack) | Swift sidecar written (process tap on the whole Teams tree, AVAudioEngine + voice processing, `--spike-record`); builds on a Mac, `swift test` green | Zoom (S1-bis) and devices (S1-ter): checklists in `audio/KhairanAudio/README.md` |
 | S2 ASR | 🟡 mostly fine on a Mac | FluidAudio integration (Parakeet TDT v3, Silero VAD) behind a protocol; `--spike-transcribe` | Latency and French/English mixing are not right yet: measure both (latency against the < 1 s per sentence target); compare WhisperKit if needed |
-| S3 Agents | ✅ Claude Code · ✅ Codex (live run validated by the maintainer, 2026-12-11, D-007) | `claude` 2.1.345: options and `--effort` checked, `steno doctor --live` passes; read-only policy tested end to end with a fake `claude` that actually calls the hook. `codex` 0.175.0: arguments accepted (resume argument order fixed, `--disable apps` added). `agy` 1.5.29: can write files (`docs/adapters.md`, D-008) | Codex: plugins that bring their own MCP servers, with `--disable apps` and `-c mcp_servers={}` |
-| S4 Workstation | ✅ passed on a Mac | `steno doctor` shows the permission state reported by the sidecar and the steps to follow | Nothing |
+| S3 Agents | ✅ Claude Code · ✅ Codex (live run validated by the maintainer, 2026-12-11, D-007) | `claude` 2.1.345: options and `--effort` checked, `khairan doctor --live` passes; read-only policy tested end to end with a fake `claude` that actually calls the hook. `codex` 0.175.0: arguments accepted (resume argument order fixed, `--disable apps` added). `agy` 1.5.29: can write files (`docs/adapters.md`, D-008) | Codex: plugins that bring their own MCP servers, with `--disable apps` and `-c mcp_servers={}` |
+| S4 Workstation | ✅ passed on a Mac | `khairan doctor` shows the permission state reported by the sidecar and the steps to follow | Nothing |
 | S5 Footprint | ✅ passed on a Mac (after windows on demand) | Tauri app compiled and launched on Linux (Xvfb) with the real core | Measure again after a day of meetings; profile the WebKit growth and the core's peak; the sidecar's post-meeting jobs now run in a child process (see S5) |
 | S6 Windows (issue #946) | 🟡 conditional go: desk study + speech models measured on GitHub Windows runners | Nothing run on a Windows laptop | Teams desktop capture on a real Windows 11 machine, code-signing identity (see S6) |
 
@@ -30,13 +30,13 @@
 
 Goal: two audible tracks (`me.wav`, `them.wav`) during a real Teams call, **with the sidecar
 launched by the app** (the « Enregistrement audio du système » ("System Audio Recording")
-permission granted to Steno.app must cover the embedded sidecar).
+permission granted to Khairan.app must cover the embedded sidecar).
 
 ```bash
 cd audio/KhairanAudio && swift build -c release
-.build/release/steno-audio --list-audio-processes        # find Teams' audio processes
-.build/release/steno-audio --spike-record 60 ~/Desktop/s1 # directly from the Terminal
-make install && open /Applications/Steno.app              # then start a meeting from the app
+.build/release/khairan-audio --list-audio-processes        # find Teams' audio processes
+.build/release/khairan-audio --spike-record 60 ~/Desktop/s1 # directly from the Terminal
+make install && open /Applications/Khairan.app              # then start a meeting from the app
 ```
 
 Criteria: audible, separate tracks; unplug / replug the headset → recovery < 5 s.
@@ -46,8 +46,8 @@ the main process (the JSON lines protocol stays the same, the transport becomes 
 ## S2 — Transcription
 
 ```bash
-.build/release/steno-audio --prefetch-models
-.build/release/steno-audio --spike-transcribe ~/Desktop/s1/them.wav
+.build/release/khairan-audio --prefetch-models
+.build/release/khairan-audio --spike-transcribe ~/Desktop/s1/them.wav
 ```
 
 Criteria: readable French, technical names (ms-booking, APP-1234) understood or corrected by the
@@ -57,7 +57,7 @@ vocabulary, < 1 s per sentence on Apple Silicon. Points to check in the code:
 ## S3 — Agents
 
 ```bash
-steno doctor --live
+khairan doctor --live
 ```
 
 1. Claude Code: `claude mcp list`, then check in Sténo (Réglages → Connecteurs →
@@ -68,7 +68,7 @@ steno doctor --live
 3. Codex: check `codex exec --json`, `codex exec resume`, `-c mcp_servers={}`
    (see `docs/adapters.md`).
 
-Verified here (`cargo test -p steno-cli --test acceptance`) with `fixtures/fake-bin/claude`, which
+Verified here (`cargo test -p khairan-cli --test acceptance`) with `fixtures/fake-bin/claude`, which
 mimics `claude -p --output-format stream-json` and calls the hook declared in `--settings`:
 - the `mcp__slack__slack_send_message` call is denied by the hook even if the Slack
   connector is checked; `git push` is denied; `rg` goes through;
@@ -77,7 +77,7 @@ mimics `claude -p --output-format stream-json` and calls the hook declared in `-
 
 ## S4 — Workstation
 
-On the work Mac: launch Steno.app, accept the three prompts, then `steno doctor`.
+On the work Mac: launch Khairan.app, accept the three prompts, then `khairan doctor`.
 If « Audio du système » ("System audio") is denied or missing from System Settings (MDM profile):
 **stop the project on this machine and report it** (no workaround).
 
@@ -89,14 +89,14 @@ watches the call apps (one check every 2 s); models are only loaded on `start`.
 ### Procedure
 
 Each webview is its own WebKit process (`com.apple.WebKit.WebContent`, plus one `GPU` and one
-`Networking`), started by launchd and not under `Steno.app`: a `ps` on `Steno.app/Contents/MacOS`
+`Networking`), started by launchd and not under `Khairan.app`: a `ps` on `Khairan.app/Contents/MacOS`
 misses them. `ps` RSS also counts shared pages in every process. Measure the physical footprint
 of every process started with the app instead:
 
 ```bash
-open -g /Applications/Steno.app --args --autostart   # as at login: no window
+open -g /Applications/Khairan.app --args --autostart   # as at login: no window
 # after 1 min, no meeting: the app, the sidecar and the WebKit processes started with them
-footprint $(ps -axo pid=,etime=,comm= | grep -E 'steno-(app|audio)|WebKit' \
+footprint $(ps -axo pid=,etime=,comm= | grep -E 'khairan-(app|audio)|WebKit' \
   | awk '$2 ~ /^0[0-9]:/ {printf "-p %s ", $1}') | grep -E 'Footprint:'
 top -l 3 -s 10 -stats pid,command,cpu -pid <pid> …       # CPU
 ```
@@ -108,7 +108,7 @@ given many: run it again with the missing PIDs.
 Sténo's own WebKit processes, whatever their age, are the ones in its XPC domain:
 
 ```bash
-P=$(pgrep -x steno-app)                     # the installed app
+P=$(pgrep -x khairan-app)                     # the installed app
 for pid in $(launchctl print pid/$P | awk '/com.apple.WebKit\.[A-Za-z]+\.[0-9A-F-]+$/ && $1 > 0 {print $1}'); do
   footprint -p $pid | grep -E 'Footprint:|phys_footprint_peak'
 done
@@ -127,11 +127,11 @@ nothing about what it costs on screen: keep the window visible while measuring.
 | Process | Footprint |
 |---|---|
 | WebKit, main window (hidden) | 64 MB |
-| `steno-app` (core) | 33 MB |
+| `khairan-app` (core) | 33 MB |
 | WebKit, menu bar panel (hidden) | 23 MB |
 | WebKit, island (hidden) | 22 MB |
 | WebKit GPU + Networking | 26 MB |
-| `steno-audio` (sidecar, idle) | 7 MB |
+| `khairan-audio` (sidecar, idle) | 7 MB |
 
 CPU: 0.3% in total. Sténo's own processes take 40 MB; WebKit takes the other 77%.
 
@@ -164,7 +164,7 @@ Version 0.11.1 after 2 days and 3 meetings, idle: core 79 MB (peak 1224 MB), sid
   happened to reuse it; the kernel takes some back slowly (647 → 508 MB in 3 minutes).
   `malloc_zone_pressure_relief` returns nothing on macOS 26 (checked with a small C program:
   600 MB freed in 2 MB blocks stay in the footprint).
-  **Fix**: these three jobs run in a short-lived child, `steno-audio --job`
+  **Fix**: these three jobs run in a short-lived child, `khairan-audio --job`
   (`audio/KhairanAudio/README.md`), whose memory goes back to the system when it exits. Same
   replay: the sidecar stays at **6 MB** (5.3 MB at start), the jobs take as long as before (Canary
   loads in about 1 s), and their peak is now in the child.
@@ -184,8 +184,8 @@ Reported: version 0.11.1 after 2 days and 3 meetings (about 1 h 30 of listening)
 no meeting live: WebContent 147 MB (peak 628 MB), GPU 55 MB (peak 379 MB).
 
 Reproduced with a development build (own bundle identifier and `STENO_HOME`, made-up data), the
-sample daily replayed at 20× by `steno replay`, a wrapper adding a `level` line every 250 ms as the
-real sidecar does, and meetings started and stopped with `steno-app --toggle`:
+sample daily replayed at 20× by `khairan replay`, a wrapper adding a `level` line every 250 ms as the
+real sidecar does, and meetings started and stopped with `khairan-app --toggle`:
 
 | Main window, Live screen | WebContent | GPU |
 |---|---|---|
@@ -201,7 +201,7 @@ regions (layer and tile surfaces). What was found:
 - **The cost is painting the Live screen, not data.** The same meeting with the window covered
   stays at 52 to 66 MB: the sound levels (4 `steno://live` events a second) and the sentences reach
   the page but nothing is painted.
-- **No JavaScript leak.** In Chromium against the real core (`steno serve`), after a forced
+- **No JavaScript leak.** In Chromium against the real core (`khairan serve`), after a forced
   garbage collection the heap stays at 7.5 MB and the page at 11,900 DOM nodes and 65 listeners
   once the sentences stop; both drop after the stop. In headless WebKit, 60 rounds of meetings
   list → report → transcript → Live stay at about 130 MB, and fall to 66 MB after 30 s idle.
@@ -211,7 +211,7 @@ regions (layer and tile surfaces). What was found:
   looks like WebKit's pool of reusable surfaces (up to 256 MB) rather than a leak.
 - Ruled out by measurement: `will-change` on the waveform's bars, `animation-fill-mode: both` on
   sentences and list rows, the level events (ignored by the page, or not listened to at all).
-- Headless WebKit (Playwright) against `steno serve` grows about 4 MB a minute during a meeting
+- Headless WebKit (Playwright) against `khairan serve` grows about 4 MB a minute during a meeting
   even when the page does not listen to the events: this comes from its event stream
   (`EventSource`), which the app does not use (Tauri evaluates each event as a script), so it says
   nothing about the app.
@@ -348,7 +348,7 @@ against the script.
   holds executable names (a `windows_call_apps()` catalogue; today Windows would get the macOS
   bundle ids), `devices.id` is a Windows endpoint id, `permissions.microphone` comes from the
   privacy settings (`request_permission` opens `ms-settings:privacy-microphone`), and a
-  whole-device capture mode like Linux's `STENO_TAP_MODE=global` becomes the Teams fallback.
+  whole-device capture mode like Linux's `KHAIRAN_TAP_MODE=global` becomes the Teams fallback.
 - `unsafe` is unavoidable in 3–5 functions (window enumeration, device-change listener), each
   reviewed as for `pulse.rs`.
 
@@ -364,11 +364,11 @@ so most gaps would be **silent wrong behaviour**, not build errors. Not checked 
   Unix): use a Job Object. npm-installed CLIs are `.cmd` shims, and since Rust 1.77.2 arguments
   that cannot be safely escaped for `cmd.exe` are refused: prefer the native `.exe`, keep prompts
   on stdin.
-- **Small items**: `.exe` suffix where binaries are looked up (sidecar, `steno-llm`, `steno`),
+- **Small items**: `.exe` suffix where binaries are looked up (sidecar, `khairan-llm`, `khairan`),
   `%LOCALAPPDATA%` instead of the roaming `%APPDATA%` for the database, audio and about 700 MB of
   models, owner-only ACLs instead of 0600/0700, `O_NOFOLLOW` equivalent, heartbeat process check,
   CLI close signals, process priority (`BELOW_NORMAL_PRIORITY_CLASS` instead of `nice`), RAM and
-  disk probes, locale, a `"windows"` platform value, `steno doctor` checks (Windows build,
+  disk probes, locale, a `"windows"` platform value, `khairan doctor` checks (Windows build,
   WebView2, call apps), custom agent command (`sh -c`).
 - **Calendar**: reading `.ics` files and URLs ports easily; classic Outlook through COM is fragile,
   the new Outlook has no local API, and Microsoft Graph is not local-first.
@@ -379,7 +379,7 @@ so most gaps would be **silent wrong behaviour**, not build errors. Not checked 
 - **Kept audio and imports**: the encoders and converters used today (`ffmpeg`, GStreamer,
   `opusenc`, `antiword`) are not on Windows: Media Foundation or a Rust encoder. For now (#968) the
   kept audio stays a WAV file on Windows; AAC through Media Foundation is left for later.
-- **Local AI** (`steno-llm`): llama.cpp builds with MSVC (Build Tools, CMake, libclang), with the
+- **Local AI** (`khairan-llm`): llama.cpp builds with MSVC (Build Tools, CMake, libclang), with the
   same AVX2 flags as `make llm` (the `GGML_*` variables reach CMake as they are).
 
 ### Agents and the read-only policy
@@ -388,7 +388,7 @@ Rule 2 can be kept on Windows; the policy does not block the port, but not every
 
 | CLI | On native Windows | Read-only policy |
 |---|---|---|
-| Claude Code | native `claude.exe` (installer, winget, npm) | **holds fully** once the hook is ported: launch it in exec form (no shell between Claude Code and `steno policy-hook`; in PowerShell 5.1 `\|\| exit 2` does not parse) and set `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` (a PowerShell tool outside the allowlist is refused anyway, so this fails closed). Its own OS sandbox is WSL-only, but Sténo does not use it |
+| Claude Code | native `claude.exe` (installer, winget, npm) | **holds fully** once the hook is ported: launch it in exec form (no shell between Claude Code and `khairan policy-hook`; in PowerShell 5.1 `\|\| exit 2` does not parse) and set `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` (a PowerShell tool outside the allowlist is refused anyway, so this fails closed). Its own OS sandbox is WSL-only, but Sténo does not use it |
 | Codex | native, with Windows sandbox modes | **only** with the MXC or elevated sandbox: in the unelevated mode OpenAI calls network blocking "advisory", so a shell could reach the network with the user's credentials. Disabled on Windows until Sténo can check the mode |
 | Gemini CLI | npm | same CLI-level layers as on macOS and Linux |
 | OpenCode | native, WSL recommended | same CLI-level layers; experimental until a live refusal test |
@@ -401,8 +401,8 @@ letters, `\\?\` and MSYS paths, UNC and device names, case-insensitive roots, `:
 drive) is the biggest item of this area. Done in #966: `policy/winpath.rs` and `docs/adapters.md`; its
 tests still have to run on a Windows CI job. Done in #967: the hook in exec form on Windows (Claude
 Code 2.1.295 or later required), `CLAUDE_CODE_USE_POWERSHELL_TOOL=0`, the Git Bash check in
-`steno doctor`, and Codex off on Windows (`docs/adapters.md` gives each CLI's Windows status).
-Still to do: Windows fake CLIs so the acceptance tests run on Windows, and `steno doctor --live` on a
+`khairan doctor`, and Codex off on Windows (`docs/adapters.md` gives each CLI's Windows status).
+Still to do: Windows fake CLIs so the acceptance tests run on Windows, and `khairan doctor --live` on a
 real Windows machine for each CLI.
 
 ### Installer, signing and updates
@@ -429,29 +429,29 @@ Sizes: S ≤ 3 days, M ≤ 2 weeks, L > 2 weeks.
 |---|---|---|
 | Gate | Teams desktop capture on a real Windows 11 machine (per process, then the fallback) | S |
 | Gate | Code-signing identity (Artifact Signing or SignPath) | L (calendar) |
-| Capture | Move the system-independent modules out of `steno-audio-linux` into a shared crate (done; the capture session and jobs in #961) | M |
-| Capture | `steno-audio-windows`: per-process capture, mixing, Teams fallback (written, issue #961; not run on a real machine) | L |
+| Capture | Move the system-independent modules out of `khairan-audio-linux` into a shared crate (done; the capture session and jobs in #961) | M |
+| Capture | `khairan-audio-windows`: per-process capture, mixing, Teams fallback (written, issue #961; not run on a real machine) | L |
 | Capture | Microphone, device changes, WebRTC AEC on MSVC, headset detection (written in #961; AEC through `sonora`, a pure Rust port, in #989, on by default in the sidecar) | M |
 | Capture | Call detection and titles | M |
 | Capture | Permissions, call-app catalogue, contract and docs (done in #961) | S |
-| Models | Un-gate sherpa-onnx, `+crt-static`, local model folder, stale-download check, ACLs on recordings, thread count (done in `steno-audio-common`, issue #963; the sidecar still has to set `+crt-static`) | M |
+| Models | Un-gate sherpa-onnx, `+crt-static`, local model folder, stale-download check, ACLs on recordings, thread count (done in `khairan-audio-common`, issue #963; the sidecar still has to set `+crt-static`) | M |
 | Models | Laptop benchmark campaign (x64, ARM64, battery, two channels in a call) | M |
 | Desktop | `PATH`, `.exe` names, data folders, ACLs, heartbeat, priority, locale, platform, doctor | M |
 | Desktop | Job Objects for agent processes, `.cmd` shims | M |
 | Desktop | Tauri Windows config (window look, toasts), kept-audio encoding | M |
-| Desktop | `steno-llm` on MSVC | M |
+| Desktop | `khairan-llm` on MSVC | M |
 | Policy | Windows path layer in the hook, with its tests run on Windows | L |
 | Policy | Hook in exec form, Codex sandbox check, custom command off, Windows fake CLIs in CI | M |
 | Release | NSIS config, Rust signature verifier, Windows updater, `install.ps1`, CI and release jobs, winget | L |
 
 ## Done in this environment (Linux)
 
-- `cargo test --workspace --exclude steno-app`: the unit tests and the acceptance tests
+- `cargo test --workspace --exclude khairan-app`: the unit tests and the acceptance tests
   (§5.6 sourced requests / session / refusals, §6.5 wake word 18+/20 and 0 false triggers,
   §7.3 report and correlation, exclusions, confidentiality).
 - Performance: full-text search over 500 meetings / 150,000 sentences: ~16 ms; filtered
-  list: ~75 ms (`cargo test -p steno-core --release --test perf -- --ignored`).
-- `steno simulate fixtures/daily-45min.jsonl`: the 45-min daily goes through the whole
+  list: ~75 ms (`cargo test -p khairan-core --release --test perf -- --ignored`).
+- `khairan simulate fixtures/daily-45min.jsonl`: the 45-min daily goes through the whole
   pipeline (simulated sidecar → meeting → 2 voice commands → report).
 - Tauri app launched under Xvfb with the real core, the simulated sidecar and the fake agent:
   wizard, live meeting, requests, report, correlation checked on screen.

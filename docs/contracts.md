@@ -11,7 +11,7 @@ Contents:
 4. Settings (JSON in the database, TOML for import/export)
 5. App API: Tauri commands and events
 6. Sample files (`fixtures/`)
-7. HTTP backend (`steno serve`): e2e tests and development without Tauri
+7. HTTP backend (`khairan serve`): e2e tests and development without Tauri
 8. Desktop app: command-line actions
 9. Inputs: the data that reaches Sténo from outside, and their contracts
 
@@ -37,14 +37,14 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 
 | Interface | What stays stable | Where |
 |---|---|---|
-| `.steno` files (meetings, projects, `.zip` archives of them, protected or not) | `manifest.json` with `"format": "steno"`, `"version": 1`, and the fields of each entry. A file written by any 1.x opens in every later 1.x. A file whose `version` is higher than the reader knows is refused with « this file was made by a newer version of Sténo », never read in part. | [`.steno` files](#steno-files) |
+| `.khairan` files (meetings, projects, `.zip` archives of them, protected or not; `.steno` for files written before the rename, still read) | `manifest.json` with `"format": "steno"`, `"version": 1`, and the fields of each entry. A file written by any 1.x opens in every later 1.x. A file whose `version` is higher than the reader knows is refused with « this file was made by a newer version of Sténo », never read in part. | [`.khairan` files](#khairan-files) |
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
-| MCP server (`steno mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/khairan-cli/src/mcp.rs` |
-| `steno` CLI | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `steno settings show`, the files `steno export` writes, the one-line JSON of `steno listen status` (`{"listening", "app_running"}`), the exit codes of `steno listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `steno mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `steno listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
-| Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `steno settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
+| MCP server (`khairan mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/khairan-cli/src/mcp.rs` |
+| `khairan` CLI (also run as `steno`, the link the installers keep for Sténo 1.x's scripts and MCP configurations) | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `khairan settings show`, the files `khairan export` writes, the one-line JSON of `khairan listen status` (`{"listening", "app_running"}`), the exit codes of `khairan listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `khairan mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
+| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
+| Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
-| Markdown and note-vault exports (`steno export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
+| Markdown and note-vault exports (`khairan export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
 
 **Downgrades are not supported.** A database written by a newer version is refused at start
 (« schema version N, this version knows up to M ») and left unchanged: install the newer version
@@ -54,10 +54,10 @@ again to use it. Files from a newer format version are refused as above.
 
 These may change in any version, without notice or deprecation:
 
-- the HTTP backend (`steno serve`, [§7](#7-http-backend-steno-serve)) and the app API
+- the HTTP backend (`khairan serve`, [§7](#7-http-backend-khairan-serve)) and the app API
   ([§5](#5-app-api-tauri-2)): made for Sténo's own interface and tests;
 - the sidecar protocol ([§2](#2-khairan-audio-sidecar-protocol)): the sidecars ship with the core;
-- the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`steno mcp` reads it
+- the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`khairan mcp` reads it
   through the core); read your data through the MCP server, the CLI or the exports instead;
 - the `AgentAdapter` trait ([§3](#3-agentadapter-trait)) and the Rust crates' APIs;
 - the prompts, `agent/INSTRUCTIONS.md` and the playbooks, and the run files written for the agent
@@ -134,14 +134,14 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   A heartbeat dated more than 5 s ahead of the clock (written while the clock was ahead) is
   stale.
   A single process owns the heartbeat: a core does not overwrite another process's fresh
-  heartbeat (`steno serve` next to the app), takes it over once it is stale, and only
+  heartbeat (`khairan serve` next to the app), takes it over once it is stale, and only
   marks it stopped on shutdown if it owns it. A core starting while another process's
   heartbeat is fresh leaves the meeting marked `live` alone (it belongs to that process);
   otherwise it closes it (crash recovery). A core that left it alone closes it later, once it
   owns the heartbeat and the other process is gone (never on a stale heartbeat alone: that
   process may only be stalled), and once it records no meeting itself.
   Only the heartbeat owner runs the job queue: a core starting while another process's
-  heartbeat is fresh (`steno serve` or `steno daemon` next to the app) neither puts the
+  heartbeat is fresh (`khairan serve` or `khairan daemon` next to the app) neither puts the
   `running` jobs back to `pending` nor claims jobs; the jobs it queues (UI requests,
   reports…) are run by the owner. Once it takes the heartbeat over, it recovers the
   `running` jobs left by the previous owner, then claims jobs; a core that loses the
@@ -152,18 +152,18 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   once it is free or the file is gone. The CLI claims no further job once another process owns
   a fresh heartbeat.
 - `jobs.type = 'control'`: « arrête l'écoute » or « annule » asked from a process that does
-  not own the heartbeat (`steno ask`) while another one does. The request stays `queued`
+  not own the heartbeat (`khairan ask`) while another one does. The request stays `queued`
   and the owner runs it (live session, agents' cancellation tokens). Not an AI job: it
   never waits behind `agent.max_parallel`.
 - `jobs.type = 'diarize'`: retranscription with the final model, then diarization, of a
   finished meeting. One runs at a time (both load large models in the audio sidecar and
   read the whole recording); the others stay `pending` until it ends. Not an AI job: it
-  never waits behind `agent.max_parallel`. A core without a live session (`steno jobs --run`,
-  `steno ask` while the app is not running) never claims it: it stays `pending` for the app,
+  never waits behind `agent.max_parallel`. A core without a live session (`khairan jobs --run`,
+  `khairan ask` while the app is not running) never claims it: it stays `pending` for the app,
   which alone reaches the sidecar (run without it, the summary would name nobody and delete the
-  recording). `steno jobs` marks it as waiting for the app.
-- `steno jobs` lists a pending job whose `not_before` is still to come with that time, in local
-  time ("prévue à 10:47"), and a project job with its project (`projet 7`); `steno jobs --run`
+  recording). `khairan jobs` marks it as waiting for the app.
+- `khairan jobs` lists a pending job whose `not_before` is still to come with that time, in local
+  time ("prévue à 10:47"), and a project job with its project (`projet 7`); `khairan jobs --run`
   leaves such jobs for later and says how many and when the next one starts.
 - `jobs.type = 'request'`: someone is waiting for its answer. Pending `request` jobs are claimed
   before any other job (oldest first among them, then the other jobs oldest first), and may use one
@@ -180,7 +180,7 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   that job ends, however it ends.
 - **When a summary is queued without being asked**: only with `report.auto_summary` (§4). After
   the end of a meeting (or after its `diarize` job), with `not_before` = end + `context_delay_s`;
-  after a merge of a `.steno` file; when an ended meeting without a summary is made confidential
+  after a merge of a `.khairan` file; when an ended meeting without a summary is made confidential
   and the local AI is ready. Without it, nothing writes a summary: an ended meeting is `done`
   (after its diarization, which still runs, `ended` meanwhile), the "meeting ended" notification
   offers to write one, and `report_now` or `regenerate_report` queue it. A summary already on its
@@ -271,18 +271,18 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   type while one is `pending` or `running`, never for a confidential or unknown note. A run about a
   note is refused, and its result dropped, once the note is confidential (its flag or its project's)
   or gone, **the local AI included**: no decision lets any AI read a confidential note (D-013,
-  point 4). A run with `steno` among its connectors (its name, accents and case aside) could read
+  point 4). A run with `khairan` (or Sténo 1.x's `steno`) among its connectors (its name, accents and case aside) could read
   any public note through `list_notes` and `get_note`: it carries the `notes_rev` it started at, is
   stopped when that revision goes up, and a question's answer is saved with it
   (`requests.notes_rev`). `replayable_requests` (the follow-up prompts, the summary's prompt and
-  `steno mcp` `get_meeting`) leaves out the summary and the answer of a request whose `notes_rev`
+  `khairan mcp` `get_meeting`) leaves out the summary and the answer of a request whose `notes_rev`
   is no longer the current one; the user's own lists keep them. Correlations and action checks run
-  with `steno` ticked also record `notes_rev` (`reports.correlation_notes_rev`,
+  with `khairan` ticked also record `notes_rev` (`reports.correlation_notes_rev`,
   `report_versions.correlation_notes_rev`, `actions.check_notes_rev`, migration `042`, #1191): once
   `notes_rev` moves on, their meetings' agent sessions are forgotten, `public_report` strips the
-  correlation section and `correlated` becomes `false` for agent prompts, `steno mcp`
-  (`get_report`, `get_meeting`, `search_meetings`), Markdown/vault exports and `.steno` shares
-  (which also drop the meeting's references and stale action checks, as do `steno mcp`
+  correlation section and `correlated` becomes `false` for agent prompts, `khairan mcp`
+  (`get_report`, `get_meeting`, `search_meetings`), Markdown/vault exports and `.khairan` shares
+  (which also drop the meeting's references and stale action checks, as do `khairan mcp`
   `list_actions` and `get_project`), while the app marks them stale (`Report.correlation_stale`,
   `ActionCheck.stale`) and offers to rerun them. The quota's backup agent never takes a job
   of a confidential or deleted note.
@@ -337,7 +337,7 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   `memo_links_indexed`, in the transaction that ends that pass, at the first start after the
   migration and before the first list; while it is missing, each start goes on with the pass.
   The pass reads one body at a time, and runs only when the database is opened to write (never
-  by `steno mcp`; an open that finds the keys reads them without taking the write lock), in write
+  by `khairan mcp`; an open that finds the keys reads them without taking the write lock), in write
   transactions of at most 400 ms or 5,000 notes with a pause of 110 ms between them (#1147): each
   transaction reads these keys and where the pass stands itself, so
   two processes started together share the pass instead of running it twice, and another
@@ -349,11 +349,11 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   have been written as plain text (1.2.1: 1.2.0 kept the Markdown marks, `**test** bonjour`).
   Written with the two keys above. A database that has `memo_summaries_indexed` but not this key
   gets those three columns rewritten from its titles and bodies at the next start, once, in short
-  transactions as above, one body at a time; nothing else is rewritten. Until then, `steno mcp` (read-only)
+  transactions as above, one body at a time; nothing else is rewritten. Until then, `khairan mcp` (read-only)
   reads the first lines from the bodies, as before the summaries were filled.
 - `runtime` key `settings_rev`: new random value on every settings save. A running core
   checks it every 5 s and reloads the settings (`steno://settings`) when another process
-  (`steno settings import`, `steno init`, `steno serve`) saved them. The app then applies them
+  (`khairan settings import`, `khairan init`, `khairan serve`) saved them. The app then applies them
   as after a save from its own windows: menu labels, global shortcuts (re-registered only when
   they changed) and the windows' theme.
 - Backups, in `backups/` next to the database (mode `0600`): `steno-YYYY-MM-DD.db` taken by the
@@ -370,7 +370,7 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   even when another one failed; each failure is logged with its cause. `runtime` key
   `backup_failure` (JSON `{since, error, notified}`): set when writing a backup fails (`since`:
   first failure in a row, `notified`: day of the last notification, at most one a day);
-  deleted once a backup is written. `steno doctor` shows it as a "Sauvegardes" warning.
+  deleted once a backup is written. `khairan doctor` shows it as a "Sauvegardes" warning.
   Maintenance runs on a blocking thread, and a backup reads on its own read-only connection, so
   the transcript, the heartbeat and the API do not wait for it. `delete_all_data` waits for the
   backup being written.
@@ -395,33 +395,33 @@ Migrations after `001_init.sql` (the schema above):
 | `014_calendar_series.sql` | `meeting_context.event_series TEXT`, `meeting_context.event_title TEXT`: series and title of the calendar event a meeting is linked to; `project_series(series PRIMARY KEY, project_id REFERENCES projects ON DELETE CASCADE, title, added_at)`: calendar series whose occurrences join a project, index `project_series(project_id)`. |
 | `015_project_source_rev.sql` | `projects.source_rev INTEGER DEFAULT 0`: raised each time one of its meetings may no longer be read (made confidential, deleted, moved out), so that a run started before saves nothing; `project_status.inputs TEXT`: the summaries the status was written from (`<count>:<sum of versions>`, `NULL` = written before this column). `requests.context_project INTEGER`, `requests.context_rev INTEGER`: project whose meetings an answer may quote, and its revision then. `jobs.claim TEXT`: the run a job was claimed by. Indexes `actions(meeting_id)` and `jobs(meeting_id)`. Also makes confidential the meetings of confidential projects, and forgets what nothing tells the origin of, when there ever was a project: statuses and proposals, action checks, agent sessions, and the replay of earlier answers. |
 | `016_repo_ids_never_reused.sql` | `repos.id INTEGER PRIMARY KEY AUTOINCREMENT` (table rebuilt, rows kept): the id of a removed repository is never given to another one, so a project allowlist can never come to name a repository the user did not choose for it. Also drops from `projects.repo_ids` the ids of repositories removed before (an allowlist left empty becomes `[]`: no repository). |
-| `017_shared_meetings.sql` | `meeting_shares(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, share_id TEXT NOT NULL UNIQUE, imported_from, imported_at, exported_at)`: meetings shared as `.steno` files (§5, "`.steno` files"). `share_id`: a random UUID given to a meeting the first time it is exported, or the one of the file it was imported from. For an imported meeting: `imported_from` (sender's name, `NULL` when the file gives none), `imported_at` and `exported_at` (when the file was written: its revision); all three `NULL` for the user's own meeting. "Delete everything" empties it. |
-| `018_shared_projects.sql` | `project_shares(project_id PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, share_id TEXT NOT NULL UNIQUE, imported_from, imported_at, exported_at)`: projects shared as `.steno` files (§5, "`.steno` files", Project files), as `meeting_shares` for meetings. `share_id`: a random UUID given to a project the first time it is exported, or the one of the file that created it, or of the first file whose meetings it took in when it had none; a later file of the same project is then recognised. For a project that came from a file: `imported_from`, `imported_at`, `exported_at` as in `meeting_shares`; all three `NULL` for the user's own project. "Delete everything" empties it. |
-| `019_meeting_merges.sql` | `meeting_merges(share_id PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, merged_from, merged_at NOT NULL, exported_at NOT NULL, labels NOT NULL DEFAULT '{}')`, index `meeting_merges(meeting_id)`: meeting files merged into one of the user's meetings (§5, "`.steno` files", Merge). `share_id`: the file's meeting, merged into one meeting at most; `merged_from` (sender's name, `NULL` when the file gives none) and `exported_at` are those of the newest file merged; `labels`: JSON object from the file's speaker labels to the labels their sentences took. `decisions.merged_from TEXT`, `actions.merged_from TEXT`, `report_refs.merged_from TEXT`: the share id of the file a merge added the row from (`NULL` for every other row); a summary or a correlation written again keeps those rows. "Delete everything" empties it. |
+| `017_shared_meetings.sql` | `meeting_shares(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, share_id TEXT NOT NULL UNIQUE, imported_from, imported_at, exported_at)`: meetings shared as `.khairan` files (§5, "`.khairan` files"). `share_id`: a random UUID given to a meeting the first time it is exported, or the one of the file it was imported from. For an imported meeting: `imported_from` (sender's name, `NULL` when the file gives none), `imported_at` and `exported_at` (when the file was written: its revision); all three `NULL` for the user's own meeting. "Delete everything" empties it. |
+| `018_shared_projects.sql` | `project_shares(project_id PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, share_id TEXT NOT NULL UNIQUE, imported_from, imported_at, exported_at)`: projects shared as `.khairan` files (§5, "`.khairan` files", Project files), as `meeting_shares` for meetings. `share_id`: a random UUID given to a project the first time it is exported, or the one of the file that created it, or of the first file whose meetings it took in when it had none; a later file of the same project is then recognised. For a project that came from a file: `imported_from`, `imported_at`, `exported_at` as in `meeting_shares`; all three `NULL` for the user's own project. "Delete everything" empties it. |
+| `019_meeting_merges.sql` | `meeting_merges(share_id PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, merged_from, merged_at NOT NULL, exported_at NOT NULL, labels NOT NULL DEFAULT '{}')`, index `meeting_merges(meeting_id)`: meeting files merged into one of the user's meetings (§5, "`.khairan` files", Merge). `share_id`: the file's meeting, merged into one meeting at most; `merged_from` (sender's name, `NULL` when the file gives none) and `exported_at` are those of the newest file merged; `labels`: JSON object from the file's speaker labels to the labels their sentences took. `decisions.merged_from TEXT`, `actions.merged_from TEXT`, `report_refs.merged_from TEXT`: the share id of the file a merge added the row from (`NULL` for every other row); a summary or a correlation written again keeps those rows. "Delete everything" empties it. |
 | `020_action_sources.sql` | `actions.source TEXT NOT NULL DEFAULT 'summary'`: `summary` (written by its meeting's summary) or `user` (noted by voice or typed while listening, `add_action`); an action saved before is `user` when a note of its meeting has the same text. `actions.due_restated INTEGER NOT NULL DEFAULT 0`: `1` when a later meeting's summary restated the action with a new due date (`continues`), `0` = the date its own summary gave. A new version of a meeting's summary merges its actions instead of replacing them (issue #188): each action it writes takes the row it matches best, each row once: owners that may be the same person (one missing, equal once normalized, or one starting with the other's words) and the same text once normalized, or at least 70 % of their significant words in common (normalized words of 3 characters or more, or holding a digit; Jaccard index) with the same words holding a digit. The row keeps its id, place and status (`done`), takes the new wording, owner (when one is given) and due date, except a due date set by a later meeting (`due_restated`), and loses its check. Other actions are new rows (`open`); the rows left over are deleted, except the user's. Rows a merged file added (`merged_from`) stay out of it, as before. |
 | `021_meeting_indexes.sql` | Indexes `decisions(meeting_id)`, `decisions(replaced_in)`, `notes(meeting_id)`, `report_refs(meeting_id)`, `drafts(meeting_id)`: a meeting's rows (its page, its summary, a delete's `ON DELETE` actions) are looked up without scanning the table. No change to the data. |
-| `022_meeting_notepad.sql` | Notepad during the meeting (#944): `notes.at_s REAL` (seconds on the transcript's timeline, the base of `segments.t0`, when the note was started while listening; `NULL` for a note added after the meeting), `notes.kind TEXT NOT NULL DEFAULT 'text'` (`text` or `mark`: "mark this moment", `at_s` is the point and the text an optional label), `notes.private INTEGER NOT NULL DEFAULT 0` (started during an aside: never in the summary, exports, `.steno` files, search results for the agent, the MCP server). `notes_fts` (FTS5 on `notes.text`, kept by triggers, filled from the existing notes). A note is addressed by its `id`, or by `(meeting_id, at_s)`: the passage it relates to is read again from the transcript at that time, so it survives re-transcription. |
-| `023_meeting_audio.sql` | `meeting_audio(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, file, mime, bytes NOT NULL DEFAULT 0, duration_s NOT NULL DEFAULT 0, cuts NOT NULL DEFAULT '[]', error, updated_at NOT NULL)`: kept meeting audio (D-004, §5 "Kept meeting audio"). A row exists while keeping is on for the meeting, which is never confidential (making a meeting confidential deletes its row); `file` (a name in the data folder's `audio/`), `mime`, `bytes` and `duration_s` are set once the mixed track is encoded; `cuts`: JSON `[[t0, t1], …]`, the spans of the recording (sentence clock, seconds) cut from the file (asides); `error`: why it could not be kept. "Delete everything" empties it. `segments.merged_from TEXT`: the share id of the `.steno` file a merge added the sentence from (`NULL` for every other one): nobody recorded it on this computer, so the kept audio has nothing for it (`MeetingAudio.no_audio`). |
-| `024_meeting_extracts.sql` | Extracts of a meeting (#947). `extracts(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, t0 REAL, t1 REAL, title TEXT, share_id TEXT UNIQUE, created_at NOT NULL, updated_at NOT NULL)`, index `extracts(meeting_id)`: a passage of the transcript the user saved. `t0` / `t1`: its start and end on the transcript's timeline (the base of `segments.t0`; `NULL` when its sentences have no time); `title`: the user's one-line title or comment (`NULL`: none); `share_id`: the UUID of its own `.steno` file, given at its first export. `extract_segments(extract_id REFERENCES extracts(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (extract_id, segment_id))`, index on `segment_id`: the sentences it points at (never copied: a retranscribed sentence or a renamed speaker shows in it). A sentence deleted from the transcript leaves the extract. When none of its sentences is left (a newer `.steno` file of an imported meeting rewrote the transcript with new ids), it shows the sentences of `[t0 - 1 s, t1 + 1 s]` (start not before, end not after), and the import that rewrote the transcript points it at them again, in the same transaction. Aside sentences and echoes are never in an extract, however its sentences are found. Making the meeting confidential deletes its extracts (`db/privacy.rs`), and an extract of a confidential meeting is refused. `extracts_fts` (FTS5 on `extracts.title`, kept by triggers): found by the user's search only. "Delete everything" empties both tables. |
-| `025_segment_edits.sql` | `segments.original_text TEXT`: a sentence corrected by hand (#1025, `edit_segment`) keeps there the text it was transcribed with (`NULL`: never corrected, or restored). `segments.text` stays what everything reads (search and its full-text index, extracts, exports, `.steno` files, the MCP server, a summary written again); the sentence's times, speaker and aside mark never change. The end-of-meeting re-transcription leaves a corrected sentence alone; a newer `.steno` file of an imported meeting keeps the correction on a sentence the file still gives as it was transcribed (same `ts`, same text). |
-| `026_report_edits.sql` | A summary edited by hand (#1026, `edit_report`): `edited INTEGER NOT NULL DEFAULT 0` on `report_versions` and on `reports` (the current version). An edit is a new version, marked `edited = 1`, with the agent and correlation of the version it changes and the date of the edit; the same text adds nothing. `restore_report_version` adds a copy of an earlier version as the newest one, with its text, agent, date, correlation and `edited` mark. What everything reads is the current text: exports, the copy for chat and mail, the vault export, `.steno` files, `steno mcp`, a correlation and the project status. A `.steno` file does not carry the mark. The decisions and actions are not changed by an edit (first step). |
-| `028_chapters.sql` | Chapters of a meeting's transcript and suggested extracts (#1030), written by the summary job with the summary, in the same transaction. `chapters(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, title TEXT NOT NULL)`, indexes on `meeting_id` and `segment_id`: a topic the summary found, starting at a sentence (one chapter per sentence at most). `extract_suggestions(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, title TEXT NOT NULL)`, index on `meeting_id`, and `extract_suggestion_segments(suggestion_id REFERENCES extract_suggestions(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (suggestion_id, segment_id))`, index on `segment_id`: an extract suggested for a moment behind a decision or an action, which only becomes a row of `extracts` when the user keeps it (`keep_extract_suggestion`; dismissed, it is deleted). Both belong to the summary that wrote them: a summary written again (by the agent, or brought by a newer `.steno` file) replaces them; editing the summary by hand, restoring an earlier version or a correlation keeps them. Only sentences of the meeting that are neither an aside nor an echo are saved, and what is read leaves out a sentence that became one. A deleted sentence takes its chapter with it and leaves the suggestions it was in; a transcript rewritten with new sentence ids (a newer `.steno` file) brings the file's chapters, or none. A confidential meeting has no suggestion (none is saved for it, and making a meeting confidential deletes them) and only the chapters of a summary the local AI wrote (making a meeting confidential deletes its chapters). |
-| `029_meeting_tags.sql` | Tags on meetings (#1034): `meeting_tags(meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, tag NOT NULL, tag_key NOT NULL, PRIMARY KEY (meeting_id, tag_key)) WITHOUT ROWID`, index `meeting_tags(tag_key)`. Free labels typed by the user (`set_meeting_tags`, `tag_meetings`), never proposed by an AI; `tag`: as shown, `tag_key`: its lowercase form, what tags are compared by (a meeting has a tag once whatever its case; a tag typed again takes the spelling it already has elsewhere). At most 30 tags of 40 characters on a meeting. A filter of the meetings list, the search and `steno mcp` (`search_meetings`), written in the note-vault export's `tags` header and carried by `.steno` files. A confidential meeting keeps its tags on the computer: like the meeting, they stay out of `steno mcp`, exports and `.steno` files. "Delete everything" empties it. |
-| `030_person_merges.sql` | A page per participant (#1035): `person_merges(name_key TEXT PRIMARY KEY, person_key TEXT NOT NULL, merged_at TEXT NOT NULL) WITHOUT ROWID`, index `person_merges(person_key)`. A person is a name found in a meeting that took place (not a planned one): a calendar or typed participant (`meeting_participants`), a named speaker (`speakers.display_name`), or an action owner (`actions.owner`, read as its speaker's name when it is a speaker label of its meeting, left out when that label has no name; « Moi », « Eux », « Salle », « Eux-N » are never people). Names are compared by their key: lowercase, without accents, punctuation as spaces (`text::normalize`). A row says the spelling `name_key` was merged by hand into the person `person_key` (`merge_people`), which is never itself merged into someone else; `separate_person` deletes it. Nothing else is stored: the page is built from the meetings each time it is opened. Read by the app only: never by `steno mcp`, the exports or `.steno` files. "Delete everything" empties it. |
+| `022_meeting_notepad.sql` | Notepad during the meeting (#944): `notes.at_s REAL` (seconds on the transcript's timeline, the base of `segments.t0`, when the note was started while listening; `NULL` for a note added after the meeting), `notes.kind TEXT NOT NULL DEFAULT 'text'` (`text` or `mark`: "mark this moment", `at_s` is the point and the text an optional label), `notes.private INTEGER NOT NULL DEFAULT 0` (started during an aside: never in the summary, exports, `.khairan` files, search results for the agent, the MCP server). `notes_fts` (FTS5 on `notes.text`, kept by triggers, filled from the existing notes). A note is addressed by its `id`, or by `(meeting_id, at_s)`: the passage it relates to is read again from the transcript at that time, so it survives re-transcription. |
+| `023_meeting_audio.sql` | `meeting_audio(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, file, mime, bytes NOT NULL DEFAULT 0, duration_s NOT NULL DEFAULT 0, cuts NOT NULL DEFAULT '[]', error, updated_at NOT NULL)`: kept meeting audio (D-004, §5 "Kept meeting audio"). A row exists while keeping is on for the meeting, which is never confidential (making a meeting confidential deletes its row); `file` (a name in the data folder's `audio/`), `mime`, `bytes` and `duration_s` are set once the mixed track is encoded; `cuts`: JSON `[[t0, t1], …]`, the spans of the recording (sentence clock, seconds) cut from the file (asides); `error`: why it could not be kept. "Delete everything" empties it. `segments.merged_from TEXT`: the share id of the `.khairan` file a merge added the sentence from (`NULL` for every other one): nobody recorded it on this computer, so the kept audio has nothing for it (`MeetingAudio.no_audio`). |
+| `024_meeting_extracts.sql` | Extracts of a meeting (#947). `extracts(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, t0 REAL, t1 REAL, title TEXT, share_id TEXT UNIQUE, created_at NOT NULL, updated_at NOT NULL)`, index `extracts(meeting_id)`: a passage of the transcript the user saved. `t0` / `t1`: its start and end on the transcript's timeline (the base of `segments.t0`; `NULL` when its sentences have no time); `title`: the user's one-line title or comment (`NULL`: none); `share_id`: the UUID of its own `.khairan` file, given at its first export. `extract_segments(extract_id REFERENCES extracts(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (extract_id, segment_id))`, index on `segment_id`: the sentences it points at (never copied: a retranscribed sentence or a renamed speaker shows in it). A sentence deleted from the transcript leaves the extract. When none of its sentences is left (a newer `.khairan` file of an imported meeting rewrote the transcript with new ids), it shows the sentences of `[t0 - 1 s, t1 + 1 s]` (start not before, end not after), and the import that rewrote the transcript points it at them again, in the same transaction. Aside sentences and echoes are never in an extract, however its sentences are found. Making the meeting confidential deletes its extracts (`db/privacy.rs`), and an extract of a confidential meeting is refused. `extracts_fts` (FTS5 on `extracts.title`, kept by triggers): found by the user's search only. "Delete everything" empties both tables. |
+| `025_segment_edits.sql` | `segments.original_text TEXT`: a sentence corrected by hand (#1025, `edit_segment`) keeps there the text it was transcribed with (`NULL`: never corrected, or restored). `segments.text` stays what everything reads (search and its full-text index, extracts, exports, `.khairan` files, the MCP server, a summary written again); the sentence's times, speaker and aside mark never change. The end-of-meeting re-transcription leaves a corrected sentence alone; a newer `.khairan` file of an imported meeting keeps the correction on a sentence the file still gives as it was transcribed (same `ts`, same text). |
+| `026_report_edits.sql` | A summary edited by hand (#1026, `edit_report`): `edited INTEGER NOT NULL DEFAULT 0` on `report_versions` and on `reports` (the current version). An edit is a new version, marked `edited = 1`, with the agent and correlation of the version it changes and the date of the edit; the same text adds nothing. `restore_report_version` adds a copy of an earlier version as the newest one, with its text, agent, date, correlation and `edited` mark. What everything reads is the current text: exports, the copy for chat and mail, the vault export, `.khairan` files, `khairan mcp`, a correlation and the project status. A `.khairan` file does not carry the mark. The decisions and actions are not changed by an edit (first step). |
+| `028_chapters.sql` | Chapters of a meeting's transcript and suggested extracts (#1030), written by the summary job with the summary, in the same transaction. `chapters(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, title TEXT NOT NULL)`, indexes on `meeting_id` and `segment_id`: a topic the summary found, starting at a sentence (one chapter per sentence at most). `extract_suggestions(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, title TEXT NOT NULL)`, index on `meeting_id`, and `extract_suggestion_segments(suggestion_id REFERENCES extract_suggestions(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (suggestion_id, segment_id))`, index on `segment_id`: an extract suggested for a moment behind a decision or an action, which only becomes a row of `extracts` when the user keeps it (`keep_extract_suggestion`; dismissed, it is deleted). Both belong to the summary that wrote them: a summary written again (by the agent, or brought by a newer `.khairan` file) replaces them; editing the summary by hand, restoring an earlier version or a correlation keeps them. Only sentences of the meeting that are neither an aside nor an echo are saved, and what is read leaves out a sentence that became one. A deleted sentence takes its chapter with it and leaves the suggestions it was in; a transcript rewritten with new sentence ids (a newer `.khairan` file) brings the file's chapters, or none. A confidential meeting has no suggestion (none is saved for it, and making a meeting confidential deletes them) and only the chapters of a summary the local AI wrote (making a meeting confidential deletes its chapters). |
+| `029_meeting_tags.sql` | Tags on meetings (#1034): `meeting_tags(meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, tag NOT NULL, tag_key NOT NULL, PRIMARY KEY (meeting_id, tag_key)) WITHOUT ROWID`, index `meeting_tags(tag_key)`. Free labels typed by the user (`set_meeting_tags`, `tag_meetings`), never proposed by an AI; `tag`: as shown, `tag_key`: its lowercase form, what tags are compared by (a meeting has a tag once whatever its case; a tag typed again takes the spelling it already has elsewhere). At most 30 tags of 40 characters on a meeting. A filter of the meetings list, the search and `khairan mcp` (`search_meetings`), written in the note-vault export's `tags` header and carried by `.khairan` files. A confidential meeting keeps its tags on the computer: like the meeting, they stay out of `khairan mcp`, exports and `.khairan` files. "Delete everything" empties it. |
+| `030_person_merges.sql` | A page per participant (#1035): `person_merges(name_key TEXT PRIMARY KEY, person_key TEXT NOT NULL, merged_at TEXT NOT NULL) WITHOUT ROWID`, index `person_merges(person_key)`. A person is a name found in a meeting that took place (not a planned one): a calendar or typed participant (`meeting_participants`), a named speaker (`speakers.display_name`), or an action owner (`actions.owner`, read as its speaker's name when it is a speaker label of its meeting, left out when that label has no name; « Moi », « Eux », « Salle », « Eux-N » are never people). Names are compared by their key: lowercase, without accents, punctuation as spaces (`text::normalize`). A row says the spelling `name_key` was merged by hand into the person `person_key` (`merge_people`), which is never itself merged into someone else; `separate_person` deletes it. Nothing else is stored: the page is built from the meetings each time it is opened. Read by the app only: never by `khairan mcp`, the exports or `.khairan` files. "Delete everything" empties it. |
 | `031_meeting_origins.sql` | Meetings imported from another tool's file (#1049, #1050): `meeting_origins(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, kind NOT NULL, name NOT NULL, external_id, imported_at NOT NULL)`, unique index `meeting_origins(kind, external_id) WHERE external_id IS NOT NULL`. `kind`: `file` (a transcript file, `import_transcript`) or `granola` (a Granola export); `name`: the file's name, as shown on the meeting's page; `external_id`: the id the file gives the meeting in the tool it comes from (a Markdown front matter's `id`, `granola_id`…), `NULL` when it gives none: a later import of the same id returns the meeting already there instead of creating it again (deleting the meeting forgets it). Read by the app only (`MeetingDetail.origin`). "Delete everything" empties it. |
 | `032_memos.sql` | Notes outside meetings, called memos in the code (#1081). `memos(id INTEGER PRIMARY KEY, title NOT NULL DEFAULT '', body NOT NULL DEFAULT '', project_id REFERENCES projects(id) ON DELETE SET NULL, confidential NOT NULL DEFAULT 0, source NOT NULL DEFAULT 'typed', created_at NOT NULL, updated_at NOT NULL)`, indexes on `updated_at` and `project_id`; `memos_fts` (FTS5 on `title` and `body`, kept by triggers); `memo_tags(memo_id NOT NULL REFERENCES memos(id) ON DELETE CASCADE, tag NOT NULL, tag_key NOT NULL, PRIMARY KEY (memo_id, tag_key)) WITHOUT ROWID`, index on `tag_key`: tags as for meetings (`029`). `title`: one line, 500 characters at most; `body`: Markdown as typed, 1 MiB at most; `source`: `typed` (later sources get their own value). A memo in a confidential project is confidential, and stays so when its project is deleted, moved or made public: only the user makes it public again. Retention never deletes memos. |
 | `033_summary_sources.sql` | The transcript sentences a decision or an action of a summary comes from (#1099). `decision_sources(decision_id NOT NULL REFERENCES decisions(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (decision_id, segment_id)) WITHOUT ROWID` and `action_sources(action_id … REFERENCES actions(id), segment_id …)` of the same shape, each with an index on `segment_id`. Written by the summary job only (`save_summary`); kept by a hand edit of the summary, a restore, correlation and making a meeting confidential. Read with the item as its `source` (`ItemSource`): a sentence that became an aside or an echo is left out, and an item with none left has no `source`. A database opened read-only before this migration ran lists decisions and actions without `source`. |
-| `034_memo_links.sql` | References in notes (#1092). `memos`, `extracts`, `actions` and `decisions` are rebuilt with `id INTEGER PRIMARY KEY AUTOINCREMENT` (rows, ids, columns, defaults, keys and indexes kept): the id of a deleted row is never given to another one, so a reference typed in a note never comes to point at a row the user did not cite (ids freed before this version may be given once more: nothing referenced them). The rows of their children (`memo_tags`, `extract_segments`, `action_sources`, `decision_sources`) are saved and put back around the rebuild, once the rebuilt table has its name again (`DROP TABLE` with foreign keys on would delete them). `memos.search_body TEXT NOT NULL DEFAULT ''` (last column): the body as search reads it, link addresses left out, written by the core with every body write (starts as the body). `memos_fts` is now FTS5 on `title` and `search_body` (triggers `memos_ai`, `memos_ad`, `memos_au AFTER UPDATE OF title, search_body`): search matches labels and text, never a reference's address (a `steno:` address typed outside a reference, in a code span or as the destination of a refused nested link, stays text as typed). `memo_links(memo_id NOT NULL REFERENCES memos(id) ON DELETE CASCADE, kind NOT NULL, target NOT NULL, embed NOT NULL DEFAULT 0, confidential NOT NULL DEFAULT 0, PRIMARY KEY (memo_id, kind, target, embed)) WITHOUT ROWID`, index `memo_links(kind, target)`: the references a note's body holds, one row per distinct `(kind, target, embed)`, derived from the body and kept by the core in the same transaction as every body write (never written otherwise). At the first start after this migration the core reindexes every existing body (`search_body` and `memo_links`) in one transaction. A new note never takes the id of a meeting a note cites. `kind`: `note`, `meeting`, `extract`, `person`, `project`, `action` or `decision`; `target`: the id the `steno:` address names (§9 Inputs; a person's key for `person`); `embed`: `1` for an embed (`![…](steno:…)`), `0` for a link; `confidential`: the target was confidential when last seen (kept when the target no longer exists; always `0` for a person and for a note citing itself). The flags are set by the core: when a body is written (from the target's flag of now); when a meeting becomes confidential, its extracts' rows before the extracts are deleted; and at the end of every transaction that writes a body, changes a note's project or confidentiality, or changes a meeting's or a project's confidentiality or membership (merges included), where the one rule runs: a reference whose existing target is confidential (a meeting, a project, another note, an action or a decision of a confidential meeting) is flagged, a note holding a flagged reference becomes confidential, and again until no note changes (since #1147 it starts from what the transaction changed and follows the citers through the `memo_links(kind, target)` index, never reading every reference). These flags and `memos.confidential` only ever go from `0` to `1` on their own; a row goes back to `0` only when its body is written again (or the user makes the note public, which first rechecks its rows against their targets of now), and only the user makes a note public. A `.steno` import runs the rule too, in its transaction, when it creates a confidential meeting (its own flag or its project's) or a confidential project: a note may already cite its id, or an action or a decision of it (`db/shares.rs`). Index `segments_meeting_speaker` on `segments(meeting_id, speaker)`: finding the people of the meetings (an action owner among a meeting's speaker labels) no longer reads every sentence of the meeting. |
+| `034_memo_links.sql` | References in notes (#1092). `memos`, `extracts`, `actions` and `decisions` are rebuilt with `id INTEGER PRIMARY KEY AUTOINCREMENT` (rows, ids, columns, defaults, keys and indexes kept): the id of a deleted row is never given to another one, so a reference typed in a note never comes to point at a row the user did not cite (ids freed before this version may be given once more: nothing referenced them). The rows of their children (`memo_tags`, `extract_segments`, `action_sources`, `decision_sources`) are saved and put back around the rebuild, once the rebuilt table has its name again (`DROP TABLE` with foreign keys on would delete them). `memos.search_body TEXT NOT NULL DEFAULT ''` (last column): the body as search reads it, link addresses left out, written by the core with every body write (starts as the body). `memos_fts` is now FTS5 on `title` and `search_body` (triggers `memos_ai`, `memos_ad`, `memos_au AFTER UPDATE OF title, search_body`): search matches labels and text, never a reference's address (a `steno:` address typed outside a reference, in a code span or as the destination of a refused nested link, stays text as typed). `memo_links(memo_id NOT NULL REFERENCES memos(id) ON DELETE CASCADE, kind NOT NULL, target NOT NULL, embed NOT NULL DEFAULT 0, confidential NOT NULL DEFAULT 0, PRIMARY KEY (memo_id, kind, target, embed)) WITHOUT ROWID`, index `memo_links(kind, target)`: the references a note's body holds, one row per distinct `(kind, target, embed)`, derived from the body and kept by the core in the same transaction as every body write (never written otherwise). At the first start after this migration the core reindexes every existing body (`search_body` and `memo_links`) in one transaction. A new note never takes the id of a meeting a note cites. `kind`: `note`, `meeting`, `extract`, `person`, `project`, `action` or `decision`; `target`: the id the `steno:` address names (§9 Inputs; a person's key for `person`); `embed`: `1` for an embed (`![…](steno:…)`), `0` for a link; `confidential`: the target was confidential when last seen (kept when the target no longer exists; always `0` for a person and for a note citing itself). The flags are set by the core: when a body is written (from the target's flag of now); when a meeting becomes confidential, its extracts' rows before the extracts are deleted; and at the end of every transaction that writes a body, changes a note's project or confidentiality, or changes a meeting's or a project's confidentiality or membership (merges included), where the one rule runs: a reference whose existing target is confidential (a meeting, a project, another note, an action or a decision of a confidential meeting) is flagged, a note holding a flagged reference becomes confidential, and again until no note changes (since #1147 it starts from what the transaction changed and follows the citers through the `memo_links(kind, target)` index, never reading every reference). These flags and `memos.confidential` only ever go from `0` to `1` on their own; a row goes back to `0` only when its body is written again (or the user makes the note public, which first rechecks its rows against their targets of now), and only the user makes a note public. A `.khairan` import runs the rule too, in its transaction, when it creates a confidential meeting (its own flag or its project's) or a confidential project: a note may already cite its id, or an action or a decision of it (`db/shares.rs`). Index `segments_meeting_speaker` on `segments(meeting_id, speaker)`: finding the people of the meetings (an action owner among a meeting's speaker labels) no longer reads every sentence of the meeting. |
 | `035_memo_bodies.sql` | Note bodies out of the `memos` row (#1111): lists, paging and the `[[` candidates no longer read a body (up to 1 MiB each). `memo_bodies(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, body TEXT NOT NULL DEFAULT '', search_body TEXT NOT NULL DEFAULT '')`: one row per memo, written by the core with the memo, filled from `memos.body` and `memos.search_body`. `memos` loses `body` and `search_body` (`ALTER TABLE … DROP COLUMN`: rewritten in place, not dropped, so `memo_tags`, `memo_links`, ids and the `AUTOINCREMENT` sequence are kept) and gains `first_line`, `excerpt` and `title_key` (`TEXT NOT NULL DEFAULT ''`), derived and written by the core only, with the title or the body: `first_line` and `excerpt` are the first two lines of the body left with text once references read as their labels, trimmed and cut to 200 characters (no `…`); `title_key` is the trimmed title, else `first_line`, cut to 120 characters and normalized (a note with neither: its dated title in French and in English, « Note du 15/12/2026 10:42 Note of 2026-12-15 10:42 », normalized). They start empty and the core fills them at the first start after the migration, before the first list (`runtime` key `memo_summaries_indexed`). Indexes `memos_confidential_project` on `memos(confidential, project_id)` and `memos_created` on `memos(unixepoch(created_at))` (the instant the `createdFrom` filter compares: counting the notes created since a date reads a range of it); `memos_project` (`032`) is dropped and replaced by `memos_project_updated` on `memos(project_id, updated_at)`, so one project's list walks its notes in the list's order and stops at the page. `memos_fts` (FTS5 on `title` and `search_body`, same tokenizer) now reads its text through the view `memo_search(id, title, search_body)` (`memos` joined with `memo_bodies`), rebuilt by the migration; triggers `memo_bodies_ai` (a body inserted), `memo_bodies_au` (`search_body` changed), `memos_au` (`title` changed, for a memo that has a body) and `memos_bd` (`BEFORE DELETE` on `memos`: out of the index before the cascade removes the body) replace `memos_ai`, `memos_ad` and `memos_au`. Search hits, tags, links, ids and confidential flags are unchanged. |
 | `036_memo_updated_instant.sql` | Notes listed by the instant they last changed (#1151): a note's dates carry the local offset of when they were written, so their text does not sort across a clock change or a time zone. `memos_updated` and `memos_project_updated` are dropped and created again on `memos(unixepoch(updated_at))` and `memos(project_id, unixepoch(updated_at))`, the expression the lists and their `after` cursor now order by (as the meeting lists order by `unixepoch(started_at)`): a list still walks its index in its order and stops at the page. The stored dates are unchanged. |
-| `037_memo_revision.sql` | A revision per note (#1152): `memos.revision INTEGER NOT NULL DEFAULT 1` (existing notes start at 1, as a new one does). Raised by the core in the same transaction as every write that changes a note's title, body, project or confidentiality or its tags: `update_memo` (by exactly one per call that changes something, whatever it changed on the way), `set_memo_tags`, a note made confidential by what it cites (`links::spread`), its project made confidential, merged into another or deleted (the note leaves it). A write of what the core derives from a note (`first_line`, `excerpt`, `title_key`, `search_body`, `memo_links`) does not raise it. `update_memo` refuses a change made on another revision than the stored one (`baseRevision`, §5). A database opened read-only before this migration (`steno mcp`) reads every note at revision 1. |
-| `038_memo_files.sql` | Files attached to notes outside meetings (#1095): `memo_files(id INTEGER PRIMARY KEY AUTOINCREMENT, memo_id NOT NULL REFERENCES memos(id) ON DELETE CASCADE, name NOT NULL, mime NOT NULL, size NOT NULL, sha256 NOT NULL, text NOT NULL DEFAULT '', truncated NOT NULL DEFAULT 0, added_at NOT NULL)`, indexes `memo_files(memo_id, id)` and `memo_files(sha256)`. The files themselves are **not in the database**: each is `files/<sha256>` in the data folder (folder 0700, file 0600), named by the SHA-256 of its content (lowercase hexadecimal), so the same content attached twice is stored once; only the core writes both. `name`: as given, cleaned ([Note attachments](#note-attachments), §9); `mime`: `image/png`, `image/jpeg`, `image/gif` or `image/webp` only when the content is one (read from its first bytes), else a type from the extension or `application/octet-stream`; `text`: extracted when added as for a meeting's documents (`add_context_file`: same formats, 60,000 characters, `truncated`), `''` for any other file. AUTOINCREMENT: an id is never given again, so a `steno:file/<id>` left in a note never names another file. `memo_files_fts` (FTS5 on `name` and `text`, external content, kept by triggers, the cascade included): its own index, read by the user's search only (`search`, `memo_file` hits), never by `list_memo_summaries { query }`, `list_notes` or an agent. A file is written to a temporary name in `files/` (`tmp-…`), then renamed in the transaction that inserts its row; deleting an attachment or its note removes the file, in a transaction, once no row names its SHA-256 any more. The maintenance pass (20 s after the start, then every 6 hours) removes the files no row names and temporary files older than an hour. Not copied into the database backups (only the rows are). "Delete everything" empties the table and removes `files/`. A database opened read-only before this migration (`steno mcp`) reads every note without attachments. |
-| `039_note_runs.sql` | AI work about a note outside meetings (#1146). `jobs.memo_id INTEGER` (no foreign key, as `jobs.meeting_id`): the note a job belongs to, with the partial index `jobs_memo(memo_id, type) WHERE memo_id IS NOT NULL`. `requests.notes_rev INTEGER`: the notes' revision (`runtime` key `notes_rev`) an answer was written at, when its run could read notes (`steno` ticked as a connector), with the partial index `requests_notes(meeting_id) WHERE notes_rev IS NOT NULL`; `NULL` for every earlier request. A database opened read-only before this migration (`steno mcp`) returns its answers as before. |
-| `040_memo_rewrites.sql` | Waiting AI rewrite proposal for a note outside meetings (#1084): `memo_rewrites(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, body TEXT NOT NULL, base_revision INTEGER NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL)`. At most one proposal per note (a newer rewrite replaces an older one; deleting the note drops it; turning the note confidential drops a proposal written by a remote agent, while one by the local AI, `agent = 'local'`, stays, D-016). A proposal is saved only while its job's row is still `running` under the run's claim, in the same transaction (a dismissed or replaced run writes nothing). A database opened read-only before this migration (`steno mcp`) reads every note without a proposal. |
+| `037_memo_revision.sql` | A revision per note (#1152): `memos.revision INTEGER NOT NULL DEFAULT 1` (existing notes start at 1, as a new one does). Raised by the core in the same transaction as every write that changes a note's title, body, project or confidentiality or its tags: `update_memo` (by exactly one per call that changes something, whatever it changed on the way), `set_memo_tags`, a note made confidential by what it cites (`links::spread`), its project made confidential, merged into another or deleted (the note leaves it). A write of what the core derives from a note (`first_line`, `excerpt`, `title_key`, `search_body`, `memo_links`) does not raise it. `update_memo` refuses a change made on another revision than the stored one (`baseRevision`, §5). A database opened read-only before this migration (`khairan mcp`) reads every note at revision 1. |
+| `038_memo_files.sql` | Files attached to notes outside meetings (#1095): `memo_files(id INTEGER PRIMARY KEY AUTOINCREMENT, memo_id NOT NULL REFERENCES memos(id) ON DELETE CASCADE, name NOT NULL, mime NOT NULL, size NOT NULL, sha256 NOT NULL, text NOT NULL DEFAULT '', truncated NOT NULL DEFAULT 0, added_at NOT NULL)`, indexes `memo_files(memo_id, id)` and `memo_files(sha256)`. The files themselves are **not in the database**: each is `files/<sha256>` in the data folder (folder 0700, file 0600), named by the SHA-256 of its content (lowercase hexadecimal), so the same content attached twice is stored once; only the core writes both. `name`: as given, cleaned ([Note attachments](#note-attachments), §9); `mime`: `image/png`, `image/jpeg`, `image/gif` or `image/webp` only when the content is one (read from its first bytes), else a type from the extension or `application/octet-stream`; `text`: extracted when added as for a meeting's documents (`add_context_file`: same formats, 60,000 characters, `truncated`), `''` for any other file. AUTOINCREMENT: an id is never given again, so a `steno:file/<id>` left in a note never names another file. `memo_files_fts` (FTS5 on `name` and `text`, external content, kept by triggers, the cascade included): its own index, read by the user's search only (`search`, `memo_file` hits), never by `list_memo_summaries { query }`, `list_notes` or an agent. A file is written to a temporary name in `files/` (`tmp-…`), then renamed in the transaction that inserts its row; deleting an attachment or its note removes the file, in a transaction, once no row names its SHA-256 any more. The maintenance pass (20 s after the start, then every 6 hours) removes the files no row names and temporary files older than an hour. Not copied into the database backups (only the rows are). "Delete everything" empties the table and removes `files/`. A database opened read-only before this migration (`khairan mcp`) reads every note without attachments. |
+| `039_note_runs.sql` | AI work about a note outside meetings (#1146). `jobs.memo_id INTEGER` (no foreign key, as `jobs.meeting_id`): the note a job belongs to, with the partial index `jobs_memo(memo_id, type) WHERE memo_id IS NOT NULL`. `requests.notes_rev INTEGER`: the notes' revision (`runtime` key `notes_rev`) an answer was written at, when its run could read notes (`steno` ticked as a connector), with the partial index `requests_notes(meeting_id) WHERE notes_rev IS NOT NULL`; `NULL` for every earlier request. A database opened read-only before this migration (`khairan mcp`) returns its answers as before. |
+| `040_memo_rewrites.sql` | Waiting AI rewrite proposal for a note outside meetings (#1084): `memo_rewrites(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, body TEXT NOT NULL, base_revision INTEGER NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL)`. At most one proposal per note (a newer rewrite replaces an older one; deleting the note drops it; turning the note confidential drops a proposal written by a remote agent, while one by the local AI, `agent = 'local'`, stays, D-016). A proposal is saved only while its job's row is still `running` under the run's claim, in the same transaction (a dismissed or replaced run writes nothing). A database opened read-only before this migration (`khairan mcp`) reads every note without a proposal. |
 | `041_memo_origins.sql` | Origin of notes imported from external files, folders or `.zip` archives (#1096): `memo_origins(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, source_path TEXT NOT NULL, content_sha256 TEXT NOT NULL, imported_at TEXT NOT NULL)` with index `memo_origins_lookup(source_path, content_sha256)`. Re-importing the exact same `(source_path, content_sha256)` skips it while its note is not in the trash (#1169); a modified file is imported as a new note without overwriting the earlier one. |
-| `042_correlation_notes_rev.sql` | Notes revision (`runtime` key `notes_rev`) recorded on correlations and action checks run with `steno` ticked (#1191): `reports.correlation_notes_rev INTEGER`, `report_versions.correlation_notes_rev INTEGER` and `actions.check_notes_rev INTEGER`, with partial indexes `reports_correlation_notes(meeting_id) WHERE correlation_notes_rev IS NOT NULL` and `actions_check_notes(meeting_id) WHERE check_notes_rev IS NOT NULL`. Once `notes_rev` moves on, those results leave agent prompts, `steno mcp`, exports and `.steno` shares and are marked stale in the app. A database opened read-only before this migration (`steno mcp`) treats them as `NULL`. |
-| `043_memo_assists.sql` | Waiting remote agent assist proposal for a public note (#1101, D-017): `memo_assists(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, action TEXT NOT NULL, selection TEXT, original TEXT NOT NULL, payload_json TEXT NOT NULL, base_revision INTEGER NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL)`. At most one proposal per note (a newer request replaces an older one; turning the note confidential or deleting it drops the row). Never populated by `steno mcp`. A database opened read-only before this migration reads every note without a proposal. |
-| `044_memo_pins_and_sort.sql` | Pinning and sort orders for notes (#1171): `memos.pinned_at TEXT` (RFC 3339 when pinned, `NULL` when not pinned; local presentation only, never exposed by `steno mcp` or exports), partial indexes `memos_pinned(unixepoch(pinned_at), id)` and `memos_project_pinned(project_id, unixepoch(pinned_at), id)` (`WHERE pinned_at IS NOT NULL`), widened `memos_created(unixepoch(created_at), id)`, and sort indexes `memos_project_created(project_id, unixepoch(created_at), id)`, `memos_title_order(title_key, id)` and `memos_project_title(project_id, title_key, id)`. A database opened read-only before this migration treats `pinned_at` as `NULL`. |
+| `042_correlation_notes_rev.sql` | Notes revision (`runtime` key `notes_rev`) recorded on correlations and action checks run with `khairan` ticked (#1191): `reports.correlation_notes_rev INTEGER`, `report_versions.correlation_notes_rev INTEGER` and `actions.check_notes_rev INTEGER`, with partial indexes `reports_correlation_notes(meeting_id) WHERE correlation_notes_rev IS NOT NULL` and `actions_check_notes(meeting_id) WHERE check_notes_rev IS NOT NULL`. Once `notes_rev` moves on, those results leave agent prompts, `khairan mcp`, exports and `.khairan` shares and are marked stale in the app. A database opened read-only before this migration (`khairan mcp`) treats them as `NULL`. |
+| `043_memo_assists.sql` | Waiting remote agent assist proposal for a public note (#1101, D-017): `memo_assists(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, action TEXT NOT NULL, selection TEXT, original TEXT NOT NULL, payload_json TEXT NOT NULL, base_revision INTEGER NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL)`. At most one proposal per note (a newer request replaces an older one; turning the note confidential or deleting it drops the row). Never populated by `khairan mcp`. A database opened read-only before this migration reads every note without a proposal. |
+| `044_memo_pins_and_sort.sql` | Pinning and sort orders for notes (#1171): `memos.pinned_at TEXT` (RFC 3339 when pinned, `NULL` when not pinned; local presentation only, never exposed by `khairan mcp` or exports), partial indexes `memos_pinned(unixepoch(pinned_at), id)` and `memos_project_pinned(project_id, unixepoch(pinned_at), id)` (`WHERE pinned_at IS NOT NULL`), widened `memos_created(unixepoch(created_at), id)`, and sort indexes `memos_project_created(project_id, unixepoch(created_at), id)`, `memos_title_order(title_key, id)` and `memos_project_title(project_id, title_key, id)`. A database opened read-only before this migration treats `pinned_at` as `NULL`. |
 | `045_memo_trash.sql` | 30-day trash for deleted notes (#1169, D-018): `memos.deleted_at TEXT` (`NULL` for active notes, RFC 3339 when trashed); partial index `memos_deleted(unixepoch(deleted_at), id) WHERE deleted_at IS NOT NULL` for trash listing and 30-day maintenance purge; active-note list indexes (`memos_updated`, `memos_project_updated`, `memos_created`, `memos_project_created`, `memos_title_order`, `memos_project_title`, `memos_pinned`, `memos_project_pinned`) narrowed to `WHERE deleted_at IS NULL` so lists keep their budgets with thousands of trashed notes. A database opened read-only before this migration treats every note as active. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted.
@@ -519,7 +519,7 @@ it. How the core reads the sidecar's lines and log
   processing error), and `message` gives the cause for the log. The core ends the matching request
   on that code, at once, whatever the message's language. These failures concern that request only:
   whatever `recoverable` says, the core never marks the audio capture as failed for them
-  (`steno doctor`'s "Capture audio" line stays as it was). Sidecars older than these codes sent
+  (`khairan doctor`'s "Capture audio" line stays as it was). Sidecars older than these codes sent
   `asr_failed`, `model_missing`, `bad_command`, `mic_denied` or `device_changed` with a French
   message: for one release the core still recognises those by the words « retranscription »,
   « diarisation » and « test » in the message, and only under these codes.
@@ -539,7 +539,7 @@ it. How the core reads the sidecar's lines and log
 ```json
 {"cmd":"watch","apps":[{"id":"teams","name":"Microsoft Teams","bundles":["com.microsoft.teams2","com.microsoft.teams"]},{"id":"slack","name":"Slack","bundles":["com.tinyspeck.slackmacgap"]}]}
 {"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}
-{"cmd":"start","vocabulary":["Sténo","Atlas"],"silence_ms":1000,"keep_audio":false,"audio_dir":"/…/Caches/Steno/<meeting_id>","apps":["slack"],"input_device":null}
+{"cmd":"start","vocabulary":["Sténo","Atlas"],"silence_ms":1000,"keep_audio":false,"audio_dir":"/…/Caches/Khairan/<meeting_id>","apps":["slack"],"input_device":null}
 {"cmd":"start",…,"apps":[],"room":true}   // in person: microphone only, no tap and no voice processing
 {"cmd":"start",…,"language":"en"}          // spoken language hint for live transcription (see below)
 {"cmd":"set_input","device":"BuiltInMicrophoneDevice"}
@@ -554,11 +554,11 @@ it. How the core reads the sidecar's lines and log
 {"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}
 {"cmd":"dictate_stop","id":"d-1"}
 {"cmd":"dictate_cancel","id":"d-1"}
-{"cmd":"diarize","meeting_id":"…","audio_dir":"/…/Caches/Steno/<meeting_id>"}
+{"cmd":"diarize","meeting_id":"…","audio_dir":"/…/Caches/Khairan/<meeting_id>"}
 {"cmd":"diarize","meeting_id":"…","audio_dir":"…","file":"me.wav"}   // in person: the microphone (default: them.wav)
 {"cmd":"retranscribe","meeting_id":"…","audio_dir":"…","language":"fr","vocabulary":["Atlas"],
  "items":[{"id":42,"file":"them.wav","t0":12.0,"t1":18.5}]}
-{"cmd":"transcribe_file","request_id":"import-7f3a","file":"/…/atelier nova.m4a","audio_dir":"/…/Caches/Steno/import-7f3a",
+{"cmd":"transcribe_file","request_id":"import-7f3a","file":"/…/atelier nova.m4a","audio_dir":"/…/Caches/Khairan/import-7f3a",
  "language":"fr","vocabulary":["Hublot"],"diarize":true}
 {"cmd":"cancel_file","request_id":"import-7f3a"}
 {"cmd":"calendar_events","from":"2026-11-27T08:00:00+01:00","to":"2026-12-04T08:00:00+01:00"}   // "calendar" permission (optional)
@@ -583,7 +583,7 @@ it. How the core reads the sidecar's lines and log
   keyboard only) and log `hotkey <id> skipped: Fn`. The sidecar answers with `hotkey` events. It
   watches the keyboard only while the list holds a binding it can watch.
 - `start.silence_ms`: silence, in milliseconds, that ends an utterance. Both sidecars clamp it
-  to 300–3000 (`SILENCE_RANGE` in `steno-protocol`); the core sends `audio.silence_ms`, itself
+  to 300–3000 (`SILENCE_RANGE` in `khairan-protocol`); the core sends `audio.silence_ms`, itself
   kept within 500–3000.
 - `start.apps`: ids of the apps whose sound is captured (`them` channel) — the app of the
   current call if the core knows one, otherwise every watched app. Absent or empty = every
@@ -658,7 +658,7 @@ it. How the core reads the sidecar's lines and log
 #### Recording import (`transcribe_file`)
 
 An existing audio or video file becomes sentences and speaker turns, for `import_recording` (§5)
-and `steno import <recording>`. The core starts a sidecar process for each import, never the live
+and `khairan import <recording>`. The core starts a sidecar process for each import, never the live
 session's, sends it `transcribe_file`, and stops it once the answer has come. An import and a
 meeting being listened to never run together (a second sidecar would load the speech models again
 and compete with live transcription, which cannot be redone): `import_recording` is refused while
@@ -669,7 +669,7 @@ delaying the capture (§5).
 - `file` (absolute path) is only read, never copied or changed. `audio_dir` (absolute path) is a
   private folder the core creates in its cache and removes when the import ends, whatever the
   outcome; the sidecar writes the decoded audio there, as a 16 kHz mono WAV named `decoded.wav`
-  (`DECODED_FILE` in `steno-protocol`), and deletes it when the request ends.
+  (`DECODED_FILE` in `khairan-protocol`), and deletes it when the request ends.
 - `language` (ISO code, required): the language of the recording, fixed. The core sends the
   project's language when it sets one, else `audio.final_transcription` (`auto` = the interface
   language), else the interface language. `vocabulary`: words to correct towards, as in `start`.
@@ -813,7 +813,7 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
 - **`play`**: the cue on the given output (`device` id, or the default one).
 - No signal handling: the core stops the sidecar with `shutdown` or by closing stdin.
 
-Simulator: `steno replay <fixture.jsonl> [--speed N] [--exit]` speaks exactly this protocol
+Simulator: `khairan replay <fixture.jsonl> [--speed N] [--exit]` speaks exactly this protocol
 (it replays a sample file). Like the real sidecar, it announces the call (Teams or another) at
 once but only sends the sentences after `start`; `stop` pauses the replay. It lets the app and
 the core be tested without a Mac.
@@ -841,7 +841,7 @@ pub trait AgentAdapter: Send + Sync {
     async fn detect(&self) -> Detection;     // { installed, version, path, error }; installed with an error:
                                              // found, but `--version` failed or hung (no version, not usable)
     fn checked_version(&self) -> Option<(u64, u64)> { None }   // (major, minor) checked with Sténo (Claude Code: 2.1);
-                                             // `steno doctor` warns about another or unreadable version
+                                             // `khairan doctor` warns about another or unreadable version
     fn capabilities(&self) -> Capabilities;
     fn efforts(&self) -> Vec<&'static str> { vec![] }   // reasoning levels the CLI accepts (empty = not adjustable)
     fn lists_models(&self) -> bool { false }            // true: list_models asks the CLI; false: static suggestions
@@ -853,7 +853,7 @@ pub trait AgentAdapter: Send + Sync {
                  cancel: CancellationToken) -> Result<RunResult>;
     // What the agent's process gets of the environment's API keys: Removed(own keys) (stripped,
     // with SECRET_ENV, unless allow_api_key) | Passed (custom: whole environment) | Unused (local).
-    // `run` strips from this value and `steno doctor` reports on the same one.
+    // `run` strips from this value and `khairan doctor` reports on the same one.
     fn api_keys(&self) -> ApiKeys;
     // Deleted meetings: removes what the CLI kept of these runs in its own session history
     // (best effort, never fails, returns how many sessions were removed). Default: nothing.
@@ -1106,13 +1106,13 @@ Structure (default values):
   `/` hints of Meetings and Search are hidden.
 - `profile.launch_at_login` (#406, personal): the desktop app starts at login, in the menu bar
   (status bar on Linux) without a window and without listening. The app applies it at start and
-  after `save_settings` / `import_settings`: the system entry (`~/Library/LaunchAgents/Steno.plist`
-  on macOS, `~/.config/autostart/Steno.desktop` on Linux, run with `--autostart`) is written
+  after `save_settings` / `import_settings`: the system entry (`~/Library/LaunchAgents/Khairan.plist`
+  on macOS, `~/.config/autostart/Khairan.desktop` on Linux, run with `--autostart`) is written
   (rewritten at start with the app's current path) or removed. `null` until chosen: the
   first-launch assistant asks on its first step (ticked by default), and its first save (Next or
   Skip) applies the answer;
   an install from before the setting keeps its entry as it is (present or removed by hand) and
-  the app saves what it found. `steno serve` and the CLI never touch the entry.
+  the app saves what it found. `khairan serve` and the CLI never touch the entry.
 - `correlation.mode`: `off | on_demand | auto`.
 - `privacy.excluded_titles`: excluded meetings. A meeting whose title contains one of these words
   (case and accents ignored) is still listened to and transcribed, but **confidential**: nothing
@@ -1213,7 +1213,7 @@ Structure (default values):
   whatever the file says), and bundle prefixes that match every app (`com.`, `org`, fewer than
   three characters) are dropped.
 - **Team settings import** (input contract, §9): a TOML text, from a file the user picks or pastes
-  (Settings → Import, `import_settings`) or a file given to `steno settings import <file>`.
+  (Settings → Import, `import_settings`) or a file given to `khairan settings import <file>`.
   Format version: the top-level key `steno_format`, which `export_settings` writes first
   (`steno_format = 1`); a file without it is version 1 (exports made before it existed). Versions
   of Sténo before it ignore the key like any key they do not know, so their import reads these
@@ -1282,7 +1282,7 @@ The front end calls `invoke(name, args)`; argument names are in `camelCase` on t
 Errors: a command that fails rejects with a string in the interface language (`profile.language`;
 `auto` follows the system). The core writes its messages with `tr(fr, en)`
 (`crates/khairan-core/src/i18n.rs`) or in French translated on the way out by
-`i18n_messages::localize` (`steno_core::api::dispatch`, and `e()` in
+`i18n_messages::localize` (`khairan_core::api::dispatch`, and `e()` in
 `app/src-tauri/src/commands/mod.rs`). The text is for people: never match on it, in the interface
 or in a test. Behind the string, `dispatch` returns a typed `ApiError`: `UnknownCommand` (not
 a §5 command), `InvalidArgument` (missing or invalid argument) or `Failed` (the command ran and
@@ -1290,8 +1290,8 @@ failed) or `Unavailable` (an agent feature that the settings leave unavailable: 
 as the main engine, `ask` with a question, `ask_history`, `correlate`, `check_project_actions`,
 `refresh_project_status`, `prepare_questions`, `prepare_apply` and `template_from_example` are
 refused, whatever calls them: app, menu bar panel, CLI, HTTP backend) or `PasswordRequired` (a
-`.steno` file protected by a password, read without one: `inspect_meeting_file`,
-`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, and an archive of `.steno` files holding a protected file: `inspect_archive`, `import_archive`) or `MemoConflict` (`update_memo` with a `baseRevision` the note has moved past); the HTTP backend (§7) answers a status from it.
+`.khairan` file protected by a password, read without one: `inspect_meeting_file`,
+`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, and an archive of `.khairan` files holding a protected file: `inspect_archive`, `import_archive`) or `MemoConflict` (`update_memo` with a `baseRevision` the note has moved past); the HTTP backend (§7) answers a status from it.
 The failures the interface tells apart carry a stable **code**, which it matches instead of the
 text: `password_required` (`ApiError::code`), and `memo_conflict` (`ApiError::MemoConflict`: `update_memo`
 made on an older revision of the note than the stored one, #1152). The app's `inspect_meeting_file`,
@@ -1301,7 +1301,7 @@ both into an `ApiError` (`app/ui/src/lib/errors.ts`).
 
 In the app, commands that edit settings, meetings (title, notes, speakers, segments, context,
 participants, confidentiality, report), actions, repositories or connectors, delete data (and the
-previews of a bulk deletion), install an update, write a file, export, import or merge a `.steno` file (or an archive of them) or request a permission only answer the main window
+previews of a bulk deletion), install an update, write a file, export, import or merge a `.khairan` file (or an archive of them) or request a permission only answer the main window
 (`main_window_only` in `app/src-tauri/src/commands/mod.rs`). The other windows may only call the
 commands listed for them in `app/src-tauri/src/window_commands.rs`, checked before any command
 runs: any other command, a new one included, is refused. The menu bar panel calls `live_state`,
@@ -1384,7 +1384,7 @@ type MemoDeletion = { trashed: boolean };
 // A page of trashed notes (`list_trashed_memos`, #1169). `memos` carry `deleted_at`.
 type MemoTrashPage = { memos: MemoSummary[]; total: number };
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
-// main window) and `GET /api/files/<id>` (`steno serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
+// main window) and `GET /api/files/<id>` (`khairan serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
 // shown in the note; any other file is served as a download.
 type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number /* bytes */; added_at: string; inline: boolean };
 // Space the attached files take in `files/` (each content once): what the folder holds, read from it.
@@ -1448,7 +1448,7 @@ type MeetingAudio = { meeting_id: string;
   cuts: [number, number][] /* spans of the sentence clock cut from the file (asides): a sentence
     at t plays at t minus the cut time before it */; error: string | null;
   no_audio: number[] /* ids of the sentences the audio has nothing for (merged from a received
-    .steno file, or outside the kept audio after a resume): never played */ };
+    .khairan file, or outside the kept audio after a resume): never played */ };
 type Speaker = { label: string; display_name: string | null };
 type Note = { id: number; meeting_id: string; ts: string; text: string; source: "user" | "voice" | "shared" | "import" /* from a transcript file, `import_transcript` */;
   at_s: number | null; kind: "text" | "mark"; private: boolean };
@@ -1483,7 +1483,7 @@ type Request = { id: string; meeting_id: string | null; created_at: string;
 type Report = { meeting_id: string; markdown: string; generated_at: string; provider: string | null;
   model: string | null; correlated: boolean; version: number;
   edited: boolean /* written by hand (edit_report), not by the agent */;
-  correlation_stale?: boolean /* true when correlation ran with `steno` ticked and a public note turned confidential or was deleted since (#1191) */ };
+  correlation_stale?: boolean /* true when correlation ran with `khairan` ticked and a public note turned confidential or was deleted since (#1191) */ };
 type ReportVersion = { version: number; generated_at: string; correlated: boolean; edited: boolean };
 type ReportRef = { id: number; kind: string; ref: string; title: string | null; url: string | null;
   verified: boolean; note: string | null };
@@ -1501,19 +1501,19 @@ type Action = { id: number; meeting_id: string; owner: string | null; text: stri
 // Agent check of an action (`check_project_actions`): a suggestion, never applied by itself.
 type ActionCheck = { status: "done" | "in_progress" | "not_started" | "unknown"; evidence: string;
   url: string | null; checked_at: string;
-  stale?: boolean /* true when the check ran with `steno` ticked and a public note turned confidential or was deleted since (#1191) */ };
+  stale?: boolean /* true when the check ran with `khairan` ticked and a public note turned confidential or was deleted since (#1191) */ };
 type Draft = { id: number; kind: string; target: string | null; body: string; created_at: string };
 type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; requests: Request[];
   report: Report | null; report_versions: ReportVersion[]; refs: ReportRef[];
   decisions: Decision[]; actions: Action[]; drafts: Draft[];
-  import?: MeetingImport | null /* imported from a `.steno` file; absent for the user's own meetings */;
+  import?: MeetingImport | null /* imported from a `.khairan` file; absent for the user's own meetings */;
   origin?: MeetingOrigin | null /* imported from another tool's file (`import_transcript`); absent otherwise */;
   tags?: string[] /* as in MeetingSummary */;
-  people?: PersonRef[] /* the people of the meeting (#1035), links to their page, in reading order (named as on their page); absent when none. Given to the app only, never by `steno mcp` */ };
+  people?: PersonRef[] /* the people of the meeting (#1035), links to their page, in reading order (named as on their page); absent when none. Given to the app only, never by `khairan mcp` */ };
 type MeetingImport = { from: string | null /* sender's name, when the file gives one */; imported_at: string;
   exported_at: string /* when the file was written (its revision), RFC 3339 UTC */ };
 type MeetingOrigin = { kind: "file" | "granola"; name: string /* the file's name */; imported_at: string };
-// What a `.steno` file holds, of either kind (`inspect_meeting_file`): nothing is written.
+// What a `.khairan` file holds, of either kind (`inspect_meeting_file`): nothing is written.
 type SharePreview = { kind: "meeting" | "project"; sender: string | null; exported_at: string; transcript: boolean;
   meetings: { share_id: string; title: string; started_at: string; ended_at: string | null;
               segments: number; decisions: number; actions: number; refs: number /* the summary's links */;
@@ -1534,7 +1534,7 @@ type MergeOutcome = { meeting_id: string /* the meeting merged into */; sentence
   sentences_skipped_as_duplicates: number /* the file's sentences it already had: its own kept */;
   actions_added: number; decisions_added: number; refs_added: number;
   summary_queued: boolean /* a new summary is queued, as « Régénérer » queues one */ };
-// A project's `.steno` file: the meetings left out of it (named before it is written), and the import of one.
+// A project's `.khairan` file: the meetings left out of it (named before it is written), and the import of one.
 type LeftOutMeeting = { meeting_id: string; title: string | null; started_at: string; reason: "confidential" | "live" };
 type ProjectFilePreview = { meetings: number /* in the file */; left_out: LeftOutMeeting[] };
 type ProjectFileExport = { data: string /* the file, in base64 */; left_out: LeftOutMeeting[] };
@@ -1546,18 +1546,18 @@ type BulkOutcome<Id> = { deleted: Id[] /* in the order given, each id once */;
 type BulkSkipped<Id> = { id: Id; title: string | null /* meeting title or project name; null when none or not found */;
   reason: "live" /* a meeting being listened to; a project with one, when its meetings would be deleted */
     | "planned" /* a meeting that has not taken place yet */ | "not_found" | "failed" /* its deletion failed: cause in khairan.log */ };
-// A `.steno` file read from a path (`open_meeting_file`): imported as previewed.
+// A `.khairan` file read from a path (`open_meeting_file`): imported as previewed.
 type OpenedMeetingFile = { data: string /* the file as read, in base64: what `import_meeting_file` takes */; preview: SharePreview };
-// Several meetings, or several projects, shared at once: a `.zip` of `.steno` files ("`.steno` files", Archives).
+// Several meetings, or several projects, shared at once: a `.zip` of `.khairan` files ("`.khairan` files", Archives).
 type SelectionLeftOut = { id: string | number /* the meeting's id, or the project's */;
   title: string | null /* meeting title or project name; null when none or not found */;
   reason: "confidential" | "planned" | "live" | "not_found" };
-type SelectionShare = { files: number /* `.steno` files in the archive: one per meeting, or per project */;
+type SelectionShare = { files: number /* `.khairan` files in the archive: one per meeting, or per project */;
   left_out: SelectionLeftOut[] /* selected items left out, in the order given: never shared, never silent */;
   meetings_left_out: LeftOutMeeting[] /* projects only: their meetings left out of their files */ };
 type SelectionArchive = SelectionShare & { data: string /* the archive, in base64 */; name: string /* proposed file name */ };
 type SavedSelectionArchive = SelectionShare & { path: string };
-// What an archive of `.steno` files holds (`inspect_archive`) and what its import did (`import_archive`), file by file, in its order.
+// What an archive of `.khairan` files holds (`inspect_archive`) and what its import did (`import_archive`), file by file, in its order.
 type ArchivePreview = { files: { name: string /* its file name in the archive */;
   preview: SharePreview | null /* as `inspect_meeting_file` says it, without merge candidates; null when it cannot be read */;
   error: string | null /* why it cannot be read */ }[] };
@@ -1739,21 +1739,21 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `export_memo` | `id: number` | `string`: the note as Markdown, in the interface language: `# <title>` (the title, else the first non-empty line of the body, else « Note du 15/12/2026 10:42 » / "Note of 2026-12-15 10:42"), then a line `Projet : <name> · #tag #tag` / `Project: <name> · #tag` with what the note has (none: no line), a blank line, and the body with its references (`steno:` links, [Note references](#note-references)) read as text: a found target as its current title (an embedded extract `![…](steno:extract/<id>)` as a Markdown quote block of its sentences `> Speaker : text` followed by the meeting and date, or an italic notice when retention removed the transcript, #1093), a person as the label typed, a target gone as its label followed by « (supprimé) » / "(deleted)", and a confidential target of a public note as its label (never its title or sentences); no reference's address is left (a `steno:` address typed outside a reference stays as typed). A reference to one of the note's attached files (`steno:file/<id>`) reads as its label (its name when the label is empty); one to another note's file, or to a file gone, as its label followed by « (supprimé) » / "(deleted)". A confidential note is exported like any other (the user's own action); unknown id: « note introuvable » |
 | `create_memo` | `title?: string, body?: string, projectId?: number, confidential?: boolean, writeId?: number` | `Memo` (source `typed`). `writeId`, any integer the caller picks, comes back as `write_id` in the `steno://memos` this call emits for the new note (as for `update_memo`: the editor that created it tells its own write from others'). The title is cleaned to one line and refused over 500 characters; the body is refused over 1,048,576 bytes; both empty once trimmed is refused (« la note est vide »: a new note left without typing leaves nothing behind). An unknown or archived project is refused as for a meeting; a note in a confidential project is confidential, and so is a note whose body cites confidential content (a confidential meeting, project or note, or an extract, action or decision of a confidential meeting; never a person): see `034`. Emits `steno://memos` (`body`, with its summary), then once more without `id` when a confidential note made the notes already citing its id confidential |
 | `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, clearProject?: boolean, confidential?: boolean, baseRevision?: number, writeId?: number` | `MemoSummary`: the note as stored now, without its body (the editor has it), its `revision` raised by one when something changed. `baseRevision` (#1152): the note's `revision` the change was made on; when it is not the stored one (the note changed since, elsewhere), nothing is written, no event is sent, and the call fails with the code `memo_conflict` (« cette note a été modifiée ailleurs », HTTP 409). Without it the change is written whatever the revision (the CLI, older clients). The note editor sends it with every save of the text; a refused save is made again on the stored revision when the stored title and body are still the ones it was based on (only the tags, the project or the confidentiality moved), and otherwise asks the user which version to keep. `writeId`, any integer the caller picks, comes back as `write_id` in the `steno://memos` this call emits for the note (its own write, told from others'). A field left out stays as it is; `projectId: null` takes the note out of its project over HTTP. The Tauri app cannot tell an absent `projectId` from `null`, so `clearProject: true` takes the note out of its project too, on both backends (the interface sends it together with `projectId: null`). All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. The body is written first, then the project, then confidentiality: one call may drop the last confidential reference and make the note public. A body citing confidential content makes the note confidential (rules of `create_memo`), and so are the notes that cite it, in turn; a note never becomes public on its own. Making a note public first rechecks its references against their targets of now (a meeting made public again no longer counts; a deleted one counts as it was last seen; a note citing itself never counts), then is refused while one is confidential: « cette note cite du contenu confidentiel : « Point budget », « … » » (the labels as typed, in text order, without repeats, each cut to 80 characters, at most 5 then `, …`; an empty label is replaced by the target's current title, and a reference with neither adds the `, …` (or only `…`), never its address; the project rule is checked first). `updated_at` moves only when the note changed; `steno://memos` is emitted when it changed (`change` `body` when the body changed, `meta` otherwise, with its summary), then once more without `id` when the change made another note confidential. A meeting or project privacy change that makes citing notes confidential emits `steno://memos` too, without `id` |
-| `delete_memo` | `id: number` | `MemoDeletion`: moves the note to the 30-day trash (`trashed: true`) (#1169, D-018), cancelling its jobs, dropping waiting AI proposals and raising `notes_rev` if public and non-empty (a blank note with no attachments is removed immediately and outdates backups: `trashed: false`, nothing to restore); unknown id: « note introuvable ». Hides the note from all normal readers and `steno mcp`; references to it resolve as `deleted` until restored. Emits `steno://memos` (`deleted`) |
+| `delete_memo` | `id: number` | `MemoDeletion`: moves the note to the 30-day trash (`trashed: true`) (#1169, D-018), cancelling its jobs, dropping waiting AI proposals and raising `notes_rev` if public and non-empty (a blank note with no attachments is removed immediately and outdates backups: `trashed: false`, nothing to restore); unknown id: « note introuvable ». Hides the note from all normal readers and `khairan mcp`; references to it resolve as `deleted` until restored. Emits `steno://memos` (`deleted`) |
 | `list_trashed_memos` | `limit?: number, offset?: number` | `MemoTrashPage` (#1169): notes in the 30-day trash (most recently deleted first, 50 by default, 200 at most), each with `deleted_at`, and the total count |
 | `restore_memo` | `id: number` | `Memo` (#1169): restores a trashed note with its text, tags, project, confidentiality, pin, links and attachments intact. Emits `steno://memos` (`many`) |
 | `permanently_delete_memo` | `id: number` | `null` (#1169): permanently removes a trashed note, releases its unreferenced attachment files on disk, and marks backups outdated (replaced within a minute). Emits `steno://memos` (`deleted`) |
 | `empty_memo_trash` | — | `number` (#1169): permanently removes every note in the trash, releases their unreferenced attachment files on disk, marks backups outdated, and returns how many notes were removed. Emits `steno://memos` (`many`) |
 | `list_memo_files` | `memoId: number` | `MemoFile[]`: the note's attachments (#1095), in the order they were added; unknown note: « note introuvable » |
 | `add_memo_file` | `memoId: number, name: string, dataBase64: string` (content in base64, 20 MB max) | `MemoFile`: the file stored in `files/` under its SHA-256 (once per content), its text extracted as `add_context_file` does (an image or a format Sténo does not read: no text, never an error). Only a note that exists (a new note gets an id with its first character). Refused: « note introuvable », a name [Note attachments](#note-attachments) (§9) refuses, content that is not base64 or over 20 MB (« « <name> » dépasse 20 Mo »). Decoded, hashed, extracted and written off the database connection. Emits `steno://memos` (`meta`) |
-| `add_memo_file_path` | `memoId: number, path: string` | `MemoFile`, as `add_memo_file`, from a file dropped on the note (Tauri gives its path; app only, `null` under `steno serve`). The path: [Note attachments](#note-attachments) (§9) |
+| `add_memo_file_path` | `memoId: number, path: string` | `MemoFile`, as `add_memo_file`, from a file dropped on the note (Tauri gives its path; app only, `null` under `khairan serve`). The path: [Note attachments](#note-attachments) (§9) |
 | `delete_memo_file` | `id: number` | `null`; the file is removed from `files/` at once when no other attachment has the same content, and the backups are marked outdated (its text is in them: replaced within a minute, as for `delete_memo`); unknown id: « pièce jointe introuvable ». Emits `steno://memos` (`meta`) |
 | `save_memo_file` | `id: number` | `string \| null` (app: "Save as…" window named after the attachment, then a copy written by the core; the path, or null if cancelled or outside the app). The path is the one the user picks in that window, never one the interface gives |
 | `open_memo_file` | `id: number` | `null` (app only: a temporary copy, in a new folder of the cache readable by the user only (0700, file 0600), under the attachment's name made safe ([Note attachments](#note-attachments)), opened in the system's default app from Rust; removed when the app quits, or by the maintenance pass an hour later). Only documents and media open (`inbound::file_name::openable`: PDF, images, text, office documents, audio, video); any other file (programs, scripts, `.app`, `.command`, `.desktop`, `.exe`, `.sh`, web pages, SVG, archives, documents with macros) is refused: « ce type de fichier ne s'ouvre pas depuis Sténo : enregistrez-le pour l'ouvrir » |
 | `save_memo_archive` | `id: number` | `string \| null` (app: "Save as…" window, default name `<title>.zip`, then a `.zip` written by the core: `<title>.md`, the note as `export_memo` writes it but with its references to its own attachments made relative links `files/<name>` (embeds stay embeds), and each attachment as `files/<name>`, names made safe and distinct (`photo.png`, `photo (2).png`); files copied from disk in chunks. A reference to another note's file reads as missing. The path, or null if cancelled or outside the app). `export_memo` keeps returning the Markdown alone |
 | `memo_files_usage` | — | `MemoFilesUsage`: the files in `files/` and their size on disk (each content once), read from the folder (Settings) |
 | `set_memo_tags` | `id: number, tags: string[]` | `string[]`: the note's tags as saved, replacing its previous ones, with the rules of `set_meeting_tags` (a tag already used on a public meeting or note takes the spelling it has there); more than 30 tags: « trop d'étiquettes sur une note ». Moves `updated_at`. Emits `steno://memos` (`meta`, with its summary) |
-| `set_memo_pinned` | `id: number, pinned: boolean` | `Memo` (#1171): pins (`pinned_at = now`) or unpins (`pinned_at = null`) a note. Local presentation only: does not change `updated_at`, `revision`, exports or `steno mcp`. Emits `steno://memos` (`meta`) |
+| `set_memo_pinned` | `id: number, pinned: boolean` | `Memo` (#1171): pins (`pinned_at = now`) or unpins (`pinned_at = null`) a note. Local presentation only: does not change `updated_at`, `revision`, exports or `khairan mcp`. Emits `steno://memos` (`meta`) |
 | `duplicate_memo` | `id: number` | `Memo` (#1171): creates a new unpinned note copying the body, tags, project, confidentiality and attachments of `id`, all or nothing, titled « `<title>` (copie) » / « `<title>` (copy) ». Each attachment gets a new `memo_files` row naming the same stored content (SHA-256), and the copy's `steno:file/<id>` references are rewritten to those rows (a reference only resolves for its own note; a file leaves `files/` only when no row names it). Unknown or trashed note: « note introuvable »; a note of an archived project: « ce projet est archivé ». Emits `steno://memos` (`body`) |
 | `rewrite_memo` | `id: number` | `Memo` (#1084): queues a `rewrite_memo` job to fix punctuation and obvious transcription mistakes without editing the note until accepted. Public note: `quick` agent tier (project agent overrides apply), or the local AI when `quick` is `local`. Confidential note: local AI only (D-016); refused if no local model is ready. Emits `steno://memos` (`meta`) |
 | `accept_memo_rewrite` | `id: number, baseRevision?: number, writeId?: number` | `Memo` (#1084): applies the waiting `MemoRewrite` body, removes the proposal and raises `revision`, in one transaction. Fails with `memo_conflict`, nothing changed and the proposal kept, when the note was edited since the proposal was written (its `base_revision` is no longer the note's revision) or when `baseRevision` differs from it (#1152). Emits `steno://memos` (`body`) |
@@ -1762,8 +1762,8 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `dismiss_memo_assist` | `id: number` | `Memo` (#1101): removes any waiting `MemoAssist` proposal and cancels any pending or running `assist_memo` job for the note; a running one's agent run is stopped, and an answer it still gives is never saved. Emits `steno://memos` (`meta`) |
 | `find_link_targets` | `query: string, kinds?: LinkKind[], projectId?: number, limit?: number` | `LinkTarget[]`: what a note can cite whose title matches `query` (every word the start of a word of the title, one typo tolerated; accents and case aside; at most 200 characters, more is refused), for the `[[` and `@` autocomplete (#1092). Every target is looked at, however old: the database keeps those whose title matches (an untitled meeting by « Réunion », an untitled extract by its first sentence), then the best 200 of each kind. Ranked: the project `projectId` first, then exact matches before typos, then the most recent, then by title; nothing typed gives the most recent. `kinds` keeps some kinds (every kind when absent; an empty list finds nothing; an unknown kind: « argument « kinds » invalide »); `limit` is 20 by default, within 1..=50. Confidential targets are offered, with their flag. A person is found by their name or any spelling merged into them and is never confidential. Reads only |
 | `resolve_links` | `links: LinkRef[]` | `ResolvedLink[]`, in the order given: what each chip shows (#1092). A target that is gone, or an address that is not a valid one, is `deleted` (never an error; it keeps the last confidentiality seen); an action or a decision a new summary replaced is `not_in_report`, with its meeting; a person follows the merges (`person_key`). More than 500 references: « trop de références à la fois (500 au plus) » (the HTTP server reads 501 at most). Reads only |
-| `list_backlinks` | `kind: LinkKind, target: string, limit?: number, cursor?: MemoCursor` | `BacklinkPage`: the notes that cite `target` (« Cité dans », #1094), most recently changed first, `limit` of them (20 by default, within 1..=100) after `cursor` (the `next` of the page before). A note: the notes citing it, never itself. A meeting: the notes citing it, one of its actions or decisions (`<meeting>/<id>`, deleted ones included) or one of the extracts it holds. A person (`target`: a key or a name, compared as names are): the notes citing them under any spelling merged into them, merges as they are now. A project, an extract, an action or a decision: the notes citing it. Confidential notes are listed (the user's own list), by title and without snippet. The snippet is read in the database around the reference, for the notes of the page only. A target that is not a valid one for its kind: « référence invalide ». Main window only; not in `steno mcp`, nor in `get_meeting`'s detail. Reads only |
-| `get_person` | `key: string` (a key or a name, compared as names are: case, accents and punctuation aside; at most 200 characters, more is refused) | `Person \| null`: a person's page (#1035): the meetings they were in (as a guest, a named speaker or an action owner), the open actions they own and the decisions of those meetings, from the meetings that took place, confidential ones included (the page stays on the computer). A spelling merged into someone opens that person's page (its `key` is theirs). `null` when no meeting holds that name. No AI call, nothing sent; `steno mcp` has no such tool |
+| `list_backlinks` | `kind: LinkKind, target: string, limit?: number, cursor?: MemoCursor` | `BacklinkPage`: the notes that cite `target` (« Cité dans », #1094), most recently changed first, `limit` of them (20 by default, within 1..=100) after `cursor` (the `next` of the page before). A note: the notes citing it, never itself. A meeting: the notes citing it, one of its actions or decisions (`<meeting>/<id>`, deleted ones included) or one of the extracts it holds. A person (`target`: a key or a name, compared as names are): the notes citing them under any spelling merged into them, merges as they are now. A project, an extract, an action or a decision: the notes citing it. Confidential notes are listed (the user's own list), by title and without snippet. The snippet is read in the database around the reference, for the notes of the page only. A target that is not a valid one for its kind: « référence invalide ». Main window only; not in `khairan mcp`, nor in `get_meeting`'s detail. Reads only |
+| `get_person` | `key: string` (a key or a name, compared as names are: case, accents and punctuation aside; at most 200 characters, more is refused) | `Person \| null`: a person's page (#1035): the meetings they were in (as a guest, a named speaker or an action owner), the open actions they own and the decisions of those meetings, from the meetings that took place, confidential ones included (the page stays on the computer). A spelling merged into someone opens that person's page (its `key` is theirs). `null` when no meeting holds that name. No AI call, nothing sent; `khairan mcp` has no such tool |
 | `find_people` | `query: string` (at most 200 characters) | `PersonSummary[]`: the people one of whose spellings contains `query` (compared as names are), most recently met first, at most 20; empty for an empty query. The Search page and the merge field of a person's page |
 | `merge_people` | `key: string, other: string` | `Person`: the page of `key`, to which `other` (and every spelling merged into it) now belongs. Refused: « personne introuvable » ("person not found") when no meeting holds one of them, « c'est déjà la même personne » ("this is already the same person") |
 | `separate_person` | `key: string` | `boolean`: the spelling `key`, merged by hand into someone, is its own person again (the spellings that had been merged into it stay with the person it was merged into); `false` when it was not merged |
@@ -1772,7 +1772,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `set_keep_audio` | `id, on: boolean` | `MeetingAudio` (on: refused for a confidential meeting or project, and for an ended meeting whose recording is gone; an ended meeting has its audio kept at once. Off: deletes the kept audio at once, « Supprimer l'audio », transcript and summary kept) |
 | `delete_meeting` | `id` | `null`; refused while the meeting is being listened to (`live`): "stop listening before deleting this meeting" (listening never stops on its own; the meeting screen disables its delete button) |
 | `preview_delete_meetings` | `ids: string[]` | `BulkOutcome<string>`: what `delete_meetings` would delete and leave out now; nothing is deleted. The confirmation names the meetings left out before the user confirms |
-| `delete_meetings` | `ids: string[]` | `BulkOutcome<string>`: each meeting deleted as by `delete_meeting` (run and cache folders, the agent's session, its automatic export; backups marked outdated); a meeting being listened to (`live`), a planned one (`planned`) and an unknown id (`not_found`) are left out, each one checked just before its deletion; one whose deletion fails is left out (`failed`) and the others are still deleted. One `steno://meetings` at the end, when something was deleted. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9), refused as a whole before anything is deleted. `steno meetings delete <id>… [--yes]` runs the same deletion |
+| `delete_meetings` | `ids: string[]` | `BulkOutcome<string>`: each meeting deleted as by `delete_meeting` (run and cache folders, the agent's session, its automatic export; backups marked outdated); a meeting being listened to (`live`), a planned one (`planned`) and an unknown id (`not_found`) are left out, each one checked just before its deletion; one whose deletion fails is left out (`failed`) and the others are still deleted. One `steno://meetings` at the end, when something was deleted. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9), refused as a whole before anything is deleted. `khairan meetings delete <id>… [--yes]` runs the same deletion |
 | `rename_speaker` | `meetingId, label, displayName` | `null` (unknown meeting: "meeting not found") |
 | `add_note` | `meetingId, text` | `Note` (an empty note is refused; unknown meeting: "meeting not found"). For the meeting being listened to, `at_s` is where the note falls on the transcript (the last sentence saved, plus the time since it was said; else the time since the start) and `private` is the aside's state; `steno://notes` follows. Island (macOS): the live meeting only |
 | `update_note` | `id: number, text` | `null` (saved at every change by the notepad; a marked moment may be left without text) |
@@ -1786,9 +1786,9 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `delete_extract` | `id: number` | `null`; the transcript keeps its sentences. `steno://meetings` follows |
 | `export_extract` | `id: number, format?: "txt" \| "markdown"` (default `txt`) | `string`, in the interface language: `txt` is the title or comment (if any), the context line « Comité hebdomadaire, 12 mars 2026, 10:42–10:44 » / "Weekly committee, 12 March 2026, 10:42–10:44" (meeting title, day, local clock times of the passage: the meeting's start plus `t0` / `t1`), an empty line, then the sentences as the `txt` transcript export writes them (`[mm:ss] Speaker: text`, renamed speakers by their name); `markdown` is `## <title or "Extract">`, the context line in italics, then the sentences quoted. Never an aside sentence |
 | `save_extract` | `id: number, format: "txt" \| "markdown"` | `string \| null` (app: "Save as…" window — default name `<date>-<meeting title slug>-extrait-<HHMM>.txt\|md`, `extract` in English — then the file written by the core; the path, or null if cancelled or outside the app) |
-| `export_extract_file` | `id: number, password?: string` | `string`: the extract as a `.steno` file, in base64 ("`.steno` files", Extract files below), protected by `password` when one is given. Gives the extract its share id the first time. Refused for an unknown extract, one whose passage is no longer in the transcript, a confidential meeting (also when it becomes so while the file is written), a planned or live one, and a password of fewer than 8 or more than 1,024 characters (checked first) |
+| `export_extract_file` | `id: number, password?: string` | `string`: the extract as a `.khairan` file, in base64 ("`.khairan` files", Extract files below), protected by `password` when one is given. Gives the extract its share id the first time. Refused for an unknown extract, one whose passage is no longer in the transcript, a confidential meeting (also when it becomes so while the file is written), a planned or live one, and a password of fewer than 8 or more than 1,024 characters (checked first) |
 | `save_extract_file` | `id: number, password?: string` | `string \| null` (app: "Save as…" window — default name `<date>-<meeting title slug>-extrait-<HHMM>.khairan` (`extract` in English), `.khairan` filter — then the file written by the core, the same as `export_extract_file`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; the path, or null if cancelled or outside the app) |
-| `save_extract_audio` | `id: number` | `string \| null` (app only: "Save as…" window — default name `<date>-<meeting title slug>-extrait-<HHMM>.m4a` on macOS, `.ogg` on Linux, `extract` in English — then the extract's audio written by the core: "Audio of an extract" below; the path, or null if cancelled or outside the app). Refused before the window opens, and again once the audio is cut: an unknown extract, a confidential meeting (« réunion confidentielle : pas d'audio d'extrait »), a meeting whose audio is not kept (« l'audio de cette réunion n'est pas conservé sur cet ordinateur »), an extract whose passage is no longer in the transcript, or whose sentences all lack audio (« aucune phrase de cet extrait n'a d'audio sur cet ordinateur »). The audio itself never goes through the API: `steno serve` answers `null` |
+| `save_extract_audio` | `id: number` | `string \| null` (app only: "Save as…" window — default name `<date>-<meeting title slug>-extrait-<HHMM>.m4a` on macOS, `.ogg` on Linux, `extract` in English — then the extract's audio written by the core: "Audio of an extract" below; the path, or null if cancelled or outside the app). Refused before the window opens, and again once the audio is cut: an unknown extract, a confidential meeting (« réunion confidentielle : pas d'audio d'extrait »), a meeting whose audio is not kept (« l'audio de cette réunion n'est pas conservé sur cet ordinateur »), an extract whose passage is no longer in the transcript, or whose sentences all lack audio (« aucune phrase de cet extrait n'a d'audio sur cet ordinateur »). The audio itself never goes through the API: `khairan serve` answers `null` |
 | `list_chapters` | `meetingId: string` | `Chapter[]`: the chapters of the meeting's transcript (#1030), in its order; none without a summary. A chapter whose sentence is now an aside or an echo is left out |
 | `list_extract_suggestions` | `meetingId: string` | `ExtractSuggestion[]`: the extracts the meeting's summary suggests (#1030), not kept nor dismissed yet, in the order of the transcript; one whose sentences are all gone is left out. Never any for a confidential meeting |
 | `keep_extract_suggestion` | `id: number, title?: string` (empty or absent: the suggestion's title; same bounds as `create_extract`'s) | `Extract`: the suggestion's sentences still in the transcript saved as an extract, as `create_extract` would; the suggestion is gone. Refused, nothing written: an unknown suggestion (« extrait suggéré introuvable »), one whose passage is no longer in the transcript, a confidential meeting. `steno://meetings` follows |
@@ -1819,18 +1819,18 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `template_from_example` | `example` | `TemplateDraft` `{name, instructions}`: format the agent infers (tier `quick`, no tool) from a pasted summary; nothing is saved |
 | `list_report_templates` | — | `Template[]` `{id, name, description, instructions, builtin}`: built-in formats (`standard`, `daily`, `client`, `atelier`, `arbitrage`, `mail`, `slack`; their `name` and `description` in the interface language), then custom formats (`report.templates`) |
 | `correlate` | `id` | `null` (refused while a correlation of the meeting is queued or running; one `steno://meetings`) |
-| `export_meeting` | `id, format?: "markdown" \| "txt" \| "srt" \| "vtt"` | `string` (full Markdown by default, with a "Notes taken during the meeting" section before the transcript: the user's notes as typed, without those of an aside, their headings two levels down, each followed by the last two sentences said in the 30 s before it; `txt`/`srt`/`vtt`: transcript only). Fixed headings, reference status and speaker labels in the interface language, as the interface shows them (`Moi` → "Me", `Eux-2` → "Speaker 2"; a speaker's name as given); the summary stays as written. The automatic export and `steno export` follow it too |
+| `export_meeting` | `id, format?: "markdown" \| "txt" \| "srt" \| "vtt"` | `string` (full Markdown by default, with a "Notes taken during the meeting" section before the transcript: the user's notes as typed, without those of an aside, their headings two levels down, each followed by the last two sentences said in the 30 s before it; `txt`/`srt`/`vtt`: transcript only). Fixed headings, reference status and speaker labels in the interface language, as the interface shows them (`Moi` → "Me", `Eux-2` → "Speaker 2"; a speaker's name as given); the summary stays as written. The automatic export and `khairan export` follow it too |
 | `save_export` | `id, format` | `string \| null` (app: « Enregistrer sous… » ("Save as…") window, then write; null if cancelled or outside the app) |
-| `export_meeting_file` | `id, transcript?: boolean` (default `false`), `password?: string` | `string`: the meeting as a `.steno` file, in base64 (see "`.steno` files" below), protected by `password` when one is given ("Protected files" below). Gives the meeting its share id the first time. Refused for a confidential meeting, for a planned or live one, and for a password of fewer than 8 or more than 1,024 characters (checked first: no share id is given then) |
-| `inspect_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string` | `SharePreview`: what the file holds, of either kind (a meeting, or a project: "`.steno` files", Project files), and the local meetings (and project) it already is; nothing is written. A protected file without `password`: `PasswordRequired` (code `password_required`); with a wrong one, or a damaged file: « mot de passe incorrect ou fichier endommagé » (`Failed`). A plain file ignores `password` |
-| `import_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ImportOutcome`: `created` (a new meeting), `existing` (already there, or merged into one of the user's meetings: nothing written) or `updated` (with `update`, a newer export of a meeting imported or merged before; see "`.steno` files", Merge). Refused, writing nothing, for an unknown or archived project, for a project file (« ce fichier Sténo contient un projet, pas une réunion »: `import_project_file` imports it), and for a protected file without its password or with a wrong one (as `inspect_meeting_file`) |
-| `merge_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `meetingId: string`, `password?: string` | `MergeOutcome`: the meeting file merged into the user's meeting `meetingId` instead of becoming a new meeting ("`.steno` files", Merge): the data in one transaction, then a new summary queued as `regenerate_report` queues one. Refused, writing nothing, for a project file, for a file that already is one of the user's meetings (« ce fichier est déjà cette réunion », « ce fichier est déjà une autre réunion : ouvrez-la ») or was merged into another one, for an unknown meeting, a live or planned one, one whose summary is being written, a non-confidential meeting when the file's title has an excluded word, and for a protected file without its password or with a wrong one (as `inspect_meeting_file`). One `steno://meetings` |
-| `save_meeting_file` | `id, transcript?: boolean` (default `false`), `password?: string` | `string \| null` (app: "Save as…" window — default name `<meeting id>.steno`, `.steno` filter — then the file written by the core, the same as `export_meeting_file`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; the path, or null if cancelled or outside the app). The binary counterpart of `save_export` |
-| `open_meeting_file` | `path: string, password?: string` | `OpenedMeetingFile`: the `.steno` file at `path` read by the core, of either kind, and what it holds (as `inspect_meeting_file`, with the same `password` refusals); `data` is the file as read (still protected: the import takes the same password); nothing is written. Only a regular file named `*.steno` (any case) is read, 32 MB at most, plus 77 bytes for a protected file (see "`.steno` files", Opening a file) |
-| `take_opened_files` | — | `string[]` (app: paths of the `.steno` files the OS asked Sténo to open since the last call, oldest first, taken once; `[]` outside the app) |
+| `export_meeting_file` | `id, transcript?: boolean` (default `false`), `password?: string` | `string`: the meeting as a `.khairan` file, in base64 (see "`.khairan` files" below), protected by `password` when one is given ("Protected files" below). Gives the meeting its share id the first time. Refused for a confidential meeting, for a planned or live one, and for a password of fewer than 8 or more than 1,024 characters (checked first: no share id is given then) |
+| `inspect_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string` | `SharePreview`: what the file holds, of either kind (a meeting, or a project: "`.khairan` files", Project files), and the local meetings (and project) it already is; nothing is written. A protected file without `password`: `PasswordRequired` (code `password_required`); with a wrong one, or a damaged file: « mot de passe incorrect ou fichier endommagé » (`Failed`). A plain file ignores `password` |
+| `import_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ImportOutcome`: `created` (a new meeting), `existing` (already there, or merged into one of the user's meetings: nothing written) or `updated` (with `update`, a newer export of a meeting imported or merged before; see "`.khairan` files", Merge). Refused, writing nothing, for an unknown or archived project, for a project file (« ce fichier Sténo contient un projet, pas une réunion »: `import_project_file` imports it), and for a protected file without its password or with a wrong one (as `inspect_meeting_file`) |
+| `merge_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `meetingId: string`, `password?: string` | `MergeOutcome`: the meeting file merged into the user's meeting `meetingId` instead of becoming a new meeting ("`.khairan` files", Merge): the data in one transaction, then a new summary queued as `regenerate_report` queues one. Refused, writing nothing, for a project file, for a file that already is one of the user's meetings (« ce fichier est déjà cette réunion », « ce fichier est déjà une autre réunion : ouvrez-la ») or was merged into another one, for an unknown meeting, a live or planned one, one whose summary is being written, a non-confidential meeting when the file's title has an excluded word, and for a protected file without its password or with a wrong one (as `inspect_meeting_file`). One `steno://meetings` |
+| `save_meeting_file` | `id, transcript?: boolean` (default `false`), `password?: string` | `string \| null` (app: "Save as…" window — default name `<meeting id>.khairan`, `.khairan` filter — then the file written by the core, the same as `export_meeting_file`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; the path, or null if cancelled or outside the app). The binary counterpart of `save_export` |
+| `open_meeting_file` | `path: string, password?: string` | `OpenedMeetingFile`: the `.khairan` file at `path` read by the core, of either kind, and what it holds (as `inspect_meeting_file`, with the same `password` refusals); `data` is the file as read (still protected: the import takes the same password); nothing is written. Only a regular file named `*.khairan` (any case) is read, 32 MB at most, plus 77 bytes for a protected file (see "`.khairan` files", Opening a file) |
+| `take_opened_files` | — | `string[]` (app: paths of the `.khairan` files the OS asked Sténo to open since the last call, oldest first, taken once; `[]` outside the app) |
 | `pick_recording` | — | `string \| null`: the audio or video file picked in the system's file dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
 | `inspect_recording` | `path: string` | `RecordingPreview`. Refused for a path that is not that of a recording Sténo imports (§9, Imported recordings); nothing is read but the file's name, size and dates, nothing is written |
-| `import_recording` | `path: string, title?: string, startedAt?: string, projectId?: number, confidential?: boolean, context?: string` | `RecordingImport` (`running`): the recording is transcribed in the background by a sidecar of its own (§2, Recording import) at the project's language (else the settings' end-of-meeting language, else the interface's), the speakers told apart, then saved as a done meeting in one transaction: sentences on channel `them`, `Eux-1`, `Eux-2`… when two speakers or more were found, `context` as the meeting's context, titled `title` (the file name's when empty) and starting at `startedAt` (RFC 3339; the file's creation date when empty). Confidential when asked, when the project is, or when the title has an excluded word: confidential from the start (D-001). No summary is written: the user asks for one. Progress and the end come as `steno://recording-import`, then `steno://meetings`. The original is never copied; the temporary decoded audio is removed. A file Sténo cannot read ends `failed` with the reason (unsupported format, damaged, protected, no sound, no speech) and no meeting. Refused, starting nothing, for a path refused by `inspect_recording`, an invalid date, an unknown or archived project, a missing audio engine, while another import runs (one at a time), or while a meeting is being listened to, here or in the app next to the CLI (a second sidecar would load the speech models again and slow live transcription): import once listening has stopped. Starting to listen cancels the import running, at once (the capture never waits for its sidecar to stop): it ends `cancelled` with `cancelled_by: "listening"`, no meeting, no file left, and a system notification (« L'import de « <file> » a été annulé car l'écoute a démarré. Relancez-le après la réunion. »); an import run by `steno import` notices the app listening within 2 s (it checks for a live meeting and the app's heartbeat, as this refusal does) and stops the same way (exit code 1). On Linux and Windows, a format only `ffmpeg` reads ends `failed` with « install ffmpeg to import Opus files » when it is not installed |
+| `import_recording` | `path: string, title?: string, startedAt?: string, projectId?: number, confidential?: boolean, context?: string` | `RecordingImport` (`running`): the recording is transcribed in the background by a sidecar of its own (§2, Recording import) at the project's language (else the settings' end-of-meeting language, else the interface's), the speakers told apart, then saved as a done meeting in one transaction: sentences on channel `them`, `Eux-1`, `Eux-2`… when two speakers or more were found, `context` as the meeting's context, titled `title` (the file name's when empty) and starting at `startedAt` (RFC 3339; the file's creation date when empty). Confidential when asked, when the project is, or when the title has an excluded word: confidential from the start (D-001). No summary is written: the user asks for one. Progress and the end come as `steno://recording-import`, then `steno://meetings`. The original is never copied; the temporary decoded audio is removed. A file Sténo cannot read ends `failed` with the reason (unsupported format, damaged, protected, no sound, no speech) and no meeting. Refused, starting nothing, for a path refused by `inspect_recording`, an invalid date, an unknown or archived project, a missing audio engine, while another import runs (one at a time), or while a meeting is being listened to, here or in the app next to the CLI (a second sidecar would load the speech models again and slow live transcription): import once listening has stopped. Starting to listen cancels the import running, at once (the capture never waits for its sidecar to stop): it ends `cancelled` with `cancelled_by: "listening"`, no meeting, no file left, and a system notification (« L'import de « <file> » a été annulé car l'écoute a démarré. Relancez-le après la réunion. »); an import run by `khairan import` notices the app listening within 2 s (it checks for a live meeting and the app's heartbeat, as this refusal does) and stops the same way (exit code 1). On Linux and Windows, a format only `ffmpeg` reads ends `failed` with « install ffmpeg to import Opus files » when it is not installed |
 | `cancel_recording_import` | `id: string` | `null`: the import `id` stops if it is still running (`cancelled`, `cancelled_by: null`): no meeting, no file left |
 | `pick_transcript` | — | `string \| null`: the transcript file (`.vtt`, `.srt`, `.txt`, `.md`) picked in the system's file dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
 | `inspect_transcript` | `path: string` | `TranscriptPreview`: the file read and parsed (§9, Imported transcripts); nothing is written. Refused for a path that is not that of a transcript Sténo imports, a file that cannot be read or decoded, or one holding nothing to import |
@@ -1842,11 +1842,11 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `inspect_memo_import` | `path: string` | `MemoImportPreview`: reads a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive without writing anything (§9, Note imports). Lists each note with its title, normalized RFC 3339 dates, tags, intra-import links, unresolved links, referenced attachments, existing memo id or localized `error`. Refused for an invalid, missing or unsupported path, or an invalid/oversized `.zip` (main window only) |
 | `import_memos` | `path: string, keys?: string[], projectId?: number, confidential?: boolean` | `MemoImportOutcome`: imports each chosen item of `keys` (every importable item when empty or absent) as a note (`source = "imported"`) in two passes: each note is inserted in its own transaction with its original RFC 3339 `created_at`/`updated_at`, cleaned tags and `memo_origins` row (already-imported files are skipped without overwriting); pass 2 stores referenced attachments via `memo_files` and rewrites intra-import note links (`steno:note/<id>`) and attachments (`steno:file/<id>`) without changing `updated_at`. Pre-existing `steno:` links are neutralized before conversion. Refused, writing nothing, for a path refused by `inspect_memo_import` or an unknown/archived project. Emits one `steno://memos` (`many`) when at least one note was created (main window only) |
 | `recording_import` | — | `RecordingImport \| null`: the import in progress, or the last one since the app started |
-| `preview_share_selection` | `meetingIds?: string[], projectIds?: number[]` (exactly one of them) | `SelectionShare`: what sharing these meetings, or these projects, at once would do now ("`.steno` files", Archives): how many files, the items left out with their reason (a confidential, planned or live meeting, a confidential project, an unknown id) and, for projects, the meetings left out of their files. Nothing is written. Ids: [Selection ids](#selection-ids) (§9) |
+| `preview_share_selection` | `meetingIds?: string[], projectIds?: number[]` (exactly one of them) | `SelectionShare`: what sharing these meetings, or these projects, at once would do now ("`.khairan` files", Archives): how many files, the items left out with their reason (a confidential, planned or live meeting, a confidential project, an unknown id) and, for projects, the meetings left out of their files. Nothing is written. Ids: [Selection ids](#selection-ids) (§9) |
 | `export_selection_archive` | `meetingIds?: string[], projectIds?: number[]` (exactly one), `transcript?: boolean` (default `false`), `password?: string` | `SelectionArchive`: the archive in base64, its proposed name, and what was left out (each item checked again as its file is written). Gives each item shared its share id the first time. Refused for a password of fewer than 8 or more than 1,024 characters (checked first: nothing gets a share id then), when nothing can be shared (« aucun élément à partager »), over the archive's limits, and as `export_meeting_file` / `export_project_file` refuse a file otherwise |
-| `save_selection_archive` | as `export_selection_archive` | `SavedSelectionArchive \| null` (app: "Save as…" window — default name `steno-reunions-<date>.zip` or `steno-projets-<date>.zip`, `.zip` filter — then the archive written by the core, the same as `export_selection_archive`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; where it was written and what it holds, or null if cancelled or outside the app) |
-| `inspect_archive` | `data: string` (base64, 32 MB at most), `password?: string` | `ArchivePreview`: each `.steno` file of the archive and what it holds, as `inspect_meeting_file` says it (the local meetings and project it already is), or why it cannot be read; nothing is written. An archive holding a protected file, without `password`: `PasswordRequired` (code `password_required`); a password that does not open its first protected file: « mot de passe incorrect ou fichier endommagé » (`Failed`) |
-| `import_archive` | `data: string` (base64, 32 MB at most), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ArchiveImportOutcome`: each file imported in its own transaction ("`.steno` files", Archives): a meeting file as by `import_meeting_file`, into `projectId` (none: no project); a project file as by `import_project_file`, into the project already imported from a file of the same project when it is not archived, otherwise into a new one; `confidential` and `update` as there. A file that cannot be read, or whose import fails, is listed with its reason and nothing of it is written; the others are imported. Never merged. One `steno://meetings` at the end, when something was written. Refused, writing nothing, for an unknown or archived `projectId`, and as `inspect_archive` refuses the archive |
+| `save_selection_archive` | as `export_selection_archive` | `SavedSelectionArchive \| null` (app: "Save as…" window — default name `khairan-reunions-<date>.zip` or `khairan-projets-<date>.zip`, `.zip` filter — then the archive written by the core, the same as `export_selection_archive`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; where it was written and what it holds, or null if cancelled or outside the app) |
+| `inspect_archive` | `data: string` (base64, 32 MB at most), `password?: string` | `ArchivePreview`: each `.khairan` file of the archive and what it holds, as `inspect_meeting_file` says it (the local meetings and project it already is), or why it cannot be read; nothing is written. An archive holding a protected file, without `password`: `PasswordRequired` (code `password_required`); a password that does not open its first protected file: « mot de passe incorrect ou fichier endommagé » (`Failed`) |
+| `import_archive` | `data: string` (base64, 32 MB at most), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ArchiveImportOutcome`: each file imported in its own transaction ("`.khairan` files", Archives): a meeting file as by `import_meeting_file`, into `projectId` (none: no project); a project file as by `import_project_file`, into the project already imported from a file of the same project when it is not archived, otherwise into a new one; `confidential` and `update` as there. A file that cannot be read, or whose import fails, is listed with its reason and nothing of it is written; the others are imported. Never merged. One `steno://meetings` at the end, when something was written. Refused, writing nothing, for an unknown or archived `projectId`, and as `inspect_archive` refuses the archive |
 | `print_window` | — | `null` (app: prints the window, hence PDF; outside the app: `window.print()` in the interface) |
 | `open_main` | `route?: string` | `null` (app: shows the main window with the Dock icon and opens `route` in it; called by the menu bar panel; outside the app the UI navigates by itself) |
 | `search` | `query, projectId?: number, tag?: string` | `SearchHit[]`: at most 100 sentences (`segment`), then at most 100 notes (`note`, none typed during an aside; `ts`: when it was started), then at most 100 summary hits (`report`), then at most 100 extracts found by their title or comment (`extract`, the user's own search only: never in what the agent or the MCP server reads), then at most 100 notes outside meetings found by their title or body (`memo`, `meeting_id: ""` and `memo_id`, `title` null when the note has none, `started_at`: when it was last changed; confidential notes included, and like extracts the user's own search only: never in what the agent or the MCP server reads), then at most 100 files attached to them found by their name or text (`memo_file`, under their note: `memo_id` and its `title` and `started_at`, with `file_id` and `file_name`; from their own index, never mixed into the notes' one, so `list_memo_summaries { query }` never finds a note by its attachments; the user's own search only), each kind by relevance, not by date. With `projectId`: that project's meetings and notes only; with `tag`: the meetings and notes with that tag only (as the `tag` of `list_meetings`). The search screen says when a kind reached 100 and shows the date range of the earliest and latest meeting found |
@@ -1909,9 +1909,9 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `merge_projects` | `from: number, into: number` | `ProjectDetail` (`into`): the meetings of `from` move to `into` with their actions and decisions (confidential if `into` is), its documents and history questions follow, its base context is added after `into`'s, then `from` is deleted. `into` keeps its name and settings. Refused into itself, into an archived project, from a confidential project into one that is not, or when the base context would exceed 60,000 characters or the documents 100,000 (`doc_limit`). One transaction: a refused or failed merge changes nothing. The status of `into` is forgotten |
 | `export_project_markdown` | `id: number` | `string`: the whole project as one Markdown document, for the user (a local export, nothing sent anywhere; confidential meetings are left out, as from the automatic export: their summaries, actions and decisions, and a decision they replaced still stands): base context, status, pending actions with their checks, done actions, standing then replaced decisions, and every summary oldest first (headings moved down under `### <title> — <date>`) |
 | `import_project` | `toml` | `ProjectDetail`: a new project from a template. As for team settings, an import never widens the user's choices: `correlation = "auto"` becomes `on_demand`; the `agent` of a use is never imported, and its `model` and `effort` are only kept when the template names the agent and it is the user's own for that use; a retention longer than the settings' is shortened to theirs, and left out when the settings keep everything; unknown formats and languages, invalid models and efforts are dropped; invalid TOML or a missing name is refused, and nothing is created. Size, format version, name and context: [Project template import](#project-template-import) (§9) |
-| `preview_project_file` | `id: number` | `ProjectFilePreview`: what the project's `.steno` file would hold now: how many meetings, and those left out (confidential, or being listened to; planned meetings are neither in the file nor listed). Nothing is written. Refused for an unknown or confidential project. The share window names the meetings left out before anything is written |
-| `export_project_file` | `id: number, transcript?: boolean` (default `false`), `password?: string` | `ProjectFileExport`: the project as a `.steno` file, in base64 ("`.steno` files", Project files), protected by `password` when one is given, and the meetings left out of it. Gives the project and each meeting in the file its share id the first time. Refused for an unknown or confidential project (also when it becomes so while the file is written), when one of its meetings becomes confidential while the file is written, for more than 2,000 meetings or a file over the size limits, and for a password of fewer than 8 or more than 1,024 characters (checked first: nothing gets a share id then) |
-| `save_project_file` | `id: number, transcript?: boolean` (default `false`), `password?: string` | `string \| null` (app: "Save as…" window — default name `<project name in lowercase ASCII words joined by ->.steno`, `projet-<id>.steno` without a letter or a digit, `.steno` filter — then the file written by the core, the same as `export_project_file`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; the path, or null if cancelled or outside the app) |
+| `preview_project_file` | `id: number` | `ProjectFilePreview`: what the project's `.khairan` file would hold now: how many meetings, and those left out (confidential, or being listened to; planned meetings are neither in the file nor listed). Nothing is written. Refused for an unknown or confidential project. The share window names the meetings left out before anything is written |
+| `export_project_file` | `id: number, transcript?: boolean` (default `false`), `password?: string` | `ProjectFileExport`: the project as a `.khairan` file, in base64 ("`.khairan` files", Project files), protected by `password` when one is given, and the meetings left out of it. Gives the project and each meeting in the file its share id the first time. Refused for an unknown or confidential project (also when it becomes so while the file is written), when one of its meetings becomes confidential while the file is written, for more than 2,000 meetings or a file over the size limits, and for a password of fewer than 8 or more than 1,024 characters (checked first: nothing gets a share id then) |
+| `save_project_file` | `id: number, transcript?: boolean` (default `false`), `password?: string` | `string \| null` (app: "Save as…" window — default name `<project name in lowercase ASCII words joined by ->.khairan`, `projet-<id>.khairan` without a letter or a digit, `.khairan` filter — then the file written by the core, the same as `export_project_file`'s, with the same refusals checked once the path is chosen, a password's length before the window opens; the path, or null if cancelled or outside the app) |
 | `import_project_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ProjectImportOutcome`: a project file imported in one transaction, into `projectId` (an existing project, which keeps its settings), or without it into a new project made of the file's template, narrowed as `import_project` does (`project_created`); each meeting `created`, `existing` (already there, the user's own or imported before: neither duplicated nor moved) or `updated` (with `update`, a newer export of a meeting imported before). `confidential`: the new project and the new meetings. Refused, writing nothing, for an unknown or archived project, for a meeting file (« ce fichier Sténo contient une réunion, pas un projet »), and for a protected file without its password or with a wrong one (as `inspect_meeting_file`) |
 | `check_project_actions` | `id: number` | `null`: queues a `check_actions` job (see `jobs.type`); refused with the reason when it cannot run |
 | `dismiss_action_check` | `id: number` (action) | `null`: clears the agent's check of the action; the action is unchanged |
@@ -1941,7 +1941,7 @@ for the meeting being listened to.
   `/usr/bin/afconvert`, Opus in `.ogg` (`audio/ogg`, 24 kbit/s) on Linux with the first of
   `gst-launch-1.0` (GStreamer), `ffmpeg` and `opusenc` found (the `.deb` recommends
   `gstreamer1.0-tools`), and the mixed track itself, 16 kHz mono PCM in `.wav` (`audio/wav`, about
-  115 MB an hour), on Windows, which has no encoder to call. Sentences a merge added from a received `.steno` file (`segments.merged_from`)
+  115 MB an hour), on Windows, which has no encoder to call. Sentences a merge added from a received `.khairan` file (`segments.merged_from`)
   were never recorded here: `MeetingAudio.no_audio` lists them, and the interface never plays the
   audio at their time (it would be someone else's speech) but marks them « Pas d'audio pour ce
   passage ». Without an encoder, `state` is `failed` with the reason. The recording
@@ -1959,18 +1959,18 @@ for the meeting being listened to.
   then the project's: the meetings whose sentences it deletes lose their audio), and by
   `set_keep_audio(id, false)` (« Supprimer l'audio »: transcript and summary stay). The maintenance
   pass (§1) encodes what an interrupted end left to do and removes the files no meeting names.
-- **Never shared**: not in a `.steno` file, an export (Markdown, Word, text, automatic export), the
+- **Never shared**: not in a `.khairan` file, an export (Markdown, Word, text, automatic export), the
   MCP server, a backup (the file is outside the database) or the API's data (`get_meeting_audio`
   gives its state, size, length and cuts, never the audio). Only the interface plays it: the main
   window of the desktop app reads `stenoaudio://localhost/<meeting id>` (a URI scheme the app
-  serves only to that window, with `Range` support; CSP `media-src`), and `steno serve` serves
+  serves only to that window, with `Range` support; CSP `media-src`), and `khairan serve` serves
   `GET /api/audio/<meeting id>` with its token (§7).
 - **Playback**: a sentence at `t` (seconds, `Segment.t0`) plays from `t` minus the cut time before
-  it. A `.steno` file merged into the meeting (#562) never brings audio: its sentences are on the
+  it. A `.khairan` file merged into the meeting (#562) never brings audio: its sentences are on the
   meeting's clock and play the meeting's own audio.
 
 - **Audio of an extract** (#947, `save_extract_audio`): only when the user asks, written where they
-  choose, never by itself, never in the extract's `.steno` file, an export, the MCP server or the
+  choose, never by itself, never in the extract's `.khairan` file, an export, the MCP server or the
   API's data. It covers the extract's time range, from its first sentence's `t0` to its last
   sentence's `t1` with 0.25 s on each side, mapped onto the kept file like playback (minus the cut
   time before each end): asides are already cut from the kept audio, so they are never in it. The
@@ -1984,10 +1984,11 @@ for the meeting being listened to.
   writes it as Opus; on Windows the range is copied from the kept WAV file, no tool needed. The pieces go to a private folder in the system's temporary folder, removed at
   once. Refused for a confidential meeting even if one had kept audio (it never does, D-004).
 
-### `.steno` files
+### `.khairan` files
 
 A meeting, or a whole project (Project files below), shared with another Sténo user (`crates/khairan-core/src/share/`). Sténo writes and reads
-the file; the user passes it on as they like, nothing is sent anywhere. Version 1 is a zip archive
+the file; the user passes it on as they like, nothing is sent anywhere. Files written before the rename
+carry the `.steno` extension and are read the same way. Version 1 is a zip archive
 (deflate) holding:
 
 - `manifest.json`: `{ "format": "steno", "version": 1, "kind": "meeting" | "project", "exported_at": "<RFC 3339 UTC>",
@@ -2015,7 +2016,7 @@ recipient's own; the recipient may remove them afterwards. Read from a file, `ta
 one longer than 40 characters once cleaned or a repeat is left out, never a reason to refuse the file;
 the first 30 are kept, and no more than 30 in all on the meeting.
 
-**Export** (`export_meeting_file`, `steno export <id> --format steno [--password-file <file>]`,
+**Export** (`export_meeting_file`, `khairan export <id> --format khairan [--password-file <file>]`,
 protected by a password when one is given: "Protected files" below): refused for a confidential
 meeting (a meeting of a confidential project is), also when it becomes confidential while the file is
 written, and for a `planned` or `live` one. The transcript has no private sentence and no echo. The
@@ -2063,7 +2064,7 @@ and keep no control character other than `\n` and `\t`. An unknown action status
 out. These checks come from `crates/khairan-core/src/inbound/` (§9).
 
 **Protected files** (`crates/khairan-core/src/share/crypt.rs`). A file may be protected by a password
-chosen by the sender: same `.steno` extension, the plain file above (the whole zip) encrypted.
+chosen by the sender: same `.khairan` extension, the plain file above (the whole zip) encrypted.
 Format, version 1 (integers little-endian):
 
 | Bytes | Field |
@@ -2107,8 +2108,8 @@ nothing, and nothing in an import or an update depends on it. `inspect_meeting_f
 ("sent by X, earlier import: Y") before deciding; a newer export only replaces an imported meeting when
 the user explicitly asks for it (`update: true`) after that preview.
 
-**Import** (`import_meeting_file`, `steno import [--password-file <file>]`), in one transaction, no
-AI call and no job (except the summary of a merged meeting updated, below); a protected file is decrypted first (`steno import` decrypts it once, then
+**Import** (`import_meeting_file`, `khairan import [--password-file <file>]`), in one transaction, no
+AI call and no job (except the summary of a merged meeting updated, below); a protected file is decrypted first (`khairan import` decrypts it once, then
 previews and imports the plain file). A
 `share_id` already known (the user's own meeting, or imported before) writes nothing (`existing`),
 unless the file is a newer export (`exported_at`) of an imported meeting and `update` is asked
@@ -2135,7 +2136,7 @@ replaced). A meeting that took in a merged file is never replaced either: a newe
 file has its new content merged the same way. Either way its summary is then queued again, as after a
 merge.
 
-**Merge** (`merge_meeting_file`, `steno import <file> --merge-into <meeting id>`). A meeting file may
+**Merge** (`merge_meeting_file`, `khairan import <file> --merge-into <meeting id>`). A meeting file may
 go into one of the user's meetings instead of becoming a new one: typically the same meeting, listened
 to by both. Rules (`crates/khairan-core/src/share/merge.rs`), the data in one transaction:
 
@@ -2200,7 +2201,7 @@ only when the box is ticked, and the fields are emptied when the window closes. 
 elsewhere (web interface, fake backend).
 
 **Opening a file.** Every way in leads to the same flow: Meetings → « Ouvrir un fichier Sténo… »
-and the ⌘K palette (a file picker filtered on `.steno` and `.zip`, an archive of them: Archives below; the interface reads the file in base64,
+and the ⌘K palette (a file picker filtered on `.khairan`, `.steno` and `.zip`, an archive of them: Archives below; the interface reads the file in base64,
 refuses one over 32 MB + 77 bytes before reading it, and calls `inspect_meeting_file`), or the OS
 (below: `open_meeting_file`). A protected file is first refused with the code `password_required`:
 a password window (« Fichier protégé par un mot de passe ») asks for it and calls the same command
@@ -2230,26 +2231,26 @@ there, of actions, decisions and links added, and whether a new summary is being
 « Importée de <sender> le <date> (exportée le <date>) » under its title, the sender as plain text.
 Files are taken one at a time: the next waits until the window of the previous one is closed.
 
-**Opening from the OS.** The file association declares the extension `steno`: on macOS the
-exported type `app.getsteno.steno.meeting` (conforms to `public.data`, MIME type
-`application/x-steno`), Sténo being its owner and viewer (`bundle.fileAssociations` in
-`app/src-tauri/tauri.conf.json`); on Linux the MIME type `application/x-steno`
-(`packaging/linux/khairan-mime.xml`, glob `*.steno`, a subclass of `application/zip`), installed in
+**Opening from the OS.** The file association declares the extensions `khairan` and `steno`: on macOS the
+exported type `app.khairan.file` (conforms to `public.data`, MIME type
+`application/x-khairan`), Sténo being its owner and viewer (`bundle.fileAssociations` in
+`app/src-tauri/tauri.conf.json`); on Linux the MIME types `application/x-khairan` and `application/x-steno`
+(`packaging/linux/khairan-mime.xml`, globs `*.khairan` and `*.steno`, subclasses of `application/zip`), installed in
 `mime/packages/` by `make install` (`~/.local/share`, then `update-mime-database`) and by the
-`.deb` (`/usr/share/mime/packages/steno.xml`), and declared by the desktop entries
-(`MimeType=application/x-steno;`, `Exec=… %f`). A double-click, « Open with Sténo » or
-`khairan-app <file.steno>` reaches the app as a `file://` URL (macOS: `RunEvent::Opened`, at launch
+`.deb` (`/usr/share/mime/packages/khairan.xml`), and declared by the desktop entries
+(`MimeType=application/x-khairan;application/x-steno;`, `Exec=… %f`). A double-click, « Open with Sténo » or
+`khairan-app <file.khairan>` reaches the app as a `file://` URL (macOS: `RunEvent::Opened`, at launch
 too) or as an argument (Linux: to the new process, or through `tauri-plugin-single-instance` to
 the one already running, which keeps the second launch's working folder for a relative path). The
-app (`app/src-tauri/src/opened.rs`) keeps only the paths of existing regular files named `*.steno`
+app (`app/src-tauri/src/opened.rs`) keeps only the paths of existing regular files named `*.khairan` or `*.steno`
 (16 at most per call, no repeats; options, other files, folders, devices and URLs of any other
 scheme than `file` are ignored), shows the main window and emits `steno://opened-files` (payload
 `null`) to it; the paths wait until the interface takes them with `take_opened_files`, which it
 calls when its main screen starts (files received at launch, before the page was ready) and on
 each `steno://opened-files`. It then opens each one with `open_meeting_file`: the core reads the
-path again, untrusted (regular `*.steno` file, refused over 32 MB without reading more than one
+path again, untrusted (regular `*.khairan` or `*.steno` file, refused over 32 MB without reading more than one
 byte past it, a folder, a device or a pipe refused before it is opened), checks the content like
-any `.steno` file, and returns it in base64 with its preview, so that the import uses exactly what
+any `.khairan` file, and returns it in base64 with its preview, so that the import uses exactly what
 was previewed. `save_meeting_file`, `open_meeting_file` and `take_opened_files` answer the main
 window only.
 
@@ -2279,7 +2280,7 @@ yet ».
   `share_id`. Confidential meetings and one being listened to are left out (`LeftOutMeeting`), never
   named in the file; planned meetings have not taken place and are neither in the file nor listed. A
   project whose meetings are all left out is shared with its template only (`meetings: []`).
-- Export (`export_project_file`, `save_project_file`, `steno export-project <id> [--transcript]
+- Export (`export_project_file`, `save_project_file`, `khairan export-project <id> [--transcript]
   [--password-file <file>] [--out <dir>]`): refused for a confidential project (all its meetings are
   confidential), also when the project or one of the meetings in the file becomes confidential while
   it is written, and for more than 2,000 meetings. The meetings left out are given before the file
@@ -2292,13 +2293,13 @@ yet ».
   characters (its limit); `template`, `language`, `correlation` and each `agent`, `model`, `effort` are
   single-line fields of at most 200 characters; unknown fields are ignored. At most 2,000 meetings
   (« too many items in meetings (over 2000) »), each listed once. The entry limit (2,100) holds the
-  manifest, `project.json` and 2,000 meetings. The size limits are those of every `.steno` file
+  manifest, `project.json` and 2,000 meetings. The size limits are those of every `.khairan` file
   (32 MB, 128 MB decompressed): the synthetic 45-minute daily (`fixtures/daily-45min.jsonl`: 485
   sentences, about 4,700 words) takes 69 KB of JSON with its transcript and 9 KB compressed, so a
   one-hour meeting at 150 words a minute takes about 130 KB and 18 KB: about 1,000 such meetings
   fit with their transcripts, and 2,000 without them. A larger project is shared without its
   transcripts.
-- Import (`import_project_file`, `steno import`), in one transaction, no AI call and no job (except the
+- Import (`import_project_file`, `khairan import`), in one transaction, no AI call and no job (except the
   summary of a merged meeting updated, as for a meeting file): into a new
   project made of the template, narrowed exactly as `import_project` narrows a TOML template (it never
   widens the recipient's choices: no automatic correlation, never the agent of a use, a retention only
@@ -2311,7 +2312,7 @@ yet ».
   when the project is, or when its title has an excluded word. The project takes the file's
   `share_id` when neither has one yet (`project_shares`): a later file of the same project is then
   recognised (`SharePreview.project.existing`), and a new project asked anyway leaves the share id
-  with the project it first went to. `steno import` without `--project` adds the meetings to that
+  with the project it first went to. `khairan import` without `--project` adds the meetings to that
   recognised project when it is not archived, and otherwise creates a new one. A project file is never
   merged meeting by meeting into existing meetings: only a meeting file is (Merge above).
 - In the app. The project page's menu offers « Partager le projet (fichier Sténo)… », unavailable with
@@ -2319,7 +2320,7 @@ yet ».
   out with their reason (`preview_project_file`) before anything is written, or says that the file
   will hold the template only, asks whether the transcripts go in (unticked by default) and offers
   the password as for a meeting; then `save_project_file` in the app, or `export_project_file` and a
-  download (`<name>.steno`) elsewhere. A project file opens through the same ways in as a meeting
+  download (`<name>.khairan`) elsewhere. A project file opens through the same ways in as a meeting
   file (picker, ⌘K palette, the OS: `inspect_meeting_file` / `open_meeting_file`, then the password
   window for a protected one), and always leads to its confirmation window (« Importer un projet »):
   the project's name, the sender (with « Nom saisi par l'expéditeur, non vérifié »), its meetings with
@@ -2334,12 +2335,12 @@ yet ».
   updated.
 
 **Archives** (`.zip`; `crates/khairan-core/src/share/archive.rs`, `crates/khairan-core/src/core/share_selection.rs`).
-Several meetings, or several projects with their meetings, shared at once: one `.steno` file per
+Several meetings, or several projects with their meetings, shared at once: one `.khairan` file per
 meeting, or per project, in one zip archive. Each file is exactly the one shared alone (same format,
 version, rules and optional password), so that each one also opens on its own once the archive is
 unzipped; the archive itself has no manifest.
 
-- Writing (`export_selection_archive`, `save_selection_archive`, `steno export-selection
+- Writing (`export_selection_archive`, `save_selection_archive`, `khairan export-selection
   --meetings <id>… | --projects <id>… --out <dir> [--transcript] [--password-file <file>]`): the
   sender chooses once whether the transcripts go in, and may give one password, which protects each
   file on its own (Protected files: a new salt and nonce for each, the export costs). Each meeting is
@@ -2350,23 +2351,23 @@ unzipped; the archive itself has no manifest.
   CLI names them on the standard error). An item that becomes one of them while the archive is
   written is left out then, and returned with the archive. The files are at the top of the archive,
   stored as they are (compressed already, or encrypted), in the order given, named `<meeting
-  id>.steno` or after the project (as `save_project_file` names it); a name already given (compared
-  without case) becomes `<name>-2.steno`, `<name>-3.steno`… At most 500 files and 32 MB (« archive
+  id>.khairan` or after the project (as `save_project_file` names it); a name already given (compared
+  without case) becomes `<name>-2.khairan`, `<name>-3.khairan`… At most 500 files and 32 MB (« archive
   too large (over 32 MB): share fewer items at a time, or without the transcripts »); nothing that can
-  be shared: « nothing to share ». Proposed name: `steno-reunions-<date>.zip` or
-  `steno-projets-<date>.zip` (`steno-meetings-…`, `steno-projects-…` in English), the local date.
+  be shared: « nothing to share ». Proposed name: `khairan-reunions-<date>.zip` or
+  `khairan-projets-<date>.zip` (`khairan-meetings-…`, `khairan-projects-…` in English), the local date.
 - Reading (untrusted input, `inbound::zip`): 32 MB at most (the base64 checked before decoding: the
   size of a single file, so that an archive takes the same ways in), 1,100 zip entries at most (500
   files, the copy of each one that macOS adds under `__MACOSX/` when it compresses them, and room for
   folders and notes), every name read before anything is decompressed. Only the entries whose file
-  name ends with `.steno` (any case) are read, in any folder, except what macOS adds (`__MACOSX/`,
+  name ends with `.khairan` or `.steno` (any case) are read, in any folder, except what macOS adds (`__MACOSX/`,
   `._<name>`); the others are ignored. Refused as a whole: not a zip archive (« this file is not an
   archive of Sténo files »); an entry named `*.zip` (« archive inside the archive: unzip it, then open
-  its Sténo files »); more than 500 `.steno` entries (« too many Sténo files in the archive (over
-  500) »); none (« no Sténo file in this archive »; a `.steno` file given as an archive: « this file
+  its Sténo files »); more than 500 `.khairan` entries (« too many Sténo files in the archive (over
+  500) »); none (« no Sténo file in this archive »; a `.khairan` file given as an archive: « this file
   is a Khairan file, not an archive: rename it to .khairan to open it »); entries that decompress to more
   than 64 MB in all; files whose contents decompress to more than 512 MB in all (each file within its
-  own 128 MB: the reading stops at the first file past the bound). Each `.steno` entry is read with a
+  own 128 MB: the reading stops at the first file past the bound). Each `.khairan` entry is read with a
   bound (32 MB + 77 bytes once decompressed) whatever size it declares, then checked exactly as a file
   received alone (Reading, Protected files, Project files above). A file that cannot be read (too
   large, damaged, not a Sténo file, invalid) is listed with its reason and never imported; the others
@@ -2377,7 +2378,7 @@ unzipped; the archive itself has no manifest.
   the password window lets the user try again. Once a protected file opened with it, a protected file
   it does not open is listed with that reason. The archive itself is not encrypted: the names of its
   files (meeting ids, project names) are readable without the password, as a single file's name is.
-- Import (`import_archive`, `steno import <archive>.zip [--project <id>] [--confidential] [--update]
+- Import (`import_archive`, `khairan import <archive>.zip [--project <id>] [--confidential] [--update]
   [--password-file <file>]`): each file in its own transaction, in the archive's order, exactly as
   when it is received alone. A meeting file (`import_meeting_file`) goes into the one project chosen
   for all (none by default; it must exist and not be archived, checked before anything is imported);
@@ -2409,7 +2410,7 @@ unzipped; the archive itself has no manifest.
   (unticked by default). Nothing is imported before « Importer »; then a message counts the meetings
   and projects imported, those already there and updated, and names the files not imported.
 - The OS: Sténo does not declare `.zip` files, which stay with the system's archive tool; each
-  `.steno` file an archive holds opens on its own once unzipped (Opening from the OS above).
+  `.khairan` file an archive holds opens on its own once unzipped (Opening from the OS above).
 
 ### Events (`listen`)
 
@@ -2430,7 +2431,7 @@ unzipped; the archive itself has no manifest.
 | `steno://local-model` | `LocalDownload` (download of a local model: progress, checksum check, end) |
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
-| `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); `links_changed` says the write changed what the note cites (an open « Cité dans » reads again only then, on a deletion and for several notes); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `steno serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
+| `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); `links_changed` says the write changed what the note cites (an open « Cité dans » reads again only then, on a deletion and for several notes); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `khairan serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
 
 ---
 
@@ -2450,9 +2451,9 @@ unzipped; the archive itself has no manifest.
 
 ---
 
-## 7. HTTP backend (`steno serve`)
+## 7. HTTP backend (`khairan serve`)
 
-`steno serve --port 4180 --ui app/ui/dist` exposes the §5 API on `127.0.0.1` and serves the
+`khairan serve --port 4180 --ui app/ui/dist` exposes the §5 API on `127.0.0.1` and serves the
 interface on the same origin. Open the address it prints at start,
 `http://127.0.0.1:4180/?backend=http&token=<token>`.
 
@@ -2461,11 +2462,11 @@ interface on the same origin. Open the address it prints at start,
   in the interface language (§5), and a status chosen from the `ApiError` variant
   (`crates/khairan-cli/src/serve.rs`): `UnknownCommand` → 404, `InvalidArgument` and `Failed` →
   400, `Unavailable` (an agent feature the settings leave unavailable: the local AI is the main
-  engine, §4) → 409, `PasswordRequired` (a protected `.steno` file without its password) → 422,
+  engine, §4) → 409, `PasswordRequired` (a protected `.khairan` file without its password) → 422,
   its body also carrying `"code": "password_required"` (the interface matches the code, never the
   text), `MemoConflict` (`update_memo` on an older revision of the note) → 409 with
   `"code": "memo_conflict"`. A body that is not valid JSON is refused with 400 before the dispatcher. A body
-  of more than 48 MB (50,331,648 bytes), room for a `.steno` file (or an archive of them) of 32 MB in base64 inside its
+  of more than 48 MB (50,331,648 bytes), room for a `.khairan` file (or an archive of them) of 32 MB in base64 inside its
   arguments, is refused with 413 and `{"error": "…"}` before the dispatcher.
 - `GET /api/events`: SSE stream; `event:` = name of the §5 event, `data:` = JSON payload.
   The server keeps no backlog: events sent while the stream is down are lost. When the browser
@@ -2511,11 +2512,11 @@ interface on the same origin. Open the address it prints at start,
   and printed on stderr with the interface's address. The interface reads it from `?token=`,
   keeps it for the tab's session and removes it from the address bar; Playwright sends it as
   a header (`extraHTTPHeaders`).
-- Variables: `KHAIRAN_HOME`, `KHAIRAN_SIDECAR` (e.g. `steno replay file.jsonl --speed 20`),
+- Variables: `KHAIRAN_HOME`, `KHAIRAN_SIDECAR` (e.g. `khairan replay file.jsonl --speed 20`),
   `KHAIRAN_SERVE_TOKEN`.
 - `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch` and `pick_memo_import` return `null` (no native picker).
 
-The dispatcher (`steno_core::api::dispatch`) covers exactly the §5 commands; a test
+The dispatcher (`khairan_core::api::dispatch`) covers exactly the §5 commands; a test
 (`api::tests::contract_table_lists_exactly_the_commands`) checks that the "Commands" table lists
 exactly the dispatcher's commands, no more, no less.
 
@@ -2540,7 +2541,7 @@ actions (`packaging/linux/khairan.desktop`).
 `--if-running`, given with an action, makes it only for an app already running: a second instance
 passes it over as above (the app ignores the flag), but a launch that finds no app running exits at
 once with exit code 3, before opening the database, the settings, the tray, autostart or any window
-(it writes only its log line, as any second instance does), so it never starts the app nor runs the action. `steno listen start` / `stop` always pass it, and read
+(it writes only its log line, as any second instance does), so it never starts the app nor runs the action. `khairan listen start` / `stop` always pass it, and read
 exit code 3 as "Sténo is not open" (`docs/cli.md`).
 
 ---
@@ -2577,21 +2578,21 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 
 | Input | Source | Contract |
 |---|---|---|
-| `.steno` files | a file the user receives, a meeting or a project (`inspect_meeting_file`, `import_meeting_file`, `merge_meeting_file`, `import_project_file`, `steno import`) | [§5 `.steno` files](#steno-files), and its Project files (`project.json`, 2,000 meetings at most, 2,100 zip entries); protected by a password: Protected files there (magic, container version, bounded Argon2id costs checked before any derivation, size, AEAD over the whole header) |
-| Passwords of `.steno` files | typed by the user (`password` of the `.steno` commands) or read from `steno … --password-file` | [§5 `.steno` files](#steno-files), Protected files: 8 to 1,024 characters, used as typed; [CLI files](#cli-files) below |
-| Paths from the OS | a `.steno` file the OS asks the app to open: double-click, « Open with », `khairan-app <file>` (`take_opened_files`, `open_meeting_file`) | [§5 `.steno` files](#steno-files), Opening from the OS |
-| Archives of `.steno` files | a `.zip` the user receives (`inspect_archive`, `import_archive`, `steno import <file>.zip`) | [§5 `.steno` files](#steno-files), Archives: 32 MB, 1,100 zip entries, 500 `.steno` files, 64 MB decompressed from the entries and 512 MB from their files' contents in all; each file checked as one received alone |
-| Imported transcripts | a transcript file (WebVTT, SubRip, text, Markdown) the user picks, drops on the Meetings window or gives to `steno import` (`inspect_transcript`, `import_transcript`) | [Imported transcripts](#imported-transcripts) below |
-| Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `steno import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
+| `.khairan` files | a file the user receives, a meeting or a project (`inspect_meeting_file`, `import_meeting_file`, `merge_meeting_file`, `import_project_file`, `khairan import`) | [§5 `.khairan` files](#khairan-files), and its Project files (`project.json`, 2,000 meetings at most, 2,100 zip entries); protected by a password: Protected files there (magic, container version, bounded Argon2id costs checked before any derivation, size, AEAD over the whole header) |
+| Passwords of `.khairan` files | typed by the user (`password` of the `.khairan` commands) or read from `khairan … --password-file` | [§5 `.khairan` files](#khairan-files), Protected files: 8 to 1,024 characters, used as typed; [CLI files](#cli-files) below |
+| Paths from the OS | a `.khairan` file the OS asks the app to open: double-click, « Open with », `khairan-app <file>` (`take_opened_files`, `open_meeting_file`) | [§5 `.khairan` files](#khairan-files), Opening from the OS |
+| Archives of `.khairan` files | a `.zip` the user receives (`inspect_archive`, `import_archive`, `khairan import <file>.zip`) | [§5 `.khairan` files](#khairan-files), Archives: 32 MB, 1,100 zip entries, 500 `.khairan` files, 64 MB decompressed from the entries and 512 MB from their files' contents in all; each file checked as one received alone |
+| Imported transcripts | a transcript file (WebVTT, SubRip, text, Markdown) the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_transcript`, `import_transcript`) | [Imported transcripts](#imported-transcripts) below |
+| Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `khairan import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
 | Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
-| Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `steno import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
+| Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
 | Notes outside meetings | what the user types in a note (`create_memo`, `update_memo`, `set_memo_tags`) | [§5 Commands](#commands): a title of one line (500 characters at most, « titre de la note trop long », cleaned as other single-line fields: control characters and line breaks become spaces), a body of 1 MiB at most (« texte de la note trop long »; UTF-8 bytes; line breaks written `\n`, control characters other than `\n` and `\t` removed), tags as `set_meeting_tags`; the text is data, never an instruction |
 | Note references | `steno:` links in a note body, typed or pasted by the user (`create_memo`, `update_memo`) | [Note references](#note-references) below |
 | Note attachments | a file the user attaches to a note: its name and content (`add_memo_file`), or the path of a file dropped on it (`add_memo_file_path`); `steno:file/<id>` in a note body | [Note attachments](#note-attachments) below |
-| Note filters | the `filter` of `list_memos` and `list_memo_summaries` (the interface, `steno serve` clients), and the `query`, `tag`, `offset` and `limit` of the MCP tool `list_notes` | `MemoFilter` (`crates/khairan-core/src/db/memos.rs`): `query` through `db::search::fts_query`, any characters accepted: each run of letters and digits becomes a quoted prefix (FTS5 syntax and operators are read as words, never an FTS5 error), and a query with no letter or digit matches nothing; `tag` through `inbound::tags::filter_key`, as the tag filter of [Meeting tags](#inputs-and-their-contracts) (one line, leading `#` removed, compared by its lowercase form; empty once cleaned, it filters nothing); `projectId`, `limit`, `offset`, `after` and `createdFrom` are bound as SQL parameters. `createdFrom` is parsed by `steno_protocol::parse_rfc3339` (`T`, `t` or a space between the date and the time, any offset, a leap second read as the second before) and bound as its instant in whole seconds, compared with `unixepoch(created_at)` (never parsed by SQLite, which reads neither a lowercase `t` nor a leap second); one that does not parse keeps no note in `list_memos` (and counts none), and `list_memo_summaries` refuses it as an invalid argument. `list_notes` pages as the other MCP lists ([MCP requests](#mcp-requests)) |
-| Team settings import | a TOML text the user picks, pastes or gives to the CLI (`import_settings`, `steno settings import`) | [§4 Settings](#4-settings), Team settings import, and Texts and lists of the settings |
+| Note filters | the `filter` of `list_memos` and `list_memo_summaries` (the interface, `khairan serve` clients), and the `query`, `tag`, `offset` and `limit` of the MCP tool `list_notes` | `MemoFilter` (`crates/khairan-core/src/db/memos.rs`): `query` through `db::search::fts_query`, any characters accepted: each run of letters and digits becomes a quoted prefix (FTS5 syntax and operators are read as words, never an FTS5 error), and a query with no letter or digit matches nothing; `tag` through `inbound::tags::filter_key`, as the tag filter of [Meeting tags](#inputs-and-their-contracts) (one line, leading `#` removed, compared by its lowercase form; empty once cleaned, it filters nothing); `projectId`, `limit`, `offset`, `after` and `createdFrom` are bound as SQL parameters. `createdFrom` is parsed by `khairan_protocol::parse_rfc3339` (`T`, `t` or a space between the date and the time, any offset, a leap second read as the second before) and bound as its instant in whole seconds, compared with `unixepoch(created_at)` (never parsed by SQLite, which reads neither a lowercase `t` nor a leap second); one that does not parse keeps no note in `list_memos` (and counts none), and `list_memo_summaries` refuses it as an invalid argument. `list_notes` pages as the other MCP lists ([MCP requests](#mcp-requests)) |
+| Team settings import | a TOML text the user picks, pastes or gives to the CLI (`import_settings`, `khairan settings import`) | [§4 Settings](#4-settings), Team settings import, and Texts and lists of the settings |
 | Project template import | a TOML text the user picks (`import_project`) | [Project template import](#project-template-import) below, and [§5 Commands](#commands), `import_project` |
 | Settings file | the saved settings (table `settings`, JSON) | [§4 Settings](#4-settings), Settings file |
 | Agent outputs | the output of the agent CLIs: runs (answer, session id, tools, model, errors), `--version`, the lists of models and connectors, `mcp add` / `mcp get` / `mcp remove`, Gemini CLI's user settings (`khairan` and former `steno` MCP servers) | [Agent outputs](#agent-outputs) below |
@@ -2601,18 +2602,18 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Transcripts | the sentences of a meeting, and the user's corrections of them (`edit_segment`) | [Transcripts](#transcripts) below |
 | Call-window titles | the titles of the call apps' windows | [Call-window titles](#call-window-titles) below |
 | Calendars | the calendar sources of the computer, read by the audio sidecar (`calendar` answers) | [Calendars](#calendars) below |
-| MCP requests | the MCP client of the user's agent (`steno mcp`); the `--args` of `steno mcp call` | [MCP requests](#mcp-requests) below |
-| HTTP API requests | `steno serve` clients | [§7](#7-http-backend-steno-serve) |
-| Bulk deletion ids | the lists of meetings or projects to delete (`delete_meetings`, `delete_projects` and their previews; `steno meetings delete`) | [Bulk deletion ids](#bulk-deletion-ids) below |
+| MCP requests | the MCP client of the user's agent (`khairan mcp`); the `--args` of `khairan mcp call` | [MCP requests](#mcp-requests) below |
+| HTTP API requests | `khairan serve` clients | [§7](#7-http-backend-khairan-serve) |
+| Bulk deletion ids | the lists of meetings or projects to delete (`delete_meetings`, `delete_projects` and their previews; `khairan meetings delete`) | [Bulk deletion ids](#bulk-deletion-ids) below |
 | Extract selections | the sentences and title of a new extract (`create_extract`, `rename_extract`) | [§5 Commands](#commands), `create_extract`: at most 2,000 sentence ids (the HTTP dispatcher keeps at most 2,001 as it reads them, the Tauri command refuses more), each one checked against the meeting (not private, not an echo); the title on one line, 500 characters at most (`inbound::text::checked_line`) |
-| Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.steno` file | `crates/khairan-core/src/inbound/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.steno` files](#steno-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
+| Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.khairan` file | `crates/khairan-core/src/inbound/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.khairan` files](#khairan-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
 | People names | the name or key of a person (`get_person`, `find_people`, `merge_people`, `separate_person`, #1035) | `crates/khairan-core/src/core/people.rs`: refused over 200 characters (`inbound::text::checked_line`), then compared by its key (`text::normalize`: lowercase, no accents, punctuation as spaces); empty once normalized: nobody (`null`, `[]`, `false`), or « personne introuvable » for `merge_people`. Only used to find people already in the meetings: never stored except as a merge of two keys found there |
-| Selection ids | the lists of meetings or projects to share at once (`preview_share_selection`, `export_selection_archive`, `save_selection_archive`; `steno export-selection`) | [Selection ids](#selection-ids) below |
-| Meeting title on the command line | `steno listen start --title`, `khairan-app --title=` | `inbound::text::meeting_title_arg`: one line (control characters and line breaks become spaces, trimmed), 200 characters at most (refused above), empty = no title. Visible to other programs of the account as a process argument |
-| CLI files | files given to the `steno` CLI | [CLI files](#cli-files) below |
+| Selection ids | the lists of meetings or projects to share at once (`preview_share_selection`, `export_selection_archive`, `save_selection_archive`; `khairan export-selection`) | [Selection ids](#selection-ids) below |
+| Meeting title on the command line | `khairan listen start --title`, `khairan-app --title=` | `inbound::text::meeting_title_arg`: one line (control characters and line breaks become spaces, trimmed), 200 characters at most (refused above), empty = no title. Visible to other programs of the account as a process argument |
+| CLI files | files given to the `khairan` CLI | [CLI files](#cli-files) below |
 | Update metadata | the description of a new version, read when checking for updates | [Update metadata](#update-metadata) below |
 | Local model catalogue | `agent/local-models.json`, or the one in the data folder | [§4 Settings](#4-settings), `agent.local_model` |
-| Policy file | the user's `policy.toml`, the policy file of each run read by `steno policy-hook`, and the tool call the agent's CLI gives the hook | [Policy file](#policy-file) below |
+| Policy file | the user's `policy.toml`, the policy file of each run read by `khairan policy-hook`, and the tool call the agent's CLI gives the hook | [Policy file](#policy-file) below |
 
 ### Project template import
 
@@ -2637,8 +2638,8 @@ import never uses to widen the user's choices: `import_project` in [§5](#comman
 ### Bulk deletion ids
 
 The `ids` of `delete_meetings`, `delete_projects`, `preview_delete_meetings` and
-`preview_delete_projects` (from the interface or a `steno serve` client), and the ids given to
-`steno meetings delete`. Checked by `crates/khairan-core/src/core/bulk.rs` with `inbound::list`
+`preview_delete_projects` (from the interface or a `khairan serve` client), and the ids given to
+`khairan meetings delete`. Checked by `crates/khairan-core/src/core/bulk.rs` with `inbound::list`
 (`checked_ids`), in the core whatever calls it, and by the HTTP dispatcher as it reads the request
 (`inbound::list::bounded`: at most the limit and one more item kept).
 Refused as a whole, nothing read or deleted: a list of more than 1,000 ids, counted as given
@@ -2653,8 +2654,8 @@ Then each id is looked up: an unknown one is left out (`not_found`), never an er
 ### Selection ids
 
 The `meetingIds` or `projectIds` of `preview_share_selection`, `export_selection_archive` and
-`save_selection_archive` (from the interface or a `steno serve` client), and the ids given to
-`steno export-selection` (`--meetings` or `--projects`). Exactly one of the two lists (« give
+`save_selection_archive` (from the interface or a `khairan serve` client), and the ids given to
+`khairan export-selection` (`--meetings` or `--projects`). Exactly one of the two lists (« give
 meetingIds or projectIds, one of them »). Checked by `crates/khairan-core/src/core/share_selection.rs`
 with `inbound::list` (`checked_ids`), in the core whatever calls it, and by the HTTP dispatcher as it
 reads the request (`inbound::list::bounded`: at most 1,000 and one more items kept).
@@ -2666,22 +2667,22 @@ is left out (`not_found`), never an error.
 
 ### CLI files
 
-The files given to the `steno` CLI are read with a bound, whatever size the file system reports
+The files given to the `khairan` CLI are read with a bound, whatever size the file system reports
 for them (a device or a pipe reports none): at most the bound and one byte are read.
-`steno settings import` and `steno replay` read through `steno_core::read_bounded_file`
+`khairan settings import` and `khairan replay` read through `khairan_core::read_bounded_file`
 (`crates/khairan-core/src/inbound/bytes.rs`).
 
 | Command | Bound | Then |
 |---|---|---|
-| `steno import <file>` | 32 MB, plus 77 bytes for a protected file | the `.steno` file contract ([§5](#steno-files)) |
-| `steno import <file>.zip` | 32 MB (only a regular file is opened) | the archive contract ([§5](#steno-files), Archives) |
-| `--password-file <file>` (`steno export --format steno`, `steno export-project`, `steno export-selection`, `steno import`) | 4 KB (`share::crypt::read_password_file`) | text (UTF-8); its first line, without its line break (`\n` or `\r\n`), is the password, used as typed; the rest is not used. A password is never taken from the command line, where the other programs of the computer could read it |
-| `steno settings import <file>` | 1 MB, the team settings import's own | text (UTF-8), then the team settings import contract ([§4](#4-settings)) |
-| `steno replay <file>` (and `steno simulate <file>`, which runs it) | 16 MB, about 190 times the 45-minute sample meeting (`fixtures/daily-45min.jsonl`, 87 KB) | text (UTF-8) in JSON lines ([§2](#2-khairan-audio-sidecar-protocol)); a line that is not JSON is skipped |
+| `khairan import <file>` | 32 MB, plus 77 bytes for a protected file | the `.khairan` file contract ([§5](#khairan-files)) |
+| `khairan import <file>.zip` | 32 MB (only a regular file is opened) | the archive contract ([§5](#khairan-files), Archives) |
+| `--password-file <file>` (`khairan export --format khairan`, `khairan export-project`, `khairan export-selection`, `khairan import`) | 4 KB (`share::crypt::read_password_file`) | text (UTF-8); its first line, without its line break (`\n` or `\r\n`), is the password, used as typed; the rest is not used. A password is never taken from the command line, where the other programs of the computer could read it |
+| `khairan settings import <file>` | 1 MB, the team settings import's own | text (UTF-8), then the team settings import contract ([§4](#4-settings)) |
+| `khairan replay <file>` (and `khairan simulate <file>`, which runs it) | 16 MB, about 190 times the 45-minute sample meeting (`fixtures/daily-45min.jsonl`, 87 KB) | text (UTF-8) in JSON lines ([§2](#2-khairan-audio-sidecar-protocol)); a line that is not JSON is skipped |
 
 A file over its bound is refused with an error that gives the bound, and so is a file that cannot
 be read or, where text is expected, is not UTF-8: nothing is imported or replayed. The
-policy file of `steno policy-hook` is the « Policy file » input above.
+policy file of `khairan policy-hook` is the « Policy file » input above.
 
 ### Imported recordings
 
@@ -2871,7 +2872,7 @@ Single-line texts cut to their limit end with `…`.
 The sentences of a meeting come from the sidecar: live (`segment`) and, when the meeting ends, from
 its retranscription (`retranscription`, which replaces the text of a live sentence). Their text is
 read as a multi-line text (general rules above), both ends trimmed, and cut at 20,000 characters,
-the limit of a `.steno` file's sentences: a sentence is never refused for its length. A sentence
+the limit of a `.khairan` file's sentences: a sentence is never refused for its length. A sentence
 empty once cleaned is not saved, and an empty retranscription keeps the live text. Speakers are the
 core's labels: `Moi`, `Salle`, `Eux`, and `Eux-N`, made from a number the sidecar recognized live
 ([Sidecar JSON lines](#sidecar-json-lines)) or numbered in order from the speaker turns of the
@@ -2970,9 +2971,9 @@ and `crates/khairan-core/src/memo_files.rs`:
   id. It is not a reference kind: `file` is not among the kinds above, `resolve_links`,
   `find_link_targets` and `memo_links` never see it, and the interface's `parseAddress` refuses it.
   Ids are global, so every reader resolves a file reference with its own note only: the export
-  (`export_memo`, `save_memo_archive`) and `steno mcp`'s `get_note` show a file of the note (by its
+  (`export_memo`, `save_memo_archive`) and `khairan mcp`'s `get_note` show a file of the note (by its
   label, or a relative link in an archive), and treat a file of another note, or a file gone, as
-  missing. `steno mcp` never gives a file's content or text: `get_note` lists a public note's
+  missing. `khairan mcp` never gives a file's content or text: `get_note` lists a public note's
   attachments by name and size, and nothing of a confidential note.
 
 ### Calendars
@@ -3085,7 +3086,7 @@ The short commands, each with its own time limit (15 s for `--version`, 60 s for
   format) the registration is left as it is; the command line shown as `stale` is at most 300
   characters on a single line.
 - Gemini CLI has no `mcp get`: `~/.gemini/settings.json` is read instead, at most 4 MiB, as JSON,
-  only `mcpServers.steno.command` (a string) and `args` (the first 100 strings, each on a single
+  only `mcpServers.khairan.command` (or `mcpServers.steno`, the former name; a string) and `args` (the first 100 strings, each on a single
   line of at most 4,096 characters). A file that is missing, larger or not JSON (comments
   included), or without that entry, counts as no registration; an entry without `command` is
   left as it is.
@@ -3149,12 +3150,12 @@ moments per summary (table above) also caps the sources: at most 20 items of a s
 
 The `refs` of the JSON block that ends a correlation (`crates/khairan-core/src/correlate.rs`), saved as
 the summary's references (`report_refs`): at most 200, the first ones. `kind` and `ref` on a single
-line, at most 200 characters, `title` 300 and `note` 600, the limits of a `.steno` file's references
+line, at most 200 characters, `title` 300 and `note` 600, the limits of a `.khairan` file's references
 (cut beyond, ending with `…`; an empty `title` or `note` is none). `url` is kept when it is an http
 or https link that passes the link check (`inbound::url`: at most 500 bytes, a host, no user name or
 password, no white space, control character or backslash), and is `null` otherwise: the reference
 is saved without its link. Plain http is accepted, since a reference may point to a tool on the
-company network; a `.steno` export keeps https links only ([§5](#steno-files)). A block that does
+company network; a `.khairan` export keeps https links only ([§5](#khairan-files)). A block that does
 not decode gives no reference.
 
 ### Update metadata
@@ -3172,7 +3173,7 @@ multi-line text cut at 20,000 characters (`null` when empty); `published_at` onl
 ### MCP requests
 
 The JSON-RPC 2.0 messages of the MCP client of the user's agent, one per line on the standard input
-of `steno mcp` (`crates/khairan-cli/src/mcp.rs`, read with `steno_core::read_bounded_line`). A line of
+of `khairan mcp` (`crates/khairan-cli/src/mcp.rs`, read with `khairan_core::read_bounded_line`). A line of
 more than 1 MB (1,048,576 bytes) is answered with the error `-32600` and `id` `null`, and the next
 line is read; a line that is not JSON in UTF-8 is answered with `-32700`. A batch (a JSON array) is
 answered with a single `-32600` error and `id` `null`: MCP 2025-06-18 has no batches. A response from
@@ -3187,11 +3188,11 @@ or confidential meeting) is a tool result with `isError: true`. A successful too
 value as JSON text in `content` and in `structuredContent`, which is always an object: a list comes
 under a key (`{"actions": […]}`, `{"decisions": […]}`, `{"projects": […]}`). Each string argument of a tool call
 is at most 2,000 characters, refused beyond (the call answers an error, `isError: true`), and is read
-on a single line (`steno_core::checked_line`). Unknown arguments are ignored. The `from_ts` and
+on a single line (`khairan_core::checked_line`). Unknown arguments are ignored. The `from_ts` and
 `to_ts` of `get_transcript` are RFC 3339 timestamps with an offset; one that is given (not absent,
 `null` or empty) but does not parse is a tool error, never dropped.
 
-`steno mcp call <tool> --args <JSON>` runs one tool once, as a `tools/call` would: the tool must be
+`khairan mcp call <tool> --args <JSON>` runs one tool once, as a `tools/call` would: the tool must be
 one of `tools/list`, `--args` must be one JSON object (anything else, or JSON that does not parse,
 is refused), and its arguments go through the same bounds (2,000 characters per string, one line).
 Any refusal or tool failure exits with 1, the message on stderr, nothing on stdout.
@@ -3251,7 +3252,7 @@ public, is left out of the list before the page is cut, and `get_note` answers i
 unknown id: « note introuvable ». So is a note filed in a confidential project, even if its own flag
 were not set: both tools apply one rule (`Db::public_memo`, `MemoFilter::public_only`, set in Rust and never read from the API), in the query
 that pages the list. `search_meetings` never finds a note. `list_notes` reads the stored summaries
-(`MemoSummary.first_line`, no body). `steno mcp` does not migrate the database: on one the app has
+(`MemoSummary.first_line`, no body). `khairan mcp` does not migrate the database: on one the app has
 not opened since an update to schema `035` (bodies still in `memos`), or before the app's first
 start after it has filled the summaries (`runtime` key `memo_summaries_indexed` missing), both
 tools read the bodies instead, and answer the same. The server's `instructions` and both tools'
@@ -3281,7 +3282,7 @@ write denials always apply, and `builtin_read_tools`, `allowed_tool_exceptions`,
 recognized as a read ([adapters](adapters.md)). A missing file is the built-in policy, without a log line.
 
 **The policy file of a run**: written by the core for each agent run (JSON, readable by its user
-only, in the run's folder), and read by `steno policy-hook <file>` on each tool call (`ReadOnlyPolicy::read_from`):
+only, in the run's folder), and read by `khairan policy-hook <file>` on each tool call (`ReadOnlyPolicy::read_from`):
 at most 8 MB. Unknown fields are ignored (it is written by the same Sténo). A file that is missing,
 over 8 MB or not valid JSON refuses the tool call (exit code 2).
 

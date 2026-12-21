@@ -17,7 +17,7 @@ Linux).
 
 | Variable | Read by | Default | Effect |
 |---|---|---|---|
-| `RUST_LOG` | app, CLI | `info` (app), `warn` (CLI) | Log detail (`debug`, `trace`, or per module, e.g. `steno_core=debug`). The app writes to `logs/khairan.log` in the data folder; the CLI to stderr. |
+| `RUST_LOG` | app, CLI | `info` (app), `warn` (CLI) | Log detail (`debug`, `trace`, or per module, e.g. `khairan_core=debug`). The app writes to `logs/khairan.log` in the data folder; the CLI to stderr. |
 | `KHAIRAN_AUDIO_DEBUG` | both sidecars | off | Verbose sidecar logs, copied into `khairan.log` only when `RUST_LOG` allows `debug`. These lines hold transcript words and call window titles: leave it off before attaching logs to a bug report. macOS: any value turns it on; Linux: `1`. |
 | `KHAIRAN_HOME` | core (app, CLI), Linux sidecar | unset | Moves everything Sténo keeps: the data folder becomes `$KHAIRAN_HOME` (database, backups, logs, run folders, `policy.toml`, `agent/` overrides), the cache (meeting audio) becomes `$KHAIRAN_HOME/cache`, and on Linux the speech models (`$KHAIRAN_HOME/models`) and `calendars.txt` follow. The macOS sidecar keeps its models where they are (see `KHAIRAN_MODELS_DIR`). Used for tests and to keep a separate profile. |
 | `KHAIRAN_MODELS_DIR` | both sidecars | Linux: `$KHAIRAN_HOME/models`, else `~/.local/share/Khairan/models` (or `Steno/models` when only Sténo 1.x's folder exists; `%LOCALAPPDATA%\Khairan\models` on Windows); macOS: FluidAudio's own cache | Folder of the speech models. |
@@ -33,12 +33,12 @@ Linux).
 
 | Variable | Read by | Default | Effect |
 |---|---|---|---|
-| `KHAIRAN_SIDECAR` | app, `steno serve` | `khairan-audio` next to the executable, else on the `PATH` (app); none (`steno serve`) | Command that replaces the audio sidecar, split on spaces, e.g. `steno replay fixtures/daily-45min.jsonl --speed 20` (`make dev`, `make serve`). Read by release builds too. |
-| `KHAIRAN_SERVE_TOKEN` | `steno serve` | random | API token of the HTTP backend (32 characters at least); used by the end-to-end tests. |
+| `KHAIRAN_SIDECAR` | app, `khairan serve` | `khairan-audio` next to the executable, else on the `PATH` (app); none (`khairan serve`) | Command that replaces the audio sidecar, split on spaces, e.g. `khairan replay fixtures/daily-45min.jsonl --speed 20` (`make dev`, `make serve`). Read by release builds too. |
+| `KHAIRAN_SERVE_TOKEN` | `khairan serve` | random | API token of the HTTP backend (32 characters at least); used by the end-to-end tests. |
 | `KHAIRAN_LLM` | core, development builds only | `khairan-llm` next to the program | Path of the local AI helper. A release build ignores it. |
 | `KHAIRAN_LLM_DEBUG` | `khairan-llm` | off | Any value keeps llama.cpp's own logs (silenced otherwise). |
 | `KHAIRAN_SUDO` | `scripts/install.sh` | `sudo` | Command used for `apt` on Linux. "Install" in the app sets it to `pkexec`, which asks for the password graphically. |
-| `APP_DIR`, `BIN_DIR` | `scripts/install.sh` | `/Applications`, `~/.local/bin` | Where the macOS install puts `Steno.app` and the `steno` CLI. |
+| `APP_DIR`, `BIN_DIR` | `scripts/install.sh` | `/Applications`, `~/.local/bin` | Where the macOS install puts `Khairan.app` and the `khairan` CLI. |
 | `KHAIRAN_RELEASE_KEY` | `scripts/sign-release.sh` | `git config user.signingkey` | Key that signs a release's `SHA256SUMS` (`RELEASING.md`). |
 
 Test-only variables (`KHAIRAN_LLM_TEST_MODEL`, `KHAIRAN_EVAL_*`, `KHAIRAN_ACCEPTANCE_CHILD`,

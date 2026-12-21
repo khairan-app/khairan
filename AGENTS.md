@@ -10,7 +10,7 @@ people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not tha
 
 > **Asked to install Sténo for a user** (not to work on its code)? Follow
 > `README.md` → Installation → "Step by step, for scripts and AI agents": prerequisites check,
-> `scripts/install.sh`, then `steno doctor`. Build from source only when no prebuilt package
+> `scripts/install.sh`, then `khairan doctor`. Build from source only when no prebuilt package
 > fits the machine.
 
 ## The project in brief
@@ -32,7 +32,7 @@ see *Language* below.
 |---|---|---|
 | `crates/khairan-core` | Rust | core: SQLite, job queue, wake word, echo filter, agent adapters, read-only policy, API (`api.rs`) |
 | `crates/khairan-protocol` | Rust | wire types of the sidecar protocol (`docs/contracts.md` §2), shared by the core and the Rust sidecars |
-| `crates/khairan-cli` | Rust | `steno` CLI (ask, doctor, mcp, serve, replay, simulate…) |
+| `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
 | `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
@@ -50,7 +50,7 @@ make test                         # everything: Rust, Swift, Vitest, Playwright
 cargo test --workspace            # Rust (needs `make sidecar-placeholder` and `app/ui/dist`, see make test-rust)
 cargo test -p khairan-core <filter> # one core test
 cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest
-cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via steno serve)
+cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan serve)
 cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings   # lints (as CI)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps                         # rustdoc (as CI)
@@ -86,7 +86,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 2. **Sténo never publishes anything.** The user's agent only reads (`policy/`,
    `agent/policy.toml`, the `policy-hook` command). **Exception, for Antigravity only** (experimental,
    1.5.29): it can write files on the computer although Sténo asks for read-only, the interface and
-   `steno doctor` warn when it is chosen, and no other agent is exempt (`docs/decisions.md`, D-008).
+   `khairan doctor` warn when it is chosen, and no other agent is exempt (`docs/decisions.md`, D-008).
    **Exception, for query tools**: a ticked connector's tool named as a query (`execute_query`,
    `query`, `sql`…) runs without Sténo reading the query, so a server that lets a query write is
    not detected (D-012).
@@ -100,10 +100,10 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    confidential note on request: `docs/decisions.md`, D-001, D-016).
 4. **Listening never starts or stops on its own** (the end of a call does not stop it).
 5. **The core is the only writer to the database.** Every write goes through `khairan-core`;
-   no other code writes SQL. The `steno` CLI embeds the same core: `ask` and `jobs --run` queue
+   no other code writes SQL. The `khairan` CLI embeds the same core: `ask` and `jobs --run` queue
    jobs and run them only when the app is not running (heartbeat, `docs/contracts.md` §1);
    `init`, `settings import`, `import` and `meetings delete` write through the core's methods
-   whether the app runs or not; `steno mcp` opens the database read-only.
+   whether the app runs or not; `khairan mcp` opens the database read-only.
 
 ## Conventions
 
@@ -232,7 +232,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   followed by a non-ASCII character (`"$TAG…"`) is read as part of the name and fails under
   `set -u`. Write `${TAG}…`.
 - Memory on macOS: each webview is a separate WebKit process (`com.apple.WebKit.WebContent`,
-  plus `GPU` and `Networking`) whose parent is launchd, not Steno.app, and a hidden window keeps
+  plus `GPU` and `Networking`) whose parent is launchd, not Khairan.app, and a hidden window keeps
   its webview and the whole interface in memory. `ps` RSS misses those processes and counts
   shared pages twice: measure with `footprint` (`docs/spikes.md`, S5); `launchctl print
   pid/<khairan-app pid>` lists Sténo's own WebKit processes, and a window covered by others is not

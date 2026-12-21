@@ -12,7 +12,7 @@ public API, every 6 hours) and offer to install it:
   Mac, `apt` on Linux);
 - **build from source** (`make install`): the app moves the clone to the tag, checks its
   signature, then runs `make install`. If the build is blocked (missing tools), it offers the
-  prebuilt package instead, after the user confirms (`steno update --install --prebuilt`).
+  prebuilt package instead, after the user confirms (`khairan update --install --prebuilt`).
 
 ## Steps
 
@@ -98,8 +98,8 @@ public API, every 6 hours) and offer to install it:
    ```sh
    fixtures/data-folders/generate.sh v0.5.0
    ```
-   The script builds the tagged `steno` CLI and plays a made-up scenario with it (sample
-   meeting, confidential meeting, project, settings, `.steno` export); the result goes to
+   The script builds the tagged `khairan` CLI and plays a made-up scenario with it (sample
+   meeting, confidential meeting, project, settings, `.khairan` export); the result goes to
    `fixtures/data-folders/v0.5.0/`. `crates/khairan-cli/tests/data_folders.rs` opens every such
    folder with the current core, so a later change that loses data written by this version
    fails CI. A folder is never regenerated: it stands for what that version's users have on
@@ -109,7 +109,7 @@ public API, every 6 hours) and offer to install it:
 
 The workflow can also build `Khairan-X.Y.Z-windows-x64-setup.exe`, a per-user NSIS installer
 (`app/src-tauri/tauri.windows.conf.json`; issue #971) that installs into
-`%LOCALAPPDATA%\Programs\Steno`, outside Sténo's data folder (`app/src-tauri/windows/installer-hooks.nsh`). Its `windows` job is **off**: it runs only
+`%LOCALAPPDATA%\Programs\Khairan`, outside Sténo's data folder (`app/src-tauri/windows/installer-hooks.nsh`). Its `windows` job is **off**: it runs only
 when the repository variable `WINDOWS_RELEASE` is `true`. Releases go on without it meanwhile,
 exactly as described above. The installer carries **no Authenticode signature**
 (`docs/decisions.md`, D-005): like the other packages, it is attested and listed in the signed

@@ -5,8 +5,10 @@ and the **cache folder**. `KHAIRAN_HOME` moves both (the cache becomes `$KHAIRAN
 
 | | macOS | Linux | Windows (not supported yet, #946) |
 |---|---|---|---|
-| Data folder | `~/Library/Application Support/Steno/` | `~/.local/share/Steno/` | `%LOCALAPPDATA%\Steno\` |
-| Cache folder | `~/Library/Caches/Steno/` | `~/.cache/Steno/` | `%LOCALAPPDATA%\Steno\cache\` |
+| Data folder | `~/Library/Application Support/Khairan/` | `~/.local/share/Khairan/` | `%LOCALAPPDATA%\Khairan\` |
+| Cache folder | `~/Library/Caches/Khairan/` | `~/.cache/Khairan/` | `%LOCALAPPDATA%\Khairan\cache\` |
+
+A folder named `Steno` that Sténo 1.x created keeps being used as long as no `Khairan` folder exists.
 
 The data folder, the cache folder and their `runs/`, `backups/` and `logs/` folders are readable
 by your account only (mode 700). On Windows they get an access list of their own, which every
@@ -56,7 +58,7 @@ version and edit it, rather than starting from an empty file.
 ## Outside these folders
 
 - The app and the CLI: see README → Installation.
-- Starting at login: `~/Library/LaunchAgents/Steno.plist` (macOS), `~/.config/autostart/Steno.desktop` (Linux).
-- `steno skill install` copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and registers the MCP server in your agent CLIs' own configuration ([`docs/adapters.md`](adapters.md#sténo-in-the-users-agent-steno-skill-install)).
+- Starting at login: `~/Library/LaunchAgents/Khairan.plist` (macOS), `~/.config/autostart/Khairan.desktop` (Linux).
+- `khairan skill install` copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and registers the MCP server in your agent CLIs' own configuration ([`docs/adapters.md`](adapters.md#sténo-in-the-users-agent-khairan-skill-install)).
 - The automatic export, when turned on, writes `<meeting id>.md` files to the folder you chose.
 - Your agent CLIs keep their own session history (for Claude Code `~/.claude/projects/`, for Codex `~/.codex/sessions/`); Sténo removes a deleted meeting's sessions there for these two only.
