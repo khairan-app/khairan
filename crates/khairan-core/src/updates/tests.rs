@@ -243,6 +243,11 @@ fn committed_main_ruleset_requires_the_aggregate_ci_check() {
     }
     let tags: serde_json::Value = serde_json::from_str(include_str!("../../../../.github/rulesets/tags.json")).unwrap();
     assert_eq!(tags["target"], "tag");
+    // The 1.2.x bridge branch (D-019) is protected like main: pull request, green CI, signed
+    // commits, linear history.
+    let bridge: serde_json::Value = serde_json::from_str(include_str!("../../../../.github/rulesets/release-1.2.json")).unwrap();
+    assert_eq!(bridge["conditions"]["ref_name"]["include"], serde_json::json!(["refs/heads/release/1.2"]));
+    assert_eq!((&bridge["rules"], &bridge["bypass_actors"], &bridge["target"]), (&main["rules"], &main["bypass_actors"], &main["target"]));
 }
 
 #[test]
