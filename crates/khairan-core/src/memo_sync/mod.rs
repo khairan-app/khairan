@@ -11,3 +11,7 @@ pub(crate) mod format;
 #[cfg(test)]
 #[path = "format_tests.rs"]
 mod format_tests;
+pub(crate) mod plan;
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod plan_tests;

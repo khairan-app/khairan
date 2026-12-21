@@ -125,7 +125,10 @@ fn a_reference_last_written_is_kept_a_new_one_is_neutralized() {
     assert_eq!(keep_known_references("![plan](steno:file/3)", &known), "plan");
     let known: HashSet<String> = ["steno:file/3".to_string()].into();
     assert_eq!(keep_known_references("![plan](steno:file/3) [x](steno:note/9)", &known), "![plan](steno:file/3) x");
-    assert_eq!(addresses("[A](steno:note/12) ![p](steno:file/3) [A](steno:note/12) `[c](steno:note/4)`"), vec!["steno:file/3", "steno:note/12"]);
+    assert_eq!(
+        addresses("[A](steno:note/12) ![p](steno:file/3) [A](steno:note/12) `[c](steno:note/4)`"),
+        vec!["steno:file/3", "steno:note/12"]
+    );
 }
 
 #[test]

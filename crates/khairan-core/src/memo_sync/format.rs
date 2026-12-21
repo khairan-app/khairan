@@ -272,7 +272,7 @@ pub(crate) fn keep_known_references(body: &str, known: &HashSet<String>) -> Stri
     // is seen and neutralized too; the marks are put back at the end, the last ones first.
     let mut kept: Vec<String> = Vec::new();
     let mut out = body.to_string();
-    let mut mark = |span: &str, kept: &mut Vec<String>| {
+    let mark = |span: &str, kept: &mut Vec<String>| {
         kept.push(span.to_string());
         format!("{MARK_OPEN}{}{MARK_CLOSE}", kept.len() - 1)
     };
@@ -283,7 +283,9 @@ pub(crate) fn keep_known_references(body: &str, known: &HashSet<String>) -> Stri
             break;
         }
         let src = out.clone();
-        out = rewrite_references(&src, |r| if known.contains(&address(&r.link)) { mark(&src[r.span.clone()], &mut kept) } else { r.label.clone() });
+        out = rewrite_references(&src, |r| {
+            if known.contains(&address(&r.link)) { mark(&src[r.span.clone()], &mut kept) } else { r.label.clone() }
+        });
         let src = out.clone();
         out = rewrite_file_references(&src, |r| {
             if known.contains(&format!("steno:file/{}", r.link)) { mark(&src[r.span.clone()], &mut kept) } else { r.label.clone() }

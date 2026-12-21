@@ -1931,13 +1931,16 @@ fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
 
 fn sync_note(db: &Db, title: &str, project: Option<i64>, folder: Option<i64>) -> i64 {
     let m = db
-        .insert_memo_in(&super::memos::NewMemo { title, body: "Texte de la note", project_id: project, confidential: false, source: "typed" }, folder)
+        .insert_memo_in(
+            &memos::NewMemo { title, body: "Texte de la note", project_id: project, confidential: false, source: "typed" },
+            folder,
+        )
         .unwrap();
     m.memo.id
 }
 
-fn sync_row(memo_id: i64, link_id: i64, rel: &str, revision: i64) -> super::memo_sync::SyncRow {
-    super::memo_sync::SyncRow {
+fn sync_row(memo_id: i64, link_id: i64, rel: &str, revision: i64) -> memo_sync::SyncRow {
+    memo_sync::SyncRow {
         memo_id,
         link_id,
         rel_path: Some(rel.into()),

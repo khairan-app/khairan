@@ -178,7 +178,9 @@ impl Db {
 
     /// The link `id`, if it exists.
     pub(crate) fn sync_link(&self, id: i64) -> Result<Option<LinkRow>> {
-        self.with(|c| c.prepare_cached(&format!("SELECT {LINK_COLS} FROM memo_sync_links WHERE id=?1"))?.query_row([id], link_row).optional())
+        self.with(|c| {
+            c.prepare_cached(&format!("SELECT {LINK_COLS} FROM memo_sync_links WHERE id=?1"))?.query_row([id], link_row).optional()
+        })
     }
 
     /// Sets a link's state, its count of files waiting for the user, its error and the file errors
@@ -326,7 +328,8 @@ impl Db {
                  AND NOT EXISTS (SELECT 1 FROM memo_sync_files s WHERE s.memo_id = m.id) ORDER BY o.memo_id",
                 in_scope("m")
             ))?;
-            let rows = st.query_map(params![link.project_id, link.folder_id, json], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            let rows =
+                st.query_map(params![link.project_id, link.folder_id, json], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
             rows.collect()
         })
     }
