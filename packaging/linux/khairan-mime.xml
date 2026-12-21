@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- MIME type of the meetings shared as `.steno` files (docs/contracts.md §5, ".steno files"):
-     installed in mime/packages/ (`make install`, the .deb), then `update-mime-database`. The
-     desktop entry declares `MimeType=application/x-steno;`, so a double-click opens Sténo. -->
+<!-- MIME types of the meetings and projects shared as files (docs/contracts.md §5): `.khairan`,
+     and `.steno` as written by Sténo 1.x. Installed in mime/packages/ (`make install`, the .deb),
+     then `update-mime-database`. The desktop entries declare both types, so a double-click on
+     either file opens Khairan (`opened.rs` tests keep them in step). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-khairan">
     <comment>Khairan file</comment>
