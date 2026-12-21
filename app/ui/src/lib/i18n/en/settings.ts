@@ -516,6 +516,16 @@ const en: Record<string, string> = {
   'Fichiers stockés sur cet ordinateur dans le dossier des données. Jamais inclus dans les sauvegardes automatiques.': 'Files stored on this computer in the data folder. Never included in automatic backups.',
   'Calcul…': 'Calculating…',
   'Aucune pièce jointe (0 o)': 'No attachment (0 B)',
+  'Commande « khairan » dans le Terminal': '“khairan” command in the Terminal',
+  'Installé depuis le .dmg, Khairan contient sa commande « khairan » sans l’ajouter au Terminal. Un lien dans ~/.local/bin la rend disponible (khairan doctor, khairan ask…).':
+    'Installed from the .dmg, Khairan contains its “khairan” command without adding it to the Terminal. A link in ~/.local/bin makes it available (khairan doctor, khairan ask…).',
+  '{link} existe déjà et n’est pas la commande de Khairan : rien n’a été remplacé. Supprimez ou renommez ce fichier, puis réessayez.':
+    '{link} already exists and is not Khairan’s command: nothing was replaced. Delete or rename that file, then try again.',
+  'Commande disponible : {link} → {target}': 'Command available: {link} → {target}',
+  '~/.local/bin n’est pas dans le PATH de votre shell : ajoutez cette ligne à {profile}, puis ouvrez un nouveau Terminal.':
+    '~/.local/bin is not in your shell’s PATH: add this line to {profile}, then open a new Terminal.',
+  'Création du lien…': 'Creating the link…',
+  'Rendre disponible': 'Make available',
   '{count} · {size}': '{count} · {size}',
   '{n} fichier': '{n} file',
   '{n} fichiers': '{n} files',

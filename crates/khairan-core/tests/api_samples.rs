@@ -16,7 +16,7 @@
 // The `json!` of the type samples is past the default depth (128).
 #![recursion_limit = "256"]
 
-use khairan_core::agents::skill::{McpTarget, SkillStatus, SkillTarget};
+use khairan_core::agents::skill::{CliLink, McpTarget, SkillStatus, SkillTarget};
 use khairan_core::agents::{AgentInfo, Capabilities, ModelInfo, Support};
 use khairan_core::context::{ContextFile, JobFailure, MeetingContext};
 use khairan_core::core::{AgentCapabilities, BulkOutcome, SkipReason, Skipped};
@@ -666,6 +666,17 @@ fn skill_status(full: bool) -> SkillStatus {
             .collect(),
         manual: list(full, "opencode".into()),
         cli: full.then(|| "/srv/nova/bin/steno".into()),
+        offer_cli_link: full,
+    }
+}
+
+fn cli_link(full: bool) -> CliLink {
+    CliLink {
+        state: if full { "created" } else { "conflict" }.into(),
+        link: "/srv/nova/.local/bin/khairan".into(),
+        target: "/srv/nova/Khairan.app/Contents/MacOS/khairan".into(),
+        path_line: some(r#"export PATH="$HOME/.local/bin:$PATH""#).filter(|_| full),
+        profile: some("~/.zprofile").filter(|_| full),
     }
 }
 
@@ -891,6 +902,7 @@ fn system_samples() -> Value {
         "ReportTemplate": json!([template]),
         "TemplateDraft": json!([draft]),
         "SkillStatus": pair(skill_status(true), skill_status(false)),
+        "CliLink": pair(cli_link(true), cli_link(false)),
         "Participant": pair(participant(true), participant(false)),
         "PrepAnswer": json!([PrepAnswer { question: "Qui présente ?".into(), answer: "Sacha".into() }]),
         "CalendarAttendee": pair(attendee(true), attendee(false)),

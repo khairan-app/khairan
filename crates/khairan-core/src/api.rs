@@ -177,6 +177,7 @@ pub const COMMANDS: &[&str] = &[
     "template_from_example",
     "steno_skill_status",
     "install_steno_skill",
+    "link_cli",
     "report_now",
     "retry_with_agent",
     "get_update_status",
@@ -596,6 +597,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "list_report_templates" => ok(core.report_templates()),
         "steno_skill_status" => ok(core.steno_skill_status().await),
         "install_steno_skill" => ok(core.install_steno_skill().await.map_err(e)?),
+        "link_cli" => ok(core.link_cli().await.map_err(e)?),
         "template_from_example" => ok(core.template_from_example(&a.s("example")?).await.map_err(e)?),
         "report_now" => ok(core.report_now(&a.s("id")?).map_err(e)?),
         "retry_with_agent" => ok(core.retry_with_agent(&a.s("id")?, &a.s("agent")?).await.map_err(e)?),
@@ -962,6 +964,8 @@ mod tests {
         // Écrivent dans la configuration des agents de l'utilisateur.
         "install_steno_skill",
         "steno_skill_status",
+        // Writes ~/.local/bin/khairan.
+        "link_cli",
         // Asks GitHub for the latest release (curl, up to 20 s offline).
         "check_update",
     ];

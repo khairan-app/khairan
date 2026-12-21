@@ -1624,11 +1624,20 @@ test('Khairan dans votre agent : la raison d’un échec de déclaration du serv
 test('Khairan dans votre agent : un serveur MCP qui lance une ancienne CLI est réparé, OpenCode à la main', async ({ page }) => {
   await page.goto('/?mcpStale#/settings?section=agent');
   await expect(page.getByText('déclaré avec une autre commande')).toBeVisible();
-  await expect(page.getByText('Il lance « /opt/old/steno mcp » au lieu de « ~/.local/bin/steno mcp »')).toBeVisible();
+  await expect(page.getByText('Il lance « /opt/old/steno mcp » au lieu de « ~/.local/bin/khairan mcp »')).toBeVisible();
   await expect(page.getByText('à ajouter à la main')).toBeVisible();
   await page.getByRole('button', { name: 'Mettre à jour', exact: true }).click();
   await expect(page.getByText('déclaré avec une autre commande')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Installé', exact: true })).toBeDisabled();
+});
+
+test('Khairan dans votre agent : installé depuis le .dmg, la commande « khairan » est rendue disponible dans le Terminal', async ({ page }) => {
+  await page.goto('/?bundledCli#/settings?section=agent');
+  await expect(page.getByText('Commande « khairan » dans le Terminal', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Rendre disponible', exact: true }).click();
+  await expect(page.getByText('Commande disponible : ~/.local/bin/khairan → /Applications/Khairan.app/Contents/MacOS/khairan')).toBeVisible();
+  await expect(page.getByText('export PATH="$HOME/.local/bin:$PATH"', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rendre disponible', exact: true })).toBeHidden();
 });
 
 test.describe('projets', () => {

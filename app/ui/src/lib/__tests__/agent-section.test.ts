@@ -1,10 +1,10 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentInfo, Settings } from '../types';
+import type { AgentInfo, CliLink, Settings, SkillStatus } from '../types';
 import { createMockBackend } from '../mock';
 import AgentSection from '../../routes/settings/AgentSection.svelte';
 
-const mocks = vi.hoisted(() => ({ detectAgents: vi.fn() }));
+const mocks = vi.hoisted(() => ({ detectAgents: vi.fn(), stenoSkillStatus: vi.fn(), linkCli: vi.fn() }));
 vi.mock('../api', () => ({
   isTauri: false,
   // Every other call answers nothing: the agent list only needs the detection.
@@ -53,5 +53,55 @@ describe('Settings → AI agent with an agent CLI that does not start', () => {
     expect(row('claude-code').querySelector('.badge.err')?.textContent).toBe('Erreur');
     expect(row('codex').textContent).toContain('Installé');
     expect(row('codex').querySelector('.badge.err')).toBeNull();
+  });
+});
+
+describe('Settings → AI agent, installed from the .dmg (macOS)', () => {
+  const bundled: SkillStatus = {
+    targets: [],
+    mcp: [{ agent: 'Claude Code', registered: false }],
+    manual: [],
+    cli: '/Applications/Khairan.app/Contents/MacOS/khairan',
+    offer_cli_link: true,
+  };
+  const link = '/Users/camille/.local/bin/khairan';
+
+  it('makes the bundled command available in the Terminal and says what to add to the PATH', async () => {
+    mocks.detectAgents.mockResolvedValue(agents);
+    mocks.stenoSkillStatus.mockResolvedValueOnce(bundled).mockResolvedValue({ ...bundled, cli: link, offer_cli_link: false });
+    const created: CliLink = { state: 'created', link, target: bundled.cli!, path_line: 'export PATH="$HOME/.local/bin:$PATH"', profile: '~/.zprofile' };
+    mocks.linkCli.mockResolvedValue(created);
+    component = mount(AgentSection, { target, props: { settings: structuredClone(settings) } });
+    await settle();
+
+    const button = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Rendre disponible')!;
+    expect(button).toBeTruthy();
+    button.click();
+    await settle();
+    expect(mocks.linkCli).toHaveBeenCalledOnce();
+    expect(target.textContent).toContain(`Commande disponible : ${link} → ${bundled.cli}`);
+    expect(target.textContent).toContain('ajoutez cette ligne à ~/.zprofile');
+    expect(target.querySelector('code')?.textContent).toBe('export PATH="$HOME/.local/bin:$PATH"');
+    expect([...target.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Rendre disponible')).toBe(false);
+  });
+
+  it('reports a file already in the way and keeps the button', async () => {
+    mocks.detectAgents.mockResolvedValue(agents);
+    mocks.stenoSkillStatus.mockResolvedValue(bundled);
+    mocks.linkCli.mockResolvedValue({ state: 'conflict', link, target: bundled.cli! } satisfies CliLink);
+    component = mount(AgentSection, { target, props: { settings: structuredClone(settings) } });
+    await settle();
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Rendre disponible')!.click();
+    await settle();
+    expect(target.textContent).toContain(`${link} existe déjà et n’est pas la commande de Khairan`);
+    expect([...target.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Rendre disponible')).toBe(true);
+  });
+
+  it('offers nothing when the terminal already has the command', async () => {
+    mocks.detectAgents.mockResolvedValue(agents);
+    mocks.stenoSkillStatus.mockResolvedValue({ ...bundled, cli: link, offer_cli_link: false });
+    component = mount(AgentSection, { target, props: { settings: structuredClone(settings) } });
+    await settle();
+    expect(target.textContent).not.toContain('Commande « khairan » dans le Terminal');
   });
 });

@@ -327,6 +327,12 @@ impl Core {
         Ok(st)
     }
 
+    /// macOS: makes the CLI bundled in `Khairan.app` available in the terminal
+    /// (`~/.local/bin/khairan`), see [`agents::skill::link_cli`].
+    pub async fn link_cli(&self) -> Result<agents::skill::CliLink> {
+        agents::skill::link_cli().await
+    }
+
     /// Propose un format de compte rendu à partir d'un exemple collé (non enregistré).
     pub async fn template_from_example(&self, example: &str) -> Result<crate::report::TemplateDraft> {
         self.inner.require_agent_features()?;

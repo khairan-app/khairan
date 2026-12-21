@@ -7,7 +7,7 @@ import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
   MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
-  ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
+  ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
@@ -34,6 +34,8 @@ import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote
 // Skill « Khairan » simulé : pas encore installé.
 // `?mcpStale`: Claude Code runs a former `steno` (moved or deleted), and OpenCode is present.
 const mcpStale = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mcpStale');
+// `?bundledCli`: installed from the .dmg, the only `khairan` is the one inside Khairan.app (macOS).
+const bundledCli = typeof location !== 'undefined' && new URLSearchParams(location.search).has('bundledCli');
 const skillStatus: SkillStatus = {
   targets: [
     { agents: 'Claude Code', path: '~/.claude/skills/steno', state: 'missing' },
@@ -41,7 +43,8 @@ const skillStatus: SkillStatus = {
   ],
   mcp: [mcpStale ? { agent: 'Claude Code', registered: false, stale: '/opt/old/steno mcp' } : { agent: 'Claude Code', registered: false }],
   manual: mcpStale ? ['OpenCode'] : [],
-  cli: '~/.local/bin/steno',
+  cli: bundledCli ? '/Applications/Khairan.app/Contents/MacOS/khairan' : '~/.local/bin/khairan',
+  offer_cli_link: bundledCli,
 };
 
 // Réglages simulés conservés dans l'onglet (rechargement de la page) ; jamais requis.
@@ -4414,6 +4417,13 @@ export function createMockBackend(): Backend {
         if (!fail) m.stale = undefined;
       }
       return clone(skillStatus);
+    },
+    link_cli: (): CliLink => {
+      const target = '/Applications/Khairan.app/Contents/MacOS/khairan';
+      skillStatus.cli = '~/.local/bin/khairan';
+      skillStatus.offer_cli_link = false;
+      // A login shell without ~/.local/bin in its PATH: the line to add.
+      return { state: 'created', link: '~/.local/bin/khairan', target, path_line: 'export PATH="$HOME/.local/bin:$PATH"', profile: '~/.zprofile' };
     },
     template_from_example: (a) => {
       requireAgentFeatures();

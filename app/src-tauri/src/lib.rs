@@ -683,6 +683,7 @@ pub fn run() {
             commands::template_from_example,
             commands::steno_skill_status,
             commands::install_steno_skill,
+            commands::link_cli,
             commands::report_now,
             commands::retry_with_agent,
             commands::get_update_status,

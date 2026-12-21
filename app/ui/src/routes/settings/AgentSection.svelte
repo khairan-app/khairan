@@ -4,7 +4,7 @@
   import { api } from '../../lib/api';
   import { TIER_ROWS, agentName, isFeaturedAgent, retargetTier, sortAgents, toolBudgetUnenforced } from '../../lib/agents';
   import { modelLists } from '../../lib/models.svelte';
-  import type { AgentInfo, Settings, SkillStatus, TestAgentResult } from '../../lib/types';
+  import type { AgentInfo, CliLink, Settings, SkillStatus, TestAgentResult } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import AgentLogo from '../../lib/components/AgentLogo.svelte';
   import DiskReadWarning from '../../lib/components/DiskReadWarning.svelte';
@@ -51,6 +51,21 @@
       toastError(e);
     } finally {
       installing = false;
+    }
+  }
+
+  // macOS, installed from the .dmg: the `khairan` command is only inside Khairan.app.
+  let cliLink = $state<CliLink | null>(null);
+  let linking = $state(false);
+  async function linkCli() {
+    linking = true;
+    try {
+      cliLink = await api.linkCli();
+      if (cliLink.state !== 'conflict') skill = await api.stenoSkillStatus();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      linking = false;
     }
   }
 
@@ -232,6 +247,27 @@
       <p class="faint small">{t('Vérification…')}</p>
     {/if}
 </SettingsRow>
+
+{#if skill?.offer_cli_link || cliLink}
+<SettingsRow label={t('Commande « khairan » dans le Terminal')} hint={t('Installé depuis le .dmg, Khairan contient sa commande « khairan » sans l’ajouter au Terminal. Un lien dans ~/.local/bin la rend disponible (khairan doctor, khairan ask…).')}>
+    {#if cliLink}
+      {#if cliLink.state === 'conflict'}
+        <p class="warnline small" role="status">{t('{link} existe déjà et n’est pas la commande de Khairan : rien n’a été remplacé. Supprimez ou renommez ce fichier, puis réessayez.', { link: cliLink.link })}</p>
+      {:else}
+        <p class="small" role="status">{t('Commande disponible : {link} → {target}', { link: cliLink.link, target: cliLink.target })}</p>
+      {/if}
+      {#if cliLink.path_line && cliLink.profile}
+        <p class="warnline small" role="status">{t('~/.local/bin n’est pas dans le PATH de votre shell : ajoutez cette ligne à {profile}, puis ouvrez un nouveau Terminal.', { profile: cliLink.profile })}</p>
+        <p class="small"><code>{cliLink.path_line}</code></p>
+      {/if}
+    {/if}
+    {#if !cliLink || cliLink.state === 'conflict'}
+      <div class="row acts">
+        <button class="btn sm" onclick={linkCli} disabled={linking}>{linking ? t('Création du lien…') : t('Rendre disponible')}</button>
+      </div>
+    {/if}
+</SettingsRow>
+{/if}
 
 <SettingsRow label={t('Clé API')}>
     <label class="check toggle"><span>{t('Autoriser l’utilisation d’une clé API')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.agent.allow_api_key} /></label>
