@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -1599,6 +1599,28 @@ export function createMockBackend(): Backend {
   // --- Note folders (#1221), with the core's checks and messages (`db::memo_folders`) ---
   type MockFolder = Omit<MemoFolder, 'notes' | 'total'>;
   let memoFolders: MockFolder[] = [];
+  // --- Links with a folder on disk (#1245): one made-up vault linked to the project « CYGNE » ---
+  let memoSyncLinks: MemoSyncLink[] = [
+    {
+      id: 1, project_id: 1, folder_id: null, dir: '/home/demo/Coffre', state: 'active', last_sync_at: seedDay(0),
+      last_error: null, files: 4, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: true,
+    },
+  ];
+  let nextSyncLinkId = 2;
+  const findSyncLink = (id: unknown) => {
+    const l = memoSyncLinks.find((x) => x.id === Number(id));
+    if (!l) throw 'Dossier synchronisé introuvable.';
+    return l;
+  };
+  const syncDirFree = (dir: unknown) => {
+    const d = String(dir ?? '').trim().replace(/\/+$/, '');
+    if (!d.startsWith('/')) throw 'Le chemin du dossier doit être absolu.';
+    for (const l of memoSyncLinks) {
+      if (l.dir === d) throw 'Ce dossier est déjà synchronisé.';
+      if (d.startsWith(`${l.dir}/`) || l.dir.startsWith(`${d}/`)) throw 'Ce dossier est dans un dossier déjà synchronisé, ou en contient un.';
+    }
+    return d;
+  };
   let nextFolderId = 1;
   const MAX_FOLDER_DEPTH = 24;
   const MAX_FOLDER_NAME = 200;
@@ -1626,6 +1648,12 @@ export function createMockBackend(): Backend {
   const folderSubtree = (id: number): number[] => {
     const out = [id];
     for (let i = 0; i < out.length; i++) for (const f of memoFolders) if (f.parent_id === out[i]) out.push(f.id);
+    return out;
+  };
+  /** The folders above `id`, its parent first. */
+  const folderAncestors = (id: number): number[] => {
+    const out: number[] = [];
+    for (let f = findFolder(id); f.parent_id !== null && out.length < MAX_FOLDER_DEPTH; f = findFolder(f.parent_id)) out.push(f.parent_id);
     return out;
   };
   /** How deep a folder is: 1 at a root. */
@@ -2683,6 +2711,60 @@ export function createMockBackend(): Backend {
       }
       emit('steno://memos', MANY_MEMOS);
       return folderView(f);
+    },
+    inspect_memo_sync_folder: (a) => {
+      const dir = syncDirFree(a.dir);
+      return { dir, name: dir.split('/').pop() || dir, git: false, notes: 12, truncated: false };
+    },
+    link_memo_folder: (a) => {
+      const project = optId(a.projectId);
+      const folder = optId(a.folderId);
+      if ((project === null) === (folder === null)) throw 'Choisissez un projet ou un dossier de notes à synchroniser.';
+      const owner = folder !== null ? findFolder(folder).project_id : project;
+      if (owner !== null) {
+        const p = projects.find((x) => x.id === owner);
+        if (!p) throw 'Projet introuvable.';
+        if (p.confidential) throw 'Un projet confidentiel ne peut pas être synchronisé.';
+        if (p.archived) throw 'Ce projet est archivé.';
+      }
+      const scope = folder !== null ? new Set([...folderSubtree(folder), ...folderAncestors(folder)]) : null;
+      const taken = memoSyncLinks.some((l) =>
+        scope
+          ? (l.folder_id !== null && scope.has(l.folder_id)) || (l.project_id !== null && l.project_id === owner)
+          : l.project_id === project || (l.folder_id !== null && memoFolders.find((f) => f.id === l.folder_id)?.project_id === project),
+      );
+      if (taken) throw 'Ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un.';
+      const dir = syncDirFree(a.dir);
+      const link: MemoSyncLink = {
+        id: nextSyncLinkId++, project_id: project, folder_id: folder, dir, state: 'syncing', last_sync_at: null,
+        last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false,
+      };
+      memoSyncLinks.push(link);
+      emit('steno://memo-sync', clone(link));
+      // The first pass, in the background.
+      setTimeout(() => {
+        Object.assign(link, { state: 'active', last_sync_at: iso(new Date()), files: 12 });
+        emit('steno://memo-sync', clone(link));
+      }, 300);
+      return clone(link);
+    },
+    unlink_memo_folder: (a) => {
+      const l = findSyncLink(a.id);
+      memoSyncLinks = memoSyncLinks.filter((x) => x !== l);
+      return null;
+    },
+    list_memo_sync_links: () => clone(memoSyncLinks),
+    resume_memo_sync: (a) => {
+      const l = findSyncLink(a.id);
+      if (l.state === 'paused_deletions' && a.deletions !== 'trash' && a.deletions !== 'restore') {
+        throw 'Choisissez quoi faire des fichiers disparus.';
+      }
+      if (l.state === 'paused_confidential' && l.project_id !== null && projectConfidential(l.project_id)) {
+        throw 'Le projet est confidentiel : rien n’est écrit dans ce dossier.';
+      }
+      Object.assign(l, { state: 'active', pending_deletions: 0, last_sync_at: iso(new Date()) });
+      emit('steno://memo-sync', clone(l));
+      return clone(l);
     },
     delete_memo_folder: (a) => {
       const f = findFolder(a.id);
@@ -4809,6 +4891,7 @@ export function createMockBackend(): Backend {
       memos = [];
       trashedMemos = [];
       memoFolders = [];
+      memoSyncLinks = [];
       memoLinks.clear();
       searchIndex.clear();
       memoFiles = [];

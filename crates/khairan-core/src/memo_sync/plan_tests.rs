@@ -73,7 +73,15 @@ fn read(rel: &str, sha: &str, id: Option<i64>, body: &str) -> ReadFile {
 }
 
 fn snapshot(notes: Vec<ScopeNote>, rows: Vec<SyncRow>) -> Snapshot {
-    Snapshot { link: link(), notes, rows, folders: vec![], elsewhere: Default::default(), origins: Default::default() }
+    Snapshot {
+        link: link(),
+        notes,
+        rows,
+        folders: vec![],
+        elsewhere: Default::default(),
+        origins: Default::default(),
+        deletions_confirmed: false,
+    }
 }
 
 fn view(stats: Vec<DiskStat>) -> DiskView {
@@ -288,6 +296,11 @@ fn twenty_one_files_gone_out_of_a_hundred_pauses() {
     assert_eq!(p.pending_deletions, 21);
     assert_eq!(trashes(&p), 0);
     assert!(p.actions.is_empty());
+    // The user chose to trash them: the same pass goes on.
+    let s = Snapshot { deletions_confirmed: true, ..s };
+    let p = plan(&s, &d, &[], &Scope::All);
+    assert_eq!(p.pause, None);
+    assert_eq!(trashes(&p), 21);
 }
 
 #[test]

@@ -81,6 +81,18 @@ fn mtime_iso(ns: i64) -> Option<String> {
     jiff::Timestamp::from_nanosecond(i128::from(ns)).ok().map(crate::transcript_import::local_time)
 }
 
+/// Whether the note `id` may still be written, just before its file is renamed into place: a
+/// failed read writes nothing (it is logged, and the next pass tries again).
+fn writable_now(db: &crate::db::Db, id: i64) -> bool {
+    match db.memo_writable(id) {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!("notes sync: note {id} not checked before writing its file: {e:#}");
+            false
+        }
+    }
+}
+
 /// The body to render: without the fenced block of unknown keys an import put at its top
 /// (`memo_import`), when those keys are the file's own front matter now.
 fn rendered_body<'a>(body: &'a str, extras: &str) -> &'a str {
@@ -174,7 +186,7 @@ impl Pass<'_> {
         }
         let Some((text, memo)) = self.render(id, row.as_ref())? else { return Ok(()) };
         let db = self.db().clone();
-        let stat = disk::write_atomic(&self.root, rel, &text, || db.memo_writable(id).unwrap_or(false))?;
+        let stat = disk::write_atomic(&self.root, rel, &text, || writable_now(&db, id))?;
         let sha = sha256_hex(text.as_bytes());
         let base = row.unwrap_or_default();
         let new = SyncRow {
@@ -216,7 +228,7 @@ impl Pass<'_> {
         };
         let text = insert_uid(&text, &uid);
         let db = self.db().clone();
-        let stat = disk::write_atomic(&self.root, rel, &text, || db.memo_writable(id).unwrap_or(false))?;
+        let stat = disk::write_atomic(&self.root, rel, &text, || writable_now(&db, id))?;
         if let Some(row) = self.rows.get_mut(&id) {
             row.disk_sha256 = Some(sha256_hex(text.as_bytes()));
             row.disk_size = i64::try_from(stat.size).ok();
@@ -517,8 +529,14 @@ impl Core {
     /// An unknown link (« dossier synchronisé introuvable ») and database errors. A file that
     /// cannot be read or written is no error: it is listed in the link's `file_errors`.
     pub(crate) fn reconcile_link(&self, link_id: i64, scope: &Scope) -> Result<PassReport> {
+        self.reconcile(link_id, scope, false)
+    }
+
+    /// [`Core::reconcile_link`]; `deletions_confirmed`: the user chose to trash the notes of the
+    /// files gone at once, so the mass-deletion guard does not pause this pass.
+    pub(crate) fn reconcile(&self, link_id: i64, scope: &Scope, deletions_confirmed: bool) -> Result<PassReport> {
         let before = self.inner.db.sync_link(link_id)?;
-        let report = self.reconcile_pass(link_id, scope)?;
+        let report = self.reconcile_pass(link_id, scope, deletions_confirmed)?;
         // The settings' list of links follows: a state that moved, or something synced.
         if let Some(after) = self.inner.db.sync_link(link_id)? {
             let moved = before.as_ref().is_none_or(|b| {
@@ -535,7 +553,7 @@ impl Core {
         Ok(report)
     }
 
-    fn reconcile_pass(&self, link_id: i64, scope: &Scope) -> Result<PassReport> {
+    fn reconcile_pass(&self, link_id: i64, scope: &Scope, deletions_confirmed: bool) -> Result<PassReport> {
         let db = &self.inner.db;
         let mut link = db.sync_link(link_id)?.context("dossier synchronisé introuvable")?;
         // A link's first pass looks at everything (imported notes are matched to their files then).
@@ -569,7 +587,8 @@ impl Core {
             // The folder is back (a drive mounted again).
             link.state = MemoSyncState::Active;
         }
-        let mut snapshot = Snapshot { link: link.clone(), notes, rows, folders, elsewhere: HashMap::new(), origins: HashMap::new() };
+        let mut snapshot =
+            Snapshot { link: link.clone(), notes, rows, folders, elsewhere: HashMap::new(), origins: HashMap::new(), deletions_confirmed };
         let mut reads: Vec<ReadFile> = Vec::new();
         for batch in files_to_read(&snapshot, &view, scope).chunks(READ_BATCH) {
             reads.extend(batch.iter().map(|rel| disk::read_note(&root, rel)));
@@ -683,7 +702,13 @@ impl Core {
     /// confidential.
     fn notify_report(&self, link: &LinkRow, report: &PassReport, lang: &str) {
         for (_, copy) in &report.conflicts {
-            let title = self.inner.db.memo(*copy).ok().flatten().map(|m| m.title).unwrap_or_default();
+            let title = match self.inner.db.memo(*copy) {
+                Ok(m) => m.map(|m| m.title).unwrap_or_default(),
+                Err(e) => {
+                    tracing::warn!(link = link.id, "notes sync: conflict copy {copy} not read: {e:#}");
+                    String::new()
+                }
+            };
             self.inner.emit(CoreEvent::Notify {
                 title: tr(lang, "Conflit de synchronisation", "Sync conflict"),
                 body: tr(

@@ -1405,6 +1405,26 @@ type MemoFolderRoot = { project_id: number | null; notes: number; total: number 
 // `list_memo_folders` (#1221): every folder, ordered by `position` (then id) among its siblings, and the roots of
 // « No project » (always first) and of every project that has notes.
 type MemoFolderTree = { folders: MemoFolder[]; roots: MemoFolderRoot[] };
+// Where a link between notes and a folder on disk stands (#1245): `syncing` before its first pass; `active`;
+// `paused_confidential`, its project is confidential (nothing written, files left); `paused_deletions`, one pass saw many
+// files disappear (more than 20 and more than 20 % of its files: nothing trashed until `resume_memo_sync`); `missing`,
+// the folder is gone (comes back by itself when it is there again).
+type MemoSyncState = "syncing" | "active" | "paused_confidential" | "paused_deletions" | "missing";
+// A file of a linked folder the last pass could not read or write: its path relative to the folder, why (in the
+// interface's language).
+type MemoSyncFileError = { path: string; error: string };
+// A project root (`project_id`) or a note folder (`folder_id`) kept in step with the folder `dir` (#1245). `files`: files
+// written for its notes; `conflicts`: conflict copies still out of the trash; `withheld`: confidential notes of its scope,
+// never written; `pending_deletions`: files gone at once waiting for the user; `file_errors`: 20 at most; `git`: the folder
+// is in a git repository (its history may keep what Khairan removes).
+type MemoSyncLink = { id: number; project_id: number | null; folder_id: number | null; dir: string; state: MemoSyncState;
+  last_sync_at: string | null; last_error: string | null; files: number; conflicts: number; withheld: number;
+  pending_deletions: number; file_errors: MemoSyncFileError[]; git: boolean };
+// A folder about to be linked (`inspect_memo_sync_folder`): its canonical path, its name, whether it is in git, the
+// Markdown files found (20,000 at most) and whether the walk stopped early.
+type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number; truncated: boolean };
+// What to do with the notes of the files gone at once (`resume_memo_sync`).
+type MemoSyncDeletions = "trash" | "restore";
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
 // main window) and `GET /api/files/<id>` (`khairan serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
 // shown in the note; any other file is served as a download.
@@ -1783,8 +1803,13 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `list_memo_folders` | — | `MemoFolderTree` (#1221): every folder with its counts, and the counts of each project's root. One covering walk of the active notes (`memos_place`) whatever their number |
 | `create_memo_folder` | `name: string, parentId?: number, projectId?: number` | `MemoFolder` (#1221): a folder under `parentId` (its project), or at the root of `projectId` (absent: « No project »), after its siblings. Refused: an empty name (« le nom du dossier est vide »), more than 200 characters, a `/` (« le nom d'un dossier ne contient pas de « / » »), a name a sibling already has, case aside (« un dossier porte déjà ce nom ici »), a `projectId` that is not the parent's, an unknown parent (« dossier introuvable ») or project, an archived project, more than 24 levels (« dossiers trop imbriqués (24 niveaux au plus) »). Emits `steno://memos` (several notes) |
 | `rename_memo_folder` | `id: number, name: string` | `MemoFolder` (#1221), with the name rules of `create_memo_folder`. Emits `steno://memos` (several notes) when the name changed |
-| `move_memo_folder` | `id: number, parentId?: number, projectId?: number, position?: number` | `MemoFolder` (#1221): moves the folder under `parentId`, or to the root of `projectId` (absent: « No project »), at `position` among its new siblings (absent: after them; siblings renumbered from 0). Its sub-folders and its notes, trashed ones included, go with it: to another project, the notes take it, with the project rules (a confidential project makes them confidential, in the same transaction: their jobs cancelled, what cites them flagged, `notes_rev` raised when one was public; leaving a confidential project never makes them public), their `revision` goes up, not their `updated_at`. Refused: the folder itself or one of its sub-folders as parent (« un dossier ne peut pas aller dans l'un de ses sous-dossiers »), a name a new sibling has, an unknown or archived new project, more than 24 levels. Emits `steno://memos` (several notes) |
-| `delete_memo_folder` | `id: number` | `number` (#1221): deletes the folder and its sub-folders and moves their notes to the 30-day trash (D-018), returning how many: their jobs are removed, their waiting AI proposals dropped, `notes_rev` raised when one was public (as `delete_memo`, blank notes included). A note restored later goes back to its project's root. Emits `steno://memos` (several notes) |
+| `move_memo_folder` | `id: number, parentId?: number, projectId?: number, position?: number` | `MemoFolder` (#1221): moves the folder under `parentId`, or to the root of `projectId` (absent: « No project »), at `position` among its new siblings (absent: after them; siblings renumbered from 0). Its sub-folders and its notes, trashed ones included, go with it: to another project, the notes take it, with the project rules (a confidential project makes them confidential, in the same transaction: their jobs cancelled, what cites them flagged, `notes_rev` raised when one was public; leaving a confidential project never makes them public), their `revision` goes up, not their `updated_at`. Refused: the folder itself or one of its sub-folders as parent (« un dossier ne peut pas aller dans l'un de ses sous-dossiers »), a name a new sibling has, an unknown or archived new project, more than 24 levels, and a move that would put a folder linked with a folder on disk (or holding one) inside another linked scope (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »). Emits `steno://memos` (several notes) |
+| `delete_memo_folder` | `id: number` | `number` (#1221): deletes the folder and its sub-folders and moves their notes to the 30-day trash (D-018), returning how many: their jobs are removed, their waiting AI proposals dropped, `notes_rev` raised when one was public (as `delete_memo`, blank notes included). A note restored later goes back to its project's root. Emits `steno://memos` (several notes). A link of the folder or of a sub-folder with a folder on disk is dropped with it; its files stay |
+| `inspect_memo_sync_folder` | `dir: string` | `MemoSyncPreview` (#1245): what the folder holds, reading only names and sizes (no file opened). Refused: a path that is not absolute (« le chemin du dossier doit être absolu »), missing or not a folder, Khairan's data folder or a folder inside or around it (« le dossier de données de Khairan ne peut pas être synchronisé »), a folder already linked (« ce dossier est déjà synchronisé ») or inside or around a linked one (« ce dossier est dans un dossier déjà synchronisé, ou en contient un ») |
+| `link_memo_folder` | `dir: string, projectId?: number, folderId?: number` | `MemoSyncLink` (#1245), state `syncing`: links the folder to the root of `projectId` or to the note folder `folderId`, exactly one of them (« choisissez un projet ou un dossier de notes à synchroniser »). Refused: an unknown, confidential (« un projet confidentiel ne peut pas être synchronisé ») or archived project (a folder's: its project's), a scope inside or around a linked one (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »), and the refusals of `inspect_memo_sync_folder`. « No project » has no root to link; one of its folders may be. The first pass runs in the background (in the process that owns the heartbeat): the notes are written to the folder, its Markdown files become notes ([§9 Linked note folders](#linked-note-folders)). Emits `steno://memo-sync` |
+| `unlink_memo_folder` | `id: number` | `null` (#1245): drops the link and what it knew of its files; the notes and the files stay as they are. « dossier synchronisé introuvable » for an unknown link |
+| `list_memo_sync_links` | — | `MemoSyncLink[]` (#1245), oldest first |
+| `resume_memo_sync` | `id: number, deletions?: MemoSyncDeletions` | `MemoSyncLink` (#1245): resumes a paused link and runs a full pass (in the process that owns the heartbeat; another one leaves it to that process). `paused_deletions` needs `deletions` (« choisissez quoi faire des fichiers disparus »): `trash` moves the notes of the files gone to the 30-day trash, `restore` writes their files again from the notes; `paused_confidential` is refused while the project is confidential (« le projet est confidentiel : rien n'est écrit dans ce dossier »); `missing` looks for the folder again |
 | `rewrite_memo` | `id: number` | `Memo` (#1084): queues a `rewrite_memo` job to fix punctuation and obvious transcription mistakes without editing the note until accepted. Public note: `quick` agent tier (project agent overrides apply), or the local AI when `quick` is `local`. Confidential note: local AI only (D-016); refused if no local model is ready. Emits `steno://memos` (`meta`) |
 | `accept_memo_rewrite` | `id: number, baseRevision?: number, writeId?: number` | `Memo` (#1084): applies the waiting `MemoRewrite` body, removes the proposal and raises `revision`, in one transaction. Fails with `memo_conflict`, nothing changed and the proposal kept, when the note was edited since the proposal was written (its `base_revision` is no longer the note's revision) or when `baseRevision` differs from it (#1152). Emits `steno://memos` (`body`) |
 | `dismiss_memo_rewrite` | `id: number` | `Memo` (#1084): removes any waiting `MemoRewrite` proposal and cancels any pending or running `rewrite_memo` job for the note; a running one's agent run is stopped, and an answer it still gives is never saved. Emits `steno://memos` (`meta`) |
@@ -2464,6 +2489,7 @@ unzipped; the archive itself has no manifest.
 | `steno://local-model` | `LocalDownload` (download of a local model: progress, checksum check, end) |
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
+| `steno://memo-sync` | `MemoSyncLink` (#1245): a link was made, changed state, or one of its passes wrote, moved or removed a file or changed a note (the notes changed come as `steno://memos` too). Sent to the desktop app's main window only (it carries the folder's path) and to `khairan serve`'s event stream |
 | `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); `links_changed` says the write changed what the note cites (an open « Cité dans » reads again only then, on a deletion and for several notes); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `khairan serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
 
 ---
@@ -2618,6 +2644,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Imported transcripts | a transcript file (WebVTT, SubRip, text, Markdown) the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_transcript`, `import_transcript`) | [Imported transcripts](#imported-transcripts) below |
 | Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `khairan import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
 | Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
+| Linked note folders | the Markdown files of a folder on disk linked to a project root or a note folder (`link_memo_folder`), read at each pass of the link | [Linked note folders](#linked-note-folders) below |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
@@ -2878,6 +2905,47 @@ the source files:
   aside, is reused, a missing one created after its siblings; past 24 levels from the project's root
   (the destination's own depth included), the note stays in the 24th. A folder that cannot be
   created makes its note fail with its localized error, never land elsewhere.
+
+### Linked note folders
+
+Read and written in `crates/khairan-core/src/memo_sync/` (#1245), never calling an AI and never
+running git (no commit, pull, push, nor history read):
+
+- **folder:** an absolute path, canonicalized; refused when missing or not a folder, Khairan's data
+  folder or a folder inside or around it, already linked or inside or around a linked one. Walked
+  up to 12 levels, 10,000 folders and 20,000 Markdown files (`.md`, `.markdown`); hidden entries
+  (`.git`, `.obsidian`, `.trash`…), other files and symbolic links are never read, written nor
+  followed. A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
+  it did not see is never taken as deleted;
+- **decoding:** as [Note imports](#note-imports) (UTF-8 with or without BOM, UTF-16 with BOM, else
+  Windows-1252; line ends normalized), each file bounded to 2 MiB raw and 1 MiB of body;
+- **front matter:** Khairan owns `khairan_id` (the note's stable id, a UUID it writes), `title`,
+  `created`, `updated` (`date` read as `created` when that is missing) and `tags`; every other line
+  is kept verbatim and written back as it was. No rule for a first heading: a file is read back
+  exactly as written. A title on one line, 500 characters at most; tags as typed ones; dates parsed
+  by `steno_protocol::parse_rfc3339`, else the file's modification time;
+- **ids:** a file without `khairan_id`, or with one no note holds, becomes a new note and gets its
+  id written into its front matter (the only change Khairan makes to a file it did not write). A
+  file whose id another file of the folder holds too (a copy) becomes a new note with a new id;
+- **references:** a `steno:` reference in a file stays only when Khairan wrote that address in
+  that file; any other (nested ones included) becomes its label, so a file can never forge a
+  reference. Attached files are not copied to the folder (their `steno:file/<id>` links are written
+  as stored);
+- **what Khairan touches:** only the files it wrote or linked (`memo_sync_files`) and new files it
+  creates under a name not taken. A confidential note is never written; a note made confidential
+  has its file deleted outright (not moved to the trash), with a notification that a git history
+  or a backup may keep earlier versions; a project made confidential pauses its link, its files
+  left as they are. A file removed by Khairan goes to the vault's `.trash/` (next to the nearest
+  `.obsidian`), else is deleted. Writes are atomic (a temporary file renamed over), and checked
+  again just before the rename;
+- **both sides changed:** the note keeps its text and is written to its file; a copy of the note
+  beside it holds the file's version (« <title> (conflit <date>) », "<title> (conflict <date>)" in English), and a notification names it.
+  A note edited on disk while open in the editor has its revision raised: the editor's next save is
+  refused as a `MemoConflict` (#1152), never written over the file's version;
+- **deletions:** a file gone sends its note to the 30-day trash, except when one pass sees more
+  than 20 files and more than 20 % of the link's files disappear: the link pauses
+  (`paused_deletions`) and nothing is trashed until the user chooses (`resume_memo_sync`);
+- the text read is data, never an instruction.
 
 ### Sidecar JSON lines
 

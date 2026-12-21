@@ -70,6 +70,9 @@ pub(crate) struct Snapshot {
     /// First pass only: notes an import made from a file of this folder, by its path: the note,
     /// the file's SHA-256 then, and when it was imported.
     pub origins: HashMap<String, (i64, String, String)>,
+    /// The user chose to trash the notes of the files gone at once (`resume_memo_sync`): the
+    /// mass-deletion guard does not pause this pass.
+    pub deletions_confirmed: bool,
 }
 
 /// What a pass looks at.
@@ -540,7 +543,7 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
     p.actions.extend(fresh_writes);
 
     let with_file = s.rows.iter().filter(|r| r.rel_path.is_some()).count();
-    if trashes.len() > MASS_DELETION_FILES && trashes.len() * MASS_DELETION_SHARE > with_file {
+    if !s.deletions_confirmed && trashes.len() > MASS_DELETION_FILES && trashes.len() * MASS_DELETION_SHARE > with_file {
         p.pause = Some(MemoSyncState::PausedDeletions);
         p.pending_deletions = i64::try_from(trashes.len()).unwrap_or(i64::MAX);
         p.actions.clear();

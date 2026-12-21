@@ -1452,6 +1452,17 @@ pub struct MemoSyncLink {
     pub git: bool,
 }
 
+/// What to do with the notes of the files gone at once from a linked folder
+/// (`resume_memo_sync`, state `paused_deletions`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoSyncDeletions {
+    /// Their notes go to the 30-day trash.
+    Trash,
+    /// Their files are written again from the notes.
+    Restore,
+}
+
 /// A folder about to be linked, read without opening a file (`inspect_memo_sync_folder`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MemoSyncPreview {

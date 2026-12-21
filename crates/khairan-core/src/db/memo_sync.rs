@@ -393,6 +393,61 @@ impl Db {
         Ok(by_link)
     }
 
+    /// Whether linking the project root `project` or the note folder `folder` would nest two
+    /// links: the project or a folder of it is linked; for a folder, its project, a folder above
+    /// it or one of its sub-folders is.
+    pub(crate) fn sync_scope_taken(&self, project: Option<i64>, folder: Option<i64>) -> Result<bool> {
+        self.with(|c| {
+            if let Some(f) = folder {
+                return c
+                    .prepare_cached(
+                        "WITH RECURSIVE up(id) AS ( \
+                           SELECT ?1 UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id WHERE f.parent_id IS NOT NULL), \
+                         down(id) AS (SELECT ?1 UNION ALL SELECT f.id FROM memo_folders f JOIN down ON f.parent_id = down.id) \
+                         SELECT EXISTS (SELECT 1 FROM memo_sync_links l WHERE l.folder_id IN (SELECT id FROM up) \
+                           OR l.folder_id IN (SELECT id FROM down) \
+                           OR l.project_id = (SELECT project_id FROM memo_folders WHERE id = ?1))",
+                    )?
+                    .query_row([f], |r| r.get(0));
+            }
+            c.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM memo_sync_links l LEFT JOIN memo_folders f ON f.id = l.folder_id \
+                 WHERE l.project_id = ?1 OR f.project_id = ?1)",
+            )?
+            .query_row([project], |r| r.get(0))
+        })
+    }
+
+    /// Whether moving the folder `id` under `parent`, or to the root of `project`, would nest two
+    /// links: it or one of its sub-folders is linked, and so is where it goes (the parent, a folder
+    /// above it, or their project).
+    pub(crate) fn folder_move_nests_links(&self, id: i64, parent: Option<i64>, project: Option<i64>) -> Result<bool> {
+        self.with(|c| {
+            let carries: bool = c
+                .prepare_cached(&format!(
+                    "SELECT EXISTS (SELECT 1 FROM memo_sync_links WHERE folder_id IN ({}))",
+                    super::memo_folders::subtree_sql(1)
+                ))?
+                .query_row([id], |r| r.get(0))?;
+            if !carries {
+                return Ok(false);
+            }
+            match parent {
+                Some(p) => c
+                    .prepare_cached(
+                        "WITH RECURSIVE up(id) AS ( \
+                           SELECT ?1 UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id WHERE f.parent_id IS NOT NULL) \
+                         SELECT EXISTS (SELECT 1 FROM memo_sync_links l WHERE l.folder_id IN (SELECT id FROM up) \
+                           OR l.project_id = (SELECT project_id FROM memo_folders WHERE id = ?1))",
+                    )?
+                    .query_row([p], |r| r.get(0)),
+                None => c
+                    .prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_sync_links WHERE project_id = ?1)")?
+                    .query_row([project], |r| r.get(0)),
+            }
+        })
+    }
+
     /// The note `id`'s stable id: the one it has, else a new random UUID given to it now.
     ///
     /// # Errors

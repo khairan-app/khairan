@@ -87,8 +87,12 @@ impl Core {
     /// # Errors
     ///
     /// An unknown folder, parent or project, an archived project, a parent that is the folder or
-    /// one of its sub-folders, a name a new sibling already has, and a tree deeper than 24 levels.
+    /// one of its sub-folders, a name a new sibling already has, a tree deeper than 24 levels, and
+    /// a move that would put a folder synced with a folder on disk inside another synced scope.
     pub fn move_memo_folder(&self, id: i64, parent: Option<i64>, project: Option<i64>, position: Option<i64>) -> Result<MemoFolder> {
+        if self.inner.db.folder_move_nests_links(id, parent, project)? {
+            bail!("ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un");
+        }
         let moved = self.inner.db.move_memo_folder(id, parent, project, position)?;
         self.inner.stop_runs(&moved.withdrawn);
         self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
@@ -96,7 +100,8 @@ impl Core {
     }
 
     /// Deletes a folder and its sub-folders: their notes go to the 30-day trash (D-018), their runs
-    /// stop, and a note restored later goes back to its project's root. Returns how many notes went
+    /// stop, and a note restored later goes back to its project's root. A link of the folder (or
+    /// of a sub-folder) with a folder on disk is dropped with it; the files stay. Returns how many notes went
     /// to the trash.
     ///
     /// # Errors

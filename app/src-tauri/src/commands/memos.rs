@@ -5,7 +5,8 @@ use crate::AppState;
 use khairan_core::core::MemoInput;
 use khairan_core::model::{
     BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
-    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, MemosDeletion, MemosMove, ResolvedLink,
+    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoTrashPage, MemosDeletion,
+    MemosMove, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -226,6 +227,60 @@ pub(crate) async fn delete_memo_folder(window: tauri::WebviewWindow, st: State<'
     main_window_only(&window)?;
     let core = st.core.clone();
     tauri::async_runtime::spawn_blocking(move || core.delete_memo_folder(id)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// What a folder on disk holds before it is linked (#1245): names and sizes only (blocking walk).
+#[tauri::command]
+pub(crate) async fn inspect_memo_sync_folder(window: tauri::WebviewWindow, st: State<'_, AppState>, dir: String) -> R<MemoSyncPreview> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.inspect_memo_sync_folder(&dir)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Links a folder on disk to a project root or a note folder (#1245); the first pass runs in the
+/// background.
+#[tauri::command]
+pub(crate) async fn link_memo_folder(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    dir: String,
+    project_id: Option<i64>,
+    folder_id: Option<i64>,
+) -> R<MemoSyncLink> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.link_memo_folder(&dir, project_id, folder_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(er)
+}
+
+/// Drops a link with a folder on disk (#1245); notes and files stay.
+#[tauri::command(async)]
+pub(crate) fn unlink_memo_folder(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.unlink_memo_folder(id).map_err(er)
+}
+
+/// Every link with a folder on disk (#1245).
+#[tauri::command]
+pub(crate) async fn list_memo_sync_links(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<Vec<MemoSyncLink>> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.list_memo_sync_links()).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Resumes a paused link with a folder on disk and runs a pass of it (#1245).
+#[tauri::command]
+pub(crate) async fn resume_memo_sync(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    deletions: Option<MemoSyncDeletions>,
+) -> R<MemoSyncLink> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.resume_memo_sync(id, deletions)).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
 /// Queues an AI rewrite of a note on request (#1084).
