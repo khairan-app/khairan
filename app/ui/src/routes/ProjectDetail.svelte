@@ -884,6 +884,35 @@
     setQuery({ tab: TABS[j].id });
     document.getElementById(`ptab-${TABS[j].id}`)?.focus();
   }
+
+  // The tabs keep one line and scroll when the panel is too narrow for them (#1248), with an arrow
+  // on each side where some are cut off: a mouse without a horizontal wheel needs one.
+  let tabList: HTMLElement | undefined = $state();
+  let tabsBefore = $state(false);
+  let tabsAfter = $state(false);
+  function measureTabs() {
+    if (!tabList) return;
+    const { scrollLeft, scrollWidth, clientWidth } = tabList;
+    tabsBefore = scrollLeft > 1;
+    tabsAfter = scrollLeft + clientWidth < scrollWidth - 1;
+  }
+  function scrollTabs(direction: 1 | -1) {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    tabList?.scrollBy({ left: direction * tabList.clientWidth * 0.7, behavior: still ? 'auto' : 'smooth' });
+  }
+  $effect(() => {
+    if (!tabList || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measureTabs);
+    observer.observe(tabList);
+    return () => observer.disconnect();
+  });
+  $effect(() => {
+    // The counts widen the tabs; the selected one is brought into view (link to `?tab=`).
+    void counts;
+    const selected = tabList?.querySelector<HTMLElement>(`#ptab-${tab}`);
+    selected?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    measureTabs();
+  });
 </script>
 
 {#if error}
@@ -923,12 +952,17 @@
         {#if project.language}<span class="mi"><Icon name="mic" size={13} />{t('Langue : {name}', { name: languageName(project.language) })}</span>{/if}
         {#if project.archived}<span class="badge">{t('Archivé')}</span>{/if}
       </div>
-      <div class="tabs" role="tablist" aria-label={t('Sections du projet')} tabindex="-1" onkeydown={tabKey}>
+      <div class="tabbar">
+      <div class="tabs" role="tablist" aria-label={t('Sections du projet')} tabindex="-1" onkeydown={tabKey} onscroll={measureTabs} bind:this={tabList}>
         {#each TABS as tb (tb.id)}
           <button id="ptab-{tb.id}" role="tab" aria-selected={tab === tb.id} aria-controls="ppanel" tabindex={tab === tb.id ? 0 : -1} onclick={() => setQuery({ tab: tb.id })}>
             {t(tb.label)}{#if counts[tb.id]}<span class="cnt">{counts[tb.id]}</span>{/if}
           </button>
         {/each}
+      </div>
+      <!-- Out of the Tab order: the arrow keys already reach every tab. -->
+      {#if tabsBefore}<button class="more before" tabindex="-1" onclick={() => scrollTabs(-1)} title={t('Sections précédentes')} aria-label={t('Sections précédentes')}><Icon name="chevron" size={14} stroke={2} /></button>{/if}
+      {#if tabsAfter}<button class="more after" tabindex="-1" onclick={() => scrollTabs(1)} title={t('Sections suivantes')} aria-label={t('Sections suivantes')}><Icon name="chevron" size={14} stroke={2} /></button>{/if}
       </div>
     </header>
 
@@ -1338,8 +1372,15 @@
   .meta { gap: 6px 14px; margin-top: 8px; color: var(--text-2); font-size: 12.5px; }
   .mi { display: inline-flex; align-items: center; gap: 6px; }
   .mi :global(.icon) { color: var(--text-3); }
-  .tabs { display: flex; gap: 4px; margin-top: 18px; margin-left: -10px; }
-  .tabs button { position: relative; border: 0; background: none; height: 36px; padding: 0 10px 2px; font: inherit; font-weight: 500; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+  .tabbar { position: relative; margin: 18px -10px 0; }
+  .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 36px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .more { position: absolute; top: 0; bottom: 2px; width: 40px; padding: 0; border: 0; color: var(--text-2); cursor: pointer; display: flex; align-items: center; }
+  .more:hover { color: var(--text); }
+  .more.before { left: 0; background: linear-gradient(90deg, var(--surface) 60%, transparent); }
+  .more.before :global(.icon) { transform: rotate(180deg); }
+  .more.after { right: 0; justify-content: flex-end; background: linear-gradient(270deg, var(--surface) 60%, transparent); }
+  .tabs button { position: relative; flex: none; white-space: nowrap; border: 0; background: none; height: 36px; padding: 0 10px 2px; font: inherit; font-weight: 500; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
   .tabs button:hover { color: var(--text); }
   .tabs button[aria-selected='true'] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
   .cnt { min-width: 18px; height: 17px; padding: 0 5px; border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-micro); color: var(--text-2); font-weight: 600; display: inline-grid; place-items: center; }

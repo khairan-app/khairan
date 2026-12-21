@@ -407,6 +407,7 @@
 
 <LiveAnnouncer {micGone} />
 {#if meeting && s.state !== 'idle'}
+  <div class="livebox scroll">
   <div class="live">
     <header class="lbar hero-live" class:rec={s.state === 'listening'}>
       <div class="row ttl">
@@ -588,6 +589,7 @@
       </aside>
     </div>
   </div>
+  </div>
 {:else if !live.ready}
   <!-- Live state not read yet: claiming "not listening" or offering a title field that a
        detected call or a running meeting would replace a moment later would be wrong. -->
@@ -645,6 +647,8 @@
   .projchip select { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; max-width: 180px; }
   .projpick { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); }
   .projpick .input { width: auto; min-width: 220px; height: 30px; font-size: 12.5px; }
+  /* The layout follows the screen's own width, not the window's: the sidebar takes 240 px of it. */
+  .livebox { container: live / inline-size; height: 100%; }
   .live { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .lbar {
     position: relative;
@@ -671,7 +675,8 @@
   .recdot.processing { background: var(--accent-soft); box-shadow: none; }
   .recdot .dot { width: 10px; height: 10px; }
   .ttl h1 { font: 650 21px/1.25 var(--font-display); letter-spacing: -0.02em; margin-top: 2px; }
-  .sub { display: flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--text-2); }
+  .sub { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: var(--fs-meta); color: var(--text-2); }
+  .sub > * { white-space: nowrap; }
   .st { font-weight: 650; font-size: var(--fs-micro); letter-spacing: 0.06em; text-transform: uppercase; }
   .st.listening { color: var(--live-text); }
   .st.paused { color: var(--warn-text); }
@@ -724,7 +729,8 @@
   .aside.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; box-shadow: 0 0 0 4px var(--accent-soft-2); }
   .stophint { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: -2px; padding-left: 52px; }
 
-  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr minmax(320px, 380px); }
+  /* A short window scrolls the screen rather than crush the transcript and the side panel. */
+  .body { flex: 1 0 340px; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); grid-template-rows: minmax(0, 1fr); }
   .tx { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
   .txs { flex: 1; min-height: 0; padding: 6px 28px 40px; }
   .segs { list-style: none; margin: 0; padding: 0; max-width: 860px; }
@@ -869,15 +875,29 @@
   .past { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); text-decoration: none; padding: 6px 10px; border-radius: 8px; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .past:hover { background: var(--hover); color: var(--text); }
 
-  /* Narrow window (text zoomed in): the header wraps, the requests panel goes under the
-     transcript, and the screen scrolls (`.content`) instead of cutting them off. */
-  @media (max-width: 680px) {
-    div.live { height: auto; min-height: 100%; } /* the screen, not the `.dot.live` spans */
-    .lbar { padding: 16px 16px 12px; }
+  /* The title keeps its own line (next to the 38 px dot); the buttons go under it. */
+  @container live (max-width: 900px) {
     .ttl, .ctl { flex-wrap: wrap; }
-    /* The title keeps its own line (next to the 38 px dot); the buttons go under it. */
     .ttl > .grow { flex-basis: calc(100% - 52px); }
     .wavebar, .ctl, .stophint { padding-left: 0; }
+  }
+
+  /* Narrow screen (small window next to the call, text zoomed in): the side panel goes under the
+     transcript, the screen scrolls, and the header gives its height back to the transcript. */
+  @container live (max-width: 760px) {
+    div.live { height: auto; min-height: 100%; } /* the screen, not the `.dot.live` spans */
+    .lbar { padding: 14px 16px 10px; gap: 10px; }
+    .ttl { gap: 10px 12px; }
+    /* The clock moves next to the title; the level meters already show that sound comes in. */
+    .ttl > .grow { padding-right: 96px; }
+    .wavebar { position: absolute; top: 18px; right: 16px; padding: 0; }
+    .wavebar :global(.wave), .stophint { display: none; }
+    .clock { font-size: 26px; }
+    .consent, .keepaudio-row { margin-top: 0; }
+    /* The audio reminder comes with the switch turned on. */
+    .keepaudio-row :global(.keep:not(:has(input:checked)) .consent) { display: none; }
+    .ctl { gap: 10px 12px; }
+    .meters { order: 1; flex-basis: 100%; max-width: none; }
     .body { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: max(280px, 60vh) auto; }
     .txs { padding: 6px 16px 40px; }
     .side { border-left: 0; border-top: 1px solid var(--line); }

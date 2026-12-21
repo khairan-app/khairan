@@ -621,6 +621,8 @@ const en: Record<string, string> = {
   'Actions du projet': 'Project actions',
   'Format : {name}': 'Format: {name}',
   'Sections du projet': 'Project sections',
+  'Sections précédentes': 'Previous sections',
+  'Sections suivantes': 'Next sections',
   'Réunion à rattacher': 'Meeting to add',
   'Rattacher une réunion sans projet…': 'Add a meeting without a project…',
   'Rattacher': 'Add',
