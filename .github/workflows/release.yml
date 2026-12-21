@@ -2,12 +2,12 @@ name: Release
 
 # A vX.Y.Z tag (signed, pushed by an administrator: tags are protected) drafts the release on
 # GitHub with prebuilt binaries:
-#   - Steno-X.Y.Z-macos-arm64.tar.gz: Steno.app (with the Swift sidecar) and the `steno` CLI,
+#   - Khairan-X.Y.Z-macos-arm64.tar.gz: Khairan.app (with the Swift sidecar) and the `khairan` CLI,
 #     ad hoc signed here; the installer re-signs it on the user's Mac with the local
 #     "Khairan Local Signing" identity (scripts/local-signing.sh), so macOS keeps its permissions;
-#   - steno_X.Y.Z_amd64.deb: the Debian / Ubuntu package, built on the oldest supported system
+#   - khairan_X.Y.Z_amd64.deb: the Debian / Ubuntu package, built on the oldest supported system
 #     (Ubuntu 22.04): it runs on systems with the same glibc or a newer one, not an older one;
-#   - Steno-X.Y.Z-windows-x64-setup.exe: the Windows installer, only when the repository variable
+#   - Khairan-X.Y.Z-windows-x64-setup.exe: the Windows installer, only when the repository variable
 #     WINDOWS_RELEASE is "true" (off for now: see the `windows` job and RELEASING.md).
 # Each file gets a GitHub artifact attestation (build provenance), attached as
 # <file>.sigstore.json.
@@ -248,9 +248,9 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # Windows installer (issue #971): Steno-X.Y.Z-windows-x64-setup.exe, a per-user NSIS installer
+  # Windows installer (issue #971): Khairan-X.Y.Z-windows-x64-setup.exe, a per-user NSIS installer
   # (app/src-tauri/tauri.windows.conf.json) with the audio sidecar, the local AI helper and the
-  # `steno` CLI.
+  # `khairan` CLI.
   # OFF BY DEFAULT: it runs only when the repository variable WINDOWS_RELEASE is "true"
   # (RELEASING.md, "Windows package"). Keep it off until capture has been checked on a real
   # Windows 11 machine (#958) and until the pull request that publishes the first Windows package

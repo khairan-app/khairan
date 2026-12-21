@@ -19,7 +19,8 @@ You will be credited in the release notes if you wish.
 Only the **latest published release** (`vX.Y.Z`, listed on the repository's Releases page)
 receives security fixes. A fix is made on `main` and ships in a new release: a published
 release is never changed (`RELEASING.md`), and there is no maintenance branch for older
-versions, so an older version gets a fix only by updating. The app only ever offers the latest
+versions (`release/1.2` only carries the 1.2.x bridge that takes Sténo 1.x to Khairan 2.0,
+`docs/decisions.md`, D-019), so an older version gets a fix only by updating. The app only ever offers the latest
 release (Settings → Updates, `khairan update`). If you build from source, use the latest release
 tag or the latest `main`.
 

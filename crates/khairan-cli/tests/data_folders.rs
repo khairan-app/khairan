@@ -335,9 +335,9 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
         assert!(report.lines().any(|l| l.starts_with("✅") && l.contains(check)), "{name}: {check}\n{report}");
     }
 
-    // The `.steno` file that version exported imports into a new install.
-    let exported = folder.join("daily.steno");
-    if exported.exists() {
+    // The file that version exported (`.steno` before the rename, `.khairan` after) imports into
+    // a new install.
+    if let Some(exported) = ["daily.khairan", "daily.steno"].into_iter().map(|f| folder.join(f)).find(|f| f.exists()) {
         let other = tempfile::Builder::new().prefix("steno-data-folder-import-").tempdir().unwrap();
         let out = steno(other.path()).arg("import").arg(&exported).output().unwrap();
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
