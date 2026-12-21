@@ -165,6 +165,10 @@ static TABLE: &[(&str, &str)] = &[
     ("aucun agent compatible trouvé (Claude Code, Codex…)", "no compatible agent found (Claude Code, Codex…)"),
     ("disponible sur macOS uniquement", "only available on macOS"),
     ("pas de CLI « khairan » dans l'app : réinstallez Khairan", "no “khairan” CLI in the app: reinstall Khairan"),
+    (
+        "Khairan tourne depuis l'image disque : glissez-le dans Applications, ouvrez-le de là, puis réessayez",
+        "Khairan runs from the disk image: drag it to Applications, open it from there, then try again",
+    ),
     ("nom de fichier manquant", "missing file name"),
     ("contenu du fichier illisible (base64 attendu)", "unreadable file content (base64 expected)"),
     ("document introuvable", "document not found"),

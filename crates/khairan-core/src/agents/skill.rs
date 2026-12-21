@@ -489,10 +489,20 @@ pub async fn link_cli() -> Result<CliLink> {
     let Some(target) = current_exe_dir().filter(|d| in_app_bundle(d)).as_deref().and_then(bundled_cli) else {
         bail!("pas de CLI « khairan » dans l'app : réinstallez Khairan");
     };
+    if runs_from_a_temporary_place(&target) {
+        bail!("Khairan tourne depuis l'image disque : glissez-le dans Applications, ouvrez-le de là, puis réessayez");
+    }
     crate::paths::program_lookup_ready().await;
     let path = crate::paths::terminal_path();
     let shell = std::env::var_os("SHELL").unwrap_or_default();
     Ok(link_cli_in(&home, &target, path.as_deref(), &shell)?)
+}
+
+/// Whether `path` is in the mounted .dmg (`/Volumes/…`) or in the read-only copy macOS runs a
+/// downloaded app from until it is moved (App Translocation): a link there breaks once the image
+/// is ejected or the app moved.
+fn runs_from_a_temporary_place(path: &Path) -> bool {
+    path.starts_with("/Volumes") || path.components().any(|c| c.as_os_str() == "AppTranslocation")
 }
 
 fn link_cli_in(home: &Path, target: &Path, terminal_path: Option<&std::ffi::OsStr>, shell: &std::ffi::OsStr) -> std::io::Result<CliLink> {
@@ -969,6 +979,15 @@ esac"#
         std::os::unix::fs::symlink(&other, &link).unwrap();
         assert_eq!(link_cli_in(&home, &target, None, std::ffi::OsStr::new("")).unwrap().state, "conflict");
         assert_eq!(std::fs::read_link(&link).unwrap(), other);
+    }
+
+    #[test]
+    fn no_link_to_the_disk_image_or_a_translocated_app() {
+        assert!(runs_from_a_temporary_place(Path::new("/Volumes/Khairan 9.9.9/Khairan.app/Contents/MacOS/khairan")));
+        assert!(runs_from_a_temporary_place(Path::new(
+            "/private/var/folders/xy/T/AppTranslocation/0000-1111/d/Khairan.app/Contents/MacOS/khairan"
+        )));
+        assert!(!runs_from_a_temporary_place(Path::new("/Applications/Khairan.app/Contents/MacOS/khairan")));
     }
 
     #[test]
