@@ -13,6 +13,7 @@ use crate::model::{MemoFolder, MemoSummary, MemoSyncFileError, MemoSyncState};
 use crate::now_iso;
 use anyhow::{Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use std::collections::HashMap;
 
 /// Most file errors kept on a link (`memo_sync_links.file_errors`).
 pub(crate) const MAX_FILE_ERRORS: usize = 20;
@@ -55,6 +56,10 @@ pub(crate) struct SyncRow {
     /// Set on a conflict copy.
     pub conflict_at: Option<String>,
 }
+
+/// A synced note found by its stable id: the uid, the note, its link, its revision and whether
+/// it is in the trash ([`Db::sync_rows_by_uid`]).
+pub(crate) type UidRow = (String, i64, i64, i64, bool);
 
 /// A note of a link's scope, as the sync reads it: never its body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,7 +272,7 @@ impl Db {
 
     /// For each of `uids` that a synced note holds: the uid, the note, its link, its revision and
     /// whether it is in the trash.
-    pub(crate) fn sync_rows_by_uid(&self, uids: &[String]) -> Result<Vec<(String, i64, i64, i64, bool)>> {
+    pub(crate) fn sync_rows_by_uid(&self, uids: &[String]) -> Result<Vec<UidRow>> {
         if uids.is_empty() {
             return Ok(Vec::new());
         }
@@ -344,6 +349,48 @@ impl Db {
             )?
             .query_row([link_id], |r| r.get(0))
         })
+    }
+
+    /// The link's files written, and the notes of its scope withheld because they are
+    /// confidential (out of the trash).
+    pub(crate) fn sync_link_counts(&self, link: &LinkRow) -> Result<(i64, i64)> {
+        self.with(|c| {
+            let files: i64 = c
+                .prepare_cached("SELECT count(*) FROM memo_sync_files WHERE link_id=?1 AND rel_path IS NOT NULL")?
+                .query_row([link.id], |r| r.get(0))?;
+            let withheld: i64 = c
+                .prepare_cached(&format!(
+                    "SELECT count(*) FROM memos WHERE {} AND deleted_at IS NULL AND {MEMO_CONFIDENTIAL}",
+                    in_scope("memos")
+                ))?
+                .query_row(params![link.project_id, link.folder_id], |r| r.get(0))?;
+            Ok((files, withheld))
+        })
+    }
+
+    /// The links each of the notes `ids` belongs to: the one whose scope holds it (its project's,
+    /// or the nearest linked folder above it) and the one that holds its file, when it moved out.
+    pub(crate) fn sync_links_of_memos(&self, ids: &[i64]) -> Result<HashMap<i64, Vec<i64>>> {
+        let mut by_link: HashMap<i64, Vec<i64>> = HashMap::new();
+        self.with(|c| {
+            let mut st = c.prepare_cached(
+                "WITH RECURSIVE up(id) AS ( \
+                   SELECT folder_id FROM memos WHERE id=?1 AND folder_id IS NOT NULL \
+                   UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id WHERE f.parent_id IS NOT NULL) \
+                 SELECT l.id FROM memo_sync_links l \
+                 WHERE l.folder_id IN (SELECT id FROM up) \
+                    OR l.project_id = (SELECT project_id FROM memos WHERE id=?1) \
+                 UNION SELECT link_id FROM memo_sync_files WHERE memo_id=?1",
+            )?;
+            for &id in ids {
+                let links = st.query_map([id], |r| r.get::<_, i64>(0))?;
+                for link in links {
+                    by_link.entry(link?).or_default().push(id);
+                }
+            }
+            Ok(())
+        })?;
+        Ok(by_link)
     }
 
     /// The note `id`'s stable id: the one it has, else a new random UUID given to it now.

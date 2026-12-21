@@ -517,6 +517,25 @@ impl Core {
     /// An unknown link (« dossier synchronisé introuvable ») and database errors. A file that
     /// cannot be read or written is no error: it is listed in the link's `file_errors`.
     pub(crate) fn reconcile_link(&self, link_id: i64, scope: &Scope) -> Result<PassReport> {
+        let before = self.inner.db.sync_link(link_id)?;
+        let report = self.reconcile_pass(link_id, scope)?;
+        // The settings' list of links follows: a state that moved, or something synced.
+        if let Some(after) = self.inner.db.sync_link(link_id)? {
+            let moved = before.as_ref().is_none_or(|b| {
+                (b.state, b.pending_deletions, &b.last_error, &b.file_errors)
+                    != (after.state, after.pending_deletions, &after.last_error, &after.file_errors)
+            });
+            if moved || report.wrote > 0 || report.changed_notes() {
+                match self.memo_sync_link(&after) {
+                    Ok(view) => self.inner.emit(CoreEvent::MemoSync(view)),
+                    Err(e) => tracing::warn!(link = link_id, "notes sync: link not read back: {e:#}"),
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    fn reconcile_pass(&self, link_id: i64, scope: &Scope) -> Result<PassReport> {
         let db = &self.inner.db;
         let mut link = db.sync_link(link_id)?.context("dossier synchronisé introuvable")?;
         // A link's first pass looks at everything (imported notes are matched to their files then).

@@ -251,7 +251,6 @@ fn a_confidential_note_is_never_written_and_its_file_removed() {
         vec![Action::Remove { memo: 1, rel_path: "Note 1.md".into(), to_trash: false, keep_row: true }]
     );
     // Without a file: nothing, and a new confidential note gets none.
-    let mut s = s;
     s.rows[0].rel_path = None;
     s.notes.push(ScopeNote { secret: true, ..note(3, "Secret", 1) });
     let d = view(vec![stat("Note 2.md")]);

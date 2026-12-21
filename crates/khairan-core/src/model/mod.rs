@@ -1422,6 +1422,50 @@ pub struct MemoSyncFileError {
     pub error: String,
 }
 
+/// A project root or a note folder kept in step with a folder on disk (`list_memo_sync_links`,
+/// `steno://memo-sync`, #1245).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoSyncLink {
+    pub id: i64,
+    /// The linked project root; `None` for a note folder.
+    pub project_id: Option<i64>,
+    /// The linked note folder; `None` for a project root.
+    pub folder_id: Option<i64>,
+    /// Absolute path of the folder on disk.
+    pub dir: String,
+    pub state: MemoSyncState,
+    /// End of the last pass (ISO 8601); `None` before the first one.
+    pub last_sync_at: Option<String>,
+    /// Why the last pass did not sync everything, in the interface's language.
+    pub last_error: Option<String>,
+    /// Files written for the link's notes.
+    pub files: i64,
+    /// Conflict copies still out of the trash.
+    pub conflicts: i64,
+    /// Confidential notes of its scope, never written to the folder.
+    pub withheld: i64,
+    /// Files gone at once that wait for the user's choice (`paused_deletions`).
+    pub pending_deletions: i64,
+    /// Files the last pass could not read or write (at most 20).
+    pub file_errors: Vec<MemoSyncFileError>,
+    /// The folder is in a git repository (its history may keep what Khairan removes).
+    pub git: bool,
+}
+
+/// A folder about to be linked, read without opening a file (`inspect_memo_sync_folder`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoSyncPreview {
+    /// Absolute canonical path.
+    pub dir: String,
+    /// Its last component.
+    pub name: String,
+    pub git: bool,
+    /// Markdown files found (at most 20,000).
+    pub notes: usize,
+    /// The walk stopped early (too many files or folders, an unreadable sub-folder).
+    pub truncated: bool,
+}
+
 /// A note that cites something, as « Cité dans » lists it (`list_backlinks`, #1094).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Backlink {

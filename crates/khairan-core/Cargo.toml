@@ -67,6 +67,8 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 tempfile = "3"
+# Paused clock for the notes sync worker's debounce tests (a feature of the tokio already in the tree).
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

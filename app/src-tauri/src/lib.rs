@@ -300,10 +300,10 @@ fn apply_native_settings(app: &tauri::AppHandle, core: &Core) {
 }
 
 /// The one window an event goes to, `None` for every window. `steno://memos` carries a note's
-/// summary (confidential ones included): only the main window, the one allowed the notes
-/// commands (`window_commands`), receives it.
+/// summary (confidential ones included) and `steno://memo-sync` a linked folder's path: only the
+/// main window, the one allowed the notes commands (`window_commands`), receives them.
 fn event_window(name: &str) -> Option<&'static str> {
-    (name == "steno://memos").then_some("main")
+    matches!(name, "steno://memos" | "steno://memo-sync").then_some("main")
 }
 
 /// Relaie les événements du cœur vers la WebView, les notifications et l'icône.
@@ -1097,6 +1097,7 @@ mod tests {
     #[test]
     fn note_events_go_to_the_main_window_only() {
         assert_eq!(super::event_window("steno://memos"), Some("main"));
+        assert_eq!(super::event_window("steno://memo-sync"), Some("main"));
         assert!(!crate::window_commands::allowed("tray", "list_memos") && !crate::window_commands::allowed("island", "list_memos"));
         for name in ["steno://live", "steno://segment", "steno://meetings", "steno://settings"] {
             assert_eq!(super::event_window(name), None, "{name}");
