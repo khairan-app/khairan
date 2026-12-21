@@ -200,9 +200,11 @@ describe('live notepad', () => {
   it('merges a note added elsewhere without disturbing the editor', async () => {
     stored.push(note(50, 'Dictée : prévenir le support', { source: 'voice', ts: '2026-11-24T10:06:00+01:00' }));
     for (const fn of mocks.handlers['steno://notes'] ?? []) fn({ meeting_id: ID });
+    await vi.advanceTimersByTimeAsync(200);
     await settle();
     expect(docLines()).toContain('Dictée : prévenir le support');
     for (const fn of mocks.handlers['steno://notes'] ?? []) fn({ meeting_id: 'another' });
+    await vi.advanceTimersByTimeAsync(200);
     await settle();
     // Once when shown, once for its meeting's event.
     expect(mocks.getMeeting).toHaveBeenCalledTimes(2);

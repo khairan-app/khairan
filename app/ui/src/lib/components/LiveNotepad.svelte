@@ -3,8 +3,8 @@
   // formatting bar, `/` menu, `@`/`[[` references) backed by the `notes` table (one line = one
   // timestamped note). "Mark this moment" adds a line without typing; ⌘⇧M (Ctrl+Shift+M) marks
   // the moment from anywhere on the Live screen.
-  import { onMount, untrack } from 'svelte';
-  import { api, onEvent } from '../api';
+  import { untrack } from 'svelte';
+  import { api } from '../api';
   import type { Note } from '../types';
   import { toastError } from '../ui.svelte';
   import { t } from '../i18n.svelte';
@@ -12,7 +12,11 @@
   import Icon from './Icon.svelte';
   import MeetingNotepad from './MeetingNotepad.svelte';
 
-  /** `loaded`: the meeting's notes as the Live screen read them with its transcript, shown until they are read again. */
+  /**
+   * `loaded`: the meeting's notes as the Live screen read them with its transcript. The editor
+   * starts from them and reads the core again right away (they may be older than what was typed
+   * since), then on every `steno://notes` (coalesced).
+   */
   let {
     meetingId,
     loaded,
@@ -27,57 +31,20 @@
     confidential?: boolean;
   } = $props();
 
-  let notes = $state<Note[]>([]);
   let pad: MeetingNotepad | undefined = $state();
-  let loadedFor: string | null = null;
-  let seen: Note[] | null = null;
+  let seen: Note[] = untrack(() => loaded);
 
   const markKey = modKey === '⌘' ? '⌘⇧M' : 'Ctrl+Shift+M';
 
-  /** Reads the notes again after one was added or deleted elsewhere (voice, shortcut, island). */
-  async function load(id: string) {
-    try {
-      const d = await api.getMeeting(id);
-      if (id !== meetingId) return;
-      const fresh = d?.notes ?? [];
-      notes = fresh;
-      pad?.syncRemote(fresh);
-    } catch (e) {
-      toastError(e);
-    }
-  }
-
-  // Only a change of meeting starts over: the Live screen's copy may be older than what was typed since.
-  $effect(() => {
-    const id = meetingId;
-    untrack(() => {
-      if (id === loadedFor) return;
-      loadedFor = id;
-      notes = loaded.map((n) => ({ ...n }));
-      void load(id);
-    });
-  });
-
-  // The Live screen read them again (the event stream came back): a newer copy than ours.
+  // The Live screen read them again (the event stream came back): read the core again too,
+  // rather than taking that copy, which may predate what is being saved.
   $effect(() => {
     const list = loaded;
     untrack(() => {
-      if (seen === null || list === seen) return void (seen = list);
+      if (list === seen) return;
       seen = list;
-      if (meetingId === loadedFor) {
-        notes = list.map((n) => ({ ...n }));
-        pad?.syncRemote(notes);
-      }
+      pad?.reload();
     });
-  });
-
-  onMount(() => {
-    const offs = [
-      onEvent('steno://notes', ({ meeting_id }) => {
-        if (meeting_id === meetingId) void load(meetingId);
-      }),
-    ];
-    return () => offs.forEach((off) => off());
   });
 
   let marking = false;
@@ -86,7 +53,6 @@
     marking = true;
     try {
       const n = await api.markMoment(meetingId);
-      if (!notes.some((x) => x.id === n.id)) notes.push(n);
       pad?.insertMark(n);
     } catch (e) {
       toastError(e);
@@ -119,7 +85,8 @@
     {projectId}
     {confidential}
     {aside}
-    {notes}
+    notes={loaded}
+    reloadOnMount
     label={t('Notes de la réunion')}
     placeholder={t('Noter quelque chose…')}
   />

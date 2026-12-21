@@ -99,7 +99,8 @@ export function buildNotepadDoc(notes: readonly Note[], trailingBlank = true): {
 /** Marks a programmatic remote sync so `sync` and `invertedEffects` ignore it. */
 export const remoteSyncAnnotation = Annotation.define<boolean>();
 
-export const bindLineNote = StateEffect.define<{ key: number; note: Note }>();
+/** Binds unsaved lines (by `key`) to the notes the core created for them, several at once after a paste. */
+export const bindLineNotes = StateEffect.define<{ key: number; note: Note }[]>();
 export const unbindLineNote = StateEffect.define<{ key: number; snapshot: NoteSnapshot | null }>();
 export const setLineMetas = StateEffect.define<LineMeta[]>();
 export const restoreLineMetas = StateEffect.define<{ lineNumber: number; snapshot: NoteSnapshot }[]>();
@@ -113,11 +114,79 @@ type LineHunk = {
   insertAtLineStart: boolean;
   /** Deleting an empty first line (`Delete` pulling the next line up). */
   deleteEmptyFirstLine: boolean;
+  /** Changed old-document ranges of this hunk (`[fromA, toA)`), in order. */
+  ranges: [number, number][];
 };
+
+/**
+ * The new line numbers of a hunk that hold characters of an aside (private) line that survived
+ * the change: those lines must stay private, whatever the line they end up in (#1199 review).
+ * Two pointers over the hunk's lines and its changed ranges, so a paste over thousands of lines
+ * stays linear.
+ */
+function privateSurvivors(
+  h: LineHunk,
+  oldMetas: readonly LineMeta[],
+  oldDoc: Text,
+  newDoc: Text,
+  changes: ChangeSet,
+): { lines: Set<number>; source: LineMeta | null } {
+  const lines = new Set<number>();
+  let source: LineMeta | null = null;
+  let ri = 0;
+  for (let ln = h.a1; ln <= h.a2; ln++) {
+    const meta = oldMetas[ln - 1];
+    if (!meta?.private) continue;
+    const line = oldDoc.line(ln);
+    if (line.length === 0) continue;
+    while (ri < h.ranges.length && h.ranges[ri][1] < line.from) ri++;
+    let pos = line.from;
+    const keep = (from: number) => {
+      lines.add(newDoc.lineAt(changes.mapPos(from, 1)).number);
+      source ??= meta;
+    };
+    for (let j = ri; j < h.ranges.length && h.ranges[j][0] <= line.to; j++) {
+      const [fromA, toA] = h.ranges[j];
+      if (fromA > pos) keep(pos);
+      pos = Math.max(pos, toA);
+    }
+    if (pos < line.to) keep(pos);
+  }
+  return { lines, source };
+}
+
+/**
+ * The private version of a line that received text of an aside line: a stored public note is
+ * replaced by a private copy (the public one is deleted, `restore_note` creates the copy with
+ * its time and place), an unsaved line is created private, with the aside line's time when it
+ * has none of its own.
+ */
+function privatized(m: LineMeta, source: LineMeta | null): LineMeta {
+  if (m.private) return m;
+  if (m.id !== null && m.ts) {
+    const snap: NoteSnapshot = { ts: m.ts, at_s: m.at_s, kind: m.kind, private: true, source: m.source };
+    return { key: m.key, id: null, ts: m.ts, at_s: m.at_s, kind: m.kind, private: true, source: m.source, restored: snap };
+  }
+  if (m.restored) return { ...m, id: null, private: true, restored: { ...m.restored, private: true } };
+  const inherit = !m.ts && source;
+  return {
+    ...m,
+    id: null,
+    private: true,
+    ts: inherit ? source.ts : m.ts,
+    at_s: inherit ? source.at_s : m.at_s,
+    continuation: undefined,
+  };
+}
 
 /**
  * Maps `oldMetas` across `changes` from `oldDoc` to `newDoc`, returning the new `LineMeta[]` and
  * any stored lines (`id !== null` and not a continuation) removed by the change.
+ *
+ * A line that ends up with characters of an aside (private) line is private: splitting a private
+ * line keeps both halves private, and joining it with a public line makes the joined line private
+ * (its public note is replaced by a private copy), so text typed in an aside never reaches the
+ * summary through Enter or Backspace.
  */
 export function mapMetasAcrossChanges(
   oldMetas: readonly LineMeta[],
@@ -141,30 +210,36 @@ export function mapMetasAcrossChanges(
       prev.b2 = Math.max(prev.b2, b2);
       prev.insertAtLineStart = false;
       prev.deleteEmptyFirstLine = false;
+      prev.ranges.push([fromA, toA]);
     } else {
-      hunks.push({ a1, a2, b1, b2, insertAtLineStart, deleteEmptyFirstLine });
+      hunks.push({ a1, a2, b1, b2, insertAtLineStart, deleteEmptyFirstLine, ranges: [[fromA, toA]] });
     }
   });
 
   const out: LineMeta[] = [];
   const removed: { lineNumber: number; meta: LineMeta }[] = [];
+  // A continuation line whose first line is gone becomes the first line of what is left of its note.
+  const push = (m: LineMeta) => {
+    out.push(m.continuation && out[out.length - 1]?.id !== m.id ? { ...m, continuation: undefined } : m);
+  };
   let cursorA = 1;
   for (const h of hunks) {
     while (cursorA < h.a1) {
-      out.push(oldMetas[cursorA - 1] ?? blankMeta());
+      push(oldMetas[cursorA - 1] ?? blankMeta());
       cursorA++;
     }
+    const start = out.length;
     const oldCount = h.a2 - h.a1 + 1;
     const newCount = h.b2 - h.b1 + 1;
     if (oldCount === 1 && newCount === 1) {
-      out.push(oldMetas[h.a1 - 1] ?? blankMeta());
+      push(oldMetas[h.a1 - 1] ?? blankMeta());
     } else if (oldCount === 1 && newCount > 1) {
       const orig = oldMetas[h.a1 - 1] ?? blankMeta();
       if (h.insertAtLineStart) {
         for (let i = 0; i < newCount - 1; i++) out.push(blankMeta());
-        out.push(orig);
+        push(orig);
       } else {
-        out.push(orig);
+        push(orig);
         for (let i = 1; i < newCount; i++) out.push(blankMeta());
       }
     } else if (oldCount > 1 && newCount === 1) {
@@ -173,9 +248,9 @@ export function mapMetasAcrossChanges(
         if (dropped && dropped.id !== null && !dropped.continuation) {
           removed.push({ lineNumber: h.a1, meta: dropped });
         }
-        out.push(oldMetas[h.a2 - 1] ?? blankMeta());
+        push(oldMetas[h.a2 - 1] ?? blankMeta());
       } else {
-        out.push(oldMetas[h.a1 - 1] ?? blankMeta());
+        push(oldMetas[h.a1 - 1] ?? blankMeta());
         for (let ln = h.a1 + 1; ln <= h.a2; ln++) {
           const dropped = oldMetas[ln - 1];
           if (dropped && dropped.id !== null && !dropped.continuation) {
@@ -185,7 +260,7 @@ export function mapMetasAcrossChanges(
       }
     } else {
       const keep = Math.min(oldCount, newCount);
-      for (let i = 0; i < keep; i++) out.push(oldMetas[h.a1 - 1 + i] ?? blankMeta());
+      for (let i = 0; i < keep; i++) push(oldMetas[h.a1 - 1 + i] ?? blankMeta());
       for (let i = keep; i < newCount; i++) out.push(blankMeta());
       for (let i = keep; i < oldCount; i++) {
         const ln = h.a1 + i;
@@ -195,10 +270,17 @@ export function mapMetasAcrossChanges(
         }
       }
     }
+    if (oldCount > 1 || newCount > 1) {
+      const priv = privateSurvivors(h, oldMetas, oldDoc, newDoc, changes);
+      for (const ln of priv.lines) {
+        const i = start + (ln - h.b1);
+        if (i >= start && i < out.length) out[i] = privatized(out[i], priv.source);
+      }
+    }
     cursorA = h.a2 + 1;
   }
   while (cursorA <= oldMetas.length) {
-    out.push(oldMetas[cursorA - 1]);
+    push(oldMetas[cursorA - 1]);
     cursorA++;
   }
   // Ensure length matches `newDoc.lines` even if an unexpected state arises.
@@ -226,11 +308,13 @@ export function createNotepadLinesField(initialMetas: LineMeta[]): StateField<Li
         }
       };
       for (const e of tr.effects) {
-        if (e.is(bindLineNote)) {
-          const idx = next.findIndex((m) => m.key === e.value.key);
-          if (idx >= 0) {
+        if (e.is(bindLineNotes)) {
+          const byKey = new Map(e.value.map((b) => [b.key, b.note]));
+          for (let idx = 0; idx < next.length && byKey.size > 0; idx++) {
+            const n = byKey.get(next[idx].key);
+            if (!n) continue;
+            byKey.delete(next[idx].key);
             ensureCopy();
-            const n = e.value.note;
             next[idx] = {
               ...next[idx],
               id: n.id,
@@ -253,7 +337,8 @@ export function createNotepadLinesField(initialMetas: LineMeta[]): StateField<Li
               ts: null,
               at_s: null,
               kind: 'text',
-              private: false,
+              // An emptied aside line stays private: what is typed in it again stays out of the summary.
+              private: e.value.snapshot?.private ?? next[idx].private,
               source: 'user',
               restored: undefined,
               emptiedSnapshot: e.value.snapshot ?? undefined,
@@ -611,8 +696,15 @@ export type NotepadSyncOptions = {
   onError: (err: unknown) => void;
   onOrphaned?: () => void;
   onNotesMutated?: (notes: Note[]) => void;
+  /** Reads the meeting's notes from the core; needed by `requestReload` (`steno://notes`). */
+  loadNotes?: (meetingId: string) => Promise<Note[] | null>;
   saveDelayMs?: number;
+  /** Quiet time that gathers a burst of `steno://notes` events into a single read. */
+  reloadDelayMs?: number;
 };
+
+/** Longest wait before notes created during a paste are bound to their lines (one transaction). */
+const BIND_BATCH_MS = 100;
 
 /** Groups lines of the current document by stored `Note.id` (joining legacy continuation lines with `\n`). */
 function currentTextsById(state: EditorState, field: StateField<LineMeta[]>): Map<number, { text: string; kind: 'text' | 'mark'; meta: LineMeta }> {
@@ -631,13 +723,30 @@ function currentTextsById(state: EditorState, field: StateField<LineMeta[]>): Ma
   return result;
 }
 
+const remoteSync = [Transaction.addToHistory.of(false), remoteSyncAnnotation.of(true)];
+
 export class NotepadSync {
   private readonly delay: number;
+  private readonly reloadDelay: number;
+  /** The text of each note as the core has it: set only from the core's answers, never from the editor's own lines. */
   private readonly savedText = new Map<number, string>();
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
   private readonly dirtyIds = new Set<number>();
   private readonly inFlightKeys = new Set<number>();
   private readonly pendingDeletes = new Set<number>();
+  /** Creates, restores and deletes go to the core one at a time, in document order. */
+  private writeChain: Promise<void> = Promise.resolve();
+  private queuedWrites = 0;
+  /** Notes the core created, bound to their lines together (one transaction for a whole paste). */
+  private pendingBinds: { meetingId: string; key: number; note: Note }[] = [];
+  private bindTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Counts the writes to the core that finished; `touched` keeps, per note, the count after its last one. */
+  private writeSeq = 0;
+  private readonly touched = new Map<number, number>();
+  private reloadWanted = false;
+  private reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private reading = false;
+  private notifyWanted = false;
   private destroyed = false;
 
   constructor(
@@ -646,6 +755,7 @@ export class NotepadSync {
     private readonly opts: NotepadSyncOptions,
   ) {
     this.delay = opts.saveDelayMs ?? 400;
+    this.reloadDelay = opts.reloadDelayMs ?? 150;
     for (const n of initialNotes) this.savedText.set(n.id, n.text);
   }
 
@@ -660,7 +770,7 @@ export class NotepadSync {
     const presentIds = new Set<number>();
     for (const m of newMetas) if (m.id !== null) presentIds.add(m.id);
 
-    // 1. Deleted lines: any stored id present before the update and gone now is deleted immediately.
+    // 1. Deleted lines: any stored id present before the update and gone now is deleted (in order, after earlier creates).
     const removedIds = new Set<number>();
     for (const m of oldMetas) {
       if (m.id !== null && !presentIds.has(m.id) && !removedIds.has(m.id)) {
@@ -669,32 +779,27 @@ export class NotepadSync {
       }
     }
 
-    // 2. New or Undo-restored lines (`id === null`): create/restore immediately to capture timestamp.
+    // 2. New, Undo-restored or private lines (`id === null`): queue their creation to capture the timestamp.
     const isUndo = u.transactions.some((tr) => tr.isUserEvent('undo'));
     for (let ln = 1; ln <= u.state.doc.lines; ln++) {
       const m = newMetas[ln - 1];
       if (!m || m.id !== null || this.inFlightKeys.has(m.key)) continue;
       const text = u.state.doc.line(ln).text;
       if (m.restored) {
-        if (m.restored.kind === 'mark' || text.trim() !== '') {
-          void this.restoreLine(meetingId, m.key, text, m.restored);
-        }
+        if (m.restored.kind === 'mark' || text.trim() !== '') this.queueCreate(meetingId, m.key);
         continue;
       }
       if (isUndo && m.emptiedSnapshot && text.trim() !== '') {
-        void this.restoreLine(meetingId, m.key, text, m.emptiedSnapshot);
+        this.queueCreate(meetingId, m.key, m.emptiedSnapshot);
         continue;
       }
-      if (hasCreatableText(text)) {
-        void this.createLine(meetingId, m.key, text);
-      }
+      if (hasCreatableText(text)) this.queueCreate(meetingId, m.key);
     }
 
     // 3. Edited stored lines: debounce `updateNote` (or debounced delete if a text line was emptied).
     const texts = currentTextsById(u.state, this.opts.field);
     for (const [id, entry] of texts) {
-      const prev = this.savedText.get(id);
-      if (entry.text === prev) {
+      if (entry.text === this.savedText.get(id)) {
         // Reverted back to saved text before timer fired.
         if (this.timers.has(id)) {
           clearTimeout(this.timers.get(id));
@@ -703,66 +808,137 @@ export class NotepadSync {
         }
         continue;
       }
-      this.dirtyIds.add(id);
-      clearTimeout(this.timers.get(id));
-      this.timers.set(
-        id,
-        setTimeout(() => void this.saveOne(id), this.delay),
-      );
+      this.scheduleSave(id);
     }
   }
 
-  private async createLine(meetingId: string, key: number, text: string): Promise<void> {
+  private scheduleSave(id: number): void {
+    this.dirtyIds.add(id);
+    clearTimeout(this.timers.get(id));
+    this.timers.set(
+      id,
+      setTimeout(() => void this.saveOne(id), this.delay),
+    );
+  }
+
+  /**
+   * Runs a create, restore or delete after the ones queued before it. One at a time keeps the
+   * core's timestamps in document order and a paste of many lines from flooding it; the reload
+   * and the parent's snapshot wait until the queue is empty.
+   */
+  private enqueueWrite(task: () => Promise<void>): void {
+    this.queuedWrites++;
+    this.writeChain = this.writeChain
+      .then(task)
+      .catch((err) => this.opts.onError(err))
+      .finally(() => {
+        this.queuedWrites--;
+        if (this.queuedWrites === 0) this.drained();
+      });
+  }
+
+  private drained(): void {
+    this.flushBinds();
+    if (this.notifyWanted) this.notifySnapshot();
+    this.scheduleReload();
+  }
+
+  /**
+   * Creates the note of an unsaved line. What to send is decided when its turn comes, from the
+   * line as it is then (it may have been edited, emptied, removed or made private meanwhile):
+   * `restoreNote` for a line put back by Undo or a private line (`add_note` only makes a note
+   * private while an aside is on), `addNote` otherwise.
+   */
+  private queueCreate(meetingId: string, key: number, hint?: NoteSnapshot): void {
     this.inFlightKeys.add(key);
-    try {
-      const created = await this.opts.api.addNote(meetingId, text);
-      this.inFlightKeys.delete(key);
-      if (this.destroyed || this.opts.meetingId() !== meetingId) return;
-      this.finishCreate(key, created);
-    } catch (err) {
-      this.inFlightKeys.delete(key);
-      this.opts.onError(err);
-    }
-  }
-
-  private async restoreLine(meetingId: string, key: number, text: string, snap: NoteSnapshot): Promise<void> {
-    this.inFlightKeys.add(key);
-    try {
-      const created = await this.opts.api.restoreNote(meetingId, { text, ...snap });
-      this.inFlightKeys.delete(key);
-      if (this.destroyed || this.opts.meetingId() !== meetingId) return;
-      this.finishCreate(key, created);
-    } catch (err) {
-      this.inFlightKeys.delete(key);
-      this.opts.onError(err);
-    }
-  }
-
-  private finishCreate(key: number, created: Note): void {
-    const metas = this.view.state.field(this.opts.field);
-    const idx = metas.findIndex((m) => m.key === key);
-    if (idx < 0) {
-      // Line was deleted while the create was in flight: clean up the orphan in the core.
-      this.deleteStored(created.id);
-      return;
-    }
-    this.savedText.set(created.id, created.text);
-    this.view.dispatch({
-      effects: bindLineNote.of({ key, note: created }),
-      annotations: [Transaction.addToHistory.of(false), remoteSyncAnnotation.of(true)],
+    this.enqueueWrite(async () => {
+      const metas = this.view.state.field(this.opts.field);
+      const idx = metas.findIndex((m) => m.key === key);
+      const meta = idx < 0 ? null : metas[idx];
+      if (!meta || meta.id !== null) {
+        this.inFlightKeys.delete(key);
+        return;
+      }
+      const text = this.view.state.doc.line(idx + 1).text;
+      const given = meta.restored ?? hint ?? null;
+      const snap: NoteSnapshot | null =
+        given ??
+        (meta.private
+          ? { ts: meta.ts ?? new Date().toISOString(), at_s: meta.at_s, kind: meta.kind, private: true, source: meta.source }
+          : null);
+      const creatable = given ? given.kind === 'mark' || text.trim() !== '' : hasCreatableText(text);
+      if (!creatable) {
+        this.inFlightKeys.delete(key);
+        return;
+      }
+      try {
+        const created = snap
+          ? await this.opts.api.restoreNote(meetingId, { text, ...snap, private: snap.private || meta.private })
+          : await this.opts.api.addNote(meetingId, text);
+        this.touched.set(created.id, ++this.writeSeq);
+        if (this.destroyed || this.opts.meetingId() !== meetingId) {
+          this.inFlightKeys.delete(key);
+          return;
+        }
+        this.pendingBinds.push({ meetingId, key, note: created });
+        this.bindTimer ??= setTimeout(() => this.flushBinds(), BIND_BATCH_MS);
+      } catch (err) {
+        this.inFlightKeys.delete(key);
+        this.opts.onError(err);
+      }
     });
-    const currentText = this.view.state.doc.line(idx + 1).text;
-    if (created.kind !== 'mark' && currentText.trim() === '') {
-      // Emptied while creating: remove immediately.
-      this.unbindAndDelete(key, created.id, snapshotOf(metaFromNote(created)));
-    } else if (currentText !== created.text) {
-      this.dirtyIds.add(created.id);
-      clearTimeout(this.timers.get(created.id));
-      this.timers.set(
-        created.id,
-        setTimeout(() => void this.saveOne(created.id), this.delay),
-      );
+  }
+
+  /** Binds the notes the core created to their lines, in one transaction. */
+  private flushBinds(): void {
+    if (this.bindTimer !== null) {
+      clearTimeout(this.bindTimer);
+      this.bindTimer = null;
     }
+    if (this.pendingBinds.length === 0) return;
+    const batch = this.pendingBinds;
+    this.pendingBinds = [];
+    for (const b of batch) this.inFlightKeys.delete(b.key);
+    if (this.destroyed) return;
+    const metas = this.view.state.field(this.opts.field);
+    const indexByKey = new Map<number, number>();
+    metas.forEach((m, i) => indexByKey.set(m.key, i));
+    const binds: { key: number; note: Note; idx: number }[] = [];
+    const retry: { meetingId: string; key: number }[] = [];
+    for (const b of batch) {
+      const idx = indexByKey.get(b.key);
+      const meta = idx === undefined ? null : metas[idx];
+      if (idx === undefined || !meta || meta.id !== null) {
+        // Line deleted while the create was in flight: clean up the orphan in the core.
+        this.deleteStored(b.note.id);
+        continue;
+      }
+      if (meta.private && !b.note.private) {
+        // The line took text of an aside line while it was being created public: replace the
+        // public note by a private one.
+        this.deleteStored(b.note.id);
+        retry.push(b);
+        continue;
+      }
+      this.savedText.set(b.note.id, b.note.text);
+      binds.push({ key: b.key, note: b.note, idx });
+    }
+    if (binds.length > 0) {
+      this.view.dispatch({
+        effects: bindLineNotes.of(binds.map(({ key, note }) => ({ key, note }))),
+        annotations: remoteSync,
+      });
+    }
+    for (const { key, note, idx } of binds) {
+      const currentText = this.view.state.doc.line(idx + 1).text;
+      if (note.kind !== 'mark' && currentText.trim() === '') {
+        // Emptied while creating: remove immediately.
+        this.unbindAndDelete(key, note.id, snapshotOf(metaFromNote(note)));
+      } else if (currentText !== note.text) {
+        this.scheduleSave(note.id);
+      }
+    }
+    for (const r of retry) this.queueCreate(r.meetingId, r.key);
     this.notifySnapshot();
   }
 
@@ -792,6 +968,8 @@ export class NotepadSync {
       this.notifySnapshot();
     } catch (err) {
       this.opts.onError(err);
+    } finally {
+      this.touched.set(id, ++this.writeSeq);
     }
   }
 
@@ -800,10 +978,7 @@ export class NotepadSync {
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);
     if (!this.destroyed) {
-      this.view.dispatch({
-        effects: unbindLineNote.of({ key, snapshot }),
-        annotations: [Transaction.addToHistory.of(false), remoteSyncAnnotation.of(true)],
-      });
+      this.view.dispatch({ effects: unbindLineNote.of({ key, snapshot }), annotations: remoteSync });
     }
     this.deleteStored(id);
   }
@@ -815,17 +990,22 @@ export class NotepadSync {
     this.savedText.delete(id);
     if (this.pendingDeletes.has(id)) return;
     this.pendingDeletes.add(id);
-    void this.opts.api
-      .deleteNote(id)
-      .catch((err) => this.opts.onError(err))
-      .finally(() => {
+    this.enqueueWrite(async () => {
+      try {
+        await this.opts.api.deleteNote(id);
+      } catch (err) {
+        this.opts.onError(err);
+      } finally {
         this.pendingDeletes.delete(id);
+        this.touched.set(id, ++this.writeSeq);
         this.notifySnapshot();
-      });
+      }
+    });
   }
 
   /** Flushes all pending edits and empty-line removals (blur, leaving the page, switching meeting). */
   flush(): void {
+    this.flushBinds();
     const ids = [...this.timers.keys()];
     for (const id of ids) void this.saveOne(id);
   }
@@ -836,11 +1016,56 @@ export class NotepadSync {
     this.destroyed = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    if (this.reloadTimer !== null) clearTimeout(this.reloadTimer);
+    this.reloadTimer = null;
+  }
+
+  /**
+   * Asks for the meeting's notes to be read again (`steno://notes`, or a newer copy elsewhere).
+   * Requests are coalesced: one read at a time, after `reloadDelayMs` of quiet and once the
+   * queued writes are done, and a burst of events during a read gives a single read after it.
+   */
+  requestReload(immediate = false): void {
+    if (this.destroyed || !this.opts.loadNotes) return;
+    this.reloadWanted = true;
+    this.scheduleReload(immediate ? 0 : this.reloadDelay);
+  }
+
+  private scheduleReload(delay = this.reloadDelay): void {
+    if (!this.reloadWanted || this.destroyed || this.reading || this.queuedWrites > 0 || this.reloadTimer !== null) return;
+    this.reloadTimer = setTimeout(() => {
+      this.reloadTimer = null;
+      void this.readRemote();
+    }, delay);
+  }
+
+  private async readRemote(): Promise<void> {
+    const load = this.opts.loadNotes;
+    if (!load || !this.reloadWanted || this.destroyed || this.reading || this.queuedWrites > 0) return;
+    this.reloadWanted = false;
+    this.reading = true;
+    const meetingId = this.opts.meetingId();
+    // Writes that finish after this point may be missing from the answer: `syncRemote` keeps those lines as they are.
+    const token = this.writeSeq;
+    try {
+      const notes = await load(meetingId);
+      if (notes && !this.destroyed && this.opts.meetingId() === meetingId) {
+        this.syncRemote(notes, token);
+        // Later reads start after `token`: what was written before it is in every one of them.
+        for (const [id, seq] of this.touched) if (seq <= token) this.touched.delete(id);
+      }
+    } catch (err) {
+      if (!this.destroyed) this.opts.onError(err);
+    } finally {
+      this.reading = false;
+      this.scheduleReload();
+    }
   }
 
   /** Inserts a newly created marked moment right away (before `steno://notes` reloads) and focuses it. */
   insertMark(note: Note, focus = false): void {
     if (this.destroyed) return;
+    this.touched.set(note.id, ++this.writeSeq);
     const metas = this.view.state.field(this.opts.field);
     if (metas.some((m) => m.id === note.id)) return;
     this.savedText.set(note.id, note.text);
@@ -853,7 +1078,7 @@ export class NotepadSync {
     let changes: ChangeSpec;
     let markLineNum: number;
     if (lastIsBlankLocal && metas.length === 1) {
-      // Empty editor: turn line 1 into the marked moment and add a blank line below? Keep line 1 as mark.
+      // Empty editor: line 1 becomes the marked moment.
       nextMetas[0] = metaFromNote(note);
       changes = note.text ? { from: 0, to: 0, insert: note.text } : [];
       markLineNum = 1;
@@ -867,11 +1092,7 @@ export class NotepadSync {
       changes = { from: doc.length, to: doc.length, insert: `\n${note.text}` };
       markLineNum = metas.length + 1;
     }
-    this.view.dispatch({
-      changes,
-      effects: setLineMetas.of(nextMetas),
-      annotations: [Transaction.addToHistory.of(false), remoteSyncAnnotation.of(true)],
-    });
+    this.view.dispatch({ changes, effects: setLineMetas.of(nextMetas), annotations: remoteSync });
     if (focus) {
       const targetLine = this.view.state.doc.line(markLineNum);
       this.view.dispatch({ selection: { anchor: targetLine.to }, scrollIntoView: true });
@@ -881,11 +1102,21 @@ export class NotepadSync {
   }
 
   /**
-   * Merges notes loaded from the core (`steno://notes` or prop refresh) into the open editor
-   * without clobbering locally dirty lines, in-flight lines, or the user's cursor.
+   * Merges notes read from the core into the open editor without clobbering locally dirty lines,
+   * in-flight lines, or the user's cursor. `token` is the write count when the read started
+   * (`requestReload`): a note written since is kept as the editor has it, the answer may predate
+   * that write. Without a token (a copy read elsewhere, of unknown age), every note written since
+   * this editor's last read is kept as the editor has it. Returns whether the editor changed.
+   *
+   * Only data read from the core may come here: the editor's own snapshot (`onNotesMutated`)
+   * would mark unsaved text as saved.
    */
-  syncRemote(remoteNotes: readonly Note[]): void {
-    if (this.destroyed) return;
+  syncRemote(remoteNotes: readonly Note[], token?: number): boolean {
+    if (this.destroyed) return false;
+    const stale = (id: number) => {
+      const seq = this.touched.get(id);
+      return seq !== undefined && (token === undefined || seq > token);
+    };
     const filtered = remoteNotes.filter((n) => !this.pendingDeletes.has(n.id));
     const byId = new Map<number, Note>();
     for (const n of filtered) byId.set(n.id, n);
@@ -921,6 +1152,13 @@ export class NotepadSync {
         contTexts.push(oldDoc.line(ln).text);
         contMetas.push(oldMetas[ln - 1]);
       }
+      if (stale(m.id)) {
+        // Written since the read started: the answer may not know it yet.
+        seen.add(m.id);
+        newLines.push(...contTexts);
+        newMetas.push(...contMetas);
+        continue;
+      }
       const remote = byId.get(m.id);
       if (!remote) {
         changed = true;
@@ -942,8 +1180,8 @@ export class NotepadSync {
       seen.add(m.id);
       const localFull = contTexts.join('\n');
       if (this.dirtyIds.has(m.id)) {
-        // Keep the user's in-progress text, but refresh metadata if needed.
-        this.savedText.set(m.id, remote.text);
+        // Keep the user's in-progress text (and leave `savedText` alone: the pending save must
+        // still go out), but refresh metadata if needed.
         for (let i = 0; i < contTexts.length; i++) {
           const updated: LineMeta = {
             ...contMetas[i],
@@ -995,9 +1233,12 @@ export class NotepadSync {
     }
 
     // Insert any newly arrived remote notes (voice, shortcut, island, another window) in order,
-    // before any trailing blank local line.
-    const added = filtered.filter((n) => !seen.has(n.id));
-    if (added.length > 0) {
+    // before any trailing blank local line. Not while lines of this editor are being created:
+    // the answer may already hold their notes, which would then show twice; read again after.
+    const added = filtered.filter((n) => !seen.has(n.id) && !stale(n.id));
+    if (added.length > 0 && (this.inFlightKeys.size > 0 || this.queuedWrites > 0)) {
+      this.reloadWanted = true;
+    } else if (added.length > 0) {
       changed = true;
       for (const n of added) {
         this.savedText.set(n.id, n.text);
@@ -1021,7 +1262,7 @@ export class NotepadSync {
       }
     }
 
-    if (!changed) return;
+    if (!changed) return false;
 
     if (newLines.length === 0) {
       newLines.push('');
@@ -1033,14 +1274,25 @@ export class NotepadSync {
     this.view.dispatch({
       changes: change ?? undefined,
       effects: setLineMetas.of(newMetas),
-      annotations: [Transaction.addToHistory.of(false), remoteSyncAnnotation.of(true)],
+      annotations: remoteSync,
     });
     if (orphaned) this.opts.onOrphaned?.();
+    this.notifySnapshot();
+    return true;
   }
 
-  /** Builds a `Note[]` snapshot of the current stored lines so parent state (`detail.notes`) stays current. */
+  /**
+   * Builds a `Note[]` snapshot of the current stored lines so parent state (`detail.notes`)
+   * stays current. Waits while creates or deletes are queued (one snapshot for a whole paste).
+   * The snapshot is for the parent only: it must never come back as `syncRemote` data.
+   */
   private notifySnapshot(): void {
     if (!this.opts.onNotesMutated || this.destroyed) return;
+    if (this.queuedWrites > 0) {
+      this.notifyWanted = true;
+      return;
+    }
+    this.notifyWanted = false;
     const meetingId = this.opts.meetingId();
     const texts = currentTextsById(this.view.state, this.opts.field);
     const out: Note[] = [];

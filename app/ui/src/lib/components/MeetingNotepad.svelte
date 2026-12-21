@@ -32,6 +32,7 @@
     aside = false,
     mode,
     notes,
+    reloadOnMount = false,
     label,
     placeholder,
     onOpenTranscript,
@@ -43,7 +44,10 @@
     confidential?: boolean;
     aside?: boolean;
     mode: 'live' | 'meeting';
+    /** The notes the editor starts from (when shown, or for another meeting). Later changes of this prop are not read: the editor reads the core again on `steno://notes` (or `reload()`). */
     notes: Note[];
+    /** Reads the notes again right after showing them (the copy given may be older than the core's). */
+    reloadOnMount?: boolean;
     label: string;
     placeholder: string;
     onOpenTranscript?: (ts: string, el: HTMLElement) => void;
@@ -126,10 +130,12 @@
         deleteNote: (nId) => api.deleteNote(nId),
         restoreNote: (mId, n) => api.restoreNote(mId, n),
       },
+      loadNotes: async (mId) => (await api.getMeeting(mId))?.notes ?? null,
       onError: toastError,
       onOrphaned: () => toast(t('La note que vous modifiiez a été supprimée ailleurs. Votre texte a été conservé dans l’éditeur.')),
-      onNotesMutated,
+      onNotesMutated: (list) => onNotesMutated?.(list),
     });
+    if (untrack(() => reloadOnMount)) sync.requestReload(true);
   }
 
   function destroyEditor() {
@@ -142,6 +148,11 @@
   onMount(() => {
     mountEditor(untrack(() => meetingId), untrack(() => notes));
     const offs = [
+      // A note added or deleted elsewhere (voice, shortcut, island, another window) or by this
+      // editor: coalesced, so a paste of many lines does not read the meeting once per line.
+      onEvent('steno://notes', ({ meeting_id }) => {
+        if (meeting_id === mountedFor) sync?.requestReload();
+      }),
       onEvent('steno://memos', () => view && refreshReferences(view)),
       onEvent('steno://meetings', () => view && refreshReferences(view)),
     ];
@@ -160,20 +171,21 @@
     });
   });
 
-  // Same meeting, updated notes prop: merge silently without disturbing typing.
-  $effect(() => {
-    const list = notes;
-    untrack(() => {
-      if (meetingId === mountedFor) sync?.syncRemote(list);
-    });
-  });
-
   onDestroy(() => {
     sync?.flush();
   });
 
-  export function syncRemote(list: readonly Note[]): void {
+  /**
+   * Merges a copy of the notes the page read from the core itself (never the editor's own
+   * `onNotesMutated` snapshot: it would mark unsaved text as saved).
+   */
+  export function mergeFromCore(list: readonly Note[]): void {
     sync?.syncRemote(list);
+  }
+
+  /** Reads the notes again from the core (coalesced with other requests). */
+  export function reload(): void {
+    sync?.requestReload();
   }
 
   export function insertMark(note: Note, focus = false): void {
