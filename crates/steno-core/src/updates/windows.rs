@@ -27,9 +27,14 @@ const MAX_SMALL_FILE: u64 = 64 * 1024;
 /// Largest installer accepted (the NSIS bundle is about 100 MB with the speech runtime).
 const MAX_INSTALLER: u64 = 1024 * 1024 * 1024;
 
-/// Release asset name of the Windows installer of `version` (`.github/workflows/release.yml`).
+/// Release asset name of the Windows installer of `version` (`.github/workflows/release.yml`):
+/// `Khairan-…` from 2.0.0 (`docs/decisions.md`, D-019).
 pub(crate) fn installer_name(version: &str) -> String {
-    format!("Steno-{version}-windows-x64-setup.exe")
+    if khairan::is_khairan(version) {
+        format!("Khairan-{version}-windows-x64-setup.exe")
+    } else {
+        format!("Steno-{version}-windows-x64-setup.exe")
+    }
 }
 
 /// The SHA-256 that the signed `sums` give for `file`: exactly one line `<64 hex>  <file>`, as
@@ -358,5 +363,9 @@ mod tests {
         assert_eq!(installer_args(false), ["/S"]);
         assert_eq!(installer_args(true), ["/S", "/R"]);
         assert_eq!(installer_name("1.2.3"), "Steno-1.2.3-windows-x64-setup.exe");
+        assert_eq!(installer_name("1.99.99"), "Steno-1.99.99-windows-x64-setup.exe");
+        // Khairan's names from 2.0.0 (docs/decisions.md, D-019).
+        assert_eq!(installer_name("2.0.0"), "Khairan-2.0.0-windows-x64-setup.exe");
+        assert_eq!(installer_name("10.0.1"), "Khairan-10.0.1-windows-x64-setup.exe");
     }
 }

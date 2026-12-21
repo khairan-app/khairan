@@ -81,6 +81,7 @@ pub(crate) async fn install(inner: Arc<Inner>, prebuilt: bool) -> Result<()> {
     };
     inner.emit(CoreEvent::Update(inner.update_status()));
     let tag = format!("v{version}");
+    let source = matches!(method, Method::Source(_));
     let v = version.clone();
     let log_path = log.clone();
     let i = inner.clone();
@@ -100,22 +101,31 @@ pub(crate) async fn install(inner: Arc<Inner>, prebuilt: bool) -> Result<()> {
         Ok(()) => {
             // Windows: the verified installer is staged, and runs when Sténo quits or restarts.
             let staged = cfg!(windows);
+            // From 2.0.0 Sténo is Khairan (D-019): the app moves to it once it quits or restarts.
+            let khairan = !staged && khairan::is_khairan(&version);
+            khairan::stage(&version, source);
             i.set_update(|u| {
                 u.state = "installed".into();
                 u.message = Some(if staged {
                     format!("Sténo {version} est prêt : redémarrez Sténo pour l'installer.")
+                } else if khairan {
+                    format!("Khairan {version} remplace Sténo : redémarrez pour l'utiliser.")
                 } else {
                     format!("Sténo {version} est installé : redémarrez pour l'utiliser.")
                 });
             });
-            let title = match (i.lang() == "en", staged) {
-                (true, true) => format!("Sténo {version} is ready to install"),
-                (true, false) => format!("Sténo {version} is installed"),
-                (false, true) => format!("Sténo {version} est prêt à installer"),
-                (false, false) => format!("Sténo {version} est installé"),
+            let title = match (i.lang() == "en", staged, khairan) {
+                (true, true, _) => format!("Sténo {version} is ready to install"),
+                (true, false, true) => format!("Khairan {version} is installed"),
+                (true, false, false) => format!("Sténo {version} is installed"),
+                (false, true, _) => format!("Sténo {version} est prêt à installer"),
+                (false, false, true) => format!("Khairan {version} est installé"),
+                (false, false, false) => format!("Sténo {version} est installé"),
             };
             let body = if staged {
                 i.tr("Redémarrez Sténo pour installer la nouvelle version.", "Restart Sténo to install the new version.")
+            } else if khairan {
+                i.tr("Sténo s'appelle désormais Khairan : redémarrez pour l'ouvrir.", "Sténo is now Khairan: restart to open it.")
             } else {
                 i.tr("Redémarrez Sténo pour utiliser la nouvelle version.", "Restart Sténo to use the new version.")
             };
@@ -161,8 +171,8 @@ fn run_install(dir: &Path, tag: &str, log: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Fetches `origin` with its tags. A clone whose `origin` is still the address of
-/// [`LEGACY_REPO`] is moved to the matching address of [`REPO`] first (written to `log`); if that
+/// Fetches `origin` with its tags. A clone whose `origin` is still the address of one of
+/// [`LEGACY_REPOS`] is moved to the matching address of [`REPO`] first (written to `log`); if that
 /// fetch fails (before the move, or GitHub unreachable), `origin` gets its address back and the
 /// legacy repository is fetched as before.
 pub(super) fn fetch_origin(dir: &Path, log: &mut std::fs::File) -> Result<()> {

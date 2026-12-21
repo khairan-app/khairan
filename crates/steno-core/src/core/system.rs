@@ -61,6 +61,9 @@ impl Core {
     /// replaces the app's files. Returns whether an installer was started; elsewhere, or when
     /// nothing is staged, `false`. A staged installer whose file changed since it was verified is
     /// not started.
+    /// macOS and Linux, after installing Khairan (2.0.0 or newer, `docs/decisions.md`, D-019):
+    /// starts the helper that, once the app has exited, removes `Steno.app` (macOS) and, with
+    /// `relaunch`, starts Khairan instead of Sténo; returns `true` then too.
     pub fn launch_staged_update(&self, relaunch: bool) -> bool {
         match crate::updates::launch_staged(relaunch) {
             Ok(started) => started,

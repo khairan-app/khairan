@@ -7,7 +7,9 @@
 #   scripts/sign-release.sh 0.8.0 --yes           # publish without asking
 #
 # Steps (nothing is uploaded until every check passes):
-#   1. the tag vX.Y.Z is signed by a key from crates/steno-core/release-signers (read from main);
+#   1. the tag vX.Y.Z is signed by a key from release-signers (read from main:
+#      crates/khairan-core/, or crates/steno-core/ before the rename) and is on main or on
+#      release/1.2 (the 1.2.x bridge releases, docs/decisions.md D-019);
 #   2. the release is still a draft and holds both packages and their attestations (and the
 #      Windows installer's, when the draft has it: repository variable WINDOWS_RELEASE);
 #   3. each package was built by .github/workflows/release.yml from this tag (attestation);
@@ -23,7 +25,7 @@
 # sha256sum. Works on macOS and Linux.
 set -eu
 
-REPO=GetSteno/Steno
+REPO=khairan-app/khairan
 NAMESPACE=steno-release
 
 say() { printf '%s\n' "$*"; }
@@ -36,7 +38,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --key) [ $# -ge 2 ] || fail "--key needs a path"; KEY=$2; shift 2 ;;
     --yes) YES=1; shift ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [ -z "$VERSION" ] || fail "one version only"; VERSION=${1#v}; shift ;;
   esac
@@ -64,19 +66,30 @@ trap 'rm -rf "$TMP"' EXIT
 
 # 1. Keys from main, never from the tagged commit or the working tree (same rule as the
 # workflow and the app).
-say "Fetching main and ${TAG}…"
+say "Fetching main, release/1.2 and ${TAG}…"
 git fetch --quiet --force origin "+refs/heads/main:refs/remotes/origin/main" "refs/tags/$TAG:refs/tags/$TAG" \
   || fail "could not fetch main and $TAG from origin."
-git show origin/main:crates/steno-core/release-signers > "$TMP/release-signers"
+# The bridge releases' branch (D-019); a clone of a repository without it still signs from main.
+git fetch --quiet --force origin "+refs/heads/release/1.2:refs/remotes/origin/release/1.2" 2>/dev/null || true
+git show origin/main:crates/khairan-core/release-signers > "$TMP/release-signers" 2>/dev/null \
+  || git show origin/main:crates/steno-core/release-signers > "$TMP/release-signers" \
+  || fail "no release-signers on main."
 grep -v '^#' "$TMP/release-signers" | grep "namespaces=" | grep -q "$NAMESPACE" \
-  || fail "crates/steno-core/release-signers on main does not allow the \"$NAMESPACE\" namespace."
+  || fail "release-signers on main does not allow the \"$NAMESPACE\" namespace."
 git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen \
     -c gpg.ssh.allowedSignersFile="$TMP/release-signers" -c gpg.ssh.revocationFile= \
     -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
     verify-tag "refs/tags/$TAG" 2>/dev/null \
   || fail "$TAG is not signed by a release key."
-git merge-base --is-ancestor "refs/tags/$TAG^{commit}" origin/main || fail "$TAG is not on main."
-say "Tag $TAG: signed by a release key, on main."
+if git merge-base --is-ancestor "refs/tags/$TAG^{commit}" origin/main; then
+  ON=main
+elif git rev-parse -q --verify refs/remotes/origin/release/1.2 >/dev/null \
+    && git merge-base --is-ancestor "refs/tags/$TAG^{commit}" origin/release/1.2; then
+  ON=release/1.2
+else
+  fail "$TAG is neither on main nor on release/1.2."
+fi
+say "Tag $TAG: signed by a release key, on ${ON}."
 
 # 2. Still a draft: a published release is immutable, nothing can be added to it.
 DRAFT=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null) \

@@ -85,6 +85,22 @@ public API, every 6 hours) and offer to install it:
    fails CI. A folder is never regenerated: it stands for what that version's users have on
    disk.
 
+## 1.2.x bridge releases (`release/1.2`)
+
+`main` carries Khairan 2.0 (`docs/decisions.md`, D-015). Version **1.2.1** is Sténo 1.2.0 plus an
+updater that knows the Khairan asset names (D-019): it is built from the protected branch
+`release/1.2` (from `v1.2.0`), not from `main`. The steps above apply, with these differences:
+
+- the version pull request targets `release/1.2`, and the signed tag points to a commit of
+  `release/1.2`; the Release workflow and `scripts/sign-release.sh` accept a tagged commit on
+  `main` or on `release/1.2`, and still read `release-signers` from `main`
+  (`crates/khairan-core/release-signers` since the rename);
+- run `scripts/sign-release.sh` from a checkout of `release/1.2`: it knows the Sténo asset names
+  of 1.x, and verifies the attestations against `khairan-app/khairan` (the repository's current
+  name);
+- publish 1.2.1 before 2.0.0, and leave it the latest release long enough for 1.x installs to
+  pick it up (D-019).
+
 ## Windows package (off for now)
 
 The workflow can also build `Steno-X.Y.Z-windows-x64-setup.exe`, a per-user NSIS installer
@@ -147,8 +163,8 @@ and that it was built by this workflow from this tag (the signing script runs th
 ```sh
 gh attestation verify Steno-0.5.0-macos-arm64.tar.gz \
   --bundle Steno-0.5.0-macos-arm64.tar.gz.sigstore.json \
-  --repo GetSteno/Steno \
-  --signer-workflow GetSteno/Steno/.github/workflows/release.yml \
+  --repo khairan-app/khairan \
+  --signer-workflow khairan-app/khairan/.github/workflows/release.yml \
   --source-ref refs/tags/v0.5.0
 ```
 

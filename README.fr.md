@@ -613,6 +613,15 @@ façons, et il ne reste qu'à redémarrer :
 L'installation peut être automatique (hors réunion). À la main : `git pull && make install`,
 `sh install.sh`, ou `steno update --install`.
 
+**Passage à Khairan (2.0)** : à partir de la version 2.0.0, Sténo s'appelle Khairan. Depuis la
+1.2.1, la mise à jour l'installe comme n'importe quelle version : sur Mac, `Khairan.app` s'installe
+à côté de `Steno.app`, la commande `khairan` remplace `steno` (qui reste un lien vers elle), et
+`Steno.app` est supprimé une fois Sténo quitté ; « Redémarrer » ouvre alors Khairan. Sous Linux, le
+paquet `khairan` remplace `steno`. Vos réunions, notes et réglages sont conservés (Khairan lit le
+dossier de données de Sténo). macOS redemande ses autorisations, une fois : Khairan est pour lui
+une nouvelle app. Une version antérieure à la 1.2.1 passe d'abord par la 1.2.1 ; une version
+compilée depuis les sources passe directement à la 2.0.0.
+
 **Passer d'une version compilée à la version précompilée** : si vos sources ne peuvent pas être
 mises à jour (modifications locales, autre branche, outil de compilation manquant), Réglages →
 Mises à jour propose d'installer la version précompilée à la place, après confirmation
