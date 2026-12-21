@@ -635,8 +635,9 @@ menu does not show Khairan twice.
 **Starting at login**: the first-launch assistant asks whether Khairan opens at login (ticked by
 default); change it at any time in Settings → Profile → At login. Khairan then starts in the menu
 bar (status bar on Linux), without a window, and does not listen until you start listening. The
-system entry is `~/Library/LaunchAgents/Steno.plist` on macOS and
-`~/.config/autostart/Steno.desktop` on Linux.
+system entry is `~/Library/LaunchAgents/Khairan.plist` on macOS and
+`~/.config/autostart/Khairan.desktop` on Linux; the `Steno` entry of a 1.x version is replaced by
+it at the first start.
 
 **Uninstalling**: first untick Settings → Profile → At login, which removes that entry (removing
 the app leaves it behind). If you added Khairan to your agent (`khairan skill install`, or Settings),
@@ -649,8 +650,8 @@ prebuilt package, or for a build from source `~/.local/lib/khairan`, `~/.local/b
 `~/.local/bin/steno`, `~/.local/bin/khairan-app`, `~/.local/share/applications/khairan.desktop`,
 `~/.local/share/mime/packages/khairan.xml` and the `khairan.png` icons in `~/.local/share/icons/hicolor/*/apps/`. From a clone of the sources,
 `make uninstall` does both steps (the skill, then those files). If the app is already gone,
-delete the login entry by hand: `rm ~/Library/LaunchAgents/Steno.plist` (macOS) or
-`rm ~/.config/autostart/Steno.desktop` (Linux). Your meetings, settings and speech models stay in
+delete the login entry by hand: `rm ~/Library/LaunchAgents/Khairan.plist` (macOS) or
+`rm ~/.config/autostart/Khairan.desktop` (Linux), `Steno.*` for a 1.x version. Your meetings, settings and speech models stay in
 `~/Library/Application Support/Steno/` and `~/.local/share/Steno/` (macOS) or
 `~/.local/share/Steno/` (Linux): delete them too to erase everything, with the cache
 (`~/Library/Caches/Steno` on macOS, `~/.cache/Steno` on Linux). On macOS, the "Steno Local

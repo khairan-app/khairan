@@ -435,7 +435,7 @@ fn hostile_archives_are_refused_or_their_bad_files_listed() {
     // Not an archive, an empty one, a Khairan file given as an archive, one too large: refused.
     assert_eq!(error(inspect(b"not a zip archive")), "ce fichier n'est pas une archive de fichiers Khairan");
     assert_eq!(error(inspect(&zip_of(&[]))), "aucun fichier Khairan dans cette archive");
-    assert_eq!(error(inspect(&file)), "ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l'ouvrir");
+    assert_eq!(error(inspect(&file)), "ce fichier est un fichier Khairan, pas une archive : renommez-le en .khairan pour l'ouvrir");
     assert_eq!(error(inspect(&vec![0; MAX_ARCHIVE_BYTES + 1])), "archive trop volumineuse (plus de 32 Mo)");
     assert_eq!(error(decode_archive(&"A".repeat(MAX_ARCHIVE_BYTES / 3 * 4 + 100))), "archive trop volumineuse (plus de 32 Mo)");
     assert_eq!(count(recipient.db(), "meetings"), 1);

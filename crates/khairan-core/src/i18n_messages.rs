@@ -402,8 +402,8 @@ static TABLE: &[(&str, &str)] = &[
         "archive inside the archive: unzip it, then open its Khairan files",
     ),
     (
-        "ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l'ouvrir",
-        "this file is a Khairan file, not an archive: rename it to .steno to open it",
+        "ce fichier est un fichier Khairan, pas une archive : renommez-le en .khairan pour l'ouvrir",
+        "this file is a Khairan file, not an archive: rename it to .khairan to open it",
     ),
     ("aucun fichier Khairan dans cette archive", "no Khairan file in this archive"),
     ("fichier endommagé dans l'archive", "damaged file in the archive"),

@@ -5,7 +5,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Sténo",
+        "title": "Khairan",
         "url": "index.html",
         "width": 1200,
         "height": 780,
@@ -18,7 +18,7 @@
       {
         "label": "tray",
         "create": false,
-        "title": "Sténo",
+        "title": "Khairan",
         "url": "index.html#/tray",
         "width": 360,
         "height": 540,

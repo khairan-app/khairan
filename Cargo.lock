@@ -2788,6 +2788,7 @@ name = "khairan-app"
 version = "1.2.0"
 dependencies = [
  "anyhow",
+ "auto-launch",
  "dirs 7.0.0",
  "khairan-core",
  "objc2",

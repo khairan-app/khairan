@@ -171,6 +171,21 @@ pub struct PrivacySettings {
 /// par un assistant IA).
 pub(crate) const DEFAULT_CONSENT_MESSAGE: &str = "Pour information : j'utilise Khairan pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.";
 
+/// Default consent messages from before the rename (#1193): the French one saved at first launch,
+/// and the English one the interface showed, saved with the other settings. Never edited, so they
+/// are read as [`DEFAULT_CONSENT_MESSAGE`], which follows the app's name and the interface language.
+const FORMER_DEFAULT_CONSENT_MESSAGES: [&str; 2] = [
+    "Pour information : j'utilise Sténo pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
+    "For your information: I am using Sténo to transcribe this meeting and prepare its minutes. The transcript stays on my computer; an AI assistant uses it to write the minutes. Let me know if you would rather I did not transcribe.",
+];
+
+/// A saved consent message that is still a former default becomes the current one.
+fn upgrade_consent_message(message: &mut String) {
+    if FORMER_DEFAULT_CONSENT_MESSAGES.contains(&message.trim()) {
+        *message = DEFAULT_CONSENT_MESSAGE.into();
+    }
+}
+
 impl Default for PrivacySettings {
     fn default() -> Self {
         PrivacySettings {
@@ -458,6 +473,7 @@ impl Settings {
             }
         };
         resolve_new_shortcut_defaults(&stored, &mut s.audio.shortcuts);
+        upgrade_consent_message(&mut s.privacy.consent_message);
         if cfg!(target_os = "linux") {
             complete_linux_bundles(&mut s.audio.call_apps);
         } else if cfg!(windows) {
@@ -510,6 +526,7 @@ impl Settings {
         if self.privacy.consent_message.is_empty() {
             self.privacy.consent_message = DEFAULT_CONSENT_MESSAGE.into();
         }
+        upgrade_consent_message(&mut self.privacy.consent_message);
         self.audio.vocabulary = word_list(&self.audio.vocabulary);
         self.privacy.excluded_titles = word_list(&self.privacy.excluded_titles);
         self.correlation.exclude_words = word_list(&self.correlation.exclude_words);

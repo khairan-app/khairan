@@ -22,7 +22,7 @@
   import UpdatesSection from './settings/UpdatesSection.svelte';
   import ImportSection from './settings/ImportSection.svelte';
   import { version } from '../../package.json';
-  const SITE = 'https://getsteno.app';
+  const SITE = 'https://khairan.app';
   import { t } from '../lib/i18n.svelte';
   import { isLinux, isWindows, modKey } from '../lib/platform';
   import DesktopShortcuts from '../lib/components/DesktopShortcuts.svelte';
@@ -223,7 +223,7 @@
       {/if}
       <p class="credit">
         Khairan {version} ·
-        <a href={SITE} onclick={(e) => { e.preventDefault(); openExternal(SITE); }} title={t('Site de Khairan')}>getsteno.app</a>
+        <a href={SITE} onclick={(e) => { e.preventDefault(); openExternal(SITE); }} title={t('Site de Khairan')}>khairan.app</a>
       </p>
     </div>
   </div>
