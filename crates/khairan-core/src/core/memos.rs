@@ -8,7 +8,7 @@ use crate::db::memos::{MemoChange, NewMemo};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoCursor, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage};
+use crate::model::{Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage};
 use anyhow::{Result, anyhow, bail};
 
 /// Days a deleted note stays in the trash before maintenance removes it permanently (#1169, D-018).
@@ -213,17 +213,20 @@ impl Core {
     /// empty note left by the editor) is removed at once instead of cluttering the trash, and its
     /// earlier text leaves backups within a minute.
     ///
+    /// Returns whether the note went to the trash (`trashed: false` for a blank note removed at
+    /// once: there is nothing to restore).
+    ///
     /// # Errors
     ///
     /// Refused for an unknown or already-trashed note.
-    pub fn delete_memo(&self, id: i64) -> Result<()> {
+    pub fn delete_memo(&self, id: i64) -> Result<MemoDeletion> {
         let Some((withdrawn, hard_deleted)) = self.inner.db.trash_memo(id)? else { bail!("note introuvable") };
         self.inner.stop_runs(&withdrawn);
         if hard_deleted {
             crate::maintenance::backups_outdated(&self.inner.db);
         }
         self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
-        Ok(())
+        Ok(MemoDeletion { trashed: !hard_deleted })
     }
 
     /// Lists trashed notes, most recently deleted first (#1169), capped at 200 per page.
@@ -461,8 +464,14 @@ impl Core {
         self.memo(id)
     }
 
-    /// Duplicates note `id` (#1171): copies its body, tags, project and confidentiality into a new
-    /// unpinned note titled « `<title>` (copie) » (or « `<title>` (copy) » in English).
+    /// Duplicates note `id` (#1171): copies its body, tags, project, confidentiality and
+    /// attachments into a new unpinned note titled « `<title>` (copie) » (or « `<title>` (copy) »
+    /// in English). The copy's attachments name the same stored files, and its body cites them by
+    /// their new ids: deleting either note leaves the other's files intact.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note and for a note of an archived project.
     pub fn duplicate_memo(&self, id: i64) -> Result<Memo> {
         let src = self.memo(id)?;
         let suffix = if self.inner.lang() == "en" { " (copy)" } else { " (copie)" };
@@ -478,17 +487,8 @@ impl Core {
             let trimmed: String = base.chars().take(max_base).collect();
             format!("{trimmed}{suffix}")
         };
-        let inserted = self.inner.db.insert_memo_flagging(&NewMemo {
-            title: &copy_title,
-            body: &src.body,
-            project_id: src.project_id,
-            confidential: src.confidential,
-            source: "typed",
-        })?;
+        let inserted = self.inner.db.duplicate_memo(id, &copy_title, &src.tags)?;
         self.inner.stop_runs(&inserted.withdrawn);
-        if !src.tags.is_empty() {
-            self.inner.db.set_memo_tags(inserted.memo.id, &src.tags)?;
-        }
         self.emit_memo(inserted.memo.id, MemoChangeKind::Body, None, inserted.cites);
         if !inserted.withdrawn.memos.is_empty() {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));

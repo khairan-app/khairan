@@ -240,6 +240,7 @@ static TABLE: &[(&str, &str)] = &[
     ("pièce jointe refusée", "attachment refused"),
     ("pièce jointe hors du dossier importé", "attachment outside the imported folder"),
     ("archive zip introuvable", "zip archive not found"),
+    ("le dossier dépasse 512 Mo au total", "the folder exceeds 512 MB in total"),
     // Note ✨ assist (issue #1101).
     (
         "l'assistant de note nécessite un agent IA configuré (pas l'IA locale)",

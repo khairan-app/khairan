@@ -205,6 +205,64 @@ fn deleting_a_note_takes_its_attachments_and_their_files() {
     assert!(stored().is_empty());
 }
 
+/// Duplicating a note copies its attachments (#1171): the copy cites its own rows, which name the
+/// same stored files, so its files still resolve, serve and export once the original is deleted
+/// for good, and they leave the disk only with the last note naming them.
+#[test]
+fn a_duplicate_keeps_its_attachments_after_the_original_is_deleted() {
+    let core = core();
+    let other = note(&core, "Atelier Hublot", "");
+    let foreign = core.add_memo_file(other, "devis.txt", &b64(b"devis pistache")).unwrap();
+    let a = note(&core, "Atelier Cygne", "");
+    let png = core.add_memo_file(a, "plan.png", &b64(PNG)).unwrap();
+    let txt = core.add_memo_file(a, "budget.txt", &b64(b"budget noisette")).unwrap();
+    let body = format!(
+        "Voir ![plan](steno:file/{}) et [le budget](steno:file/{}).\n`[code](steno:file/{})`\n[ailleurs](steno:file/{})",
+        png.id, txt.id, png.id, foreign.id
+    );
+    core.update_memo(a, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+
+    let copy = core.duplicate_memo(a).unwrap();
+    let files = core.list_memo_files(copy.id).unwrap();
+    assert_eq!(files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["plan.png", "budget.txt"]);
+    assert!(files.iter().all(|f| f.memo_id == copy.id && f.id != png.id && f.id != txt.id));
+    let (new_png, new_txt) = (files[0].id, files[1].id);
+    // Its references name its own files; code and another note's file are left as they were.
+    assert_eq!(
+        copy.body,
+        format!(
+            "Voir ![plan](steno:file/{new_png}) et [le budget](steno:file/{new_txt}).\n`[code](steno:file/{})`\n[ailleurs](steno:file/{})",
+            png.id, foreign.id
+        )
+    );
+    assert_eq!(copy.revision, 1);
+    assert_eq!(stored().len(), 3, "the copy stores nothing more");
+    // Search finds the copy's attachment text too.
+    let hits = core.db().search("noisette", 10).unwrap();
+    assert!(hits.iter().any(|h| h.memo_id == Some(copy.id)), "{hits:?}");
+
+    // The original deleted for good: the copy's files stay on disk, serve and export.
+    core.delete_memo(a).unwrap();
+    core.permanently_delete_memo(a).unwrap();
+    assert_eq!(stored().len(), 3);
+    assert_eq!(core.memo_file_served(new_png).unwrap().unwrap().read().unwrap(), PNG);
+    let markdown = crate::export::memo_markdown_with_files(core.db(), copy.id, "fr", None).unwrap();
+    assert!(markdown.contains("Voir plan et le budget."), "{markdown}");
+    assert!(markdown.contains("ailleurs (supprimé)"), "{markdown}");
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("copie.zip");
+    core.save_memo_archive(copy.id, &dest).unwrap();
+    let mut zip = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
+    let mut png = Vec::new();
+    zip.by_name("files/plan.png").unwrap().read_to_end(&mut png).unwrap();
+    assert_eq!(png, PNG);
+
+    // The copy deleted for good too: its own files leave the disk, the other note's stays.
+    core.delete_memo(copy.id).unwrap();
+    core.permanently_delete_memo(copy.id).unwrap();
+    assert_eq!(stored(), [sha256_hex(b"devis pistache")]);
+}
+
 /// Backdates a folder. Windows opens a folder only with `FILE_FLAG_BACKUP_SEMANTICS`, and
 /// needs write access to change its time.
 fn set_folder_modified(path: &Path, at: SystemTime) {

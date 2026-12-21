@@ -1255,6 +1255,14 @@ pub struct MemoSummary {
     pub deleted_at: Option<String>,
 }
 
+/// What [`crate::core::Core::delete_memo`] did with a note (#1169).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MemoDeletion {
+    /// `true`: moved to the trash, `restore_memo` gives it back. `false`: a blank note (no title,
+    /// no text, no attachment) deleted outright, nothing to restore.
+    pub trashed: bool,
+}
+
 /// A page of trashed notes ([`crate::core::Core::list_trashed_memos`], #1169).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoTrashPage {

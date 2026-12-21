@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemoDeletion, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -440,7 +440,8 @@ export const api = {
   ) =>
     // The app reads an absent and a null `projectId` alike, so `clearProject` says it apart there.
     call<MemoSummary>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
-  deleteMemo: (id: number) => call<null>('delete_memo', { id }),
+  /** Moves a note to the trash, or deletes it outright when it is blank (`trashed: false`, #1169). */
+  deleteMemo: (id: number) => call<MemoDeletion>('delete_memo', { id }),
   /** Lists trashed notes, most recently deleted first (#1169). */
   listTrashedMemos: (opts?: { limit?: number; offset?: number }) => call<MemoTrashPage>('list_trashed_memos', opts ?? {}),
   /** Restores a note from the 30-day trash (#1169). */

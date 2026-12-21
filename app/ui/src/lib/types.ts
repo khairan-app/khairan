@@ -159,6 +159,9 @@ export type MemoCursor = { updated_at: string; id: number; key?: string | null }
 /** A page of `list_memo_summaries`. `next`: null on the last page and for a ranked search; `total`: all pages together. */
 export type MemoPage = { memos: MemoSummary[]; pinned?: MemoSummary[]; next: MemoCursor | null; total: number };
 
+/** What `delete_memo` did (#1169): `trashed` false for a blank note deleted outright (nothing to restore). */
+export type MemoDeletion = { trashed: boolean };
+
 /** A page of trashed notes (`list_trashed_memos`, #1169). */
 export type MemoTrashPage = { memos: MemoSummary[]; total: number };
 

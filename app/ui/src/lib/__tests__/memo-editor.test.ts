@@ -469,6 +469,25 @@ describe('Note editor', () => {
     expect(mocks.deleteMemo).toHaveBeenCalledWith(1);
     expect(router.route.path).toBe('/notes');
   });
+
+  it('« Annuler » is offered only for a note that went to the trash (#1169)', async () => {
+    for (const trashed of [true, false]) {
+      toasts.list = [];
+      mocks.deleteMemo.mockResolvedValueOnce({ trashed });
+      router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
+      await edit(1);
+      target.querySelector<HTMLButtonElement>('button[aria-label="Actions sur la note"]')!.click();
+      await settle();
+      [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes('Supprimer'))!.click();
+      await settle();
+      dialogs.current!.resolve(true);
+      await settle();
+      const shown = toasts.list.map((x) => [x.text, x.action?.label]);
+      expect(shown).toEqual([trashed ? ['Note déplacée dans la corbeille.', 'Annuler'] : ['Note vide supprimée.', undefined]]);
+      for (const c of components) await unmount(c);
+      components = [];
+    }
+  });
 });
 
 describe('Note editor, title and project', () => {

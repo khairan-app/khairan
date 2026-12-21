@@ -1234,6 +1234,7 @@ fn nested_samples() -> Value {
             MemoPage { memos: vec![memo_summary(true)], pinned: vec![memo_summary(true)], next: Some(memo_cursor(true)), total: 2 },
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
         ),
+        "MemoDeletion": pair(MemoDeletion { trashed: true }, MemoDeletion { trashed: false }),
         "MemoTrashPage": pair(
             MemoTrashPage { memos: vec![memo_summary(true)], total: 1 },
             MemoTrashPage { memos: vec![], total: 0 },

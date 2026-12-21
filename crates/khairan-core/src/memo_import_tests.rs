@@ -255,6 +255,44 @@ fn reimport_skips_unchanged_files_and_creates_new_note_when_file_changed() {
     assert_eq!(new_a.body, format!("Version 2 avec [B](steno:note/{b_id})"));
 }
 
+/// A note in the trash (#1169) no longer counts as imported: importing its file again makes a new
+/// note, links of the import go to that live note, and restoring the trashed one gives it back as
+/// it was, next to the new one.
+#[test]
+fn reimport_of_a_trashed_note_imports_it_again() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_file(root, "A.md", b"# Note A\nVersion 1");
+    write_file(root, "B.md", b"# Note B\nStable");
+    let path = root.to_str().unwrap().to_owned();
+    let first = core.import_memos(&MemoImportRequest { path: path.clone(), ..Default::default() }).unwrap();
+    let (a_id, old_b) = (first.created[0], first.created[1]);
+    core.delete_memo(old_b).unwrap();
+
+    let preview = core.inspect_memo_import(&path).unwrap();
+    assert_eq!((preview.new_count, preview.existing_count), (1, 1));
+    let again = core.import_memos(&MemoImportRequest { path: path.clone(), ..Default::default() }).unwrap();
+    assert_eq!((again.created.len(), again.existing), (1, 1));
+    let new_b = again.created[0];
+    assert_ne!(new_b, old_b);
+    assert_eq!(core.memo(new_b).unwrap().body, "Stable");
+
+    // A changed file linking to B links to the live B, not the trashed one.
+    write_file(root, "A.md", b"# Note A\nVersion 2 avec [[B]]");
+    let third = core.import_memos(&MemoImportRequest { path: path.clone(), ..Default::default() }).unwrap();
+    assert_eq!(third.created.len(), 1);
+    assert_eq!(core.memo(third.created[0]).unwrap().body, format!("Version 2 avec [B](steno:note/{new_b})"));
+    assert_eq!(core.memo(a_id).unwrap().body, "Version 1");
+
+    // Restoring the trashed B gives it back intact; a later import still creates nothing.
+    core.restore_memo(old_b).unwrap();
+    assert_eq!(core.memo(old_b).unwrap().body, "Stable");
+    let fourth = core.import_memos(&MemoImportRequest { path, ..Default::default() }).unwrap();
+    assert!(fourth.created.is_empty());
+    assert_eq!(fourth.existing, 2);
+}
+
 #[test]
 fn neutralizes_forged_steno_links_and_blocks_traversal_and_symlinks() {
     let core = core_in_memory();
@@ -352,4 +390,74 @@ fn single_markdown_file_import_works_and_never_reads_sibling_files() {
     let outcome = core.import_memos(&MemoImportRequest { path, ..Default::default() }).unwrap();
     assert_eq!(outcome.created.len(), 1);
     assert_eq!(outcome.attachments, 0);
+}
+
+/// A file born after its last change (a copy or an extraction on Linux and Windows keeps the
+/// modification time) gives a note created at the earlier date, never after its last change.
+#[test]
+fn file_dates_never_create_a_note_after_its_last_change() {
+    let ts = |s: &str| khairan_protocol::parse_rfc3339(s).unwrap().timestamp();
+    let instant = |s: &Option<String>| ts(s.as_deref().unwrap());
+    let (born, changed) = (ts("2026-11-20T10:00:00Z"), ts("2026-03-01T08:00:00Z"));
+    let (created, updated) = file_dates(Some(born), Some(changed));
+    assert_eq!((instant(&created), instant(&updated)), (changed, changed));
+    let (created, updated) = file_dates(Some(changed), Some(born));
+    assert_eq!((instant(&created), instant(&updated)), (changed, born));
+    let (created, updated) = file_dates(None, Some(changed));
+    assert_eq!((instant(&created), instant(&updated)), (changed, changed));
+    assert_eq!(file_dates(None, None), (None, None));
+
+    // Through the parser, without front matter.
+    let (c, u) = file_dates(Some(born), Some(changed));
+    let note = parse_note_bytes("A.md", b"Texte", c, u).unwrap();
+    assert!(ts(&note.created_at) <= ts(&note.updated_at), "{} > {}", note.created_at, note.updated_at);
+
+    // A creation date from the front matter wins over an earlier file date; a file date gives way
+    // to an earlier front-matter change date.
+    let note = parse_note_bytes(
+        "B.md",
+        b"---\ncreated: 2026-05-01T09:00:00Z\n---\nTexte",
+        Some("2026-01-01T00:00:00Z".into()),
+        Some("2026-02-01T00:00:00Z".into()),
+    )
+    .unwrap();
+    assert_eq!((ts(&note.created_at), ts(&note.updated_at)), (ts("2026-05-01T09:00:00Z"), ts("2026-05-01T09:00:00Z")));
+    let note = parse_note_bytes(
+        "C.md",
+        b"---\nupdated: 2026-02-01T09:00:00Z\n---\nTexte",
+        Some("2026-06-01T00:00:00Z".into()),
+        Some("2026-06-01T00:00:00Z".into()),
+    )
+    .unwrap();
+    assert_eq!((ts(&note.created_at), ts(&note.updated_at)), (ts("2026-02-01T09:00:00Z"), ts("2026-02-01T09:00:00Z")));
+}
+
+/// A folder import reads at most a total number of bytes, notes and attachments together, as an
+/// archive does: past it, each file is refused with a clear message (in both languages).
+#[test]
+fn a_folder_import_reads_within_a_total_budget() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_file(root, "a.md", &[b'a'; 40]);
+    write_file(root, "b.md", &[b'b'; 40]);
+    write_file(root, "c.md", &[b'c'; 40]);
+    write_file(root, "plan.png", TINY_PNG);
+    let path = root.to_str().unwrap();
+
+    let loaded = load_source_within(path, false, 100).unwrap();
+    let errors: Vec<Option<String>> = loaded.notes.iter().map(|n| n.parsed.as_ref().err().map(|e| e.to_string())).collect();
+    assert_eq!(errors, [None, None, Some(FOLDER_TOO_LARGE.to_string())]);
+    assert_eq!(loaded.folder_budget, 20);
+    // Attachments come out of what is left.
+    let mut left = loaded.folder_budget;
+    let err = read_attachment_bytes(&loaded, &mut None, &mut left, "plan.png").unwrap_err();
+    assert_eq!(err.to_string(), FOLDER_TOO_LARGE);
+    let mut left = 1000;
+    assert_eq!(read_attachment_bytes(&loaded, &mut None, &mut left, "plan.png").unwrap(), TINY_PNG);
+    assert_eq!(left, 1000 - TINY_PNG.len() as u64);
+    assert_eq!(crate::i18n_messages::localize("en", FOLDER_TOO_LARGE), "the folder exceeds 512 MB in total");
+
+    // The real budget is the archives' one.
+    assert_eq!(MAX_FOLDER_TOTAL_BYTES, ZIP_LIMITS.max_total_unzipped);
+    assert_eq!(load_source(path, false).unwrap().notes.iter().filter(|n| n.parsed.is_ok()).count(), 3);
 }

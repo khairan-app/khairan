@@ -50,6 +50,11 @@ const MAX_ZIP_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// Characters of a memo's title (same as [`crate::core::memos`]).
 const MAX_TITLE_CHARS: usize = 500;
 /// Bounds of a `.zip` archive of notes and attachments.
+/// Bytes read from a folder in all (notes and attachments), as for the unpacked content of an
+/// archive ([`ZIP_LIMITS`]): a huge vault is refused file by file past it, never read whole.
+const MAX_FOLDER_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+/// The refusal of a file read past [`MAX_FOLDER_TOTAL_BYTES`].
+const FOLDER_TOO_LARGE: &str = "le dossier dépasse 512 Mo au total";
 const ZIP_LIMITS: ZipLimits =
     ZipLimits { max_entries: 20_000, max_total_unzipped: 512 * 1024 * 1024, max_entry: MAX_ATTACHMENT_BYTES as u64 };
 
@@ -1109,13 +1114,45 @@ struct LoadedSource {
     zip_entries: HashMap<String, usize>,
     /// Zip archive raw bytes kept for attachment extraction during import (empty for `inspect`).
     zip_bytes: Option<Vec<u8>>,
+    /// Bytes a folder import may still read for its attachments, out of
+    /// [`MAX_FOLDER_TOTAL_BYTES`] (what its notes took is gone).
+    folder_budget: u64,
     truncated: bool,
 }
 
 fn file_timestamps(meta: &std::fs::Metadata) -> (Option<String>, Option<String>) {
-    let created = meta.created().ok().and_then(|t| jiff::Timestamp::try_from(t).ok()).map(local_time);
-    let modified = meta.modified().ok().and_then(|t| jiff::Timestamp::try_from(t).ok()).map(local_time);
-    (created.or_else(|| modified.clone()), modified)
+    let created = meta.created().ok().and_then(|t| jiff::Timestamp::try_from(t).ok());
+    let modified = meta.modified().ok().and_then(|t| jiff::Timestamp::try_from(t).ok());
+    file_dates(created, modified)
+}
+
+/// The creation and modification dates of a note file, as RFC 3339 local times. The creation date
+/// is the earlier of the two: on Linux and Windows a copied or extracted file is "born" when it was
+/// written here while keeping its original modification time, which would make a note created
+/// after its last change. Without a creation time, the modification time stands for it.
+fn file_dates(created: Option<jiff::Timestamp>, modified: Option<jiff::Timestamp>) -> (Option<String>, Option<String>) {
+    let created = match (created, modified) {
+        (Some(c), Some(m)) => Some(c.min(m)),
+        (c, m) => c.or(m),
+    };
+    (created.map(local_time), modified.map(local_time))
+}
+
+/// `(created_at, updated_at)` with a note never changed before it was created: when `updated` is
+/// the earlier instant, a creation date the front matter gave (`created_explicit`) wins and the
+/// change date becomes it; otherwise (a file date) the creation date becomes the change date.
+fn ordered_dates(created: String, created_explicit: bool, updated: String) -> (String, String) {
+    let instant = |s: &str| khairan_protocol::parse_rfc3339(s).map(|z| z.timestamp());
+    match (instant(&created), instant(&updated)) {
+        (Some(c), Some(u)) if u < c => {
+            if created_explicit {
+                (created.clone(), created)
+            } else {
+                (updated.clone(), updated)
+            }
+        }
+        _ => (created, updated),
+    }
 }
 
 fn parse_note_bytes(key: &str, bytes: &[u8], file_created: Option<String>, file_updated: Option<String>) -> Result<ParsedNote> {
@@ -1152,22 +1189,44 @@ fn parse_note_bytes(key: &str, bytes: &[u8], file_created: Option<String>, file_
     let now = crate::now_iso();
     let fm_created = fm.created.as_deref().and_then(parse_date_to_rfc3339);
     let fm_updated = fm.updated.as_deref().and_then(parse_date_to_rfc3339);
+    let created_explicit = fm_created.is_some();
     let created_at =
         fm_created.or(file_created).or_else(|| fm_updated.clone()).or_else(|| file_updated.clone()).unwrap_or_else(|| now.clone());
     let updated_at = fm_updated.or(file_updated).unwrap_or_else(|| created_at.clone());
+    let (created_at, updated_at) = ordered_dates(created_at, created_explicit, updated_at);
 
     Ok(ParsedNote { key: key.to_owned(), title: checked_title, body: checked_body, created_at, updated_at, tags, content_sha256 })
 }
 
-fn read_note_file(path: &Path, key: &str) -> DiscoveredNote {
+/// Refuses ([`FOLDER_TOO_LARGE`]) a read of `size` bytes when fewer are left in `budget`.
+fn fits(budget: u64, size: u64) -> Result<()> {
+    if size > budget {
+        bail!("{FOLDER_TOO_LARGE}");
+    }
+    Ok(())
+}
+
+/// Takes the `bytes` read out of `budget`, or refuses them ([`FOLDER_TOO_LARGE`]) when fewer are
+/// left (a file that grew since its size was read).
+fn spend(budget: &mut u64, bytes: &[u8]) -> Result<()> {
+    let size = bytes.len() as u64;
+    fits(*budget, size)?;
+    *budget -= size;
+    Ok(())
+}
+
+fn read_note_file(path: &Path, key: &str, budget: &mut u64) -> DiscoveredNote {
     let fallback_title = title_from_key(key);
     let parsed = (|| -> Result<ParsedNote> {
         let meta = std::fs::symlink_metadata(path).context("fichier introuvable")?;
         if !meta.file_type().is_file() {
             bail!("fichier non pris en charge");
         }
+        // Checked at the size it declares (the read stops at 2 MiB anyway), counted at what was read.
+        fits(*budget, meta.len().min(MAX_RAW_NOTE_BYTES))?;
         let bytes = crate::inbound::bytes::read_bounded_file(path, MAX_RAW_NOTE_BYTES)
             .map_err(|e| if crate::inbound::refusal(&e).is_some() { anyhow::anyhow!("le fichier dépasse 1 Mo") } else { e })?;
+        spend(budget, &bytes)?;
         let (fc, fu) = file_timestamps(&meta);
         parse_note_bytes(key, &bytes, fc, fu)
     })();
@@ -1175,17 +1234,23 @@ fn read_note_file(path: &Path, key: &str) -> DiscoveredNote {
 }
 
 fn load_source(raw_path: &str, keep_zip_bytes: bool) -> Result<LoadedSource> {
+    load_source_within(raw_path, keep_zip_bytes, MAX_FOLDER_TOTAL_BYTES)
+}
+
+/// [`load_source`], a folder's files read within `folder_total` bytes in all.
+fn load_source_within(raw_path: &str, keep_zip_bytes: bool, mut folder_total: u64) -> Result<LoadedSource> {
     let src = source(raw_path)?;
     match &src {
         Source::File(path) => {
             let key = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let note = read_note_file(path, &key);
+            let note = read_note_file(path, &key, &mut folder_total);
             Ok(LoadedSource {
                 source: src,
                 notes: vec![note],
                 attachment_keys: Vec::new(),
                 zip_entries: HashMap::new(),
                 zip_bytes: None,
+                folder_budget: 0,
                 truncated: false,
             })
         }
@@ -1233,8 +1298,16 @@ fn load_source(raw_path: &str, keep_zip_bytes: bool) -> Result<LoadedSource> {
                 }
             }
             attachment_keys.sort();
-            let notes = note_paths.into_iter().map(|(key, path)| read_note_file(&path, &key)).collect();
-            Ok(LoadedSource { source: src, notes, attachment_keys, zip_entries: HashMap::new(), zip_bytes: None, truncated })
+            let notes = note_paths.into_iter().map(|(key, path)| read_note_file(&path, &key, &mut folder_total)).collect();
+            Ok(LoadedSource {
+                source: src,
+                notes,
+                attachment_keys,
+                zip_entries: HashMap::new(),
+                zip_bytes: None,
+                folder_budget: folder_total,
+                truncated,
+            })
         }
         Source::Zip(path) => {
             let bytes = crate::inbound::bytes::read_bounded_file(path, MAX_ZIP_FILE_BYTES)?;
@@ -1271,13 +1344,22 @@ fn load_source(raw_path: &str, keep_zip_bytes: bool) -> Result<LoadedSource> {
                 })();
                 notes.push(DiscoveredNote { key, fallback_title, parsed });
             }
-            Ok(LoadedSource { source: src, notes, attachment_keys, zip_entries, zip_bytes: keep_zip_bytes.then_some(bytes), truncated })
+            Ok(LoadedSource {
+                source: src,
+                notes,
+                attachment_keys,
+                zip_entries,
+                zip_bytes: keep_zip_bytes.then_some(bytes),
+                folder_budget: 0,
+                truncated,
+            })
         }
     }
 }
 
-/// Reads an attachment's bytes strictly confined to the import root.
-fn read_attachment_bytes(loaded: &LoadedSource, zip: &mut Option<Archive<'_>>, file_key: &str) -> Result<Vec<u8>> {
+/// Reads an attachment's bytes strictly confined to the import root. A folder's are counted out of
+/// `budget` (what is left of [`MAX_FOLDER_TOTAL_BYTES`]); an archive bounds its own.
+fn read_attachment_bytes(loaded: &LoadedSource, zip: &mut Option<Archive<'_>>, budget: &mut u64, file_key: &str) -> Result<Vec<u8>> {
     match &loaded.source {
         Source::File(_) => bail!("pièce jointe hors de l'import"),
         Source::Folder(root) => {
@@ -1291,7 +1373,10 @@ fn read_attachment_bytes(loaded: &LoadedSource, zip: &mut Option<Archive<'_>>, f
             if !canon.starts_with(root) {
                 bail!("pièce jointe hors du dossier importé");
             }
-            crate::inbound::bytes::read_bounded_file(&canon, MAX_ATTACHMENT_BYTES as u64)
+            fits(*budget, meta.len().min(MAX_ATTACHMENT_BYTES as u64))?;
+            let bytes = crate::inbound::bytes::read_bounded_file(&canon, MAX_ATTACHMENT_BYTES as u64)?;
+            spend(budget, &bytes)?;
+            Ok(bytes)
         }
         Source::Zip(_) => {
             let idx = *loaded.zip_entries.get(file_key).context("pièce jointe introuvable")?;
@@ -1483,6 +1568,7 @@ impl Core {
         // Pass 2: store referenced attachments and rewrite intra-import links & attachments.
         let known_note_keys: Vec<String> = note_ids.keys().cloned().collect();
         let index = ImportIndex::build(&known_note_keys, &loaded.attachment_keys);
+        let mut folder_budget = loaded.folder_budget;
         let mut zip_archive: Option<Archive<'_>> = match &loaded.zip_bytes {
             Some(bytes) => crate::inbound::zip::open(bytes, ZIP_LIMITS, NotZip::Refuse)?,
             None => None,
@@ -1502,7 +1588,7 @@ impl Core {
                     let file = if let Some(existing) = stored_files.get(file_key) {
                         existing.clone()
                     } else {
-                        let bytes = match read_attachment_bytes(&loaded, &mut zip_archive, file_key) {
+                        let bytes = match read_attachment_bytes(&loaded, &mut zip_archive, &mut folder_budget, file_key) {
                             Ok(b) => b,
                             Err(e) => {
                                 tracing::warn!(file = %file_key, "imported attachment skipped: {e:#}");

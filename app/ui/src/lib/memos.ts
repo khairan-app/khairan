@@ -2,7 +2,7 @@
 import { MEMO_CONFLICT, errorCode } from './errors';
 import { t } from './i18n.svelte';
 import { plainLine } from './plainLine';
-import type { Memo, MemoSummary, MemosChanged, SearchHit } from './types';
+import type { Memo, MemoDeletion, MemoSummary, MemosChanged, SearchHit } from './types';
 
 /**
  * First line of a body that holds text, as plain text ([`plainLine`], as the core reads it);
@@ -174,7 +174,8 @@ export type MemoAutosaveIo = {
   update: (id: number, patch: Partial<MemoText>, baseRevision?: number) => Promise<MemoSummary>;
   /** Reads the note as stored now (to resolve a conflict). */
   get: (id: number) => Promise<Memo>;
-  remove: (id: number) => Promise<unknown>;
+  /** Deletes the note: to the trash, or outright when it is blank (`trashed: false`, #1169). */
+  remove: (id: number) => Promise<MemoDeletion | null>;
   /**
    * A write went through: the note as stored now (without its text); `created` for the write that
    * created it; `fields`, the text fields it wrote.
@@ -428,14 +429,18 @@ export class MemoAutosave {
     openSavers.delete(this);
   }
 
-  /** "Supprimer": deletes the note, after the writes already queued; nothing is written after. */
-  remove(): Promise<void> {
+  /**
+   * "Supprimer": deletes the note, after the writes already queued; nothing is written after.
+   * Gives what the core did (`null` for a note never created).
+   */
+  remove(): Promise<MemoDeletion | null> {
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
     return this.run(async () => {
-      if (this.id !== null) await this.io.remove(this.id);
+      const outcome = this.id !== null ? await this.io.remove(this.id) : null;
       this.removed = this.done = true;
       openSavers.delete(this);
+      return outcome;
     });
   }
 

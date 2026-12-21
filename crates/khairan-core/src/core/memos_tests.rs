@@ -284,10 +284,16 @@ fn a_meeting_keeps_its_own_too_many_tags_message() {
 fn delete_and_unknown_ids() {
     let core = core();
     let m = core.create_memo(input("Idée", "x")).unwrap();
-    core.delete_memo(m.id).unwrap();
+    assert_eq!(core.delete_memo(m.id).unwrap(), MemoDeletion { trashed: true });
     assert_eq!(core.memo(m.id).unwrap_err().to_string(), "note introuvable");
     assert_eq!(core.delete_memo(m.id).unwrap_err().to_string(), "note introuvable");
     assert_eq!(core.update_memo(m.id, input("a", "b")).unwrap_err().to_string(), "note introuvable");
+    // A note emptied by the editor is deleted outright: the caller offers no « Undo » (#1169).
+    let blank = core.create_memo(input("Brouillon", "")).unwrap();
+    core.update_memo(blank.id, input("  ", "\n")).unwrap();
+    assert_eq!(core.delete_memo(blank.id).unwrap(), MemoDeletion { trashed: false });
+    assert_eq!(core.list_trashed_memos(None, None).unwrap().total, 1);
+    assert_eq!(core.restore_memo(blank.id).unwrap_err().to_string(), "note introuvable");
 }
 
 /// Moving a note to the trash keeps it for 30 days (backups stay until final deletion);
@@ -924,6 +930,48 @@ fn pin_sort_and_duplicate_memos() {
     assert_eq!(dup.tags, vec!["priorité"]);
     assert!(dup.confidential);
     assert!(dup.pinned_at.is_none());
+}
+
+/// More than 200 pinned notes (#1171): the first page gives the 200 pinned first apart, and those
+/// pinned after them stay in the list itself, so walking every page, in every order, globally and
+/// in a project, shows each note exactly once.
+#[test]
+fn pinned_notes_beyond_the_pinned_page_stay_in_the_list() {
+    let core = core();
+    let proj = project(&core, "Phare", false);
+    let ids: Vec<i64> = (0..206)
+        .map(|i| core.create_memo(MemoInput { project_id: Some(Some(proj)), ..input(&format!("Note {i:03}"), "Corps") }).unwrap().id)
+        .collect();
+    // 203 pinned (in id order, one second apart, the last four sharing the 200th one's instant), 3 not.
+    core.db()
+        .with(|c| {
+            for (n, id) in ids.iter().take(203).enumerate() {
+                let at = jiff::Timestamp::from_second(1_790_000_000 + i64::try_from(n.min(199)).unwrap()).unwrap().to_string();
+                c.execute("UPDATE memos SET pinned_at=?2 WHERE id=?1", rusqlite::params![id, at])?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    for (project_id, sort) in
+        [(None, MemoSort::Updated), (Some(proj), MemoSort::Updated), (None, MemoSort::Title), (Some(proj), MemoSort::Created)]
+    {
+        let filter = MemoFilter { project_id, sort: Some(sort), pins_first: true, limit: Some(50), ..Default::default() };
+        let mut page = core.list_memo_summaries(&filter).unwrap();
+        assert_eq!(page.pinned.iter().map(|m| m.id).collect::<Vec<_>>(), ids[..200], "{sort:?}");
+        assert_eq!(page.total, 206);
+        let mut seen: Vec<i64> = page.pinned.iter().map(|m| m.id).collect();
+        loop {
+            seen.extend(page.memos.iter().map(|m| m.id));
+            let Some(next) = page.next.clone() else { break };
+            page = core.list_memo_summaries(&MemoFilter { after: Some(next), ..filter.clone() }).unwrap();
+            assert!(page.pinned.is_empty());
+        }
+        let mut sorted = seen.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), seen.len(), "a note shown twice ({sort:?})");
+        assert_eq!(sorted, ids, "every note shown ({sort:?})");
+    }
 }
 
 /// 30-day trash (#1169, D-018): a trashed note leaves every normal reader (lists, Today, search,
