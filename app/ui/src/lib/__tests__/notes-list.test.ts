@@ -365,6 +365,17 @@ describe('Notes list', () => {
     expect(afterCalls()[0][0]).not.toHaveProperty('query');
   });
 
+  it('leaving the screen within the search debounce reads nothing more', async () => {
+    await open();
+    const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.value = 'atelier';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await unmount(components.pop()!);
+    mocks.listMemoSummaries.mockClear();
+    await settle(250);
+    expect(mocks.listMemoSummaries).not.toHaveBeenCalled();
+  });
+
   it('a new list asks for its own next page even while the previous list\'s page is being read', async () => {
     let release: (p: MemoPage) => void = () => {};
     mocks.listMemoSummaries.mockImplementation(async (f: MemoFilter = {}) => (f.after && !f.projectId ? new Promise<MemoPage>((r) => (release = r)) : paged(f)));

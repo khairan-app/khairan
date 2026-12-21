@@ -455,6 +455,7 @@
     const off = onEvent('steno://memos', memosChanged);
     return () => {
       off();
+      loadSoon.cancel();
       clearTimeout(reloadTimer);
       clearTimeout(tagsTimer);
     };

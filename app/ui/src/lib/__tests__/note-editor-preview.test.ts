@@ -435,10 +435,9 @@ describe('live preview', () => {
   /**
    * Keys typed one after the other at `from` in `doc`, parsed whole first: a line break every third
    * key, `x` otherwise. `complete` tells whether the tree stayed complete after each, within the
-   * time an update gives the parser. With `finish`, a parse an update left unfinished (a slow
-   * machine) is finished at once, so what each key costs in work does not depend on the machine.
+   * time an update gives the parser.
    */
-  const typist = (doc: string, from: number, language: Language = noteMarkdown, finish = false) => {
+  const typist = (doc: string, from: number, language: Language = noteMarkdown) => {
     let state = EditorState.create({ doc, extensions: [language] });
     expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
     state = state.update({}).state;
@@ -447,10 +446,6 @@ describe('live preview', () => {
     const key = () => {
       state = state.update({ changes: { from: from + i, insert: i % 3 === 1 ? '\n' : 'x' } }).state;
       i++;
-      if (finish && syntaxTree(state).length < state.doc.length) {
-        expect(ensureSyntaxTree(state, state.doc.length, 10_000)).not.toBeNull();
-        state = state.update({}).state;
-      }
       // Still complete: the next keys reuse it too.
       complete &&= syntaxTree(state).length === state.doc.length;
     };
@@ -472,8 +467,9 @@ describe('live preview', () => {
   for (const [shape, line, fenced] of otherShapes)
     it(`a key typed in a parsed 1 MiB note ${shape} reads only the text around it, or the fence once`, () => {
       // Counted in characters the parser reads, not timed, so the check does not depend on the speed
-      // of the machine (a CI runner is several times slower and noisier). Each parse is finished
-      // before the next key, so a slow machine counts the same work. A key in the list reads the
+      // of the machine (a CI runner is several times slower and noisier). The clock is stopped while
+      // a key is parsed: past the 20 ms an update gives it, the parser stops and reads part of the
+      // text again when it resumes, which a slow machine would count too. A key in the list reads the
       // items around it wherever it is (before the cuts between items, from the list's start: about
       // 2,000,000 characters a key in its middle); one in the fence reads the fence again (its end
       // depends on every line), but nothing back from the key to a blank line (up to 1.55 MB).
@@ -481,11 +477,16 @@ describe('live preview', () => {
       const most: Record<string, number> = {};
       for (const [where, at] of wheres) {
         const counted = countingMarkdown();
-        const note = typist(doc, at(doc.length), counted.language, true);
+        const note = typist(doc, at(doc.length), counted.language);
         most[where] = 0;
         for (let i = 0; i < 10; i++) {
           counted.reset();
-          note.key();
+          const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+          try {
+            note.key();
+          } finally {
+            clock.mockRestore();
+          }
           most[where] = Math.max(most[where], counted.read());
         }
         expect(note.complete(), where).toBe(true);

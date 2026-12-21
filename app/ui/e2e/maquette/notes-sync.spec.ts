@@ -121,6 +121,8 @@ test('a link paused after many files disappeared offers to resume or to trash th
 test('unlinking from the tree keeps the notes (#1245)', async ({ page }) => {
   const { side, tree } = await openNotes(page);
   const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
+  // The counts and the link are read apart: both are there before the name is kept.
+  await expect(cygne).toHaveAccessibleName(/^CYGNE, [1-9]\d* notes?, Synchronisé/);
   const before = await cygne.getAttribute('aria-label');
   const menu = await rowMenu(page, side, tree, /^CYGNE/, 'CYGNE');
   await menu.getByRole('menuitem', { name: 'Délier le dossier…' }).click();
@@ -130,7 +132,6 @@ test('unlinking from the tree keeps the notes (#1245)', async ({ page }) => {
   await expect(page.getByText('Dossier délié.', { exact: true })).toBeVisible();
   await expect(cygne.locator('[data-sync-badge]')).toHaveCount(0);
   // Same notes count as before.
-  expect(before).toMatch(/^CYGNE, \d+ notes?, /);
   await expect(cygne).toHaveAccessibleName(before!.split(', Synchronisé')[0]);
   const again = await rowMenu(page, side, tree, /^CYGNE/, 'CYGNE');
   await expect(again.getByRole('menuitem', { name: 'Synchroniser avec un dossier…' })).toBeEnabled();

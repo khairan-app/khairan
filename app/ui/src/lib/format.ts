@@ -193,12 +193,14 @@ export const MEETING_STATUS: Record<string, string> = {
   error: tk('Erreur'),
 };
 
-export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): (...a: A) => void {
+/** Calls `fn` once `ms` have passed without another call; `cancel` drops the call still waiting. */
+export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): ((...a: A) => void) & { cancel: () => void } {
   let t: ReturnType<typeof setTimeout> | undefined;
-  return (...a: A) => {
+  const later = (...a: A) => {
     clearTimeout(t);
     t = setTimeout(() => fn(...a), ms);
   };
+  return Object.assign(later, { cancel: () => clearTimeout(t) });
 }
 
 const escapeHtml = (s: string) =>
