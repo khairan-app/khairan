@@ -1367,6 +1367,61 @@ pub struct MemoFolderTree {
     pub roots: Vec<MemoFolderRoot>,
 }
 
+/// Where a link between notes and a folder on disk stands (`memo_sync_links.state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoSyncState {
+    /// Linked, the first pass has not ended yet.
+    Syncing,
+    /// Kept in step both ways.
+    Active,
+    /// The project became confidential: nothing is written, the files are left as they are.
+    PausedConfidential,
+    /// One pass saw many files disappear (a `git checkout`, an unmounted drive): nothing is
+    /// trashed until the user says so (`resume_memo_sync`).
+    PausedDeletions,
+    /// The folder is gone or is not a folder any more.
+    Missing,
+}
+
+impl MemoSyncState {
+    /// Its value in the database and on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MemoSyncState::Syncing => "syncing",
+            MemoSyncState::Active => "active",
+            MemoSyncState::PausedConfidential => "paused_confidential",
+            MemoSyncState::PausedDeletions => "paused_deletions",
+            MemoSyncState::Missing => "missing",
+        }
+    }
+
+    /// The state stored as `s`; an unknown value reads as `Syncing` (the next pass sets it).
+    pub fn parse(s: &str) -> MemoSyncState {
+        match s {
+            "active" => MemoSyncState::Active,
+            "paused_confidential" => MemoSyncState::PausedConfidential,
+            "paused_deletions" => MemoSyncState::PausedDeletions,
+            "missing" => MemoSyncState::Missing,
+            _ => MemoSyncState::Syncing,
+        }
+    }
+
+    /// The link is paused: passes change nothing until it is resumed.
+    pub fn paused(self) -> bool {
+        matches!(self, MemoSyncState::PausedConfidential | MemoSyncState::PausedDeletions | MemoSyncState::Missing)
+    }
+}
+
+/// A file of a linked folder the last pass could not read or write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoSyncFileError {
+    /// POSIX, relative to the linked folder.
+    pub path: String,
+    /// Why, in the interface's language.
+    pub error: String,
+}
+
 /// A note that cites something, as « Cité dans » lists it (`list_backlinks`, #1094).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Backlink {

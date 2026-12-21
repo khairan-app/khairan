@@ -14,6 +14,7 @@ mod meeting_audio;
 mod meetings;
 pub(crate) mod memo_files;
 pub(crate) mod memo_folders;
+pub(crate) mod memo_sync;
 mod memo_lines;
 mod plain_line;
 pub(crate) use plain_line::plain_line;
@@ -108,6 +109,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/044_memo_pins_and_sort.sql"),
     include_str!("migrations/045_memo_trash.sql"),
     include_str!("migrations/046_memo_folders.sql"),
+    include_str!("migrations/047_memo_sync.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

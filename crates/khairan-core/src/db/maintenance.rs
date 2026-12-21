@@ -54,6 +54,8 @@ impl Db {
                 "memo_origins",
                 "memo_rewrites",
                 "memo_assists",
+                "memo_sync_files",
+                "memo_sync_links",
                 "memos",
                 "memo_folders",
                 "person_merges",

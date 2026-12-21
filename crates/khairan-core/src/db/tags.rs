@@ -123,7 +123,7 @@ pub(super) fn add_memo_tags(c: &Connection, memo_id: i64, tags: &[String], stric
 }
 
 /// The memo's tags, in reading order.
-fn memo_tags(c: &Connection, memo_id: i64) -> rusqlite::Result<Vec<String>> {
+pub(super) fn memo_tags(c: &Connection, memo_id: i64) -> rusqlite::Result<Vec<String>> {
     let mut st = c.prepare("SELECT tag FROM memo_tags WHERE memo_id=?1")?;
     let rows = st.query_map([memo_id], |r| r.get(0))?;
     let mut list = rows.collect::<rusqlite::Result<Vec<String>>>()?;
