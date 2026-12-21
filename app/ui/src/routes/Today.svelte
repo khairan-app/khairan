@@ -86,14 +86,21 @@
     const my = ++memosSeq;
     now = new Date();
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const [memos, latest] = await Promise.allSettled([
-      reads.read(api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }), { keep: (m) => sameLocalDay(m.created_at, now), limit: DAY_MEMOS }),
-      reads.read(api.listMemoSummaries({ limit: RAIL_ITEMS }), { limit: RAIL_ITEMS }),
+    // Each list is shown as soon as its own read lands, never once both have: `reads` merges the
+    // notes changed while a read is in flight, and `memosChanged` patches the lists shown, so a
+    // change between the two answers would otherwise reach neither the first list (already merged)
+    // nor its rows (replaced by that list when the second answer lands), and the day could keep a
+    // note's text after it was made confidential.
+    const [memos] = await Promise.allSettled([
+      reads.read(api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }), { keep: (m) => sameLocalDay(m.created_at, now), limit: DAY_MEMOS }).then((p) => {
+        if (my === memosSeq) dayMemos = p.memos;
+      }),
+      // On purpose, the rail fails silently: it keeps what it last showed, and the timeline does not depend on it.
+      reads.read(api.listMemoSummaries({ limit: RAIL_ITEMS }), { limit: RAIL_ITEMS }).then((p) => {
+        if (my === memosSeq) recent = p.memos;
+      }),
     ]);
     if (my !== memosSeq) return;
-    if (memos.status === 'fulfilled') dayMemos = memos.value.memos;
-    // On purpose, the rail fails silently: it keeps what it last showed, and the timeline does not depend on it.
-    if (latest.status === 'fulfilled') recent = latest.value.memos;
     memosOk = memos.status === 'fulfilled';
   }
 
