@@ -85,6 +85,10 @@
   let listing = false;
 
   const filtered = $derived(!!query.trim() || notesPlace.project !== 'all' || notesPlace.folder !== null || !!tag);
+  // « Nouvelle note » files the note where the list is: its folder, or its project's root (#1243).
+  const newNoteRoute = $derived(
+    notesPlace.folder !== null ? `/notes/new?folder=${notesPlace.folder}` : /^\d+$/.test(notesPlace.project) ? `/notes/new?project=${notesPlace.project}` : '/notes/new',
+  );
   /** The folder the list shows, as a path (`Lectures › Romans`). */
   const folderLabel = $derived(notesPlace.folder === null ? '' : folderPath(memoFolders.tree.folders, notesPlace.folder).join(' › '));
   /** A note's folder name, for its row. */
@@ -559,7 +563,7 @@
           aria-label={t('Sélectionner des notes')}
           data-notes-select
         ><Icon name="checkcircle" size={14} /></button>
-        <a class="btn sm" href={href(notesPlace.folder !== null ? `/notes/new?folder=${notesPlace.folder}` : '/notes/new')} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
+        <a class="btn sm" href={href(newNoteRoute)} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
         <Menu icon="dots" items={[{ label: t('Importer des notes…'), icon: 'folder', action: openMemoImport }]} title={t('Actions sur les notes')} />
       </div>
       <label class="searchbox">

@@ -383,8 +383,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   page `⋯` menu ("Import notes…"): titles, dates, tags, folders, links between imported notes and
   referenced attachments are preserved, previewed before writing anything, and re-importing the
   same files creates no duplicates (a modified file is imported as a new note, and a file whose
-  note is in the Trash is imported again). A folder import reads at most 512 MB, as a `.zip`.
-  Everything runs locally with no AI calls.
+  note is in the Trash is imported again). The notes go wherever you choose in the same tree of
+  projects and folders as the sidebar: "No project", a project's root or any folder, its
+  sub-folders recreated below it (preselected to the folder or project the list shows, or use
+  "Import notes here…" in the folder tree's menu). A folder import reads at most 512 MB, as a
+  `.zip`. Everything runs locally with no AI calls.
   On public notes, the **✨ Assistant** menu asks your remote agent (on the whole note or on a
   selection) to fix, clarify, shorten, expand, structure or translate the text (reviewed as raw
   Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your
@@ -405,7 +408,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   "No project", each with nested folders you create, rename, move (drag and drop, or "Move…") and
   delete (its notes go to the Trash). A note is in one place: move it from the list (drag it onto
   a folder, or right-click → "Move to…") or from its editor. Choosing a folder shows its notes and
-  those of its sub-folders. A folder has no confidentiality of its own: a note moved into a
+  those of its sub-folders, and "New note" there files the new note in that folder (or at that
+  project's root). A folder has no confidentiality of its own: a note moved into a
   confidential project becomes confidential and stays so, and the tree is keyboard friendly
   (arrows, Enter, F2 to rename, Delete).
   **Several notes at once**: ⌘-click (Ctrl-click on Linux and Windows) adds or removes a note,

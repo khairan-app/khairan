@@ -1,7 +1,8 @@
 <script lang="ts">
   // The note folders' tree (#1221), in the sidebar under « Notes »: the projects (and « Sans
   // projet ») with their nested folders. A click (or Enter) shows that place's notes in the list;
-  // folders are created, renamed, moved (drag and drop, or « Déplacer… ») and deleted here.
+  // folders are created, renamed, moved (drag and drop, or « Déplacer… ») and deleted here, and
+  // notes imported into one (« Importer des notes ici… », #1243).
   // Keyboard: the WAI-ARIA tree pattern (arrows, Home/End, Enter), F2 renames, Delete deletes.
   import { onMount, tick } from 'svelte';
   import { api } from '../api';
@@ -12,6 +13,7 @@
   import { folderKey, placeOf, placeOptions, rootKey, subtreeIds, treeRows, type Place, type TreeRow } from '../memoFolders';
   import { expandedNodes, loadFolders, memoFolders, notesPlace, setExpanded, showFolder, showRoot, useFolders } from '../memoFolders.svelte';
   import { NOTE_DRAG_TYPE, draggedNote } from '../noteDrag';
+  import { openMemoImport } from '../memoImport.svelte';
   import Icon from './Icon.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
 
@@ -94,6 +96,8 @@
         return;
     }
   }
+
+  const archivedProject = (id: number | null) => id !== null && !!projects.list.find((p) => p.id === id)?.archived;
 
   /** The folders and notes of a confidential project are confidential: said before a move makes them so for good. */
   const secretProject = (id: number | null) => id !== null && !!projects.list.find((p) => p.id === id)?.confidential;
@@ -210,6 +214,12 @@
     },
     { label: t('Renommer…'), icon: 'pencil', action: () => (current ? rename(current) : undefined), disabled: !current?.folder, hint: 'F2' },
     { label: t('Déplacer…'), icon: 'folder', action: () => (current ? move(current) : undefined), disabled: !current?.folder },
+    {
+      label: t('Importer des notes ici…'),
+      icon: 'download',
+      action: () => (current ? openMemoImport({ projectId: current.projectId, folderId: current.folder?.id ?? null }) : undefined),
+      disabled: !current || archivedProject(current.projectId),
+    },
     { label: t('Supprimer…'), icon: 'trash', action: () => (current ? remove(current) : undefined), disabled: !current?.folder, separatorBefore: true },
   ]);
 

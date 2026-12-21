@@ -94,3 +94,50 @@ test('a note dragged onto a folder of the tree goes into it (#1221)', async ({ p
   await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toContainText('CYGNE');
   await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toContainText('Suivi');
 });
+
+test('notes imported into the folder shown, their folders below it, or from a folder’s menu (#1243)', async ({ page }) => {
+  await page.goto('/#/notes');
+  const main = page.locator('main');
+  const side = page.getByRole('navigation', { name: 'Navigation principale' });
+  const tree = side.getByRole('tree', { name: 'Dossiers' });
+  await tree.getByRole('treeitem', { name: /^CYGNE/ }).click();
+  await side.getByRole('button', { name: 'Nouveau dossier', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: 'Nouveau dossier dans « CYGNE »' });
+  await dialog.getByRole('textbox').fill('Archives');
+  await dialog.getByRole('button', { name: 'Créer' }).click();
+  const archives = tree.getByRole('treeitem', { name: /^Archives/ });
+  await archives.click();
+
+  // Started from the Notes page while « Archives » is shown: the import goes there.
+  await main.getByRole('button', { name: 'Actions sur les notes' }).click();
+  await page.getByRole('menuitem', { name: 'Importer des notes…', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Importer des notes' });
+  await dialog.getByLabel('Chemin du dossier, du fichier (.md, .txt) ou de l’archive (.zip)').fill('/home/demo/Coffre');
+  await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();
+  const dest = dialog.getByRole('combobox', { name: 'Destination des notes importées' });
+  await expect(dest.locator('option:checked')).toHaveText(/^\s*Archives$/);
+  await expect(dialog.getByText('Les sous-dossiers de l’import sont recréés dans ce dossier.', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Importer 2 notes', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(archives).toHaveAccessibleName(/2 notes/);
+  // The import's « Tech » folder is made below « Archives », not at CYGNE's root.
+  await archives.focus();
+  await page.keyboard.press('ArrowRight');
+  const tech = tree.getByRole('treeitem', { name: /^Tech/ });
+  await expect(tech).toHaveAttribute('aria-level', '3');
+  await expect(tech).toHaveAccessibleName(/1 note/);
+
+  // « Nouvelle note » while CYGNE's root is shown files the note in CYGNE.
+  await tree.getByRole('treeitem', { name: /^CYGNE/ }).click();
+  await main.getByRole('link', { name: 'Nouvelle note', exact: true }).click();
+  await expect(main.getByRole('combobox', { name: 'Projet de la note' }).locator('option:checked')).toHaveText('CYGNE');
+
+  // From the tree's menu: « Importer des notes ici… » on « Sans projet ».
+  await tree.getByRole('treeitem', { name: /^Sans projet/ }).click();
+  await side.getByRole('button', { name: 'Actions sur « Sans projet »' }).click();
+  await page.getByRole('menuitem', { name: 'Importer des notes ici…', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Importer des notes' });
+  await dialog.getByLabel('Chemin du dossier, du fichier (.md, .txt) ou de l’archive (.zip)').fill('/home/demo/notes.md');
+  await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();
+  await expect(dest.locator('option:checked')).toHaveText('Sans projet');
+});

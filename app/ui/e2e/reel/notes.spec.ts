@@ -453,6 +453,41 @@ test('notes: imports an Obsidian-like folder with links, attachment and duplicat
   }
 });
 
+test('notes: imports into a folder, its sub-folders below it, against the real core (#1243)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'khairan-memo-import-folder-'));
+  fs.writeFileSync(path.join(tmpDir, 'Haut.md'), '# Carnet du haut\nEn tête.\n', 'utf8');
+  fs.mkdirSync(path.join(tmpDir, 'Rayons'));
+  fs.writeFileSync(path.join(tmpDir, 'Rayons', 'Bas.md'), '# Carnet du bas\nEn bas.\n', 'utf8');
+  const top = (await invoke('create_memo_folder', { name: `Réserve ${Date.now()}` })) as { id: number };
+  try {
+    const out = (await invoke('import_memos', { path: tmpDir, folderId: top.id })) as { created: number[] };
+    expect(out.created).toHaveLength(2);
+    const tree = (await invoke('list_memo_folders')) as { folders: { id: number; name: string; parent_id: number | null }[] };
+    const rayons = tree.folders.find((f) => f.name === 'Rayons' && f.parent_id === top.id);
+    expect(rayons).toBeDefined();
+    const notes = (await Promise.all(out.created.map((id) => invoke('get_memo', { id })))) as { title: string; folder_id: number }[];
+    expect(notes.map((m) => [m.title, m.folder_id])).toEqual([
+      ['Carnet du haut', top.id],
+      ['Carnet du bas', rayons!.id],
+    ]);
+    // A project that is not the folder's is refused, writing nothing.
+    const projects = (await invoke('list_projects', { includeArchived: false })) as { id: number }[];
+    if (projects.length) {
+      const r = await page.request.post('/api/invoke/import_memos', { data: { path: tmpDir, folderId: top.id, projectId: projects[0].id } });
+      expect(r.ok()).toBe(false);
+      expect(await r.text()).toMatch(/pas dans ce projet|not in this project/);
+    }
+  } finally {
+    await page.request.post('/api/invoke/delete_memo_folder', { data: { id: top.id } });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('remote agent assist on a public note: edit tracked changes, verified links, actions, and confidential lock (#1101)', async ({
   page,
 }) => {

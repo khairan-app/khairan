@@ -144,4 +144,22 @@ describe('mock note folders', () => {
     expect(imported.find((m) => m.title === 'Architecture cible')?.folder_id).toBe(tree.folders.find((x) => x.name === 'tech')?.id);
     expect(imported.find((m) => m.title === 'Plan Q3')?.folder_id).toBeNull();
   });
+
+  it('imports notes into a chosen folder, their folders below it, and refuses a folder of another project', async () => {
+    const b = createMockBackend();
+    await b.invoke('set_project_settings', { id: 1, settings: SECRET });
+    const top = await b.invoke<MemoFolder>('create_memo_folder', { name: 'Archives', projectId: 1 });
+    const year = await b.invoke<MemoFolder>('create_memo_folder', { name: '2026', parentId: top.id });
+    expect(await refuses(b.invoke('import_memos', { path: '/home/demo/Coffre', folderId: year.id, projectId: 2 }))).toBe('Ce dossier n’est pas dans ce projet.');
+    expect(await refuses(b.invoke('import_memos', { path: '/home/demo/Coffre', folderId: 999 }))).toBe('Dossier introuvable.');
+    const out = await b.invoke<MemoImportOutcome>('import_memos', { path: '/home/demo/Coffre', folderId: year.id });
+    const tree = await b.invoke<MemoFolderTree>('list_memo_folders');
+    const tech = tree.folders.find((x) => x.name === 'Tech');
+    expect([tech?.parent_id, tech?.project_id]).toEqual([year.id, 1]);
+    const imported = await Promise.all(out.created.map((id) => b.invoke<Memo>('get_memo', { id })));
+    expect(imported.map((m) => [m.title, m.project_id, m.folder_id, m.confidential])).toEqual([
+      ['Plan Q3', 1, year.id, true],
+      ['Architecture cible', 1, tech?.id, true],
+    ]);
+  });
 });

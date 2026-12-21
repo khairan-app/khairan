@@ -1,7 +1,8 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MemoImportPreview } from '../types';
-import { closeMemoImport, memoImport, openMemoImport, openMemoImportPath } from '../memoImport.svelte';
+import { closeMemoImport, memoImport, openMemoImport, openMemoImportPath, shownPlace } from '../memoImport.svelte';
+import { memoFolders, notesPlace } from '../memoFolders.svelte';
 import { toasts } from '../ui.svelte';
 import MemoImportDialog from '../components/MemoImportDialog.svelte';
 
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   inspectMemoImport: vi.fn(),
   importMemos: vi.fn(),
   listProjects: vi.fn(),
+  listMemoFolders: vi.fn(),
 }));
 vi.mock('../api', () => ({
   get isTauri() {
@@ -21,6 +23,7 @@ vi.mock('../api', () => ({
     inspectMemoImport: (...a: unknown[]) => mocks.inspectMemoImport(...a),
     importMemos: (...a: unknown[]) => mocks.importMemos(...a),
     listProjects: (...a: unknown[]) => mocks.listProjects(...a),
+    listMemoFolders: (...a: unknown[]) => mocks.listMemoFolders(...a),
   },
   onEvent: () => () => {},
 }));
@@ -74,6 +77,9 @@ beforeEach(() => {
   };
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.listProjects.mockResolvedValue([]);
+  mocks.listMemoFolders.mockResolvedValue({ folders: [], roots: [] });
+  notesPlace.project = 'all';
+  notesPlace.folder = null;
   target = document.createElement('div');
   document.body.appendChild(target);
   closeMemoImport();
@@ -152,5 +158,94 @@ describe('memo import dialog', () => {
     button('Fermer').click();
     await settle();
     expect(memoImport.open).toBe(false);
+  });
+
+  describe('destination (#1243)', () => {
+    const project = (id: number, name: string, confidential = false) => ({
+      id, name, confidential, archived: false, created_at: '2026-01-05T09:00:00Z', updated_at: '2026-01-05T09:00:00Z',
+      meeting_count: 0, last_meeting_at: null, color: null,
+    });
+    const folder = (id: number, name: string, parent_id: number | null, project_id: number | null, position = 0) => ({
+      id, name, parent_id, project_id, position, created_at: '2026-01-05T09:00:00Z', notes: 0, total: 0,
+    });
+    const tree = {
+      folders: [folder(7, 'Archives', null, 3), folder(8, '2026', 7, 3), folder(9, 'Vrac', null, null)],
+      roots: [],
+    };
+    const select = () => target.querySelector<HTMLSelectElement>('select[data-memo-import-dest]')!;
+    const secretBox = () => [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)!;
+
+    beforeEach(() => {
+      mocks.listProjects.mockResolvedValue([project(3, 'Cygne'), project(4, 'Phare', true)]);
+      mocks.listMemoFolders.mockResolvedValue(tree);
+      memoFolders.tree = tree;
+    });
+
+    it('shows the whole tree and imports into the folder it was started from, its sub-folders below it', async () => {
+      components.push(mount(MemoImportDialog, { target }));
+      openMemoImport({ projectId: 3, folderId: 8 });
+      mocks.inspectMemoImport.mockResolvedValue(preview);
+      await openMemoImportPath(preview.path);
+      await settle();
+      const options = [...select().options].map((o) => [o.value, o.textContent?.replace(/\u00a0/g, '·')]);
+      expect(options).toEqual([
+        ['p:none', 'Sans projet'],
+        ['f:9', '···Vrac'],
+        ['p:3', 'Cygne'],
+        ['f:7', '···Archives'],
+        ['f:8', '······2026'],
+        ['p:4', 'Phare'],
+      ]);
+      expect(select().value).toBe('f:8');
+      expect(target.textContent).toContain('Les sous-dossiers de l’import sont recréés dans ce dossier.');
+      mocks.importMemos.mockResolvedValue({ created: [42, 43], existing: 0, attachments: 0, links_converted: 0, failed: [] });
+      button('Importer 2 notes').click();
+      await settle();
+      expect(mocks.importMemos).toHaveBeenCalledWith(preview.path, ['Plan.md', 'Archi.md'], { folderId: 8, confidential: false });
+    });
+
+    it('imports at a project’s root, and a confidential project’s notes are confidential', async () => {
+      components.push(mount(MemoImportDialog, { target }));
+      openMemoImport({ projectId: null, folderId: null });
+      mocks.inspectMemoImport.mockResolvedValue(preview);
+      await openMemoImportPath(preview.path);
+      await settle();
+      expect(select().value).toBe('p:none');
+      select().value = 'p:4';
+      select().dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      expect([secretBox().checked, secretBox().disabled]).toEqual([true, true]);
+      expect(target.textContent).toContain('comme toutes les notes de ce projet confidentiel');
+      select().value = 'p:3';
+      select().dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      expect([secretBox().checked, secretBox().disabled]).toEqual([false, false]);
+      mocks.importMemos.mockResolvedValue({ created: [42, 43], existing: 0, attachments: 0, links_converted: 0, failed: [] });
+      button('Importer 2 notes').click();
+      await settle();
+      expect(mocks.importMemos).toHaveBeenCalledWith(preview.path, ['Plan.md', 'Archi.md'], { projectId: 3, confidential: false });
+    });
+
+    it('a folder gone meanwhile falls back to « Sans projet »', async () => {
+      components.push(mount(MemoImportDialog, { target }));
+      openMemoImport({ projectId: 3, folderId: 99 });
+      mocks.inspectMemoImport.mockResolvedValue(preview);
+      await openMemoImportPath(preview.path);
+      await settle();
+      expect(select().value).toBe('p:none');
+    });
+
+    it('is preselected to the place the Notes list shows', () => {
+      expect(shownPlace()).toEqual({ projectId: null, folderId: null });
+      notesPlace.project = '3';
+      expect(shownPlace()).toEqual({ projectId: 3, folderId: null });
+      notesPlace.project = 'none';
+      expect(shownPlace()).toEqual({ projectId: null, folderId: null });
+      notesPlace.project = 'all';
+      notesPlace.folder = 8;
+      expect(shownPlace()).toEqual({ projectId: 3, folderId: 8 });
+      openMemoImport();
+      expect(memoImport.dest).toEqual({ projectId: 3, folderId: 8 });
+    });
   });
 });

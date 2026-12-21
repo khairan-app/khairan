@@ -467,6 +467,7 @@ pub(crate) async fn import_memos(
     path: String,
     keys: Option<Vec<String>>,
     project_id: Option<i64>,
+    folder_id: Option<i64>,
     confidential: Option<bool>,
 ) -> R<khairan_core::memo_import::MemoImportOutcome> {
     main_window_only(&window)?;
@@ -474,6 +475,7 @@ pub(crate) async fn import_memos(
         path,
         keys: keys.unwrap_or_default(),
         project_id,
+        folder_id,
         confidential: confidential.unwrap_or(false),
     };
     let core = st.core.clone();
