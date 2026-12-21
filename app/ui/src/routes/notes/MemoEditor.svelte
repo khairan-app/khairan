@@ -30,6 +30,7 @@
   import { extractAudio } from '../../lib/extractAudio.svelte';
   import { extractRoute } from '../../lib/extracts';
   import { registerMemoDrop } from '../../lib/memoDrop.svelte';
+  import { announceMemoDeletion } from '../../lib/memoDeletion';
   import { fileMarkdown, refKey, scanExternalLinks, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
   import { i18n, t, tn } from '../../lib/i18n.svelte';
@@ -1275,19 +1276,14 @@
     if (!(await confirmDialog({ title: t('Supprimer cette note ?'), message: label().slice(0, 140), confirm: t('Supprimer'), danger: true }))) return;
     const removedId = saver.id;
     try {
-      await saver.remove();
+      const outcome = await saver.remove();
       navigate('/notes');
       if (removedId !== null) {
-        toast(t('Note déplacée dans la corbeille.'), 'info', {
-          action: {
-            label: t('Annuler'),
-            run: () => {
-              void api
-                .restoreMemo(removedId)
-                .then(() => navigate(`/notes/${removedId}`))
-                .catch(toastError);
-            },
-          },
+        announceMemoDeletion(outcome, () => {
+          void api
+            .restoreMemo(removedId)
+            .then(() => navigate(`/notes/${removedId}`))
+            .catch(toastError);
         });
       }
     } catch (e) {

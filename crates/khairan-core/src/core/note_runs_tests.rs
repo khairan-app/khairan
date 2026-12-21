@@ -88,7 +88,9 @@ fn withdrawals() -> [(&'static str, Withdrawal); 7] {
             core.update_memo(id, MemoInput { body: Some(format!("[Salaires](steno:note/{cited})")), ..Default::default() }).unwrap();
             set_confidential(core, cited, true);
         }),
-        ("deleted", |core, id, _| core.delete_memo(id).unwrap()),
+        ("deleted", |core, id, _| {
+            core.delete_memo(id).unwrap();
+        }),
     ]
 }
 

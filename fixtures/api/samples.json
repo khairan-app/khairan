@@ -2045,6 +2045,14 @@
       "updated_at": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "MemoDeletion": [
+    {
+      "trashed": true
+    },
+    {
+      "trashed": false
+    }
+  ],
   "MemoFile": [
     {
       "added_at": "2026-03-02T09:00:00+01:00",

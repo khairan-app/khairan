@@ -4,8 +4,8 @@ use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
 use khairan_core::core::MemoInput;
 use khairan_core::model::{
-    BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoFile, MemoFilesUsage, MemoFilter, MemoPage,
-    MemoSummary, MemoTrashPage, ResolvedLink,
+    BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
+    MemoPage, MemoSummary, MemoTrashPage, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -73,7 +73,7 @@ pub(crate) fn update_memo(
 }
 
 #[tauri::command(async)]
-pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<MemoDeletion> {
     main_window_only(&window)?;
     st.core.delete_memo(id).map_err(er)
 }

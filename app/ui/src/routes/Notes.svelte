@@ -6,7 +6,8 @@
   import { debounce, isoDate, shortDate, time } from '../lib/format';
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
-  import { toast, toastError } from '../lib/ui.svelte';
+  import { toastError } from '../lib/ui.svelte';
+  import { announceMemoDeletion } from '../lib/memoDeletion';
   import Icon from '../lib/components/Icon.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -241,22 +242,17 @@
   async function trashRow(m: MemoSummary) {
     ctxMenu = null;
     try {
-      await api.deleteMemo(m.id);
+      const outcome = await api.deleteMemo(m.id);
       if (selectedId === m.id) navigate('/notes');
       void loadTrashCount();
-      toast(t('Note déplacée dans la corbeille.'), 'info', {
-        action: {
-          label: t('Annuler'),
-          run: () => {
-            void api
-              .restoreMemo(m.id)
-              .then(() => {
-                void loadTrashCount();
-                navigate(`/notes/${m.id}`);
-              })
-              .catch(toastError);
-          },
-        },
+      announceMemoDeletion(outcome, () => {
+        void api
+          .restoreMemo(m.id)
+          .then(() => {
+            void loadTrashCount();
+            navigate(`/notes/${m.id}`);
+          })
+          .catch(toastError);
       });
     } catch (e) {
       toastError(e);

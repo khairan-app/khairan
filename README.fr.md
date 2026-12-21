@@ -417,7 +417,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   depuis le menu `⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, liens
   entre notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un
   second import des mêmes fichiers ne crée aucun doublon (un fichier modifié est importé comme
-  nouvelle note). Tout reste local, sans appel d'IA.
+  nouvelle note, et un fichier dont la note est dans la corbeille est importé à nouveau). Un
+  import de dossier lit au plus 512 Mo, comme une archive `.zip`. Tout reste local, sans appel d'IA.
   Sur les notes publiques, le menu **✨ Assistant** demande à votre agent distant (sur toute la
   note ou sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire
   le texte (revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de
@@ -432,8 +433,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Les notes peuvent être **épinglées** en haut de la liste Notes et de l'onglet Notes de leur
   projet (présentation locale uniquement, jamais envoyée au serveur MCP), **triées** par dernière
   modification, date de création ou titre (choix conservé sur cet ordinateur) et **dupliquées**
-  (en conservant texte, étiquettes, projet et confidentialité). Les notes supprimées passent dans
-  une **Corbeille** en bas de Notes (avec toast Annuler, Restaurer, Supprimer définitivement et
+  (en conservant texte, étiquettes, projet, confidentialité et pièces jointes). Les notes
+  supprimées passent dans une **Corbeille** en bas de Notes (avec toast Annuler — une note vide est
+  simplement supprimée, sans rien à annuler —, Restaurer, Supprimer définitivement et
   Vider la corbeille) pendant 30 jours avant d'être définitivement effacées.
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes

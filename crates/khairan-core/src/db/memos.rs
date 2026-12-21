@@ -188,16 +188,52 @@ fn memo_conditions(f: &MemoFilter, fts_joined: bool, not_deleted: &str) -> Optio
     Some((sql, args))
 }
 
+/// Pinned notes the first page of a list gives apart (`MemoPage::pinned`, #1171); those pinned
+/// later stay in the list itself, in its order.
+const PINNED_MAX: i64 = 200;
+
+/// Whether the list `f` gives its pinned notes apart (`pins_first`, not a search, not
+/// `public_only`), in a database that has pins (`pinned`: the column, `"NULL"` without).
+fn splits_pins(f: &MemoFilter, pinned: &str) -> bool {
+    f.pins_first && f.query.is_none() && !f.public_only && pinned != "NULL"
+}
+
+/// The last pinned note [`Db::list_pinned_memo_summaries`] gives apart for `f`, as
+/// `(unixepoch(pinned_at), id)`, when [`PINNED_MAX`] of them or more match: the notes pinned after
+/// it stay in the main list. `None` when fewer are pinned (every pinned note is given apart).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PinCutoff {
+    at: i64,
+    id: i64,
+}
+
 /// The statement of [`Db::list_memo_summaries`] for `f` and its arguments; `None` when nothing can
-/// match.
-fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str, pinned: &str, not_deleted: &str) -> Option<(String, Vec<Value>)> {
+/// match. `cutoff`: the last pinned note given apart when there are [`PINNED_MAX`] or more.
+fn summaries_query(
+    f: &MemoFilter,
+    store: MemoStore,
+    revision: &str,
+    pinned: &str,
+    not_deleted: &str,
+    cutoff: Option<PinCutoff>,
+) -> Option<(String, Vec<Value>)> {
     let ranked = f.ranked && f.query.is_some();
     let (mut conditions, mut args) = memo_conditions(f, ranked, not_deleted)?;
-    let exclude_pinned = f.pins_first && !ranked && f.query.is_none() && !f.public_only && pinned != "NULL";
-    if exclude_pinned {
+    if splits_pins(f, pinned) {
         // Unary `+` keeps SQLite walking the sort index (`memos_updated`, `memos_created`,
         // `memos_title_order`, or their project counterparts) instead of scanning a partial index.
-        conditions.push_str(" AND +m.pinned_at IS NULL");
+        match cutoff {
+            None => conditions.push_str(" AND +m.pinned_at IS NULL"),
+            Some(PinCutoff { at, id }) => {
+                // Only the pinned notes given apart leave the list: none is ever missing (#1171).
+                args.push(Value::Integer(at));
+                args.push(Value::Integer(id));
+                let (a, i) = (args.len() - 1, args.len());
+                conditions.push_str(&format!(
+                    " AND (+m.pinned_at IS NULL OR unixepoch(m.pinned_at) > ?{a} OR (unixepoch(m.pinned_at) = ?{a} AND m.id > ?{i}))"
+                ));
+            }
+        }
     }
     let sort = effective_sort(f, store);
     let (from, order) = if ranked {
@@ -208,6 +244,20 @@ fn summaries_query(f: &MemoFilter, store: MemoStore, revision: &str, pinned: &st
     let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned, "NULL"));
     push_paging(f, sort, order, &mut sql, &mut args);
     Some((sql, args))
+}
+
+/// The [`PinCutoff`] of the list `f`: the [`PINNED_MAX`]th pinned note it keeps, in pin order (the
+/// `memos_pinned` index, or `memos_project_pinned`). `None` when fewer are pinned.
+fn pin_cutoff(c: &Connection, f: &MemoFilter, not_deleted: &str) -> rusqlite::Result<Option<PinCutoff>> {
+    let Some((conditions, mut args)) = memo_conditions(f, false, not_deleted) else { return Ok(None) };
+    args.push(Value::Integer(PINNED_MAX - 1));
+    c.prepare_cached(&format!(
+        "SELECT unixepoch(m.pinned_at), m.id FROM memos m WHERE 1=1{conditions} AND m.pinned_at IS NOT NULL \
+         ORDER BY unixepoch(m.pinned_at) ASC, m.id ASC LIMIT 1 OFFSET ?{}",
+        args.len()
+    ))?
+    .query_row(params_from_iter(args.iter()), |r| Ok(PinCutoff { at: r.get(0)?, id: r.get(1)? }))
+    .optional()
 }
 
 /// The lists' default order: the instant each note last changed, most recent first, then the highest
@@ -579,12 +629,96 @@ impl Db {
         })
     }
 
-    /// The id of the memo already imported from `(source_path, content_sha256)`, if any (#1096).
+    /// Copies the live memo `src` into a new unpinned memo titled `title` (#1171), all or nothing:
+    /// its body, tags, project and confidentiality, and its attachments. Each attachment gets a new
+    /// row naming the same stored content (files are kept by SHA-256), and the body's
+    /// `steno:file/<id>` references to them are rewritten to the copy's ids: a reference only
+    /// resolves for its own note, and the file stays on disk while either note names it. Refused,
+    /// nothing written, for an unknown or trashed note and a note of an archived project. Returns
+    /// what [`Db::insert_memo_flagging`] returns.
+    pub(crate) fn duplicate_memo(&self, src: i64, title: &str, tags: &[String]) -> Result<MemoInserted> {
+        let now = now_iso();
+        let (id, others, cites, raised) = self.try_tx(|t| {
+            let found: Option<(Option<i64>, bool, String)> = t
+                .query_row(
+                    "SELECT m.project_id, m.confidential <> 0, COALESCE(b.body, '') FROM memos m \
+                     LEFT JOIN memo_bodies b ON b.memo_id = m.id WHERE m.id=?1 AND m.deleted_at IS NULL",
+                    [src],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let Some((project_id, flag, body)) = found else { bail!("note introuvable") };
+            let in_secret_project = match project_id {
+                Some(p) => {
+                    let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
+                    if archived {
+                        bail!("ce projet est archivé");
+                    }
+                    secret
+                }
+                None => false,
+            };
+            let confidential = flag || in_secret_project;
+            t.execute(
+                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key) \
+                 VALUES (?1,?2,?3,'typed',?4,?4,'','','')",
+                rusqlite::params![title, project_id, confidential, now],
+            )?;
+            let id = t.last_insert_rowid();
+            // The attachments, in the order they were added: old id -> the copy's id.
+            let mut ids = std::collections::HashMap::new();
+            {
+                let mut files = t.prepare("SELECT id FROM memo_files WHERE memo_id=?1 ORDER BY id")?;
+                let old: Vec<i64> = files.query_map([src], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+                let mut copy = t.prepare(
+                    "INSERT INTO memo_files (memo_id, name, mime, size, sha256, text, truncated, added_at) \
+                     SELECT ?1, name, mime, size, sha256, text, truncated, ?3 FROM memo_files WHERE id=?2",
+                )?;
+                for file in old {
+                    copy.execute(rusqlite::params![id, file, now])?;
+                    ids.insert(file, t.last_insert_rowid());
+                }
+            }
+            let body = if ids.is_empty() {
+                body
+            } else {
+                crate::inbound::links::rewrite_file_references(&body, |r| match ids.get(&r.link) {
+                    Some(new) => format!("{}[{}](steno:file/{new})", if r.embed { "!" } else { "" }, &body[r.label_span.clone()]),
+                    None => body[r.span.clone()].to_string(),
+                })
+            };
+            t.execute(
+                "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
+                rusqlite::params![id, body, search_text(&body)],
+            )?;
+            write_summary(t, id, title, &body, &now)?;
+            if !tags.is_empty() {
+                super::tags::add_memo_tags(t, id, tags, false)?;
+            }
+            let links = reindex_links(t, id, &body)?;
+            let flagged = if links.any_confidential || confidential { spread(t, &Seeds::memo(id))? } else { Vec::new() };
+            let others: Vec<i64> = flagged.into_iter().filter(|&f| f != id).collect();
+            let raised = memos_withdrawn(t, &others, &[], &[])?;
+            Ok((id, others, links.changed, raised))
+        })?;
+        Ok(MemoInserted {
+            memo: self.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?,
+            cites,
+            withdrawn: Withdrawn::notes(others, Vec::new(), raised),
+        })
+    }
+
+    /// The id of the live memo already imported from `(source_path, content_sha256)`, if any
+    /// (#1096). A trashed note does not count (#1169): importing its file again makes a new note,
+    /// and the trashed one keeps its origin, so restoring it gives it back as it was.
     pub(crate) fn memo_by_origin(&self, source_path: &str, content_sha256: &str) -> Result<Option<i64>> {
         self.with(|c| {
-            c.prepare_cached("SELECT memo_id FROM memo_origins WHERE source_path=?1 AND content_sha256=?2 LIMIT 1")?
-                .query_row(rusqlite::params![source_path, content_sha256], |r| r.get(0))
-                .optional()
+            c.prepare_cached(
+                "SELECT o.memo_id FROM memo_origins o JOIN memos m ON m.id = o.memo_id \
+                 WHERE o.source_path=?1 AND o.content_sha256=?2 AND m.deleted_at IS NULL ORDER BY o.memo_id LIMIT 1",
+            )?
+            .query_row(rusqlite::params![source_path, content_sha256], |r| r.get(0))
+            .optional()
         })
     }
 
@@ -962,7 +1096,7 @@ impl Db {
                 return Ok(Vec::new());
             }
             let store = memo_store(c)?;
-            args.push(Value::Integer(200));
+            args.push(Value::Integer(PINNED_MAX));
             let sql = format!(
                 "SELECT {} FROM memos m WHERE 1=1{conditions} AND m.pinned_at IS NOT NULL \
                  ORDER BY unixepoch(m.pinned_at) ASC, m.id ASC LIMIT ?{}",
@@ -1319,7 +1453,9 @@ impl Db {
         self.with(|c| {
             let store = memo_store(c)?;
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
-            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned, not_deleted_m(c)?) else { return Ok(Vec::new()) };
+            let not_deleted = not_deleted_m(c)?;
+            let cutoff = if splits_pins(f, pinned) { pin_cutoff(c, f, not_deleted)? } else { None };
+            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned, not_deleted, cutoff) else { return Ok(Vec::new()) };
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(params_from_iter(args.iter()), summary_row(store))?;
             rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()
@@ -1411,7 +1547,8 @@ mod tests {
             MemoFilter { project_id: Some(1), limit: Some(51), ..Default::default() },
             MemoFilter { project_id: Some(1), limit: Some(51), after: Some(after), ..Default::default() },
         ] {
-            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL").unwrap();
+            let (sql, args) =
+                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", None).unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1456,8 +1593,11 @@ mod tests {
                 "memos_project_title",
             ),
         ];
-        for (f, expected_index) in cases {
-            let (sql, args) = summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL").unwrap();
+        // With more than 200 pinned notes too (a cutoff keeps the later ones in the list).
+        let cutoffs = [None, Some(PinCutoff { at: 1_790_000_000, id: 7 })];
+        for ((f, expected_index), cutoff) in cases.into_iter().flat_map(|c| cutoffs.map(|cut| (c.clone(), cut))) {
+            let (sql, args) =
+                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", cutoff).unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1804,7 +1944,7 @@ mod tests {
             for after in [None, Some(after.clone())] {
                 let f = MemoFilter { limit: Some(51), after, public_only, ..Default::default() };
                 let (sql, args) =
-                    summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL").unwrap();
+                    summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", None).unwrap();
                 let plan: Vec<String> = db
                     .with(|c| {
                         let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;

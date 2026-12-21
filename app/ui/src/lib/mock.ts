@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -28,7 +28,7 @@ import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
 import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
-import { LINK_KINDS, referenceText, scanReferences } from './references';
+import { LINK_KINDS, referenceText, scanFileReferences, scanReferences } from './references';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
 // Skill « Khairan » simulé : pas encore installé.
@@ -2175,15 +2175,18 @@ export function createMockBackend(): Backend {
       }
       const sort = f.sort ?? 'updated';
       const splitPins = !!f.pinsFirst && !f.query;
-      const pinned =
-        splitPins && !f.after && (f.offset ?? 0) === 0
-          ? found.list
-              .filter((m) => !!m.pinned_at)
-              .sort((x, y) => Date.parse(x.pinned_at!) - Date.parse(y.pinned_at!) || x.id - y.id)
-              .slice(0, 200)
-              .map(summaryOf)
-          : [];
-      const base = splitPins ? found.list.filter((m) => !m.pinned_at) : found.list;
+      // As the core: the 200 pinned first (whole seconds, then id) are given apart; any pinned
+      // after them stay in the list itself, so none is ever missing.
+      const pinSecond = (m: Memo) => Math.floor(Date.parse(m.pinned_at!) / 1000);
+      const apart = splitPins
+        ? found.list
+            .filter((m) => !!m.pinned_at)
+            .sort((x, y) => pinSecond(x) - pinSecond(y) || x.id - y.id)
+            .slice(0, 200)
+        : [];
+      const pinned = !f.after && (f.offset ?? 0) === 0 ? apart.map(summaryOf) : [];
+      const apartIds = new Set(apart.map((m) => m.id));
+      const base = splitPins ? found.list.filter((m) => !apartIds.has(m.id)) : found.list;
       const ordered = sortMemos(base, sort);
       const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
       const rest = afterCursor(ordered, f.after, sort).slice(f.offset ?? 0);
@@ -2276,7 +2279,7 @@ export function createMockBackend(): Backend {
       if (flagged.some((f) => f !== m.id)) emit('steno://memos', MANY_MEMOS);
       return summaryOf(m);
     },
-    delete_memo: (a) => {
+    delete_memo: (a): MemoDeletion => {
       const m = findMemo(a.id);
       memos = memos.filter((x) => x !== m);
       const hasText = m.title.trim().length > 0 || m.body.trim().length > 0;
@@ -2289,7 +2292,7 @@ export function createMockBackend(): Backend {
         memoFiles = memoFiles.filter((f) => f.memo_id !== m.id);
       }
       emit('steno://memos', { id: m.id, change: 'deleted', memo: null, write_id: null, links_changed: false });
-      return null;
+      return { trashed: hasText || hasFiles };
     },
     list_trashed_memos: (a): MemoTrashPage => {
       const limit = Math.max(1, Math.min(200, typeof a.limit === 'number' ? a.limit : 50));
@@ -2360,16 +2363,31 @@ export function createMockBackend(): Backend {
     },
     duplicate_memo: (a) => {
       const src = findMemo(a.id);
+      // As the core: a note of an archived project is not copied into it.
+      if (src.project_id !== null && projects.find((p) => p.id === src.project_id)?.archived) throw 'Ce projet est archivé.';
       const suffix = settings.profile.language === 'en' ? ' (copy)' : ' (copie)';
       const base = src.title.trim() || memoTextLines(src.body)[0] || '';
       const title = base ? `${base.slice(0, Math.max(0, 500 - suffix.length))}${suffix}` : '';
       const now = iso(new Date());
       const id = nextMemoId++;
-      const { rows } = cheapIndex(id, src.body, null);
+      // As the core: the attachments are copied (same content, new ids) and the body cites the copies.
+      const fileIds = new Map<number, number>();
+      for (const f of memoFiles.filter((x) => x.memo_id === src.id)) {
+        const copied: MockMemoFile = { ...f, id: nextMemoFileId++, memo_id: id, added_at: now };
+        memoFiles.push(copied);
+        fileIds.set(f.id, copied.id);
+      }
+      let body = src.body;
+      for (const r of [...scanFileReferences(src.body)].reverse()) {
+        const to = fileIds.get(r.fileId);
+        if (to === undefined) continue;
+        body = `${body.slice(0, r.from)}${r.embed ? '!' : ''}[${src.body.slice(r.labelFrom, r.labelTo)}](steno:file/${to})${body.slice(r.to)}`;
+      }
+      const { rows } = cheapIndex(id, body, null);
       const copy: Memo = {
         id,
         title,
-        body: src.body,
+        body,
         project_id: src.project_id,
         confidential: src.confidential || projectConfidential(src.project_id) || citesSecret(rows),
         source: 'typed',
@@ -2379,8 +2397,8 @@ export function createMockBackend(): Backend {
         revision: 1,
       };
       memos.push(copy);
-      memoLinks.set(id, { body: src.body, rows });
-      emit('steno://memos', { id: copy.id, change: 'body', memo: summaryOf(copy), write_id: null, links_changed: citedKeys(src.body).size > 0 });
+      memoLinks.set(id, { body, rows });
+      emit('steno://memos', { id: copy.id, change: 'body', memo: summaryOf(copy), write_id: null, links_changed: citedKeys(body).size > 0 });
       return clone(copy);
     },
     rewrite_memo: (a) => {

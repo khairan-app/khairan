@@ -2,7 +2,7 @@
 // that cite something, an export leaves no `steno:` address, search matches word starts and ranks
 // as bm25, and the small rules of the core's note commands.
 import { describe, expect, it } from 'vitest';
-import type { Memo, MemoPage, MemosChanged, ResolvedLink, Segment, SearchHit, Settings, Extract } from '../types';
+import type { Memo, MemoDeletion, MemoFile, MemoPage, MemosChanged, ResolvedLink, Segment, SearchHit, Settings, Extract } from '../types';
 import { createMockBackend } from '../mock';
 
 const fresh = () => createMockBackend();
@@ -222,5 +222,37 @@ describe('mock: the small rules of the core’s note commands', () => {
     expect(await refuses(b.invoke('update_memo', { id: other.id, projectId: 2 }))).toBe('Ce projet est archivé.');
     expect((await b.invoke<Memo>('update_memo', { id: m.id, projectId: 2, title: 'Toujours dedans' })).project_id).toBe(2);
     expect(await refuses(b.invoke('create_memo', { title: 'Plan', projectId: 999 }))).toBe('Projet introuvable.');
+  });
+});
+
+describe('mock: duplicate and delete as the core (#1171, #1169)', () => {
+  it('a duplicate copies the attachments and cites its own copies; an archived project refuses it', async () => {
+    const b = fresh();
+    const src = await b.invoke<Memo>('create_memo', { title: 'Atelier Cygne', body: 'x', projectId: 2 });
+    const png = await b.invoke<MemoFile>('add_memo_file', { memoId: src.id, name: 'plan.png', dataBase64: 'iVBORw0KGgoAAAANSUhEUg==' });
+    const body = `Voir ![plan](steno:file/${png.id}) et \`[code](steno:file/${png.id})\`.`;
+    await b.invoke('update_memo', { id: src.id, body });
+    const copy = await b.invoke<Memo>('duplicate_memo', { id: src.id });
+    const files = await b.invoke<MemoFile[]>('list_memo_files', { memoId: copy.id });
+    expect(files.map((f) => [f.name, f.memo_id])).toEqual([['plan.png', copy.id]]);
+    expect(files[0].id).not.toBe(png.id);
+    expect(copy.body).toBe(`Voir ![plan](steno:file/${files[0].id}) et \`[code](steno:file/${png.id})\`.`);
+    // The original deleted for good: the copy keeps its file.
+    await b.invoke('delete_memo', { id: src.id });
+    await b.invoke('permanently_delete_memo', { id: src.id });
+    expect(await b.invoke<MemoFile[]>('list_memo_files', { memoId: copy.id })).toHaveLength(1);
+
+    await b.invoke('set_project_archived', { id: 2, on: true });
+    expect(await refuses(b.invoke('duplicate_memo', { id: copy.id }))).toBe('Ce projet est archivé.');
+  });
+
+  it('delete_memo tells a note moved to the trash from a blank note deleted outright', async () => {
+    const b = fresh();
+    const kept = await b.invoke<Memo>('create_memo', { title: 'Plan', body: '' });
+    expect(await b.invoke<MemoDeletion>('delete_memo', { id: kept.id })).toEqual({ trashed: true });
+    const blank = await b.invoke<Memo>('create_memo', { title: 'Brouillon', body: '' });
+    await b.invoke('update_memo', { id: blank.id, title: '' });
+    expect(await b.invoke<MemoDeletion>('delete_memo', { id: blank.id })).toEqual({ trashed: false });
+    expect(await refuses(b.invoke('restore_memo', { id: blank.id }))).toBe('Note introuvable.');
   });
 });

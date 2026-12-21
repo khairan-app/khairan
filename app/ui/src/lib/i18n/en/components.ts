@@ -701,6 +701,7 @@ const en: Record<string, string> = {
   // Note trash (#1169)
   'Corbeille': 'Trash',
   'Note déplacée dans la corbeille.': 'Note moved to Trash.',
+  'Note vide supprimée.': 'Empty note deleted.',
   'Note restaurée.': 'Note restored.',
   'Note supprimée définitivement.': 'Note permanently deleted.',
   'Corbeille vidée.': 'Trash emptied.',

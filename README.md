@@ -374,8 +374,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   Apple Notes Markdown exports, Bear, Notion or Joplin exports) or `.zip` archives via the Notes
   page `⋯` menu ("Import notes…"): titles, dates, tags, links between imported notes and
   referenced attachments are preserved, previewed before writing anything, and re-importing the
-  same files creates no duplicates (a modified file is imported as a new note). Everything runs
-  locally with no AI calls.
+  same files creates no duplicates (a modified file is imported as a new note, and a file whose
+  note is in the Trash is imported again). A folder import reads at most 512 MB, as a `.zip`.
+  Everything runs locally with no AI calls.
   On public notes, the **✨ Assistant** menu asks your remote agent (on the whole note or on a
   selection) to fix, clarify, shorten, expand, structure or translate the text (reviewed as raw
   Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your
@@ -388,9 +389,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   is selected).
   Notes can be **pinned** at the top of the Notes list and of their project's Notes tab (local
   presentation only, never sent to MCP), **sorted** by last edited, creation date or title (choice
-  remembered on this computer), and **duplicated** (keeping text, tags, project and
-  confidentiality). Deleted notes move to a **30-day Trash** at the bottom of Notes (with an Undo
-  toast, Restore, Delete permanently and Empty trash) before being permanently erased automatically.
+  remembered on this computer), and **duplicated** (keeping text, tags, project,
+  confidentiality and attachments). Deleted notes move to a **30-day Trash** at the bottom of Notes
+  (with an Undo toast — an empty note is simply deleted, with nothing to undo —, Restore, Delete permanently and Empty trash) before being permanently erased automatically.
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").
