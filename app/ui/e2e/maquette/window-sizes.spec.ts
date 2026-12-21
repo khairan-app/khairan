@@ -1,0 +1,130 @@
+// The window's default (1200×780) and minimum (860×560) sizes, `app/src-tauri/tauri.conf.json`: the
+// other specs run at 1440×900, where a panel too narrow for its content does not show.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+const main = (page: Page) => page.locator('main.content');
+const DEFAULT = { width: 1200, height: 780 };
+const MINIMUM = { width: 860, height: 560 };
+
+type Box = { x: number; y: number; width: number; height: number };
+const box = async (l: Locator): Promise<Box> => (await l.boundingBox())!;
+/** Two boxes drawn on top of one another (a shared edge is not an overlap). */
+const overlap = (a: Box, b: Box) =>
+  Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
+
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`project at ${size.width}×${size.height}: the mouse reaches every tab (#1248)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/projects/1');
+    const tabs = main(page).getByRole('tablist', { name: 'Sections du projet' });
+    const settings = tabs.getByRole('tab', { name: 'Réglages', exact: true });
+    const next = main(page).getByRole('button', { name: 'Sections suivantes' });
+    const previous = main(page).getByRole('button', { name: 'Sections précédentes' });
+    await expect(next).toBeVisible();
+    await expect(previous).toHaveCount(0);
+    // The arrow goes away once the last tab is shown.
+    await expect(async () => {
+      if (await next.count()) await next.click({ timeout: 1000 });
+      await expect(next).toHaveCount(0, { timeout: 500 });
+    }).toPass();
+    await expect(settings).toBeInViewport({ ratio: 0.99 });
+    await settings.click();
+    await expect(settings).toHaveAttribute('aria-selected', 'true');
+    await expect(previous).toBeVisible();
+  });
+
+  test(`project at ${size.width}×${size.height}: the arrow keys do not shift the screen (#1248)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/projects/1');
+    const tabs = main(page).getByRole('tablist', { name: 'Sections du projet' });
+    await tabs.getByRole('tab', { name: /^Réunions/ }).focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+    const settings = tabs.getByRole('tab', { name: 'Réglages', exact: true });
+    await expect(settings).toBeFocused();
+    await expect(settings).toBeInViewport({ ratio: 0.99 });
+    expect(await main(page).evaluate((el) => el.scrollLeft)).toBe(0);
+  });
+
+  test(`summary at ${size.width}×${size.height}: the « Exporter » menu shows whole in its panel (#1249)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/meetings');
+    await main(page).getByRole('link', { name: /Revue d'architecture/ }).click();
+    await main(page).getByRole('button', { name: /^Exporter/ }).last().click();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    // `toBeInViewport` takes the panels that clip the menu into account.
+    await expect(menu).toBeInViewport({ ratio: 0.99 });
+    // The labels are read from their start.
+    await expect(menu.getByRole('menuitem', { name: /Imprimer ou enregistrer en PDF/ })).toBeInViewport({ ratio: 0.99 });
+  });
+}
+
+// The minimum, between the two layouts, the default, and a wide but short window.
+for (const [width, height] of [[860, 560], [1000, 700], [1040, 700], [1120, 700], [1200, 780], [1200, 560]] as const) {
+  test(`live screen at ${width}×${height}: nothing overlaps and the transcript stays readable (#1250)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/#/live');
+    const live = main(page);
+    await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    // The longest header: a request still running.
+    await expect(live.getByText('1 demande en cours', { exact: true })).toBeVisible({ timeout: 20_000 });
+
+    const parts: Record<string, Locator> = {
+      project: live.getByLabel('Projet de la réunion'),
+      pending: live.getByText('1 demande en cours', { exact: true }),
+      title: live.getByRole('heading', { level: 1 }),
+      confidential: live.locator('label.conf'),
+      pause: live.getByRole('button', { name: 'Pause', exact: true }),
+      context: live.getByRole('button', { name: 'Contexte', exact: true }),
+      stop: live.getByRole('button', { name: 'Arrêter l’écoute' }),
+      clock: live.locator('time.clock'),
+      mute: live.getByRole('button', { name: 'Couper mon micro' }),
+      mic: live.getByRole('meter', { name: 'Micro' }),
+      call: live.getByRole('meter', { name: 'Teams' }),
+      aside: live.getByRole('button', { name: 'Maintenir pour un aparté' }),
+      transcript: live.getByRole('region', { name: 'Transcription en direct' }),
+      notes: live.getByRole('region', { name: 'Notes de la réunion' }),
+      hint: live.getByText(/^Entrée : nouvelle ligne/),
+      ask: live.locator('form.ask'),
+    };
+    const boxes: Record<string, Box> = {};
+    for (const [name, part] of Object.entries(parts)) boxes[name] = await box(part);
+    const panel = await box(live);
+    const names = Object.keys(boxes);
+    const problems: string[] = [];
+    for (const [i, a] of names.entries()) {
+      if (boxes[a].x < panel.x || boxes[a].x + boxes[a].width > panel.x + panel.width + 1) problems.push(`${a} out of the screen`);
+      for (const b of names.slice(i + 1)) {
+        // The hint is part of the notes.
+        if (a === 'notes' && b === 'hint') continue;
+        if (overlap(boxes[a], boxes[b])) problems.push(`${a} over ${b}`);
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(boxes.pending.height, 'the pending requests on one line').toBeLessThan(28);
+    expect(boxes.transcript.width).toBeGreaterThanOrEqual(400);
+    expect(boxes.transcript.height).toBeGreaterThanOrEqual(280);
+
+    // The rest of the side panel can be scrolled to.
+    const question = live.getByLabel('Demander à Khairan');
+    await question.scrollIntoViewIfNeeded();
+    await expect(question).toBeInViewport({ ratio: 0.99 });
+  });
+}
+
+test('live screen at the minimum size: the transcript keeps its share of the screen, the audio reminder comes with the switch (#1250)', async ({ page }) => {
+  await page.setViewportSize(MINIMUM);
+  await page.goto('/#/live');
+  const live = main(page);
+  await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  const transcript = live.getByRole('region', { name: 'Transcription en direct' });
+  await expect(transcript).toBeVisible();
+  const panel = await box(live);
+  // About half of the screen; a little less with the wider fonts of Linux. It was a quarter.
+  expect(panel.y + panel.height - (await box(transcript)).y).toBeGreaterThanOrEqual(panel.height * 0.4);
+
+  const reminder = live.getByText(/Informez les participants que la réunion est enregistrée/);
+  await expect(reminder).toBeHidden();
+  await live.getByRole('switch', { name: /Conserver l’audio de la réunion/ }).check();
+  await expect(reminder).toBeVisible();
+});

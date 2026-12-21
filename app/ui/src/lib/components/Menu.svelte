@@ -23,12 +23,47 @@
   let list: HTMLElement | undefined = $state();
   /** Index of the item that holds `tabindex="0"` (roving tabindex). */
   let active = $state(0);
+  /** How far the list is moved right of its place (right edges aligned), to stay in its panel. */
+  let shift = $state(0);
   const triggerId = $props.id();
   const menuId = `${triggerId}-menu`;
 
   // WAI-ARIA menu button pattern: focus goes into the menu when it opens, arrows move between the
   // enabled items, and focus comes back to the button when the menu closes with Escape or a choice.
   const enabled = () => items.flatMap((it, i) => (it.disabled ? [] : [i]));
+
+  /** Horizontal bounds of what shows the list: the window, less every ancestor that clips it. */
+  function visibleBounds(): [number, number] {
+    let left = 0;
+    let right = document.documentElement.clientWidth;
+    for (let el = root?.parentElement; el; el = el.parentElement) {
+      if (getComputedStyle(el).overflowX === 'visible') continue;
+      const r = el.getBoundingClientRect();
+      left = Math.max(left, r.left);
+      right = Math.min(right, r.right);
+    }
+    return [left, right];
+  }
+  function place() {
+    if (!root || !list) return;
+    const margin = 8;
+    const [left, right] = visibleBounds();
+    const end = root.getBoundingClientRect().right;
+    const start = end - list.offsetWidth;
+    // The left edge wins when the panel is narrower than the list: labels start there.
+    shift = Math.max(left + margin - start, Math.min(0, right - margin - end));
+  }
+  /** Scrolls the panel so that a list opened near its bottom shows whole, its button included. */
+  function reveal() {
+    if (!root || !list) return;
+    let el = root.parentElement;
+    while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    if (!el) return;
+    const panel = el.getBoundingClientRect();
+    const below = list.getBoundingClientRect().bottom + 8 - panel.bottom;
+    const room = root.getBoundingClientRect().top - 8 - panel.top;
+    if (below > 0 && room > 0) el.scrollTop += Math.min(below, room);
+  }
 
   function focusItem(index: number) {
     active = index;
@@ -39,6 +74,9 @@
     active = (at === 'first' ? choices[0] : choices[choices.length - 1]) ?? 0;
     open = true;
     await tick();
+    place();
+    await tick();
+    reveal();
     focusItem(active);
   }
   function close(refocus: boolean) {
@@ -95,7 +133,7 @@
   }
 </script>
 
-<svelte:window onclick={onwindowclick} />
+<svelte:window onclick={onwindowclick} onresize={() => open && place()} />
 
 <div class="menu" bind:this={root} {onkeydown} {onfocusout} role="presentation">
   <button
@@ -114,7 +152,7 @@
     {#if icon}<Icon name={icon} size={15} />{/if}{#if label}{label}<Icon name="chevron" size={12} stroke={2} />{/if}{@render children?.()}
   </button>
   {#if open}
-    <ul class="pop" role="menu" id={menuId} aria-labelledby={triggerId} bind:this={list} onkeydown={onmenukeydown}>
+    <ul class="pop" role="menu" id={menuId} aria-labelledby={triggerId} style:right="{-shift}px" bind:this={list} onkeydown={onmenukeydown}>
       {#each items as it, i (it.label)}
         {#if it.separatorBefore}<li class="sep" role="separator"></li>{/if}
         <li role="none">
