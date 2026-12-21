@@ -462,13 +462,11 @@ Codex or Gemini CLI), install Khairan and go through its first launch, one step 
 
 No Rust, Node or Xcode needed:
 
-- **macOS (Apple Silicon) — `.dmg` installer**: download **`Khairan-X.Y.Z-macos-arm64.dmg`** from
-  the [latest release](https://github.com/khairan-app/khairan/releases/latest) (signed with Apple
-  Developer ID and notarized by Apple), open it and drag **Khairan.app** into **Applications**.
-- **macOS or Linux (Debian / Ubuntu amd64) — install script** (also installs the `khairan` CLI
-  and pre-downloads the speech models): the script verifies the package's SHA-256 against the
-  release's signed `SHA256SUMS` (`ssh-keygen`), preserves Apple's Developer ID signature on macOS
-  (so permissions are kept across updates), and installs the `.deb` with `apt` on Linux.
+- **macOS or Linux (Debian / Ubuntu amd64) — install script, recommended** (also installs the
+  `khairan` CLI and pre-downloads the speech models): the script verifies the package's SHA-256
+  against the release's signed `SHA256SUMS` (`ssh-keygen`), preserves Apple's Developer ID
+  signature on macOS (so permissions are kept across updates), and installs the `.deb` with `apt`
+  on Linux.
 
 ```bash
 curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
@@ -486,6 +484,21 @@ What it installs: on macOS, `/Applications/Khairan.app` (`APP_DIR=…` to change
 run `khairan doctor`. With the `.deb` alone (`apt install`), the models are downloaded at the first
 meeting, which says so and transcribes once they are ready; `khairan-audio --prefetch-models`
 downloads them beforehand.
+
+On macOS, once Khairan.app is installed, the script removes Sténo 1.x's `Steno.app` from the same
+folder (only when its bundle identifier is Sténo's, `app.getsteno.steno`; it is quit first if
+it runs, and Khairan starts in its place). Your data is kept: Khairan reads it. `~/.local/bin/steno`
+becomes a link to `khairan`, so agents that still run `steno mcp` keep working until you install
+the skill again (Settings → AI agent). `make install` does the same.
+
+**macOS, manual install — `.dmg`**: download **`Khairan-X.Y.Z-macos-arm64.dmg`** from the
+[latest release](https://github.com/khairan-app/khairan/releases/latest) (signed with Apple
+Developer ID and notarized by Apple), open it and drag **Khairan.app** into **Applications**.
+The `khairan` CLI is inside the app (`Khairan.app/Contents/MacOS/khairan`), which uses it for the
+agent skill; to type `khairan` in the Terminal, click **Make available** in Settings → AI agent
+(it creates the link `~/.local/bin/khairan`, and tells you the line to add to your shell profile
+if `~/.local/bin` is not in your `PATH`). The speech models download at the first meeting, and
+the `.dmg` leaves a former `Steno.app` in place: drag it to the Trash yourself.
 
 To build from source instead (contributors, Intel Macs, other Linux systems), follow the
 sections below.
