@@ -229,6 +229,9 @@ test('note page passes axe', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const body = await newNote(page);
   await page.keyboard.type('# Titre\n\n| Semis | Date |\n| --- | --- |\n| Radis | lundi |\n\n- [ ] une case\n- un point\n\n[lien](https://exemple.org)');
+  // A code block with its colours and its « Copier » button (#1177).
+  await page.keyboard.type('\n\n```rust\nfn semer() {}\n```');
+  await expect(body.getByRole('button', { name: 'Copier le code', exact: true })).toBeVisible();
   await expect(body).toContainText('une case');
   await expect(body.locator('.cm-table-widget table')).toBeVisible();
   await page.addStyleTag({ content: '.shell::before { display: none !important; }' });

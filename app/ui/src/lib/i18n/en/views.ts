@@ -911,6 +911,8 @@ const en: Record<string, string> = {
   'Tableau': 'Table',
   'Tâche': 'Task',
   'Cocher ou décocher ({key})': 'Tick or untick ({key})',
+  'Copier le code': 'Copy the code',
+  'Code copié.': 'Code copied.',
   'Séparateur': 'Divider',
   'Mise en forme': 'Formatting',
   'Gras': 'Bold',

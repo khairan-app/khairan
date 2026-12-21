@@ -1,7 +1,8 @@
 // Notes performance (issue #1111), against the fake backend (mock.ts): with 5,000 notes and one
 // 1 MiB note, typing in the big note stays smooth and each save costs one small call. The big note
 // is tried on many short lines and on a single line, where a scan of the whole line would show,
-// and as one tight list, one checklist and one fenced code block, without blank lines (#1147).
+// and as one tight list, one checklist and one fenced code block, without blank lines (#1147), and as
+// hundreds of coloured code blocks (#1177).
 import { expect, test } from '@playwright/test';
 
 // MEMO_SAVE_MAX_WAIT_MS in src/lib/memos.ts: the longest a save waits while typing goes on.
@@ -24,11 +25,38 @@ const TYPED = (
 ).padEnd(200, ' ');
 
 const BIG_BYTES = 1_048_576;
+/** Code lines in each block of `codeBlocks`. */
+const BLOCK_LINES = 18;
+
+/**
+ * A 1 MiB note of about 700 ```rust blocks, one after the other without blank lines, each a function
+ * of BLOCK_LINES lines holding sentences numbered as the mock's big note's are, ended by a line of
+ * text up to the megabyte.
+ */
+function codeBlocks(): string {
+  const blocks: string[] = [];
+  let size = 0;
+  for (let k = 0, b = 0; ; b++) {
+    const lines = ['```rust', `fn releve_${String(b).padStart(4, '0')}(bac: u32) -> bool {`];
+    for (let i = 0; i < BLOCK_LINES; i++, k++) {
+      const sentence = `Releve ${String(k).padStart(5, '0')} du grand carnet : arrosage, semis et outils.`;
+      lines.push(k % 2 ? `    let r${k} = "${sentence}";` : `    // ${sentence}`);
+    }
+    lines.push('    bac > 2', '}', '```');
+    const block = lines.join('\n');
+    if (size + block.length + 1 > BIG_BYTES - 100) break;
+    blocks.push(block);
+    size += block.length + 1;
+  }
+  return `${blocks.join('\n')}\nFin du carnet `.padEnd(BIG_BYTES, '.');
+}
+
 /**
  * A 1 MiB note (ASCII, so characters are bytes) without blank lines, of sentences numbered as the
- * mock's big note is: one tight list, one checklist, or one fenced code block.
+ * mock's big note is: one tight list, one checklist, one fenced code block, or many rust blocks.
  */
-function bigBody(kind: 'list' | 'checklist' | 'fence'): string {
+function bigBody(kind: 'list' | 'checklist' | 'fence' | 'blocks'): string {
+  if (kind === 'blocks') return codeBlocks();
   const lines: string[] = [];
   for (let k = 0, size = 0; size < BIG_BYTES; k++) {
     const sentence = `Releve ${String(k).padStart(5, '0')} du grand carnet : arrosage, semis et outils du jardin partage.`;
@@ -47,6 +75,7 @@ const SHAPES = [
   { name: 'as one tight list', single: false, kind: 'list' },
   { name: 'as one checklist', single: false, kind: 'checklist' },
   { name: 'as one fenced code block', single: false, kind: 'fence' },
+  { name: 'as hundreds of rust code blocks', single: false, kind: 'blocks' },
 ] as const;
 
 for (const big of SHAPES)
@@ -78,12 +107,17 @@ for (const big of SHAPES)
         await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
         // About 13,600 sentences in all: the middle ones are shown.
         await expect(body).toContainText(/Releve 0(?:5|6|7|8)\d{3} du grand carnet/);
-        const box = (await scroller.boundingBox())!;
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        if (big.kind === 'blocks') {
+          // On the first line of a block's function, so the text selected below stays in its block.
+          await body.locator('.cm-line', { hasText: /^fn releve_\d{4}/ }).nth(1).click();
+        } else {
+          const box = (await scroller.boundingBox())!;
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        }
       } else {
         // At the end of the first (visual) line: on a single line, that is inside the megabyte. In
         // the fence, of its first line of code, not of the opening fence.
-        await body.locator('.cm-line').nth(big.kind === 'fence' ? 1 : 0).click();
+        await body.locator('.cm-line').nth(big.kind === 'fence' || big.kind === 'blocks' ? 1 : 0).click();
       }
       await page.keyboard.press('End');
       // The note is already at the core's limit (1 MiB): the text typed replaces as many characters,

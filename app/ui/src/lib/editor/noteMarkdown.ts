@@ -7,6 +7,7 @@
 import { Language, ensureSyntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { codeBlocks } from './codeBlocks';
 
 /** UTF-16 units of a block read for inline markup: past them, a longer line shows as plain text. */
 export const LONG_BLOCK = 20_000;
@@ -107,7 +108,9 @@ type Fragment = {
   tree: { topNode: SyntaxNode };
 };
 type Input = { read(from: number, to: number): string };
-type MarkdownParser = typeof markdownLanguage.parser & { configure(ext: MarkdownExtension): MarkdownParser };
+type MarkdownParser = typeof markdownLanguage.parser & {
+  configure(ext: MarkdownExtension | (MarkdownExtension | typeof codeBlocks)[]): MarkdownParser;
+};
 
 /** Top-level blocks looked at, back from an edit, for a cut to resume reusing the old tree from. */
 const CUT_LOOKBACK = 64;
@@ -200,7 +203,8 @@ function cutBefore(f: Fragment, input: Input): number | null {
   return null;
 }
 
-const extended = (markdownLanguage.parser as MarkdownParser).configure(longBlocks);
+// `codeBlocks`: the inside of a fenced block with a language is parsed by that language (#1177).
+const extended = (markdownLanguage.parser as MarkdownParser).configure([longBlocks, codeBlocks]);
 /**
  * `extended`, told that a fragment ending at an edit can be reused up to the last cut before the
  * edit. `@lezer/markdown` reuses such a fragment only up to its last blank line, as a paragraph
@@ -252,7 +256,7 @@ export const noteMarkdown = new Language(markdownLanguage.data, cutAware, [], 'm
  */
 export const notepadMarkdown = new Language(
   markdownLanguage.data,
-  makeCutAware((markdownLanguage.parser as MarkdownParser).configure({ ...longBlocks, remove: ['SetextHeading'] })),
+  makeCutAware((markdownLanguage.parser as MarkdownParser).configure([{ ...longBlocks, remove: ['SetextHeading'] }, codeBlocks])),
   [],
   'markdown',
 );

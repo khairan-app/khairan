@@ -396,6 +396,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
   restent des pastilles.
   Un tableau Markdown s'affiche en tableau (en-tête, cellules, alignement), et en Markdown tant que
   le curseur y est ; un clic dans une cellule la modifie.
+  Un bloc de code qui nomme son langage (` ```rust `, ` ```ts `, ` ```python `, ` ```json `,
+  ` ```bash `, ` ```sql `… une quarantaine de langages) est coloré, dans des couleurs adaptées aux
+  apparences claire et sombre, et un bouton « Copier » sur sa première ligne copie son code. La
+  coloration d'un langage est chargée depuis l'app la première fois qu'une note l'utilise : rien
+  n'est téléchargé, rien dans le bloc n'est exécuté, et le texte de la note comme ses exports restent
+  tels qu'écrits. Un bloc sans langage, d'un langage inconnu ou de plus de 50 000 caractères reste
+  d'une seule couleur.
   Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une
   réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans
   le menu (filtre par type avec Alt-← / Alt-→). Le menu trouve les contenus anciens comme les

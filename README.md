@@ -356,6 +356,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   while references still show as chips.
   A Markdown table shows as a table (header, cells, alignment), and as Markdown while the cursor is
   in it; a click in a cell edits that cell.
+  A code block that names its language (` ```rust `, ` ```ts `, ` ```python `, ` ```json `,
+  ` ```bash `, ` ```sql `… about 40 languages) is coloured, in colours that suit the light and dark
+  appearances, and a "Copy" button on its first line copies its code. A language's colouring is
+  loaded from the app the first time a note uses it: nothing is downloaded, nothing in the block is
+  run, and the note's text and its exports stay as written. A block without a language, in an
+  unknown one or longer than 50,000 characters stays in one colour.
   A note can cite other content: type `[[` to cite a note, or `@` to cite a meeting, an extract, a
   person, a project, an action or a decision, and pick it from the menu (filter by kind with Alt-← /
   Alt-→). The menu finds old content as well as recent: it looks at every meeting, extract,

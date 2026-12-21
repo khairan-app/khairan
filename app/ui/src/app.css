@@ -85,6 +85,15 @@
   --mark: rgba(255, 196, 61, 0.4);
   /* Underline of a matched search term: its cue apart from colour, ≥ 3:1 against the mark and the page (#286). */
   --mark-line: #8f5108;
+  /* Code colours in a note's fenced blocks (#1177), the same in every colour theme: 4.5:1 or more on
+     the code block in every theme, 7:1 in « Contraste élevé » (code-colours-contrast.test.ts).
+     Comments take the theme's secondary text, in italics. */
+  --code-keyword: #a0111f;
+  --code-string: #0a3069;
+  --code-number: #0349a0;
+  --code-function: #6034b0;
+  --code-type: #7d2f00;
+  --code-comment: var(--text-2);
 
   /* Appel Teams détecté : mis en avant avec l'accent */
   --offer-bg: linear-gradient(180deg, rgba(19, 88, 66, 0.075), rgba(19, 88, 66, 0.035));
@@ -182,6 +191,11 @@
     --err-text: #ff6369;
     --mark: rgba(255, 196, 61, 0.26);
     --mark-line: #ffc43d;
+    --code-keyword: #ff8a80;
+    --code-string: #a5d6ff;
+    --code-number: #79c0ff;
+    --code-function: #d2a8ff;
+    --code-type: #ffa657;
 
     --offer-bg: linear-gradient(180deg, rgba(78, 151, 122, 0.12), rgba(78, 151, 122, 0.05));
     --offer-line: rgba(78, 151, 122, 0.28);
