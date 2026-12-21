@@ -13,7 +13,9 @@
 #   1. the tag vX.Y.Z is signed by a key from crates/khairan-core/release-signers (read from main);
 #   2. the release is still a draft and holds the packages and their attestations (and the
 #      Windows installer's, when the draft has it: repository variable WINDOWS_RELEASE);
-#   3. each package was built by .github/workflows/release.yml from this tag (attestation);
+#   3. each package was built by .github/workflows/release.yml from this tag (attestation: the
+#      bundle on the draft, or GitHub's copy when it is gone). A run after an earlier one signs
+#      again from the attested macOS archive (kept in .git/khairan-release/, or the workflow's);
 #   4. on macOS (unless --skip-apple-sign): extracts Khairan.app and the khairan CLI from the
 #      attested macOS archive, signs binaries inside-out with Developer ID Application
 #      (--timestamp --options runtime), the copy of the CLI inside the app
@@ -44,6 +46,7 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 VERSION=""
 KEY=${KHAIRAN_RELEASE_KEY:-${STENO_RELEASE_KEY:-}}
 APPLE_ID=${KHAIRAN_APPLE_SIGNING_IDENTITY:-}
+APPLE_LABEL=""
 NOTARY_PROFILE=${KHAIRAN_NOTARY_PROFILE:-khairan-notary}
 SKIP_APPLE=0
 YES=0
@@ -54,7 +57,7 @@ while [ $# -gt 0 ]; do
     --notary-profile) [ $# -ge 2 ] || fail "--notary-profile needs a keychain profile name"; NOTARY_PROFILE=$2; shift 2 ;;
     --skip-apple-sign) SKIP_APPLE=1; shift ;;
     --yes) YES=1; shift ;;
-    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) fail "unknown option: $1" ;;
     *) [ -z "$VERSION" ] || fail "one version only"; VERSION=${1#v}; shift ;;
   esac
@@ -62,6 +65,10 @@ done
 [ -n "$VERSION" ] || fail "usage: scripts/sign-release.sh X.Y.Z [--key path] [--apple-identity name] [--notary-profile profile] [--skip-apple-sign] [--yes]"
 echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "invalid version: $VERSION (expected X.Y.Z)"
 TAG="v$VERSION"
+# main publishes no release below 2.0.0 (docs/decisions.md, D-019): the 1.x bridge (1.2.x) is
+# tagged on the protected branch release/1.2 and signed with that branch's own copy of this script.
+[ "${VERSION%%.*}" -ge 2 ] || fail "$TAG is below 2.0.0: main publishes no 1.x release (docs/decisions.md, D-019).
+  Sign a 1.2.x bridge release with scripts/sign-release.sh from the release/1.2 branch (RELEASING.md)."
 
 for tool in gh git ssh-keygen; do
   command -v "$tool" >/dev/null || fail "$tool is missing."
@@ -84,23 +91,35 @@ if [ "$SKIP_APPLE" = 0 ] && { [ "$(uname -s)" = Darwin ] || [ -n "$APPLE_ID" ]; 
     command -v "$tool" >/dev/null || fail "$tool is missing (required for macOS signing & notarization; or pass --skip-apple-sign)."
   done
   if [ -z "$APPLE_ID" ]; then
+    # One line per keychain that holds an identity (`  1) <SHA-1> "Developer ID Application: …"`):
+    # the same certificate in the login and System keychains is listed twice, with the same
+    # SHA-1. One hash is one certificate; codesign then gets the hash, which the name of two
+    # different certificates could not make unambiguous.
     IDS=$(security find-identity -v -p codesigning 2>/dev/null \
-      | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' || true)
+      | sed -n 's/^ *[0-9][0-9]*) \([0-9A-Fa-f]\{40\}\) "\(Developer ID Application: [^"]*\)".*/\1 \2/p' \
+      | awk '!seen[toupper($1)]++' || true)
     COUNT=$(printf '%s\n' "$IDS" | awk 'NF' | wc -l | tr -d ' ')
     if [ "$COUNT" = 1 ]; then
-      APPLE_ID=$(printf '%s\n' "$IDS" | awk 'NF {print; exit}')
+      APPLE_ID=$(printf '%s\n' "$IDS" | awk 'NF {print $1; exit}')
+      APPLE_LABEL="$(printf '%s\n' "$IDS" | awk 'NF {sub(/^[^ ]* /, ""); print; exit}') ($APPLE_ID)"
     elif [ "$COUNT" = 0 ]; then
       fail "no \"Developer ID Application\" certificate found in your keychain.
   Create one in Apple Developer → Certificates (Developer ID Application), import it into Keychain Access,
   or pass --apple-identity <name> (or --skip-apple-sign to skip Apple signing)."
     else
-      fail "multiple \"Developer ID Application\" certificates found: pass --apple-identity <name>."
+      fail "multiple \"Developer ID Application\" certificates found: pass --apple-identity <SHA-1 hash or name>.
+$(printf '%s\n' "$IDS" | sed 's/^/  /')"
     fi
   fi
 fi
 
+[ -n "$APPLE_LABEL" ] || APPLE_LABEL=$APPLE_ID
+
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || fail "run this script from a clone of $REPO."
 cd "$ROOT"
+# The attested macOS archive, kept for a later run (step 3): the draft's copy is replaced by the
+# Developer-ID-signed one, which no attestation covers. Inside .git: never committed.
+CACHE="$(cd "$(git rev-parse --git-common-dir)" && pwd)/khairan-release/$TAG"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -138,27 +157,72 @@ if echo "$ASSETS" | grep -qxF "$WINDOWS_EXE"; then
   PACKAGES="$PACKAGES $WINDOWS_EXE"
 fi
 for f in $PACKAGES; do
-  for a in "$f" "$f.sigstore.json"; do
-    echo "$ASSETS" | grep -qxF "$a" || fail "$a is missing from the draft: wait for the workflow, or re-run its failed jobs."
-  done
+  echo "$ASSETS" | grep -qxF "$f" || fail "$f is missing from the draft: wait for the workflow, or re-run its failed jobs."
 done
 
-# 3. Download and check where each package comes from (BEFORE any local macOS signing).
+# 3. Download and check where each package comes from (BEFORE any local macOS signing). The
+# attestation is the bundle on the draft (<file>.sigstore.json) or, when it is not there any more
+# (deleted, or removed by an earlier run), GitHub's copy: `gh attestation verify` without
+# --bundle fetches it.
+# attested FILE: FILE was built by release.yml from this tag.
+attested() {
+  set -- "$1" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG"
+  if [ -f "$1.sigstore.json" ] && gh attestation verify "$@" --bundle "$1.sigstore.json" >/dev/null 2>"$TMP/attestation.log"; then
+    return 0
+  fi
+  gh attestation verify "$@" >/dev/null 2>"$TMP/attestation.log"
+}
+# An earlier run (not published, or stopped after its upload) replaced the draft's macOS archive
+# with the Developer-ID-signed one, and removed its stale bundle. Sign again from the attested
+# original: the copy that run kept in $CACHE, or the Release workflow's artifact (kept 7 days).
+original_macos_archive() {
+  mkdir -p "$TMP/original"
+  if [ -f "$CACHE/$MACOS_TAR" ]; then
+    say "The draft's $MACOS_TAR was signed by an earlier run: using the original it kept."
+    cp "$CACHE/$MACOS_TAR" "$TMP/original/"
+    if [ -f "$CACHE/$MACOS_TAR.sigstore.json" ]; then cp "$CACHE/$MACOS_TAR.sigstore.json" "$TMP/original/"; fi
+  else
+    RUN=$(gh run list -R "$REPO" --workflow release.yml --branch "$TAG" --event push --status success \
+      --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
+    [ -n "$RUN" ] && [ "$RUN" != null ] || return 1
+    say "The draft's $MACOS_TAR was signed by an earlier run: downloading the original from workflow run ${RUN}…"
+    gh run download "$RUN" -R "$REPO" -n steno-macos -D "$TMP/original" >/dev/null 2>&1 || return 1
+  fi
+  [ -f "$TMP/original/$MACOS_TAR" ] && attested "$TMP/original/$MACOS_TAR" || return 1
+  rm -f "$TMP/$MACOS_TAR" "$TMP/$MACOS_TAR.sigstore.json"
+  mv "$TMP/original/"* "$TMP/"
+}
 say "Downloading the packages…"
 for f in $PACKAGES; do
-  gh release download "$TAG" -R "$REPO" -D "$TMP" -p "$f" -p "$f.sigstore.json"
+  if echo "$ASSETS" | grep -qxF "$f.sigstore.json"; then
+    gh release download "$TAG" -R "$REPO" -D "$TMP" -p "$f" -p "$f.sigstore.json"
+  else
+    say "$f.sigstore.json is not on the draft: fetching its attestation from GitHub."
+    gh release download "$TAG" -R "$REPO" -D "$TMP" -p "$f"
+  fi
 done
 for f in $PACKAGES; do
-  gh attestation verify "$TMP/$f" --bundle "$TMP/$f.sigstore.json" --repo "$REPO" \
-    --signer-workflow "$REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG" >/dev/null \
-    || fail "$f was not built by the Release workflow from $TAG: not signing."
-  say "Attestation OK: $f"
+  if attested "$TMP/$f"; then
+    say "Attestation OK: $f"
+  elif [ "$f" = "$MACOS_TAR" ] && [ "$DO_APPLE" = 1 ] && original_macos_archive; then
+    say "Attestation OK: $f (the original, signed again)"
+  else
+    sed 's/^/  /' "$TMP/attestation.log" >&2
+    [ "$f" != "$MACOS_TAR" ] || [ "$DO_APPLE" = 1 ] \
+      || say "If an earlier run signed it with Developer ID, run again without --skip-apple-sign." >&2
+    fail "$f was not built by the Release workflow from $TAG: not signing."
+  fi
 done
+if [ "$DO_APPLE" = 1 ]; then
+  mkdir -p "$CACHE"
+  cp "$TMP/$MACOS_TAR" "$CACHE/"
+  if [ -f "$TMP/$MACOS_TAR.sigstore.json" ]; then cp "$TMP/$MACOS_TAR.sigstore.json" "$CACHE/"; fi
+fi
 
 # 4. macOS Apple Developer ID signing, notarization, and .dmg packaging (Option A).
 if [ "$DO_APPLE" = 1 ]; then
   say ""
-  say "Signing and notarizing macOS binaries with \"$APPLE_ID\" (profile: $NOTARY_PROFILE)…"
+  say "Signing and notarizing macOS binaries with \"$APPLE_LABEL\" (profile: $NOTARY_PROFILE)…"
   mkdir -p "$TMP/macos"
   tar -xzf "$TMP/$MACOS_TAR" -C "$TMP/macos"
   APP="$TMP/macos/Khairan.app"
@@ -326,4 +390,5 @@ if [ "$YES" != 1 ]; then
   esac
 fi
 gh release edit "$TAG" -R "$REPO" --draft=false >/dev/null
+rm -rf "$CACHE"
 say "✅ Khairan $VERSION is published: https://github.com/$REPO/releases/tag/$TAG"

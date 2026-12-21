@@ -66,6 +66,14 @@ jobs:
               -c gpg.ssh.allowedSignersFile="$RUNNER_TEMP/release-signers" \
               -c gpg.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
               verify-tag "refs/tags/$GITHUB_REF_NAME"
+      - name: Version is 2.0.0 or later (D-019)
+        run: |
+          # main publishes no release below 2.0.0 (docs/decisions.md, D-019). The 1.x bridge
+          # (1.2.x) is tagged on the protected branch release/1.2 and built by that branch's own
+          # copy of this workflow (RELEASING.md, "Bridge releases").
+          MAJOR="${GITHUB_REF_NAME#v}"
+          MAJOR="${MAJOR%%.*}"
+          [ "$MAJOR" -ge 2 ] || { echo "::error::$GITHUB_REF_NAME is below 2.0.0: main publishes no 1.x release (D-019)"; exit 1; }
       - name: Tag version matches the code
         run: |
           TAG="${GITHUB_REF_NAME#v}"
