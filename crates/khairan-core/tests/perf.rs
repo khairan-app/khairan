@@ -1,5 +1,6 @@
 //! Critère de performance (PLAN §2) : recherche plein texte sur 500 réunions < 200 ms.
-//! Lancement : `cargo test -p khairan-core --release --test perf -- --ignored --nocapture`.
+//! Lancement : `cargo test -p khairan-core --release --test perf -- --ignored --nocapture --test-threads=1`
+//! (one at a time: side by side, the tests time each other's work and disk writes too).
 #![cfg(test)]
 
 use khairan_core::db::Db;
@@ -1069,8 +1070,8 @@ fn ten_thousand_linked_files_stay_fast() {
     eprintln!("fill: {:?} (10,000 files of 4 KB in 50 folders)", t.elapsed());
 
     let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
-    // About 5.5 s alone, up to about 15 s beside the other perf tests (`cargo test` runs them
-    // side by side, as CI does): 30 s still fails the 79 s of one flush per file.
+    // About 5.5 s alone, up to about 15 s when run beside the other perf tests: 30 s still fails
+    // the 79 s of one flush per file.
     timed("linking a folder of 10,000 files (imported, ids written back)", 30_000, || core.sync_memo_folder_now(link.id).unwrap());
     assert_eq!(core.list_memo_sync_links().unwrap()[0].files, 10_000);
     for n in [0, 4_241, 9_999] {

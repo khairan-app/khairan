@@ -91,8 +91,9 @@ jobs:
           cargo build --locked -p khairan-llm --bin khairan-llm-runner
           scripts/check-no-network.sh --self-test
           scripts/check-no-network.sh target/debug/khairan-llm-runner
+      # One at a time: side by side, the tests time each other's work and disk writes too.
       - name: Search performance (500 meetings)
-        run: cargo test -p khairan-core --release --locked --test perf -- --ignored
+        run: cargo test -p khairan-core --release --locked --test perf -- --ignored --test-threads=1
       - name: e2e tests (mock + real via steno serve)
         working-directory: app/ui
         # The UI (npm run build) and target/debug/steno (cargo test) are already built above:
