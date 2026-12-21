@@ -327,7 +327,7 @@ pub(crate) async fn link_calendar(inner: &Inner, meeting_id: &str, call_title: O
         inner.db.set_meeting_event(meeting_id, Some(&ev.id), ev.series.as_deref(), Some(&ev.title))?;
         let participants = participants_from_event(ev);
         inner.db.set_participants(meeting_id, &participants)?;
-        // A count, not the event title: steno.log ends up in bug reports.
+        // A count, not the event title: khairan.log ends up in bug reports.
         tracing::info!("meeting {meeting_id}: {} calendar event attendees attached", participants.len());
         crate::core::join_series_project(inner, meeting_id)?;
         // The event's title counts as the meeting's for the excluded meetings (Settings → Privacy).

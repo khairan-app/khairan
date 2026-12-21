@@ -138,7 +138,7 @@ fn install_script_prefetches_the_speech_models_on_linux() {
     let start = INSTALL_SCRIPT.find("if [ \"$OS\" = Linux ]; then").expect("no Linux install branch");
     let linux = &INSTALL_SCRIPT[start..];
     let linux = &linux[..linux.find("exit 0").expect("the Linux branch no longer ends with exit 0")];
-    assert!(linux.contains("/usr/bin/steno-audio"), "the packaged sidecar is not used");
+    assert!(linux.contains("/usr/bin/khairan-audio"), "the packaged sidecar is not used");
     assert!(linux.contains("--prefetch-models \\\n"), "the models are not downloaded after the package");
     assert!(linux.contains("|| say \"Model download failed"), "a failed download must not fail the install");
 }
@@ -407,6 +407,7 @@ esac
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove("SSH_AUTH_SOCK")
+        .env_remove("KHAIRAN_RELEASE_KEY")
         .env_remove("STENO_RELEASE_KEY")
         .output()
         .unwrap();
@@ -507,9 +508,11 @@ fn ci_runs_the_installer_and_requires_every_job() {
     // install.sh, served from main to every new user, is run for real when it changes, and a
     // tampered download must install nothing (#259).
     let install = ci.split("\n  install:\n").nth(1).unwrap().split("\n  ci-ok:\n").next().unwrap();
-    assert!(install.contains(r#"sh scripts/install.sh "$STENO_TEST_VERSION" 2>&1 | tee"#), "{install}");
+    assert!(install.contains(r#"sh scripts/install.sh "$KHAIRAN_TEST_VERSION" 2>&1 | tee"#), "{install}");
     assert!(
-        install.contains("does not match the signed SHA256SUMS. Nothing was installed.") && install.contains("dpkg -s steno"),
+        install.contains("does not match the signed SHA256SUMS. Nothing was installed.")
+            && install.contains(r#"dpkg -s "$P""#)
+            && install.contains("for P in khairan steno"),
         "{install}"
     );
     assert!(ci.contains(r"grep -qE '^(scripts/install\.sh|"), "the installer job no longer runs when install.sh changes");
@@ -702,7 +705,7 @@ case "$1" in
   delete-identity)
     for f in "$FAKE_KEYCHAIN"/*; do [ "$(cat "$f")" = "$3" ] && rm "$f"; done ;;
   import)
-    echo NEWHASH > "$FAKE_KEYCHAIN/Steno Local Signing 2" ;;
+    echo NEWHASH > "$FAKE_KEYCHAIN/Khairan Local Signing" ;;
 esac
 exit 0
 "#;
@@ -737,7 +740,7 @@ fn signing_script_replaces_the_old_identity_once() {
     // Identity of an earlier version, which codesign could use without a prompt.
     std::fs::write(keychain.join("Steno Local Signing"), "OLDHASH").unwrap();
     let (id, log) = run_signing_script(d.path());
-    assert_eq!(id, "Steno Local Signing 2");
+    assert_eq!(id, "Khairan Local Signing");
     assert!(log.contains("security delete-identity -Z OLDHASH"), "{log}");
     assert!(log.contains("tccutil reset All app.khairan.app"), "{log}");
     let import = log.lines().find(|l| l.starts_with("security import")).unwrap();
@@ -746,8 +749,26 @@ fn signing_script_replaces_the_old_identity_once() {
     // Next install: the new identity is kept, and the permissions are not reset again (its name
     // contains the old one, which a substring lookup would find).
     let (id, log) = run_signing_script(d.path());
-    assert_eq!(id, "Steno Local Signing 2");
+    assert_eq!(id, "Khairan Local Signing");
     assert!(!log.contains("delete-identity") && !log.contains("tccutil") && !log.contains("security import"), "{log}");
+}
+
+/// Sténo 1.x's identity (imported without `-T`, for the former bundle identifier) is deleted when
+/// Khairan's is created, without resetting the permissions of Khairan's identifier.
+#[cfg(unix)]
+#[test]
+fn signing_script_replaces_steno_s_identity() {
+    assert!(Path::new("/usr/bin/openssl").exists(), "this test needs /usr/bin/openssl: sudo apt install openssl");
+    let d = tempfile::tempdir().unwrap();
+    let keychain = d.path().join("keychain");
+    std::fs::create_dir_all(&keychain).unwrap();
+    std::fs::write(keychain.join("Steno Local Signing 2"), "STENOHASH").unwrap();
+    let (id, log) = run_signing_script(d.path());
+    assert_eq!(id, "Khairan Local Signing");
+    assert!(log.contains("security delete-identity -Z STENOHASH"), "{log}");
+    assert!(!log.contains("tccutil"), "{log}");
+    assert!(!keychain.join("Steno Local Signing 2").exists());
+    assert!(log.lines().any(|l| l.starts_with("security import")), "{log}");
 }
 
 #[test]
@@ -764,7 +785,7 @@ fn prebuilt_offered_only_for_a_blocked_source_build() {
 
 #[test]
 fn running_app_folder() {
-    assert_eq!(app_dir_of(Path::new("/Applications/Khairan.app/Contents/MacOS/steno-app")), Some(PathBuf::from("/Applications")));
+    assert_eq!(app_dir_of(Path::new("/Applications/Khairan.app/Contents/MacOS/khairan-app")), Some(PathBuf::from("/Applications")));
     assert_eq!(app_dir_of(Path::new("/Applications/Steno.app/Contents/MacOS/steno-app")), Some(PathBuf::from("/Applications")));
     assert_eq!(
         app_dir_of(Path::new("/Users/x/Applications/Steno.app/Contents/MacOS/steno-app")),
@@ -1135,20 +1156,20 @@ fn real_version_tag_verified() {
 fn macos_app_is_signed_with_the_hardened_runtime() {
     // Without it, any program of the user could inject code into Steno.app and use its
     // permissions (#900). Every place that signs the app asks for it, with the entitlements.
-    let entitlements = include_str!("../../../../app/src-tauri/macos/Steno.entitlements");
+    let entitlements = include_str!("../../../../app/src-tauri/macos/Khairan.entitlements");
     let keys: Vec<&str> = entitlements.lines().filter_map(|l| l.trim().strip_prefix("<key>")?.strip_suffix("</key>")).collect();
     assert_eq!(keys, ["com.apple.security.device.audio-input", "com.apple.security.personal-information.calendars"]);
     let makefile = include_str!("../../../../Makefile");
-    assert!(makefile.contains("CODESIGN_HARDENED := --options runtime --entitlements app/src-tauri/macos/Steno.entitlements"));
+    assert!(makefile.contains("CODESIGN_HARDENED := --options runtime --entitlements app/src-tauri/macos/Khairan.entitlements"));
     let signs: Vec<&str> = makefile.lines().filter(|l| l.contains("codesign --force")).collect();
     assert!(!signs.is_empty() && signs.iter().all(|l| l.contains("$(CODESIGN_HARDENED)")), "{signs:?}");
-    assert!(INSTALL_SCRIPT.contains(r#"set -- --options runtime --entitlements "$TMP/pkg/Steno.entitlements""#));
+    assert!(INSTALL_SCRIPT.contains(r#"set -- --options runtime --entitlements "$TMP/pkg/Khairan.entitlements""#));
     let signs: Vec<&str> = INSTALL_SCRIPT.lines().filter(|l| l.contains("codesign --force")).collect();
     assert!(!signs.is_empty() && signs.iter().all(|l| l.contains(r#""$@""#)), "{signs:?}");
     // The package carries the entitlements the installer signs with.
     let release = include_str!("../../../../.github/workflows/release.yml");
-    assert!(release.contains("cp app/src-tauri/macos/Steno.entitlements dist/pkg/"));
-    assert!(release.contains("khairan local-signing.sh Steno.entitlements LICENSE NOTICE.md"));
+    assert!(release.contains("cp app/src-tauri/macos/Khairan.entitlements dist/pkg/"));
+    assert!(release.contains("khairan local-signing.sh Khairan.entitlements LICENSE NOTICE.md"));
 }
 
 #[test]
@@ -1519,12 +1540,12 @@ fn sign_release_signs_notarizes_and_builds_dmg() {
         std::fs::create_dir_all(dir).unwrap();
     }
     // Build a real synthetic macOS .tar.gz with Khairan.app, helper binaries, khairan CLI, entitlements and notices.
-    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/steno-app"), b"main").unwrap();
-    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/steno-audio"), b"audio").unwrap();
-    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/steno-llm"), b"llm").unwrap();
+    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-app"), b"main").unwrap();
+    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-audio"), b"audio").unwrap();
+    std::fs::write(pkg_src.join("Khairan.app/Contents/MacOS/khairan-llm"), b"llm").unwrap();
     std::fs::write(pkg_src.join("khairan"), b"cli").unwrap();
     std::fs::write(pkg_src.join("local-signing.sh"), b"#!/bin/sh\necho -\n").unwrap();
-    std::fs::write(pkg_src.join("Steno.entitlements"), b"<plist/>").unwrap();
+    std::fs::write(pkg_src.join("Khairan.entitlements"), b"<plist/>").unwrap();
     std::fs::write(pkg_src.join("LICENSE"), b"MIT").unwrap();
     std::fs::write(pkg_src.join("NOTICE.md"), b"Notice").unwrap();
     let tar_path = d.path().join("Khairan-9.9.9-macos-arm64.tar.gz");
@@ -1533,7 +1554,7 @@ fn sign_release_signs_notarizes_and_builds_dmg() {
         .arg(&pkg_src)
         .args(["-czf"])
         .arg(&tar_path)
-        .args(["Khairan.app", "khairan", "local-signing.sh", "Steno.entitlements", "LICENSE", "NOTICE.md"])
+        .args(["Khairan.app", "khairan", "local-signing.sh", "Khairan.entitlements", "LICENSE", "NOTICE.md"])
         .status()
         .unwrap();
     assert!(tar_ok.success());
@@ -1609,8 +1630,8 @@ esac"#,
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove("SSH_AUTH_SOCK")
-        .env_remove("STENO_RELEASE_KEY")
         .env_remove("KHAIRAN_RELEASE_KEY")
+        .env_remove("STENO_RELEASE_KEY")
         .output()
         .unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
@@ -1626,8 +1647,8 @@ esac"#,
     // Verify inside-out signing order (helpers before app bundle, never --deep on signing),
     // notarization, stapling, and .dmg creation.
     let calls = std::fs::read_to_string(&log).unwrap();
-    let audio_pos = calls.find("steno-audio").expect("signed steno-audio");
-    let llm_pos = calls.find("steno-llm").expect("signed steno-llm");
+    let audio_pos = calls.find("khairan-audio").expect("signed khairan-audio");
+    let llm_pos = calls.find("khairan-llm").expect("signed khairan-llm");
     let app_pos = calls
         .find("--sign Developer ID Application: Test (TEAM123) ")
         .and_then(|_| calls.find("Khairan.app\n"))

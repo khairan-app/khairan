@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_steno-audio-windows");
+const BIN: &str = env!("CARGO_BIN_EXE_khairan-audio-windows");
 
 fn next_of(rx: &mpsc::Receiver<Value>, ty: &str, timeout: Duration) -> Value {
     let deadline = Instant::now() + timeout;
@@ -40,8 +40,8 @@ impl Sidecar {
     fn start() -> Sidecar {
         let home = tempfile::tempdir().unwrap();
         let mut child = Command::new(BIN)
-            .env("STENO_HOME", home.path())
-            .env("STENO_MODELS_OFFLINE", "1")
+            .env("KHAIRAN_HOME", home.path())
+            .env("KHAIRAN_MODELS_OFFLINE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -141,7 +141,7 @@ fn command_line_options() {
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), env!("CARGO_PKG_VERSION"));
     let out = Command::new(BIN).arg("--help").output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains("STENO_TAP_MODE=global"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("KHAIRAN_TAP_MODE=global"));
     assert_eq!(Command::new(BIN).arg("--unknown").output().unwrap().status.code(), Some(64));
     let out = Command::new(BIN).args(["--list-audio-processes", "--apps", "fax"]).output().unwrap();
     assert_eq!(out.status.code(), Some(64));

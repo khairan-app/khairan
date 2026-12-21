@@ -1,4 +1,4 @@
-# Installs a prebuilt Steno release on Windows, after checking that it is the published package:
+# Installs a prebuilt Khairan release on Windows, after checking that it is the published package:
 # its SHA-256 is listed in the release's SHA256SUMS, signed with the release key. The maintainer
 # signs on their own computer (scripts/sign-release.sh), after checking that each package was
 # built by this repository's Release workflow from the matching tag. Same checks as
@@ -188,7 +188,7 @@ function Assert-Release([string[]]$Candidates, [string]$Signers, [string]$WorkDi
 }
 
 function Get-File([string]$Url, [string]$Path) {
-    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Path -Headers @{ 'User-Agent' = 'steno-installer' }
+    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Path -Headers @{ 'User-Agent' = 'khairan-installer' }
 }
 
 function Install-Steno([string]$Wanted) {
@@ -206,7 +206,7 @@ function Install-Steno([string]$Wanted) {
     $v = $Wanted
     if (-not $v) {
         $latest = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Repo/releases/latest" `
-            -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'steno-installer' }
+            -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'khairan-installer' }
         $v = [string]$latest.tag_name
         if (-not $v) { Stop-Install "could not find the latest release of $Repo." }
     }
@@ -215,14 +215,14 @@ function Install-Steno([string]$Wanted) {
 
     $file = Get-InstallerName $v
     $url = "https://github.com/$Repo/releases/download/v$v"
-    $work = Join-Path ([System.IO.Path]::GetTempPath()) ("steno-install-" + [System.Guid]::NewGuid().ToString('N'))
+    $work = Join-Path ([System.IO.Path]::GetTempPath()) ("khairan-install-" + [System.Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     try {
-        Write-Host "Downloading Steno $v..."
+        Write-Host "Downloading Khairan $v..."
         try {
             Get-File "$url/$file" (Join-Path $work $file)
         } catch {
-            Stop-Install "download failed: $url/$file (Steno $v may have no Windows package)."
+            Stop-Install "download failed: $url/$file (Khairan $v may have no Windows package)."
         }
         try {
             Get-File "$url/SHA256SUMS" (Join-Path $work 'SHA256SUMS')
@@ -234,7 +234,7 @@ function Install-Steno([string]$Wanted) {
         $exe = Assert-Release (Get-SshKeygenCandidates) $ReleaseSigners $work $file
         Write-Host "Verified (with $exe)."
 
-        # Silent, per user. The installer closes a running Steno itself. Started right after the
+        # Silent, per user. The installer closes a running Khairan itself. Started right after the
         # check, from this script's own new folder.
         Write-Host "Installing..."
         $p = Start-Process -FilePath (Join-Path $work $file) -ArgumentList '/S' -Wait -PassThru
@@ -244,23 +244,27 @@ function Install-Steno([string]$Wanted) {
     }
 
     # Where it went: the installer records it, quoted (per user). By default
-    # %LOCALAPPDATA%\Programs\Steno, never the data folder (app/src-tauri/windows/installer-hooks.nsh).
+    # %LOCALAPPDATA%\Programs\Khairan, never the data folder (app/src-tauri/windows/installer-hooks.nsh).
+    # Releases made before the rename (Steno 1.x) install as "Steno", with steno-audio.exe.
     $dir = $null
-    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Steno'
+    $name = 'Khairan'
+    if (-not (Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Khairan')) { $name = 'Steno' }
+    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
     if (Test-Path -LiteralPath $key) { $dir = [string](Get-Item -LiteralPath $key).GetValue('InstallLocation') }
-    if ($dir) { $dir = $dir.Trim('"') } else { $dir = Join-Path $env:LOCALAPPDATA 'Programs\Steno' }
+    if ($dir) { $dir = $dir.Trim('"') } else { $dir = Join-Path $env:LOCALAPPDATA "Programs\$name" }
     # As install.sh: the speech models now, not at the first meeting. A failure is not fatal.
-    $audio = Join-Path $dir 'steno-audio.exe'
+    $audio = Join-Path $dir 'khairan-audio.exe'
+    if (-not (Test-Path -LiteralPath $audio -PathType Leaf)) { $audio = Join-Path $dir 'steno-audio.exe' }
     if (Test-Path -LiteralPath $audio -PathType Leaf) {
         & $audio --version *> $null
         if ($LASTEXITCODE -eq 0) {
             Write-Host "Downloading the speech models (first install only, a few minutes)..."
             & $audio --prefetch-models
-            if ($LASTEXITCODE -ne 0) { Write-Host "Model download failed: Steno will retry at the first meeting." }
+            if ($LASTEXITCODE -ne 0) { Write-Host "Model download failed: Khairan will retry at the first meeting." }
         }
     }
     Write-Host ""
-    Write-Host "Steno $v is installed in $dir. Launch it from the Start menu."
+    Write-Host "Khairan $v is installed in $dir. Launch it from the Start menu."
 }
 
 # Dot-sourced (tests): define the functions only.

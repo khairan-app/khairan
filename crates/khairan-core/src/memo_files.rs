@@ -1,7 +1,7 @@
 //! Files attached to notes outside meetings (#1095). The maintainer's decision on the issue: the
 //! files live in the data folder, not in the database.
 //!
-//! - **Storage.** Each file is `files/<sha256>` next to `steno.db` (folder 0700, files 0600 on Unix;
+//! - **Storage.** Each file is `files/<sha256>` next to `khairan.db` (folder 0700, files 0600 on Unix;
 //!   on Windows the data folder's owner-only access list), named by the SHA-256 of its content: the
 //!   same content attached twice is stored once. A file is written to a temporary name, then
 //!   renamed in the transaction that writes its row ([`crate::db::Db`]'s `insert_memo_file`).
@@ -258,7 +258,7 @@ pub(crate) fn remove_all() -> Result<()> {
     }
 }
 
-/// An attached file as the interface's file servers answer it (the app's `stenofile:` scheme,
+/// An attached file as the interface's file servers answer it (the app's `khairanfile:` scheme,
 /// `steno serve`'s `/api/files/<id>`): where it is, and the answer's headers. Its content is read
 /// by the server, off the database connection.
 #[derive(Debug, Clone, PartialEq, Eq)]

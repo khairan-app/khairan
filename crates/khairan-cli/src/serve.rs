@@ -46,9 +46,11 @@ const LOCAL_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 pub(crate) const TOKEN_HEADER: &str = "x-steno-token";
 
 /// Variable that sets the API token (tests and e2e runs); otherwise a random one is drawn.
-const TOKEN_ENV: &str = "STENO_SERVE_TOKEN";
+/// Read as `KHAIRAN_SERVE_TOKEN` (or Sténo 1.x's `STENO_SERVE_TOKEN`).
+const TOKEN_ENV: &str = "KHAIRAN_SERVE_TOKEN";
+const TOKEN_ENV_SUFFIX: &str = "SERVE_TOKEN";
 
-/// Shortest token accepted from `STENO_SERVE_TOKEN`.
+/// Shortest token accepted from `KHAIRAN_SERVE_TOKEN`.
 const MIN_TOKEN_LEN: usize = 32;
 
 /// Largest body of a command call, in bytes: a `.steno` file of 32 MB, the most an import reads,
@@ -59,7 +61,7 @@ const MAX_INVOKE_BODY: usize = 48 * 1024 * 1024;
 /// command call running an agent); the open event streams end at once.
 const DRAIN_GRACE: Duration = Duration::from_secs(5);
 
-/// API token of this server: `STENO_SERVE_TOKEN` when set, otherwise 244 random bits.
+/// API token of this server: `KHAIRAN_SERVE_TOKEN` when set, otherwise 244 random bits.
 pub(crate) fn api_token(from_env: Option<String>) -> Result<String> {
     match from_env.filter(|t| !t.is_empty()) {
         Some(t) if t.len() >= MIN_TOKEN_LEN && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') => Ok(t),
@@ -336,7 +338,7 @@ pub(crate) fn router(core: Core, ui: Option<PathBuf>, port: u16, token: &str, st
 /// Serves the API until `stop` resolves (a stop signal, see `shutdown_signal`), then stops the
 /// core: the live meeting is ended and the heartbeat released.
 pub(crate) async fn run(core: Core, port: u16, ui: Option<PathBuf>, stop: impl Future<Output = ()> + Send + 'static) -> Result<()> {
-    let token = api_token(std::env::var(TOKEN_ENV).ok())?;
+    let token = api_token(khairan_core::paths::env_var(TOKEN_ENV_SUFFIX))?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let addr = listener.local_addr()?;
     eprintln!(
@@ -623,7 +625,7 @@ mod tests {
             (format!("/api/files/7?token={token}"), "HTTP/1.1 404"),
             (format!("/api/files/07?token={token}"), "HTTP/1.1 404"),
             (format!("/api/files/-1?token={token}"), "HTTP/1.1 404"),
-            (format!("/api/files/..%2Fsteno.db?token={token}"), "HTTP/1.1 404"),
+            (format!("/api/files/..%2Fkhairan.db?token={token}"), "HTTP/1.1 404"),
         ] {
             let mut page = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");

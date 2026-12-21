@@ -1222,7 +1222,7 @@ export type LocalModelStatus = {
   /** Modèle choisi dans les réglages. */
   active: string;
   models: LocalModelEntry[];
-  /** Le programme `steno-llm` (livré avec l'app) est présent. */
+  /** Le programme `khairan-llm` (livré avec l'app) est présent. */
   helper: boolean;
   machine: { ram_gb: number | null; cores: number; apple_silicon: boolean; cpu_supported: boolean };
   download: LocalDownload | null;

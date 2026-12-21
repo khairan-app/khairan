@@ -1144,7 +1144,7 @@ mod tests {
             db.with(|c| c.query_row("SELECT steno_link_score(?1, 'point budget cygne')", [q], |r| r.get::<_, Option<i64>>(0))).unwrap()
         };
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         drop(Db::open(&path).unwrap());
         for db in [Db::open_in_memory().unwrap(), Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap()] {
             assert_eq!(score(&db, "budjet"), Some(1));
@@ -1243,7 +1243,7 @@ mod tests {
     fn upgrading_reindexes_existing_bodies() {
         use rusqlite_migration::{M, Migrations};
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         {
             let mut conn = Connection::open(&path).unwrap();
             conn.pragma_update(None, "foreign_keys", "ON").unwrap();
@@ -1265,7 +1265,7 @@ mod tests {
     /// first citing a confidential meeting, their derived data cleared and the markers removed.
     /// Returns its path, and the two connections opened on it before the markers went.
     fn unindexed(dir: &tempfile::TempDir, notes: usize) -> (std::path::PathBuf, Db, Db) {
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let a = Db::open(&path).unwrap();
         let b = Db::open(&path).unwrap();
         meeting(&a, "secret", true);
@@ -1334,7 +1334,7 @@ mod tests {
     fn an_upgraded_note_citing_confidential_content_is_confidential_after_open() {
         use rusqlite_migration::{M, Migrations};
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         {
             let mut conn = Connection::open(&path).unwrap();
             conn.pragma_update(None, "foreign_keys", "ON").unwrap();
@@ -1402,7 +1402,7 @@ mod tests {
     #[test]
     fn an_interrupted_reindex_is_redone_at_the_next_start() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         {
             let db = Db::open(&path).unwrap();
             db.insert_memo(&new("voir [x](steno:note/9)")).unwrap();
@@ -1430,7 +1430,7 @@ mod tests {
     #[test]
     fn lines_written_before_plain_text_are_rewritten_once_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         {
             let db = Db::open(&path).unwrap();
             db.insert_memo(&new("**test** [x](steno:note/9) bonjour\n# Suite")).unwrap();

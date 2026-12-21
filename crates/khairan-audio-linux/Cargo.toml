@@ -8,7 +8,7 @@ publish.workspace = true
 description = "Khairan — sidecar audio Linux (PulseAudio / PipeWire, Parakeet via sherpa-onnx)"
 
 [[bin]]
-name = "steno-audio-linux"
+name = "khairan-audio-linux"
 path = "src/main.rs"
 
 [features]
@@ -21,7 +21,7 @@ libc = "0.2"
 
 # Capture, modèles et fenêtres : Linux seulement (sur macOS, c'est le sidecar Swift qui sert ;
 # ce crate y compile en binaire vide pour que `cargo test --workspace` reste vert).
-# The system-independent code lives in `steno-audio-common`, whose tests run on every system.
+# The system-independent code lives in `khairan-audio-common`, whose tests run on every system.
 [target.'cfg(target_os = "linux")'.dependencies]
 khairan-audio-common = { workspace = true, features = ["speech"] }
 khairan-protocol = { workspace = true }

@@ -1,5 +1,5 @@
-//! Journaux sur stderr uniquement (« [steno-audio] INFO … », recopiés par le cœur dans
-//! steno.log) et sortie du protocole sur stdout (une ligne JSON par message).
+//! Journaux sur stderr uniquement (« [khairan-audio] INFO … », recopiés par le cœur dans
+//! khairan.log) et sortie du protocole sur stdout (une ligne JSON par message).
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -8,12 +8,12 @@ use crate::protocol::Outgoing;
 
 fn emit(level: &str, msg: &str) {
     let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S%.3f");
-    let _ = writeln!(std::io::stderr(), "{ts} [steno-audio] {level} {msg}");
+    let _ = writeln!(std::io::stderr(), "{ts} [khairan-audio] {level} {msg}");
 }
 
 pub fn debug_enabled() -> bool {
     static D: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *D.get_or_init(|| std::env::var("STENO_AUDIO_DEBUG").map(|v| v == "1").unwrap_or(false))
+    *D.get_or_init(|| crate::env::var("AUDIO_DEBUG").is_some_and(|v| v == "1"))
 }
 
 pub fn debug(msg: &str) {

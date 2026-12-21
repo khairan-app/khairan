@@ -1,19 +1,19 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Sténo
+Name=Khairan
 GenericName=Notes and meetings
 GenericName[fr]=Notes et réunions
 Comment=Notes and meetings, on your computer
 Comment[fr]=Notes et réunions, sur votre ordinateur
 Exec=@EXEC@ %f
-Icon=steno
+Icon=khairan
 Terminal=false
 Categories=Office;
 Keywords=notes;note;markdown;meeting;transcription;minutes;réunion;compte rendu;teams;slack;zoom;
 StartupNotify=true
-StartupWMClass=steno-app
-MimeType=application/x-steno;
+StartupWMClass=khairan-app
+MimeType=application/x-khairan;application/x-steno;
 Actions=Toggle;Aside;Note;
 
 [Desktop Action Toggle]

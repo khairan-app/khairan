@@ -259,13 +259,17 @@ fn new_run_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
-/// Whether the run may read notes outside meetings: Sténo's own MCP server (`steno mcp`, registered
-/// as `steno` by `steno skill install`) is among its connectors. Recognised by its name, accents and
-/// case aside: a server the user registered under a name without « steno » is not.
+/// Whether the run may read notes outside meetings: Khairan's own MCP server (`khairan mcp`,
+/// registered as `khairan` by `khairan skill install`, or as `steno` by Sténo 1.x) is among its
+/// connectors. Recognised by its name, accents and case aside: a server the user registered under
+/// a name with neither « khairan » nor « steno » is not.
 pub(crate) fn reads_notes(tools: &ToolAccess) -> bool {
     match tools {
         ToolAccess::None => false,
-        ToolAccess::ReadOnly { connectors } => connectors.iter().any(|c| crate::text::normalize(c).contains(agents::skill::NAME)),
+        ToolAccess::ReadOnly { connectors } => connectors.iter().any(|c| {
+            let name = crate::text::normalize(c);
+            name.contains(agents::skill::NAME) || name.contains(agents::skill::LEGACY_NAME)
+        }),
     }
 }
 

@@ -47,7 +47,7 @@ pub(crate) fn backend() -> Result<LlamaBackend> {
     // Silenced before the backend starts: on a Mac, starting it sets up the Metal device and
     // compiles its shaders, about 45 log lines that would otherwise reach stderr, which the core
     // keeps in its errors. `LlamaBackend::void_logs` only applies once the backend is up.
-    if std::env::var_os("STENO_LLM_DEBUG").is_none() {
+    if std::env::var_os("KHAIRAN_LLM_DEBUG").is_none() && std::env::var_os("STENO_LLM_DEBUG").is_none() {
         llama_cpp_2::send_logs_to_tracing(llama_cpp_2::LogOptions::default().with_logs_enabled(false));
     }
     LlamaBackend::init().map_err(|e| anyhow!("llama.cpp backend: {e}"))
@@ -413,13 +413,13 @@ mod tests {
         assert_ne!(g, unbounded, "the bound is in the grammar");
     }
 
-    /// With a real model's vocabulary (`STENO_LLM_TEST_MODEL=<file.gguf>`): llama.cpp's grammar
+    /// With a real model's vocabulary (`KHAIRAN_LLM_TEST_MODEL=<file.gguf>`): llama.cpp's grammar
     /// parser reads the text rule, and inside a string it refuses the backslash, the backtick and
     /// control characters, but not plain text or the closing quote.
     #[test]
     #[ignore = "needs a GGUF model"]
     fn the_text_grammar_refuses_control_characters() {
-        let Some(path) = std::env::var_os("STENO_LLM_TEST_MODEL") else { return };
+        let Some(path) = std::env::var_os("KHAIRAN_LLM_TEST_MODEL") else { return };
         let backend = backend().unwrap();
         let params = LlamaModelParams::default().with_vocab_only(true);
         let model = LlamaModel::load_from_file(&backend, Path::new(&path), &params).unwrap();
@@ -441,14 +441,14 @@ mod tests {
         assert_eq!(allowed, ["a", "\""]);
     }
 
-    /// With a real model (`STENO_LLM_TEST_MODEL=<file.gguf>`): a summary's structured block is
+    /// With a real model (`KHAIRAN_LLM_TEST_MODEL=<file.gguf>`): a summary's structured block is
     /// written under the grammar, parses, holds only the schema's fields, and nothing follows it,
     /// even when the request quotes text and the model is asked for its own ```` ```json ```` block.
     /// llama.cpp's backend starts once per process: run the model tests one at a time (by name).
     #[test]
     #[ignore = "needs a GGUF model"]
     fn the_structured_block_parses_and_ends_the_answer() {
-        let Some(path) = std::env::var_os("STENO_LLM_TEST_MODEL") else { return };
+        let Some(path) = std::env::var_os("KHAIRAN_LLM_TEST_MODEL") else { return };
         let text = serde_json::json!({ "type": "string", "pattern": TEXT_PATTERN });
         let action = serde_json::json!({ "type": "object", "additionalProperties": false, "required": ["owner", "text", "due"],
             "properties": { "owner": { "anyOf": [text, { "type": "null" }] }, "text": text, "due": { "anyOf": [text, { "type": "null" }] } } });
@@ -479,12 +479,12 @@ mod tests {
         assert_eq!(out.matches("```json").count(), 1, "one structured block only:\n{out}");
     }
 
-    /// With a real model (`STENO_LLM_TEST_MODEL=<file.gguf>`): control strings written in the
+    /// With a real model (`KHAIRAN_LLM_TEST_MODEL=<file.gguf>`): control strings written in the
     /// request stay plain text, so the request holds exactly the template's control tokens.
     #[test]
     #[ignore = "needs a GGUF model"]
     fn control_strings_in_the_request_stay_text() {
-        let Some(path) = std::env::var_os("STENO_LLM_TEST_MODEL") else { return };
+        let Some(path) = std::env::var_os("KHAIRAN_LLM_TEST_MODEL") else { return };
         let backend = backend().unwrap();
         let model = load_model(&backend, Path::new(&path)).unwrap();
         let count = |tokens: &[LlamaToken], marker: &str| {

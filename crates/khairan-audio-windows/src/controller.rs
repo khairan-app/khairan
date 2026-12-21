@@ -167,11 +167,11 @@ impl Controller {
         log::send(&Outgoing::Permissions(self.permissions()));
         self.refresh_devices();
         self.emit_devices(true);
-        if std::env::var("STENO_PRELOAD_MODELS").as_deref() == Ok("1") {
+        if khairan_audio_common::env::var("PRELOAD_MODELS").as_deref() == Some("1") {
             self.models.preload();
         }
         log::info(&format!(
-            "ready (steno-audio {} for Windows, ASR {}, models in {})",
+            "ready (khairan-audio {} for Windows, ASR {}, models in {})",
             protocol::VERSION,
             models::ASR_NAME,
             models::models_dir().display()
@@ -688,7 +688,7 @@ impl Controller {
     }
 }
 
-/// Logs a call event (never the title at INFO: it is often the meeting's name, and steno.log
+/// Logs a call event (never the title at INFO: it is often the meeting's name, and khairan.log
 /// ends up in bug reports) and sends it.
 fn announce(e: &CallEvent) {
     match e {

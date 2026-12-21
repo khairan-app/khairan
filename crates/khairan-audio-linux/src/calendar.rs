@@ -6,7 +6,7 @@
 //!    (`~/.cache/evolution/calendar/<source>/cache.db`) et calendriers locaux
 //!    (`~/.local/share/evolution/calendar/<source>/calendar.ics`), noms lus dans
 //!    `~/.config/evolution/sources/<source>.source` ;
-//! 2. **fichiers ou adresses `.ics`** listés dans `~/.local/share/Steno/calendars.txt` (une
+//! 2. **fichiers ou adresses `.ics`** listés dans `~/.local/share/Khairan/calendars.txt` (une
 //!    entrée par ligne : chemin ou adresse https, `#` pour un commentaire) — par exemple
 //!    l'adresse iCal secrète d'un agenda Google ou un calendrier Outlook publié. Les adresses
 //!    sont relues au plus toutes les 10 minutes.
@@ -20,7 +20,7 @@
 //! warning in the log naming only its host (`entry_source`).
 //!
 //! « moi » : participant dont l'adresse est celle d'un compte en ligne de GNOME
-//! (`~/.config/goa-1.0/accounts.conf`) ou de `STENO_EMAIL`.
+//! (`~/.config/goa-1.0/accounts.conf`) ou de `KHAIRAN_EMAIL`.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -91,9 +91,9 @@ fn data_dir() -> PathBuf {
 
 /// Liste des `.ics` de l'utilisateur.
 pub(crate) fn list_file() -> PathBuf {
-    match std::env::var("STENO_HOME") {
-        Ok(h) if !h.is_empty() => PathBuf::from(h).join("calendars.txt"),
-        _ => data_dir().join("Steno").join("calendars.txt"),
+    match khairan_audio_common::env::var_os("HOME") {
+        Some(h) => PathBuf::from(h).join("calendars.txt"),
+        None => khairan_audio_common::env::app_dir(&data_dir()).join("calendars.txt"),
     }
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn goa_emails(text: &str) -> Vec<String> {
 
 fn my_emails() -> Vec<String> {
     let mut v = std::fs::read_to_string(config_dir().join("goa-1.0/accounts.conf")).map(|t| goa_emails(&t)).unwrap_or_default();
-    if let Ok(e) = std::env::var("STENO_EMAIL") {
+    if let Some(e) = khairan_audio_common::env::var("EMAIL") {
         v.extend(e.split(',').map(|x| x.trim().to_lowercase()).filter(|x| x.contains('@')));
     }
     v

@@ -295,7 +295,7 @@ fn run_prebuilt(version: &str, log: &Path) -> Result<()> {
     cmd.arg(&script).arg(version).stdin(std::process::Stdio::null()).stdout(f.try_clone()?).stderr(f.try_clone()?);
     if cfg!(target_os = "linux") {
         // No terminal to type a sudo password in: polkit asks graphically.
-        cmd.env("STENO_SUDO", "pkexec");
+        cmd.env("KHAIRAN_SUDO", "pkexec");
     }
     if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(app_dir_of) {
         cmd.env("APP_DIR", dir);

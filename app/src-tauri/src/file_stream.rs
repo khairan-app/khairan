@@ -79,7 +79,7 @@ mod tests {
             "stenofile://localhost/012",
             "stenofile://localhost/-1",
             "stenofile://localhost/1/2",
-            "stenofile://localhost/../steno.db",
+            "stenofile://localhost/../khairan.db",
             "stenofile://localhost/99999999999999999999",
         ] {
             assert_eq!(id(bad), None, "{bad}");

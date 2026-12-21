@@ -185,11 +185,11 @@ impl Controller {
             log::warn("serveur son injoignable au démarrage (PulseAudio ou PipeWire avec pipewire-pulse) : nouvel essai en arrière-plan");
         }
         self.emit_devices(true);
-        if std::env::var("STENO_PRELOAD_MODELS").as_deref() == Ok("1") {
+        if khairan_audio_common::env::var("PRELOAD_MODELS").as_deref() == Some("1") {
             self.models.preload();
         }
         log::info(&format!(
-            "prêt (steno-audio {}, ASR {}, modèles dans {})",
+            "prêt (khairan-audio {}, ASR {}, modèles dans {})",
             protocol::VERSION,
             models::ASR_NAME,
             models::models_dir().display()

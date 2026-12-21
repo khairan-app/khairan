@@ -91,7 +91,7 @@ fn an_edit_is_refused_while_the_meeting_is_being_listened_to() {
 #[test]
 fn an_edit_survives_a_restart_and_reaches_the_exports() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     let core = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     core.db().insert_meeting(&meeting(ID, "done", None)).unwrap();
     core.db().save_report(ID, AGENT, Some("claude-code"), None, false).unwrap();

@@ -1143,7 +1143,7 @@ pub struct Memo {
 }
 
 /// A file attached to a note (`memo_files`, #1095): what the interface lists of it, never its
-/// content (served by the app's `stenofile:` scheme and `steno serve`'s `/api/files/<id>`).
+/// content (served by the app's `khairanfile:` scheme and `steno serve`'s `/api/files/<id>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoFile {
     pub id: i64,

@@ -1,5 +1,5 @@
 //! The fake agent CLIs of `fixtures/fake-bin`, as the tests put them in the `PATH` or name them
-//! by path (`STENO_LLM`).
+//! by path (`KHAIRAN_LLM`).
 //!
 //! On macOS and Linux, the scripts themselves (their shebang starts Python). On Windows, which
 //! only starts programs, copies of the `steno-test-fake-agent` launcher named after each script
@@ -22,7 +22,7 @@ pub(crate) fn dir() -> PathBuf {
     }
 }
 
-/// Path of the fake `name` (`steno-llm`, `claude`…), for a test that names it by path.
+/// Path of the fake `name` (`khairan-llm`, `claude`…), for a test that names it by path.
 pub(crate) fn program(name: &str) -> PathBuf {
     dir().join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
@@ -35,7 +35,7 @@ pub(crate) fn path() -> OsString {
 
 /// Names of the fake CLIs (files of `fixtures/fake-bin`).
 #[cfg(windows)]
-const FAKES: &[&str] = &["agy", "claude", "codex", "grok", "steno-llm"];
+const FAKES: &[&str] = &["agy", "claude", "codex", "grok", "khairan-llm"];
 
 /// Writes the launchers once per test process. A copy that is already identical is left alone:
 /// it may be running (started by another test), and Windows cannot replace a running program.

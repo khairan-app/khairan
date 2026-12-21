@@ -869,7 +869,7 @@ mod tests {
     #[test]
     fn get_note_lists_attachments_by_name_and_size_only() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let db = Db::open(&path).unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
         let secret = core
@@ -915,7 +915,7 @@ mod tests {
     #[test]
     fn notes_are_read_from_a_database_without_attachments() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         database_before(&path, "038");
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
@@ -936,7 +936,7 @@ mod tests {
     #[test]
     fn a_replaced_action_of_a_confidential_meeting_is_its_label_only() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let db = Db::open(&path).unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
         let id = "2026-03-12-1000-point-budget-cygne";
@@ -1050,7 +1050,7 @@ mod tests {
     #[test]
     fn notes_are_read_from_a_database_not_yet_moved_to_memo_bodies() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         database_before(&path, "035");
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
@@ -1088,7 +1088,7 @@ mod tests {
     #[test]
     fn first_lines_are_read_from_bodies_until_the_summaries_are_filled() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let (titled, untitled) = {
             let db = Db::open(&path).unwrap();
             let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
@@ -1115,7 +1115,7 @@ mod tests {
     #[test]
     fn first_lines_are_read_from_bodies_until_rewritten_as_plain_text() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let id = {
             let db = Db::open(&path).unwrap();
             let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
@@ -1242,7 +1242,7 @@ mod tests {
     #[test]
     fn a_note_of_a_confidential_project_is_hidden_even_if_not_flagged() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let db = Db::open(&path).unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
         let hublot = core.create_project("Hublot").unwrap().project.id;
@@ -1430,7 +1430,7 @@ mod tests {
     #[test]
     fn list_meetings_item_shape_and_project_filter() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("steno.db")).unwrap();
+        let db = Db::open(&dir.path().join("khairan.db")).unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
         let cygne = core.create_project("Cygne").unwrap().project.id;
         db.insert_meeting(&khairan_core::model::Meeting {
@@ -1815,7 +1815,7 @@ mod tests {
     #[test]
     fn projects_and_project_filter() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let db = Db::open(&path).unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
         let cygne = core.create_project("Cygne").unwrap().project.id;
@@ -1878,7 +1878,7 @@ mod tests {
     #[test]
     fn tag_filter_on_search_meetings() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("steno.db")).unwrap();
+        let db = Db::open(&dir.path().join("khairan.db")).unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
         for (id, title, confidential) in [("a", "Entretien Nova", false), ("b", "Daily CYGNE", false), ("c", "Point paie", true)] {
             db.insert_meeting(&khairan_core::model::Meeting { confidential, ..meeting(id, title) }).unwrap();
@@ -1911,7 +1911,7 @@ mod tests {
     #[test]
     fn extracts_with_project_filter() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("steno.db")).unwrap();
+        let db = Db::open(&dir.path().join("khairan.db")).unwrap();
         let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
         let cygne = core.create_project("Cygne").unwrap().project.id;
         let mut ids = vec![];
@@ -2091,7 +2091,7 @@ mod tests {
     #[test]
     fn stale_correlation_and_action_checks_are_hidden_from_mcp() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("steno.db");
+        let path = dir.path().join("khairan.db");
         let db = Db::open(&path).unwrap();
         drop(db);
         {

@@ -19,18 +19,18 @@ TRIPLE := $(shell rustc -vV | sed -n 's/host: //p')
 EXE := $(if $(filter MINGW% MSYS% CYGWIN%,$(UNAME)),.exe,)
 APP_DIR ?= /Applications
 # macOS: how the installed app is signed (hardened runtime, and what it may still use).
-CODESIGN_HARDENED := --options runtime --entitlements app/src-tauri/macos/Steno.entitlements
+CODESIGN_HARDENED := --options runtime --entitlements app/src-tauri/macos/Khairan.entitlements
 BIN_DIR ?= $(HOME)/.local/bin
 # Linux: the app and its sidecar go in $(LIB_DIR), the desktop entry and icons in $(DATA_DIR).
-LIB_DIR ?= $(HOME)/.local/lib/steno
+LIB_DIR ?= $(HOME)/.local/lib/khairan
 DATA_DIR ?= $(HOME)/.local/share
-SIDECAR := app/src-tauri/binaries/steno-audio-$(TRIPLE)$(EXE)
-# Local AI helper (crates/khairan-llm, llama.cpp): its Cargo binary is steno-llm-runner, installed
-# as steno-llm (see AGENTS.md, pitfalls). On x86-64 it is built for AVX2 CPUs (2013 and later);
+SIDECAR := app/src-tauri/binaries/khairan-audio-$(TRIPLE)$(EXE)
+# Local AI helper (crates/khairan-llm, llama.cpp): its Cargo binary is khairan-llm-runner, installed
+# as khairan-llm (see AGENTS.md, pitfalls). On x86-64 it is built for AVX2 CPUs (2013 and later);
 # `steno doctor` tells an older CPU apart. Apple Silicon: Metal, chosen by the crate. The same
 # GGML_* variables work with MSVC on Windows: llama-cpp-sys-2 hands them to CMake as they are, and
 # ggml turns them into `/arch:AVX2` and its feature macros.
-LLM := app/src-tauri/binaries/steno-llm-$(TRIPLE)$(EXE)
+LLM := app/src-tauri/binaries/khairan-llm-$(TRIPLE)$(EXE)
 LLM_FLAGS := $(if $(filter x86_64 amd64,$(ARCH)),GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON GGML_BMI2=ON GGML_SSE42=ON,)
 TAURI := app/ui/node_modules/.bin/tauri
 # Everything that is installed or packaged builds with --locked: exactly the dependencies of
@@ -149,12 +149,12 @@ ui: app/ui/node_modules
 # sherpa-onnx's build script downloads its archive itself (or reads SHERPA_ONNX_ARCHIVE_DIR).
 ifeq ($(UNAME),Linux)
 RUST_SIDECAR := khairan-audio-linux
-RUST_SIDECAR_BIN := steno-audio-linux
+RUST_SIDECAR_BIN := khairan-audio-linux
 RUST_SIDECAR_ENV := SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR)
 RUST_SIDECAR_DIR := target/$(PROFILE)
 else ifneq ($(EXE),)
 RUST_SIDECAR := khairan-audio-windows --target $(TRIPLE)
-RUST_SIDECAR_BIN := steno-audio-windows
+RUST_SIDECAR_BIN := khairan-audio-windows
 RUST_SIDECAR_ENV := RUSTFLAGS="$$RUSTFLAGS -C target-feature=+crt-static"
 RUST_SIDECAR_DIR := target/$(TRIPLE)/$(PROFILE)
 endif
@@ -162,7 +162,7 @@ ifeq ($(UNAME),Darwin)
 sidecar:
 	cd audio/KhairanAudio && swift build -c $(PROFILE)
 	mkdir -p app/src-tauri/binaries
-	cp audio/KhairanAudio/.build/$(PROFILE)/steno-audio $(SIDECAR)
+	cp audio/KhairanAudio/.build/$(PROFILE)/khairan-audio $(SIDECAR)
 else ifneq ($(RUST_SIDECAR),)
 ifeq ($(UNAME),Linux)
 $(SHERPA_ARCHIVE):
@@ -189,7 +189,7 @@ endif
 # Placeholders for `bundle.externalBin`, so that the app builds without the real helpers. On
 # Windows they are shell scripts named `.exe`: tauri-build only copies them, but Windows refuses to
 # start them (the core then reports the sidecar as not started). Run the app there with
-# STENO_SIDECAR set to the fake sidecar (`steno replay`, see `make dev`).
+# KHAIRAN_SIDECAR set to the fake sidecar (`steno replay`, see `make dev`).
 sidecar-placeholder:
 	@mkdir -p app/src-tauri/binaries
 	@if [ ! -f $(SIDECAR) ]; then \
@@ -204,7 +204,7 @@ sidecar-placeholder:
 llm:
 	$(LLM_FLAGS) cargo build $(CARGO_PROFILE) -p khairan-llm --locked
 	mkdir -p app/src-tauri/binaries
-	cp target/$(PROFILE)/steno-llm-runner$(EXE) $(LLM)
+	cp target/$(PROFILE)/khairan-llm-runner$(EXE) $(LLM)
 
 cli:
 	cargo build --release -p khairan-cli --locked
@@ -215,17 +215,18 @@ app: check-prereqs ui sidecar llm
 models:
 	$(SIDECAR) --prefetch-models
 
-# Linux: a build from source next to the steno package (.deb) would leave two "Sténo" in the
-# applications menu (another desktop-file id), and ~/.local/bin/steno would come before the
-# packaged /usr/bin/steno in PATH. scripts/install.sh removes a build from source after
-# installing the package; this is the other direction. FORCE=1 installs anyway.
+# Linux: a build from source next to the khairan package (.deb), or Sténo's former steno package,
+# would leave two apps in the applications menu (another desktop-file id), and ~/.local/bin/khairan
+# would come before the packaged /usr/bin/khairan in PATH. scripts/install.sh removes a build from
+# source after installing the package; this is the other direction. FORCE=1 installs anyway.
 check-no-package:
 ifneq ($(UNAME),Darwin)
-	@if [ -z "$(FORCE)" ] && dpkg-query -W -f='$${Status}' steno 2>/dev/null | grep -q 'install ok installed'; then \
-	  echo "❌ The steno package (.deb) is installed: make install would add a second Sténo to the"; \
-	  echo "   applications menu, and $(BIN_DIR)/steno would hide the packaged CLI."; \
-	  echo "   Remove the package first: sudo apt remove steno   (your data in ~/.local/share/Steno is kept)"; \
-	  echo "   or keep using it. To install the build from source anyway: make install FORCE=1"; exit 1; fi
+	@if [ -z "$(FORCE)" ]; then for P in khairan steno; do \
+	  if dpkg-query -W -f='$${Status}' $$P 2>/dev/null | grep -q 'install ok installed'; then \
+	  echo "❌ The $$P package (.deb) is installed: make install would add a second Khairan to the"; \
+	  echo "   applications menu, and $(BIN_DIR)/khairan would hide the packaged CLI."; \
+	  echo "   Remove the package first: sudo apt remove $$P   (your data is kept)"; \
+	  echo "   or keep using it. To install the build from source anyway: make install FORCE=1"; exit 1; fi; done; fi
 endif
 
 # check-no-package first: it stops before the build, which takes minutes.
@@ -234,7 +235,7 @@ ifeq ($(UNAME),Darwin)
 	mkdir -p $(APP_DIR)
 	rm -rf "$(APP_DIR)/Khairan.app"
 	cp -R target/release/bundle/macos/Khairan.app "$(APP_DIR)/"
-	# Sign with the local "Steno Local Signing 2" identity (created once in the keychain,
+	# Sign with the local "Khairan Local Signing" identity (created once in the keychain,
 	# see scripts/local-signing.sh): the app keeps the same identity across versions and
 	# macOS keeps its permissions. Otherwise, ad hoc signing. The sidecar is signed with the app.
 	# The script's messages (key access prompt, replaced identity) are shown.
@@ -248,17 +249,25 @@ else
 	# Linux: install into the user's home directory (no sudo). The app is launched from the
 	# "Sténo" desktop entry; the sidecar sits next to it (the app looks for it there).
 	mkdir -p $(LIB_DIR) $(BIN_DIR) $(DATA_DIR)/applications $(DATA_DIR)/mime/packages
-	install -m 755 target/release/steno-app $(LIB_DIR)/steno-app
-	install -m 755 $(SIDECAR) $(LIB_DIR)/steno-audio
-	install -m 755 $(LLM) $(LIB_DIR)/steno-llm
-	ln -sf $(LIB_DIR)/steno-app $(BIN_DIR)/steno-app
+	# A build from source made before the rename (Sténo 1.x): its files go, or the applications
+	# menu would show two entries.
+	rm -rf "$(HOME)/.local/lib/steno"
+	rm -f "$(BIN_DIR)/steno-app" "$(DATA_DIR)/applications/steno.desktop" "$(DATA_DIR)/mime/packages/steno.xml"
+	for s in 32 128 256; do rm -f "$(DATA_DIR)/icons/hicolor/$${s}x$${s}/apps/steno.png"; done
+	install -m 755 target/release/khairan-app $(LIB_DIR)/khairan-app
+	install -m 755 $(SIDECAR) $(LIB_DIR)/khairan-audio
+	install -m 755 $(LLM) $(LIB_DIR)/khairan-llm
+	ln -sf $(LIB_DIR)/khairan-app $(BIN_DIR)/khairan-app
+	# Sténo 1.x's name, for the desktop shortcuts written with it.
+	ln -sf khairan-app $(BIN_DIR)/steno-app
 	for s in 32 128 256; do mkdir -p $(DATA_DIR)/icons/hicolor/$${s}x$${s}/apps; done
-	install -m 644 app/src-tauri/icons/32x32.png $(DATA_DIR)/icons/hicolor/32x32/apps/steno.png
-	install -m 644 app/src-tauri/icons/128x128.png $(DATA_DIR)/icons/hicolor/128x128/apps/steno.png
-	install -m 644 app/src-tauri/icons/128x128@2x.png $(DATA_DIR)/icons/hicolor/256x256/apps/steno.png
-	sed -e 's|@EXEC@|$(LIB_DIR)/steno-app|g' packaging/linux/steno.desktop > $(DATA_DIR)/applications/steno.desktop
-	# `.steno` files (shared meetings): their MIME type, so that a double-click opens Sténo.
-	install -m 644 packaging/linux/steno-mime.xml $(DATA_DIR)/mime/packages/steno.xml
+	install -m 644 app/src-tauri/icons/32x32.png $(DATA_DIR)/icons/hicolor/32x32/apps/khairan.png
+	install -m 644 app/src-tauri/icons/128x128.png $(DATA_DIR)/icons/hicolor/128x128/apps/khairan.png
+	install -m 644 app/src-tauri/icons/128x128@2x.png $(DATA_DIR)/icons/hicolor/256x256/apps/khairan.png
+	sed -e 's|@EXEC@|$(LIB_DIR)/khairan-app|g' packaging/linux/khairan.desktop > $(DATA_DIR)/applications/khairan.desktop
+	# `.khairan` and `.steno` files (shared meetings): their MIME types, so that a double-click
+	# opens Khairan.
+	install -m 644 packaging/linux/khairan-mime.xml $(DATA_DIR)/mime/packages/khairan.xml
 	-command -v update-mime-database >/dev/null && update-mime-database $(DATA_DIR)/mime
 	-command -v update-desktop-database >/dev/null && update-desktop-database -q $(DATA_DIR)/applications
 	-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t $(DATA_DIR)/icons/hicolor
@@ -271,7 +280,7 @@ endif
 ifeq ($(UNAME),Darwin)
 	@echo "   Launch Khairan from $(APP_DIR), then check with: khairan doctor"
 else
-	@echo "   Launch Khairan from your applications (or $(BIN_DIR)/steno-app), then: khairan doctor"
+	@echo "   Launch Khairan from your applications (or $(BIN_DIR)/khairan-app), then: khairan doctor"
 endif
 
 # Removes what `make install` installed, after the skill and MCP server `khairan skill install`
@@ -283,9 +292,13 @@ ifeq ($(UNAME),Darwin)
 	rm -rf "$(APP_DIR)/Khairan.app"
 	rm -f "$(BIN_DIR)/khairan" "$(BIN_DIR)/steno"
 else
-	rm -f "$(LIB_DIR)/steno-app" "$(LIB_DIR)/steno-audio" "$(LIB_DIR)/steno-llm"
+	rm -f "$(LIB_DIR)/khairan-app" "$(LIB_DIR)/khairan-audio" "$(LIB_DIR)/khairan-llm"
 	-rmdir "$(LIB_DIR)" 2>/dev/null
-	rm -f "$(BIN_DIR)/khairan" "$(BIN_DIR)/steno" "$(BIN_DIR)/steno-app" "$(DATA_DIR)/applications/steno.desktop" "$(DATA_DIR)/mime/packages/steno.xml"
+	rm -f "$(BIN_DIR)/khairan" "$(BIN_DIR)/steno" "$(BIN_DIR)/khairan-app" "$(DATA_DIR)/applications/khairan.desktop" "$(DATA_DIR)/mime/packages/khairan.xml"
+	for s in 32 128 256; do rm -f "$(DATA_DIR)/icons/hicolor/$${s}x$${s}/apps/khairan.png"; done
+	# What a build from source made before the rename (Sténo 1.x) left.
+	rm -rf "$(HOME)/.local/lib/steno"
+	rm -f "$(BIN_DIR)/steno-app" "$(DATA_DIR)/applications/steno.desktop" "$(DATA_DIR)/mime/packages/steno.xml"
 	for s in 32 128 256; do rm -f "$(DATA_DIR)/icons/hicolor/$${s}x$${s}/apps/steno.png"; done
 	-command -v update-mime-database >/dev/null && update-mime-database $(DATA_DIR)/mime
 	-command -v update-desktop-database >/dev/null && update-desktop-database -q $(DATA_DIR)/applications
@@ -294,7 +307,7 @@ endif
 	@echo "✅ Sténo removed. Your data is kept: see README, \"Uninstalling\", to erase it too."
 
 # Linux: Debian / Ubuntu package (app, sidecar, local AI helper, CLI, desktop entry). The audio
-# models are downloaded by scripts/install.sh after the package (`steno-audio --prefetch-models`),
+# models are downloaded by scripts/install.sh after the package (`khairan-audio --prefetch-models`),
 # otherwise at the first meeting, which says so (docs/contracts.md §2, `model_missing`); local AI
 # models only when the user asks for one in Settings.
 deb: check-prereqs ui sidecar llm cli
@@ -342,21 +355,21 @@ test-e2e: ui
 serve: ui
 	cargo build -p khairan-cli
 	PATH="$(CURDIR)/fixtures/fake-bin:$(CURDIR)/target/debug:$$PATH" \
-	  STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
-	  STENO_SIDECAR="$(CURDIR)/target/debug/khairan replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
+	  KHAIRAN_HOME="$${KHAIRAN_HOME:-$(CURDIR)/.dev-home}" \
+	  KHAIRAN_SIDECAR="$(CURDIR)/target/debug/khairan replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
 	  target/debug/khairan serve --port 4180 --ui app/ui/dist
 
 # Development: UI served by Vite, sidecar simulated with the sample daily, fake agent.
 dev: app/ui/node_modules sidecar-placeholder
 	cargo build -p khairan-cli
 	cd app && PATH="$(CURDIR)/fixtures/fake-bin:$(CURDIR)/target/debug:$$PATH" \
-	  STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
-	  STENO_SIDECAR="$(CURDIR)/target/debug/khairan replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
+	  KHAIRAN_HOME="$${KHAIRAN_HOME:-$(CURDIR)/.dev-home}" \
+	  KHAIRAN_SIDECAR="$(CURDIR)/target/debug/khairan replay $(CURDIR)/fixtures/daily-45min.jsonl --speed 20" \
 	  ui/node_modules/.bin/tauri dev
 
 simulate:
 	cargo build -p khairan-cli
-	PATH="$(CURDIR)/fixtures/fake-bin:$$PATH" STENO_HOME="$${STENO_HOME:-$(CURDIR)/.dev-home}" \
+	PATH="$(CURDIR)/fixtures/fake-bin:$$PATH" KHAIRAN_HOME="$${KHAIRAN_HOME:-$(CURDIR)/.dev-home}" \
 	  target/debug/khairan simulate fixtures/daily-45min.jsonl
 
 fixtures:

@@ -779,7 +779,7 @@ impl Core {
 
 /// "Delete everything": removes the backups (full copies of the database) and empties the log
 /// files (they name meetings). A log file is truncated rather than removed: the app keeps
-/// `steno.log` open in append mode and would go on writing to a removed file nobody can read.
+/// `khairan.log` open in append mode and would go on writing to a removed file nobody can read.
 fn erase_backups_and_logs() -> Result<()> {
     let backups = crate::paths::backups_dir();
     match std::fs::remove_dir_all(&backups) {

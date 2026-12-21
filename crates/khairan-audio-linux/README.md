@@ -1,4 +1,4 @@
-# steno-audio (Linux) — Sténo's audio sidecar
+# khairan-audio (Linux) — Sténo's audio sidecar
 
 Rust binary launched by the Sténo core on Linux, the counterpart of the macOS Swift sidecar
 (`audio/KhairanAudio`). Same **JSON lines** protocol over stdin/stdout (`docs/contracts.md` §2),
@@ -58,9 +58,9 @@ make sidecar   # downloads sherpa-onnx (curl), builds, copies into app/src-tauri
 By hand: `SHERPA_ONNX_ARCHIVE_DIR=<archive-dir> cargo build --release -p khairan-audio-linux`
 (without this variable, the `sherpa-onnx-sys` build script downloads the archive itself). The
 `aec` feature (on by default) builds WebRTC with meson and ninja.
-Cargo names the binary `target/release/steno-audio-linux` (not `steno-audio`, which
+Cargo names the binary `target/release/khairan-audio-linux` (not `khairan-audio`, which
 `tauri-build` writes from `app/src-tauri/binaries/`); `make sidecar` copies it to
-`app/src-tauri/binaries/steno-audio-<triple>`, and it is installed as `steno-audio`.
+`app/src-tauri/binaries/khairan-audio-<triple>`, and it is installed as `khairan-audio`.
 
 On macOS, this crate builds as an empty binary (the Swift sidecar is used instead):
 `cargo test --workspace` works everywhere.
@@ -100,8 +100,8 @@ skipped. Only the binding id is logged and sent, never a key.
 
 ## Models
 
-Directory: `STENO_MODELS_DIR`, otherwise `$STENO_HOME/models`, otherwise `~/.local/share/Steno/models`.
-`steno-audio --prefetch-models` (run by `make install`) downloads everything (≈ 700 MB) from the
+Directory: `KHAIRAN_MODELS_DIR`, otherwise `$KHAIRAN_HOME/models`, otherwise `~/.local/share/Steno/models`.
+`khairan-audio --prefetch-models` (run by `make install`) downloads everything (≈ 700 MB) from the
 sherpa-onnx releases; otherwise each model is downloaded on first use. A download that receives
 nothing for 30 s fails (`model_missing`, retried at the next `start`); there is no limit on its total
 duration. A `stop` during the first download of the transcription model does not wait for it: the
@@ -131,13 +131,13 @@ the new archives' `sha256sum` there.
 
 ## Recording import (`transcribe_file`)
 
-The core starts a second `steno-audio` process per import and sends it `transcribe_file`. The file
+The core starts a second `khairan-audio` process per import and sends it `transcribe_file`. The file
 is decoded with [symphonia](https://github.com/pdeljanov/Symphonia) (pure Rust, MPL-2.0): WAV,
 AIFF, CAF, MP3, AAC and ALAC in MP4/M4A/MOV, FLAC, Vorbis in Ogg and Matroska/WebM. Limits:
 
 - **Opus** (Ogg, WebM) and ALAC inside a `.mov` are not decoded natively: they go through an
   installed `ffmpeg`, which the core finds (`paths::resolve_program`) and passes to the sidecar in
-  `STENO_FFMPEG`; the sidecar never looks it up itself. Without it the import fails with « install
+  `KHAIRAN_FFMPEG`; the sidecar never looks it up itself. Without it the import fails with « install
   ffmpeg to import Opus files ». The `.deb` does not depend on ffmpeg (Tauri's package settings
   have no `Suggests`, and `Recommends` would install it for everyone): `sudo apt install ffmpeg`.
 - DRM-protected files (iTunes `drms` / `sinf` boxes) answer `file_protected`.
@@ -150,25 +150,25 @@ cancellation (`cancel_file`).
 ## Options and variables
 
 ```
-steno-audio                         protocol mode
-steno-audio --list-devices          microphones and outputs with their identifier
-steno-audio --list-audio-processes [--apps teams,slack]
+khairan-audio                         protocol mode
+khairan-audio --list-devices          microphones and outputs with their identifier
+khairan-audio --list-audio-processes [--apps teams,slack]
                                     application audio streams and the app recognized for each
-steno-audio --spike-record <s> <dir> [--apps …]   records me.wav and them.wav (replacing earlier ones)
-steno-audio --spike-transcribe <f.wav>                transcribes a file (VAD + Parakeet)
-steno-audio --prefetch-models
+khairan-audio --spike-record <s> <dir> [--apps …]   records me.wav and them.wav (replacing earlier ones)
+khairan-audio --spike-transcribe <f.wav>                transcribes a file (VAD + Parakeet)
+khairan-audio --prefetch-models
 ```
 
 | Variable | Effect |
 |---|---|
-| `STENO_TAP_MODE=global` | plan B: all audio from the default output instead of the apps' streams |
-| `STENO_AEC=0` / `STENO_AEC=1` | echo cancellation disabled / forced (default: enabled only when the default output is not a headset, re-evaluated on every output change). If the participants' sentences also appear as yours with a Bluetooth speaker that reports no device type, force it with `STENO_AEC=1` |
-| `STENO_VAD=energy` | energy-based VAD instead of Silero |
-| `STENO_MODELS_DIR` | models directory |
-| `STENO_PRELOAD_MODELS=1` | loads Parakeet at startup |
-| `STENO_MODELS_OFFLINE=1` | never downloads a model: a missing one fails at once (the protocol tests set it, so `start` needs no network) |
-| `STENO_EMAIL` | the user's address(es), used to identify "me" among the invitees |
-| `STENO_AUDIO_DEBUG=1` | verbose logs; only these DEBUG lines carry the words of the sentences the filter drops or keeps as doubtful and the call window title (INFO lines give the channel, length, duration and whether a title was found). The core copies stderr into `steno.log`, DEBUG lines only when `RUST_LOG` allows `debug`: leave it off before attaching logs to a bug report |
+| `KHAIRAN_TAP_MODE=global` | plan B: all audio from the default output instead of the apps' streams |
+| `KHAIRAN_AEC=0` / `KHAIRAN_AEC=1` | echo cancellation disabled / forced (default: enabled only when the default output is not a headset, re-evaluated on every output change). If the participants' sentences also appear as yours with a Bluetooth speaker that reports no device type, force it with `KHAIRAN_AEC=1` |
+| `KHAIRAN_VAD=energy` | energy-based VAD instead of Silero |
+| `KHAIRAN_MODELS_DIR` | models directory |
+| `KHAIRAN_PRELOAD_MODELS=1` | loads Parakeet at startup |
+| `KHAIRAN_MODELS_OFFLINE=1` | never downloads a model: a missing one fails at once (the protocol tests set it, so `start` needs no network) |
+| `KHAIRAN_EMAIL` | the user's address(es), used to identify "me" among the invitees |
+| `KHAIRAN_AUDIO_DEBUG=1` | verbose logs; only these DEBUG lines carry the words of the sentences the filter drops or keeps as doubtful and the call window title (INFO lines give the channel, length, duration and whether a title was found). The core copies stderr into `khairan.log`, DEBUG lines only when `RUST_LOG` allows `debug`: leave it off before attaching logs to a bug report |
 
 ## Tests performed (PulseAudio server, virtual outputs and microphone)
 

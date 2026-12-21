@@ -533,7 +533,7 @@ Ce qu'il installe : sur macOS, `/Applications/Khairan.app` (`APP_DIR=…` pour c
 Khairan `.deb` (app, CLI, entrée de menu), puis les modèles de transcription (environ 700 Mo, une
 seule fois). Lancez ensuite Khairan, puis `khairan doctor`. Avec le `.deb` seul (`apt install`),
 les modèles sont téléchargés à la première réunion, qui le signale et transcrit dès qu'ils sont
-prêts ; `steno-audio --prefetch-models` les télécharge à l'avance.
+prêts ; `khairan-audio --prefetch-models` les télécharge à l'avance.
 
 Pour compiler depuis les sources (contributeurs, Mac Intel, autres systèmes Linux), suivez les
 sections ci-dessous.
@@ -556,7 +556,7 @@ qui manque et comment l'installer.
    ```
    Le succès se termine par `✅ Khairan X.Y.Z is installed`. Si la vérification de la
    signature échoue, rien n'est installé. Sous macOS, une fin par `⚠️  Khairan X.Y.Z is installed, but its
-   audio component (steno-audio) could not start` signifie que l'enregistrement ne fonctionnera pas :
+   audio component (khairan-audio) could not start` signifie que l'enregistrement ne fonctionnera pas :
    lancer `~/.local/bin/steno doctor`.
 3. **Vérification** :
    ```bash
@@ -596,7 +596,7 @@ open /Applications/Khairan.app
 
 L'app est compilée sur votre Mac, sans compte développeur Apple : macOS ne la bloque pas
 puisqu'elle n'a pas été téléchargée. Elle est signée avec un certificat local créé une fois
-dans votre trousseau (« Steno Local Signing 2 »), pour que les autorisations macOS (micro, audio
+dans votre trousseau (« Khairan Local Signing »), pour que les autorisations macOS (micro, audio
 système…) soient conservées d'une mise à jour à l'autre. À chaque installation, macOS demande
 d'autoriser `codesign` à utiliser cette clé : choisissez « Autoriser », pas « Toujours
 autoriser » (voir `SECURITY.md`). Pour l'installer ailleurs : `make install APP_DIR=~/Applications`.
@@ -617,7 +617,7 @@ make install     # compile le sidecar audio, l'interface et l'app, installe dans
 ```
 
 Lancez « Khairan » depuis les applications. Rien n'est installé hors de votre dossier personnel
-(`~/.local/lib/steno`, `~/.local/share/applications`, `~/.local/bin`) ; les données vont dans
+(`~/.local/lib/khairan`, `~/.local/share/applications`, `~/.local/bin`) ; les données vont dans
 `~/.local/share/Steno` et les modèles dans `~/.local/share/Steno/models`. Il n'y a pas
 d'autorisation système à accorder : le micro et le son des apps de visio passent par le serveur
 son de votre session.
@@ -636,7 +636,7 @@ Particularités de Linux :
   « Navigateur ». Khairan capte le son de l'app de l'appel seule, pas celui des autres apps.
 - **Raccourcis globaux** : ils fonctionnent sous X11, double appui compris (`Alt+Alt`). Sous Wayland (session par défaut
   d'Ubuntu), créez-les dans Paramètres › Clavier › Raccourcis personnalisés avec les commandes
-  que Khairan affiche (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--start [--title=…] [--project=<id>]`, `--stop`). Le menu de l'icône et le
+  que Khairan affiche (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--start [--title=…] [--project=<id>]`, `--stop`). Le menu de l'icône et le
   raccourci de bureau proposent aussi ces actions.
 - **Barre d'état** : sous GNOME, l'icône de Khairan demande l'extension « AppIndicator »
   (installée par défaut sur Ubuntu). L'icône, blanche sur un contour sombre, se lit sur les
@@ -685,7 +685,7 @@ Mises à jour propose d'installer la version précompilée à la place, après c
 moment la commande d'installation ci-dessus. Les mises à jour suivantes passent ensuite par la
 version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, l'app garde la même
 identité de signature, donc ses autorisations aussi. Sous Linux, le script d'installation retire
-l'ancienne version de `~/.local` (`lib/steno`, `bin/steno`, `bin/steno-app`, l'entrée du menu),
+l'ancienne version de `~/.local` (`lib/khairan`, `bin/steno`, `bin/khairan-app`, l'entrée du menu),
 pour que le menu n'affiche pas Khairan en double.
 
 **Lancement à l'ouverture de session** : l'assistant de premier lancement demande si Khairan
@@ -697,14 +697,16 @@ L'entrée du système est `~/Library/LaunchAgents/Steno.plist` sur Mac et
 
 **Désinstaller** : décochez d'abord Réglages → Profil → Ouverture de session, ce qui retire cette
 entrée (supprimer l'app la laisse en place). Si vous avez ajouté Khairan à votre agent
-(`steno skill install`, ou les Réglages), lancez `steno skill uninstall` : il retire le skill de
-`~/.claude/skills/steno` et `~/.agents/skills/steno`, et le serveur MCP `steno` de Claude Code,
+(`khairan skill install`, ou les Réglages), lancez `khairan skill uninstall` : il retire le skill de
+`~/.claude/skills/khairan` et `~/.agents/skills/khairan`, et le serveur MCP `khairan` de Claude Code,
 Codex et Gemini CLI, qui sinon continueraient de lancer un serveur disparu (OpenCode : retirez-le
-de sa configuration à la main). Quittez ensuite Khairan et supprimez-le : sur Mac,
-`/Applications/Khairan.app` et `~/.local/bin/steno` ; sous Linux, `sudo apt remove steno` pour le
-paquet précompilé, ou pour une version compilée `~/.local/lib/steno`, `~/.local/bin/steno`,
-`~/.local/bin/steno-app`, `~/.local/share/applications/steno.desktop`,
-`~/.local/share/mime/packages/steno.xml` et les icônes `steno.png` de
+de sa configuration à la main) ; le skill et le serveur `steno` d'une installation de Sténo 1.x
+partent aussi. Quittez ensuite Khairan et supprimez-le : sur Mac,
+`/Applications/Khairan.app`, `~/.local/bin/khairan` et `~/.local/bin/steno` ; sous Linux,
+`sudo apt remove khairan` pour le paquet précompilé, ou pour une version compilée
+`~/.local/lib/khairan`, `~/.local/bin/khairan`, `~/.local/bin/steno`, `~/.local/bin/khairan-app`,
+`~/.local/share/applications/khairan.desktop`, `~/.local/share/mime/packages/khairan.xml` et les
+icônes `khairan.png` de
 `~/.local/share/icons/hicolor/*/apps/`. Depuis une copie des sources, `make uninstall` fait les
 deux (le skill, puis ces fichiers). Si l'app n'est déjà plus là, supprimez l'entrée d'ouverture de
 session à la main : `rm ~/Library/LaunchAgents/Steno.plist` (Mac) ou
@@ -712,18 +714,18 @@ session à la main : `rm ~/Library/LaunchAgents/Steno.plist` (Mac) ou
 reconnaissance vocale restent dans `~/Library/Application Support/Steno/` et
 `~/.local/share/Steno/` (Mac) ou `~/.local/share/Steno/` (Linux) : supprimez-les aussi pour tout
 effacer, avec le cache (`~/Library/Caches/Steno` sur Mac, `~/.cache/Steno` sous Linux). Sur Mac,
-l'identité « Steno Local Signing 2 » reste dans le trousseau de session (Trousseaux d'accès :
+l'identité « Khairan Local Signing » reste dans le trousseau de session (Trousseaux d'accès :
 supprimez-la), et les autorisations accordées restent listées jusqu'à
 `tccutil reset All app.getsteno.steno`.
 
 **Si Khairan ne peut pas démarrer** (sa base ne s'ouvre pas : disque plein, ou base écrite par une
 version plus récente après un retour à une version plus ancienne), il en donne la raison dans un
 message, puis se ferme. Dans le second cas, vos données sont intactes : réinstallez la version
-plus récente plutôt que de supprimer `steno.db`. Le détail est dans `steno.log`, dans
+plus récente plutôt que de supprimer `khairan.db`. Le détail est dans `khairan.log`, dans
 `~/Library/Application Support/Steno/logs/` sur Mac et `~/.local/share/Steno/logs/` sous Linux.
 
-**Journaux** : `steno.log` (l'app) et `update.log` (les mises à jour) sont dans ce dossier
-`logs/`. Leur taille reste bornée : au-delà de 10 Mo, le fichier est renommé en `steno.log.1`
+**Journaux** : `khairan.log` (l'app) et `update.log` (les mises à jour) sont dans ce dossier
+`logs/`. Leur taille reste bornée : au-delà de 10 Mo, le fichier est renommé en `khairan.log.1`
 (ou `update.log.1`), à la place du précédent, au démarrage suivant de Khairan (à la mise à jour
 suivante pour `update.log`). Une action refusée y est écrite sans ce que son message cite (un
 titre, un libellé : `«…»`) : un refus qui nomme un contenu confidentiel ne l'y écrit pas. Plus
@@ -738,7 +740,7 @@ autres variables d'environnement lues par Khairan :
 | Barre de menu (barre d'état sous Linux) | Démarrer / arrêter l'écoute, réunion en présentiel, pause, micro coupé, dernières réponses, ouvrir Khairan |
 | Fenêtre | Aujourd’hui, Notes, Réunions (compte rendu, transcription, demandes, notes, contexte), Projets, Décisions & actions, En direct, Réglages (Recherche : ⌘K) · zoom ⌘+ / ⌘− / ⌘0 (Linux : Ctrl) |
 | Voix | « *OK Khairan, cherche / vérifie / note / résume / annule…* », « *OK Khairan, arrête l'écoute* » (français ou anglais ; mot d'appel et verbes réglables) |
-| Raccourcis | ⌃⌥S démarrer/arrêter · ⌃⌥Espace aparté (maintenir) · ⌃⌥N note rapide · ⌃⌥M marquer ce moment dans les notes · ⌃⌥D dicter une note (maintenir) · ⌃⌥J nouvelle note (Linux : Ctrl+Alt+…, ou `steno-app --toggle / --start / --stop / --aside / --note / --mark / --dictate / --new-note` liés dans les réglages du bureau). Chacun se règle dans Réglages › Audio & transcription avec un enregistreur de touches (Modifier, puis appuyez sur les touches) : une ou deux touches spéciales (⌃ ⌥ ⇧ ⌘) et une autre touche, ou deux appuis sur la même touche spéciale (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` sur macOS), rien d’autre ; deux raccourcis ne peuvent pas avoir la même valeur. Un double appui est surveillé par l’assistant audio, qui voit seulement qu’une touche est enfoncée (jamais les lettres tapées), et seulement si un double appui est réglé : sous macOS il demande l’autorisation Accessibilité, sous Linux il ne fonctionne que dans une session X11 (pas Wayland, même avec XWayland), et sous Windows il n’exige aucune autorisation mais un simple appui sur Alt ouvre encore le menu de l’app active et un simple appui sur Windows ouvre le menu Démarrer. Un raccourci impossible à enregistrer (pris par une autre app, devenu invalide) est signalé une fois par une notification et n’est plus affiché dans le menu. Vous pouvez aussi dicter directement dans une note ouverte avec le bouton « Dicter ici » |
+| Raccourcis | ⌃⌥S démarrer/arrêter · ⌃⌥Espace aparté (maintenir) · ⌃⌥N note rapide · ⌃⌥M marquer ce moment dans les notes · ⌃⌥D dicter une note (maintenir) · ⌃⌥J nouvelle note (Linux : Ctrl+Alt+…, ou `khairan-app --toggle / --start / --stop / --aside / --note / --mark / --dictate / --new-note` liés dans les réglages du bureau). Chacun se règle dans Réglages › Audio & transcription avec un enregistreur de touches (Modifier, puis appuyez sur les touches) : une ou deux touches spéciales (⌃ ⌥ ⇧ ⌘) et une autre touche, ou deux appuis sur la même touche spéciale (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` sur macOS), rien d’autre ; deux raccourcis ne peuvent pas avoir la même valeur. Un double appui est surveillé par l’assistant audio, qui voit seulement qu’une touche est enfoncée (jamais les lettres tapées), et seulement si un double appui est réglé : sous macOS il demande l’autorisation Accessibilité, sous Linux il ne fonctionne que dans une session X11 (pas Wayland, même avec XWayland), et sous Windows il n’exige aucune autorisation mais un simple appui sur Alt ouvre encore le menu de l’app active et un simple appui sur Windows ouvre le menu Démarrer. Un raccourci impossible à enregistrer (pris par une autre app, devenu invalide) est signalé une fois par une notification et n’est plus affiché dans le menu. Vous pouvez aussi dicter directement dans une note ouverte avec le bouton « Dicter ici » |
 | CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno import <dossier ou export Granola.csv> [--project <id ou nom>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <outil>` · `steno listen status | start [--title <titre>] [--project <id ou nom>] | stop` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
 
 `steno ask` ne sort avec 0 que s'il a affiché une réponse : 1 quand il n'y en a pas (échec de
@@ -748,7 +750,7 @@ s'arrête donc là.
 
 Donner à votre agent l'accès à vos notes et à vos réunions, en lecture seule :
 `steno skill install` (ou Réglages → Agent → « Khairan dans votre agent »). Le skill est copié
-dans `~/.claude/skills` et `~/.agents/skills`, et le serveur MCP `steno` est déclaré dans Claude Code, Codex et Gemini CLI ;
+dans `~/.claude/skills` et `~/.agents/skills`, et le serveur MCP `khairan` est déclaré dans Claude Code, Codex et Gemini CLI ;
 relancer la commande répare une déclaration qui pointe encore vers un ancien `steno` (après le
 passage de `make install` au `.deb`, par exemple). Pour OpenCode, ajoutez à la main à sa
 configuration un serveur MCP local qui lance `steno mcp` ([docs/adapters.md](docs/adapters.md)).
@@ -798,8 +800,8 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   note publique pendant qu'il répond : dès qu'une note publique non vide devient confidentielle ou
   est supprimée, une recherche en cours est arrêtée, et les réponses qui peuvent citer une note ne sont plus renvoyées
   à un agent ni rendues par `steno mcp` (vous les voyez toujours).
-- **Tout est stocké localement** : base `~/Library/Application Support/Steno/steno.db` sur
-  macOS, `~/.local/share/Steno/steno.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
+- **Tout est stocké localement** : base `~/Library/Application Support/Khairan/khairan.db` sur
+  macOS, `~/.local/share/Khairan/khairan.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
   le personnaliser : [`docs/files.md`](docs/files.md) (en anglais).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
@@ -920,24 +922,24 @@ I use Khairan, a meeting assistant, to transcribe this meeting and prepare its m
 audio/KhairanAudio/   sidecar Swift : capture Core Audio (process tap de l'app de l'appel,
                      micro HAL), VAD Silero, ASR Parakeet v3 et Canary (FluidAudio),
                      diarisation → JSON lines
-crates/steno-audio-linux/
+crates/khairan-audio-linux/
                      sidecar Rust pour Linux, même protocole : capture PulseAudio / PipeWire
                      (flux de l'app de l'appel, micro), annulation d'écho WebRTC, VAD Silero,
                      ASR Parakeet v3 et Canary (sherpa-onnx), diarisation, calendrier EDS
-crates/steno-audio-windows/
+crates/khairan-audio-windows/
                      sidecar Rust pour Windows (préversion, pas encore essayé sur une vraie
                      machine) : capture WASAPI (processus de l'app de l'appel, micro), même chaîne
-crates/steno-audio-common/
+crates/khairan-audio-common/
                      Rust : la partie de ces sidecars indépendante du système (protocole,
                      modèles, chaîne de traitement, filtres, annulation d'écho, WAV, import)
-crates/steno-core/  Rust : SQLite (WAL + FTS5), file de tâches, mot d'appel, anti-écho,
+crates/khairan-core/  Rust : SQLite (WAL + FTS5), file de tâches, mot d'appel, anti-écho,
                      adaptateurs d'agent, politique lecture seule, compte rendu, contexte
-crates/steno-protocol/
+crates/khairan-protocol/
                      Rust : types du protocole du sidecar, partagés par le cœur et le
                      sidecar Linux
-crates/steno-llm/   assistant de l'IA locale (`steno-llm`, llama.cpp) : rédige les comptes
+crates/khairan-llm/   assistant de l'IA locale (`khairan-llm`, llama.cpp) : rédige les comptes
                      rendus hors ligne, bloc JSON contraint à son schéma
-crates/steno-cli/   CLI `steno` : ask, doctor, init, export, mcp, serve, replay, simulate
+crates/khairan-cli/   CLI `steno` : ask, doctor, init, export, mcp, serve, replay, simulate
 app/src-tauri/       app Tauri 2 (barre de menu, notifications, raccourcis globaux)
 app/ui/              interface Svelte 5 + Vite
 agent/               consignes, procédures et skill de l'agent, politique lecture seule
@@ -970,7 +972,7 @@ protocole du sidecar, schéma de la base) : [`docs/contracts.md`, Compatibility]
 Apple : l'app n'est pas notariée et macOS bloquerait une copie téléchargée. L'installeur vérifie
 d'abord le paquet (son SHA-256 doit figurer dans le `SHA256SUMS` de la release, signé avec la clé
 de publication une fois que le mainteneur a vérifié l'attestation GitHub du paquet), puis le signe
-sur votre Mac avec un certificat créé une fois dans votre trousseau (« Steno Local Signing 2 »),
+sur votre Mac avec un certificat créé une fois dans votre trousseau (« Khairan Local Signing »),
 pour que macOS garde les autorisations micro et audio système d'une mise à jour à l'autre (si ce
 certificat est inutilisable, il signe « ad hoc » et macOS redemande les autorisations après
 chaque mise à jour). Voir
@@ -991,7 +993,7 @@ transmet pas les clés d'API de l'environnement à l'agent : il ne le fait jamai
 facturation à l'usage sans votre accord.
 
 **Windows ?** Pas encore pris en charge : le portage est en cours. Un sidecar audio Windows
-existe (`crates/steno-audio-windows` : capture WASAPI de l'application d'appel et du micro, mêmes
+existe (`crates/khairan-audio-windows` : capture WASAPI de l'application d'appel et du micro, mêmes
 modèles de transcription, détection des appels et de leur titre, annulation d'écho) mais n'a
 pas encore tourné sur une vraie machine. Ce que demande le portage, avec des mesures des
 modèles de transcription sous Windows, est décrit dans

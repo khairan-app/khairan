@@ -4,7 +4,7 @@ name: Release
 # GitHub with prebuilt binaries:
 #   - Steno-X.Y.Z-macos-arm64.tar.gz: Steno.app (with the Swift sidecar) and the `steno` CLI,
 #     ad hoc signed here; the installer re-signs it on the user's Mac with the local
-#     "Steno Local Signing 2" identity (scripts/local-signing.sh), so macOS keeps its permissions;
+#     "Khairan Local Signing" identity (scripts/local-signing.sh), so macOS keeps its permissions;
 #   - steno_X.Y.Z_amd64.deb: the Debian / Ubuntu package, built on the oldest supported system
 #     (Ubuntu 22.04): it runs on systems with the same glibc or a newer one, not an older one;
 #   - Steno-X.Y.Z-windows-x64-setup.exe: the Windows installer, only when the repository variable
@@ -118,19 +118,19 @@ jobs:
           # attestation, like the rest of the archive).
           cp scripts/local-signing.sh dist/pkg/
           # The installer signs with the hardened runtime and these entitlements.
-          cp app/src-tauri/macos/Steno.entitlements dist/pkg/
+          cp app/src-tauri/macos/Khairan.entitlements dist/pkg/
           # License and third-party notices: next to the programs, and inside the app so they
           # stay with the copy the installer puts in /Applications (before signing: the
           # signature seals Contents/Resources).
           cp LICENSE NOTICE.md dist/pkg/
           cp LICENSE NOTICE.md dist/pkg/Khairan.app/Contents/Resources/
           # Ad hoc signature only: the installer signs again on the user's Mac.
-          codesign --force --deep --options runtime --entitlements dist/pkg/Steno.entitlements --sign - dist/pkg/Khairan.app
+          codesign --force --deep --options runtime --entitlements dist/pkg/Khairan.entitlements --sign - dist/pkg/Khairan.app
           # Under the hardened runtime the helpers still start: every library they load is allowed.
           codesign -d -v dist/pkg/Khairan.app 2>&1 | grep -q 'flags=.*runtime' || { echo "::error::no hardened runtime"; exit 1; }
-          dist/pkg/Khairan.app/Contents/MacOS/steno-audio --version
-          dist/pkg/Khairan.app/Contents/MacOS/steno-llm --version
-          tar -C dist/pkg -czf "dist/$FILE" Khairan.app khairan local-signing.sh Steno.entitlements LICENSE NOTICE.md
+          dist/pkg/Khairan.app/Contents/MacOS/khairan-audio --version
+          dist/pkg/Khairan.app/Contents/MacOS/khairan-llm --version
+          tar -C dist/pkg -czf "dist/$FILE" Khairan.app khairan local-signing.sh Khairan.entitlements LICENSE NOTICE.md
           for F in LICENSE NOTICE.md Khairan.app/Contents/Resources/LICENSE Khairan.app/Contents/Resources/NOTICE.md; do
             tar -tzf "dist/$FILE" | grep -qx "$F" || { echo "::error::$F is missing from the archive"; exit 1; }
           done
@@ -188,15 +188,15 @@ jobs:
           mkdir -p dist
           cp target/release/bundle/deb/*.deb "$FILE"
           sudo apt-get install -y "./$FILE"
-          # Every shared library the app and the sidecar link must be found. `steno-app
+          # Every shared library the app and the sidecar link must be found. `khairan-app
           # --version` loads them all and exits before any window starts (no display needed).
-          if ldd /usr/bin/steno-app /usr/bin/steno-audio | grep 'not found'; then
+          if ldd /usr/bin/khairan-app /usr/bin/khairan-audio | grep 'not found'; then
             echo "::error::a shared library is missing: add its package to tauri.conf.json (deb depends)"; exit 1
           fi
           # License and third-party notices (tauri.conf.json, deb files).
-          test -s /usr/share/doc/steno/copyright && test -s /usr/share/doc/steno/NOTICE.md \
+          test -s /usr/share/doc/khairan/copyright && test -s /usr/share/doc/khairan/NOTICE.md \
             || { echo "::error::the package does not install its license and NOTICE.md"; exit 1; }
-          steno-app --version && steno-audio --version && steno-llm --version && khairan --help >/dev/null
+          khairan-app --version && khairan-audio --version && khairan-llm --version && khairan --help >/dev/null
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$FILE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Package declares the glibc it needs and installs on every supported system
@@ -216,13 +216,13 @@ jobs:
           done
           # Bare images of the oldest and newest supported systems: the declared dependencies
           # are enough for the package to install and run. Unlike the runner, they have no -dev
-          # package to hide a missing library: the loader names it and `steno-app` fails.
+          # package to hide a missing library: the loader names it and `khairan-app` fails.
           for IMAGE in ubuntu:22.04 debian:12 ubuntu:24.04 debian:13; do
             echo "::group::$IMAGE"
             docker run --rm -v "$PWD/dist:/dist:ro" -e DEB="/dist/$(basename "$FILE")" "$IMAGE" sh -ec '
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$DEB" >/dev/null
-              steno-app --version && steno-audio --version && steno-llm --version && khairan --help >/dev/null'
+              khairan-app --version && khairan-audio --version && khairan-llm --version && khairan --help >/dev/null'
             echo "::endgroup::"
           done
       - name: Hand the package over to the next job
@@ -278,9 +278,9 @@ jobs:
       # The Makefile's targets (Git Bash), so that the build flags live in one place. `make
       # sidecar` builds crates/khairan-audio-windows with +crt-static and an explicit `--target`
       # (sherpa-onnx's Windows libraries use the static C runtime; the flag stays off the build
-      # scripts and the rest of the workspace) into binaries/steno-audio-<triple>.exe; `make llm`
+      # scripts and the rest of the workspace) into binaries/khairan-audio-<triple>.exe; `make llm`
       # builds the local AI helper for AVX2 CPUs (2013 and later) into
-      # binaries/steno-llm-<triple>.exe.
+      # binaries/khairan-llm-<triple>.exe.
       - name: Build the audio sidecar, the local AI helper and the CLI
         run: |
           make sidecar llm PROFILE=release
@@ -316,15 +316,15 @@ jobs:
           # As install.ps1 and the in-app update run it: silent, per user, no administrator.
           "./$FILE" /S
           DIR="$LOCAL/Programs/Khairan"
-          for F in steno-app.exe steno-audio.exe steno-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md; do
+          for F in khairan-app.exe khairan-audio.exe khairan-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md; do
             test -f "$DIR/$F" || { echo "::error::$F is missing from the installed app ($DIR)"; exit 1; }
             test ! -e "$DATA/$F" || { echo "::error::$F was installed into the data folder ($DATA)"; exit 1; }
           done
-          "$DIR/steno-app.exe" --version && "$DIR/steno-audio.exe" --version && "$DIR/steno-llm.exe" --version
+          "$DIR/khairan-app.exe" --version && "$DIR/khairan-audio.exe" --version && "$DIR/khairan-llm.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
           # Installing again over it (an update) keeps the folder.
           "./$FILE" /S
-          test -f "$DIR/steno-app.exe" && test ! -e "$DATA/steno-app.exe" \
+          test -f "$DIR/khairan-app.exe" && test ! -e "$DATA/khairan-app.exe" \
             || { echo "::error::a second install did not go to $DIR"; exit 1; }
           # Nothing of Sténo may still run here (each `--version` above must exit): a running
           # program keeps its file locked and the uninstaller would leave it. `/FO`, not `//FO`:
@@ -340,8 +340,8 @@ jobs:
           fi
           # The uninstaller copies itself elsewhere and returns at once: wait for it.
           "$DIR/uninstall.exe" /S
-          for _ in $(seq 60); do test -f "$DIR/steno-app.exe" || break; sleep 2; done
-          if test -f "$DIR/steno-app.exe"; then
+          for _ in $(seq 60); do test -f "$DIR/khairan-app.exe" || break; sleep 2; done
+          if test -f "$DIR/khairan-app.exe"; then
             echo "Left in $DIR:"; ls -la "$DIR"
             echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(steno|un_|uninstall|au_)' || true
             echo "::error::the silent uninstall left the app in place"; exit 1

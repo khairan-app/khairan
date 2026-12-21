@@ -38,11 +38,11 @@ pub struct AppState {
     pub core: Core,
 }
 
-/// Sidecar audio : `STENO_SIDECAR` (développement, ex. « steno replay fichier.jsonl »),
-/// sinon `steno-audio` à côté de l'exécutable (Contents/MacOS dans Steno.app, même dossier que
-/// `steno-app` sous Linux), sinon `steno-audio` dans le PATH.
+/// Sidecar audio : `KHAIRAN_SIDECAR` (développement, ex. « steno replay fichier.jsonl »),
+/// sinon `khairan-audio` à côté de l'exécutable (Contents/MacOS dans Khairan.app, même dossier que
+/// `khairan-app` sous Linux), sinon `khairan-audio` dans le PATH.
 fn sidecar_spec() -> SidecarSpec {
-    if let Ok(cmd) = std::env::var("STENO_SIDECAR") {
+    if let Some(cmd) = khairan_core::paths::env_var("SIDECAR") {
         let parts: Vec<String> = cmd.split_whitespace().map(String::from).collect();
         if let Some((p, a)) = parts.split_first() {
             return SidecarSpec { program: p.clone(), args: a.to_vec() };
@@ -50,9 +50,9 @@ fn sidecar_spec() -> SidecarSpec {
     }
     let next_to_exe = std::env::current_exe()
         .ok()
-        .and_then(|e| e.parent().map(|d| d.join(khairan_core::paths::exe_name("steno-audio"))))
+        .and_then(|e| e.parent().map(|d| d.join(khairan_core::paths::exe_name("khairan-audio"))))
         .filter(|p| p.exists());
-    SidecarSpec { program: next_to_exe.map(|p| p.display().to_string()).unwrap_or_else(|| "steno-audio".into()), args: vec![] }
+    SidecarSpec { program: next_to_exe.map(|p| p.display().to_string()).unwrap_or_else(|| "khairan-audio".into()), args: vec![] }
 }
 
 fn init_logs() {
@@ -60,8 +60,8 @@ fn init_logs() {
     let _ = khairan_core::paths::migrate_legacy();
     let dir = khairan_core::paths::logs_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join("steno.log");
-    // Bounded log: above the limit, the previous run's file becomes `steno.log.1`.
+    let path = dir.join("khairan.log");
+    // Bounded log: above the limit, the previous run's file becomes `khairan.log.1`.
     let rotated = khairan_core::paths::rotate_log(&path, khairan_core::paths::LOG_ROTATE_BYTES);
     let file = std::fs::OpenOptions::new().create(true).append(true).open(&path);
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
@@ -74,7 +74,7 @@ fn init_logs() {
         }
     }
     match rotated {
-        Ok(true) => tracing::info!("previous log moved to steno.log.1 (over {} bytes)", khairan_core::paths::LOG_ROTATE_BYTES),
+        Ok(true) => tracing::info!("previous log moved to khairan.log.1 (over {} bytes)", khairan_core::paths::LOG_ROTATE_BYTES),
         Ok(false) => {}
         Err(e) => tracing::warn!("log rotation failed: {e}"),
     }
@@ -91,7 +91,7 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 /// Logs every panic (thread, location, message, call stack) before the previous hook runs. An
-/// app started from Finder or a desktop entry has no terminal: `steno.log` is the only trace
+/// app started from Finder or a desktop entry has no terminal: `khairan.log` is the only trace
 /// left. Nothing else of the program's state is written.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
@@ -394,7 +394,7 @@ struct StartupFailed;
 /// where the log is.
 fn startup_error_message(lang: &str, error: &str, logs_dir: &std::path::Path) -> String {
     let error = &error[..error.floor_char_boundary(STARTUP_ERROR_MAX)];
-    let log = logs_dir.join("steno.log");
+    let log = logs_dir.join("khairan.log");
     let log = log.display();
     tr(
         lang,
@@ -440,7 +440,7 @@ fn startup_failed(app: &tauri::AppHandle, error: &anyhow::Error) {
         .show(move |_| handle.exit(STARTUP_FAILURE_EXIT_CODE));
 }
 
-/// A desktop action that launched the app (`steno-app --toggle`) waits up to
+/// A desktop action that launched the app (`khairan-app --toggle`) waits up to
 /// `COLD_START_POLLS` × `COLD_START_POLL` for the live session.
 const COLD_START_POLLS: u32 = 300;
 const COLD_START_POLL: std::time::Duration = std::time::Duration::from_millis(100);
@@ -499,10 +499,10 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
         // reste discrète dans la barre d'état.
         tray::show_main(app.handle(), None);
     }
-    // Launched to open `.steno` files (Linux: `steno-app <file>`, from the desktop entry).
+    // Launched to open `.steno` files (Linux: `khairan-app <file>`, from the desktop entry).
     let cwd = std::env::current_dir().unwrap_or_default();
     opened::receive(app.handle(), opened::from_args(&args, &cwd));
-    // Premier lancement par un raccourci du bureau (`steno-app --toggle`…) : l'action
+    // Premier lancement par un raccourci du bureau (`khairan-app --toggle`…) : l'action
     // demandée est faite aussi.
     if let Some(action) = action {
         let (handle, c) = (app.handle().clone(), core.clone());
@@ -869,11 +869,11 @@ mod tests {
     #[test]
     fn if_running_is_seen_anywhere_after_the_program_name() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(super::only_if_running(&args(&["steno-app", "--start", "--if-running", "--title=Revue Nova"])));
-        assert!(super::only_if_running(&args(&["steno-app", "--if-running", "--stop"])));
-        assert!(!super::only_if_running(&args(&["steno-app", "--start", "--title=--if-running"])));
+        assert!(super::only_if_running(&args(&["khairan-app", "--start", "--if-running", "--title=Revue Nova"])));
+        assert!(super::only_if_running(&args(&["khairan-app", "--if-running", "--stop"])));
+        assert!(!super::only_if_running(&args(&["khairan-app", "--start", "--title=--if-running"])));
         assert!(!super::only_if_running(&args(&["--if-running", "--toggle"])));
-        assert!(!super::only_if_running(&args(&["steno-app"])));
+        assert!(!super::only_if_running(&args(&["khairan-app"])));
         assert_eq!(super::EXIT_NOT_RUNNING, 3);
     }
 
@@ -1032,8 +1032,8 @@ mod tests {
     fn startup_error_message_has_cause_and_log() {
         let logs = std::path::Path::new("/tmp/steno-home/logs");
         let error = "opening the database: the database was written by a newer version of Khairan";
-        // The log's path as the system writes it (`logs\steno.log` on Windows).
-        let log = logs.join("steno.log").display().to_string();
+        // The log's path as the system writes it (`logs\khairan.log` on Windows).
+        let log = logs.join("khairan.log").display().to_string();
         let fr = super::startup_error_message("fr", error, logs);
         assert!(fr.starts_with("Khairan n'a pas pu démarrer."), "{fr}");
         assert!(fr.contains(error) && fr.contains(&format!("Détails dans le journal : {log}")), "{fr}");

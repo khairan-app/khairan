@@ -25,11 +25,11 @@ fn root() -> PathBuf {
 
 fn steno(home: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_khairan"));
-    c.env("STENO_HOME", home)
+    c.env("KHAIRAN_HOME", home)
         .env("PATH", fake_bin::path())
         .env_remove("ANTHROPIC_API_KEY")
         .env("RUST_LOG", "warn")
-        .env("STENO_SERVE_TOKEN", TOKEN)
+        .env("KHAIRAN_SERVE_TOKEN", TOKEN)
         .env("LANGUAGE", "fr");
     c
 }
@@ -164,9 +164,11 @@ fn texts(v: &Value, field: &str) -> Vec<String> {
 fn check_folder(name: &str, folder: &Path, latest: i64) {
     let dir = tempfile::Builder::new().prefix("steno-data-folder-").tempdir().unwrap();
     let home = dir.path();
-    let db = home.join("steno.db");
-    std::fs::copy(folder.join("steno.db"), &db).unwrap();
-    let old = user_version(&db);
+    // Released as `steno.db` before the rename (Sténo 1.x): the core renames it to `khairan.db`.
+    let released = ["khairan.db", "steno.db"].into_iter().map(|f| folder.join(f)).find(|f| f.exists()).unwrap();
+    let copy = home.join(released.file_name().unwrap());
+    std::fs::copy(&released, &copy).unwrap();
+    let old = user_version(&copy);
     assert!(old > 0 && old <= latest, "{name}: schema {old}");
 
     {
@@ -219,7 +221,7 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
         // The project, from the version that brought projects.
         let projects = api.call("list_projects", serde_json::json!({}));
         let had_table = |table: &str| {
-            rusqlite::Connection::open(folder.join("steno.db"))
+            rusqlite::Connection::open(&released)
                 .unwrap()
                 .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |r| r.get::<_, i64>(0))
                 .unwrap()
@@ -302,11 +304,14 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
         assert_eq!(s["updates"]["check"], false, "{name}: {}", s["updates"]);
     }
 
-    // Every migration ran, to the same schema as a new install, on a sound database.
+    // Every migration ran, to the same schema as a new install, on a sound database, now named
+    // `khairan.db`.
+    let db = home.join("khairan.db");
+    assert!(!home.join("steno.db").exists(), "{name}: the database keeps its former name");
     assert_eq!(user_version(&db), latest, "{name}");
     let fresh = tempfile::Builder::new().prefix("steno-data-folder-fresh-").tempdir().unwrap();
     assert!(steno(fresh.path()).arg("meetings").output().unwrap().status.success());
-    let new_install = schema(&fresh.path().join("steno.db"));
+    let new_install = schema(&fresh.path().join("khairan.db"));
     assert!(new_install.contains_key("table meetings"), "{new_install:?}");
     assert_eq!(schema(&db), new_install, "{name}: the migrated schema differs from a new install's");
     let c = rusqlite::Connection::open(&db).unwrap();

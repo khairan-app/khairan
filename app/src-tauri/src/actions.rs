@@ -1,5 +1,5 @@
 //! Outcome of the actions started outside the windows: the menu bar menu, the global shortcuts
-//! and the desktop actions (`steno-app --toggle`…). The windows show a failure in a toast; these
+//! and the desktop actions (`khairan-app --toggle`…). The windows show a failure in a toast; these
 //! entry points have no screen, so a failure becomes a system notification. In both cases the
 //! menu is then put back in line with the core: the toolkit toggles a check item itself when it
 //! is clicked, even when the core refuses the change.

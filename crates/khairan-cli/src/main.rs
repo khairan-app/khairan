@@ -329,7 +329,7 @@ enum Cmd {
         exit: bool,
     },
     /// Replays a sample file through the whole pipeline (no app) and waits for the summary.
-    /// Development only: refuses to run without `STENO_HOME` (see `make simulate`).
+    /// Development only: refuses to run without `KHAIRAN_HOME` (see `make simulate`).
     #[command(hide = true)]
     Simulate {
         /// The sample file (`.jsonl`).
@@ -405,10 +405,10 @@ enum SettingsCmd {
     Show,
 }
 
-/// The audio sidecar a recording import runs: `STENO_SIDECAR` (a command line), else the one installed
+/// The audio sidecar a recording import runs: `KHAIRAN_SIDECAR` (a command line), else the one installed
 /// next to this program, by `make install`, in the macOS app, or in the PATH.
 fn recording_sidecar() -> Option<SidecarSpec> {
-    if let Ok(cmd) = std::env::var("STENO_SIDECAR") {
+    if let Some(cmd) = khairan_core::paths::env_var("SIDECAR") {
         let parts: Vec<String> = cmd.split_whitespace().map(String::from).collect();
         return parts.split_first().map(|(p, a)| SidecarSpec { program: p.clone(), args: a.to_vec() });
     }
@@ -1292,8 +1292,8 @@ async fn run() -> Result<ExitCode> {
         }
         Cmd::Simulate { file, speed, timeout } => simulate(file, speed, timeout).await?,
         Cmd::Serve { port, ui } => {
-            // Sidecar : STENO_SIDECAR (ex. « steno replay fichier.jsonl --speed 20 »), sinon aucun.
-            let spec = std::env::var("STENO_SIDECAR").ok().and_then(|c| {
+            // Sidecar : KHAIRAN_SIDECAR (ex. « steno replay fichier.jsonl --speed 20 »), sinon aucun.
+            let spec = khairan_core::paths::env_var("SIDECAR").and_then(|c| {
                 let parts: Vec<String> = c.split_whitespace().map(String::from).collect();
                 parts.split_first().map(|(p, a)| SidecarSpec { program: p.clone(), args: a.to_vec() })
             });
@@ -1571,7 +1571,7 @@ fn delete_meetings(core: &Core, ids: &[String], yes: bool) -> Result<ExitCode> {
                 SkipReason::Live => tr("en cours d'écoute", "being listened to"),
                 SkipReason::Planned => tr("prévue, pas encore eu lieu", "planned, not taken place yet"),
                 SkipReason::NotFound => tr("introuvable", "not found"),
-                SkipReason::Failed => tr("échec de la suppression (voir steno.log)", "deletion failed (see steno.log)"),
+                SkipReason::Failed => tr("échec de la suppression (voir khairan.log)", "deletion failed (see khairan.log)"),
             };
             outln!("  {}  {}  ({why})", one_line(s.title.as_deref().unwrap_or("—")), s.id)?;
         }
@@ -1672,21 +1672,21 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
 /// Pipeline complet sans app : replay → réunion → demandes → compte rendu.
 async fn simulate(file: PathBuf, speed: f64, timeout: u64) -> Result<()> {
     // The made-up meeting must never land in the user's real history nor reach their agent.
-    if std::env::var_os("STENO_HOME").is_none_or(|h| h.is_empty()) {
+    if khairan_core::paths::env_var_os("HOME").is_none() {
         // The user's settings are not read on purpose: the system language.
         let lang = khairan_core::settings::Settings::default().lang();
         bail!(
             "{}",
             khairan_core::i18n::tr(
                 lang,
-                "steno simulate rejoue une réunion inventée dans tout le pipeline : sans STENO_HOME, elle irait dans \
+                "steno simulate rejoue une réunion inventée dans tout le pipeline : sans KHAIRAN_HOME, elle irait dans \
                  vos vraies données (historique, recherche) et votre agent en rédigerait le compte rendu. Lancez-la \
                  avec `make simulate` (dossier .dev-home du dépôt, faux agent de fixtures/fake-bin) ou fixez \
-                 STENO_HOME vers un dossier de test.",
-                "steno simulate replays a made-up meeting through the whole pipeline: without STENO_HOME it would land \
+                 KHAIRAN_HOME vers un dossier de test.",
+                "steno simulate replays a made-up meeting through the whole pipeline: without KHAIRAN_HOME it would land \
                  in your real data (history, search) and your agent would write its summary. Run it with \
                  `make simulate` (the repository's .dev-home folder, fake agent from fixtures/fake-bin) or set \
-                 STENO_HOME to a test folder.",
+                 KHAIRAN_HOME to a test folder.",
             )
         );
     }

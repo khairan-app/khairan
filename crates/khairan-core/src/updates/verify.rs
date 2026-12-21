@@ -2,13 +2,9 @@
 
 use super::*;
 
-/// Dossier des sources : `STENO_SOURCE_DIR`, sinon le clone dans lequel ce binaire a été compilé.
+/// Dossier des sources : `KHAIRAN_SOURCE_DIR`, sinon le clone dans lequel ce binaire a été compilé.
 pub(crate) fn source_dir() -> Option<PathBuf> {
-    let dir = std::env::var("STENO_SOURCE_DIR")
-        .ok()
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let dir = crate::paths::env_var("SOURCE_DIR").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let dir = dir.canonicalize().ok()?;
     (dir.join(".git").exists() && dir.join("Makefile").exists()).then_some(dir)
 }

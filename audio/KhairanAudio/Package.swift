@@ -1,6 +1,6 @@
 // swift-tools-version:5.10
 //
-// steno-audio : sidecar audio de Khairan (capture micro + process tap des apps de visio, VAD, ASR).
+// khairan-audio : sidecar audio de Khairan (capture micro + process tap des apps de visio, VAD, ASR).
 // Voir README.md pour la compilation et l'intégration comme `externalBin` Tauri.
 
 import PackageDescription
@@ -13,7 +13,7 @@ let package = Package(
         .macOS("14.2"),
     ],
     products: [
-        .executable(name: "steno-audio", targets: ["KhairanAudio"]),
+        .executable(name: "khairan-audio", targets: ["KhairanAudio"]),
     ],
     dependencies: [
         // FluidAudio (Apache 2.0): Parakeet TDT v3, Silero VAD, offline diarization.

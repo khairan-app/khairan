@@ -11,7 +11,7 @@
 //! Never for a confidential meeting or project; deleted with the meeting, by the transcript
 //! retention, when the meeting becomes confidential and by « Supprimer l'audio ». Never part of an
 //! export, a `.steno` file or the MCP server: only the interface reads it, through
-//! [`Core::meeting_audio_chunk`] (the Tauri app's `stenoaudio:` scheme, and `steno serve`'s
+//! [`Core::meeting_audio_chunk`] (the Tauri app's `khairanaudio:` scheme, and `steno serve`'s
 //! token-protected `/api/audio/<id>`).
 
 use crate::core::{Core, Inner};
@@ -533,7 +533,7 @@ impl Core {
     }
 
     /// A piece of the meeting's kept audio, for the interface's player only (the Tauri app's
-    /// `stenoaudio:` scheme, `steno serve`'s `/api/audio/<id>`): `range` is the request's `Range`
+    /// `khairanaudio:` scheme, `steno serve`'s `/api/audio/<id>`): `range` is the request's `Range`
     /// header. `None` when the meeting keeps no audio, or is confidential.
     pub fn meeting_audio_chunk(&self, id: &str, range: Option<&str>) -> Result<Option<AudioChunk>> {
         let Some(row) = self.inner.db.meeting_audio(id)? else { return Ok(None) };

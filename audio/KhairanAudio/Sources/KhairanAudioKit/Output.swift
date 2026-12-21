@@ -106,7 +106,7 @@ enum Log {
     static func error(_ message: @autoclosure () -> String) { write("ERROR", message()) }
 
     private static func write(_ level: String, _ message: String) {
-        let line = "[steno-audio] \(level) \(message)\n"
+        let line = "[khairan-audio] \(level) \(message)\n"
         lock.lock()
         defer { lock.unlock() }
         fputs(line, stderr)

@@ -7,7 +7,7 @@
 //! - sinon, **version précompilée** : `scripts/install.sh` (embarqué dans ce binaire, donc la
 //!   version installée, déjà vérifiée) télécharge le paquet de la release, vérifie son
 //!   attestation GitHub (dépôt, workflow de release, tag) et l'installe ; sur macOS, l'app est
-//!   signée sur place avec l'identité locale « Steno Local Signing 2 ».
+//!   signée sur place avec l'identité locale « Khairan Local Signing ».
 //!   On Windows, the core downloads and verifies the NSIS installer itself, and runs it once the
 //!   app has quit (`updates/windows.rs`).
 //!
@@ -221,7 +221,7 @@ fn fetch_latest_of(repo: &str) -> Result<Option<Release>> {
     let curl = crate::paths::resolve_program("curl");
     let out = crate::paths::command(curl.context("curl introuvable")?)
         .args(["-sS", "-L", "--proto-redir", "=https", "--max-redirs", "3", "--max-time", "20", "-w", "\n%{http_code}"])
-        .args(["-H", "Accept: application/vnd.github+json", "-H", "User-Agent: steno-updater"])
+        .args(["-H", "Accept: application/vnd.github+json", "-H", "User-Agent: khairan-updater"])
         .arg(&url)
         .output()
         .context("curl introuvable")?;

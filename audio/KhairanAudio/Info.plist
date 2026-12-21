@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Info.plist d'exemple pour steno-audio.
+  Info.plist d'exemple pour khairan-audio.
 
   - Il est embarqué dans le binaire du sidecar (section __TEXT,__info_plist, voir Package.swift).
   - Les deux clés NS…UsageDescription doivent AUSSI figurer dans l'Info.plist de Khairan.app

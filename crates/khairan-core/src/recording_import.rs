@@ -43,17 +43,19 @@ pub fn is_recording_path(path: &std::path::Path) -> bool {
 pub fn installed_sidecar() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = vec![];
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.canonicalize().ok()).as_deref().and_then(std::path::Path::parent) {
-        candidates.push(dir.join(crate::paths::exe_name("steno-audio")));
+        candidates.push(dir.join(crate::paths::exe_name("khairan-audio")));
     }
     let home = crate::paths::home();
+    candidates.push(home.join(".local/lib/khairan").join(crate::paths::exe_name("khairan-audio")));
+    // Installs made before the rename (Sténo 1.x).
     candidates.push(home.join(".local/lib/steno").join(crate::paths::exe_name("steno-audio")));
     if cfg!(target_os = "macos") {
-        candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/steno-audio"));
-        candidates.push(home.join("Applications/Khairan.app/Contents/MacOS/steno-audio"));
+        candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/khairan-audio"));
+        candidates.push(home.join("Applications/Khairan.app/Contents/MacOS/khairan-audio"));
         candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-audio"));
         candidates.push(home.join("Applications/Steno.app/Contents/MacOS/steno-audio"));
     }
-    if let Ok(p) = crate::paths::resolve_program("steno-audio") {
+    if let Ok(p) = crate::paths::resolve_program("khairan-audio") {
         candidates.push(p);
     }
     candidates.into_iter().find(|p| p.is_file())

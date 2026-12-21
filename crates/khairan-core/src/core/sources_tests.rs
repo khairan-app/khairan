@@ -85,7 +85,7 @@ fn a_sentence_marked_as_an_echo_or_deleted_is_left_out() {
 fn an_unmigrated_read_only_database_still_lists() {
     use rusqlite_migration::{M, Migrations};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     {
         let mut conn = rusqlite::Connection::open(&path).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();

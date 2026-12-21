@@ -28,9 +28,9 @@ function selectedProjects(): Set<string> {
 }
 const wanted = selectedProjects();
 
-// Dossier STENO_HOME neuf par serveur, créé une seule fois (les workers héritent de l'environnement).
+// Dossier KHAIRAN_HOME neuf par serveur, créé une seule fois (les workers héritent de l'environnement).
 function freshHome(key: string): string {
-  const v = `STENO_E2E_HOME_${key.toUpperCase()}`;
+  const v = `KHAIRAN_E2E_HOME_${key.toUpperCase()}`;
   if (!process.env[v]) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `steno-e2e-${key}-`));
     process.env[v] = dir;
@@ -50,19 +50,19 @@ function removeOnExit(dir: string) {
 // API token of the `steno serve` instances (`X-Steno-Token`), drawn once: the workers inherit
 // it from the environment. Playwright adds it to every request of the page, the event stream
 // and `page.request` included.
-process.env.STENO_E2E_TOKEN ??= crypto.randomBytes(24).toString('hex');
-const TOKEN = process.env.STENO_E2E_TOKEN;
+process.env.KHAIRAN_E2E_TOKEN ??= crypto.randomBytes(24).toString('hex');
+const TOKEN = process.env.KHAIRAN_E2E_TOKEN;
 const withToken = { extraHTTPHeaders: { 'X-Steno-Token': TOKEN } };
 
 function stenoServer(key: keyof typeof PORTS, fixture: string, speed: number) {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
-    STENO_HOME: freshHome(key),
+    KHAIRAN_HOME: freshHome(key),
     // Same language as the browser (`locale: 'fr-FR'`), whatever the computer's.
     LANGUAGE: 'fr',
     PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH ?? ''}`,
-    STENO_SIDECAR: `${STENO} replay ${fixture} --speed ${speed}`,
-    STENO_SERVE_TOKEN: TOKEN,
+    KHAIRAN_SIDECAR: `${STENO} replay ${fixture} --speed ${speed}`,
+    KHAIRAN_SERVE_TOKEN: TOKEN,
   };
   return {
     command: `"${STENO}" serve --port ${PORTS[key]} --ui "${path.join(UI, 'dist')}"`,

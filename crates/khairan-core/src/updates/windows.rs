@@ -114,7 +114,7 @@ fn download(url: &str, dest: &Path, max: u64, log: &mut std::fs::File) -> Result
     let curl = crate::paths::resolve_program("curl").ok().context("curl introuvable")?;
     let out = crate::paths::command(curl)
         .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--max-time", "1800"])
-        .args(["--max-filesize", &max.to_string(), "-H", "User-Agent: steno-updater", "-o"])
+        .args(["--max-filesize", &max.to_string(), "-H", "User-Agent: khairan-updater", "-o"])
         .arg(dest)
         .arg(url)
         .stdin(std::process::Stdio::null())

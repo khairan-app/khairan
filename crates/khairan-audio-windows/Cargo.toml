@@ -15,7 +15,7 @@ description = "Khairan — Windows audio sidecar (WASAPI capture of the call app
 path = "src/lib.rs"
 
 [[bin]]
-name = "steno-audio-windows"
+name = "khairan-audio-windows"
 path = "src/main.rs"
 # Same name as the library: only the library is documented.
 doc = false

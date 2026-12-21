@@ -1,12 +1,12 @@
-//! `steno-llm`: Sténo's local language model helper. It writes a meeting summary (or any
+//! `khairan-llm`: Sténo's local language model helper. It writes a meeting summary (or any
 //! text the core asks for) with a GGUF model through llama.cpp, entirely offline: no network
 //! access, no tool, prompt in, text out. The core starts it as a separate process
 //! (`agents/local.rs`), so a crash or an out-of-memory error never takes the app down.
 //!
 //! ```text
-//! steno-llm generate --model <file.gguf> --job <job.json|->   answer on stdout, events on stderr
-//! steno-llm info [--model <file.gguf>]                      JSON: GPU offload, threads, model
-//! steno-llm --version
+//! khairan-llm generate --model <file.gguf> --job <job.json|->   answer on stdout, events on stderr
+//! khairan-llm info [--model <file.gguf>]                      JSON: GPU offload, threads, model
+//! khairan-llm --version
 //! ```
 //!
 //! Exit codes: 0 done, 3 the request does not fit in the context window, 1 any other failure.
@@ -18,7 +18,7 @@ use anyhow::{Context, Result};
 use std::path::PathBuf;
 
 fn usage() -> &'static str {
-    "usage: steno-llm generate --model <file.gguf> --job <job.json> | steno-llm info [--model <file.gguf>] | steno-llm --version"
+    "usage: khairan-llm generate --model <file.gguf> --job <job.json> | khairan-llm info [--model <file.gguf>] | khairan-llm --version"
 }
 
 /// Value following `flag` in `args`.
@@ -29,7 +29,7 @@ fn flag(args: &[String], name: &str) -> Option<PathBuf> {
 fn run(args: &[String]) -> Result<i32> {
     match args.first().map(String::as_str) {
         Some("--version" | "-V") => {
-            println!("steno-llm {}", env!("CARGO_PKG_VERSION"));
+            println!("khairan-llm {}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
         Some("generate") => {

@@ -1,6 +1,6 @@
-//! steno-audio for Windows: Sténo's audio sidecar. Captures the microphone and the call apps'
+//! khairan-audio for Windows: Sténo's audio sidecar. Captures the microphone and the call apps'
 //! sound with WASAPI (process loopback per app, process tree included), then the shared
-//! pipeline of `steno-audio-common`: VAD, Parakeet transcription (sherpa-onnx), diarization and
+//! pipeline of `khairan-audio-common`: VAD, Parakeet transcription (sherpa-onnx), diarization and
 //! end-of-meeting retranscription. Same JSON lines protocol as the macOS and Linux sidecars
 //! (docs/contracts.md §2); logs on stderr only.
 //!
@@ -44,33 +44,33 @@ mod cli {
 
     use khairan_audio_common::protocol::{self, WatchedApp};
 
-    const USAGE: &str = "steno-audio {VERSION} (Windows): Sténo's audio sidecar
+    const USAGE: &str = "khairan-audio {VERSION} (Windows): Sténo's audio sidecar
 
 Usage:
-  steno-audio                                   protocol mode (JSON lines on stdin/stdout)
-  steno-audio --spike-record <seconds> <folder> [--apps teams,slack]
+  khairan-audio                                 protocol mode (JSON lines on stdin/stdout)
+  khairan-audio --spike-record <seconds> <folder> [--apps teams,slack]
                                                  records me.wav and them.wav (microphone, apps' sound)
-  steno-audio --spike-transcribe <file.wav>     transcribes a file, time per sentence
-  steno-audio --list-audio-processes [--apps teams,slack]
+  khairan-audio --spike-transcribe <file.wav>   transcribes a file, time per sentence
+  khairan-audio --list-audio-processes [--apps teams,slack]
                                                  the apps' root processes and the playing audio sessions
-  steno-audio --list-calls [--apps teams,slack] the processes recording a microphone, the apps in a call,
+  khairan-audio --list-calls [--apps teams,slack] the processes recording a microphone, the apps in a call,
                                                  their windows and the call title found (all known apps
                                                  by default)
-  steno-audio --list-devices                    microphones and outputs with their id
+  khairan-audio --list-devices                  microphones and outputs with their id
                                                  (values of input_device / set_input / play)
-  steno-audio --prefetch-models                 downloads and prepares the models
-  steno-audio --version
+  khairan-audio --prefetch-models               downloads and prepares the models
+  khairan-audio --version
 
 Apps known to --apps: {APPS} (default: teams).
 In protocol mode, the list of apps comes from the core (watch command).
 
-Environment variables:
-  STENO_TAP_MODE=global   captures everything the default output plays instead of the call apps
-  STENO_VAD=energy        energy VAD instead of Silero
-  STENO_MODELS_DIR=<dir>  models folder (otherwise $STENO_HOME/models or %LOCALAPPDATA%\\Steno\\models)
-  STENO_PRELOAD_MODELS=1  loads the transcription model at launch
-  STENO_MODELS_OFFLINE=1  never downloads a model: a missing one fails at once (tests)
-  STENO_AUDIO_DEBUG=1     detailed logs on stderr";
+Environment variables (the former KHAIRAN_… names are still read):
+  KHAIRAN_TAP_MODE=global captures everything the default output plays instead of the call apps
+  KHAIRAN_VAD=energy      energy VAD instead of Silero
+  KHAIRAN_MODELS_DIR=<dir>  models folder (otherwise $KHAIRAN_HOME/models or %LOCALAPPDATA%\\Khairan\\models)
+  KHAIRAN_PRELOAD_MODELS=1  loads the transcription model at launch
+  KHAIRAN_MODELS_OFFLINE=1  never downloads a model: a missing one fails at once (tests)
+  KHAIRAN_AUDIO_DEBUG=1   detailed logs on stderr";
 
     fn catalog_ids() -> String {
         WatchedApp::catalog().iter().map(|a| a.id.clone()).collect::<Vec<_>>().join(", ")

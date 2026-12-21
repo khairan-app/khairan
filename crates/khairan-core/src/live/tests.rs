@@ -966,7 +966,7 @@ async fn crashed_meeting_without_segments_ends_at_started_at_and_respects_close_
 #[tokio::test]
 async fn crashed_meeting_keeps_its_notes() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     let open = || crate::core::Core::new(crate::db::Db::open(&path).unwrap(), Default::default()).unwrap();
     let core = open();
     let (m, cache) = insert_crashed_meeting(&core, true, false);
@@ -1120,7 +1120,7 @@ async fn a_new_meeting_resets_the_session_aside_state() {
     assert!(!core.db().segments(&m.id, true, true).unwrap()[0].private);
 }
 
-/// The `steno-app --aside` toggle flips the session's own flag, during a meeting only.
+/// The `khairan-app --aside` toggle flips the session's own flag, during a meeting only.
 #[tokio::test]
 async fn toggle_aside_flips_the_session_flag_during_a_meeting() {
     let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
@@ -1584,7 +1584,7 @@ async fn call_detected_notification_follows_the_interface_language() {
             }
         }
         core.save_settings(s).unwrap();
-        let shortcuts = crate::permissions::AppShortcuts { global: true, command: "steno-app".into() };
+        let shortcuts = crate::permissions::AppShortcuts { global: true, command: "khairan-app".into() };
         crate::permissions::record_app_shortcuts(&core.inner.db, &shortcuts).unwrap();
         let mut session = Session::new(core.inner.clone(), false);
         let mut events = core.subscribe();
@@ -1614,7 +1614,7 @@ async fn call_detected_notification_names_the_shortcut_only_when_it_works() {
         }
         core.save_settings(s).unwrap();
         if let Some(global) = recorded {
-            let shortcuts = crate::permissions::AppShortcuts { global, command: "steno-app".into() };
+            let shortcuts = crate::permissions::AppShortcuts { global, command: "khairan-app".into() };
             crate::permissions::record_app_shortcuts(&core.inner.db, &shortcuts).unwrap();
         }
         let mut session = Session::new(core.inner.clone(), false);

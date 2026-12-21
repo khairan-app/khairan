@@ -1,10 +1,10 @@
-//! steno-audio (Linux) — sidecar audio de Sténo : capture du micro et du son des apps de visio
+//! khairan-audio (Linux) — sidecar audio de Sténo : capture du micro et du son des apps de visio
 //! (PulseAudio / PipeWire), VAD, transcription Parakeet (sherpa-onnx), diarisation et
 //! retranscription de fin de réunion. Même protocole JSON lines que le sidecar Swift de macOS
 //! (docs/contracts.md §2). Journaux sur stderr uniquement.
 //!
 //! The system-independent code (protocol, models, pipeline, filters, WAV, recording import, echo
-//! cancellation, pure call heuristics) is in `steno-audio-common`; this crate keeps what depends
+//! cancellation, pure call heuristics) is in `khairan-audio-common`; this crate keeps what depends
 //! on Linux: PulseAudio / PipeWire, `/proc`, X11 and the Evolution calendar.
 
 // Linux only: sound server, processes, windows, calendar.
@@ -29,7 +29,7 @@ mod x11;
 
 #[cfg(not(target_os = "linux"))]
 fn main() {
-    eprintln!("steno-audio (Linux) : sur macOS, utilisez le sidecar Swift (audio/KhairanAudio).");
+    eprintln!("khairan-audio (Linux) : sur macOS, utilisez le sidecar Swift (audio/KhairanAudio).");
     std::process::exit(2);
 }
 
@@ -45,31 +45,31 @@ mod linux {
 
     use khairan_audio_common::protocol::{self, WatchedApp};
 
-    const USAGE: &str = "steno-audio {VERSION} (Linux) — sidecar audio de Sténo
+    const USAGE: &str = "khairan-audio {VERSION} (Linux) — sidecar audio de Sténo
 
 Usage :
-  steno-audio                                   mode protocole (JSON lines sur stdin/stdout)
-  steno-audio --spike-record <secondes> <dossier> [--apps teams,slack]
+  khairan-audio                                 mode protocole (JSON lines sur stdin/stdout)
+  khairan-audio --spike-record <secondes> <dossier> [--apps teams,slack]
                                                  enregistre me.wav et them.wav (micro et son des apps)
-  steno-audio --spike-transcribe <fichier.wav>  transcrit un fichier, temps par phrase
-  steno-audio --list-audio-processes [--apps teams,slack]
+  khairan-audio --spike-transcribe <fichier.wav>  transcrit un fichier, temps par phrase
+  khairan-audio --list-audio-processes [--apps teams,slack]
                                                  liste les flux audio des applications et l'app reconnue
-  steno-audio --list-devices                    liste les micros et sorties avec leur identifiant
+  khairan-audio --list-devices                  liste les micros et sorties avec leur identifiant
                                                  (valeurs de input_device / set_input / play)
-  steno-audio --prefetch-models                 télécharge et prépare les modèles (make install)
-  steno-audio --version
+  khairan-audio --prefetch-models               télécharge et prépare les modèles (make install)
+  khairan-audio --version
 
 Apps connues de --apps : {APPS} (par défaut : teams).
 En mode protocole, la liste des apps vient du cœur (commande watch).
 
-Variables d'environnement :
-  STENO_TAP_MODE=global   capte tout le son de la sortie par défaut au lieu des apps de visio
-  STENO_VAD=energy        VAD par énergie au lieu de Silero
-  STENO_AEC=0             sans annulation d'écho sur le micro
-  STENO_MODELS_DIR=<dir>  dossier des modèles (sinon $STENO_HOME/models ou ~/.local/share/Steno/models)
-  STENO_PRELOAD_MODELS=1  charge le modèle de transcription dès le lancement
-  STENO_MODELS_OFFLINE=1  never downloads a model: a missing one fails at once (tests)
-  STENO_AUDIO_DEBUG=1     journaux détaillés sur stderr";
+Variables d'environnement (les anciens noms KHAIRAN_… restent lus) :
+  KHAIRAN_TAP_MODE=global capte tout le son de la sortie par défaut au lieu des apps de visio
+  KHAIRAN_VAD=energy      VAD par énergie au lieu de Silero
+  KHAIRAN_AEC=0           sans annulation d'écho sur le micro
+  KHAIRAN_MODELS_DIR=<dir>  dossier des modèles (sinon $KHAIRAN_HOME/models ou ~/.local/share/Khairan/models)
+  KHAIRAN_PRELOAD_MODELS=1  charge le modèle de transcription dès le lancement
+  KHAIRAN_MODELS_OFFLINE=1  never downloads a model: a missing one fails at once (tests)
+  KHAIRAN_AUDIO_DEBUG=1   journaux détaillés sur stderr";
 
     fn usage() -> String {
         USAGE

@@ -23,11 +23,11 @@ const NO_AGENT_PATH: &str = if cfg!(windows) { r"C:\Windows\System32" } else { "
 
 fn steno(home: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_khairan"));
-    c.env("STENO_HOME", home)
+    c.env("KHAIRAN_HOME", home)
         .env("PATH", fake_bin::path())
         .env_remove("ANTHROPIC_API_KEY")
         .env("RUST_LOG", "warn")
-        .env("STENO_SERVE_TOKEN", TOKEN);
+        .env("KHAIRAN_SERVE_TOKEN", TOKEN);
     // French unless a test saves another language: the machine's language does not matter
     // (`LANGUAGE` comes first on Linux and macOS alike).
     c.env("LANGUAGE", "fr");
@@ -155,7 +155,7 @@ fn export_markdown_sans_apartes() {
     assert!(!md.contains("entretien annuel"));
 }
 
-/// A meeting shared as a `.steno` file and imported on another install (another `STENO_HOME`): its
+/// A meeting shared as a `.steno` file and imported on another install (another `KHAIRAN_HOME`): its
 /// summary and public transcript arrive, its asides never; importing it again changes nothing.
 #[test]
 fn steno_file_to_another_install() {
@@ -287,7 +287,7 @@ fn project_steno_file_to_another_install() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let secret = "2026-11-24-1500-synthetic-budget";
     {
-        let db = khairan_core::db::Db::open(&sender.join("steno.db")).unwrap();
+        let db = khairan_core::db::Db::open(&sender.join("khairan.db")).unwrap();
         db.insert_meeting(&khairan_core::model::Meeting {
             id: secret.into(),
             title: Some("Synthetic budget review".into()),
@@ -304,7 +304,7 @@ fn project_steno_file_to_another_install() {
         })
         .unwrap();
         // The CLI makes no project: one written as the app would.
-        let c = rusqlite::Connection::open(sender.join("steno.db")).unwrap();
+        let c = rusqlite::Connection::open(sender.join("khairan.db")).unwrap();
         c.execute(
             "INSERT INTO projects (id, name, context, correlation, created_at) \
              VALUES (1, 'Synthetic project', 'Base context of the synthetic project.', 'auto', '2026-11-24T09:00:00+01:00')",
@@ -342,7 +342,7 @@ fn project_steno_file_to_another_install() {
     let imported = list.split_whitespace().last().unwrap().to_string();
     let md = String::from_utf8_lossy(&steno(&other).args(["export", &imported]).output().unwrap().stdout).to_string();
     assert!(md.contains("verrou de créneau") && !md.contains("entretien annuel"), "transcript without the asides: {md}");
-    let db = rusqlite::Connection::open(other.join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(other.join("khairan.db")).unwrap();
     let (name, context, correlation): (String, String, Option<String>) = db
         .query_row("SELECT name, context, correlation FROM projects WHERE id = ?1", [&project], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .unwrap();
@@ -379,7 +379,7 @@ fn steno_file_merged_into_a_meeting_of_another_install() {
     // The recipient's own recording of the daily: a sentence the daily has too, and one of its own,
     // at the times the daily was recorded (a sentence is matched by the wall clock).
     let (started_at, ended_at, said_at): (String, Option<String>, String) = {
-        let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+        let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
         let (started_at, ended_at) =
             db.query_row("SELECT started_at, ended_at FROM meetings WHERE id = ?1", [&id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         let said_at = db
@@ -393,7 +393,7 @@ fn steno_file_merged_into_a_meeting_of_another_install() {
     std::fs::create_dir_all(&other).unwrap();
     let target = "2026-11-26-1030-synthetic-daily";
     {
-        let db = khairan_core::db::Db::open(&other.join("steno.db")).unwrap();
+        let db = khairan_core::db::Db::open(&other.join("khairan.db")).unwrap();
         db.insert_meeting(&khairan_core::model::Meeting {
             id: target.into(),
             title: Some("Synthetic daily".into()),
@@ -453,7 +453,7 @@ fn steno_file_merged_into_a_meeting_of_another_install() {
     assert!(txt.contains("verrou de créneau") && txt.contains("Je note les points de chacun"), "{txt}");
     assert_eq!(txt.matches("on commence la daily").count(), 1, "the sentence on both sides once: {txt}");
     assert!(!txt.contains("entretien annuel"), "asides are never shared");
-    let db = rusqlite::Connection::open(other.join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(other.join("khairan.db")).unwrap();
     let queued: i64 = db
         .query_row("SELECT COUNT(*) FROM jobs WHERE type = 'report' AND meeting_id = ?1 AND status = 'pending'", [target], |r| r.get(0))
         .unwrap();
@@ -505,7 +505,7 @@ fn selection_archive_to_another_install() {
     let secret = "2026-11-24-1500-synthetic-budget";
     let retro = "2026-11-24-1600-synthetic-retro";
     {
-        let db = khairan_core::db::Db::open(&sender.join("steno.db")).unwrap();
+        let db = khairan_core::db::Db::open(&sender.join("khairan.db")).unwrap();
         for (id, title, confidential) in [(secret, "Synthetic budget review", true), (retro, "Synthetic retro", false)] {
             db.insert_meeting(&khairan_core::model::Meeting {
                 id: id.into(),
@@ -523,7 +523,7 @@ fn selection_archive_to_another_install() {
             })
             .unwrap();
         }
-        let c = rusqlite::Connection::open(sender.join("steno.db")).unwrap();
+        let c = rusqlite::Connection::open(sender.join("khairan.db")).unwrap();
         c.execute(
             "INSERT INTO projects (id, name, context, created_at) VALUES (1, 'Synthetic project', '', '2026-11-24T09:00:00+01:00')",
             [],
@@ -702,7 +702,7 @@ fn replay_reads_a_bounded_amount() {
     assert!(err.contains("lecture de /dev/zero") && err.contains("contenu trop volumineux (plus de 16 Mo)"), "{err}");
 }
 
-/// `steno simulate` without `STENO_HOME` (unset or empty) refuses before opening the user's data
+/// `steno simulate` without `KHAIRAN_HOME` (unset or empty) refuses before opening the user's data
 /// folder or starting their agent: the made-up meeting never lands in their real history.
 #[test]
 fn simulate_refuses_without_steno_home() {
@@ -725,13 +725,13 @@ fn simulate_refuses_without_steno_home() {
             .env_remove("ANTHROPIC_API_KEY")
             .env("RUST_LOG", "warn");
         match steno_home {
-            None => c.env_remove("STENO_HOME"),
-            Some(v) => c.env("STENO_HOME", v),
+            None => c.env_remove("KHAIRAN_HOME"),
+            Some(v) => c.env("KHAIRAN_HOME", v),
         };
         let out = c.args(["simulate", "x.jsonl", "--timeout", "5"]).output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{steno_home:?}: {err}");
-        assert!(err.contains("STENO_HOME") && err.contains("make simulate"), "{steno_home:?}: {err}");
+        assert!(err.contains("KHAIRAN_HOME") && err.contains("make simulate"), "{steno_home:?}: {err}");
         let created: Vec<_> = std::fs::read_dir(&user).unwrap().map(|e| e.unwrap().path()).collect();
         assert!(created.is_empty(), "{steno_home:?}: {created:?}");
         let _ = std::fs::remove_dir_all(&user);
@@ -802,7 +802,7 @@ fn newer_database_is_explained_in_the_user_language() {
     std::fs::create_dir_all(&h).unwrap();
     let ok = steno(&h).arg("jobs").output().unwrap();
     assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
-    let db = h.join("steno.db");
+    let db = h.join("khairan.db");
     rusqlite::Connection::open(&db).unwrap().pragma_update(None, "user_version", 99).unwrap();
     let before = std::fs::read(&db).unwrap();
     let out = steno(&h)
@@ -889,7 +889,7 @@ fn meetings_delete_asks_for_yes_then_deletes() {
     let _ = std::fs::remove_dir_all(&h);
     std::fs::create_dir_all(&h).unwrap();
     {
-        let db = khairan_core::db::Db::open(&h.join("steno.db")).unwrap();
+        let db = khairan_core::db::Db::open(&h.join("khairan.db")).unwrap();
         for (id, status) in [("review-a", "done"), ("review-b", "done"), ("kept", "done"), ("listening", "live")] {
             db.insert_meeting(&khairan_core::model::Meeting {
                 id: id.into(),
@@ -986,7 +986,7 @@ fn jobs_run_leaves_diarizations_to_the_app() {
     let h = std::env::temp_dir().join(format!("steno-cli-jobs-diarize-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&h);
     std::fs::create_dir_all(&h).unwrap();
-    let db = khairan_core::db::Db::open(&h.join("steno.db")).unwrap();
+    let db = khairan_core::db::Db::open(&h.join("khairan.db")).unwrap();
     db.insert_meeting(&khairan_core::model::Meeting {
         id: "ended-call".into(),
         title: Some("Synthetic ended call".into()),
@@ -1024,7 +1024,7 @@ fn jobs_scheduled_for_later_say_when() {
     let h = std::env::temp_dir().join(format!("steno-cli-jobs-later-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&h);
     std::fs::create_dir_all(&h).unwrap();
-    let db = khairan_core::db::Db::open(&h.join("steno.db")).unwrap();
+    let db = khairan_core::db::Db::open(&h.join("khairan.db")).unwrap();
     let later = Some("2099-01-01T09:47:00Z");
     db.enqueue_job_at(khairan_core::model::JobKind::Report, Some("m2"), &serde_json::json!({}), later).unwrap();
     db.enqueue_job_at(
@@ -1081,10 +1081,10 @@ fn ask_timeout_without_the_app_cancels_the_request() {
     assert!(!err.contains("continue dans l'app"), "no app is running: {err}");
     assert!(started.elapsed() < Duration::from_secs(20), "the agent is not waited for: {:?}", started.elapsed());
 
-    let db = khairan_core::db::Db::open(&data.join("steno.db")).unwrap();
+    let db = khairan_core::db::Db::open(&data.join("khairan.db")).unwrap();
     assert!(db.pending_jobs().unwrap().is_empty(), "{:?}", db.pending_jobs().unwrap());
     drop(db);
-    let raw = rusqlite::Connection::open(data.join("steno.db")).unwrap();
+    let raw = rusqlite::Connection::open(data.join("khairan.db")).unwrap();
     let status: Vec<String> =
         raw.prepare("SELECT status FROM requests").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     assert_eq!(status, ["cancelled"]);
@@ -1472,7 +1472,7 @@ fn init_asks_again_for_an_unknown_agent_and_expands_the_home_folder() {
     assert!(err.contains("entrée terminée"), "{err}");
     assert_eq!(settings_of(&h)["agent"]["provider"], "codex");
     assert!(out.contains("Codex : cet agent peut lire les fichiers de votre ordinateur"), "{out}");
-    let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
     let path: String = db.query_row("SELECT path FROM repos", [], |r| r.get(0)).unwrap();
     assert_eq!(PathBuf::from(path), home.join("code/booking").canonicalize().unwrap());
     let _ = std::fs::remove_dir_all(&base);
@@ -1512,7 +1512,7 @@ fn fresh_home(name: &str) -> PathBuf {
 /// The value of the core's heartbeat in `home`'s database (`None` before the first beat).
 #[cfg(unix)]
 fn heartbeat(home: &Path) -> Option<String> {
-    let db = rusqlite::Connection::open(home.join("steno.db")).ok()?;
+    let db = rusqlite::Connection::open(home.join("khairan.db")).ok()?;
     db.query_row("SELECT value FROM runtime WHERE key='app_heartbeat'", [], |r| r.get(0)).ok()
 }
 
@@ -1561,7 +1561,7 @@ fn serve_stops_cleanly_on_stop_signals() {
         let (c, b) = http(port, "POST", "/api/invoke/start_meeting", r#"{"title":"Signal test"}"#);
         assert_eq!(c, 200, "{b}");
         wait_for_heartbeat(&h, &child);
-        let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+        let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
         let live: i64 = db.query_row("SELECT count(*) FROM meetings WHERE status='live'", [], |r| r.get(0)).unwrap();
         assert_eq!(live, 1, "SIG{signal}: the meeting is live before the signal");
         let status = stop_with(&mut child, signal);
@@ -1600,17 +1600,20 @@ fn skill_uninstall_removes_the_skill() {
     let _ = std::fs::remove_dir_all(&base);
     let (h, home) = (base.join("data"), base.join("home"));
     std::fs::create_dir_all(&h).unwrap();
-    let skill = home.join(".agents/skills/steno");
-    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    let skill = home.join(".agents/skills/khairan");
+    // The skill Sténo 1.x copied under its former name goes too.
+    let legacy = home.join(".claude/skills/steno");
     std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(skill.join("SKILL.md"), "---\nname: steno\n---\n").unwrap();
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: khairan\n---\n").unwrap();
+    std::fs::write(legacy.join("SKILL.md"), "---\nname: steno\n---\n").unwrap();
     // No agent CLI in the PATH: only the skill folders are touched.
     let out =
         steno(&h).env("HOME", &home).env("USERPROFILE", &home).env("PATH", NO_AGENT_PATH).args(["skill", "uninstall"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(!skill.exists(), "{stdout}");
-    assert!(stdout.contains("absent") && stdout.contains(".claude/skills/steno"), "{stdout}");
+    assert!(!skill.exists() && !legacy.exists(), "{stdout}");
+    assert!(stdout.contains("absent") && stdout.contains(".claude/skills/khairan"), "{stdout}");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -1623,7 +1626,7 @@ fn ask_follows_the_interface_language() {
     std::fs::create_dir_all(&h).unwrap();
     assert!(steno(&h).arg("jobs").status().unwrap().success());
     let set_language = |lang: &str| {
-        let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+        let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
         db.execute(
             "INSERT INTO settings (key, value) VALUES ('profile', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             [format!(r#"{{"language":"{lang}"}}"#)],
@@ -1652,7 +1655,7 @@ fn init_and_errors_follow_the_interface_language() {
     std::fs::create_dir_all(&home).unwrap();
     assert!(steno(&h).arg("jobs").status().unwrap().success());
     let set_language = |lang: &str| {
-        let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+        let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
         db.execute(
             "INSERT INTO settings (key, value) VALUES ('profile', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             [format!(r#"{{"language":"{lang}"}}"#)],
@@ -1694,7 +1697,7 @@ fn jobs_and_skill_follow_the_interface_language() {
     std::fs::create_dir_all(&h).unwrap();
     // A skills folder for Claude Code, the skill not installed yet; no agent CLI in the PATH.
     std::fs::create_dir_all(home.join(".claude")).unwrap();
-    let db = khairan_core::db::Db::open(&h.join("steno.db")).unwrap();
+    let db = khairan_core::db::Db::open(&h.join("khairan.db")).unwrap();
     db.enqueue_job_at(
         khairan_core::model::JobKind::ProjectStatus,
         None,
@@ -1704,7 +1707,7 @@ fn jobs_and_skill_follow_the_interface_language() {
     .unwrap();
     drop(db);
     let set_language = |lang: &str| {
-        let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+        let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
         db.execute(
             "INSERT INTO settings (key, value) VALUES ('profile', ?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             [format!(r#"{{"language":"{lang}"}}"#)],
@@ -1726,7 +1729,7 @@ fn jobs_and_skill_follow_the_interface_language() {
     assert!(stderr.contains("0 job(s) run."), "{stderr}");
     assert!(stderr.contains("1 job(s) scheduled for later, the next one on 2099-01-02 at 08:05."), "{stderr}");
     let (stdout, _) = run(&["skill", "status"]);
-    assert!(stdout.contains("skill   missing") && stdout.contains(".claude/skills/steno (Claude Code)"), "{stdout}");
+    assert!(stdout.contains("skill   missing") && stdout.contains(".claude/skills/khairan (Claude Code)"), "{stdout}");
 
     set_language("fr");
     let (stdout, _) = run(&["jobs"]);
@@ -1734,7 +1737,7 @@ fn jobs_and_skill_follow_the_interface_language() {
     let (_, stderr) = run(&["jobs", "--run"]);
     assert!(stderr.contains("1 tâche(s) prévue(s) plus tard, la prochaine le 02/01/2099 à 08:05."), "{stderr}");
     let (stdout, _) = run(&["skill", "status"]);
-    assert!(stdout.contains("skill   absent") && stdout.contains(".claude/skills/steno (Claude Code)"), "{stdout}");
+    assert!(stdout.contains("skill   absent") && stdout.contains(".claude/skills/khairan (Claude Code)"), "{stdout}");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -1894,7 +1897,7 @@ fn ctrl_c_stops_the_agent_in(h: &Path, path: &str, args: &[&str], input: &str) {
 #[test]
 fn ctrl_c_on_ask_stops_the_agent_and_cancels_the_request() {
     let h = ctrl_c_stops_the_agent("ask-ctrl-c", &["ask", "--croisee", "--timeout", "60", "où en est le verrou de créneau ?"]);
-    let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
     let request: String = db.query_row("SELECT status FROM requests", [], |r| r.get(0)).unwrap();
     assert_eq!(request, "cancelled");
     let running: i64 = db.query_row("SELECT count(*) FROM jobs WHERE status IN ('pending', 'running')", [], |r| r.get(0)).unwrap();
@@ -1919,7 +1922,7 @@ fn ctrl_c_on_jobs_run_stops_the_agent() {
     let (h, path) = home_with_a_slow_agent("jobs-ctrl-c");
     // A request queued while the app runs (a fresh heartbeat): `steno ask` leaves it to the app.
     assert!(steno(&h).env("PATH", &path).arg("jobs").status().unwrap().success());
-    let db = rusqlite::Connection::open(h.join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
     db.execute("INSERT INTO runtime (key, value, updated_at) VALUES ('app_heartbeat', '1', ?1)", [khairan_core::now_iso()]).unwrap();
     let out =
         steno(&h).env("PATH", &path).args(["ask", "--croisee", "--timeout", "0", "où en est le verrou de créneau ?"]).output().unwrap();
@@ -1974,7 +1977,7 @@ fn a_transcript_is_imported_as_a_meeting() {
         let out = import(&fixtures.join(name), &["--confidential"]);
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     }
-    let db = rusqlite::Connection::open(h.path().join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(h.path().join("khairan.db")).unwrap();
     let names: Vec<String> = db
         .prepare("SELECT display_name FROM speakers WHERE meeting_id='2026-10-05-1400-atelier-hublot' ORDER BY label")
         .unwrap()
@@ -2033,7 +2036,7 @@ fn a_folder_and_a_granola_export_are_imported_in_bulk() {
     let out = import(&fixtures.join("notes-export.csv"), &[]);
     assert!(String::from_utf8_lossy(&out.stdout).ends_with("0 importée(s) · 2 déjà présente(s) · 1 en échec\n"), "{out:?}");
 
-    let db = rusqlite::Connection::open(h.path().join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(h.path().join("khairan.db")).unwrap();
     let (count, confidential): (i64, i64) =
         db.query_row("SELECT COUNT(*), SUM(confidential) FROM meetings", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!((count, confidential), (4, 2));
@@ -2059,7 +2062,7 @@ fn a_recording_is_imported_as_a_meeting() {
     let import = |file: &Path, args: &[&str]| {
         // The meeting id carries the local time: a fixed zone, whatever the machine's (CI runs in UTC).
         steno(h.path())
-            .env("STENO_SIDECAR", &sidecar)
+            .env("KHAIRAN_SIDECAR", &sidecar)
             .env("TZ", "Europe/Paris")
             .args(["import", file.to_str().unwrap()])
             .args(args)
@@ -2076,7 +2079,7 @@ fn a_recording_is_imported_as_a_meeting() {
     assert!(progress.contains("Transcription"), "{progress}");
     let list = String::from_utf8_lossy(&steno(h.path()).args(["meetings"]).output().unwrap().stdout).to_string();
     assert!(list.contains("Atelier Hublot"), "{list}");
-    let db = rusqlite::Connection::open(h.path().join("steno.db")).unwrap();
+    let db = rusqlite::Connection::open(h.path().join("khairan.db")).unwrap();
     let (confidential, status): (bool, String) = db
         .query_row("SELECT confidential, status FROM meetings WHERE id='2026-10-05-1400-atelier-hublot'", [], |r| {
             Ok((r.get(0)?, r.get(1)?))

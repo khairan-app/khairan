@@ -161,9 +161,9 @@ if [ "$DO_APPLE" = 1 ]; then
   tar -xzf "$TMP/$MACOS_TAR" -C "$TMP/macos"
   APP="$TMP/macos/Khairan.app"
   CLI="$TMP/macos/khairan"
-  ENT="$TMP/macos/Steno.entitlements"
+  ENT="$TMP/macos/Khairan.entitlements"
   [ -d "$APP" ] && [ -f "$CLI" ] && [ -f "$ENT" ] \
-    || fail "unexpected macOS archive content (expected Khairan.app, khairan, Steno.entitlements)."
+    || fail "unexpected macOS archive content (expected Khairan.app, khairan, Khairan.entitlements)."
 
   # Inside-out signing (never --deep on notarized apps): dynamic libraries/frameworks first,
   # then helper executables in Contents/MacOS, then the app bundle, then the standalone CLI.
@@ -172,7 +172,7 @@ if [ "$DO_APPLE" = 1 ]; then
       codesign --force --timestamp --options runtime --sign "$APPLE_ID" "$lib"
     done
   fi
-  MAIN_EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist" 2>/dev/null || echo "steno-app")
+  MAIN_EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist" 2>/dev/null || echo "khairan-app")
   for bin in "$APP/Contents/MacOS/"*; do
     [ -f "$bin" ] || continue
     [ "$(basename "$bin")" = "$MAIN_EXE" ] && continue
@@ -201,7 +201,7 @@ if [ "$DO_APPLE" = 1 ]; then
   say "Khairan.app notarized and stapled."
 
   # Repackage the .tar.gz with the Developer-ID-signed, notarized and stapled binaries.
-  tar -C "$TMP/macos" -czf "$TMP/$MACOS_TAR" Khairan.app khairan local-signing.sh Steno.entitlements LICENSE NOTICE.md
+  tar -C "$TMP/macos" -czf "$TMP/$MACOS_TAR" Khairan.app khairan local-signing.sh Khairan.entitlements LICENSE NOTICE.md
 
   # Build drag-and-drop .dmg, sign it, notarize it, and staple it.
   say "Building and notarizing ${MACOS_DMG}…"

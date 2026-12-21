@@ -1,6 +1,6 @@
 # Agent adapters — options used and versions tested
 
-Code: `crates/steno-core/src/agents/`. It is the **only** place that knows the CLIs.
+Code: `crates/khairan-core/src/agents/`. It is the **only** place that knows the CLIs.
 CLI options change fast: after every update of an agent, run `steno doctor --live` again
 (real « poste sur Slack » / "post on Slack" test) and update this file.
 
@@ -13,7 +13,7 @@ CLI options change fast: after every update of an agent, run `steno doctor --liv
 | `gemini` | experimental | never run — TO CHECK | no → connectors greyed out | no (summary replayed) |
 | `opencode` | experimental | never run — TO CHECK | no → connectors greyed out | yes (`--session`) |
 | `custom` | generic | — | no → connectors greyed out | no (summary replayed) |
-| `local` | supported (D-007), **summaries only** | Sténo's own helper `steno-llm` (llama.cpp via `llama-cpp-2` 0.1.161) | no tool at all | no |
+| `local` | supported (D-007), **summaries only** | Sténo's own helper `khairan-llm` (llama.cpp via `llama-cpp-2` 0.1.161) | no tool at all | no |
 
 The checked version is also recorded in the code, as the adapter's `checked_version()`
 (`major.minor`, any patch: `2.1.x` for Claude Code): `steno doctor` warns when the installed CLI
@@ -45,15 +45,15 @@ D-008).
   | `custom` | **off** (no `sh`) |
   | `local` | as elsewhere |
 
-  The acceptance tests that use the fake CLIs (`crates/steno-cli/tests/acceptance.rs`) run on
+  The acceptance tests that use the fake CLIs (`crates/khairan-cli/tests/acceptance.rs`) run on
   Windows too, except Codex's: `fixtures/fake-bin` holds Python scripts, which the tests start
   through copies of a small `.exe` launcher named after each CLI
-  (`crates/steno-cli/tests/support/fake_agent.rs`), as Sténo starts a real CLI's native `.exe`,
+  (`crates/khairan-cli/tests/support/fake_agent.rs`), as Sténo starts a real CLI's native `.exe`,
   without a `cmd.exe` in between.
 
 - One **run folder per meeting** (`runs/<meeting>/` in the data folder:
   `~/Library/Application Support/Steno/` on macOS, `~/.local/share/Steno/` on Linux,
-  `$STENO_HOME` when set), stable so that session resume works. The instructions
+  `$KHAIRAN_HOME` when set), stable so that session resume works. The instructions
   (`agent/INSTRUCTIONS.md` + `agent/playbooks/*.md`, completed by the profile) are written there
   in the CLI's format: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or `INSTRUCTIONS.md`.
 - The prompt is sent on **standard input** (no command-line size limit).
@@ -123,7 +123,7 @@ With tools, `--tools` takes `builtin_read_tools` of `agent/policy.toml` (`LS` le
 `--allowedTools`): the hook approves each call. When no connector is ticked, the run with tools also
 gets `--strict-mcp-config --mcp-config '{"mcpServers":{}}'`, so no configured MCP server starts.
 `--model` and `--effort` are passed only when the tier sets them (`build_args` in
-`crates/steno-core/src/agents/claude_code.rs`).
+`crates/khairan-core/src/agents/claude_code.rs`).
 
 Read-only, in three layers:
 1. `dontAsk`: a call that nothing approves is refused without asking. File reads inside the
@@ -135,7 +135,7 @@ Read-only, in three layers:
    not on the list (`;`, `>`, `$(`… refused), paths outside the ticked repositories, call budget
    (15 live, 30 for correlation). Exit code 2 = refused, reason sent back to the agent; exit
    code 0 with `"permissionDecision": "allow"` on standard output = approved.
-   The hook is the same binary as the app (`Steno.app/Contents/MacOS/steno-app policy-hook …`)
+   The hook is the same binary as the app (`Khairan.app/Contents/MacOS/khairan-app policy-hook …`)
    or the CLI (`steno policy-hook …`).
 
 The hook also refuses `$` outside single quotes and `(` `)` outside quotes; options that run a
@@ -194,7 +194,7 @@ checked; 200,000 for the pattern of a built-in tool, which reads the whole folde
 and 5 seconds in all, and 64 folders deep for `**`. Everything that is cheap to refuse
 (options, paths written in full) is checked before any word is looked up on disk.
 
-On Windows the hook reads paths as Windows does (`crates/steno-core/src/policy/winpath.rs`, rules
+On Windows the hook reads paths as Windows does (`crates/khairan-core/src/policy/winpath.rs`, rules
 tested on every system). A path is accepted on a drive (`C:\x`, `C:/x`, `\\?\C:\x` as
 `canonicalize` writes it, `/c/x` as Git Bash writes it) or relative to the working folder; refused
 before anything is looked up on disk: network and device paths (`\\server\share`, `//server/share`,
@@ -313,7 +313,7 @@ https://docs.x.ai/build/cli/reference
 ## `codex` (supported, D-007)
 
 Supported in 1.0 on macOS and Linux, after a live run validated by the maintainer on
-2026-12-11 (D-007; `Support::Supported` in `crates/steno-core/src/agents/codex.rs`). The
+2026-12-11 (D-007; `Support::Supported` in `crates/khairan-core/src/agents/codex.rs`). The
 arguments below were checked against `codex-cli` 0.175.0 (#1008, #1015): they are accepted,
 `--json` streams `thread.started` / `turn.failed` as parsed, and `--disable apps` stops the
 built-in `codex_apps` connector, which `-c mcp_servers={}` leaves running. `exec resume` refuses
@@ -348,7 +348,7 @@ codex exec --json --skip-git-repo-check --sandbox read-only --disable apps
   (fail or fall back) has been checked against a real `codex` on Windows. To turn Codex on there:
   pass the setting that forces a strong sandbox, check with `steno doctor --live` and a shell
   command reaching the network that it fails closed when that sandbox is unavailable, then remove
-  `UNAVAILABLE_ON_WINDOWS` in `crates/steno-core/src/agents/codex.rs`.
+  `UNAVAILABLE_ON_WINDOWS` in `crates/khairan-core/src/agents/codex.rs`.
 - JSONL output: `thread.started` (resume id), `item.completed`
   (`agent_message`, `command_execution`, `mcp_tool_call`), `turn.failed`; the former format
   `{"msg": …}` is read too. The final answer comes from `--output-last-message`.
@@ -397,7 +397,7 @@ is the answer. No connector.
 A placeholder may be written bare or inside quotes (`--input {prompt_file}`,
 `--input "{prompt_file}"`, `'{model}'`): the program receives the bare value either way. Sténo
 replaces each placeholder by a reference to an environment variable it sets on `sh -c`
-(`STENO_CMD_PROMPT_FILE`, `STENO_CMD_RUN_DIR`, `STENO_CMD_MODEL`, `STENO_CMD_EFFORT`), quoted for
+(`KHAIRAN_CMD_PROMPT_FILE`, `KHAIRAN_CMD_RUN_DIR`, `KHAIRAN_CMD_MODEL`, `KHAIRAN_CMD_EFFORT`), quoted for
 where it stands, so a value is never read as shell code. The prompt itself never goes on the
 command line: it is in `{prompt_file}` or on stdin.
 
@@ -408,14 +408,19 @@ Detection (Settings, `steno doctor`) looks up the command's program: past leadin
 ## Sténo in the user's agent (`steno skill install`)
 
 Outside the adapters, `steno skill install` (or Settings → Agent → "Sténo in your agent")
-copies the skill to `~/.claude/skills/steno` and `~/.agents/skills/steno`, and declares Sténo's
+copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and declares Khairan's
 own read-only MCP server, `<path of steno> mcp`, in the agent CLIs that can do it from the command
-line (`crates/steno-core/src/agents/skill.rs`). A registration that runs another command (a
+line (`crates/khairan-core/src/agents/skill.rs`). A registration that runs another command (a
 former install such as `~/.local/bin/steno` after moving to the `.deb`, a deleted binary) is
 removed, then declared again; one that runs the current CLI, through a link or the `PATH`
 included, is left alone. `steno skill uninstall` undoes it (before uninstalling Sténo, also run by
 `make uninstall`): it removes `SKILL.md` from both skills folders (and the folder if nothing else
-is in it), and the `steno` server, whatever command it runs, with the "Remove" commands below.
+is in it), and the `khairan` server, whatever command it runs, with the "Remove" commands below.
+Both also remove what Sténo 1.x installed under its former name: the `steno` server, and a `steno`
+skill whose `SKILL.md` names itself `steno`. `status` shows an agent that only has the `steno`
+server as not registered, with that server's command as `stale`. A connector list detected with
+`khairan` for the first time gives it the uses ticked for `steno`, and a run that may read notes
+recognises Khairan's server under either name (`reads_notes`).
 
 | Agent | Read the registration | Remove | Declare |
 |---|---|---|---|
@@ -434,7 +439,7 @@ Antigravity are not covered (no skill folder, registration command not checked).
 ## Quota exhausted
 
 When the user's plan or API quota is used up, every CLI fails with its own message. Sténo
-recognises it in one place (`crates/steno-core/src/agents/error.rs`, `AgentError::QuotaExhausted`)
+recognises it in one place (`crates/khairan-core/src/agents/error.rs`, `AgentError::QuotaExhausted`)
 and reads the reset time when the CLI gives one. Background jobs then wait for it instead of
 failing; a live request fails at once with a clear message (`docs/contracts.md` §1).
 
@@ -466,12 +471,12 @@ cargo test -p steno-cli --test acceptance   # with the fake `claude` of fixtures
 
 Supported for the summaries in 1.0 (D-007). Sténo's own local AI (#507), for the **summaries
 only** (`summary` tier). Not a CLI: the helper
-`steno-llm` (crate `crates/steno-llm`, binary `steno-llm-runner` in Cargo, installed as
-`steno-llm` next to the app) runs a GGUF model with llama.cpp (Metal on Apple Silicon, CPU with
+`khairan-llm` (crate `crates/khairan-llm`, binary `khairan-llm-runner` in Cargo, installed as
+`khairan-llm` next to the app) runs a GGUF model with llama.cpp (Metal on Apple Silicon, CPU with
 AVX2 on x86-64).
 
 ```
-nice -n 10 steno-llm generate --model <data>/models/llm/<file>.gguf --job -
+nice -n 10 khairan-llm generate --model <data>/models/llm/<file>.gguf --job -
 ```
 
 - Job (JSON, on standard input: no file holds the request): `system` (the instructions, `agent/INSTRUCTIONS.md` as for the other agents),

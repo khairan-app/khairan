@@ -211,7 +211,7 @@ impl Core {
         self.inner.send_live(LiveCmd::Aside(on));
     }
 
-    /// Flips the aside from the live session's own state (`steno-app --aside`); no effect outside
+    /// Flips the aside from the live session's own state (`khairan-app --aside`); no effect outside
     /// a meeting.
     pub fn toggle_aside(&self) {
         self.inner.send_live(LiveCmd::ToggleAside);

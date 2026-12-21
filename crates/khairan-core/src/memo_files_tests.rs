@@ -128,9 +128,9 @@ fn limits_and_names_are_checked_before_anything_is_written() {
     assert_eq!(core.add_memo_file(9999, "x.txt", &b64(b"x")).unwrap_err().to_string(), "note introuvable");
     assert_eq!(core.list_memo_files(9999).unwrap_err().to_string(), "note introuvable");
     // Path parts are dropped: the name never decides where the file goes.
-    let f = core.add_memo_file(a, "../../steno.db", &b64(b"rien")).unwrap();
-    assert_eq!(f.name, "steno.db");
-    assert!(crate::paths::db_path().parent().unwrap().join("steno.db").metadata().is_err(), "nothing written next to the database");
+    let f = core.add_memo_file(a, "../../khairan.db", &b64(b"rien")).unwrap();
+    assert_eq!(f.name, "khairan.db");
+    assert!(crate::paths::db_path().parent().unwrap().join("khairan.db").metadata().is_err(), "nothing written next to the database");
     // An empty file is a file.
     assert_eq!(core.add_memo_file(a, "vide.txt", "").unwrap().size, 0);
     assert_eq!(stored().len(), 3);

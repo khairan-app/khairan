@@ -1218,7 +1218,7 @@ mod tests {
     #[tokio::test]
     async fn diarizations_run_one_at_a_time() {
         let dir = tempfile::tempdir().unwrap();
-        let core = Core::new(Db::open(&dir.path().join("steno.db")).unwrap(), Default::default()).unwrap();
+        let core = Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), Default::default()).unwrap();
         let first = core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({})).unwrap();
         let second = core.db().enqueue_job(JobKind::Diarize, Some("m2"), &serde_json::json!({})).unwrap();
         // Nothing awaits below, so the spawned job is claimed but never polled.
@@ -1243,7 +1243,7 @@ mod tests {
     #[tokio::test]
     async fn panicking_job_fails_and_frees_its_slot() {
         let dir = tempfile::tempdir().unwrap();
-        let core = Core::new(Db::open(&dir.path().join("steno.db")).unwrap(), Default::default()).unwrap();
+        let core = Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), Default::default()).unwrap();
         let first = core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({ "test_panic": true })).unwrap();
         let second = core.db().enqueue_job(JobKind::Diarize, Some("m2"), &serde_json::json!({})).unwrap();
         let running = Arc::new(AtomicUsize::new(0));
@@ -1553,7 +1553,7 @@ mod tests {
     #[tokio::test]
     async fn an_app_started_meanwhile_does_not_run_the_cli_job_again() {
         let dir = tempfile::tempdir().unwrap();
-        let open = || Core::new(Db::open(&dir.path().join("steno.db")).unwrap(), Default::default()).unwrap();
+        let open = || Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), Default::default()).unwrap();
         let cli = open();
         let mut cli_agent = crate::agents::fake::FakeAgent::install(&cli);
         insert_meeting(&cli, "m1", "ended", false);

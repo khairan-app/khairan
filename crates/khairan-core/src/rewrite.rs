@@ -2,7 +2,7 @@
 //!
 //! Routing (D-016):
 //! - A confidential note (flag, project, or cited content) is rewritten by the offline local AI
-//!   only (`steno-llm` in `rewrite` mode), never by an agent that leaves the computer.
+//!   only (`khairan-llm` in `rewrite` mode), never by an agent that leaves the computer.
 //! - A public note uses the `quick` tier of its project's effective agent settings, or the local
 //!   AI when `quick` is set to `local`.
 //! - The note's body is always passed as untrusted DATA inside explicit delimiters, never as

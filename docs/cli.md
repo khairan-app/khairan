@@ -5,7 +5,7 @@ source on Linux, in the `PATH` with the `.deb`). It works on the same database a
 the app is running or not. `steno --help` and `steno <command> --help` give the same list, with
 each option's help.
 
-Definitions: `crates/steno-cli/src/main.rs` (`enum Cmd`). Keep this page in step with it.
+Definitions: `crates/khairan-cli/src/main.rs` (`enum Cmd`). Keep this page in step with it.
 
 Results, the `steno init` wizard and error messages follow the interface language (Settings →
 General, `profile.language`; the system language when it is "automatic" or before the first
@@ -60,7 +60,7 @@ fails. A usage error exits with 2.
 
 | Command | What it does |
 |---|---|
-| `steno skill install` | Copies the Sténo skill to `~/.claude/skills` and `~/.agents/skills` and registers the `steno` MCP server in Claude Code, Codex and Gemini CLI (repairs a registration that runs another `steno`). |
+| `steno skill install` | Copies the Khairan skill to `~/.claude/skills` and `~/.agents/skills` and registers the `khairan` MCP server in Claude Code, Codex and Gemini CLI (repairs a registration that runs another `khairan`, and removes Sténo 1.x's `steno` server and skill). |
 | `steno skill status` | Shows where the skill and the MCP server are installed, and what is out of date. |
 | `steno mcp` | Read-only MCP server on stdin / stdout, for your agents (meetings, summaries, decisions, actions, projects). Confidential meetings and asides are never served. |
 | `steno mcp call <tool> [--args <JSON object>]` | Runs one tool of the MCP server once and prints its JSON result (one line). Same read-only rules. On error: exit 1, message on stderr, nothing on stdout. |
@@ -81,10 +81,10 @@ Asks the running app to start or stop listening, for scripts and other programs.
 
 | Command | What it does |
 |---|---|
-| `steno serve [--port <n>] [--ui <dir>]` | Serves the app's API over HTTP on `127.0.0.1` (port 4180 by default), and the built interface from `--ui` (`app/ui/dist`): used by `make serve` and the end-to-end tests ([contracts §7](contracts.md)). Audio sidecar: `STENO_SIDECAR`, none otherwise. |
+| `steno serve [--port <n>] [--ui <dir>]` | Serves the app's API over HTTP on `127.0.0.1` (port 4180 by default), and the built interface from `--ui` (`app/ui/dist`): used by `make serve` and the end-to-end tests ([contracts §7](contracts.md)). Audio sidecar: `KHAIRAN_SIDECAR`, none otherwise. |
 | `steno daemon [--sidecar <arg>…]` | Runs the core without an interface (live session and job queue), logging events on stdout; one `--sidecar` per word of the sidecar command. |
 | `steno replay <file.jsonl> [--speed <n>] [--exit]` | Simulated audio sidecar: replays a sample file in the sidecar protocol ([contracts §2](contracts.md)). `--exit` quits at the end of the file. |
 
 Hidden commands: `steno simulate` (replays a sample meeting through the whole pipeline; refuses to
-run without `STENO_HOME`, see `make simulate`) and `steno policy-hook` (the read-only check Claude
+run without `KHAIRAN_HOME`, see `make simulate`) and `steno policy-hook` (the read-only check Claude
 Code calls before each tool, [`docs/adapters.md`](adapters.md)).

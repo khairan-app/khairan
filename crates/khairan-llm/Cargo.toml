@@ -7,11 +7,11 @@ license.workspace = true
 publish.workspace = true
 description = "Khairan — local language model helper: writes meeting summaries with llama.cpp, offline"
 
-# The Cargo binary is not called `steno-llm`: `tauri-build` copies the `bundle.externalBin`
-# placeholder to `target/<profile>/steno-llm` and would overwrite it (see AGENTS.md, pitfalls).
-# `make llm` copies it to `app/src-tauri/binaries/steno-llm-<triple>`.
+# The Cargo binary is not called `khairan-llm`: `tauri-build` copies the `bundle.externalBin`
+# placeholder to `target/<profile>/khairan-llm` and would overwrite it (see AGENTS.md, pitfalls).
+# `make llm` copies it to `app/src-tauri/binaries/khairan-llm-<triple>`.
 [[bin]]
-name = "steno-llm-runner"
+name = "khairan-llm-runner"
 path = "src/main.rs"
 
 [dependencies]

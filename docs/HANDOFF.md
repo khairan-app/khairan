@@ -40,24 +40,24 @@ Product rules added after the initial plan (applied everywhere):
 
 | Folder | Contents |
 |---|---|
-| `crates/steno-core` | Rust lib: SQLite database, settings, job queue, live session, wake word, echo suppression, agent adapters, read-only policy, report, correlation, diagnostics, API dispatcher |
-| `crates/steno-protocol` | Rust lib: wire types of the sidecar protocol, shared by `steno-core` and `steno-audio-linux` |
-| `crates/steno-cli` | `steno` bin: ask, doctor, init, update, export, export-project, export-selection, import, mcp (and `mcp call`), listen (status, start, stop), skill, meetings, settings, jobs, replay, simulate, daemon, serve, policy-hook (`docs/cli.md`) |
+| `crates/khairan-core` | Rust lib: SQLite database, settings, job queue, live session, wake word, echo suppression, agent adapters, read-only policy, report, correlation, diagnostics, API dispatcher |
+| `crates/khairan-protocol` | Rust lib: wire types of the sidecar protocol, shared by `steno-core` and `khairan-audio-linux` |
+| `crates/khairan-cli` | `steno` bin: ask, doctor, init, update, export, export-project, export-selection, import, mcp (and `mcp call`), listen (status, start, stop), skill, meetings, settings, jobs, replay, simulate, daemon, serve, policy-hook (`docs/cli.md`) |
 | `app/src-tauri` | Tauri 2 app: status bar, windows, global shortcuts, notifications, every API command |
 | `app/ui` | Svelte 5 + Vite + TS, fake backend, HTTP backend, Vitest and Playwright tests |
 | `audio/KhairanAudio` | Swift sidecar: Teams process tap, microphone with echo cancellation, FluidAudio, diarization, spikes |
-| `crates/steno-audio-linux` | Rust sidecar for Linux, same protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 window titles, EDS / .ics calendar sources, the protocol controller |
-| `crates/steno-audio-common` | Rust lib: the system-independent code of the audio sidecars (protocol handling, sherpa-onnx models (Parakeet, Canary, Silero, pyannote), live pipeline, filters, WebRTC AEC, WAV, recording import, iCalendar expansion, call and title heuristics), used by `steno-audio-linux` and `steno-audio-windows` |
-| `crates/steno-llm` | Rust bin `steno-llm` (Cargo: `steno-llm-runner`): local AI helper, llama.cpp via `llama-cpp-2`, summaries only, JSON block constrained by a grammar |
-| `agent/` | `INSTRUCTIONS.md`, playbooks (`playbooks/`), `policy.toml`, the `steno` skill installed in the user's agent (`skills/steno/`), local model catalogue `local-models.json` |
-| `fixtures/` | synthetic 45-min daily, expected results, fake agent CLIs and local AI helper (`fake-bin/`: `agy`, `claude`, `codex`, `grok`, `steno-llm`) |
+| `crates/khairan-audio-linux` | Rust sidecar for Linux, same protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 window titles, EDS / .ics calendar sources, the protocol controller |
+| `crates/khairan-audio-common` | Rust lib: the system-independent code of the audio sidecars (protocol handling, sherpa-onnx models (Parakeet, Canary, Silero, pyannote), live pipeline, filters, WebRTC AEC, WAV, recording import, iCalendar expansion, call and title heuristics), used by `khairan-audio-linux` and `khairan-audio-windows` |
+| `crates/khairan-llm` | Rust bin `khairan-llm` (Cargo: `khairan-llm-runner`): local AI helper, llama.cpp via `llama-cpp-2`, summaries only, JSON block constrained by a grammar |
+| `agent/` | `INSTRUCTIONS.md`, playbooks (`playbooks/`), `policy.toml`, the `khairan` skill installed in the user's agent (`skills/khairan/`), local model catalogue `local-models.json` |
+| `fixtures/` | synthetic 45-min daily, expected results, fake agent CLIs and local AI helper (`fake-bin/`: `agy`, `claude`, `codex`, `grok`, `khairan-llm`) |
 | `docs/` | contracts, adapters, CLI, files, local model, decisions, spikes, screenshots, this document |
 
 Sizes are not listed here because they drift with every merge. To measure a folder, count its
 tracked source lines, for example:
 
 ```bash
-git ls-files 'crates/steno-core/*.rs' | xargs cat | wc -l
+git ls-files 'crates/khairan-core/*.rs' | xargs cat | wc -l
 git ls-files 'app/ui/src/*.ts' 'app/ui/src/*.svelte' 'app/ui/src/*.css' | xargs cat | wc -l
 git ls-files 'audio/KhairanAudio/*.swift' | xargs cat | wc -l
 ```
@@ -69,7 +69,7 @@ Steno.app (Tauri) ──┬─ UI Svelte (WKWebView) ── invoke / events ─�
                      └─ steno-core (Rust, same process) ◄──────────────┘
                           │  JSON lines (stdin/stdout)          │ runs claude/codex… (-p, read-only)
                           ▼                                     ▼
-                     steno-audio (Swift)                  agent CLI + "policy-hook" hook
+                     khairan-audio (Swift)                  agent CLI + "policy-hook" hook
                      Teams tap + mic → VAD → ASR            (the Sténo binary itself)
 CLI `steno`: same core; `steno serve` = same API over HTTP + SSE (e2e tests, browser dev)
 ```
@@ -81,7 +81,7 @@ Key points:
   - `api::tests::contract_table_lists_exactly_the_commands` (the §5 table lists exactly `COMMANDS`);
   - `api::tests::toutes_les_commandes_du_contrat_sont_connues`;
   - `tests::commandes_tauri_conformes_au_contrat`.
-- **Agent security** (`crates/steno-core/src/policy/`, `agents/claude_code.rs`). With Claude Code:
+- **Agent security** (`crates/khairan-core/src/policy/`, `agents/claude_code.rs`). With Claude Code:
   - `dontAsk` mode and a tool allowlist;
   - explicit denials of write tools;
   - a `PreToolUse` hook → `<Sténo executable> policy-hook <policy.json>`, which denies MCP tools not named as reads (and write patterns and keywords) and servers that are not checked (exact name), shell commands not on the list, shell expansions and redirections, options that run a program, write a file or follow symbolic links, reads outside the checked repositories (symbolic links resolved) and excluded repository files read directly, and enforces the call budget. Any hook error denies, and Claude Code is not started without the hook.
@@ -142,11 +142,11 @@ the note's id, so an export imported again skips what is already there. Tests:
 `a_folder_and_a_granola_export_are_imported_in_bulk`, Vitest `transcript-batch`, Playwright
 `importer des transcriptions`; fixtures `fixtures/granola/` (made up).
 
-**Linux port (Debian / Ubuntu)**: sidecar `crates/steno-audio-linux` (see its README for
+**Linux port (Debian / Ubuntu)**: sidecar `crates/khairan-audio-linux` (see its README for
 the tests performed: simulated call on PulseAudio, echo cancellation, microphone unplugged,
 sound server restart, full chain with `steno serve`), core and app adapted
 (per-platform `call_apps`, document extraction without `textutil`, diagnostics,
-`steno-app --toggle/--aside/--note/--mark/--dictate/--new-note/--show` actions for shortcuts under Wayland, plus
+`khairan-app --toggle/--aside/--note/--mark/--dictate/--new-note/--show` actions for shortcuts under Wayland, plus
 `--start/--stop` with `--if-running` for `steno listen`, full status bar
 menu), `make deps`, `make install` (into `~/.local`), `make deb`. Still to validate on
 a real desktop: real Teams for Linux / Slack / Zoom clients, native PipeWire, GNOME
@@ -154,27 +154,27 @@ AppIndicator icon, clicking on notifications.
 
 **Windows port (in progress, issue #946, `docs/spikes.md` S6)**: only type-checked and linted for
 `x86_64-pc-windows-msvc` so far, not run on a Windows machine.
-- **Audio sidecar** (`crates/steno-audio-windows`, #961, `docs/contracts.md` §2): written, not
+- **Audio sidecar** (`crates/khairan-audio-windows`, #961, `docs/contracts.md` §2): written, not
   run yet. WASAPI process loopback of each watched app's root processes (process tree included),
   shared-mode microphone, device lists and change notifications, microphone privacy setting, the
   shared transcription pipeline. Falls back to the whole output when an app's own capture stays
-  silent while it plays (`STENO_TAP_MODE=global` forces it). Echo cancellation: WebRTC AEC3
+  silent while it plays (`KHAIRAN_TAP_MODE=global` forces it). Echo cancellation: WebRTC AEC3
   through `sonora`, a pure Rust port (the C++ build does not build with MSVC), off with a
   headset as on Linux. Call detection (the microphones' audio sessions → process → parent chain
   → watched app) and call titles (top-level windows, the shared heuristics) since #962, not run
   on a real machine either. `make sidecar` under Git Bash builds it with `+crt-static`;
-  `steno-audio --spike-record 30 <folder>`, `--list-audio-processes`, `--list-calls` and `--list-devices` check
+  `khairan-audio --spike-record 30 <folder>`, `--list-audio-processes`, `--list-calls` and `--list-devices` check
   capture on a real machine (#958).
-- **App build** (#968): `make sidecar-placeholder` writes `binaries/steno-audio-<triple>.exe` and
-  `steno-llm-<triple>.exe` under Git Bash (or create two empty files with those names): tauri-build
-  only copies them, Windows will not start them. Run the app with `STENO_SIDECAR` set to the fake
+- **App build** (#968): `make sidecar-placeholder` writes `binaries/khairan-audio-<triple>.exe` and
+  `khairan-llm-<triple>.exe` under Git Bash (or create two empty files with those names): tauri-build
+  only copies them, Windows will not start them. Run the app with `KHAIRAN_SIDECAR` set to the fake
   sidecar (`steno replay fixtures/daily-45min.jsonl --speed 20`), as `make dev` does. The fake
   agents of `fixtures/fake-bin` are Python scripts that Windows does not start by themselves:
   the CLI's tests start them through copies of a small launcher named `claude.exe`, `agy.exe`…
-  (`crates/steno-cli/tests/support/`), so the acceptance tests run in CI's `windows` job;
+  (`crates/khairan-cli/tests/support/`), so the acceptance tests run in CI's `windows` job;
   `make dev` and Playwright do not use it yet.
 - **Opening a `.steno` file from Explorer**: the installer's file association (`fileAssociations`
-  in `tauri.conf.json`) runs `steno-app.exe "%1"`. `opened.rs` reads a drive path (`C:\…`) as a
+  in `tauri.conf.json`) runs `khairan-app.exe "%1"`. `opened.rs` reads a drive path (`C:\…`) as a
   path: `Url::parse` takes it for a URL of scheme `c`, which dropped every file opened this way.
   Not tried on a real machine yet.
 - **Windows** (`app/src-tauri/tauri.windows.conf.json`, merged over `tauri.conf.json`; Tauri
@@ -219,12 +219,12 @@ AppIndicator icon, clicking on notifications.
   ten times smaller and is left for later (needs a Windows machine to check). The app plays no
   feedback sound of its own yet. Opus recordings are imported only with `ffmpeg` installed, as on
   Linux.
-- **Local AI helper** (`steno-llm`): builds with MSVC (Visual Studio Build Tools with the C++
+- **Local AI helper** (`khairan-llm`): builds with MSVC (Visual Studio Build Tools with the C++
   workload, CMake, LLVM for libclang: `LIBCLANG_PATH`), and `make llm` under Git Bash passes the
   same `GGML_AVX2=ON …` variables, which llama-cpp-sys-2 hands to CMake and ggml turns into
   `/arch:AVX2`. Without make: `GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON GGML_BMI2=ON
-  GGML_SSE42=ON cargo build --release -p steno-llm --locked`, then copy
-  `target\release\steno-llm-runner.exe` to `app\src-tauri\binaries\steno-llm-<triple>.exe`.
+  GGML_SSE42=ON cargo build --release -p khairan-llm --locked`, then copy
+  `target\release\khairan-llm-runner.exe` to `app\src-tauri\binaries\khairan-llm-<triple>.exe`.
 
 
 | Area | Status | Evidence |
@@ -244,9 +244,9 @@ AppIndicator icon, clicking on notifications.
 | Agent quota exhausted (issue #506): recognised per CLI with its reset time; background jobs wait (`not_before`) instead of failing, requests fail with a clear message, "Try again now"; another agent only when the user picks it for one summary (`retry_with_agent`) or turns on `agent.quota_backup` | ✅ on made-up CLI output (real wording not yet seen for Antigravity, OpenCode, Grok Build) | `agents::*::tests::*quota*`, `jobs::tests::*quota*`, `jobs::tests::*backup_agent*`, `jobs::tests::user_hands_a_waiting_summary_to_another_agent`, Playwright `quota de l’agent épuisé` |
 | Stop, then ask (D-003): a stop ends the meeting at once; the context window comes after it (also after a stop from the menu bar, island, shortcut or voice: `steno://stop-prompt`, `take_stop_prompt`); summaries written on request by default (`report.auto_summary`), former saved delays upgraded once | 🟡 not tried in the built app (bringing the window forward) | `live::stop_tests::*`, `settings::tests::*delay*`, `jobs::tests::*summary*`, Vitest `stop-review.test.ts`, Playwright `window after a stop` |
 | Resume a meeting stopped by mistake: `resume_stopped_meeting`, the last stopped meeting for 15 minutes and until another starts; same meeting, recording appended, post-meeting jobs withdrawn and run again at the next stop | 🟡 not tried in the built app (appending real audio) | `live::resume_tests::*`, Vitest `stop-review.test.ts`, Playwright `stopped by mistake` (fake backend), `appel-slack` (real core) |
-| Notepad during the meeting (issue #944): notes typed on the Live screen (`LiveNotepad.svelte`) or the island's quick-add line, saved at every change, placed on the transcript timeline (`notes.at_s`, migration 022, `Database::timeline_at`); "mark this moment" (`mark_moment`, shortcut `audio.shortcuts.mark`, `steno-app --mark`, ⌘⇧M on the Live screen) adds a `kind = 'mark'` line; notes typed during an aside are `private` and never reach the summary, exports, `.steno` files, search or MCP. Summary prompt: notes weigh more, outline followed, "Mes notes" with the related passage, contradictions flagged; Markdown/PDF export section with passages; `.steno` `notes` (with transcript only); `notes_fts` search | 🟡 not tried in the built app (island line, global ⌃⌥M) | `core::notepad_tests::*`, `live::tests::crashed_meeting_keeps_its_notes`, `settings::tests::shortcuts_saved_without_mark_get_its_default`, Vitest `live-notepad.test.ts`, `island.test.ts`, Playwright `notepad during the meeting, by keyboard only` (fake backend) |
-| Voice dictation (issue #1083): hold-to-dictate global shortcut (`audio.shortcuts.dictate`, default `Ctrl+Alt+D`, double press supported; `steno-app --dictate` toggle on Wayland), global "New note" shortcut (`audio.shortcuts.new_note`, default `Ctrl+Alt+J`, `steno-app --new-note`), and "Dicter ici" button in the note editor (`MemoEditor.svelte`). Sidecar protocol `dictate_start` / `dictate_stop` / `dictate_cancel` and `dictation` / `dictation_done` events implemented in macOS Swift, Linux, Windows and replay sidecars: audio stays in RAM only (never written to disk), transcribed locally with the live ASR model, 400 ms minimum hold guard, 10-minute auto-stop cap, refused during in-person meetings, inherits and propagates live-meeting project and confidentiality, never puts confidential text into OS notifications or non-main windows (island/tray). macOS island shows waveform and phase during global dictation without showing text; in-editor dictation inserts at the live cursor without losing edits typed while transcribing | 🟡 not tried with real microphone capture in the built app | `live::dictation_tests::*`, `khairan-protocol` golden tests, Swift `DictationSessionTests`, `khairan-audio-common` dictation tests, Tauri `shortcuts::tests` & `island::tests`, Vitest `dictation.test.ts`, `island.test.ts`, `desktop-shortcuts.test.ts`, Playwright `notes: voice dictation` (real core + replay sidecar) |
-| Rewrite a note with AI on request (issue #1084, D-016): « Reformuler » button in the note editor (`MemoEditor.svelte`) queues `JobKind::RewriteMemo` (interactive AI lane, survives restart and `khairan jobs --run`); public notes use the `quick` tier (project overrides apply), confidential notes and `quick = local` use the offline local AI (`steno-llm` plain-text `rewrite` mode with input-scaled token cap; confidential button disabled with reason when no local model is ready). Remote runs are cancelled and dropped if the note turns confidential mid-run. Proposals wait in `memo_rewrites` (migration `040_memo_rewrites.sql`, `Memo.rewrite`, never exposed by `steno mcp`) and display side-by-side with « Remplacer » (single undoable CodeMirror edit, confirming if the note changed since `base_revision`) and « Annuler ». API: `rewrite_memo`, `accept_memo_rewrite`, `dismiss_memo_rewrite`, `AgentCapabilities.local_ready` | 🟡 not tried with a real local GGUF model on a Mac yet | `rewrite::tests::*`, `khairan-llm` `job::tests`, `core::note_runs_tests::*`, Vitest `memo-rewrite.test.ts`, Playwright `notes: AI rewrite` (real core + fake CLI) |
+| Notepad during the meeting (issue #944): notes typed on the Live screen (`LiveNotepad.svelte`) or the island's quick-add line, saved at every change, placed on the transcript timeline (`notes.at_s`, migration 022, `Database::timeline_at`); "mark this moment" (`mark_moment`, shortcut `audio.shortcuts.mark`, `khairan-app --mark`, ⌘⇧M on the Live screen) adds a `kind = 'mark'` line; notes typed during an aside are `private` and never reach the summary, exports, `.steno` files, search or MCP. Summary prompt: notes weigh more, outline followed, "Mes notes" with the related passage, contradictions flagged; Markdown/PDF export section with passages; `.steno` `notes` (with transcript only); `notes_fts` search | 🟡 not tried in the built app (island line, global ⌃⌥M) | `core::notepad_tests::*`, `live::tests::crashed_meeting_keeps_its_notes`, `settings::tests::shortcuts_saved_without_mark_get_its_default`, Vitest `live-notepad.test.ts`, `island.test.ts`, Playwright `notepad during the meeting, by keyboard only` (fake backend) |
+| Voice dictation (issue #1083): hold-to-dictate global shortcut (`audio.shortcuts.dictate`, default `Ctrl+Alt+D`, double press supported; `khairan-app --dictate` toggle on Wayland), global "New note" shortcut (`audio.shortcuts.new_note`, default `Ctrl+Alt+J`, `khairan-app --new-note`), and "Dicter ici" button in the note editor (`MemoEditor.svelte`). Sidecar protocol `dictate_start` / `dictate_stop` / `dictate_cancel` and `dictation` / `dictation_done` events implemented in macOS Swift, Linux, Windows and replay sidecars: audio stays in RAM only (never written to disk), transcribed locally with the live ASR model, 400 ms minimum hold guard, 10-minute auto-stop cap, refused during in-person meetings, inherits and propagates live-meeting project and confidentiality, never puts confidential text into OS notifications or non-main windows (island/tray). macOS island shows waveform and phase during global dictation without showing text; in-editor dictation inserts at the live cursor without losing edits typed while transcribing | 🟡 not tried with real microphone capture in the built app | `live::dictation_tests::*`, `khairan-protocol` golden tests, Swift `DictationSessionTests`, `khairan-audio-common` dictation tests, Tauri `shortcuts::tests` & `island::tests`, Vitest `dictation.test.ts`, `island.test.ts`, `desktop-shortcuts.test.ts`, Playwright `notes: voice dictation` (real core + replay sidecar) |
+| Rewrite a note with AI on request (issue #1084, D-016): « Reformuler » button in the note editor (`MemoEditor.svelte`) queues `JobKind::RewriteMemo` (interactive AI lane, survives restart and `khairan jobs --run`); public notes use the `quick` tier (project overrides apply), confidential notes and `quick = local` use the offline local AI (`khairan-llm` plain-text `rewrite` mode with input-scaled token cap; confidential button disabled with reason when no local model is ready). Remote runs are cancelled and dropped if the note turns confidential mid-run. Proposals wait in `memo_rewrites` (migration `040_memo_rewrites.sql`, `Memo.rewrite`, never exposed by `steno mcp`) and display side-by-side with « Remplacer » (single undoable CodeMirror edit, confirming if the note changed since `base_revision`) and « Annuler ». API: `rewrite_memo`, `accept_memo_rewrite`, `dismiss_memo_rewrite`, `AgentCapabilities.local_ready` | 🟡 not tried with a real local GGUF model on a Mac yet | `rewrite::tests::*`, `khairan-llm` `job::tests`, `core::note_runs_tests::*`, Vitest `memo-rewrite.test.ts`, Playwright `notes: AI rewrite` (real core + fake CLI) |
 | Import external notes (issue #1096): Notes page `⋯` menu → « Importer des notes… » (`MemoImportDialog.svelte`) imports `.md`/`.markdown`/`.txt` files, folders (Obsidian vaults, Apple Notes Markdown exports, Bear / Notion / Joplin exports) and `.zip` archives with no AI calls. Hand-written front matter parser (no YAML crate) reads `title`, `created`/`date`, `updated`/`modified` (normalized to RFC 3339), and `tags`, preserving unknown keys inside a safe backtick code fence longer than any run inside them. Decodes UTF-8 (with/without BOM), UTF-16 LE/BE with BOM, else Windows-1252. Neutralizes any pre-existing `steno:` references before two-pass conversion of intra-import wikilinks/Markdown links (`steno:note/<id>`) and confined attachments (`memo_files`, `steno:file/<id>`, no parent traversal or symlinks). Preserves original `created_at`/`updated_at` and deduplicates re-imports via `memo_origins` (migration `041_memo_origins.sql`), importing modified files as new notes without overwriting. API: `pick_memo_import`, `inspect_memo_import`, `import_memos` | 🟡 not tried with the native macOS folder/file picker in the built app yet | `memo_import::tests::*`, Vitest `memo-import.test.ts`, Playwright `notes: imports an Obsidian-like folder` (real core) |
 | Extracts of a meeting (issue #947): "Choose a passage" in the transcript (checkboxes, Shift+Space for a range, never an aside) or a marked moment (Notes section) → "Save as an extract" with an optional title; listed in the meeting page's « Extraits » section and in the project's "Extracts" tab; found by Search (`extracts_fts`, `extract` hits, user's search only); copy or save as text with its context line, Markdown, or a `.steno` meeting file of its own (password option, never a confidential meeting); rename, delete. Pointers to sentence ids (`extract_segments`, migration 024) plus the time range, remapped by time when a newer `.steno` import rewrites the transcript; deleted with the meeting or when it becomes confidential. `steno mcp` `list_extracts` (read-only, project filter). "Export the audio…" when the meeting's audio is kept (D-004): the extract's range cut from the kept file (asides already cut, sentences without audio cut out; `avconvert`/`afconvert` on macOS, `ffmpeg`/GStreamer/`opusdec` then the Opus encoder on Linux), never in the `.steno` file nor the API | 🟡 not tried in the built app ("Save as…" windows) | `core::extracts_tests::*`, `meeting_audio::extract::tests::*`, `extract-audio.test.ts`, `mcp::tests::extracts_with_project_filter`, `cli::serveur_mcp_lecture_seule`, Playwright `save, rename, find and delete an extract, by keyboard only` (fake backend) |
 | Correct a sentence by hand (issue #1025): pencil on a sentence of the transcript panel (not while listening), Enter to save, Escape to cancel; « Corrigée » mark with the transcribed text, « Rétablir le texte transcrit »; then an offer to add the new word to the vocabulary. `edit_segment` (`Core::edit_segment`, migration 025 `segments.original_text`): search (FTS trigger), extracts, exports, `.steno` files, `steno mcp` and a new summary read the corrected text; times, speaker and aside mark unchanged; the end-of-meeting re-transcription skips a corrected sentence; a newer `.steno` file keeps the recipient's correction on a sentence it gives unchanged, and a merge recognises a corrected sentence by both texts | 🟡 not tried in the built app | `core::segment_edits_tests::*`, `live::tests::a_corrected_sentence_is_not_transcribed_again`, `share::merge_tests::a_sentence_corrected_by_the_recipient_is_not_merged_twice`, Vitest `segment-edit.svelte.test.ts`, `segment-edits.test.ts` |
@@ -257,7 +257,7 @@ AppIndicator icon, clicking on notifications.
 | Meeting tags (issue #1034): free tags typed by the user (never proposed by the AI) under a meeting's title, and the tag button (« Étiquettes… ») on the selection bar of the Meetings list (add or remove on each); known tags suggested while typing; tag filter in the Meetings list and Search. `set_meeting_tags`, `tag_meetings`, `list_tags`, `tag` on `list_meetings` and `search` (migration 029 `meeting_tags`, case-insensitive, the first spelling kept). Vault `tags` header, `.steno` `tags` (an import or merge adds the sender's tags), `steno mcp` `search_meetings` `tag` filter and `tags` (confidential meetings still left out). Renaming or merging tags from Settings: not done | 🟡 not tried in the built app | `core::tags_tests::*`, `inbound::tags::*`, `export::vault_tests::the_meeting_s_tags_go_in_the_header`, `share::tests::tags_round_trip_and_only_ever_add`, `share::merge_tests::a_merged_file_adds_its_tags`, `db::tests::tags_migration_keeps_meetings_without_tags`, `mcp::tests::tag_filter_on_search_meetings`, Vitest `meeting-tags.test.ts` |
 | A page per participant (issue #1035): `#/people/<key>`, opened from the people row under a meeting's title (`MeetingDetail.people`, filled by `Core::meeting_detail` only, so never by `steno mcp`) and from the Search page (`find_people`). A person is a name of a meeting that took place: calendar or typed participant, named speaker, action owner (a speaker label is read as its name, an unnamed one is nobody), compared by `text::normalize`. Their meetings across projects (confidential ones included), open actions (late first), decisions of those meetings; two spellings merged by hand (`merge_people`, `separate_person`, migration 030 `person_merges`). No AI, nothing sent, no lookup elsewhere. Not decided yet: a list of everyone, « ask the AI about this person » | ✅ | `core::people_tests` (gathers across projects, links a meeting's people, merges and separates two spellings), `api::tests`, `mcp::tests::person_pages_are_absent_from_every_tool`, Vitest `person-page.test.ts` |
 | Manual listening only; end of Teams call has no effect; voice stop | ✅ | `appel_teams_propose_sans_demarrer_et_arret_a_la_voix`, `daily_complete…` |
-| CLI (ask, export, mcp, mcp call, listen, settings, policy-hook, serve, simulate) | ✅ | `crates/steno-cli/tests/cli.rs` (binary as a subprocess), `listen::tests::*`, `mcp::tests::call_once_*` |
+| CLI (ask, export, mcp, mcp call, listen, settings, policy-hook, serve, simulate) | ✅ | `crates/khairan-cli/tests/cli.rs` (binary as a subprocess), `listen::tests::*`, `mcp::tests::call_once_*` |
 | Read-only MCP server | ✅ | `cli::serveur_mcp_lecture_seule` |
 | `.steno` files, step 1 (issue #539): one meeting exported to a file and imported on another install (already imported recognised, newer export updates it), API, CLI (`steno export --format steno`, `steno import`) | ✅ | `share::tests::*`, `db::tests::shared_meetings_migration`, `cli::steno_file_to_another_install` |
 | `.steno` files, step 2 (issue #539): in the app, "Share as a Sténo file…" (transcript or not, save window), "Open a Sténo file…" (meeting list, ⌘K), confirmation window (project, confidential), imported meeting line, "Update" banner for a newer export; double-click on a file (macOS UTI `app.getsteno.steno.meeting`, Linux MIME type `application/x-steno`), also while Sténo runs | 🟡 tested without a real double-click in the Finder or a file manager, nor a real `.deb` install | `share::tests::*` (saving, reading from a path, `api_open_from_a_path`), `opened::tests::*` (app), Vitest `steno-files.test.ts`, Playwright `fichiers .steno` |
@@ -345,7 +345,7 @@ after a day of meetings). The list below keeps what each spike covers.
 5. **S3**: `steno doctor --live` with the real Claude Code then Codex:
    - are the account's connectors available in `-p`?
    - are the Codex options (`-c mcp_servers={}`, `exec resume`) valid? Answered by the maintainer's live run on 2026-12-11: Codex is supported (D-007, `Codex::support`).
-6. ~~**S5**~~: idle RAM < 120 MB, passed (35 MB). Models are loaded on `start` and released on `stop`; `STENO_PRELOAD_MODELS=1` preloads them. Still to look at: webview growth over a day, memory the sidecar and the core keep after a meeting (`docs/spikes.md`).
+6. ~~**S5**~~: idle RAM < 120 MB, passed (35 MB). Models are loaded on `start` and released on `stop`; `KHAIRAN_PRELOAD_MODELS=1` preloads them. Still to look at: webview growth over a day, memory the sidecar and the core keep after a meeting (`docs/spikes.md`).
 
 ### P1 — App checks on macOS
 - `make install`, then the first-run wizard end to end.
@@ -353,16 +353,16 @@ after a day of meetings). The list below keeps what each spike covers.
 - Global shortcuts (#1082): ⌃⌥S, ⌃⌥Space held (aside, with press and release events), ⌃⌥N, ⌃⌥M. Set with a key recorder in Settings (`ShortcutRecorder.svelte`, rules in `shortcuts.ts`, a port of `settings/shortcut.rs` kept identical by `fixtures/shortcuts/rules.json`): one or two modifiers and a key (Tauri plugin), or the same modifier twice (`Alt+Alt`, watched by the sidecars through the `hotkeys` command). macOS needs Accessibility for a double press; Linux X11 only; Windows no permission (a lone Alt or Win tap keeps its system effect). 🟡 double presses not tried on a real Mac, Linux X11 desktop or Windows machine.
 - macOS notifications. Clicking a notification that carries a route (answer ready, report…) opens Sténo on it (`app/src-tauri/src/notify.rs`: on macOS, one `NSUserNotificationCenter` delegate for every notification, so an ignored notification keeps no thread or timer; D-Bus on Linux).
 - Dock: the icon appears when the window is open and disappears when it closes (`ActivationPolicy`).
-- Signing: `make install` signs with the local identity "Steno Local Signing 2" (scripts/local-signing.sh); the signing requirement (identifier + certificate) is stable, so TCC permissions survive from one build to the next. When signed ad hoc, the app lost them on every build. The key is imported without pre-authorizing `codesign` (macOS asks at each signing: any app signed with it would get Sténo's permissions); the older "Steno Local Signing" identity, which `codesign` could use silently, is deleted at the next install along with its TCC grants (`tccutil reset All app.getsteno.steno`). Not tested on a Mac yet.
+- Signing: `make install` signs with the local identity "Khairan Local Signing" (scripts/local-signing.sh); the signing requirement (identifier + certificate) is stable, so TCC permissions survive from one build to the next. When signed ad hoc, the app lost them on every build. The key is imported without pre-authorizing `codesign` (macOS asks at each signing: any app signed with it would get Sténo's permissions); the older "Steno Local Signing" identity, which `codesign` could use silently, is deleted at the next install along with its TCC grants (`tccutil reset All app.getsteno.steno`). Not tested on a Mac yet.
 - Audio feedback when a command is detected (`afplay`): must never be injected into the Teams audio.
 
-**Local AI for the summaries (#507, supported in 1.0 by D-007)**: `local` adapter and `steno-llm` helper
+**Local AI for the summaries (#507, supported in 1.0 by D-007)**: `local` adapter and `khairan-llm` helper
 (llama.cpp), catalogue of downloadable models (`agent/local-models.json`, checksum verified),
 capability gating (`agent_capabilities`: greyed-out buttons with their reason, API refusal
 `Unavailable` / HTTP 409, voice commands refused, native menu), doctor estimate. Verified on
 Linux x86-64 (CPU) and on an Apple M4 Max (Metal, #1007): `make llm` / `make app` build the
 helper with Metal (system frameworks only), the helper of the installed app runs under the
-hardened runtime with `Steno.entitlements` as it is, the 3B model downloads from the catalogue
+hardened runtime with `Khairan.entitlements` as it is, the 3B model downloads from the catalogue
 with its checksum checked, and the 45-min daily is summarized in 0.8 min (about 1,140 tokens/s
 read, 69 written, 1.9 GB peak `footprint`, little CPU): `docs/local-model.md`, "Apple Silicon".
 The helper no longer writes llama.cpp's Metal start-up log (about 50 lines) to stderr, which the
@@ -376,7 +376,7 @@ adapter right before they start (`confidential_meeting_summary_is_local_only`,
 ### P2 — Features to refine
 - Wake word: tune the verbs and variants on real Parakeet transcripts, and run through the voice test on the Voice screen on a Mac.
 - Diarization: matching speaker turns to `them` segments, suggested renaming (« Marie ? ») to validate in the UI.
-- Prompts (`crates/steno-core/src/prompts.rs`, `agent/playbooks/`): to adjust on real answers (`TL;DR` format, final JSON block of the report and of the correlation).
+- Prompts (`crates/khairan-core/src/prompts.rs`, `agent/playbooks/`): to adjust on real answers (`TL;DR` format, final JSON block of the report and of the correlation).
 - `gemini`, `opencode`, `grok`, `antigravity` (experimental, D-007 and D-008): check the options on the installed versions, then update `docs/adapters.md`. If a CLI can block MCP tools by pattern, set `tool_deny_list: true` and translate the policy.
 - ~~Pause / resume listening~~: done (`pause_meeting` / `resume_meeting`, `LiveState.state = "paused"`).
 - ~~Clicking a notification → open the answer; "last 5 answers" in the native menu~~: done (`notify.rs`, `tray.rs`).
@@ -398,7 +398,7 @@ adapter right before they start (`confidential_meeting_summary_is_local_only`,
   - switching microphone while listening;
   - AirPods connected then disconnected (`device_missing` fallback);
   - signal played on the selected output;
-  - `steno-audio --list-devices`.
+  - `khairan-audio --list-devices`.
   - Full list in `audio/KhairanAudio/README.md`, items 16 to 20.
 
 ### Design v2: to verify on a Mac
@@ -434,14 +434,14 @@ make simulate                 # sample daily through the whole pipeline, text ou
 make dev                      # Tauri app in development (simulated sidecar, fake agent)
 make install                  # on a Mac: build, sign, install Steno.app + CLI + models
 steno doctor [--live]        # diagnostic
-STENO_HOME=/tmp/x steno …   # isolated data folder
+KHAIRAN_HOME=/tmp/x steno …   # isolated data folder
 RUST_LOG=debug                # verbose logs (app: ~/Library/Application Support/Steno/logs/)
                               # every variable: docs/environment-variables.md
 ```
 
 ## 8. Known pitfalls
 
-- `tauri-build` requires `app/src-tauri/binaries/steno-audio-<triplet>`. On Linux,
+- `tauri-build` requires `app/src-tauri/binaries/khairan-audio-<triplet>`. On Linux,
   `make sidecar-placeholder` creates a placeholder; on a Mac, `make sidecar` copies the Swift binary.
 - In debug, the app loads the UI from Vite (`http://localhost:5173`): run `npm run dev` in
   `app/ui`, or use `make dev`.

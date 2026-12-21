@@ -1,5 +1,5 @@
 {
-  "_comment": "The match of the reference menu ([[ and @) in notes, shared by the core (crates/steno-core/src/core/link_match.rs and text::normalize), the editor (app/ui/src/lib/editor/linkMatch.ts) and the fake backend's find_link_targets (app/ui/src/lib/mock.ts). keys: what a title normalizes to. scores: 0 every word typed starts a word of the title, 1 the same with one typo in one word of 4 characters or more, null no match.",
+  "_comment": "The match of the reference menu ([[ and @) in notes, shared by the core (crates/khairan-core/src/core/link_match.rs and text::normalize), the editor (app/ui/src/lib/editor/linkMatch.ts) and the fake backend's find_link_targets (app/ui/src/lib/mock.ts). keys: what a title normalizes to. scores: 0 every word typed starts a word of the title, 1 the same with one typo in one word of 4 characters or more, null no match.",
   "keys": [
     { "text": "L’ordre du jour – ms-booking", "key": "l ordre du jour ms-booking" },
     { "text": "Sténo, cherche l’erreur sur MS-Booking !", "key": "steno cherche l erreur sur ms-booking" },

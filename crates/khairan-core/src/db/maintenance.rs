@@ -76,7 +76,7 @@ impl Db {
     }
 
     /// Rewrites the database without its free pages, then empties the write-ahead log: the text
-    /// of deleted rows is left neither in `steno.db` nor in `steno.db-wal`.
+    /// of deleted rows is left neither in `khairan.db` nor in `khairan.db-wal`.
     pub(crate) fn vacuum(&self) -> Result<()> {
         let busy: i64 = self.with(|c| {
             c.execute_batch("VACUUM")?;

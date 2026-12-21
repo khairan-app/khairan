@@ -1,4 +1,4 @@
-//! Emplacements des fichiers. `STENO_HOME` remplace tout (tests, Linux, dev).
+//! Emplacements des fichiers. `KHAIRAN_HOME` (ou `STENO_HOME`) remplace tout (tests, Linux, dev).
 //!
 //! Also where the programs Khairan starts are looked up ([`effective_path`]): Khairan never writes
 //! its own environment, it hands the completed `PATH` to each lookup and each child process.
@@ -112,8 +112,36 @@ mod test_dirs {
     }
 }
 
+/// The database: `khairan.db`, or Sténo 1.x's `steno.db` as long as it has not been renamed
+/// ([`ensure_dirs`] renames it; when that fails, the data stays where it is and is still found).
 pub fn db_path() -> PathBuf {
-    home().join("steno.db")
+    db_path_in(&home())
+}
+
+fn db_path_in(dir: &Path) -> PathBuf {
+    let db = dir.join(DB_FILE);
+    let legacy = dir.join(LEGACY_DB_FILE);
+    if !db.exists() && legacy.exists() { legacy } else { db }
+}
+
+/// The database's file name.
+const DB_FILE: &str = "khairan.db";
+/// Its name before the rename (Sténo 1.x).
+const LEGACY_DB_FILE: &str = "steno.db";
+
+/// Reads `KHAIRAN_<suffix>` first, falling back to `STENO_<suffix>` for backward compatibility.
+pub fn env_var(suffix: &str) -> Option<String> {
+    std::env::var(format!("KHAIRAN_{suffix}"))
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var(format!("STENO_{suffix}")).ok().filter(|v| !v.is_empty()))
+}
+
+/// Reads `KHAIRAN_<suffix>` first (as `OsString`), falling back to `STENO_<suffix>`.
+pub fn env_var_os(suffix: &str) -> Option<OsString> {
+    std::env::var_os(format!("KHAIRAN_{suffix}"))
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os(format!("STENO_{suffix}")).filter(|v| !v.is_empty()))
 }
 
 /// Tampons audio temporaires : `~/Library/Caches/Khairan` sur macOS, `~/.cache/Khairan` sous
@@ -172,7 +200,7 @@ pub fn logs_dir() -> PathBuf {
     home().join("logs")
 }
 
-/// Size above which a log file is rotated before it is opened ([`rotate_log`]): `steno.log` at
+/// Size above which a log file is rotated before it is opened ([`rotate_log`]): `khairan.log` at
 /// each start of the app, `update.log` at each update.
 pub const LOG_ROTATE_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -200,10 +228,7 @@ pub fn rotate_log(path: &Path, max_bytes: u64) -> std::io::Result<bool> {
 /// (Sur macOS, le sidecar Swift range ses modèles lui-même, via FluidAudio.)
 #[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "only the Linux sidecar has a models folder"))]
 pub(crate) fn models_dir() -> PathBuf {
-    let models = std::env::var("KHAIRAN_MODELS_DIR")
-        .ok()
-        .filter(|m| !m.is_empty())
-        .or_else(|| std::env::var("STENO_MODELS_DIR").ok().filter(|m| !m.is_empty()));
+    let models = env_var("MODELS_DIR");
     let home_env = env_home().map(|p| p.to_string_lossy().into_owned());
     models_dir_from(models.as_deref(), home_env.as_deref(), data_parent())
 }
@@ -237,15 +262,30 @@ pub fn migrate_legacy() -> std::io::Result<()> {
     migrate_db_file(&home())
 }
 
+/// Renames the database of a former name (`steno.db`, `scribe.db`) to `khairan.db`, with its WAL
+/// files. These go first, and come back if the database itself cannot be renamed (a file another
+/// program keeps open on Windows): a database is never left without the WAL that holds its last
+/// writes, and [`db_path`] keeps finding it under its former name.
 fn migrate_db_file(dir: &Path) -> std::io::Result<()> {
-    if dir.join("steno.db").exists() || !dir.join("scribe.db").exists() {
+    if dir.join(DB_FILE).exists() {
         return Ok(());
     }
-    for suffix in ["", "-wal", "-shm"] {
-        let old = dir.join(format!("scribe.db{suffix}"));
-        if old.exists() {
-            std::fs::rename(&old, dir.join(format!("steno.db{suffix}")))?;
+    let Some(legacy) = [LEGACY_DB_FILE, "scribe.db"].into_iter().find(|f| dir.join(f).exists()) else {
+        return Ok(());
+    };
+    let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
+    for suffix in ["-wal", "-shm", ""] {
+        let (old, new) = (dir.join(format!("{legacy}{suffix}")), dir.join(format!("{DB_FILE}{suffix}")));
+        if !old.exists() {
+            continue;
         }
+        if let Err(e) = std::fs::rename(&old, &new) {
+            for (old, new) in moved.iter().rev() {
+                let _ = std::fs::rename(new, old);
+            }
+            return Err(e);
+        }
+        moved.push((old, new));
     }
     Ok(())
 }
@@ -253,6 +293,9 @@ fn migrate_db_file(dir: &Path) -> std::io::Result<()> {
 pub fn ensure_dirs() -> std::io::Result<()> {
     if let Err(e) = migrate_legacy() {
         tracing::warn!("data kept under the former name could not be taken over: {e}");
+    }
+    if let Err(e) = migrate_db_file(&home()) {
+        tracing::warn!("the database keeps its former name, it could not be renamed to {DB_FILE}: {e}");
     }
     for d in [home(), cache_dir(), runs_dir(), backups_dir(), logs_dir()] {
         create_private_dir(&d)?;
@@ -266,7 +309,7 @@ pub fn ensure_dirs() -> std::io::Result<()> {
 ///
 /// On Windows the folder gets a protected access list (nothing inherited from its parent) that
 /// grants the user, `SYSTEM` and the administrators only, as the user's profile does, and that
-/// every file and folder inside inherits: the same under `%LOCALAPPDATA%` and in a `STENO_HOME`
+/// every file and folder inside inherits: the same under `%LOCALAPPDATA%` and in a `KHAIRAN_HOME`
 /// elsewhere. A folder whose list is already protected is left as it is (`win32::make_owner_only`).
 /// A volume without access lists (FAT, some network shares) only gets a warning in the log.
 pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
@@ -318,7 +361,7 @@ pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// Marks the `PATH` printed by the login shell, so whatever its profile prints is ignored.
 #[cfg_attr(windows, allow(dead_code, reason = "no login shell on Windows"))]
-const PATH_MARKER: &str = "__STENO_PATH__";
+const PATH_MARKER: &str = "__KHAIRAN_PATH__";
 
 /// Time the login shell gets to print its `PATH`: a profile that waits for a terminal must not
 /// block every program lookup.
@@ -346,7 +389,7 @@ pub fn effective_path() -> OsString {
 }
 
 /// File name of the program `name` on this system: `name.exe` on Windows, `name` elsewhere. For
-/// the programs installed with Khairan and looked up by path (the audio sidecar, `steno-llm`);
+/// the programs installed with Khairan and looked up by path (the audio sidecar, `khairan-llm`);
 /// [`resolve_program`] adds the suffix by itself.
 pub fn exe_name(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
@@ -754,20 +797,54 @@ mod tests {
         std::fs::write(d.path().join("scribe.db"), b"db").unwrap();
         std::fs::write(d.path().join("scribe.db-wal"), b"wal").unwrap();
         migrate_db_file(d.path()).unwrap();
-        assert_eq!(std::fs::read(d.path().join("steno.db")).unwrap(), b"db");
-        assert_eq!(std::fs::read(d.path().join("steno.db-wal")).unwrap(), b"wal");
+        assert_eq!(std::fs::read(d.path().join("khairan.db")).unwrap(), b"db");
+        assert_eq!(std::fs::read(d.path().join("khairan.db-wal")).unwrap(), b"wal");
         assert!(!d.path().join("scribe.db").exists());
         // Déjà migrée : rien ne bouge.
         std::fs::write(d.path().join("scribe.db"), b"ancienne").unwrap();
         migrate_db_file(d.path()).unwrap();
-        assert_eq!(std::fs::read(d.path().join("steno.db")).unwrap(), b"db");
+        assert_eq!(std::fs::read(d.path().join("khairan.db")).unwrap(), b"db");
+    }
+
+    /// Sténo 1.x's `steno.db` becomes `khairan.db`, with its WAL files; until then it is the
+    /// database.
+    #[test]
+    fn steno_database_is_renamed_with_its_wal() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(db_path_in(d.path()), d.path().join("khairan.db"), "a new install");
+        for (suffix, data) in [("", "db"), ("-wal", "wal"), ("-shm", "shm")] {
+            std::fs::write(d.path().join(format!("steno.db{suffix}")), data).unwrap();
+        }
+        assert_eq!(db_path_in(d.path()), d.path().join("steno.db"), "not renamed yet");
+        migrate_db_file(d.path()).unwrap();
+        for (suffix, data) in [("", "db"), ("-wal", "wal"), ("-shm", "shm")] {
+            assert_eq!(std::fs::read_to_string(d.path().join(format!("khairan.db{suffix}"))).unwrap(), data);
+            assert!(!d.path().join(format!("steno.db{suffix}")).exists());
+        }
+        assert_eq!(db_path_in(d.path()), d.path().join("khairan.db"));
+    }
+
+    /// A rename that fails half way puts back what it moved: the database keeps its former name
+    /// and its WAL, and is still the one opened.
+    #[test]
+    fn a_failed_database_rename_puts_its_wal_back() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("steno.db"), "db").unwrap();
+        std::fs::write(d.path().join("steno.db-wal"), "wal").unwrap();
+        std::fs::write(d.path().join("steno.db-shm"), "shm").unwrap();
+        // A non-empty folder in the way: renaming the `-shm` file onto it fails.
+        std::fs::create_dir_all(d.path().join("khairan.db-shm").join("in-the-way")).unwrap();
+        assert!(migrate_db_file(d.path()).is_err());
+        assert_eq!(std::fs::read_to_string(d.path().join("steno.db-wal")).unwrap(), "wal");
+        assert!(!d.path().join("khairan.db-wal").exists() && !d.path().join("khairan.db").exists());
+        assert_eq!(db_path_in(d.path()), d.path().join("steno.db"));
     }
 
     #[test]
     fn a_log_over_the_limit_is_rotated_and_only_two_files_are_kept() {
         let d = tempfile::tempdir().unwrap();
-        let log = d.path().join("steno.log");
-        let old = d.path().join("steno.log.1");
+        let log = d.path().join("khairan.log");
+        let old = d.path().join("khairan.log.1");
         std::fs::write(&old, b"oldest").unwrap();
         std::fs::write(&log, b"0123456789").unwrap();
         assert!(rotate_log(&log, 9).unwrap());
@@ -968,7 +1045,7 @@ mod tests {
 
     #[test]
     fn program_file_names_have_this_system_s_suffix() {
-        assert_eq!(exe_name("steno-audio"), if cfg!(windows) { "steno-audio.exe" } else { "steno-audio" });
+        assert_eq!(exe_name("khairan-audio"), if cfg!(windows) { "khairan-audio.exe" } else { "khairan-audio" });
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1019,9 +1096,9 @@ mod tests {
 
     #[test]
     fn login_shell_output_is_read_between_markers() {
-        assert_eq!(marked_path(b"motd\n__STENO_PATH__/a:/b__STENO_PATH__trailer"), Some("/a:/b".into()));
-        assert_eq!(marked_path(b"__STENO_PATH____STENO_PATH__"), Some("".into()));
-        assert_eq!(marked_path(b"__STENO_PATH__/a:/b"), None);
+        assert_eq!(marked_path(b"motd\n__KHAIRAN_PATH__/a:/b__KHAIRAN_PATH__trailer"), Some("/a:/b".into()));
+        assert_eq!(marked_path(b"__KHAIRAN_PATH____KHAIRAN_PATH__"), Some("".into()));
+        assert_eq!(marked_path(b"__KHAIRAN_PATH__/a:/b"), None);
         assert_eq!(marked_path(b""), None);
     }
 

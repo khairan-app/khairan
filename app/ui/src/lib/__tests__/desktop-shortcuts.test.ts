@@ -23,7 +23,7 @@ const linux = (p: Partial<Permissions>): Permissions =>
     accessibility: 'granted',
     available: true,
     platform: 'linux',
-    app_command: '/usr/bin/steno-app',
+    app_command: '/usr/bin/khairan-app',
     ...p,
   }) as Permissions;
 
@@ -59,9 +59,9 @@ describe('DesktopShortcuts', () => {
     expect(text).toContain('mais pas celles de Khairan');
     expect(text).not.toContain('indisponibles');
     expect(text).not.toContain('Wayland');
-    expect(text).toContain('/usr/bin/steno-app --toggle');
-    expect(text).toContain('/usr/bin/steno-app --dictate');
-    expect(text).toContain('/usr/bin/steno-app --new-note');
+    expect(text).toContain('/usr/bin/khairan-app --toggle');
+    expect(text).toContain('/usr/bin/khairan-app --dictate');
+    expect(text).toContain('/usr/bin/khairan-app --new-note');
   });
 
   it('stays hidden on X11 with working shortcuts when not forced', async () => {

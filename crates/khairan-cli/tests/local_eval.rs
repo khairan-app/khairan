@@ -8,16 +8,16 @@
 //!
 //! ```text
 //! make llm   # or: GGML_AVX2=ON … cargo build --release -p khairan-llm
-//! STENO_LLM=$PWD/target/release/steno-llm-runner STENO_EVAL_MODEL=ministral-3-8b \
-//!   STENO_EVAL_MODELS=<folder holding the .gguf files> \
+//! KHAIRAN_LLM=$PWD/target/release/khairan-llm-runner KHAIRAN_EVAL_MODEL=ministral-3-8b \
+//!   KHAIRAN_EVAL_MODELS=<folder holding the .gguf files> \
 //!   cargo test -p khairan-cli --test local_eval -- --ignored --nocapture
 //! ```
 //!
-//! The test itself runs in a debug build (`STENO_LLM` is only read with debug assertions); the
+//! The test itself runs in a debug build (`KHAIRAN_LLM` is only read with debug assertions); the
 //! helper it points to is the release build, which does the work.
 //!
-//! The scores are written to `STENO_EVAL_OUT` (default `target/local-eval-<model>.json`).
-//! `STENO_EVAL_DB=<eval.db>` scores the summary of an earlier run again, without the model.
+//! The scores are written to `KHAIRAN_EVAL_OUT` (default `target/local-eval-<model>.json`).
+//! `KHAIRAN_EVAL_DB=<eval.db>` scores the summary of an earlier run again, without the model.
 
 use khairan_core::core::{Core, CoreOptions};
 use khairan_core::db::Db;
@@ -161,7 +161,7 @@ fn score(reference: &serde_json::Value, p: &Produced) -> Score {
     }
 }
 
-/// The reference, in the language of the evaluation (`STENO_EVAL_LANG`: `fr`, the default, or
+/// The reference, in the language of the evaluation (`KHAIRAN_EVAL_LANG`: `fr`, the default, or
 /// `en`: the same French meeting summarized in English).
 fn reference_in(lang: &str) -> serde_json::Value {
     let mut r: serde_json::Value =
@@ -175,7 +175,7 @@ fn reference_in(lang: &str) -> serde_json::Value {
 }
 
 fn eval_lang() -> String {
-    std::env::var("STENO_EVAL_LANG").unwrap_or_else(|_| "fr".into())
+    std::env::var("KHAIRAN_EVAL_LANG").unwrap_or_else(|_| "fr".into())
 }
 
 fn reference() -> serde_json::Value {
@@ -221,13 +221,13 @@ fn scoring_follows_the_reference() {
     assert!(!s.passed && s.score < 10.0, "{s:?}");
 }
 
-const CHILD: &str = "STENO_LOCAL_EVAL_CHILD";
+const CHILD: &str = "KHAIRAN_LOCAL_EVAL_CHILD";
 
 #[test]
-#[ignore = "needs the steno-llm helper and a downloaded model; takes minutes"]
+#[ignore = "needs the khairan-llm helper and a downloaded model; takes minutes"]
 fn local_summary_meets_the_threshold() {
-    let model = std::env::var("STENO_EVAL_MODEL").unwrap_or_else(|_| "ministral-3-8b".into());
-    if let Some(db) = std::env::var_os("STENO_EVAL_DB") {
+    let model = std::env::var("KHAIRAN_EVAL_MODEL").unwrap_or_else(|_| "ministral-3-8b".into());
+    if let Some(db) = std::env::var_os("KHAIRAN_EVAL_DB") {
         let db = Db::open(Path::new(&db)).unwrap();
         let id = db.list_meetings(&Default::default()).unwrap().into_iter().next().expect("a meeting").meeting.id;
         report(&model, &db, &id, None);
@@ -235,8 +235,8 @@ fn local_summary_meets_the_threshold() {
     }
     if std::env::var_os(CHILD).is_none() {
         // The core reads its data folder and the helper from the environment: run in a child.
-        let helper = std::env::var_os("STENO_LLM").expect("STENO_LLM: path of the steno-llm helper");
-        let models = PathBuf::from(std::env::var_os("STENO_EVAL_MODELS").expect("STENO_EVAL_MODELS: folder of the .gguf files"));
+        let helper = std::env::var_os("KHAIRAN_LLM").expect("KHAIRAN_LLM: path of the khairan-llm helper");
+        let models = PathBuf::from(std::env::var_os("KHAIRAN_EVAL_MODELS").expect("KHAIRAN_EVAL_MODELS: folder of the .gguf files"));
         let home = std::env::temp_dir().join(format!("steno-local-eval-{model}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join("models/llm")).unwrap();
@@ -256,8 +256,8 @@ fn local_summary_meets_the_threshold() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["local_summary_meets_the_threshold", "--exact", "--ignored", "--nocapture", "--test-threads=1"])
             .env(CHILD, "1")
-            .env("STENO_HOME", &home)
-            .env("STENO_LLM", helper)
+            .env("KHAIRAN_HOME", &home)
+            .env("KHAIRAN_LLM", helper)
             .env("PATH", path)
             .status()
             .unwrap();
@@ -269,7 +269,7 @@ fn local_summary_meets_the_threshold() {
 }
 
 async fn evaluate(model: &str) {
-    let home = PathBuf::from(std::env::var_os("STENO_HOME").unwrap());
+    let home = PathBuf::from(std::env::var_os("KHAIRAN_HOME").unwrap());
     let sidecar = SidecarSpec {
         program: env!("CARGO_BIN_EXE_khairan").into(),
         args: vec!["replay".into(), root().join("fixtures/daily-45min.jsonl").display().to_string(), "--speed".into(), "0".into()],
@@ -331,7 +331,7 @@ fn report(model: &str, db: &Db, id: &str, minutes: Option<f64>) -> bool {
         "score": s,
         "produced": produced,
     });
-    let file = std::env::var_os("STENO_EVAL_OUT")
+    let file = std::env::var_os("KHAIRAN_EVAL_OUT")
         .map(PathBuf::from)
         .unwrap_or_else(|| root().join("target").join(format!("local-eval-{model}-{}.json", eval_lang())));
     let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));

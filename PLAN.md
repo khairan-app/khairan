@@ -22,7 +22,7 @@ Rules for all agents:
 - French in the UI, notifications and reports.
 - **Sténo never publishes anything externally** (Slack, Jira, Confluence, GitLab, Datadog). It only reads; anything that would go out is a draft the user validates themselves.
 - No calls to any paid API. Models are only called through the **official CLI of the chosen agent**, within the dev's subscription, never through a homemade client that would reuse a token.
-- No provider, model or CLI option names outside the adapters (`crates/steno-core/src/agents/`) and the settings.
+- No provider, model or CLI option names outside the adapters (`crates/khairan-core/src/agents/`) and the settings.
 - Nothing dev-specific in the repository (team, paths, wake word, models): it all lives in the database.
 
 ---
@@ -442,8 +442,8 @@ Shared prerequisite, done by the first agent: `docs/contracts.md` (SQL schema + 
 | Worktree | Agent | Scope | Testable without |
 |---|---|---|---|
 | `steno-audio` | A | `audio/` (Swift sidecar) | database, UI |
-| `steno-core` | B | `crates/steno-core`: database, jobs, adapters, policy, wake word | audio (sample files) |
-| `steno-post` | C | report, correlation, `crates/steno-cli` (ask, export, mcp, doctor) | audio, UI |
+| `steno-core` | B | `crates/khairan-core`: database, jobs, adapters, policy, wake word | audio (sample files) |
+| `steno-post` | C | report, correlation, `crates/khairan-cli` (ask, export, mcp, doctor) | audio, UI |
 | `steno-app` | D | `app/` (Tauri + Svelte): menu bar, screens, settings | audio (sample data in the database) |
 
 Directory layout:
@@ -452,8 +452,8 @@ steno/
   PLAN.md
   docs/{contracts.md, spikes.md, adapters.md}
   audio/KhairanAudio/            # Swift package, sidecar executable
-  crates/steno-core/           # Rust lib: db, jobs, agents/, policy, wake/
-  crates/steno-cli/            # `steno` bin: ask, doctor, init, export, mcp
+  crates/khairan-core/           # Rust lib: db, jobs, agents/, policy, wake/
+  crates/khairan-cli/            # `steno` bin: ask, doctor, init, export, mcp
   app/src-tauri/                # Rust (depends on steno-core), embeds the sidecar
   app/ui/                       # Svelte 5 + Vite
   agent/                        # INSTRUCTIONS.md, playbooks/, policy.toml

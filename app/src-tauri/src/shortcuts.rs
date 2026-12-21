@@ -3,7 +3,7 @@
 //!
 //! Sous Wayland, les raccourcis globaux d'une app ne fonctionnent pas (le greffon passe par
 //! X11). Les mêmes actions existent donc en ligne de commande, transmises à l'instance déjà
-//! lancée (`tauri-plugin-single-instance`) : `steno-app --toggle`, `--aside` (bascule l'aparté),
+//! lancée (`tauri-plugin-single-instance`) : `khairan-app --toggle`, `--aside` (bascule l'aparté),
 //! `--note`, `--mark`, `--show`. L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
 //! Paramètres › Clavier › Raccourcis personnalisés). L'état des raccourcis globaux et la
 //! commande à lier sont notés dans `runtime.app_shortcuts` (lus par `doctor` et l'interface).
@@ -149,7 +149,7 @@ pub(crate) fn mark_moment(app: &AppHandle, core: &Core) {
     }
 }
 
-/// The action as written to `steno.log`: what was asked, never the meeting title (it may be
+/// The action as written to `khairan.log`: what was asked, never the meeting title (it may be
 /// the title of a confidential meeting, and the log goes into bug reports).
 fn log_label(action: &CliAction) -> String {
     let given = |b: bool| if b { "given" } else { "none" };
@@ -203,7 +203,7 @@ pub(crate) fn app_command() -> String {
         .ok()
         .filter(|p| !p.is_empty())
         .or_else(|| std::env::current_exe().ok().map(|p| p.display().to_string()))
-        .unwrap_or_else(|| "steno-app".into());
+        .unwrap_or_else(|| "khairan-app".into());
     quote(&exe)
 }
 
@@ -690,15 +690,15 @@ mod tests {
     #[test]
     fn actions_en_ligne_de_commande() {
         let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(a(&["steno-app", "--toggle"]), Some(CliAction::Toggle));
-        assert_eq!(a(&["steno-app", "--autostart", "--aside"]), Some(CliAction::Aside));
-        assert_eq!(a(&["steno-app", "--note"]), Some(CliAction::Note));
-        assert_eq!(a(&["steno-app", "--mark"]), Some(CliAction::Mark));
-        assert_eq!(a(&["steno-app", "--dictate"]), Some(CliAction::Dictate));
-        assert_eq!(a(&["steno-app", "--new-note"]), Some(CliAction::NewNote));
-        assert_eq!(a(&["steno-app", "--show"]), Some(CliAction::Show));
+        assert_eq!(a(&["khairan-app", "--toggle"]), Some(CliAction::Toggle));
+        assert_eq!(a(&["khairan-app", "--autostart", "--aside"]), Some(CliAction::Aside));
+        assert_eq!(a(&["khairan-app", "--note"]), Some(CliAction::Note));
+        assert_eq!(a(&["khairan-app", "--mark"]), Some(CliAction::Mark));
+        assert_eq!(a(&["khairan-app", "--dictate"]), Some(CliAction::Dictate));
+        assert_eq!(a(&["khairan-app", "--new-note"]), Some(CliAction::NewNote));
+        assert_eq!(a(&["khairan-app", "--show"]), Some(CliAction::Show));
         assert_eq!(a(&["--toggle"]), None, "le nom du programme n'est pas une action");
-        assert_eq!(a(&["steno-app", "--autostart"]), None);
+        assert_eq!(a(&["khairan-app", "--autostart"]), None);
         assert_eq!(a(&[]), None);
     }
 
@@ -706,12 +706,12 @@ mod tests {
     fn start_and_stop_actions() {
         let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         let start = |title: Option<&str>, project_id: Option<i64>| Some(CliAction::Start { title: title.map(String::from), project_id });
-        assert_eq!(a(&["steno-app", "--start"]), start(None, None));
-        assert_eq!(a(&["steno-app", "--start", "--title=Revue Nova"]), start(Some("Revue Nova"), None));
-        assert_eq!(a(&["steno-app", "--title=Revue Nova", "--start", "--project=7"]), start(Some("Revue Nova"), Some(7)));
-        assert_eq!(a(&["steno-app", "--start", "--title=   ", "--project=sept"]), start(None, None));
-        assert_eq!(a(&["steno-app", "--stop"]), Some(CliAction::Stop));
-        assert_eq!(a(&["steno-app", "--title=Revue Nova", "--project=7"]), None, "a title or project alone is no action");
+        assert_eq!(a(&["khairan-app", "--start"]), start(None, None));
+        assert_eq!(a(&["khairan-app", "--start", "--title=Revue Nova"]), start(Some("Revue Nova"), None));
+        assert_eq!(a(&["khairan-app", "--title=Revue Nova", "--start", "--project=7"]), start(Some("Revue Nova"), Some(7)));
+        assert_eq!(a(&["khairan-app", "--start", "--title=   ", "--project=sept"]), start(None, None));
+        assert_eq!(a(&["khairan-app", "--stop"]), Some(CliAction::Stop));
+        assert_eq!(a(&["khairan-app", "--title=Revue Nova", "--project=7"]), None, "a title or project alone is no action");
     }
 
     #[test]
@@ -727,19 +727,19 @@ mod tests {
     #[test]
     fn if_running_is_no_action() {
         let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(a(&["steno-app", "--if-running", "--stop"]), Some(CliAction::Stop));
+        assert_eq!(a(&["khairan-app", "--if-running", "--stop"]), Some(CliAction::Stop));
         assert_eq!(
-            a(&["steno-app", "--start", "--if-running", "--title=Revue Nova"]),
+            a(&["khairan-app", "--start", "--if-running", "--title=Revue Nova"]),
             Some(CliAction::Start { title: Some("Revue Nova".into()), project_id: None })
         );
-        assert_eq!(a(&["steno-app", "--if-running"]), None);
+        assert_eq!(a(&["khairan-app", "--if-running"]), None);
     }
 
     #[test]
     fn title_is_never_an_action_or_a_file() {
         let a = |v: &[&str]| cli_action(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(
-            a(&["steno-app", "--start", "--title=--stop"]),
+            a(&["khairan-app", "--start", "--title=--stop"]),
             Some(CliAction::Start { title: Some("--stop".into()), project_id: None })
         );
         // Even when `notes.steno` exists in the working folder.
@@ -747,7 +747,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("notes.steno"), b"x").unwrap();
-        let args: Vec<String> = ["steno-app", "--start", "--title=notes.steno"].iter().map(|s| s.to_string()).collect();
+        let args: Vec<String> = ["khairan-app", "--start", "--title=notes.steno"].iter().map(|s| s.to_string()).collect();
         let files = crate::opened::from_args(&args, &dir);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(files.is_empty());
@@ -756,7 +756,7 @@ mod tests {
 
     #[test]
     fn commande_entre_guillemets() {
-        assert_eq!(quote("/usr/bin/steno-app"), "/usr/bin/steno-app");
+        assert_eq!(quote("/usr/bin/khairan-app"), "/usr/bin/khairan-app");
         assert_eq!(quote("/home/a/Mes Apps/Steno.AppImage"), "'/home/a/Mes Apps/Steno.AppImage'");
         assert_eq!(quote("/opt/l'app/steno"), r"'/opt/l'\''app/steno'");
     }

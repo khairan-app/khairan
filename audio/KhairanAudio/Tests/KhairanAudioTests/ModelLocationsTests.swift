@@ -6,6 +6,15 @@ import XCTest
 final class ModelLocationsTests: XCTestCase {
     private let base = URL(fileURLWithPath: "/models", isDirectory: true)
 
+    func testModelsFolderFallsBackToTheFormerVariable() {
+        XCTAssertEqual(FluidAudioBackend.modelsDirectoryFromEnvironment(["STENO_MODELS_DIR": "/tmp/old"])?.path, "/tmp/old")
+        XCTAssertEqual(
+            FluidAudioBackend.modelsDirectoryFromEnvironment(["KHAIRAN_MODELS_DIR": "/tmp/new", "STENO_MODELS_DIR": "/tmp/old"])?.path,
+            "/tmp/new")
+        XCTAssertEqual(FluidAudioBackend.modelsDirectoryFromEnvironment(["KHAIRAN_MODELS_DIR": "", "STENO_MODELS_DIR": "/tmp/old"])?.path, "/tmp/old")
+        XCTAssertNil(FluidAudioBackend.modelsDirectoryFromEnvironment([:]))
+    }
+
     func testEveryModelHasItsOwnSubfolderOfTheBase() {
         let locations = ModelLocations(base: base)
         let folders = [locations.parakeet, locations.vad, locations.diarizer, locations.canary]

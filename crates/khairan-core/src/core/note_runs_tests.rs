@@ -272,14 +272,14 @@ async fn an_answer_that_could_quote_a_note_is_not_replayed_once_it_is_withdrawn(
     let mut agent = FakeAgent::install(&core);
     meeting(&core, "m1");
     let id = note(&core, "Budget Hublot : 40 k€", None);
-    tick_connector(&core, "steno");
+    tick_connector(&core, "khairan");
     let r = core.ask("que dit ma note sur le budget ?", Some("m1"), "text").unwrap();
     let jobs = run_jobs(&core);
     let run = agent.run().await;
-    assert_eq!(run.req.tools, ToolAccess::ReadOnly { connectors: vec!["steno".into()] });
+    assert_eq!(run.req.tools, ToolAccess::ReadOnly { connectors: vec!["khairan".into()] });
     // What `get_note` gives the agent through the ticked server: the policy hook lets it through.
     let policy = crate::agents::write_run_policy(&run.req).unwrap();
-    let call = policy.decide("mcp__steno__get_note", &serde_json::json!({ "id": id }), &run.req.run_dir);
+    let call = policy.decide("mcp__khairan__get_note", &serde_json::json!({ "id": id }), &run.req.run_dir);
     assert_eq!(call, crate::policy::Decision::Allow);
     run.answer("TL;DR: 40 k€ selon la note Budget Hublot");
     ended(jobs).await;
@@ -303,7 +303,7 @@ async fn only_a_note_an_agent_could_read_makes_answers_stale() {
     let core = core();
     let mut agent = FakeAgent::install(&core);
     meeting(&core, "m1");
-    tick_connector(&core, "steno");
+    tick_connector(&core, "khairan");
     let emptied = |core: &Core| {
         let id = note(core, "brouillon", None);
         core.update_memo(id, MemoInput { title: Some(String::new()), body: Some(" \n ".into()), ..Default::default() }).unwrap();
@@ -385,7 +385,7 @@ async fn a_question_that_could_read_notes_stops_when_a_note_is_withdrawn() {
 fn an_unmigrated_read_only_database_still_returns_its_answers() {
     use rusqlite_migration::{M, Migrations};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     {
         let mut conn = rusqlite::Connection::open(&path).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
@@ -423,6 +423,7 @@ async fn a_correlation_with_steno_ticked_turns_stale_when_a_note_becomes_confide
     core.db().save_report("m1", "# Weekly sync\n\n## Résumé\nPoints habituels.\n", Some("fake"), None, false).unwrap();
     core.db().set_agent_session("m1", &RunScope::default(), "fake", "sess-corr").unwrap();
     let note_id = note(&core, "Cygne pricing draft: 42891", None);
+    // Registered by Sténo 1.x under its former name: still Khairan's own server.
     tick_correlation_connector(&core, "steno");
 
     core.correlate("m1").unwrap();
@@ -549,7 +550,7 @@ async fn an_action_check_with_steno_ticked_turns_stale_when_a_note_becomes_confi
 fn an_unmigrated_read_only_database_before_042_reads_reports_and_actions() {
     use rusqlite_migration::{M, Migrations};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     {
         let mut conn = rusqlite::Connection::open(&path).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();

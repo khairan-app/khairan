@@ -1,8 +1,8 @@
 // Modes « spike » en ligne de commande (hors protocole, sortie lisible sur stdout).
 //
-//   steno-audio --spike-record <secondes> <dossier> [--apps teams,slack]
+//   khairan-audio --spike-record <secondes> <dossier> [--apps teams,slack]
 //                                                      → me.wav + them.wav (spike S1)
-//   steno-audio --spike-transcribe <fichier.wav>      → transcription + temps par phrase (spike S2)
+//   khairan-audio --spike-transcribe <fichier.wav>      → transcription + temps par phrase (spike S2)
 
 import AVFoundation
 import CoreAudio
@@ -50,10 +50,10 @@ enum Spikes {
         let selfObject = HAL.processObject(forPID: getpid()).map { [$0] } ?? []
         let target: ProcessTap.Target
         if CaptureSession.TapMode.fromEnvironment == .global {
-            print("KHAIRAN_TAP_MODE=global → tap global (tout le son du Mac sauf steno-audio).")
+            print("KHAIRAN_TAP_MODE=global → tap global (tout le son du Mac sauf khairan-audio).")
             target = .systemExcluding(selfObject)
         } else if processes.isEmpty {
-            print("Aucun processus audio pour \(names) → tap global (tout le son du Mac sauf steno-audio).")
+            print("Aucun processus audio pour \(names) → tap global (tout le son du Mac sauf khairan-audio).")
             target = .systemExcluding(selfObject)
         } else {
             target = .processes(processes)

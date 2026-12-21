@@ -4,7 +4,7 @@ This file is for AI coding agents (Claude Code, Codex, Gemini CLI, OpenCode…) 
 people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not that one.
 
 > ⚠️ Not to be confused with `agent/` (`INSTRUCTIONS.md`, `playbooks/`, `policy.toml`,
-> `skills/steno/`): those are the **product's** instructions and skill, sent to or installed
+> `skills/khairan/`): those are the **product's** instructions and skill, sent to or installed
 > in the user's agent. They are compiled into the core (`include_str!`). Only touch them when
 > the task is about how Sténo itself behaves.
 
@@ -39,7 +39,7 @@ see *Language* below.
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
 | `crates/khairan-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
-| `crates/khairan-llm` | Rust | local AI helper `steno-llm` (llama.cpp): writes summaries offline, nothing else |
+| `crates/khairan-llm` | Rust | local AI helper `khairan-llm` (llama.cpp): writes summaries offline, nothing else |
 | `packaging/linux` | | desktop entries for `make install` and the `.deb` |
 | `fixtures/` | | 45-minute synthetic daily meeting, fake agent CLIs (`fake-bin/`), sidecar protocol golden files (`protocol/`), API response samples (`api/`), data folders written by released versions (`data-folders/`, one per release, opened by `crates/khairan-cli/tests/data_folders.rs`) |
 
@@ -168,10 +168,10 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   or a bulk deletion holds it. Menu handlers and window events queue such calls with
   `off_main::queue` (`app/src-tauri/src/off_main.rs`) and come back with `run_on_main_thread`.
 - macOS permissions (TCC): an ad hoc signature makes every build a "new app";
-  `make install` signs with the local "Steno Local Signing 2" certificate (macOS asks for the
+  `make install` signs with the local "Khairan Local Signing" certificate (macOS asks for the
   key at each signing). Changing the bundle id forces users to re-grant everything.
 - macOS hardened runtime: the installed app and its helpers may only use what
-  `app/src-tauri/macos/Steno.entitlements` declares. A new protected resource (camera, Apple
+  `app/src-tauri/macos/Khairan.entitlements` declares. A new protected resource (camera, Apple
   events…) needs its entitlement there, or macOS refuses it without showing a prompt; a library
   loaded at run time must be a system one. `tauri dev` is not signed this way.
 - Bluetooth headsets in a call: output drops to 16 kHz while the tap reports 48 kHz.
@@ -195,7 +195,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (`paths::user_dir`), removed when the thread ends, even after a failure: no unit test reaches
   the user's real ones, and a folder is never shared between threads (a test's spawned threads
   and tokio workers each get their own). Integration tests and the CLI do not go through it:
-  set `STENO_HOME` on the child process.
+  set `KHAIRAN_HOME` on the child process.
 - Playwright `getByText('…')` matches substrings, case-insensitively: right after a click it can
   match the button just clicked and pass before the screen changes. Use `{ exact: true }`, or a
   role locator for what the action should produce (its `name` is a substring match too unless
@@ -209,18 +209,18 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   `git fetch --depth=1 --no-tags origin tag v0.2.2` (CI does the same). The app verifies
   signatures in Rust (`updates/sshsig.rs`); its fixtures come from
   `fixtures/release-signatures/generate.sh` (throwaway keys, never the release key).
-- The `khairan-llm` tests that need a real model (`#[ignore]`, `STENO_LLM_TEST_MODEL=<file.gguf>`)
+- The `khairan-llm` tests that need a real model (`#[ignore]`, `KHAIRAN_LLM_TEST_MODEL=<file.gguf>`)
   must run one at a time, by name: llama.cpp's backend can be started only once per process
   (`BackendAlreadyInitialized`).
-- The Linux sidecar (`khairan-audio-linux` crate) builds the Cargo binary `target/<profile>/steno-audio-linux`; `make sidecar` copies
-  it to `app/src-tauri/binaries/steno-audio-<triple>`, so the installed name stays `steno-audio`.
-  Do not rename it to `steno-audio`: `tauri-build` copies `bundle.externalBin` (the placeholder
-  during `cargo test --workspace`) to `target/<profile>/steno-audio` and would overwrite it.
-  The Windows sidecar (`khairan-audio-windows` crate) builds `steno-audio-windows.exe`, built by `make sidecar` for
+- The Linux sidecar (`khairan-audio-linux` crate) builds the Cargo binary `target/<profile>/khairan-audio-linux`; `make sidecar` copies
+  it to `app/src-tauri/binaries/khairan-audio-<triple>`, so the installed name stays `khairan-audio`.
+  Do not rename it to `khairan-audio`: `tauri-build` copies `bundle.externalBin` (the placeholder
+  during `cargo test --workspace`) to `target/<profile>/khairan-audio` and would overwrite it.
+  The Windows sidecar (`khairan-audio-windows` crate) builds `khairan-audio-windows.exe`, built by `make sidecar` for
   `--target <triple>` with `+crt-static` (so `target/<triple>/<profile>/`).
-  Same for the local AI helper (`khairan-llm` crate): Cargo binary `steno-llm-runner`, copied by `make llm` to
-  `binaries/steno-llm-<triple>`, installed as `steno-llm`; `target/<profile>/steno-llm` is the
-  placeholder, so the core looks for `steno-llm-runner` first.
+  Same for the local AI helper (`khairan-llm` crate): Cargo binary `khairan-llm-runner`, copied by `make llm` to
+  `binaries/khairan-llm-<triple>`, installed as `khairan-llm`; `target/<profile>/khairan-llm` is the
+  placeholder, so the core looks for `khairan-llm-runner` first.
 - `crates/khairan-llm` builds llama.cpp with CMake (several minutes the first time). Without the
   `GGML_AVX2=ON …` variables that `make llm` sets on x86-64, ggml is built for plain SSE2 and is
   many times slower: fine for tests, not for measuring a model.
@@ -235,13 +235,13 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   plus `GPU` and `Networking`) whose parent is launchd, not Steno.app, and a hidden window keeps
   its webview and the whole interface in memory. `ps` RSS misses those processes and counts
   shared pages twice: measure with `footprint` (`docs/spikes.md`, S5); `launchctl print
-  pid/<steno-app pid>` lists Sténo's own WebKit processes, and a window covered by others is not
+  pid/<khairan-app pid>` lists Sténo's own WebKit processes, and a window covered by others is not
   painted, so measure it visible. Windows are created on
   demand and destroyed once left hidden (`app/src-tauri/src/windows.rs`); never look one up with
   `get_webview_window` and assume it exists.
 - Memory freed on macOS 26 mostly stays in the process's footprint: malloc keeps the pages and
   `malloc_zone_pressure_relief` gives nothing back. A job that loads a large model once in a while
-  runs in a short-lived process instead (the sidecar's `steno-audio --job`, `JobProcess.swift`).
+  runs in a short-lived process instead (the sidecar's `khairan-audio --job`, `JobProcess.swift`).
 
 ## Skills
 

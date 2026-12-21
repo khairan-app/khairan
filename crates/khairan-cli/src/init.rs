@@ -142,8 +142,8 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
             outln!(
                 "{}",
                 tr(
-                    "   Wayland : liez « steno-app --toggle », « --aside » et « --note » à des raccourcis",
-                    "   Wayland: bind “steno-app --toggle”, “--aside” and “--note” to custom shortcuts"
+                    "   Wayland : liez « khairan-app --toggle », « --aside » et « --note » à des raccourcis",
+                    "   Wayland: bind “khairan-app --toggle”, “--aside” and “--note” to custom shortcuts"
                 )
             )?;
             outln!(

@@ -124,7 +124,7 @@ pub fn attribute<'a>(
 }
 
 /// INFO line for a call that starts: whether a window title was found, never the title itself
-/// (it is often the meeting's name; steno.log ends up in bug reports).
+/// (it is often the meeting's name; khairan.log ends up in bug reports).
 pub fn call_started_line(app: &str, title: Option<&str>) -> String {
     format!("call {app} detected (title: {})", if title.is_some() { "found" } else { "unknown" })
 }

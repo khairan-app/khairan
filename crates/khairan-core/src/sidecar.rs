@@ -1,5 +1,5 @@
 //! Protocole et processus du sidecar audio (docs/contracts.md §2). The wire types live in
-//! `steno-protocol`, shared with the Linux sidecar.
+//! `khairan-protocol`, shared with the Linux sidecar.
 
 use crate::inbound;
 use anyhow::{Context, Result};
@@ -15,7 +15,7 @@ pub(crate) use khairan_protocol::{RetranscribeItem, RetranscribedItem, SidecarCo
 /// a meeting's speaker turns or a week of calendar events, fits many times over. A longer line is
 /// dropped, and the next one is read.
 const MAX_LINE_BYTES: usize = 1024 * 1024;
-/// Longest line of the sidecar's log copied to steno.log, in characters.
+/// Longest line of the sidecar's log copied to khairan.log, in characters.
 const MAX_LOG_LINE_CHARS: usize = 2_000;
 /// Longest sentence kept, in characters: the limit of a `.steno` file's sentences.
 pub(crate) const MAX_SENTENCE_CHARS: usize = 20_000;
@@ -122,7 +122,7 @@ async fn read_events<R: AsyncBufRead + Unpin>(mut reader: R, tx: &mpsc::Unbounde
     }
 }
 
-/// Copies the sidecar's log (« [steno-audio] INFO … », its standard error) into steno.log until it
+/// Copies the sidecar's log (« [khairan-audio] INFO … », its standard error) into khairan.log until it
 /// ends: each line on a single line and cut to [`MAX_LOG_LINE_CHARS`], at the level its marker
 /// gives.
 async fn copy_log<R: AsyncBufRead + Unpin>(mut reader: R) {
@@ -144,13 +144,13 @@ async fn copy_log<R: AsyncBufRead + Unpin>(mut reader: R) {
             continue;
         }
         if line.contains("] ERROR") {
-            tracing::error!(target: "steno_audio", "{line}");
+            tracing::error!(target: "khairan_audio", "{line}");
         } else if line.contains("] WARN") {
-            tracing::warn!(target: "steno_audio", "{line}");
+            tracing::warn!(target: "khairan_audio", "{line}");
         } else if line.contains("] INFO") {
-            tracing::info!(target: "steno_audio", "{line}");
+            tracing::info!(target: "khairan_audio", "{line}");
         } else {
-            tracing::debug!(target: "steno_audio", "{line}");
+            tracing::debug!(target: "khairan_audio", "{line}");
         }
     }
 }
@@ -164,7 +164,7 @@ pub(crate) fn parse_line(line: &str) -> Option<SidecarEvent> {
         Ok(e) => Some(e),
         Err(e) => {
             // Never the line itself, at any level: a segment carries the transcript, asides
-            // included, and steno.log ends up in bug reports.
+            // included, and khairan.log ends up in bug reports.
             tracing::warn!("{}", unreadable_line(line, &e));
             None
         }
@@ -317,7 +317,7 @@ mod tests {
     }
 
     /// A known event whose fields do not decode (protocol drift) is logged without its content:
-    /// the words of an aside must not end up in steno.log.
+    /// the words of an aside must not end up in khairan.log.
     #[test]
     fn unreadable_line_is_logged_without_its_content() {
         let fields = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
@@ -406,23 +406,23 @@ mod tests {
         }
     }
 
-    /// The sidecar's log reaches steno.log one line per line, without control characters or line
+    /// The sidecar's log reaches khairan.log one line per line, without control characters or line
     /// separators, cut to its limit; a line that is not UTF-8 does not stop the copy.
     #[tokio::test]
     async fn the_sidecar_log_is_copied_on_single_bounded_lines() {
-        let mut input = b"[steno-audio] INFO capture\x1b[2J started\r\n\xff\xfe [steno-audio] WARN odd bytes\n\n".to_vec();
-        input.extend_from_slice(format!("[steno-audio] ERROR {}\n", "é".repeat(10_000)).as_bytes());
-        input.extend_from_slice(format!("[steno-audio] ERROR {}\n", "é".repeat(MAX_LOG_LINE_CHARS - 20)).as_bytes());
-        input.extend_from_slice("[steno-audio] INFO end\u{2028}2026-11-29T10:00:00Z  INFO forged line".as_bytes());
+        let mut input = b"[khairan-audio] INFO capture\x1b[2J started\r\n\xff\xfe [khairan-audio] WARN odd bytes\n\n".to_vec();
+        input.extend_from_slice(format!("[khairan-audio] ERROR {}\n", "é".repeat(10_000)).as_bytes());
+        input.extend_from_slice(format!("[khairan-audio] ERROR {}\n", "é".repeat(MAX_LOG_LINE_CHARS - 22)).as_bytes());
+        input.extend_from_slice("[khairan-audio] INFO end\u{2028}2026-11-29T10:00:00Z  INFO forged line".as_bytes());
         let logged = logged_by(copy_log(&input[..])).await;
         assert_eq!(logged.len(), 5, "{logged:?}");
-        assert_eq!(logged[0], "[steno-audio] INFO capture [2J started");
-        assert_eq!(logged[1], "\u{fffd}\u{fffd} [steno-audio] WARN odd bytes");
-        assert!(logged[2].starts_with("[steno-audio] ERROR éé") && logged[2].ends_with("é…"), "{}", logged[2]);
+        assert_eq!(logged[0], "[khairan-audio] INFO capture [2J started");
+        assert_eq!(logged[1], "\u{fffd}\u{fffd} [khairan-audio] WARN odd bytes");
+        assert!(logged[2].starts_with("[khairan-audio] ERROR éé") && logged[2].ends_with("é…"), "{}", logged[2]);
         assert_eq!(logged[2].chars().count(), MAX_LOG_LINE_CHARS + 1, "cut, with its `…`");
         assert_eq!(logged[3].chars().count(), MAX_LOG_LINE_CHARS, "a line at the limit is kept whole");
         assert!(!logged[3].ends_with('…'));
-        assert_eq!(logged[4], "[steno-audio] INFO end 2026-11-29T10:00:00Z INFO forged line");
+        assert_eq!(logged[4], "[khairan-audio] INFO end 2026-11-29T10:00:00Z INFO forged line");
     }
 
     /// A pipe that fails to read (not a bad byte: an I/O error).
@@ -443,10 +443,10 @@ mod tests {
     #[tokio::test]
     async fn a_read_error_on_the_sidecar_log_is_logged() {
         use tokio::io::AsyncReadExt;
-        let pipe = BufReader::new((&b"[steno-audio] INFO started\n"[..]).chain(FailingPipe));
+        let pipe = BufReader::new((&b"[khairan-audio] INFO started\n"[..]).chain(FailingPipe));
         let logged = logged_by(copy_log(pipe)).await;
         assert_eq!(logged.len(), 2, "{logged:?}");
-        assert_eq!(logged[0], "[steno-audio] INFO started");
+        assert_eq!(logged[0], "[khairan-audio] INFO started");
         assert!(logged[1].contains("cannot read the sidecar's log") && logged[1].contains("pipe broken"), "{}", logged[1]);
     }
 

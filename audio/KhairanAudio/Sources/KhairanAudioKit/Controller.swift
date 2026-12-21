@@ -112,7 +112,7 @@ actor Controller {
 
         await models.setRecognizerFailureHandler { error in
             output.send(.error(code: .modelMissing,
-                               message: "Modèle de transcription indisponible : \(error). Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `steno doctor`.",
+                               message: "Modèle de transcription indisponible : \(error). Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`.",
                                recoverable: false))
         }
 
@@ -129,7 +129,7 @@ actor Controller {
         if (ProcessInfo.processInfo.environment["KHAIRAN_PRELOAD_MODELS"] ?? ProcessInfo.processInfo.environment["STENO_PRELOAD_MODELS"]) == "1" {
             await models.preload()
         }
-        Log.info("prêt (steno-audio \(SidecarInfo.version), ASR \(models.asrName))")
+        Log.info("prêt (khairan-audio \(SidecarInfo.version), ASR \(models.asrName))")
     }
 
     // MARK: Commandes
@@ -714,7 +714,7 @@ actor Controller {
         }
     }
 
-    /// In the job process (`steno-audio --job`): runs the job of `line` and returns once it
+    /// In the job process (`khairan-audio --job`): runs the job of `line` and returns once it
     /// answered. `cancel_file` reaches it through `handle(line:)` meanwhile.
     func runJob(line: String) async {
         switch CommandParser.parse(line) {
@@ -728,7 +728,7 @@ actor Controller {
             fileJob = (request.requestId, cancel)
             await transcribeFile(request, cancel: cancel)
         case .success:
-            output.send(.error(code: .badCommand, message: "steno-audio --job : commande de travail attendue",
+            output.send(.error(code: .badCommand, message: "khairan-audio --job : commande de travail attendue",
                                recoverable: false))
         case let .failure(error):
             output.send(.error(code: .badCommand, message: error.message, recoverable: false))

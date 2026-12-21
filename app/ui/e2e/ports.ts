@@ -3,13 +3,13 @@
 // Free ports are picked once per run (issue #437), so that two checkouts can run the end-to-end
 // tests at the same time and a server left running elsewhere (`npm run preview`, another
 // worktree) is never tested instead of this checkout's build. The main Playwright process picks
-// them when it loads the config and passes them to its workers through `STENO_E2E_PORTS`, as it
-// does for the API token. Set `STENO_E2E_PORTS` yourself (JSON, same keys) to choose them.
+// them when it loads the config and passes them to its workers through `KHAIRAN_E2E_PORTS`, as it
+// does for the API token. Set `KHAIRAN_E2E_PORTS` yourself (JSON, same keys) to choose them.
 import { execFileSync } from 'node:child_process';
 
 const KEYS = ['maquette', 'reel', 'voix', 'captures', 'slack'] as const;
 export type ServerKey = (typeof KEYS)[number];
-const VAR = 'STENO_E2E_PORTS';
+const VAR = 'KHAIRAN_E2E_PORTS';
 
 /**
  * `n` distinct ports that are free now: all listened on at once (port 0: the system chooses),
@@ -33,7 +33,7 @@ export function freePorts(n: number): number[] {
   return ports;
 }
 
-/** The ports in `STENO_E2E_PORTS`, or `undefined` if it is missing or does not name them all. */
+/** The ports in `KHAIRAN_E2E_PORTS`, or `undefined` if it is missing or does not name them all. */
 export function parsePorts(raw: string | undefined): Record<ServerKey, number> | undefined {
   if (!raw) return undefined;
   try {

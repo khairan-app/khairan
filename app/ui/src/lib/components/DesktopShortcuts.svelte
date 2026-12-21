@@ -31,7 +31,7 @@
   ] as const;
 
   const visible = $derived(isLinux && !!perms && (always || !globalShortcutsUsable(perms)));
-  const cmd = $derived(perms?.app_command || 'steno-app');
+  const cmd = $derived(perms?.app_command || 'khairan-app');
 
   async function copy(text: string) {
     if (await copyText(text)) toast(t('Commande copiée.'));
