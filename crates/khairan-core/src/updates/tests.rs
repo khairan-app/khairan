@@ -335,6 +335,7 @@ fn releases_are_x_y_z_only() {
 }
 
 /// The `run: |` script of the step named `name` in a workflow, without its indentation.
+#[cfg(unix)]
 fn workflow_step_script(workflow: &str, name: &str) -> String {
     let step = workflow.split(&format!("      - name: {name}\n")).nth(1).unwrap_or_else(|| panic!("no step named {name}"));
     let script = step.split("        run: |\n").nth(1).unwrap();
