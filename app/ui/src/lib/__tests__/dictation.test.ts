@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   startDictation: vi.fn(),
   stopDictation: vi.fn(),
   cancelDictation: vi.fn(),
+  handOverDictation: vi.fn(),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
 }));
 
@@ -115,6 +116,7 @@ describe('MemoEditor « Dicter ici » (#1083)', () => {
     mocks.startDictation.mockReset();
     mocks.stopDictation.mockReset().mockResolvedValue(null);
     mocks.cancelDictation.mockReset().mockResolvedValue(null);
+    mocks.handOverDictation.mockReset().mockResolvedValue(null);
     window.location.hash = '#/notes/7';
   });
 
@@ -216,6 +218,47 @@ describe('MemoEditor « Dicter ici » (#1083)', () => {
     dictateBtn().click();
     await settle();
     expect(target.querySelector('[data-memo-dictation-notice]')?.textContent).toContain('en personne');
+  });
+
+  it('cancels a dictation stuck in transcription', async () => {
+    component = mount(MemoEditor, { target, props: { id: 7 } });
+    await settle();
+    mocks.startDictation.mockResolvedValue({ id: 'd-5', state: 'recording', memo_id: 7, text: null, confidential: false, error: null, level: 0.1 });
+    dictateBtn().click();
+    await settle();
+    emitDictation({ id: 'd-5', state: 'transcribing', memo_id: 7, text: null, confidential: false, error: null, level: null });
+    const cancel = target.querySelector<HTMLButtonElement>('[data-memo-dictate-cancel]');
+    expect(cancel).not.toBeNull();
+    cancel!.click();
+    await settle();
+    expect(mocks.cancelDictation).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the dictation over to the core when closed before the text came, never after inserting it', async () => {
+    component = mount(MemoEditor, { target, props: { id: 7 } });
+    await settle();
+    mocks.startDictation.mockResolvedValue({ id: 'd-6', state: 'recording', memo_id: 7, text: null, confidential: false, error: null, level: 0.1 });
+    dictateBtn().click();
+    await settle();
+    emitDictation({ id: 'd-6', state: 'transcribing', memo_id: 7, text: null, confidential: false, error: null, level: null });
+    await unmount(component);
+    component = undefined;
+    expect(mocks.handOverDictation).toHaveBeenCalledWith('d-6');
+    expect(mocks.cancelDictation).not.toHaveBeenCalled();
+
+    // Inserted by the editor: closing it hands nothing over (the core would write it twice).
+    mocks.handOverDictation.mockClear();
+    mocks.handlers.clear();
+    component = mount(MemoEditor, { target, props: { id: 7 } });
+    await settle();
+    mocks.startDictation.mockResolvedValue({ id: 'd-7', state: 'recording', memo_id: 7, text: null, confidential: false, error: null, level: 0.1 });
+    dictateBtn().click();
+    await settle();
+    emitDictation({ id: 'd-7', state: 'done', memo_id: 7, text: 'Phrase dictée.', confidential: false, error: null, level: null });
+    await settle();
+    await unmount(component);
+    component = undefined;
+    expect(mocks.handOverDictation).not.toHaveBeenCalled();
   });
 
   it('opens the created dictated note when started on an empty new note', async () => {

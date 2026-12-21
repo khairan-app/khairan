@@ -85,7 +85,12 @@ pub fn stop_in_background<S: Send + Sync + 'static>(
 /// no segment from this session may follow it. A session that takes too long goes on writing
 /// its audio in the background (`diarize`, `retranscribe` and `shutdown` wait for it), but sends
 /// nothing more. The model is then unloaded unless another capture or dictation is active.
-pub fn answer_stop(done: Arc<StopSignal>, models: &SpeechModels, active: &Arc<AtomicBool>, dictation_active: &Arc<AtomicBool>) {
+pub fn answer_stop(
+    done: Arc<StopSignal>,
+    models: &SpeechModels,
+    active: &Arc<AtomicBool>,
+    dictation_active: &crate::dictation::DictationActive,
+) {
     if !done.wait(Some(STOP_ANSWER_WITHIN)) {
         done.output.close();
         log::warn("the session is still draining: answering `stopped`, its audio is still being written");
@@ -97,7 +102,7 @@ pub fn answer_stop(done: Arc<StopSignal>, models: &SpeechModels, active: &Arc<At
     let (models, active, dictation_active) = (models.clone(), active.clone(), dictation_active.clone());
     std::thread::spawn(move || {
         done.wait(None);
-        if !dictation_active.load(Ordering::SeqCst) {
+        if !dictation_active.is_active() {
             unload_if_idle(&models, &active);
         }
     });

@@ -378,26 +378,39 @@ actor Controller {
         await models.preload()
 
         if let s = session {
-            s.startDictation(maxSamples: DictationLimits.maxSamples)
-            activeDictation = ActiveDictation(
-                id: id,
-                language: language ?? captureLanguage,
-                vocabulary: vocabulary,
-                source: .capture(s)
-            )
-            output.send(.dictation(id: id, state: .recording))
-            Log.info("dictation \(id) started on capture microphone")
+            attachDictation(to: s, id: id, language: language, vocabulary: vocabulary)
             return
         }
 
-        // Outside a capture: request microphone permission without blocking cancel/stop.
-        pendingDictationId = id
-        let perm = await microphone.request()
-        // Could have been cancelled or shutdown while waiting for the prompt.
+        let permission = microphone.status()
+        if permission == .unknown {
+            // The macOS prompt waits for the user, maybe behind other windows: the command loop
+            // must not wait with it, or cancel, stop, start and shutdown would all queue up behind
+            // it (as for `start`). The dictation records once the answer comes, unless it was
+            // stopped or cancelled meanwhile.
+            pendingDictationId = id
+            let request = microphone.request
+            Task { [weak self] in
+                let answer = await request()
+                await self?.dictationMicrophoneAnswered(answer, id: id, language: language, vocabulary: vocabulary)
+            }
+            return
+        }
+        recordDictation(id: id, language: language, vocabulary: vocabulary, permission: permission)
+    }
+
+    /// The user answered the microphone prompt of the dictation `id`.
+    private func dictationMicrophoneAnswered(_ answer: PermissionValue, id: String, language: String?, vocabulary: [String]) {
+        // Could have been stopped, cancelled or shut down while waiting for the prompt.
         guard pendingDictationId == id, !shuttingDown else { return }
         pendingDictationId = nil
+        recordDictation(id: id, language: language, vocabulary: vocabulary, permission: answer)
+    }
 
-        guard perm != .denied else {
+    /// Starts recording the dictation `id` once the microphone permission is known: on the
+    /// capture's microphone if a capture runs, otherwise on a microphone stream of its own.
+    private func recordDictation(id: String, language: String?, vocabulary: [String], permission: PermissionValue) {
+        guard permission != .denied else {
             output.send(.permissions(permissions.snapshot()))
             output.send(.error(code: .dictateFailed, message: "Accès au micro refusé : dictée impossible.", recoverable: false))
             scheduleDictationIdleUnloadIfIdle()
@@ -406,15 +419,7 @@ actor Controller {
 
         // A capture may have started while waiting for permission: attach to it if so.
         if let s = session {
-            s.startDictation(maxSamples: DictationLimits.maxSamples)
-            activeDictation = ActiveDictation(
-                id: id,
-                language: language ?? captureLanguage,
-                vocabulary: vocabulary,
-                source: .capture(s)
-            )
-            output.send(.dictation(id: id, state: .recording))
-            Log.info("dictation \(id) started on capture microphone")
+            attachDictation(to: s, id: id, language: language, vocabulary: vocabulary)
             return
         }
 
@@ -432,6 +437,18 @@ actor Controller {
             output.send(.error(code: .dictateFailed, message: "Micro indisponible pour la dictée : \(error)", recoverable: true))
             scheduleDictationIdleUnloadIfIdle()
         }
+    }
+
+    private func attachDictation(to s: CaptureSession, id: String, language: String?, vocabulary: [String]) {
+        s.startDictation(maxSamples: DictationLimits.maxSamples)
+        activeDictation = ActiveDictation(
+            id: id,
+            language: language ?? captureLanguage,
+            vocabulary: vocabulary,
+            source: .capture(s)
+        )
+        output.send(.dictation(id: id, state: .recording))
+        Log.info("dictation \(id) started on capture microphone")
     }
 
     private func stopDictation(id: String) {

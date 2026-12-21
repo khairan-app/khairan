@@ -675,8 +675,9 @@
     }
   }
 
+  /** Cancels this editor's dictation, while recording or transcribing (nothing is inserted). */
   async function cancelDictation() {
-    if (!myDictationActive || dictation.state !== 'recording') return;
+    if (!myDictationActive) return;
     try {
       await api.cancelDictation();
       myDictationId = null;
@@ -1127,8 +1128,10 @@
   });
   onDestroy(() => {
     destroyed = true;
-    if (myDictationActive && dictation.state === 'recording') {
-      void api.cancelDictation().catch(() => {});
+    // The text has not reached this editor (it inserts it on `done`, which ends `myDictationActive`):
+    // the core appends it to the note instead, stopping a recording first, so closing loses nothing.
+    if (myDictationActive && dictation.id) {
+      void api.handOverDictation(dictation.id).catch(() => {});
     }
     keptEditor = bodyEditor;
     extractAudio.stop();

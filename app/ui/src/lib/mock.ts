@@ -425,7 +425,21 @@ export function createMockBackend(): Backend {
   let dictationSeq = 0;
   let dictationStartedAt = 0;
   let dictationHold = false;
+  /** Text last delivered to a note editor, appended by `hand_over_dictation` if it never inserted it. */
+  let dictationUndelivered: { id: string; memoId: number; text: string } | null = null;
   const emitDictation = () => emit('steno://dictation', clone(dictation));
+  /** As the core: the dictated text as a new paragraph at the end of the note, on its latest revision. */
+  const appendDictation = (id: string, memoId: number, text: string) => {
+    const m = memos.find((x) => x.id === memoId);
+    if (!m) return;
+    const sep = !m.body || m.body.endsWith('\n\n') ? '' : m.body.endsWith('\n') ? '\n' : '\n\n';
+    m.body = `${m.body}${sep}${text}`;
+    m.revision += 1;
+    m.updated_at = iso(new Date());
+    emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: null, links_changed: false });
+    dictation = { id, state: 'done', memo_id: memoId, text: null, confidential: m.confidential, error: null, level: null };
+    emitDictation();
+  };
   const appName = (id: string) => settings.audio.call_apps.find((a) => a.id === id)?.name ?? id;
   // Kept meeting audio (D-004), as the core keeps it: never for a confidential meeting.
   const keptAudio = new Map<string, MeetingAudio>();
@@ -2723,6 +2737,7 @@ export function createMockBackend(): Backend {
       dictationSeq += 1;
       dictationStartedAt = Date.now();
       dictationHold = !!a.hold;
+      dictationUndelivered = null;
       const memoConf = memoId != null && !!memos.find((m) => m.id === memoId)?.confidential;
       dictation = {
         id: `d-${dictationSeq}`,
@@ -2777,6 +2792,7 @@ export function createMockBackend(): Backend {
         };
       } else {
         dictation = { id, state: 'done', memo_id: memoId, text, confidential: conf, error: null, level: null };
+        if (id) dictationUndelivered = { id, memoId, text };
       }
       emitDictation();
       return null;
@@ -2784,6 +2800,17 @@ export function createMockBackend(): Backend {
     cancel_dictation: () => {
       dictation = { id: null, state: 'idle', memo_id: null, text: null, confidential: false, error: null, level: null };
       emitDictation();
+      return null;
+    },
+    hand_over_dictation: (a) => {
+      const id = String(a.id ?? '');
+      if (dictation.id === id && dictation.state === 'recording' && dictation.memo_id != null) {
+        appendDictation(id, dictation.memo_id, 'Relire le devis Hublot demain matin.');
+      } else if (dictationUndelivered?.id === id) {
+        const { memoId, text } = dictationUndelivered;
+        dictationUndelivered = null;
+        appendDictation(id, memoId, text);
+      }
       return null;
     },
     ask: (a) => {

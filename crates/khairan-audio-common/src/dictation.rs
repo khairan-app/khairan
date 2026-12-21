@@ -110,6 +110,40 @@ pub fn transcribe_samples(
     Ok(parts.join(" "))
 }
 
+/// Which dictation holds the sidecar's dictation slot (recording, or transcribing in its thread),
+/// by generation; none when 0. Each dictation claims a fresh generation and only releases its own,
+/// so a transcription thread that ends after it was cancelled never clears the flag of a dictation
+/// started meanwhile (which would let a third one start, or unload the model under it).
+#[derive(Debug, Clone, Default)]
+pub struct DictationActive {
+    owner: Arc<AtomicU64>,
+    next: Arc<AtomicU64>,
+}
+
+impl DictationActive {
+    /// Makes a new dictation the owner and returns its generation.
+    pub fn claim(&self) -> u64 {
+        let generation = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        self.owner.store(generation, Ordering::SeqCst);
+        generation
+    }
+
+    /// Ends the dictation `generation`: nothing when a newer one owns the slot.
+    pub fn release(&self, generation: u64) {
+        let _ = self.owner.compare_exchange(generation, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    /// A dictation records or transcribes.
+    pub fn is_active(&self) -> bool {
+        self.owner.load(Ordering::SeqCst) != 0
+    }
+
+    /// The dictation `generation` still records or transcribes.
+    pub fn is_owned_by(&self, generation: u64) -> bool {
+        self.owner.load(Ordering::SeqCst) == generation
+    }
+}
+
 /// Cancellable timer owner that unloads the live recognizer after a dictation outside a capture
 /// has been idle for [`IDLE_UNLOAD_DELAY`] (5 minutes).
 #[derive(Debug, Clone, Default)]
@@ -133,7 +167,7 @@ impl IdleUnload {
         &self,
         models: crate::models::SpeechModels,
         session_active: Arc<std::sync::atomic::AtomicBool>,
-        dictation_active: Arc<std::sync::atomic::AtomicBool>,
+        dictation_active: DictationActive,
         delay: Duration,
     ) {
         let token = self.0.fetch_add(1, Ordering::SeqCst) + 1;
@@ -149,8 +183,7 @@ impl IdleUnload {
                 std::thread::sleep(nap);
                 remaining = remaining.saturating_sub(nap);
             }
-            if counter.load(Ordering::SeqCst) == token && !session_active.load(Ordering::SeqCst) && !dictation_active.load(Ordering::SeqCst)
-            {
+            if counter.load(Ordering::SeqCst) == token && !session_active.load(Ordering::SeqCst) && !dictation_active.is_active() {
                 models.unload();
             }
         });
@@ -208,7 +241,8 @@ impl Drop for StandaloneLevels {
 }
 
 /// Runs dictation transcription on the calling thread, sends `dictation_done` (or `dictate_failed`),
-/// clears `dictation_active`, and schedules the 5-minute warm-recognizer unload when outside a capture.
+/// releases its `generation` of `dictation_active`, and schedules the 5-minute warm-recognizer
+/// unload when outside a capture.
 #[cfg(feature = "speech")]
 #[expect(clippy::too_many_arguments, reason = "explicit worker state shared with the sidecar controller")]
 pub fn run(
@@ -219,7 +253,8 @@ pub fn run(
     cancel: Cancel,
     models: crate::models::SpeechModels,
     session_active: Arc<std::sync::atomic::AtomicBool>,
-    dictation_active: Arc<std::sync::atomic::AtomicBool>,
+    dictation_active: DictationActive,
+    generation: u64,
     idle_unload: IdleUnload,
 ) {
     use crate::log;
@@ -244,7 +279,7 @@ pub fn run(
         })
     })();
 
-    dictation_active.store(false, Ordering::SeqCst);
+    dictation_active.release(generation);
     match result {
         Ok(text) if !cancel.is_cancelled() => {
             log::info(&format!("dictation {id} transcribed ({} chars)", text.len()));
@@ -324,6 +359,38 @@ mod tests {
             Ok("should not run".into())
         });
         assert_eq!(res, Err(DictationAbort::Cancelled));
+    }
+
+    /// A transcription thread ending after its dictation was cancelled leaves the newer dictation's
+    /// flag alone.
+    #[test]
+    fn only_the_owner_releases_the_dictation_flag() {
+        let active = DictationActive::default();
+        assert!(!active.is_active());
+        let cancelled = active.claim();
+        let next = active.claim();
+        assert_ne!(cancelled, next);
+        active.release(cancelled);
+        assert!(active.is_active() && active.is_owned_by(next) && !active.is_owned_by(cancelled));
+        active.release(next);
+        assert!(!active.is_active());
+        active.release(next);
+        assert!(!active.is_active());
+    }
+
+    /// The same through [`run`]: the cancelled dictation's thread ends while the next one records.
+    #[cfg(feature = "speech")]
+    #[test]
+    fn a_cancelled_transcription_ending_late_keeps_the_next_dictation_active() {
+        let active = DictationActive::default();
+        let session_active = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let cancelled = active.claim();
+        let cancel = Cancel::default();
+        cancel.cancel();
+        let next = active.claim();
+        let models = crate::models::SpeechModels::default();
+        run("d-1".into(), tone(1.0), None, vec![], cancel, models, session_active, active.clone(), cancelled, IdleUnload::default());
+        assert!(active.is_owned_by(next), "the next dictation still holds the slot");
     }
 
     #[test]

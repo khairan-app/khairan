@@ -103,6 +103,51 @@ impl super::Inner {
         }
         Ok(inserted.memo)
     }
+
+    /// Appends dictated `text` as a new paragraph at the end of the note `id` (#1083), when the
+    /// editor that started the dictation closed before the text came. Written on the revision just
+    /// read, so a change made elsewhere meanwhile is never overwritten: on a conflict the note is
+    /// read again and the text appended to that, a few times at most. Emits `steno://memos`.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note, a body that would exceed 1 MiB, and when the note
+    /// keeps changing under the write ([`MemoConflict`]).
+    pub(crate) fn append_dictation_to_memo(&self, id: i64, text: &str) -> Result<MemoSummary> {
+        for _ in 0..3 {
+            let memo = self.db.memo(id)?.ok_or_else(|| anyhow!("note introuvable"))?;
+            let body = checked_body(&appended_paragraph(&memo.body, text))?;
+            let change = MemoChange { body: Some(&body), base_revision: Some(memo.revision), ..Default::default() };
+            let (summary, write) = match self.db.update_memo(id, &change) {
+                Ok(done) => done,
+                Err(e) if MemoConflict::find(&e) => continue,
+                Err(e) => return Err(e),
+            };
+            self.stop_runs(&write.withdrawn);
+            if write.changed {
+                let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
+                let links_changed = write.links_changed;
+                self.emit(CoreEvent::Memos(MemosChanged { links_changed, ..MemosChanged::one(summary.clone(), kind) }));
+            }
+            if write.flagged_others {
+                self.emit(CoreEvent::Memos(MemosChanged::many()));
+            }
+            return Ok(summary);
+        }
+        Err(MemoConflict.into())
+    }
+}
+
+/// `body` followed by `text` as a new paragraph; the existing text is kept byte for byte.
+fn appended_paragraph(body: &str, text: &str) -> String {
+    let sep = if body.is_empty() || body.ends_with("\n\n") {
+        ""
+    } else if body.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    format!("{body}{sep}{text}")
 }
 
 impl Core {

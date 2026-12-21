@@ -97,6 +97,12 @@ pub(crate) async fn cancel_dictation(window: tauri::WebviewWindow, st: State<'_,
     st.core.cancel_dictation().await.map_err(er)
 }
 
+#[tauri::command]
+pub(crate) async fn hand_over_dictation(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.hand_over_dictation(&id).await.map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn ask(window: tauri::WebviewWindow, st: State<'_, AppState>, query: String, meeting_id: Option<String>) -> R<Request> {
     // Menu bar panel: the live meeting only (« note que… » writes to it).
