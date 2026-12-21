@@ -335,6 +335,7 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
             (LinkStatus::Found, LinkRendering::Export) => {
                 if r.embed
                     && r.link.kind == LinkKind::Extract
+                    && alone_on_its_line(body, &r.span)
                     && let Ok(id) = r.link.target.parse::<i64>()
                     && let Some(ext) = embedded_extracts.get(&id)
                 {
@@ -352,6 +353,15 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
             (LinkStatus::NotInReport, _) => label.to_string(),
         }
     }))
+}
+
+/// Whether `span` is the only thing on its line of `body` (spaces aside): the editor shows an
+/// embedded extract as a card only then, and a quote block in the middle of a line or after a list
+/// marker would break it.
+fn alone_on_its_line(body: &str, span: &std::ops::Range<usize>) -> bool {
+    let before = body[..span.start].rsplit('\n').next().unwrap_or("");
+    let after = body[span.end..].split('\n').next().unwrap_or("");
+    before.trim().is_empty() && after.trim().is_empty()
 }
 
 /// What a reference of a notepad line reads as when the line leaves the user's own view.
@@ -929,8 +939,8 @@ mod tests {
             .create_memo(crate::core::MemoInput {
                 title: Some("Suivi Cygne".into()),
                 body: Some(format!(
-                    "Décision :\n\n![Budget validé](steno:extract/{})\n\nLien simple : [Budget](steno:extract/{})",
-                    ext.id, ext.id
+                    "Décision :\n\n![Budget validé](steno:extract/{})\n\nLien simple : [Budget](steno:extract/{})\n\nVoir ![x](steno:extract/{}) ici\n- ![x](steno:extract/{})",
+                    ext.id, ext.id, ext.id, ext.id
                 )),
                 ..Default::default()
             })
@@ -939,6 +949,9 @@ mod tests {
         let fr = memo_markdown(db, note.id, "fr").unwrap();
         assert!(fr.contains("> Marie : On valide le budget Q2.\n> Moi : Parfait, je lance le devis.\n>\n> — *Point budget Cygne, 12 mars 2026, 10:02–10:04*"), "{fr}");
         assert!(fr.contains("Lien simple : Budget validé"), "{fr}");
+        // Only an embed alone on its line becomes a quote block, as in the editor (#1203).
+        assert!(fr.contains("Voir Budget validé ici\n- Budget validé"), "{fr}");
+        assert_eq!(fr.matches("> Marie : On valide").count(), 1, "{fr}");
         assert!(!fr.contains("Aparté secret") && !fr.contains("steno:"), "{fr}");
 
         let en = memo_markdown(db, note.id, "en").unwrap();

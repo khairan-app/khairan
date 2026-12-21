@@ -31,6 +31,8 @@ export class ExtractAudioController {
   private meetingId: string | null = null;
   private endTime: number | null = null;
   private seq = 0;
+  /** `pause` events still to come from our own `pause()` calls: the browser fires them later, as a task. */
+  private ownPauses = 0;
   private urls = new Map<string, Promise<string>>();
   private listeners = new Set<() => void>();
 
@@ -58,7 +60,7 @@ export class ExtractAudioController {
     el.preload = 'metadata';
     el.addEventListener('timeupdate', () => {
       if (this.playingId !== null && this.endTime !== null && el.currentTime >= this.endTime) {
-        el.pause();
+        this.pause(el);
         this.playingId = null;
         this.endTime = null;
         this.notify();
@@ -71,7 +73,15 @@ export class ExtractAudioController {
       this.notify();
     };
     el.addEventListener('ended', ended);
-    el.addEventListener('pause', ended);
+    el.addEventListener('pause', () => {
+      // Ours: arrives after `toggle` may already have started the next extract, which it must
+      // not stop (#1203).
+      if (this.ownPauses > 0) {
+        this.ownPauses--;
+        return;
+      }
+      ended();
+    });
     el.addEventListener('error', ended);
     this.el = el;
     return el;
@@ -98,7 +108,7 @@ export class ExtractAudioController {
     if (!canPlayExtract(extract, audio)) return;
     const run = ++this.seq;
     const el = this.ensureElement();
-    if (!el.paused) el.pause();
+    this.pause(el);
 
     let url: string;
     try {
@@ -147,10 +157,17 @@ export class ExtractAudioController {
     }
   }
 
+  /** Pauses `el` if it plays, remembering that the `pause` event it fires is ours. */
+  private pause(el: HTMLAudioElement): void {
+    if (el.paused) return;
+    this.ownPauses++;
+    el.pause();
+  }
+
   /** Stops playback and clears cached state (called when leaving a note editor). */
   stop(): void {
     this.seq++;
-    if (this.el && !this.el.paused) this.el.pause();
+    if (this.el) this.pause(this.el);
     if (this.playingId !== null) {
       this.playingId = null;
       this.endTime = null;

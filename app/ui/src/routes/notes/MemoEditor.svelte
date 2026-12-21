@@ -5,7 +5,8 @@
   // first character, never written empty, deleted when left emptied, never written over a change
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { api, isHttp, isTauri, onEvent } from '../../lib/api';
+  import { api, isHttp, isTauri, MAX_DOCUMENT_BYTES, onEvent } from '../../lib/api';
+  import { ApiError } from '../../lib/errors';
   import type {
     AssistActionItem,
     AssistLinkSuggestion,
@@ -701,11 +702,24 @@
     }
   }
 
-  async function ensureNoteId(fallbackTitle: string): Promise<number | null> {
-    if (saver.id !== null) return saver.id;
+  /** The note's id, created with `fallbackTitle` if it is still new; `created`: by this call. */
+  async function ensureNoteId(fallbackTitle: string): Promise<{ id: number; created: boolean } | null> {
+    if (saver.id !== null) return { id: saver.id, created: false };
     const createdId = await saver.ensureCreated(fallbackTitle);
-    if (createdId !== null && !title.trim() && memo?.title) title = memo.title;
-    return createdId;
+    if (createdId === null) return null;
+    const named = !title.trim() && !!memo?.title;
+    if (named) title = memo!.title;
+    return { id: createdId, created: named };
+  }
+
+  /**
+   * Nothing could be attached to the note just created for it: it goes back to a blank note, so
+   * leaving it deletes it instead of keeping a note named after a file it does not hold (#1201).
+   */
+  function undoFallbackTitle(note: { created: boolean }, fallback: string) {
+    if (!note.created || destroyed || files.length > 0 || title !== fallback || bodyText().trim()) return;
+    title = '';
+    saver.typed();
   }
 
   function insertFiles(added: MemoFile[], at?: number) {
@@ -717,13 +731,20 @@
 
   async function attachBrowserFiles(items: { blob: Blob; name: string }[], at?: number) {
     if (!items.length || destroyed) return;
+    // Refused before the note is created for them: a new note is not left behind for nothing.
+    const tooLarge = items.filter((i) => i.blob.size > MAX_DOCUMENT_BYTES);
+    for (const i of tooLarge) {
+      toastError(new ApiError(t('« {name} » dépasse {n} Mo', { name: i.name, n: MAX_DOCUMENT_BYTES / 1024 / 1024 })));
+    }
+    items = items.filter((i) => !tooLarge.includes(i));
+    if (!items.length) return;
     const fallback = items[0].name.replace(/\.[^.]+$/, '') || items[0].name;
-    const memoId = await ensureNoteId(fallback);
-    if (memoId === null || destroyed) return;
+    const note = await ensureNoteId(fallback);
+    if (note === null || destroyed) return;
     const added: MemoFile[] = [];
     for (const item of items) {
       try {
-        const f = await api.addMemoBrowserFile(memoId, item.blob, item.name);
+        const f = await api.addMemoBrowserFile(note.id, item.blob, item.name);
         if (destroyed) return;
         added.push(f);
       } catch (e) {
@@ -733,19 +754,19 @@
     if (added.length > 0 && !destroyed) {
       files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
       insertFiles(added, at);
-    }
+    } else undoFallbackTitle(note, fallback);
   }
 
   async function attachDroppedPaths(paths: string[]) {
     if (!paths.length || destroyed) return;
     const first = paths[0].split(/[\\/]/).pop() ?? paths[0];
     const fallback = first.replace(/\.[^.]+$/, '') || first;
-    const memoId = await ensureNoteId(fallback);
-    if (memoId === null || destroyed) return;
+    const note = await ensureNoteId(fallback);
+    if (note === null || destroyed) return;
     const added: MemoFile[] = [];
     for (const p of paths) {
       try {
-        const f = await api.addMemoFilePath(memoId, p);
+        const f = await api.addMemoFilePath(note.id, p);
         if (destroyed) return;
         if (f) added.push(f);
       } catch (e) {
@@ -755,7 +776,7 @@
     if (added.length > 0 && !destroyed) {
       files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
       insertFiles(added);
-    }
+    } else undoFallbackTitle(note, fallback);
   }
 
   function pickAttachFile() {

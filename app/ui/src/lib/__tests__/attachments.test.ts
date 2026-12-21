@@ -331,6 +331,36 @@ describe('MemoAutosave attachment safeguards', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it('saves the emptied text of a note kept for its attachments (#1201)', async () => {
+    let current = { title: 'Note', body: 'Texte à retirer' };
+    const update = vi.fn(async (id: number, p: { title?: string; body?: string }) => ({
+      ...makeMemo(id, p.title ?? '', p.body ?? '', 2),
+      first_line: '',
+      excerpt: '',
+    }));
+    const io: MemoAutosaveIo = {
+      read: () => current,
+      size: () => current.body.length,
+      create: async (t) => makeMemo(1, t.title, t.body),
+      update,
+      get: async (id) => makeMemo(id, current.title, current.body),
+      remove: vi.fn(async () => null),
+      stored: vi.fn(),
+      failed: vi.fn(),
+      hasFiles: () => true,
+    };
+    const saver = new MemoAutosave(io, { creates: false });
+    saver.loaded(makeMemo(1, 'Note', 'Texte à retirer'));
+    current = { title: '', body: '' };
+    saver.typed();
+    await saver.leave();
+    expect(update).toHaveBeenCalled();
+    const sent = update.mock.calls.at(-1)?.[1];
+    expect(sent?.title ?? '').toBe('');
+    expect(sent?.body ?? '').toBe('');
+    expect(io.remove).not.toHaveBeenCalled();
+  });
+
   it('ensureCreated creates a blank note once with the fallback title', async () => {
     const current = { title: '', body: '' };
     const create = vi.fn(async (t: { title: string; body: string }) => makeMemo(7, t.title, t.body));

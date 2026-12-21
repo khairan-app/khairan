@@ -86,7 +86,8 @@ describe('extract audio playability and bounds', () => {
 });
 
 describe('ExtractAudioController', () => {
-  function fakeAudio() {
+  /** `asyncPause`: fires `pause` as a later task, like a browser. */
+  function fakeAudio({ asyncPause = false } = {}) {
     const listeners = new Map<string, Set<() => void>>();
     const el = {
       src: '',
@@ -107,7 +108,8 @@ describe('ExtractAudioController', () => {
       pause: vi.fn(function (this: { paused: boolean; emit: (n: string) => void }) {
         if (!this.paused) {
           this.paused = true;
-          this.emit('pause');
+          if (asyncPause) setTimeout(() => this.emit('pause'), 0);
+          else this.emit('pause');
         }
       }),
     };
@@ -140,6 +142,32 @@ describe('ExtractAudioController', () => {
     await ctrl.toggle(ext, keptAudio({ cuts: [[10, 20]] }));
     expect(ctrl.isPlaying(12)).toBe(false);
     expect(onChange).toHaveBeenCalled();
+  });
+
+  it('switching to another extract keeps it playing and stops it at its end (#1203)', async () => {
+    const audio = fakeAudio({ asyncPause: true });
+    const ctrl = new ExtractAudioController(async (id) => `stenoaudio://localhost/${id}`, () => audio as unknown as HTMLAudioElement);
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    await ctrl.toggle(sampleExtract({ id: 12, t0: 120, t1: 135 }), keptAudio());
+    await ctrl.toggle(sampleExtract({ id: 13, t0: 200, t1: 210 }), keptAudio());
+    await tick();
+    expect(ctrl.isPlaying(13)).toBe(true);
+    audio.currentTime = 210.5;
+    audio.emit('timeupdate');
+    expect(ctrl.isPlaying(13)).toBe(false);
+    expect(audio.paused).toBe(true);
+
+    // Stopped, then another extract started before the `pause` event arrives.
+    await ctrl.toggle(sampleExtract({ id: 12, t0: 120, t1: 135 }), keptAudio());
+    ctrl.stop();
+    await ctrl.toggle(sampleExtract({ id: 13, t0: 200, t1: 210 }), keptAudio());
+    await tick();
+    expect(ctrl.isPlaying(13)).toBe(true);
+
+    // A pause that is not ours (system media keys) still ends it.
+    audio.pause();
+    await tick();
+    expect(ctrl.isPlaying(13)).toBe(false);
   });
 });
 
