@@ -345,7 +345,7 @@ swift-resolved:
 # Rust: unit, functional (CLI as a subprocess), acceptance (fake agent), perf.
 test-rust: sidecar-placeholder ui $(if $(filter Linux,$(UNAME)),$(SHERPA_ARCHIVE))
 	SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR) cargo test --workspace
-	cargo test -p khairan-core --release --test perf -- --ignored
+	cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1
 
 # The UI is built once (`ui`) however many of these targets one `make` runs.
 test-ui: ui

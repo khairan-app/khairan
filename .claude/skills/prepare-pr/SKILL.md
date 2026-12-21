@@ -11,7 +11,7 @@ description: Checks to run before opening or updating a pull request on Sténo �
    generated files, `.dev-home/`, `app/ui/dist/`, unintended screenshots).
 3. **Tests for the touched area** (see `git diff --name-only origin/main`):
    - `crates/` or `app/src-tauri/` → `make sidecar-placeholder && (cd app/ui && npm run build) && cargo test --workspace`;
-     if search or the database changed: `cargo test -p khairan-core --release --test perf -- --ignored`;
+     if search or the database changed: `cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1`;
    - `app/ui/` → `cd app/ui && npm run check && npm run test:unit`, then `npm run test:e2e` if a screen or the API changed;
    - `audio/KhairanAudio/` → `cd audio/KhairanAudio && swift test` on a Mac if you have one (CI's macOS job runs
      `swift build` and `swift test` too; it never captures real audio, so say how capture changes were tried);

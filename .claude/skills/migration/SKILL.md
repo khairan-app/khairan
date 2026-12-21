@@ -23,7 +23,7 @@ with no data loss. The database is `khairan.db` in the data folder
    and `docs/contracts.md` §1.
 5. Test: a test that opens a database, applies every migration and checks the new column;
    plus the perf test if search is affected
-   (`cargo test -p khairan-core --release --test perf -- --ignored`).
+   (`cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1`).
    Then `cargo test -p khairan-cli --test data_folders`: it opens the data folders written by
    released versions (`fixtures/data-folders/`) and checks the migrated schema equals a new
    install's and the user's data and settings still read back.
