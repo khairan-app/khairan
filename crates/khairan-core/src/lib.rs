@@ -30,6 +30,7 @@ pub(crate) mod maintenance;
 pub mod meeting_audio;
 pub mod memo_files;
 pub mod memo_import;
+pub(crate) mod memo_sync;
 pub mod model;
 pub mod old_app;
 pub mod paths;

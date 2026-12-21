@@ -40,11 +40,11 @@ use crate::transcript_import::local_time;
 /// Most note files read from a folder or zip archive (the rest is left out, and `truncated` is set).
 const MAX_NOTE_FILES: usize = 5_000;
 /// Deepest sub-folder walked below the chosen root.
-const MAX_DEPTH: usize = 12;
+pub(crate) const MAX_DEPTH: usize = 12;
 /// Most folders visited during a walk, so huge directory trees are bounded.
 const MAX_FOLDERS: usize = 5_000;
 /// Most raw bytes read from a single note file (allows UTF-16 encoding of a 1 MiB UTF-8 body).
-const MAX_RAW_NOTE_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX_RAW_NOTE_BYTES: u64 = 2 * 1024 * 1024;
 /// Largest `.zip` archive accepted on disk (256 MiB).
 const MAX_ZIP_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// Characters of a memo's title (same as [`crate::core::memos`]).
@@ -174,7 +174,7 @@ fn is_note_ext(path: &str) -> bool {
     ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown") || ext.eq_ignore_ascii_case("txt")
 }
 
-fn is_markdown_ext(path: &str) -> bool {
+pub(crate) fn is_markdown_ext(path: &str) -> bool {
     let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default();
     ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
 }
@@ -203,7 +203,7 @@ fn source(path: &str) -> Result<Source> {
     bail!("fichier non pris en charge (Markdown, texte, archive .zip ou dossier attendu)")
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -216,7 +216,7 @@ const WIN1252_80_9F: [char; 32] = [
 
 /// Decodes raw note bytes: UTF-8 (with or without BOM), UTF-16 LE/BE with BOM, else Windows-1252.
 /// Normalizes `\r\n` and `\r` to `\n`.
-fn decode_text(bytes: &[u8]) -> String {
+pub(crate) fn decode_text(bytes: &[u8]) -> String {
     let raw = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         match std::str::from_utf8(rest) {
             Ok(s) => s.to_owned(),
@@ -249,7 +249,7 @@ fn decode_win1252(bytes: &[u8]) -> String {
 }
 
 /// Strips matching surrounding YAML quotes (`"..."` or `'...'`).
-fn unquote(s: &str) -> String {
+pub(crate) fn unquote(s: &str) -> String {
     let s = s.trim();
     if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
         let inner = &s[1..s.len() - 1];
@@ -281,7 +281,7 @@ fn unquote(s: &str) -> String {
 }
 
 /// Splits an inline YAML tag value: `[a, "b, c"]`, `a, b`, or `#a #b`.
-fn parse_inline_tags(raw: &str) -> Vec<String> {
+pub(crate) fn parse_inline_tags(raw: &str) -> Vec<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Vec::new();
@@ -473,7 +473,7 @@ fn split_front_matter(text: &str) -> (FrontMatter, &str) {
 
 /// Wraps unknown front matter lines in a fenced code block whose backtick fence is strictly longer
 /// than any run of backticks inside the block, so nothing inside can close the fence.
-fn fence_unknown_front_matter(lines: &[String]) -> Option<String> {
+pub(crate) fn fence_unknown_front_matter(lines: &[String]) -> Option<String> {
     let first = lines.iter().position(|l| !l.trim().is_empty())?;
     let last = lines.iter().rposition(|l| !l.trim().is_empty())?;
     let block = lines[first..=last].join("\n");
@@ -493,7 +493,7 @@ fn fence_unknown_front_matter(lines: &[String]) -> Option<String> {
 
 /// Normalizes a front matter date string (RFC 3339, `YYYY-MM-DD HH:MM[:SS]`, `YYYY-MM-DDTHH:MM[:SS]`,
 /// or `YYYY-MM-DD`) to RFC 3339 in local time so SQLite `unixepoch()` always parses it.
-fn parse_date_to_rfc3339(raw: &str) -> Option<String> {
+pub(crate) fn parse_date_to_rfc3339(raw: &str) -> Option<String> {
     let s = raw.trim();
     if s.is_empty() {
         return None;
@@ -588,7 +588,7 @@ fn neutralize_steno_links(body: &str) -> String {
 
 /// Normalizes a relative POSIX path inside an import root, rejecting absolute paths, drive
 /// letters, NUL bytes, or `..` escaping above the root.
-fn normalize_confined_path(base_dir: &str, raw_rel: &str) -> Option<String> {
+pub(crate) fn normalize_confined_path(base_dir: &str, raw_rel: &str) -> Option<String> {
     let cleaned = raw_rel.trim().replace('\\', "/");
     if cleaned.is_empty()
         || cleaned.starts_with('/')
@@ -652,7 +652,7 @@ fn strip_note_ext(key: &str) -> &str {
     key
 }
 
-fn title_from_key(key: &str) -> String {
+pub(crate) fn title_from_key(key: &str) -> String {
     strip_note_ext(file_name_of(key)).to_owned()
 }
 

@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-mod vault;
+pub(crate) mod vault;
 pub use vault::AutoExportStyle;
 
 /// Formats d'export : `markdown` (complet), `txt`, `srt`, `vtt` (transcription seule).
