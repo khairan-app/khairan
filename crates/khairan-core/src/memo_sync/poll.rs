@@ -21,6 +21,7 @@ use crate::core::Core;
 use crate::db::memo_sync::FileStat;
 use crate::model::MemoSyncState;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::time::Instant;
@@ -37,6 +38,12 @@ pub(crate) const DELETE_GRACE: Duration = Duration::from_secs(4);
 /// Files of the folder still changing hold the removals back (a rename still being written), at
 /// most this long.
 pub(crate) const DELETE_MAX_WAIT: Duration = Duration::from_secs(30);
+/// A file a pass was about and left as it was (unreadable for a moment, too large, out of the
+/// link's notes) is not passed again before it changes, or before this long.
+pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
+/// Notes trashed because their file disappeared count for the mass-deletion guard this long: a
+/// removal trickling over many polls counts as one.
+pub(crate) const TRASH_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 /// A file's size and modification time (nanoseconds).
 type Stat = (u64, i64);
@@ -47,9 +54,9 @@ pub(crate) struct LinkPoll {
     /// The files the link's rows hold, with their size and modification time at the last sync
     /// (`None`: unknown, read at the next change). `None`: to read again from the rows.
     index: Option<HashMap<String, Option<Stat>>>,
-    /// Files a pass read and could not sync, as that pass saw them: not read again until they
-    /// change.
-    unsynced: HashMap<String, Stat>,
+    /// Files a pass was about and left as they were, as it saw them, and since when: not passed
+    /// again until they change, or [`RETRY_AFTER`].
+    unsynced: HashMap<String, (Stat, Instant)>,
     /// Files new or changed, as the last poll saw them.
     changing: HashMap<String, Stat>,
     /// Files of the index missing, since when.
@@ -63,7 +70,8 @@ pub(crate) struct Polled {
     pub ready: Vec<String>,
     /// Files gone and still within their grace (or held back by files still changing). Sorted.
     pub gone_later: Vec<String>,
-    /// The folder is gone, or is not a folder any more.
+    /// The folder is gone, is not a folder any more, or holds none of its Markdown files (an
+    /// empty mount point): a full pass tells.
     pub root_missing: bool,
 }
 
@@ -95,7 +103,8 @@ impl LinkPoll {
     }
 
     /// Compares the walk `view` with what the link's last pass left, at `now` (`wall_ns`: the
-    /// same moment in nanoseconds since 1970, for modification times).
+    /// same moment in nanoseconds since 1970, for modification times). Without an index (a pass
+    /// just ran, in this thread or another), nothing: the next poll reads it again first.
     pub(crate) fn poll(&mut self, view: &DiskView, now: Instant, wall_ns: i64) -> Polled {
         let mut out = Polled::default();
         if view.root_missing {
@@ -103,8 +112,14 @@ impl LinkPoll {
             self.changing.clear();
             return out;
         }
-        let empty = HashMap::new();
-        let index = self.index.as_ref().unwrap_or(&empty);
+        let Some(index) = self.index.as_ref() else { return out };
+        if view.complete && view.stats.is_empty() && !index.is_empty() {
+            // Not one Markdown file left: a drive not mounted far more often than a removal of
+            // everything. Nothing is counted gone.
+            out.root_missing = true;
+            self.changing.clear();
+            return out;
+        }
         let settle_age = i64::try_from(SETTLE_AGE.as_nanos()).unwrap_or(i64::MAX);
         let mut seen: HashSet<&str> = HashSet::with_capacity(view.stats.len());
         let mut changing: HashMap<String, Stat> = HashMap::new();
@@ -113,8 +128,8 @@ impl LinkPoll {
             let path = st.rel_path.as_str();
             let stat = (st.size, st.mtime_ns);
             seen.insert(path);
-            if let Some(left) = self.unsynced.get(path) {
-                if *left == stat {
+            if let Some((left, since)) = self.unsynced.get(path) {
+                if *left == stat && now.saturating_duration_since(*since) < RETRY_AFTER {
                     continue;
                 }
                 self.unsynced.remove(path);
@@ -151,25 +166,40 @@ impl LinkPoll {
         out.gone_later.sort();
         out
     }
+
+    /// A pass was about the files `ready` of the walk `view`: those still there are not passed
+    /// again before they change (or [`RETRY_AFTER`]), whatever the pass made of them. A file it
+    /// synced is in the index again, one it could not sync or left alone waits.
+    pub(crate) fn tried(&mut self, ready: &[String], view: &DiskView, now: Instant) {
+        let ready: HashSet<&str> = ready.iter().map(String::as_str).collect();
+        for st in view.stats.iter().filter(|st| ready.contains(st.rel_path.as_str())) {
+            self.unsynced.insert(st.rel_path.clone(), ((st.size, st.mtime_ns), now));
+        }
+    }
 }
 
 /// What the polls know of every link.
 #[derive(Debug, Default)]
 pub(crate) struct Polls {
     links: HashMap<i64, LinkPoll>,
+    /// Per link, the notes trashed lately because their file disappeared: when, how many.
+    trashed: HashMap<i64, Vec<(Instant, usize)>>,
+    /// Per missing link, a digest of what its folder held at the last look: a full pass is asked
+    /// only when it changed.
+    missing: HashMap<i64, u64>,
 }
 
 impl Polls {
-    /// A pass of the link `link` ran: every link's index is read again from its rows before the
-    /// next poll (a pass writes, moves and removes files, of another link too when a note changed
-    /// link), and the files it could not sync (`unsynced`) are not read again until they change.
-    pub(crate) fn passed(&mut self, link: i64, unsynced: &[DiskStat]) {
+    /// A pass of the link `link` ran at `now`: every link's index is read again from its rows
+    /// before the next poll (a pass writes, moves and removes files, of another link too when a
+    /// note changed link), and the files it could not sync (`unsynced`) wait.
+    pub(crate) fn passed(&mut self, link: i64, unsynced: &[DiskStat], now: Instant) {
         for l in self.links.values_mut() {
             l.index = None;
         }
         let l = self.links.entry(link).or_default();
         for st in unsynced {
-            l.unsynced.insert(st.rel_path.clone(), (st.size, st.mtime_ns));
+            l.unsynced.insert(st.rel_path.clone(), ((st.size, st.mtime_ns), now));
         }
     }
 
@@ -177,7 +207,7 @@ impl Polls {
         self.links.entry(link).or_default()
     }
 
-    /// The link `link` is not polled (paused, missing, gone): what was known of it is dropped.
+    /// The link `link` is not polled (paused, missing): what was known of its folder is dropped.
     pub(crate) fn forget(&mut self, link: i64) {
         self.links.remove(&link);
     }
@@ -185,15 +215,54 @@ impl Polls {
     /// Only the links `ids` are kept.
     pub(crate) fn retain(&mut self, ids: &HashSet<i64>) {
         self.links.retain(|id, _| ids.contains(id));
+        self.trashed.retain(|id, _| ids.contains(id));
+        self.missing.retain(|id, _| ids.contains(id));
+    }
+
+    /// The link's pass at `now` trashed `n` notes whose file disappeared.
+    pub(crate) fn record_trashes(&mut self, link: i64, n: usize, now: Instant) {
+        if n > 0 {
+            self.trashed.entry(link).or_default().push((now, n));
+        }
+    }
+
+    /// Notes the link trashed within [`TRASH_WINDOW`] before `now`.
+    pub(crate) fn recent_trashes(&mut self, link: i64, now: Instant) -> usize {
+        let Some(list) = self.trashed.get_mut(&link) else { return 0 };
+        list.retain(|(at, _)| now.saturating_duration_since(*at) < TRASH_WINDOW);
+        list.iter().map(|(_, n)| n).sum()
+    }
+
+    /// The user chose what to do with the files gone: earlier trashes count no more.
+    pub(crate) fn reset_trashes(&mut self, link: i64) {
+        self.trashed.remove(&link);
+    }
+
+    /// Whether the folder of the missing link `link` holds something else than at the last look
+    /// (`digest`).
+    fn missing_changed(&mut self, link: i64, digest: u64) -> bool {
+        self.missing.insert(link, digest) != Some(digest)
     }
 }
 
-/// One poll of every link that syncs, at `now` (`wall_ns`: the same moment in nanoseconds since
-/// 1970) (blocking: it walks folders, then runs a pass of
-/// each link where files changed). A link paused or not synced yet is not walked; a missing one
-/// only has its folder looked for, and gets a full pass once it is back. Returns how long the
-/// walks took and how many files the passes were about.
-pub(crate) fn poll_links(core: &Core, now: Instant, wall_ns: i64) -> (Duration, usize) {
+/// A digest of the names, sizes and modification times a walk saw.
+fn digest(view: &DiskView) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for st in &view.stats {
+        (&st.rel_path, st.size, st.mtime_ns).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// What a poll goes by: the instant (for the grace of deletions) and the same moment in
+/// nanoseconds since 1970 (for modification times), taken for each link just before its walk.
+pub(crate) type Clock<'a> = &'a dyn Fn() -> (Instant, i64);
+
+/// One poll of every link that syncs (blocking: it walks folders, then runs a pass of each link
+/// where files changed). A link paused or not synced yet is not walked; a missing one is looked at
+/// only when its folder is there, and gets a full pass when what it holds changed. Returns how
+/// long the walks took and how many files the passes were about.
+pub(crate) fn poll_links(core: &Core, clock: Clock<'_>) -> (Duration, usize) {
     let inner = &core.inner;
     let links = match inner.db.sync_links() {
         Ok(l) => l,
@@ -203,8 +272,9 @@ pub(crate) fn poll_links(core: &Core, now: Instant, wall_ns: i64) -> (Duration, 
         }
     };
     let polls = &inner.memo_sync.polls;
+    let lock = || polls.lock().unwrap_or_else(|e| e.into_inner());
     let ids: HashSet<i64> = links.iter().map(|l| l.id).collect();
-    polls.lock().unwrap_or_else(|e| e.into_inner()).retain(&ids);
+    lock().retain(&ids);
     let mut walked = Duration::ZERO;
     let mut files = 0;
     for link in &links {
@@ -214,22 +284,30 @@ pub(crate) fn poll_links(core: &Core, now: Instant, wall_ns: i64) -> (Duration, 
         match link.state {
             MemoSyncState::Active | MemoSyncState::Syncing if link.last_sync_at.is_some() => {}
             MemoSyncState::Missing => {
-                polls.lock().unwrap_or_else(|e| e.into_inner()).forget(link.id);
-                if std::fs::symlink_metadata(&link.dir).is_ok_and(|m| m.is_dir()) && std::fs::read_dir(&link.dir).is_ok() {
+                lock().forget(link.id);
+                let dir = Path::new(&link.dir);
+                if !(std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) && std::fs::read_dir(dir).is_ok()) {
+                    continue;
+                }
+                let started = std::time::Instant::now();
+                let view = disk::walk(dir);
+                walked += started.elapsed();
+                if !view.root_missing && lock().missing_changed(link.id, digest(&view)) {
                     inner.memo_sync.link_dirty(link.id);
                 }
                 continue;
             }
             // Paused (it waits for the user), or its first pass is still to come.
             _ => {
-                polls.lock().unwrap_or_else(|e| e.into_inner()).forget(link.id);
+                lock().forget(link.id);
                 continue;
             }
         }
+        lock().missing.remove(&link.id);
         // The index from the rows: a short read, before the walk.
-        if polls.lock().unwrap_or_else(|e| e.into_inner()).link(link.id).needs_index() {
+        if lock().link(link.id).needs_index() {
             match inner.db.sync_file_stats(link.id) {
-                Ok(rows) => polls.lock().unwrap_or_else(|e| e.into_inner()).link(link.id).set_index(rows),
+                Ok(rows) => lock().link(link.id).set_index(rows),
                 Err(e) => {
                     tracing::warn!(link = link.id, "notes sync: files not read for the poll: {e:#}");
                     continue;
@@ -237,10 +315,11 @@ pub(crate) fn poll_links(core: &Core, now: Instant, wall_ns: i64) -> (Duration, 
             }
         }
         // The folder: names and stats only, no connection held.
+        let (now, wall) = clock();
         let started = std::time::Instant::now();
         let view = disk::walk(Path::new(&link.dir));
         walked += started.elapsed();
-        let polled = polls.lock().unwrap_or_else(|e| e.into_inner()).link(link.id).poll(&view, now, wall_ns);
+        let polled = lock().link(link.id).poll(&view, now, wall);
         if polled.root_missing {
             // A full pass tells the user and pauses the link as missing.
             inner.memo_sync.link_dirty(link.id);
@@ -250,10 +329,12 @@ pub(crate) fn poll_links(core: &Core, now: Instant, wall_ns: i64) -> (Duration, 
             continue;
         }
         files += polled.ready.len();
+        let ready = polled.ready.clone();
         let scope = Scope::Paths { paths: polled.ready, gone_later: polled.gone_later };
         if let Err(e) = core.reconcile_link(link.id, &scope) {
             tracing::warn!(link = link.id, "notes sync: {e:#}");
         }
+        lock().link(link.id).tried(&ready, &view, now);
     }
     (walked, files)
 }

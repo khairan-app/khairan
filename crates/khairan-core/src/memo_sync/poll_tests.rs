@@ -5,7 +5,7 @@
 
 use super::disk::probe;
 use super::plan::{DiskStat, DiskView, Scope};
-use super::poll::{DELETE_GRACE, DELETE_MAX_WAIT, LinkPoll, POLL_INTERVAL, Polled, Polls, poll_links};
+use super::poll::{DELETE_GRACE, DELETE_MAX_WAIT, LinkPoll, POLL_INTERVAL, Polled, Polls, RETRY_AFTER, TRASH_WINDOW, poll_links};
 use super::worker::STARTUP_DELAY;
 use crate::Db;
 use crate::core::{Core, MemoInput};
@@ -98,17 +98,19 @@ fn a_file_gone_is_removed_after_its_grace() {
 #[test]
 fn a_file_back_within_its_grace_is_a_change_not_a_removal() {
     let t0 = Instant::now();
-    let mut l = indexed(&[("Budget.md", 100, 1)]);
-    assert_eq!(l.poll(&view(&[]), t0, NO_AGE).gone_later, vec!["Budget.md".to_string()]);
+    let files = [("Budget.md", 100, 1), ("Recette.md", 80, 1)];
+    let mut l = indexed(&files);
+    let without = view(&[("Recette.md", 80, 1)]);
+    assert_eq!(l.poll(&without, t0, NO_AGE).gone_later, vec!["Budget.md".to_string()]);
     // Written again (an editor that deletes then writes): a change, read once settled.
-    let back = view(&[("Budget.md", 130, 3)]);
+    let back = view(&[("Budget.md", 130, 3), ("Recette.md", 80, 1)]);
     assert_eq!(l.poll(&back, t0 + POLL_INTERVAL, NO_AGE), Polled::default());
     assert_eq!(l.poll(&back, t0 + POLL_INTERVAL * 2, NO_AGE).ready, vec!["Budget.md".to_string()]);
     // Back as it was: nothing at all.
-    let mut l = indexed(&[("Budget.md", 100, 1)]);
-    l.poll(&view(&[]), t0, NO_AGE);
-    assert_eq!(l.poll(&view(&[("Budget.md", 100, 1)]), t0 + POLL_INTERVAL, NO_AGE), Polled::default());
-    assert_eq!(l.poll(&view(&[("Budget.md", 100, 1)]), t0 + POLL_INTERVAL * 2, NO_AGE), Polled::default());
+    let mut l = indexed(&files);
+    l.poll(&without, t0, NO_AGE);
+    assert_eq!(l.poll(&view(&files), t0 + POLL_INTERVAL, NO_AGE), Polled::default());
+    assert_eq!(l.poll(&view(&files), t0 + POLL_INTERVAL * 2, NO_AGE), Polled::default());
 }
 
 #[test]
@@ -146,7 +148,7 @@ fn a_file_a_pass_could_not_sync_is_not_read_again_until_it_changes() {
     let mut polls = Polls::default();
     polls.link(1).set_index(vec![]);
     let big = DiskStat { rel_path: "Énorme.md".into(), size: 3_000_000, mtime_ns: 5 };
-    polls.passed(1, std::slice::from_ref(&big));
+    polls.passed(1, std::slice::from_ref(&big), t0);
     polls.link(1).set_index(vec![]);
     let d = view(&[("Énorme.md", 3_000_000, 5)]);
     for i in 0..3 {
@@ -212,7 +214,8 @@ fn vault() -> Vault {
 impl Vault {
     /// One poll `after` the vault's start, no file old enough to settle by its age.
     fn poll(&self, after: Duration) -> usize {
-        poll_links(&self.core, self.t0 + after, NO_AGE).1
+        let at = self.t0 + after;
+        poll_links(&self.core, &|| (at, NO_AGE)).1
     }
 
     fn read(&self, rel: &str) -> String {
@@ -272,7 +275,7 @@ fn an_edit_on_disk_reaches_the_note_once_settled() {
 fn an_edit_made_over_a_second_ago_is_applied_at_the_first_poll() {
     let v = vault();
     v.put("Budget.md", &v.with_body("Budget.md", "Modifié dans l'éditeur.\n"));
-    assert_eq!(poll_links(&v.core, v.t0, i64::MAX).1, 1);
+    assert_eq!(poll_links(&v.core, &|| (v.t0, i64::MAX)).1, 1);
     assert_eq!(v.body(v.budget), "Modifié dans l'éditeur.\n");
 }
 
@@ -535,6 +538,202 @@ fn an_unlinked_folder_is_not_polled() {
     }
     assert_eq!(v.walks.load(Ordering::SeqCst), walks);
     assert_eq!(v.body(v.budget), "Trois postes à revoir.\n");
+}
+
+// ------------------------------------------------------------------ Review fixes (#1273)
+
+/// The files of the vault, sorted.
+fn md_files(v: &Vault) -> Vec<String> {
+    let mut files: Vec<String> = std::fs::read_dir(&v.root)
+        .unwrap()
+        .filter_map(|e| {
+            let n = e.unwrap().file_name().to_string_lossy().into_owned();
+            n.ends_with(".md").then_some(n)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Removes `per_poll` files of a vault of 200 before each poll, until all are gone, then polls a
+/// little more.
+fn trickle(v: &Vault, per_poll: usize) {
+    let files = md_files(v);
+    let mut t = Duration::ZERO;
+    for chunk in files.chunks(per_poll) {
+        for f in chunk {
+            std::fs::remove_file(v.root.join(f)).unwrap();
+        }
+        v.poll(t);
+        t += POLL_INTERVAL;
+        if v.link_row().state != MemoSyncState::Active {
+            break;
+        }
+    }
+    for _ in 0..3 {
+        v.poll(t);
+        t += POLL_INTERVAL;
+    }
+}
+
+#[test]
+fn a_removal_trickling_ten_files_per_poll_pauses_before_the_threshold() {
+    let v = vault_with(198);
+    trickle(&v, 10);
+    assert_eq!(v.link_row().state, MemoSyncState::PausedDeletions);
+    // More than 20 files and more than 20 % of 200 (40) pause: never more than 40 trashed.
+    assert!(v.trashed() <= 40, "{} trashed", v.trashed());
+    assert!(v.titles().len() >= 160);
+}
+
+#[test]
+fn a_removal_trickling_fifteen_files_per_poll_pauses_before_the_threshold() {
+    let v = vault_with(198);
+    trickle(&v, 15);
+    assert_eq!(v.link_row().state, MemoSyncState::PausedDeletions);
+    assert!(v.trashed() <= 40, "{} trashed", v.trashed());
+}
+
+#[test]
+fn trashes_count_for_the_guard_ten_minutes_only() {
+    let t0 = Instant::now();
+    let mut polls = Polls::default();
+    polls.record_trashes(1, 15, t0);
+    polls.record_trashes(1, 10, t0 + secs(60));
+    assert_eq!(polls.recent_trashes(1, t0 + secs(120)), 25);
+    assert_eq!(polls.recent_trashes(1, t0 + TRASH_WINDOW + secs(1)), 10);
+    assert_eq!(polls.recent_trashes(2, t0), 0);
+    polls.reset_trashes(1);
+    assert_eq!(polls.recent_trashes(1, t0 + secs(120)), 0);
+}
+
+#[test]
+fn a_file_its_pass_left_alone_is_not_passed_again_until_it_changes() {
+    let v = vault();
+    // Edited on disk while its note moved to a project that is not linked: the pass leaves it.
+    let other = v.core.create_project("Héron").unwrap().project.id;
+    v.put("Budget.md", &v.with_body("Budget.md", "Modifié sur le disque.\n"));
+    v.core.move_memo(v.budget, None, Some(other)).unwrap();
+    let counts: Vec<usize> = (0..6u32).map(|i| v.poll(POLL_INTERVAL * i)).collect();
+    assert_eq!(counts, vec![0, 1, 0, 0, 0, 0], "one pass, then nothing");
+    // Six polls and one pass: seven walks, never a pass every 5 s.
+    assert_eq!(v.walks.load(Ordering::SeqCst), 7);
+    // Changed again: passed again.
+    v.put("Budget.md", &v.with_body("Budget.md", "Modifié encore une fois, plus longuement.\n"));
+    v.poll(POLL_INTERVAL * 6);
+    assert_eq!(v.poll(POLL_INTERVAL * 7), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_unreadable_for_a_moment_is_read_again_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let v = vault();
+    v.put("Idées.md", "Trois pistes pour le prototype.\n");
+    let path = v.root.join("Idées.md");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        // Running as root reads it anyway: nothing to check then.
+        return;
+    }
+    v.poll(secs(0));
+    assert_eq!(v.poll(POLL_INTERVAL), 1);
+    assert!(!v.titles().contains(&"Idées".to_string()), "unreadable: not imported");
+    // Readable again, its size and time unchanged (only its permissions changed).
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    for i in 2..6 {
+        assert_eq!(v.poll(POLL_INTERVAL * i), 0);
+    }
+    // Tried again after a while.
+    v.poll(RETRY_AFTER + POLL_INTERVAL * 2);
+    assert_eq!(v.poll(RETRY_AFTER + POLL_INTERVAL * 3), 1);
+    assert!(v.titles().contains(&"Idées".to_string()));
+}
+
+#[test]
+fn a_poll_without_its_index_reports_nothing() {
+    let v = vault_with(5);
+    v.poll(secs(0));
+    // A pass in another thread drops the index between its read and the comparison.
+    let d = super::disk::walk(&v.root);
+    let polls = &v.core.inner.memo_sync.polls;
+    polls.lock().unwrap().passed(v.link, &[], v.t0);
+    let p = polls.lock().unwrap().link(v.link).poll(&d, v.t0 + POLL_INTERVAL, i64::MAX);
+    assert_eq!(p, Polled::default(), "not every file taken for new");
+    assert_eq!(v.poll(POLL_INTERVAL * 2), 0);
+}
+
+#[test]
+fn passes_of_one_link_never_overlap() {
+    let v = vault();
+    let inside = Arc::new(AtomicUsize::new(0));
+    let overlapped = Arc::new(AtomicBool::new(false));
+    let (i, o) = (inside.clone(), overlapped.clone());
+    probe::on_walk(&v.root, move || {
+        if i.fetch_add(1, Ordering::SeqCst) > 0 {
+            o.store(true, Ordering::SeqCst);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        i.fetch_sub(1, Ordering::SeqCst);
+    });
+    // The background loop's pass and a resume asked by the user, at once.
+    std::thread::scope(|s| {
+        for _ in 0..3 {
+            s.spawn(|| v.core.reconcile_link(v.link, &Scope::All).unwrap());
+        }
+    });
+    assert!(!overlapped.load(Ordering::SeqCst));
+}
+
+#[test]
+fn the_clock_is_read_for_each_link_just_before_its_walk() {
+    let v = vault();
+    let hublot = v.core.create_project("Hublot").unwrap().project.id;
+    note(&v.core, "Plan", "Les jalons.\n", hublot);
+    let other = v._dir.path().join("Autre coffre");
+    std::fs::create_dir_all(&other).unwrap();
+    let other = std::fs::canonicalize(other).unwrap();
+    let link = v.core.db().insert_sync_link(&other.to_string_lossy(), Some(hublot), None).unwrap();
+    v.core.reconcile_link(link, &Scope::All).unwrap();
+    let reads = AtomicUsize::new(0);
+    let clock = || {
+        reads.fetch_add(1, Ordering::SeqCst);
+        (v.t0, NO_AGE)
+    };
+    poll_links(&v.core, &clock);
+    assert_eq!(reads.load(Ordering::SeqCst), 2, "once per link walked");
+}
+
+#[test]
+fn an_empty_mount_point_trashes_nothing_and_resumes_when_mounted() {
+    let v = vault_with(8);
+    let save = tempfile::tempdir().unwrap();
+    let names = md_files(&v);
+    for n in &names {
+        std::fs::rename(v.root.join(n), save.path().join(n)).unwrap();
+    }
+    // The poll sees no file left: a full pass is asked, nothing counted gone.
+    v.poll(secs(0));
+    v.poll(POLL_INTERVAL);
+    assert_eq!(v.trashed(), 0);
+    // That full pass: missing, not ten notes to the trash.
+    v.core.reconcile_link(v.link, &Scope::All).unwrap();
+    assert_eq!(v.link_row().state, MemoSyncState::Missing);
+    assert_eq!(v.trashed(), 0);
+    for i in 2..5u32 {
+        v.poll(POLL_INTERVAL * i);
+    }
+    // Mounted again: the next full pass finds every file in place.
+    for n in &names {
+        std::fs::rename(save.path().join(n), v.root.join(n)).unwrap();
+    }
+    v.poll(POLL_INTERVAL * 5);
+    v.core.reconcile_link(v.link, &Scope::All).unwrap();
+    assert_eq!(v.link_row().state, MemoSyncState::Active);
+    for i in 6..9u32 {
+        assert_eq!(v.poll(POLL_INTERVAL * i), 0);
+    }
+    assert_eq!((v.trashed(), md_files(&v).len(), v.titles().len()), (0, 10, 10));
 }
 
 // ------------------------------------------------------------------ The background loop

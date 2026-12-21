@@ -81,6 +81,7 @@ fn snapshot(notes: Vec<ScopeNote>, rows: Vec<SyncRow>) -> Snapshot {
         elsewhere: Default::default(),
         origins: Default::default(),
         deletions_confirmed: false,
+        recently_trashed: 0,
     }
 }
 
@@ -613,4 +614,34 @@ fn files_gone_within_their_grace_count_for_the_mass_deletion_guard() {
     // Files within their grace and nothing to trash yet: no pause (they may be renames).
     let scope = Scope::Paths { paths: vec![], gone_later: (71..=100).map(|i| format!("Note {i}.md")).collect() };
     assert_eq!(plan(&s, &d, &[], &scope).pause, None);
+}
+
+#[test]
+fn a_folder_holding_none_of_its_files_is_missing_unless_they_were_renamed() {
+    // An empty mount point: missing, nothing trashed (a vault of 3, under the guard's 20 files).
+    let (s, _) = fixture(3);
+    let p = plan(&s, &view(vec![]), &[], &Scope::All);
+    assert_eq!((p.pause, trashes(&p)), (Some(MemoSyncState::Missing), 0));
+    // Every file renamed (a folder renamed in Obsidian): their ids tell, renames as usual.
+    let d = view((1..=3).map(|i| stat(&format!("Carnet/Note {i}.md"))).collect());
+    let reads: Vec<ReadFile> = (1..=3).map(|i| read(&format!("Carnet/Note {i}.md"), &format!("sha-Note {i}.md"), Some(i), "x")).collect();
+    let p = plan(&s, &d, &reads, &Scope::All);
+    assert_eq!((p.pause, trashes(&p)), (None, 0));
+    // The user chose to trash them: no pause.
+    let s = Snapshot { deletions_confirmed: true, ..s };
+    assert_eq!(trashes(&plan(&s, &view(vec![]), &[], &Scope::All)), 3);
+}
+
+#[test]
+fn notes_trashed_lately_count_for_the_mass_deletion_guard() {
+    // 30 of 200 trashed in the last minutes (their rows have no file any more), 11 more gone now.
+    let (mut s, mut d) = fixture(200);
+    for r in s.rows.iter_mut().take(30) {
+        r.rel_path = None;
+    }
+    d.stats.drain(0..41);
+    assert_eq!(trashes(&plan(&s, &d, &[], &Scope::All)), 11, "alone, 11 of 170 is no mass deletion");
+    let s = Snapshot { recently_trashed: 30, ..s };
+    let p = plan(&s, &d, &[], &Scope::All);
+    assert_eq!((p.pause, p.pending_deletions, trashes(&p)), (Some(MemoSyncState::PausedDeletions), 11, 0));
 }

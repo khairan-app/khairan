@@ -93,6 +93,10 @@ pub(crate) struct Snapshot {
     /// The user chose to trash the notes of the files gone at once (`resume_memo_sync`): the
     /// mass-deletion guard does not pause this pass.
     pub deletions_confirmed: bool,
+    /// Notes this link sent to the trash lately because their file disappeared
+    /// ([`TRASH_WINDOW`](super::poll::TRASH_WINDOW)): a removal trickling over many passes counts
+    /// as one for the mass-deletion guard.
+    pub recently_trashed: usize,
 }
 
 /// What a pass looks at.
@@ -370,6 +374,15 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
     let reads: BTreeMap<&str, &ReadFile> =
         read.iter().filter(|r| on_disk.contains(r.rel_path.as_str())).map(|r| (r.rel_path.as_str(), r)).collect();
     let first_pass = s.link.last_sync_at.is_none();
+    // None of the link's files is there and no file read holds the id of one of its notes: an
+    // empty mount point (a drive not mounted), not a removal of everything.
+    let rowed: Vec<&str> = s.rows.iter().filter_map(|r| r.rel_path.as_deref()).collect();
+    let ours = |r: &&ReadFile| r.note.as_ref().is_ok_and(|n| n.uid.as_deref().is_some_and(|u| by_uid.contains_key(u)));
+    if d.complete && !s.deletions_confirmed && !rowed.is_empty() && !rowed.iter().any(|p| on_disk.contains(p)) && !reads.values().any(ours)
+    {
+        p.pause = Some(MemoSyncState::Missing);
+        return p;
+    }
 
     // Which note each file read belongs to (by id first, then by its row's path), which are new.
     let mut owner: HashMap<&str, i64> = HashMap::new();
@@ -622,10 +635,12 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
         }
         _ => 0,
     };
-    let gone = trashes.len() + later;
-    if !s.deletions_confirmed && !trashes.is_empty() && gone > MASS_DELETION_FILES && gone * MASS_DELETION_SHARE > with_file {
+    // And those trashed lately, out of the files the link had before them.
+    let gone = trashes.len() + later + s.recently_trashed;
+    let had = with_file + s.recently_trashed;
+    if !s.deletions_confirmed && !trashes.is_empty() && gone > MASS_DELETION_FILES && gone * MASS_DELETION_SHARE > had {
         p.pause = Some(MemoSyncState::PausedDeletions);
-        p.pending_deletions = i64::try_from(gone).unwrap_or(i64::MAX);
+        p.pending_deletions = i64::try_from(trashes.len() + later).unwrap_or(i64::MAX);
         p.actions.clear();
         return p;
     }

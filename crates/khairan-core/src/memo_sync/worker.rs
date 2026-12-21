@@ -41,6 +41,8 @@ pub(crate) struct SyncQueue {
     own: Mutex<usize>,
     /// What the polls know of each link's folder.
     pub(crate) polls: Mutex<Polls>,
+    /// Per link, the lock its passes hold.
+    pass_locks: Mutex<HashMap<i64, Arc<Mutex<()>>>>,
     /// Full passes run (tests).
     #[cfg(test)]
     pub(crate) full_passes: std::sync::atomic::AtomicUsize,
@@ -139,7 +141,28 @@ impl SyncQueue {
     /// A pass of the link `link` ran (`unsynced`: the files it could not sync): the polls read
     /// what the links' rows hold again before comparing the folders with it.
     pub(crate) fn passed(&self, link: i64, unsynced: &[super::plan::DiskStat]) {
-        self.polls.lock().unwrap_or_else(|e| e.into_inner()).passed(link, unsynced);
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).passed(link, unsynced, Instant::now());
+    }
+
+    /// The link's pass trashed `n` notes whose file disappeared.
+    pub(crate) fn record_trashes(&self, link: i64, n: usize) {
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).record_trashes(link, n, Instant::now());
+    }
+
+    /// Notes the link trashed lately because their file disappeared.
+    pub(crate) fn recent_trashes(&self, link: i64) -> usize {
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).recent_trashes(link, Instant::now())
+    }
+
+    /// The user chose what to do with the link's files gone: earlier trashes count no more.
+    pub(crate) fn reset_trashes(&self, link: i64) {
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).reset_trashes(link);
+    }
+
+    /// The lock a pass of the link `link` holds: two passes of one link never run at once (the
+    /// background loop's and a resume asked by the user, say).
+    pub(crate) fn pass_lock(&self, link: i64) -> Arc<Mutex<()>> {
+        self.pass_locks.lock().unwrap_or_else(|e| e.into_inner()).entry(link).or_default().clone()
     }
 
     /// Whether a change to many notes is the sync's own (then counted as seen).
@@ -224,8 +247,7 @@ async fn run_due(inner: &Arc<Inner>, flush: bool) {
 /// files changed). Returns when the next poll is due.
 async fn poll_now(inner: &Arc<Inner>) -> Instant {
     let core = Core { inner: inner.clone() };
-    let now = Instant::now();
-    match tokio::task::spawn_blocking(move || poll_links(&core, now, wall_ns())).await {
+    match tokio::task::spawn_blocking(move || poll_links(&core, &|| (Instant::now(), wall_ns()))).await {
         Ok((walked, _)) => Instant::now() + POLL_INTERVAL.max(walked * POLL_COST_FACTOR),
         Err(e) => {
             tracing::error!("notes sync poll interrupted: {e}");

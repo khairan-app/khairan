@@ -2961,13 +2961,18 @@ running git (no commit, pull, push, nor history read):
   counts as removed when it is still gone at a poll at least 4 s after it was first missed, and not
   while other files of the folder are still changing (30 s at most), so an editor that saves by
   deleting then writing, or by renaming a temporary file, makes an edit. Then one pass of the link
-  over those files. A file that pass could not sync is not read again until it changes. A link
-  paused or missing is not walked (a missing one only has its folder looked for, and is checked in
-  full once it is back); the sync's own writes are never taken for changes;
+  over those files (one pass of a link at a time). A file that pass could not sync, or left as it
+  was, is not passed again until it changes or 5 minutes went by. A link paused is not walked; a
+  missing one is walked only when its folder is there, and checked in full when what it holds
+  changed; the sync's own writes are never taken for changes;
 - **deletions:** a file gone sends its note to the 30-day trash, except when one pass sees more
-  than 20 files and more than 20 % of the link's files disappear (counting, for a pass started by
-  the poll, the files gone that still wait for their 4 s): the link pauses (`paused_deletions`)
-  and nothing is trashed until the user chooses (`resume_memo_sync`);
+  than 20 files and more than 20 % of the link's files disappear: the link pauses
+  (`paused_deletions`) and nothing is trashed until the user chooses (`resume_memo_sync`). The
+  count adds the files gone that still wait for their 4 s and the notes the link trashed in the
+  last 10 minutes because their file disappeared (out of the files it had then), so a removal
+  trickling over many polls pauses too; the user's choice to trash them starts the count again.
+  A complete walk that finds none of the link's files, and no file holding the id of one of its
+  notes (an empty mount point), pauses the link as `missing` instead: nothing is trashed;
 - the text read is data, never an instruction.
 
 ### Sidecar JSON lines

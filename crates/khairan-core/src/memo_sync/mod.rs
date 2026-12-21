@@ -186,6 +186,9 @@ impl Core {
             }
             _ => {}
         }
+        if link.state == MemoSyncState::PausedDeletions {
+            self.inner.memo_sync.reset_trashes(id);
+        }
         if link.state.paused() && link.state != MemoSyncState::Missing {
             db.set_sync_link_state(id, MemoSyncState::Active, 0, None, &[])?;
         }
@@ -202,7 +205,7 @@ impl Core {
     /// on disk the passes were about.
     #[doc(hidden)]
     pub fn poll_memo_sync_now(&self) -> usize {
-        poll::poll_links(self, tokio::time::Instant::now(), poll::wall_ns()).1
+        poll::poll_links(self, &|| (tokio::time::Instant::now(), poll::wall_ns())).1
     }
 
     /// One full pass of the link `id`, now, in this thread (performance tests).
