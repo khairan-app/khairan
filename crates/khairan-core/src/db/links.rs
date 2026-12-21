@@ -142,7 +142,9 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
 }
 
 /// [`reindex_memo`] but `search_body`, for a caller that has just written it with the body.
+/// The note's wikilinks are indexed with them (`memo_wikilinks`), and are no part of the diff.
 pub(super) fn reindex_links(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<LinkDiff> {
+    super::wikilinks::index_wikilinks(t, memo_id, body)?;
     let mut seen: HashSet<Key> = HashSet::new();
     let mut want: Vec<(Key, LinkRef)> = Vec::new();
     for r in references(body) {
@@ -1041,12 +1043,12 @@ impl Db {
 /// Most notes one transaction of the one-time pass goes through, and how long it goes on (a 1 MiB
 /// note takes tens of milliseconds): well below the 5 s `busy_timeout` of the other processes.
 const REINDEX_BATCH: usize = 5_000;
-const REINDEX_BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(400);
+pub(super) const REINDEX_BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The pause between two transactions of the one-time pass: longer than the longest sleep of
 /// SQLite's busy handler (100 ms), so that a process waiting to write gets the lock in between
 /// instead of finding it taken again at each try.
-const REINDEX_PAUSE: std::time::Duration = std::time::Duration::from_millis(110);
+pub(super) const REINDEX_PAUSE: std::time::Duration = std::time::Duration::from_millis(110);
 
 /// The `runtime` key holding the id of the last note the one-time pass went through, while it runs.
 const REINDEX_AFTER_KEY: &str = "memo_reindex_after";

@@ -96,13 +96,30 @@
   });
 
   $effect(() => {
+    // A linked folder names its files at the pass that follows a change of title or folder: what
+    // the `[[Name]]` of its notes mean changes then, not at the event of the note (#1276).
+    let renamed = false;
+    // What named each note's file at its last event: a save may change the title with the text.
+    const places = new Map<number, string>();
     const offs = [
       onEvent('steno://memos', (e) => {
+        if (e.id !== null && e.memo) {
+          const place = JSON.stringify([e.memo.title, e.memo.project_id, e.memo.folder_id ?? null]);
+          if (places.get(e.id) !== place) renamed = true;
+          places.set(e.id, place);
+        }
         const effect = backlinksEffect(e, items);
         if (effect === 'reload') reload();
         else if (effect === 'patch') items = patchBacklinks(items, e, i18n.lang);
       }),
     ];
+    if (kind === 'note')
+      offs.push(
+        onEvent('steno://memo-sync', () => {
+          if (renamed) reload();
+          renamed = false;
+        }),
+      );
     // A merge or a separation changes whose citations a person page gathers.
     if (kind === 'person') offs.push(onEvent('steno://meetings', reload));
     return () => {

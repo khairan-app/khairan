@@ -77,13 +77,15 @@ function truncate(s: string, max: number): string {
  * The snippet of a note citing with `r`, found in `body`: the line that holds it, as plain text
  * (references read as their labels), at most 80 characters before the reference and 200 in all,
  * `…` where it is cut. The rule of the core (`core::backlinks::snippet_of`), for the fake backend.
+ * `read`: read first on both sides of the reference (`wikilinksAsText`, for one found by a wikilink;
+ * given by the caller, as `./references` imports this module's callers).
  */
-export function backlinkSnippet(body: string, r: ScannedReference): string {
+export function backlinkSnippet(body: string, r: ScannedReference, read = (line: string) => line): string {
   const lineStart = body.lastIndexOf('\n', r.from - 1) + 1;
   const nl = body.indexOf('\n', r.to);
   const line = body.slice(lineStart, nl < 0 ? body.length : nl);
   const at = r.from - lineStart;
-  const plain = plainLine(line.slice(0, at) + MARK + line.slice(at));
+  const plain = plainLine(read(line.slice(0, at)) + MARK + read(line.slice(at)));
   const split = plain.indexOf(MARK);
   if (split < 0) return truncate(plain.replaceAll(MARK, ''), SNIPPET_CHARS);
   const before = plain.slice(0, split);

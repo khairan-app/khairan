@@ -1064,6 +1064,10 @@ fn ten_thousand_linked_files_stay_fast() {
         std::fs::create_dir_all(&sub).unwrap();
         let mut text = if n % 3 == 0 { format!("---\ntags: [recette, lot-{}]\naliases: [Point {n}]\n---\n", n % 7) } else { String::new() };
         text.push_str(&format!("Point {n} sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]));
+        // Half of the notes name two others, one of them always the same.
+        if n % 2 == 0 {
+            text.push_str(&format!("Voir [[Note {}]] et [[Carnet 1/Note 1|la première]].\n", (n + 501) % 10_000));
+        }
         pad_with_words(&mut text, 4_000, &mut rng);
         std::fs::write(sub.join(format!("Note {n}.md")), text).unwrap();
     }
@@ -1096,6 +1100,16 @@ fn ten_thousand_linked_files_stay_fast() {
     };
     let note = note_titled("Note 4242");
     assert!(core.memo(note).unwrap().body.contains("revu dans l'éditeur"));
+
+    // Its wikilinks: what 500 names mean, asked once per note shown, and « Cité dans » of a note
+    // 5,000 others name. The link's paths are read and compared, never a file nor a body.
+    let names: Vec<String> = (0..500).map(|n| format!("Note {}", n * 20)).collect();
+    let meant = best_of("resolve_wikilinks, 500 names among 10,000 linked files", 40, 3, || core.resolve_wikilinks(note, &names).unwrap());
+    assert!(meant.iter().all(Option::is_some));
+    let first = core.resolve_wikilinks(note, &["Carnet 1/Note 1".into()]).unwrap().remove(0).unwrap();
+    let first = khairan_core::model::LinkRef { kind: first.kind, target: first.target };
+    let page = best_of("« Cité dans » of a note 5,000 linked files name", 100, 3, || core.list_backlinks(&first, None, None).unwrap());
+    assert_eq!((page.total, page.backlinks.len()), (5_000, 20));
 
     // A save made in Khairan: its pass rewrites that note's file only.
     let mtimes = || -> Vec<(std::path::PathBuf, std::time::SystemTime)> {

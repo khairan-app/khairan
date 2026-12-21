@@ -19,7 +19,7 @@ import { modKey } from '../platform';
 import { plainLine, READ_CHARS } from '../plainLine';
 import { fileReferencesIn } from './attachments';
 import { isEmbeddedExtractCard } from './extractEmbeds';
-import { chipTheme, referenceChip, referencesChanged, referencesIn } from './references';
+import { chipsIn, chipTheme, referenceChip, referencesChanged } from './references';
 
 /**
  * Links that may open: what `openExternal` (`lib/api.ts`) lets through. Anything else does
@@ -150,7 +150,8 @@ export function previewDecorations(
   const raw = (from: number, to: number) => active.some((a) => a.from <= to && a.to >= from);
   // References, sorted and disjoint: the scanner decides where they are, not the syntax tree,
   // which reads `[a [b] c](…)` differently from the core.
-  const refs = referencesIn(state, ranges);
+  // The wikilinks that mean a note are among them.
+  const refs = chipsIn(state, ranges);
   // Attached-file references (`steno:file/<id>`) are rendered by `attachments.ts`, not `livePreview`.
   const fileRefs = fileReferencesIn(state, ranges);
   const insideRef = (from: number, to: number) => {
@@ -287,7 +288,7 @@ export function previewDecorations(
   for (const r of refs) {
     if (r.embed && r.ref.kind === 'extract' && isEmbeddedExtractCard(state, doc.lineAt(r.from).from)) continue;
     if (!selected.some((s) => s.from < r.to && s.to > r.from))
-      add(`c${r.from}`, referenceChip(state, r.ref, r.label).range(r.from, r.to));
+      add(`c${r.from}`, referenceChip(state, r).range(r.from, r.to));
   }
 
   // `[label](url)` → only the label. A label whose URL may open is styled as a link and carries

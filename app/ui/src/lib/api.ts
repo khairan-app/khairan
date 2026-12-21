@@ -523,6 +523,11 @@ export const api = {
   findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number }) => call<LinkTarget[]>('find_link_targets', q),
   /** What each chip shows of these references (500 at most), in the same order. */
   resolveLinks: (links: LinkRef[]) => call<ResolvedLink[]>('resolve_links', { links }),
+  /**
+   * The note each `[[Name]]` of the note `memoId` means in its linked folder (500 at most), in the same order;
+   * `null` for one that stays text (#1276).
+   */
+  resolveWikilinks: (memoId: number, names: string[]) => call<(ResolvedLink | null)[]>('resolve_wikilinks', { memoId, names }),
   /** The note as Markdown. */
   exportMemo: (id: number) => call<string>('export_memo', { id }),
   /**

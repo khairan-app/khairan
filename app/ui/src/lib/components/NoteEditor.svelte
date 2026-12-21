@@ -15,7 +15,7 @@
   import { dictationInsertion } from '../dictation';
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
-  import { refreshReferences, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
+  import { refreshReferences, refreshWikilinks, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
   import type { MemoFile } from '../types';
 
   let {
@@ -109,6 +109,8 @@
               refreshReferences(view);
               if (ext) refreshEmbeddedExtracts(view);
             }),
+            // A linked folder's files name the notes its wikilinks mean.
+            ...(refs.resolveWikilinks ? [onEvent('steno://memo-sync', () => view && refreshWikilinks(view))] : []),
           ]
         : ext
           ? [onEvent('steno://meetings', () => view && refreshEmbeddedExtracts(view))]

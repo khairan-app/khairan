@@ -49,6 +49,7 @@ impl Db {
                 "meeting_audio",
                 "meeting_tags",
                 "memo_links",
+                "memo_wikilinks",
                 "memo_tags",
                 "memo_files",
                 "memo_origins",
