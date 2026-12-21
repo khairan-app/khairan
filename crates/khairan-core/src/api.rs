@@ -134,6 +134,7 @@ pub const COMMANDS: &[&str] = &[
     "inspect_transcript_batch",
     "import_transcript_batch",
     "pick_memo_import",
+    "pick_memo_sync_folder",
     "inspect_memo_import",
     "import_memos",
     "preview_share_selection",
@@ -793,6 +794,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(blocking(move || c.import_transcript_batch(&request)).await?.map_err(e)?)
         }
         "pick_memo_import" => ok(Value::Null),
+        "pick_memo_sync_folder" => ok(Value::Null),
         "inspect_memo_import" => {
             let (c, path) = (core.clone(), a.s("path")?);
             ok(blocking(move || c.inspect_memo_import(&path)).await?.map_err(e)?)

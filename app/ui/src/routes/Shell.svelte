@@ -34,6 +34,7 @@
   import TranscriptImportDialog from '../lib/components/TranscriptImportDialog.svelte';
   import TranscriptBatchDialog from '../lib/components/TranscriptBatchDialog.svelte';
   import MemoImportDialog from '../lib/components/MemoImportDialog.svelte';
+  import MemoSyncDialog from '../lib/components/MemoSyncDialog.svelte';
   import FolderTree from '../lib/components/FolderTree.svelte';
   import { isGranolaExportPath, isTranscriptPath, openBatchPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
   import Today from './Today.svelte';
@@ -442,6 +443,7 @@
 <TranscriptImportDialog />
 <TranscriptBatchDialog />
 <MemoImportDialog />
+<MemoSyncDialog />
 {#if recordings.dragging}
   <div class="dropzone" aria-hidden="true"><p>{t('Déposez un enregistrement audio ou vidéo, une transcription ou un export Granola, pour l’importer')}</p></div>
 {/if}

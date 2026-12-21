@@ -1,0 +1,73 @@
+<script lang="ts">
+  // What waits for the user on a link with a folder on disk (#1245), in the Notes list (the place
+  // shown is synced) and in Settings: many files gone at once (« Reprendre » writes them again from
+  // the notes, « Mettre à la corbeille » trashes their notes), the folder missing, the project made
+  // confidential, conflict copies. Nothing is shown while the link is fine.
+  import { t, tn } from '../i18n.svelte';
+  import { resumeLink } from '../memoSync.svelte';
+  import type { MemoSyncLink } from '../types';
+  import Icon from './Icon.svelte';
+
+  let { link }: { link: MemoSyncLink } = $props();
+  let busy = $state(false);
+
+  async function resume(deletions?: 'trash' | 'restore') {
+    busy = true;
+    try {
+      await resumeLink(link, deletions);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if link.state === 'paused_deletions'}
+  <div class="banner warn" role="status" data-memo-sync-banner="paused_deletions">
+    <Icon name="warn" size={14} />
+    <div class="grow col">
+      <p>
+        <strong>{tn(link.pending_deletions, '{n} fichier a disparu du dossier synchronisé.', '{n} fichiers ont disparu du dossier synchronisé.')}</strong>
+        {t('La synchronisation est en pause et aucune note n’est mise à la corbeille sans votre accord.')}
+      </p>
+      <p class="small muted mono">{link.dir}</p>
+      <p class="small muted">{t('« Reprendre » réécrit les fichiers à partir des notes ; « Mettre à la corbeille » y met leurs notes pendant 30 jours.')}</p>
+      <div class="row acts">
+        <button type="button" class="btn sm" disabled={busy} onclick={() => resume('restore')}>{t('Reprendre')}</button>
+        <button type="button" class="btn sm" disabled={busy} onclick={() => resume('trash')}>{t('Mettre à la corbeille')}</button>
+      </div>
+    </div>
+  </div>
+{:else if link.state === 'missing'}
+  <div class="banner err" role="status" data-memo-sync-banner="missing">
+    <Icon name="warn" size={14} />
+    <div class="grow col">
+      <p><strong>{t('Dossier synchronisé introuvable.')}</strong> {t('Rien n’est mis à la corbeille ; la synchronisation reprend quand le dossier revient (disque branché, dossier rétabli).')}</p>
+      <p class="small muted mono">{link.dir}</p>
+      <div class="row acts">
+        <button type="button" class="btn sm" disabled={busy} onclick={() => resume()}>{t('Réessayer')}</button>
+      </div>
+    </div>
+  </div>
+{:else if link.state === 'paused_confidential'}
+  <div class="banner warn" role="status" data-memo-sync-banner="paused_confidential">
+    <Icon name="lock" size={14} />
+    <p class="grow">{t('Le projet est confidentiel : rien n’est écrit dans ce dossier. Les fichiers déjà écrits y restent.')}</p>
+  </div>
+{:else if link.conflicts}
+  <div class="banner warn" role="status" data-memo-sync-banner="conflicts">
+    <Icon name="warn" size={14} />
+    <p class="grow">{tn(link.conflicts, '{n} note a été modifiée des deux côtés : la version du dossier est dans une note « (conflit …) ».', '{n} notes ont été modifiées des deux côtés : les versions du dossier sont dans des notes « (conflit …) ».')}</p>
+  </div>
+{/if}
+
+<style>
+  .banner { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+  .banner > :global(.icon) { flex: none; margin-top: 2px; }
+  .banner.warn { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+  .banner.warn > :global(.icon) { color: var(--warn-text); }
+  .banner.err { background: var(--err-soft); border: 1px solid color-mix(in srgb, var(--err) 35%, transparent); }
+  .banner.err > :global(.icon) { color: var(--err-text); }
+  .col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .mono { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+  .acts { gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+</style>

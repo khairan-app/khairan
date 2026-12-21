@@ -16,7 +16,10 @@
   import MemoEditor from './notes/MemoEditor.svelte';
   import MemoTrash from './notes/MemoTrash.svelte';
   import { newNote, newNoteClick } from '../lib/newNote.svelte';
-  import { openMemoImport } from '../lib/memoImport.svelte';
+  import { openMemoImport, shownPlace } from '../lib/memoImport.svelte';
+  import { coveringLink } from '../lib/memoSync';
+  import { memoSync, useMemoSync } from '../lib/memoSync.svelte';
+  import MemoSyncBanner from '../lib/components/MemoSyncBanner.svelte';
   import { folderKey, folderPath, placeOf, placeOptions, rootKey } from '../lib/memoFolders';
   import { memoFolders, notesPlace, shownFolders, useFolders } from '../lib/memoFolders.svelte';
   import { endNoteDrag, startNoteDrag } from '../lib/noteDrag';
@@ -90,6 +93,8 @@
     notesPlace.folder !== null ? `/notes/new?folder=${notesPlace.folder}` : /^\d+$/.test(notesPlace.project) ? `/notes/new?project=${notesPlace.project}` : '/notes/new',
   );
   /** The folder the list shows, as a path (`Lectures › Romans`). */
+  /** The link with a folder on disk that holds the notes shown (#1245): its pause or trouble is said above the list. */
+  const shownLink = $derived(notesPlace.project === 'all' && notesPlace.folder === null ? null : coveringLink(memoSync.links, shownPlace(), memoFolders.tree.folders));
   const folderLabel = $derived(notesPlace.folder === null ? '' : folderPath(memoFolders.tree.folders, notesPlace.folder).join(' › '));
   /** A note's folder name, for its row. */
   const folderName = (id: number | null | undefined) => (id == null ? null : (memoFolders.tree.folders.find((f) => f.id === id)?.name ?? null));
@@ -443,6 +448,7 @@
     }
   }
   onMount(() => useFolders());
+  onMount(() => useMemoSync());
   onMount(() => {
     void loadTags();
     void loadTrashCount();
@@ -585,6 +591,7 @@
           <button type="button" class="chip-x" onclick={() => (notesPlace.folder = null)} aria-label={t('Ne plus filtrer par dossier')} title={t('Ne plus filtrer par dossier')}><Icon name="x" size={12} /></button>
         </div>
       {/if}
+      {#if shownLink}<MemoSyncBanner link={shownLink} />{/if}
       <div class="filters">
         {#if projects.list.length && notesPlace.folder === null}
           <select class="input" bind:value={notesPlace.project} aria-label={t('Projet')}>

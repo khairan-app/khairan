@@ -529,5 +529,16 @@ const en: Record<string, string> = {
   '{count} · {size}': '{count} · {size}',
   '{n} fichier': '{n} file',
   '{n} fichiers': '{n} files',
+  // Notes synced with a folder on disk (#1245).
+  'Dossiers synchronisés': 'Synced folders',
+  'Projets et dossiers de notes gardés en accord avec un dossier sur le disque : chaque note y est un fichier Markdown. Khairan ne lance jamais git et n’y écrit jamais une note confidentielle.': 'Projects and note folders kept in step with a folder on disk: each note is a Markdown file there. Khairan never runs git and never writes a confidential note there.',
+  'Première synchronisation…': 'First sync…',
+  'À jour': 'Up to date',
+  'À vérifier': 'Needs attention',
+  'Délier {dir}': 'Unlink {dir}',
+  'Dernière synchronisation : {when}': 'Last sync: {when}',
+  'Pas encore synchronisé': 'Not synced yet',
+  'Dans un dépôt git : son historique peut garder ce que Khairan retire du dossier.': 'In a git repository: its history may keep what Khairan removes from the folder.',
+  'Aucun dossier synchronisé. Choisissez « Synchroniser avec un dossier… » dans l’arbre des notes.': 'No synced folder. Choose “Sync with a folder…” in the notes tree.',
 };
 export default en;

@@ -17,6 +17,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'updates', label: tk('Mises à jour'), icon: 'download' },
   { id: 'profile', label: tk('Profil'), icon: 'user' },
   { id: 'import', label: tk('Import / export'), icon: 'swap' },
+  { id: 'notes-sync', label: tk('Dossiers synchronisés'), icon: 'link2' },
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id'];
 

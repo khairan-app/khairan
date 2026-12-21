@@ -21,6 +21,7 @@ const SCREENS: [string, string][] = [
   ['settings-audio', '/settings?section=audio'],
   ['settings-privacy', '/settings?section=privacy'],
   ['settings-profile', '/settings?section=profile'],
+  ['settings-notes-sync', '/settings?section=notes-sync'],
 ];
 
 /** Known violations, `screen theme rule` → why it is still there. */

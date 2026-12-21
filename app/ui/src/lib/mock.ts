@@ -2714,7 +2714,8 @@ export function createMockBackend(): Backend {
     },
     inspect_memo_sync_folder: (a) => {
       const dir = syncDirFree(a.dir);
-      return { dir, name: dir.split('/').pop() || dir, git: false, notes: 12, truncated: false };
+      // Made-up folders: those under `/home/demo/Depots` are git repositories.
+      return { dir, name: dir.split('/').pop() || dir, git: dir.startsWith('/home/demo/Depots/'), notes: 12, truncated: false };
     },
     link_memo_folder: (a) => {
       const project = optId(a.projectId);
@@ -2737,7 +2738,7 @@ export function createMockBackend(): Backend {
       const dir = syncDirFree(a.dir);
       const link: MemoSyncLink = {
         id: nextSyncLinkId++, project_id: project, folder_id: folder, dir, state: 'syncing', last_sync_at: null,
-        last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false,
+        last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: dir.startsWith('/home/demo/Depots/'),
       };
       memoSyncLinks.push(link);
       emit('steno://memo-sync', clone(link));
@@ -3881,6 +3882,7 @@ export function createMockBackend(): Backend {
       return out;
     },
     pick_memo_import: (a) => (a.folder ? '/home/demo/Coffre' : '/home/demo/Téléchargements/notes.zip'),
+    pick_memo_sync_folder: () => '/home/demo/Depots/Hublot',
     inspect_memo_import: (a) => mockMemoImport(a.path),
     import_memos: (a) => {
       // A folder gives the notes its project (#1243); a `projectId` given must be the folder's.
@@ -5049,6 +5051,12 @@ export function createMockBackend(): Backend {
     /** Test helper: changes a note as another window would (no `writeId`): its event reaches every open editor. */
     editMemo(id: number, patch: { title?: string; body?: string }): void {
       handlers.update_memo({ id, ...patch });
+    },
+    /** Test helper: a link with a folder on disk changes as a pass of the core would leave it (#1245), and says so. */
+    setMemoSync(id: number, patch: Partial<MemoSyncLink>): void {
+      const l = findSyncLink(id);
+      Object.assign(l, patch);
+      emit('steno://memo-sync', clone(l));
     },
     /** Raccourci : appel Teams (ou fin d'appel avec `false`). */
     teams(active: boolean, title: string | null = TEAMS_TITLE): boolean {

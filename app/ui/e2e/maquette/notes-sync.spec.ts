@@ -1,0 +1,192 @@
+// Notes synced with a folder on disk (#1245) against the fake backend (mock.ts, where « CYGNE » is
+// linked to the made-up vault `/home/demo/Coffre` and folders under `/home/demo/Depots` are git
+// repositories): a project linked from the tree with the git warning, « Sans projet » and a
+// confidential project refused, a paused link resumed or trashed, unlinking from the tree and from
+// Settings, and an imported folder kept in sync.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+type Mock = { setMemoSync(id: number, patch: Record<string, unknown>): void; invokeNow(cmd: string, args: Record<string, unknown>): unknown };
+const mock = (page: Page) => ({
+  setMemoSync: (id: number, patch: Record<string, unknown>) =>
+    page.evaluate(([i, p]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.setMemoSync(i as number, p as Record<string, unknown>), [id, patch] as const),
+});
+
+async function openNotes(page: Page) {
+  await page.goto('/#/notes');
+  const side = page.getByRole('navigation', { name: 'Navigation principale' });
+  const tree = side.getByRole('tree', { name: 'Dossiers' });
+  await expect(tree.getByRole('treeitem', { name: /^CYGNE/ })).toBeVisible();
+  return { side, tree, list: page.locator('main').getByRole('region', { name: 'Liste des notes' }) };
+}
+
+/** Opens the tree's actions menu on `name`'s row. */
+async function rowMenu(page: Page, side: Locator, tree: Locator, name: RegExp, label: string) {
+  await tree.getByRole('treeitem', { name }).click();
+  await side.getByRole('button', { name: `Actions sur « ${label} »` }).click();
+  return page.getByRole('menu');
+}
+
+test('links a project from the tree and warns that the folder is in git (#1245)', async ({ page }) => {
+  const { side, tree } = await openNotes(page);
+  // The made-up vault linked to « CYGNE » shows on its row.
+  await expect(tree.getByRole('treeitem', { name: /^CYGNE/ }).locator('[data-sync-badge="ok"]')).toBeVisible();
+  await expect(tree.getByRole('treeitem', { name: /^CYGNE/ })).toHaveAccessibleName(/Synchronisé avec \/home\/demo\/Coffre/);
+
+  const menu = await rowMenu(page, side, tree, /^Brindille/, 'Brindille');
+  await menu.getByRole('menuitem', { name: 'Synchroniser avec un dossier…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Synchroniser « Brindille » avec un dossier' });
+  await dialog.getByRole('textbox', { name: 'Chemin du dossier' }).fill('/home/demo/Depots/Brindille');
+  await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();
+  await expect(dialog.getByRole('note')).toContainText('Ce dossier est suivi par git : les notes écrites ici peuvent être publiées par vos propres outils');
+  await expect(dialog.getByRole('note')).toContainText('Les notes confidentielles n’y sont jamais écrites.');
+  await dialog.getByRole('button', { name: 'Synchroniser', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('« Brindille » est synchronisé avec /home/demo/Depots/Brindille.', { exact: true })).toBeVisible();
+  const brindille = tree.getByRole('treeitem', { name: /^Brindille/ });
+  await expect(brindille.locator('[data-sync-badge]')).toBeVisible();
+  // The first pass done (in the background), the row says when.
+  await expect(brindille).toHaveAccessibleName(/Synchronisé avec \/home\/demo\/Depots\/Brindille · /);
+
+  // A folder already linked is refused by the core, said in the dialog.
+  const menu2 = await rowMenu(page, side, tree, /^Sans projet/, 'Sans projet');
+  await menu2.getByRole('menuitem', { name: 'Nouveau dossier…' }).click();
+  await page.getByRole('dialog', { name: 'Nouveau dossier dans « Sans projet »' }).getByRole('textbox').fill('Brouillons');
+  await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+  const menu3 = await rowMenu(page, side, tree, /^Brouillons/, 'Brouillons');
+  await menu3.getByRole('menuitem', { name: 'Synchroniser avec un dossier…' }).click();
+  const second = page.getByRole('dialog', { name: 'Synchroniser « Brouillons » avec un dossier' });
+  await second.getByRole('textbox', { name: 'Chemin du dossier' }).fill('/home/demo/Coffre');
+  await second.getByRole('button', { name: 'Continuer', exact: true }).click();
+  await expect(second.getByRole('alert')).toHaveText('Ce dossier est déjà synchronisé.');
+});
+
+test('« Sans projet » and a confidential project cannot be linked (#1245)', async ({ page }) => {
+  // « Brindille » made confidential.
+  await page.goto('/#/projects/2?tab=settings');
+  await page.getByRole('checkbox', { name: 'Projet confidentiel' }).check();
+  await page.getByRole('dialog').getByRole('button', { name: 'Rendre confidentiel' }).click();
+  await expect(page.getByText(/Les réunions du projet sont confidentielles/)).toBeVisible();
+
+  const { side, tree } = await openNotes(page);
+  let menu = await rowMenu(page, side, tree, /^Sans projet/, 'Sans projet');
+  let item = menu.getByRole('menuitem', { name: 'Synchroniser avec un dossier…' });
+  await expect(item).toBeDisabled();
+  await expect(item).toHaveAttribute('title', /synchronisez plutôt un de ses dossiers/);
+  await page.keyboard.press('Escape');
+  menu = await rowMenu(page, side, tree, /^Brindille/, 'Brindille');
+  item = menu.getByRole('menuitem', { name: 'Synchroniser avec un dossier…' });
+  await expect(item).toBeDisabled();
+  await expect(item).toHaveAttribute('title', 'Un projet confidentiel ne peut pas être synchronisé.');
+  // The core refuses it too, whatever the interface shows.
+  const refused = await page.evaluate(() => {
+    try {
+      (window as unknown as { __stenoMock: Mock }).__stenoMock.invokeNow('link_memo_folder', { dir: '/home/demo/Depots/Brindille', projectId: 2 });
+      return null;
+    } catch (e) {
+      return String(e);
+    }
+  });
+  expect(refused).toBe('Un projet confidentiel ne peut pas être synchronisé.');
+});
+
+test('a link paused after many files disappeared offers to resume or to trash their notes (#1245)', async ({ page }) => {
+  const { tree, list } = await openNotes(page);
+  await mock(page).setMemoSync(1, { state: 'paused_deletions', pending_deletions: 24 });
+  const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
+  await expect(cygne.locator('[data-sync-badge="warn"]')).toBeVisible();
+  await expect(cygne).toHaveAccessibleName(/En pause : 24 fichiers ont disparu/);
+
+  // The list of « CYGNE » says it, with both choices.
+  await cygne.click();
+  const banner = list.locator('[data-memo-sync-banner="paused_deletions"]');
+  await expect(banner).toContainText('24 fichiers ont disparu du dossier synchronisé.');
+  await expect(banner).toContainText('/home/demo/Coffre');
+  await banner.getByRole('button', { name: 'Reprendre', exact: true }).click();
+  await expect(banner).toBeHidden();
+  await expect(page.getByText('Les fichiers disparus sont réécrits à partir des notes.', { exact: true })).toBeVisible();
+  await expect(cygne.locator('[data-sync-badge="ok"]')).toBeVisible();
+
+  // Paused again: trashed from Settings this time.
+  await mock(page).setMemoSync(1, { state: 'paused_deletions', pending_deletions: 24 });
+  await page.goto('/#/settings?section=notes-sync');
+  const card = page.getByRole('region', { name: 'CYGNE' });
+  await expect(card).toContainText('En pause : 24 fichiers ont disparu');
+  await card.getByRole('button', { name: 'Mettre à la corbeille', exact: true }).click();
+  await expect(page.getByText('Les notes des fichiers disparus sont dans la corbeille.', { exact: true })).toBeVisible();
+  await expect(card.locator('[data-memo-sync-banner]')).toBeHidden();
+  await expect(card.getByText('À jour', { exact: true })).toBeVisible();
+});
+
+test('unlinking from the tree keeps the notes (#1245)', async ({ page }) => {
+  const { side, tree } = await openNotes(page);
+  const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
+  const before = await cygne.getAttribute('aria-label');
+  const menu = await rowMenu(page, side, tree, /^CYGNE/, 'CYGNE');
+  await menu.getByRole('menuitem', { name: 'Délier le dossier…' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Délier « /home/demo/Coffre » ?' });
+  await expect(confirm).toContainText('Les notes restent dans Khairan et les fichiers restent dans le dossier.');
+  await confirm.getByRole('button', { name: 'Délier', exact: true }).click();
+  await expect(page.getByText('Dossier délié.', { exact: true })).toBeVisible();
+  await expect(cygne.locator('[data-sync-badge]')).toHaveCount(0);
+  // Same notes count as before.
+  expect(before).toMatch(/^CYGNE, \d+ notes?, /);
+  await expect(cygne).toHaveAccessibleName(before!.split(', Synchronisé')[0]);
+  const again = await rowMenu(page, side, tree, /^CYGNE/, 'CYGNE');
+  await expect(again.getByRole('menuitem', { name: 'Synchroniser avec un dossier…' })).toBeEnabled();
+});
+
+test('Settings lists the synced folders and unlinks one (#1245)', async ({ page }) => {
+  await page.goto('/#/settings?section=notes-sync');
+  await expect(page.getByRole('heading', { name: 'Dossiers synchronisés', level: 1 })).toBeVisible();
+  const card = page.getByRole('region', { name: 'CYGNE' });
+  await expect(card).toContainText('/home/demo/Coffre');
+  await expect(card).toContainText('4 fichiers');
+  await expect(card).toContainText('Dans un dépôt git : son historique peut garder ce que Khairan retire du dossier.');
+  await card.getByRole('button', { name: 'Délier /home/demo/Coffre', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Délier « /home/demo/Coffre » ?' }).getByRole('button', { name: 'Délier', exact: true }).click();
+  await expect(card).toBeHidden();
+  await expect(page.getByText('Aucun dossier synchronisé. Choisissez « Synchroniser avec un dossier… » dans l’arbre des notes.', { exact: true })).toBeVisible();
+});
+
+test('a folder imported and kept in sync becomes a linked note folder (#1245)', async ({ page }) => {
+  const { tree } = await openNotes(page);
+  await page.locator('main').getByRole('button', { name: 'Actions sur les notes' }).click();
+  await page.getByRole('menuitem', { name: 'Importer des notes…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Importer des notes' });
+  await dialog.getByRole('textbox').fill('/home/demo/Depots/Carnet');
+  await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();
+  const keep = dialog.getByRole('checkbox', { name: /^Garder synchronisé avec ce dossier/ });
+  await keep.check();
+  await expect(dialog.getByRole('checkbox', { name: /^Confidentielles/ })).toBeDisabled();
+  await expect(dialog).toContainText('Un dossier « Carnet » est créé dans la destination.');
+  await dialog.getByRole('button', { name: 'Importer et synchroniser', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('« Carnet » est synchronisé avec ce dossier : ses notes arrivent au fil de la lecture.', { exact: true })).toBeVisible();
+  const carnet = tree.getByRole('treeitem', { name: /^Carnet/ });
+  await expect(carnet).toHaveAttribute('aria-level', '2');
+  await expect(carnet.locator('[data-sync-badge]')).toBeVisible();
+  await expect(page.locator('main [data-notes-folder]')).toHaveText('Carnet');
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a paused link and its banners pass axe in the ${scheme} theme (#1245)`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    const { tree, list } = await openNotes(page);
+    await mock(page).setMemoSync(1, {
+      state: 'paused_deletions', pending_deletions: 24, file_errors: [{ path: 'Plans/Budget.md', error: 'Fichier trop gros.' }],
+    });
+    await tree.getByRole('treeitem', { name: /^CYGNE/ }).click();
+    await expect(list.locator('[data-memo-sync-banner]')).toBeVisible();
+    await page.addStyleTag({ content: '.shell::before { display: none !important; }' });
+    const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+    let r = await new AxeBuilder({ page }).include('[data-memo-sync-banner]').withTags(tags).analyze();
+    expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([]);
+    await page.goto('/#/settings?section=notes-sync');
+    await mock(page).setMemoSync(1, { state: 'paused_deletions', pending_deletions: 24, file_errors: [{ path: 'Plans/Budget.md', error: 'Fichier trop gros.' }] });
+    await expect(page.locator('[data-memo-sync-link] [data-memo-sync-banner]')).toBeVisible();
+    await page.addStyleTag({ content: '.shell::before { display: none !important; }' });
+    r = await new AxeBuilder({ page }).include('[data-memo-sync-link]').withTags(tags).analyze();
+    expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([]);
+  });
+}

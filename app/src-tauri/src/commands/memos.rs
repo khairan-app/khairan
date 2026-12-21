@@ -502,6 +502,21 @@ pub(crate) async fn pick_memo_import(
     Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
+/// The folder picked in the system's dialog to keep in sync with notes (#1245); `None` when
+/// cancelled.
+#[tauri::command]
+pub(crate) async fn pick_memo_sync_folder(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>) -> R<Option<String>> {
+    main_window_only(&window)?;
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let title = khairan_core::i18n::tr(st.core.settings().lang(), "Synchroniser avec un dossier", "Sync with a folder");
+    app.dialog().file().set_title(title).pick_folder(move |f| {
+        let _ = tx.send(f);
+    });
+    let f = rx.await.map_err(e)?;
+    Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
 /// Previews notes from a file, folder or `.zip` archive without writing anything (#1096).
 #[tauri::command]
 pub(crate) async fn inspect_memo_import(

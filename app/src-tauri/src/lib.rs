@@ -644,6 +644,7 @@ pub fn run() {
             commands::assist_memo,
             commands::dismiss_memo_assist,
             commands::pick_memo_import,
+            commands::pick_memo_sync_folder,
             commands::inspect_memo_import,
             commands::import_memos,
             commands::find_link_targets,
