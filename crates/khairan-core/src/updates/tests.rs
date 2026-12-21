@@ -1727,6 +1727,7 @@ fn macos_packages_bundle_the_cli_inside_the_app() {
 }
 
 /// The body of the shell function `name` in `script`, from its first line to its closing brace.
+#[cfg(unix)]
 fn shell_function<'a>(script: &'a str, name: &str) -> &'a str {
     let start = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("no {name}()"));
     let end = script[start..].find("\n}\n").map(|i| start + i + 3).unwrap_or_else(|| panic!("{name}() is not closed"));
