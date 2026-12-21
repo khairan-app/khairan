@@ -1926,3 +1926,154 @@ fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
     assert_eq!(bodies(), 0);
     db.with(|c| c.execute_batch(check)).unwrap();
 }
+
+// ---------------------------------------------------------------- notes synced with a folder (047)
+
+fn sync_note(db: &Db, title: &str, project: Option<i64>, folder: Option<i64>) -> i64 {
+    let m = db
+        .insert_memo_in(
+            &memos::NewMemo { title, body: "Texte de la note", project_id: project, confidential: false, source: "typed" },
+            folder,
+        )
+        .unwrap();
+    m.memo.id
+}
+
+fn sync_row(memo_id: i64, link_id: i64, rel: &str, revision: i64) -> memo_sync::SyncRow {
+    memo_sync::SyncRow {
+        memo_id,
+        link_id,
+        rel_path: Some(rel.into()),
+        disk_sha256: Some("aa".into()),
+        synced_revision: revision,
+        synced_title: "Budget".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn migration_047_adds_uid_and_sync_tables() {
+    let db = Db::open_in_memory().unwrap();
+    let a = sync_note(&db, "Budget", None, None);
+    let b = sync_note(&db, "Recette", None, None);
+    let uid = db.ensure_memo_uid(a).unwrap();
+    assert_eq!(db.ensure_memo_uid(a).unwrap(), uid, "an existing id is kept");
+    assert!(uuid::Uuid::parse_str(&uid).is_ok());
+    // Two notes never share an id.
+    assert!(db.with(|c| c.execute("UPDATE memos SET uid=?2 WHERE id=?1", rusqlite::params![b, uid])).is_err());
+    for table in ["memo_sync_links", "memo_sync_files"] {
+        let n: i64 = db.with(|c| c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))).unwrap();
+        assert_eq!(n, 0);
+    }
+}
+
+#[test]
+fn a_link_names_a_project_or_a_folder_never_both() {
+    let db = Db::open_in_memory().unwrap();
+    let p = db.insert_project("Cygne").unwrap();
+    let f = db.create_memo_folder("Lectures", None, None).unwrap();
+    assert!(db.insert_sync_link("/home/demo/Coffre", Some(p), Some(f)).is_err());
+    assert!(db.insert_sync_link("/home/demo/Coffre", None, None).is_err());
+    assert!(db.insert_sync_link("/home/demo/Coffre", Some(p), None).is_ok());
+    assert!(db.insert_sync_link("/home/demo/Lectures", None, Some(f)).is_ok());
+    // A project or a folder is linked once.
+    assert!(db.insert_sync_link("/home/demo/Autre", Some(p), None).is_err());
+}
+
+#[test]
+fn a_disk_folder_is_linked_once() {
+    let db = Db::open_in_memory().unwrap();
+    let p = db.insert_project("Cygne").unwrap();
+    let q = db.insert_project("Hublot").unwrap();
+    db.insert_sync_link("/home/demo/Coffre", Some(p), None).unwrap();
+    assert!(db.insert_sync_link("/home/demo/Coffre", Some(q), None).is_err());
+}
+
+#[test]
+fn deleting_a_project_drops_its_link_and_rows_not_its_notes() {
+    let db = Db::open_in_memory().unwrap();
+    let p = db.insert_project("Cygne").unwrap();
+    let link = db.insert_sync_link("/home/demo/Coffre", Some(p), None).unwrap();
+    let n = sync_note(&db, "Budget", Some(p), None);
+    db.upsert_sync_row(&sync_row(n, link, "Budget.md", 1)).unwrap();
+    let _ = db.delete_project(p, false).unwrap();
+    assert!(db.sync_links().unwrap().is_empty());
+    let rows: i64 = db.with(|c| c.query_row("SELECT count(*) FROM memo_sync_files", [], |r| r.get(0))).unwrap();
+    assert_eq!(rows, 0);
+    assert!(db.memo(n).unwrap().is_some());
+}
+
+#[test]
+fn permanently_deleting_a_note_drops_its_sync_row() {
+    let db = Db::open_in_memory().unwrap();
+    let p = db.insert_project("Cygne").unwrap();
+    let link = db.insert_sync_link("/home/demo/Coffre", Some(p), None).unwrap();
+    let n = sync_note(&db, "Budget", Some(p), None);
+    db.upsert_sync_row(&sync_row(n, link, "Budget.md", 1)).unwrap();
+    let _ = db.trash_memo(n).unwrap();
+    assert!(db.permanently_delete_memo(n).unwrap().is_some());
+    let rows: i64 = db.with(|c| c.query_row("SELECT count(*) FROM memo_sync_files", [], |r| r.get(0))).unwrap();
+    assert_eq!(rows, 0);
+    assert_eq!(db.sync_links().unwrap().len(), 1, "the link stays");
+}
+
+#[test]
+fn delete_everything_empties_the_sync_tables() {
+    let db = Db::open_in_memory().unwrap();
+    let p = db.insert_project("Cygne").unwrap();
+    let link = db.insert_sync_link("/home/demo/Coffre", Some(p), None).unwrap();
+    let n = sync_note(&db, "Budget", Some(p), None);
+    db.upsert_sync_row(&sync_row(n, link, "Budget.md", 1)).unwrap();
+    db.delete_all().unwrap();
+    for table in ["memo_sync_links", "memo_sync_files"] {
+        let n: i64 = db.with(|c| c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))).unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
+}
+
+#[test]
+fn apply_synced_edit_on_a_moved_revision_is_a_memo_conflict() {
+    let db = Db::open_in_memory().unwrap();
+    let p = db.insert_project("Cygne").unwrap();
+    let link = db.insert_sync_link("/home/demo/Coffre", Some(p), None).unwrap();
+    let n = sync_note(&db, "Budget", Some(p), None);
+    let rev = db.memo(n).unwrap().unwrap().revision;
+    let row = sync_row(n, link, "Budget.md", rev);
+    db.upsert_sync_row(&row).unwrap();
+    let err = db.apply_synced_edit(n, None, Some("Version du disque"), None, rev + 1, &row).unwrap_err();
+    assert!(crate::core::MemoConflict::find(&err));
+    assert_eq!(db.memo(n).unwrap().unwrap().body, "Texte de la note");
+    let (_, rows, _) = db.sync_scope(&db.sync_links().unwrap()[0]).unwrap();
+    assert_eq!(rows, vec![row.clone()], "row unchanged");
+    // On the right revision: body, tags and row in one go, the row at the new revision.
+    let tags = vec!["Point budget".to_string()];
+    let (summary, write) = db.apply_synced_edit(n, None, Some("Version du disque"), Some(&tags), rev, &row).unwrap();
+    assert!(write.changed);
+    assert_eq!(summary.tags, tags);
+    let (_, rows, _) = db.sync_scope(&db.sync_links().unwrap()[0]).unwrap();
+    assert_eq!(rows[0].synced_revision, summary.revision);
+}
+
+#[test]
+fn sync_scope_of_a_folder_link_covers_its_subtree_only() {
+    let db = Db::open_in_memory().unwrap();
+    let top = db.create_memo_folder("Lectures", None, None).unwrap();
+    let sub = db.create_memo_folder("Romans", Some(top), None).unwrap();
+    let other = db.create_memo_folder("Recettes", None, None).unwrap();
+    let a = sync_note(&db, "A", None, Some(top));
+    let b = sync_note(&db, "B", None, Some(sub));
+    let _c = sync_note(&db, "C", None, Some(other));
+    let _d = sync_note(&db, "D", None, None);
+    let t = sync_note(&db, "T", None, Some(sub));
+    let _ = db.trash_memo(t).unwrap();
+    let link = db.insert_sync_link("/home/demo/Lectures", None, Some(top)).unwrap();
+    let row = db.sync_links().unwrap().into_iter().find(|l| l.id == link).unwrap();
+    let (notes, rows, folders) = db.sync_scope(&row).unwrap();
+    let ids: Vec<i64> = notes.iter().map(|n| n.id).collect();
+    assert_eq!(ids, vec![a, b, t], "trashed notes included");
+    assert!(notes.iter().find(|n| n.id == t).unwrap().deleted);
+    assert!(rows.is_empty());
+    let mut fids: Vec<i64> = folders.iter().map(|f| f.id).collect();
+    fids.sort_unstable();
+    assert_eq!(fids, vec![top, sub]);
+}

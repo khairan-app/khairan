@@ -190,6 +190,45 @@ export type MemoFolderRoot = {
 /** `list_memo_folders`: every folder, by `position` then id, and the root of « No project » (always, first) and of each project with notes. */
 export type MemoFolderTree = { folders: MemoFolder[]; roots: MemoFolderRoot[] };
 
+/**
+ * Where a link between notes and a folder on disk stands (#1245): `syncing` before its first pass; `paused_confidential`,
+ * its project is confidential (nothing written); `paused_deletions`, many files disappeared at once and wait for the
+ * user (`resumeMemoSync`); `missing`, the folder is gone (comes back by itself).
+ */
+export type MemoSyncState = 'syncing' | 'active' | 'paused_confidential' | 'paused_deletions' | 'missing';
+
+/** A file of a linked folder the last pass could not read or write (`error` in the interface's language). */
+export type MemoSyncFileError = { path: string; error: string };
+
+/** A project root (`project_id`) or a note folder (`folder_id`) kept in step with the folder `dir` on disk (#1245). */
+export type MemoSyncLink = {
+  id: number;
+  project_id: number | null;
+  folder_id: number | null;
+  dir: string;
+  state: MemoSyncState;
+  last_sync_at: string | null;
+  last_error: string | null;
+  /** Files written for its notes. */
+  files: number;
+  /** Conflict copies still out of the trash. */
+  conflicts: number;
+  /** Confidential notes of its scope, never written to the folder. */
+  withheld: number;
+  /** Files gone at once, waiting for the user's choice (`paused_deletions`). */
+  pending_deletions: number;
+  /** At most 20. */
+  file_errors: MemoSyncFileError[];
+  /** The folder is in a git repository: its history may keep what Khairan removes. */
+  git: boolean;
+};
+
+/** A folder about to be linked (`inspect_memo_sync_folder`): read without opening a file. */
+export type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number; truncated: boolean };
+
+/** What to do with the notes of the files gone at once (`resume_memo_sync`). */
+export type MemoSyncDeletions = 'trash' | 'restore';
+
 /** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */
 export type MemoCursor = { updated_at: string; id: number; key?: string | null };
 
@@ -1465,6 +1504,8 @@ export type EventMap = {
   'steno://meetings': null;
   /** A note was created, changed, tagged or deleted, or several were (`id: null`). */
   'steno://memos': MemosChanged;
+  /** A link with a folder on disk was made, changed state, or synced something (#1245); main window only. */
+  'steno://memo-sync': MemoSyncLink;
   'steno://update': UpdateStatus;
   'steno://navigate': { route: string };
   'steno://settings': Settings;

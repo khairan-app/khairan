@@ -199,7 +199,7 @@ pub(super) fn remove(dir: &Path, id: &str, keep: Option<&Path>) {
 }
 
 /// A YAML string: double-quoted, escaped as JSON (a subset of YAML).
-fn yaml(s: &str) -> String {
+pub(crate) fn yaml(s: &str) -> String {
     serde_json::Value::String(s.to_string()).to_string()
 }
 

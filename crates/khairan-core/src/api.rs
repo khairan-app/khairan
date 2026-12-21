@@ -61,6 +61,11 @@ pub const COMMANDS: &[&str] = &[
     "rename_memo_folder",
     "move_memo_folder",
     "delete_memo_folder",
+    "inspect_memo_sync_folder",
+    "link_memo_folder",
+    "unlink_memo_folder",
+    "list_memo_sync_links",
+    "resume_memo_sync",
     "rewrite_memo",
     "accept_memo_rewrite",
     "dismiss_memo_rewrite",
@@ -521,6 +526,25 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "delete_memo_folder" => {
             let (c, id) = (core.clone(), a.get("id")?);
             ok(blocking(move || c.delete_memo_folder(id)).await?.map_err(e)?)
+        }
+        "inspect_memo_sync_folder" => {
+            // Walks the folder (names and sizes): blocking work.
+            let (c, dir) = (core.clone(), a.s("dir")?);
+            ok(blocking(move || c.inspect_memo_sync_folder(&dir)).await?.map_err(e)?)
+        }
+        "link_memo_folder" => {
+            let (c, dir, project, folder) = (core.clone(), a.s("dir")?, a.opt("projectId")?, a.opt("folderId")?);
+            ok(blocking(move || c.link_memo_folder(&dir, project, folder)).await?.map_err(e)?)
+        }
+        "unlink_memo_folder" => ok(core.unlink_memo_folder(a.get("id")?).map_err(e)?),
+        "list_memo_sync_links" => {
+            let c = core.clone();
+            ok(blocking(move || c.list_memo_sync_links()).await?.map_err(e)?)
+        }
+        "resume_memo_sync" => {
+            // Runs a pass of the folder: blocking work.
+            let (c, id, deletions) = (core.clone(), a.get("id")?, a.opt("deletions")?);
+            ok(blocking(move || c.resume_memo_sync(id, deletions)).await?.map_err(e)?)
         }
         "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
         "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
@@ -1017,6 +1041,11 @@ mod tests {
         "link_cli",
         // Asks GitHub for the latest release (curl, up to 20 s offline).
         "check_update",
+        // Read, link, write or move files of a folder on disk.
+        "inspect_memo_sync_folder",
+        "link_memo_folder",
+        "unlink_memo_folder",
+        "resume_memo_sync",
     ];
 
     /// Every command the contract test skips is still a command: a renamed one is not silently

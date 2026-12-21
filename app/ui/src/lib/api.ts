@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -493,6 +493,20 @@ export const api = {
     call<MemoFolder>('move_memo_folder', { id, ...to }),
   /** Deletes a folder and its sub-folders, moving their notes to the 30-day trash; returns how many (#1221). */
   deleteMemoFolder: (id: number) => call<number>('delete_memo_folder', { id }),
+  /** What a folder on disk holds before it is linked: names and sizes only (#1245). */
+  inspectMemoSyncFolder: (dir: string) => call<MemoSyncPreview>('inspect_memo_sync_folder', { dir }),
+  /**
+   * Links a folder on disk to the root of `projectId` or to the note folder `folderId` (exactly one) (#1245): the
+   * first pass runs in the background and comes as `steno://memo-sync`.
+   */
+  linkMemoFolder: (dir: string, to: { projectId?: number; folderId?: number }) =>
+    call<MemoSyncLink>('link_memo_folder', { dir, ...to }),
+  /** Drops a link with a folder on disk; its notes and files stay (#1245). */
+  unlinkMemoFolder: (id: number) => call<null>('unlink_memo_folder', { id }),
+  /** Every link with a folder on disk, oldest first (#1245). */
+  listMemoSyncLinks: () => call<MemoSyncLink[]>('list_memo_sync_links'),
+  /** Resumes a paused link; after many files disappeared, `deletions` says what to do with their notes (#1245). */
+  resumeMemoSync: (id: number, deletions?: MemoSyncDeletions) => call<MemoSyncLink>('resume_memo_sync', { id, deletions }),
   /** Queues an AI rewrite of a note on request (#1084). */
   rewriteMemo: (id: number) => call<Memo>('rewrite_memo', { id }),
   /** Applies the waiting AI rewrite proposal of a note (#1084), checking `baseRevision` (#1152). */

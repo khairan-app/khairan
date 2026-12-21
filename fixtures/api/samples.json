@@ -817,6 +817,28 @@
   "EventMap['steno://meetings']": [
     null
   ],
+  "EventMap['steno://memo-sync']": [
+    {
+      "conflicts": 1,
+      "dir": "/home/demo/Coffre",
+      "file_errors": [
+        {
+          "error": "texte de la note trop long",
+          "path": "Cygne/Budget.md"
+        }
+      ],
+      "files": 42,
+      "folder_id": null,
+      "git": true,
+      "id": 1,
+      "last_error": "certains fichiers n'ont pas été synchronisés",
+      "last_sync_at": "2026-03-02T09:00:00+01:00",
+      "pending_deletions": 23,
+      "project_id": 1,
+      "state": "paused_deletions",
+      "withheld": 1
+    }
+  ],
   "EventMap['steno://memos']": [
     {
       "change": "meta",
@@ -2413,6 +2435,76 @@
       "title": "",
       "updated_at": "2026-03-02T09:00:00+01:00"
     }
+  ],
+  "MemoSyncDeletions": [
+    "trash",
+    "restore"
+  ],
+  "MemoSyncFileError": [
+    {
+      "error": "impossible de supprimer Recette.md",
+      "path": "Hublot/Recette.md"
+    }
+  ],
+  "MemoSyncLink": [
+    {
+      "conflicts": 1,
+      "dir": "/home/demo/Coffre",
+      "file_errors": [
+        {
+          "error": "texte de la note trop long",
+          "path": "Cygne/Budget.md"
+        }
+      ],
+      "files": 42,
+      "folder_id": null,
+      "git": true,
+      "id": 1,
+      "last_error": "certains fichiers n'ont pas été synchronisés",
+      "last_sync_at": "2026-03-02T09:00:00+01:00",
+      "pending_deletions": 23,
+      "project_id": 1,
+      "state": "paused_deletions",
+      "withheld": 1
+    },
+    {
+      "conflicts": 0,
+      "dir": "/home/demo/Coffre",
+      "file_errors": [],
+      "files": 0,
+      "folder_id": 2,
+      "git": false,
+      "id": 1,
+      "last_error": null,
+      "last_sync_at": null,
+      "pending_deletions": 0,
+      "project_id": null,
+      "state": "syncing",
+      "withheld": 0
+    }
+  ],
+  "MemoSyncPreview": [
+    {
+      "dir": "/home/demo/Coffre",
+      "git": true,
+      "name": "Coffre",
+      "notes": 120,
+      "truncated": true
+    },
+    {
+      "dir": "/home/demo/Vide",
+      "git": false,
+      "name": "Vide",
+      "notes": 0,
+      "truncated": false
+    }
+  ],
+  "MemoSyncState": [
+    "syncing",
+    "active",
+    "paused_confidential",
+    "paused_deletions",
+    "missing"
   ],
   "MemoTrashPage": [
     {

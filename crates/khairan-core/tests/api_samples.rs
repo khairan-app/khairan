@@ -123,6 +123,28 @@ fn memo_folder(full: bool) -> MemoFolder {
     }
 }
 
+fn memo_sync_link(full: bool) -> MemoSyncLink {
+    MemoSyncLink {
+        id: 1,
+        project_id: full.then_some(1),
+        folder_id: (!full).then_some(2),
+        dir: "/home/demo/Coffre".into(),
+        state: if full { MemoSyncState::PausedDeletions } else { MemoSyncState::Syncing },
+        last_sync_at: full.then(|| AT.into()),
+        last_error: full.then(|| "certains fichiers n'ont pas été synchronisés".into()),
+        files: if full { 42 } else { 0 },
+        conflicts: i64::from(full),
+        withheld: i64::from(full),
+        pending_deletions: if full { 23 } else { 0 },
+        file_errors: if full {
+            vec![MemoSyncFileError { path: "Cygne/Budget.md".into(), error: "texte de la note trop long".into() }]
+        } else {
+            vec![]
+        },
+        git: full,
+    }
+}
+
 fn memo_summary(full: bool) -> MemoSummary {
     MemoSummary {
         id: 1,
@@ -1286,6 +1308,14 @@ fn nested_samples() -> Value {
             },
             MemoFolderTree { folders: vec![], roots: vec![] },
         ),
+        "MemoSyncState": variants!(MemoSyncState: Syncing, Active, PausedConfidential, PausedDeletions, Missing),
+        "MemoSyncFileError": json!([MemoSyncFileError { path: "Hublot/Recette.md".into(), error: "impossible de supprimer Recette.md".into() }]),
+        "MemoSyncLink": pair(memo_sync_link(true), memo_sync_link(false)),
+        "MemoSyncPreview": pair(
+            MemoSyncPreview { dir: "/home/demo/Coffre".into(), name: "Coffre".into(), git: true, notes: 120, truncated: true },
+            MemoSyncPreview { dir: "/home/demo/Vide".into(), name: "Vide".into(), git: false, notes: 0, truncated: false },
+        ),
+        "MemoSyncDeletions": variants!(MemoSyncDeletions: Trash, Restore),
         "MemoTrashPage": pair(
             MemoTrashPage { memos: vec![memo_summary(true)], total: 1 },
             MemoTrashPage { memos: vec![], total: 0 },
@@ -1332,6 +1362,7 @@ fn event_samples() -> serde_json::Map<String, Value> {
         CoreEvent::LocalModel(download(true)),
         CoreEvent::RecordingImport(recording_import(true)),
         CoreEvent::Notes { meeting_id: "m1".into() },
+        CoreEvent::MemoSync(memo_sync_link(true)),
     ];
     let mut events: Vec<(&str, Value)> = core.iter().map(|e| e.to_wire().unwrap()).map(|(name, p)| (name, json!([p]))).collect();
     // One note changed, one was deleted, several changed.

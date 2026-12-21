@@ -427,7 +427,7 @@ fn require_running(t: &rusqlite::Transaction<'_>, job: &Job) -> Result<()> {
 }
 
 /// [`Db::update_memo`] inside the caller's transaction.
-fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
+pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
     let summary = format!(
         "SELECT {} FROM memos m WHERE m.id=?1",
         summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL", "m.folder_id")
@@ -544,6 +544,66 @@ fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_
             withdrawn: Withdrawn::notes(made, Vec::new(), raised),
         },
     ))
+}
+
+/// [`Db::insert_imported_memo`] inside the caller's transaction (also used by the folder sync,
+/// which records the note's sync row in the same transaction).
+pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
+    let imported_at = now_iso();
+    if let Some(f) = m.folder_id {
+        super::memo_folders::check_folder_in(t, f, m.project_id)?;
+    }
+    let in_secret_project = match m.project_id {
+        Some(p) => {
+            let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
+            if archived {
+                bail!("ce projet est archivé");
+            }
+            secret
+        }
+        None => false,
+    };
+    let confidential = m.confidential || in_secret_project;
+    let lines = memo_lines(m.body);
+    let title_key = memo_title_key(m.title, &lines.first_line, m.created_at);
+    t.execute(
+        "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id) \
+         VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8,?9)",
+        rusqlite::params![
+            m.title,
+            m.project_id,
+            confidential,
+            m.created_at,
+            m.updated_at,
+            lines.first_line,
+            lines.excerpt,
+            title_key,
+            m.folder_id
+        ],
+    )?;
+    let id = t.last_insert_rowid();
+    t.execute(
+        "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
+        rusqlite::params![id, m.body, search_text(m.body)],
+    )?;
+    if !m.tags.is_empty() {
+        super::tags::add_memo_tags(t, id, m.tags, false)?;
+    }
+    t.execute(
+        "INSERT INTO memo_origins (memo_id, source_path, content_sha256, imported_at) VALUES (?1,?2,?3,?4)",
+        rusqlite::params![id, m.source_path, m.content_sha256, imported_at],
+    )?;
+    let links = reindex_links(t, id, m.body)?;
+    // Avoid a full graph spread on every imported note (O(N^2) on large confidential
+    // vaults): only spread when this note cites something confidential or an existing note
+    // already cited this newly-assigned id.
+    let cited_ahead = confidential
+        && t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_links WHERE kind='note' AND target=?1)")?
+            .query_row([id.to_string()], |r| r.get::<_, bool>(0))?;
+    let flagged = if links.any_confidential || cited_ahead { spread(t, &Seeds::memo(id))? } else { Vec::new() };
+    let others: Vec<i64> = flagged.into_iter().filter(|&f| f != id).collect();
+    let raised = memos_withdrawn(t, &others, &[], &[])?;
+    Ok((id, Withdrawn::notes(others, Vec::new(), raised)))
 }
 
 /// Whether the database has migration 043 (`memo_assists`): always true when opened to write,
@@ -790,6 +850,15 @@ pub(super) fn write_summary(t: &Connection, id: i64, title: &str, body: &str, cr
     Ok(())
 }
 
+/// The summary of the live memo `id` inside the caller's transaction (a database opened to write).
+pub(super) fn memo_summary_in(c: &Connection, id: i64) -> rusqlite::Result<MemoSummary> {
+    c.prepare_cached(&format!(
+        "SELECT {} FROM memos m WHERE m.id=?1 AND m.deleted_at IS NULL",
+        summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL", "m.folder_id")
+    ))?
+    .query_row([id], summary_row(MemoStore::Current))
+}
+
 impl Db {
     /// [`Db::insert_memo_flagging`] without the flag, for the tests.
     #[cfg(test)]
@@ -952,63 +1021,7 @@ impl Db {
     /// Returns the created memo id and any withdrawn notes (when a pre-existing note had already
     /// typed a `steno:note/<id>` link to this new id and the imported memo is confidential).
     pub(crate) fn insert_imported_memo(&self, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
-        let imported_at = now_iso();
-        self.try_tx(|t| {
-            if let Some(f) = m.folder_id {
-                super::memo_folders::check_folder_in(t, f, m.project_id)?;
-            }
-            let in_secret_project = match m.project_id {
-                Some(p) => {
-                    let (secret, archived) = project_flags(t, p)?.context("projet introuvable")?;
-                    if archived {
-                        bail!("ce projet est archivé");
-                    }
-                    secret
-                }
-                None => false,
-            };
-            let confidential = m.confidential || in_secret_project;
-            let lines = memo_lines(m.body);
-            let title_key = memo_title_key(m.title, &lines.first_line, m.created_at);
-            t.execute(
-                "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id) \
-                 VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8,?9)",
-                rusqlite::params![
-                    m.title,
-                    m.project_id,
-                    confidential,
-                    m.created_at,
-                    m.updated_at,
-                    lines.first_line,
-                    lines.excerpt,
-                    title_key,
-                    m.folder_id
-                ],
-            )?;
-            let id = t.last_insert_rowid();
-            t.execute(
-                "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
-                rusqlite::params![id, m.body, search_text(m.body)],
-            )?;
-            if !m.tags.is_empty() {
-                super::tags::add_memo_tags(t, id, m.tags, false)?;
-            }
-            t.execute(
-                "INSERT INTO memo_origins (memo_id, source_path, content_sha256, imported_at) VALUES (?1,?2,?3,?4)",
-                rusqlite::params![id, m.source_path, m.content_sha256, imported_at],
-            )?;
-            let links = reindex_links(t, id, m.body)?;
-            // Avoid a full graph spread on every imported note (O(N^2) on large confidential
-            // vaults): only spread when this note cites something confidential or an existing note
-            // already cited this newly-assigned id.
-            let cited_ahead = confidential
-                && t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_links WHERE kind='note' AND target=?1)")?
-                    .query_row([id.to_string()], |r| r.get::<_, bool>(0))?;
-            let flagged = if links.any_confidential || cited_ahead { spread(t, &Seeds::memo(id))? } else { Vec::new() };
-            let others: Vec<i64> = flagged.into_iter().filter(|&f| f != id).collect();
-            let raised = memos_withdrawn(t, &others, &[], &[])?;
-            Ok((id, Withdrawn::notes(others, Vec::new(), raised)))
-        })
+        self.try_tx(|t| insert_imported_in(t, m))
     }
 
     /// Rewrites an imported memo's body after pass-2 link and attachment resolution, updating its

@@ -173,6 +173,8 @@ pub(crate) struct Inner {
     pub(crate) stop_jobs: CancellationToken,
     /// Owner of the background loops and of the job tasks, awaited by `Core::shutdown_and_wait`.
     pub(crate) tasks: TaskTracker,
+    /// Notes saved and links to check, for the background sync of linked folders (`memo_sync`).
+    pub(crate) memo_sync: crate::memo_sync::SyncQueue,
 }
 
 impl Inner {
@@ -578,6 +580,7 @@ impl Core {
                 shutdown: CancellationToken::new(),
                 stop_jobs: CancellationToken::new(),
                 tasks: TaskTracker::new(),
+                memo_sync: crate::memo_sync::SyncQueue::default(),
             }),
         })
     }
@@ -630,6 +633,7 @@ impl Core {
         // Decoded audio left by an import whose process was killed.
         crate::recording_import::sweep_leftovers();
         crate::maintenance::spawn(self.inner.clone());
+        crate::memo_sync::spawn(self.inner.clone());
         crate::updates::spawn(self.inner.clone());
     }
 
