@@ -25,7 +25,9 @@ public API, every 6 hours) and offer to install it:
    ```
    The script stops, naming the file, if one of them did not take the new number (edited by
    hand, reformatted), and a core test (`every_copy_of_the_version_agrees`) fails in CI when
-   the copies disagree. Open a pull request; once CI is green, merge it into `main`.
+   the copies disagree. Open a pull request; once CI is green, merge it into `main`. Before
+   tagging, build and try the signed `.dmg` on your Mac ("Testing the .dmg before a release"
+   below): a tag cannot be taken back.
 2. **Tag** (signed with the SSH release key; administrators only):
    ```sh
    git checkout main && git pull
@@ -110,6 +112,51 @@ public API, every 6 hours) and offer to install it:
    folder with the current core, so a later change that loses data written by this version
    fails CI. A folder is never regenerated: it stands for what that version's users have on
    disk.
+
+## Testing the .dmg before a release
+
+The Apple steps (Developer ID signature, notarization, stapling, Gatekeeper) only run on the
+maintainer's Mac, after the tag: a problem found there (notarization rejecting a binary, a missing
+entitlement, a helper the hardened runtime stops) costs a version. Try them first, on the commit
+you are about to tag, from your clone on your Mac (same prerequisites as step 4: the
+Developer ID Application certificate and the `khairan-notary` profile; plus what `make install`
+needs to build):
+
+```sh
+git checkout main && git pull
+scripts/sign-release.sh --local
+```
+
+`--local` builds the app and the CLI from the working tree as `release.yml` does (`make app cli`,
+then the same layout: `Khairan.app` with the audio sidecar, `khairan-llm` and the CLI copied to
+`Contents/MacOS/khairan`, `Khairan.entitlements`, the notices), signs it ad hoc as the workflow
+does, then runs **the same functions as step 4**: inside-out Developer ID signing, notarization of
+the app and the CLI, stapling, `spctl --assess`, and the signed, notarized and stapled `.dmg`. It
+also starts each program of the signed app (`--version`), which the hardened runtime would stop if
+a library it loads is not allowed. The result is `dist/Khairan-X.Y.Z-local-<commit>-macos-arm64.dmg`
+(`dist/` is ignored by git): a name no release asset has. Nothing goes to GitHub: no draft, no tag,
+no SSH signature, no `SHA256SUMS`.
+
+- It refuses a working tree with uncommitted changes, so that the `.dmg` is exactly that commit;
+  `--allow-dirty` builds it anyway and adds `-dirty` to the name.
+- `--app path/to/Khairan.app` signs an app already built instead of building again (its
+  `Contents/MacOS/khairan`, else `target/release/khairan`, is the CLI); `--out <folder>` writes the
+  `.dmg` elsewhere. `--apple-identity` and `--notary-profile` work as for a release.
+- Notarization sends the app to Apple, as a release does, and takes a few minutes.
+
+To try it as a user would after a download, mark it as downloaded, check it and open it (the
+script prints these lines with the path):
+
+```sh
+xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" dist/Khairan-*-local-*.dmg
+spctl --assess --type open --context context:primary-signature --verbose=2 dist/Khairan-*-local-*.dmg
+open dist/Khairan-*-local-*.dmg
+```
+
+Drag `Khairan.app` to Applications and open it: macOS should only ask whether to open an app
+downloaded from the Internet, nothing about an unidentified developer. Installing it **replaces
+`/Applications/Khairan.app`** (quit Khairan first; your data stays). The next update, or `make
+install`, replaces it again.
 
 ## Bridge releases (1.2.x)
 

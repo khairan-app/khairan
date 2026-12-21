@@ -13,7 +13,9 @@ prepares the PR and stops there, unless the maintainer explicitly asks for more.
    sidecar, lockfiles; the script works on macOS and Linux). It stops, naming the file, if one copy
    did not take the new number. Check the diff: only version numbers and lockfiles.
 3. Signed commit "Version X.Y.Z", then a PR listing the user-visible changes since the
-   previous version (`git log --oneline vPREVIOUS..`). The maintainer merges.
+   previous version (`git log --oneline vPREVIOUS..`). The maintainer merges, then tries the
+   signed `.dmg` on their Mac before tagging: `scripts/sign-release.sh --local` (`RELEASING.md`,
+   "Testing the .dmg before a release"; it uses their Developer ID: never run it for them).
 4. After the merge, by an administrator:
    `git checkout main && git pull && git tag -s vX.Y.Z -m "Khairan X.Y.Z" && git push origin vX.Y.Z`.
    The release workflow (`.github/workflows/release.yml`) checks the tag and drafts the GitHub

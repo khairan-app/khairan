@@ -1572,7 +1572,9 @@ fn windows_install_script_verifies_before_installing() {
 /// `draft/` (`.published` once published), verifies an attestation for a copy of a file of
 /// `attested/` (logged to `calls.log`), and serves the Release workflow's macOS artifact from
 /// `artifact/` when `FAKE_RUN` names a run. The Apple tools log their calls to `calls.log`, `uname`
-/// says Darwin and `security` lists the identities written to `identities`.
+/// says Darwin and `security` lists the identities written to `identities`. The repository also
+/// holds what `--local` packages (Cargo.toml, notices, entitlements), and `make app cli` writes a
+/// fake build of the app and the CLI to `target/release/`.
 #[cfg(unix)]
 struct AppleSigning {
     dir: tempfile::TempDir,
@@ -1631,6 +1633,14 @@ impl AppleSigning {
         std::fs::write(src.join("scripts/install.sh"), &installer).unwrap();
         std::fs::write(src.join("scripts/sign-release.sh"), include_str!("../../../../scripts/sign-release.sh")).unwrap();
         std::fs::write(src.join("crates/khairan-core/release-signers"), format!("{release}\n")).unwrap();
+        // What --local packages from the working tree.
+        std::fs::create_dir_all(src.join("app/src-tauri/macos")).unwrap();
+        std::fs::write(src.join("Cargo.toml"), "[workspace.package]\nversion = \"9.9.9\"\n").unwrap();
+        std::fs::write(src.join("LICENSE"), b"MIT").unwrap();
+        std::fs::write(src.join("NOTICE.md"), b"Notice").unwrap();
+        std::fs::write(src.join("scripts/local-signing.sh"), b"#!/bin/sh\necho -\n").unwrap();
+        std::fs::write(src.join("app/src-tauri/macos/Khairan.entitlements"), b"<plist/>").unwrap();
+        std::fs::write(src.join(".gitignore"), "/target/\n/dist/\n").unwrap();
         let key_cfg = format!("user.signingkey={}", key.display());
         let g = |args: &[&str]| {
             let identity = ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"];
@@ -1650,7 +1660,8 @@ impl AppleSigning {
         };
         write_shim(
             "gh",
-            r#"case "$1 $2" in
+            r#"echo "gh $*" >> "$FAKE_LOG"
+case "$1 $2" in
   "auth status") ;;
   "attestation verify")
     file=$3; bundle=""
@@ -1680,6 +1691,16 @@ esac"#,
         write_shim("xcrun", r#"echo "xcrun $*" >> "$FAKE_LOG""#);
         write_shim("spctl", r#"echo "spctl $*" >> "$FAKE_LOG""#);
         write_shim("uname", "echo Darwin");
+        // `make app cli`: the release build of the app (sidecar and local AI helper, no CLI inside)
+        // and of the CLI, each program answering --version.
+        write_shim(
+            "make",
+            r#"echo "make $*" >> "$FAKE_LOG"
+app=target/release/bundle/macos/Khairan.app/Contents
+mkdir -p "$app/MacOS" "$app/Resources"
+for b in khairan-app khairan-audio khairan-llm; do printf '#!/bin/sh\necho "%s 9.9.9"\n' "$b" > "$app/MacOS/$b"; chmod 755 "$app/MacOS/$b"; done
+printf '#!/bin/sh\necho "khairan 9.9.9"\n' > target/release/khairan; chmod 755 target/release/khairan"#,
+        );
         write_shim("security", r#"cat "$FAKE_IDENTITIES""#);
         write_shim("ditto", r#"echo "ditto $*" >> "$FAKE_LOG"; last=""; for a in "$@"; do last="$a"; done; echo zip > "$last""#);
         // Also lists what goes into the .dmg (`-srcfolder`).
@@ -1728,6 +1749,31 @@ echo dmg > "$last""#,
             .output()
             .unwrap();
         (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    }
+
+    /// Runs the clone's `sign-release.sh --local` with `args`, from this harness's folder; returns
+    /// its success and output.
+    fn run_local(&self, clone: &Path, args: &[&str]) -> (bool, String) {
+        let out = Command::new("sh")
+            .arg(clone.join("scripts/sign-release.sh"))
+            .args(["--local", "--notary-profile", "test-prof"])
+            .args(args)
+            .current_dir(self.dir.path())
+            .env("PATH", format!("{}:{}", self.path("bin").display(), std::env::var("PATH").unwrap()))
+            .env("FAKE_IDENTITIES", self.path("identities"))
+            .env("FAKE_LOG", self.path("calls.log"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("KHAIRAN_APPLE_SIGNING_IDENTITY")
+            .output()
+            .unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    }
+
+    /// `git rev-parse --short HEAD` of `clone`.
+    fn short_commit(clone: &Path) -> String {
+        let out = test_git(clone).args(["rev-parse", "--short", "HEAD"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
 
     fn calls(&self) -> String {
@@ -1789,6 +1835,7 @@ fn sign_release_signs_notarizes_and_builds_dmg() {
     assert!(calls.contains("xcrun stapler staple") && calls.contains("xcrun stapler validate"), "{calls}");
     assert!(calls.contains("hdiutil create -volname Khairan 9.9.9"), "{calls}");
     assert!(calls.contains("spctl --assess --type execute"), "{calls}");
+    assert!(!calls.lines().any(|l| l.starts_with("make ")), "a release builds nothing:\n{calls}");
 }
 
 #[cfg(unix)]
@@ -1864,6 +1911,145 @@ fn sign_release_picks_a_developer_id_listed_twice_by_its_hash() {
     assert!(!ok && text.contains("multiple \"Developer ID Application\" certificates"), "{text}");
     assert!(text.contains(hash) && text.contains("FEDCBA9876543210FEDCBA9876543210FEDCBA98"), "{text}");
     assert_eq!(std::fs::read_dir(h.path("uploaded")).unwrap().count(), 0, "{text}");
+}
+
+/// `sign-release.sh --local`: the release's Apple steps on a build of the working tree, before
+/// any tag. Same signing (inside-out, the CLI inside the app included), notarization, stapling,
+/// Gatekeeper check and .dmg as a release, and nothing of a release: no `gh`, no SSH signature, no
+/// SHA256SUMS, no tag, no kept archive.
+#[cfg(unix)]
+#[test]
+fn sign_release_local_builds_a_notarized_dmg_of_the_working_tree() {
+    let h = AppleSigning::new();
+    let hash = "0123456789ABCDEF0123456789ABCDEF01234567";
+    std::fs::write(
+        h.path("identities"),
+        format!("  1) {hash} \"Developer ID Application: Test (TEAM123)\"\n     1 valid identities found\n"),
+    )
+    .unwrap();
+    let clone = h.clone("clone");
+    let (ok, text) = h.run_local(&clone, &[]);
+    assert!(ok, "{text}");
+
+    let commit = AppleSigning::short_commit(&clone);
+    let dmg = format!("Khairan-9.9.9-local-{commit}-macos-arm64.dmg");
+    assert!(clone.join("dist").join(&dmg).is_file(), "{text}");
+    assert_eq!(std::fs::read_dir(clone.join("dist")).unwrap().count(), 1, "only the .dmg goes to dist/");
+    // git names the folder by its real path (/private/var/… on macOS for a temporary folder).
+    assert!(text.contains("Built: /") && text.contains(&format!("/clone/dist/{dmg}\n")), "{text}");
+    assert!(text.contains("xattr -w com.apple.quarantine \"0081;$(printf %x $(date +%s));Safari;\""), "{text}");
+    assert!(text.contains("replaces /Applications/Khairan.app"), "{text}");
+
+    let calls = h.calls();
+    assert!(calls.starts_with("make app cli\n"), "built as release.yml does, before anything is signed:\n{calls}");
+    // The shared identity selection: the hash of the one Developer ID.
+    let developer_id: Vec<&str> = calls.lines().filter(|l| l.starts_with("codesign --force") && !l.contains("--sign - ")).collect();
+    assert!(!developer_id.is_empty() && developer_id.iter().all(|l| l.contains(&format!("--sign {hash} "))), "{calls}");
+    assert!(!developer_id.iter().any(|l| l.contains("--deep")), "never --deep with Developer ID:\n{calls}");
+    // Ad hoc first, as the release archive is, then inside-out: helpers and the CLI inside the app
+    // (without the app's entitlements) before the app.
+    let line = |pred: &dyn Fn(&str) -> bool| calls.lines().position(pred).unwrap_or_else(|| panic!("missing call:\n{calls}"));
+    let ad_hoc = line(&|l| l.starts_with("codesign --force --deep") && l.contains("--sign - ") && l.ends_with("Khairan.app"));
+    let audio = line(&|l| l.contains(&format!("--sign {hash} ")) && l.ends_with("Contents/MacOS/khairan-audio"));
+    let bundled = line(&|l| l.contains(&format!("--sign {hash} ")) && l.ends_with("Contents/MacOS/khairan"));
+    let app = line(&|l| l.contains(&format!("--sign {hash} ")) && l.ends_with("Khairan.app"));
+    assert!(ad_hoc < audio && audio < app && bundled < app, "{calls}");
+    assert!(!calls.lines().nth(bundled).unwrap().contains("--entitlements"), "{calls}");
+    assert!(
+        calls.contains("dmg: ./Khairan.app/Contents/MacOS/khairan\n") && calls.contains("dmg: ./Khairan.app/Contents/MacOS/khairan-llm\n"),
+        "{calls}"
+    );
+    assert!(calls.contains("dmg: ./Khairan.app/Contents/Resources/NOTICE.md\n"), "{calls}");
+    assert!(!calls.contains("dmg: ./khairan\n"), "{calls}");
+    assert_eq!(calls.matches("xcrun notarytool submit").count(), 2, "the app and the .dmg are notarized:\n{calls}");
+    assert!(calls.contains("--keychain-profile test-prof --wait"), "{calls}");
+    assert!(calls.contains("xcrun stapler staple") && calls.contains("xcrun stapler validate"), "{calls}");
+    assert!(calls.contains("spctl --assess --type execute"), "{calls}");
+    assert!(calls.contains(&format!("hdiutil create -volname Khairan 9.9.9 local {commit} ")), "{calls}");
+    assert!(calls.lines().any(|l| l.starts_with("codesign --force --timestamp --sign") && l.ends_with(&dmg)), "{calls}");
+
+    // Nothing of a release.
+    assert!(!calls.lines().any(|l| l.starts_with("gh ")), "no GitHub call:\n{calls}");
+    assert_eq!(std::fs::read_dir(h.path("uploaded")).unwrap().count(), 0);
+    assert!(!h.published() && !clone.join(".git/khairan-release").exists());
+    let tags = test_git(&clone).args(["tag", "--list"]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&tags.stdout), "v9.9.9\n");
+    let status = test_git(&clone).args(["status", "--porcelain"]).output().unwrap();
+    assert!(status.stdout.is_empty(), "the build and the .dmg leave the working tree clean:\n{}", String::from_utf8_lossy(&status.stdout));
+
+    // Release options have no place here.
+    for args in [&["9.9.9"][..], &["--yes"], &["--skip-apple-sign"], &["--key", "k"]] {
+        let (ok, text) = h.run_local(&clone, args);
+        assert!(!ok && text.contains("is for a release, not --local"), "{args:?}: {text}");
+    }
+    let (ok, text) = h.run(&clone, &["--out", "x"], &[]);
+    assert!(!ok && text.contains("go with --local"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sign_release_local_refuses_uncommitted_changes_unless_allowed() {
+    let h = AppleSigning::new();
+    let clone = h.clone("clone");
+    std::fs::write(clone.join("NOTICE.md"), b"Changed").unwrap();
+    let identity = ["--apple-identity", "Developer ID Application: Test (TEAM123)"];
+    let (ok, text) = h.run_local(&clone, &identity);
+    assert!(!ok && text.contains("uncommitted changes") && text.contains("--allow-dirty"), "{text}");
+    assert!(h.calls().is_empty(), "refused before building or signing anything:\n{}", h.calls());
+    assert!(!clone.join("dist").exists());
+
+    let (ok, text) = h.run_local(&clone, &[&identity[..], &["--allow-dirty"]].concat());
+    assert!(ok, "{text}");
+    let commit = AppleSigning::short_commit(&clone);
+    assert!(clone.join(format!("dist/Khairan-9.9.9-local-{commit}-dirty-macos-arm64.dmg")).is_file(), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sign_release_local_signs_an_app_already_built() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = AppleSigning::new();
+    let clone = h.clone("clone");
+    let macos = h.path("built/Khairan.app/Contents/MacOS");
+    std::fs::create_dir_all(&macos).unwrap();
+    for b in ["khairan-app", "khairan-audio", "khairan-llm"] {
+        std::fs::write(macos.join(b), format!("#!/bin/sh\necho '{b} 9.9.9'\n")).unwrap();
+        std::fs::set_permissions(macos.join(b), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let identity = ["--apple-identity", "Developer ID Application: Test (TEAM123)"];
+    // No CLI inside that app and no release build of it.
+    let (ok, text) = h.run_local(&clone, &[&identity[..], &["--app", "built/Khairan.app"]].concat());
+    assert!(!ok && text.contains("no khairan CLI"), "{text}");
+
+    std::fs::write(macos.join("khairan"), "#!/bin/sh\necho 'khairan 9.9.9'\n").unwrap();
+    std::fs::set_permissions(macos.join("khairan"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::remove_file(h.path("calls.log")).ok();
+    let (ok, text) = h.run_local(&clone, &[&identity[..], &["--app", "built/Khairan.app", "--out", "out"]].concat());
+    assert!(ok, "{text}");
+    let commit = AppleSigning::short_commit(&clone);
+    assert!(h.path(&format!("out/Khairan-9.9.9-local-{commit}-macos-arm64.dmg")).is_file(), "{text}");
+    let calls = h.calls();
+    assert!(!calls.lines().any(|l| l.starts_with("make ")), "not rebuilt:\n{calls}");
+    assert!(calls.contains("dmg: ./Khairan.app/Contents/MacOS/khairan\n") && calls.contains("xcrun stapler validate"), "{calls}");
+    assert!(!h.path("built/Khairan.app/Contents/Resources").exists(), "the given bundle is left as it was");
+}
+
+/// `--local` stages what release.yml's Package step archives, and a release packs the signed
+/// archive again with the same files: one list for the script, equal to the workflow's.
+#[test]
+fn local_dmg_stages_the_release_archive_layout() {
+    let release = include_str!("../../../../.github/workflows/release.yml");
+    let sign = include_str!("../../../../scripts/sign-release.sh");
+    let workflow = release
+        .lines()
+        .find_map(|l| l.trim().strip_prefix(r#"tar -C dist/pkg -czf "dist/$FILE" "#))
+        .expect("release.yml archives dist/pkg");
+    let script =
+        sign.lines().find_map(|l| l.strip_prefix("MACOS_ARCHIVE_FILES=\"")).and_then(|l| l.strip_suffix('"')).expect("MACOS_ARCHIVE_FILES");
+    assert_eq!(script, workflow);
+    assert!(sign.contains(r#"tar -C "$TMP/macos" -czf "$TMP/$MACOS_TAR" $MACOS_ARCHIVE_FILES"#));
+    assert!(sign.contains("    make app cli\n") && release.contains("run: make app cli\n"), "--local builds as release.yml does");
+    assert!(include_str!("../../../../.gitignore").lines().any(|l| l == "/dist/"), "dist/ (the local .dmg) is never committed");
 }
 
 #[test]
