@@ -540,12 +540,28 @@ fn candidates_of(
             // Filtered and ranked on the stored `title_key`, titled from the stored `first_line`:
             // no body is read. Only the app asks (a database opened to write: migrated and filled).
             // `coalesce(… = ?3, 0)`: no project asked for puts no note first.
-            let mut st = c.prepare_cached(&format!(
-                "SELECT id, title, first_line, created_at, updated_at, project_id, {MEMO_CONFIDENTIAL}, \
-                   steno_link_score(?2, title_key) AS score \
-                 FROM memos WHERE deleted_at IS NULL AND steno_link_score(?2, title_key) IS NOT NULL \
-                 ORDER BY coalesce(project_id = ?3, 0) DESC, score, unixepoch(updated_at) DESC, id DESC LIMIT ?1"
-            ))?;
+            // An empty query matches every note: ranked first on the id alone, then the `limit`
+            // rows read, so the columns and the confidentiality are not computed for all of them,
+            // nor the score (`LinkQuery::score` gives 0 to every titled note).
+            let sql = if empty {
+                format!(
+                    "WITH ranked AS (\
+                       SELECT id, coalesce(project_id = ?3, 0) AS here, unixepoch(updated_at) AS at FROM memos \
+                       WHERE deleted_at IS NULL AND title_key IS NOT NULL \
+                       ORDER BY here DESC, at DESC, id DESC LIMIT ?1) \
+                     SELECT memos.id, title, first_line, created_at, updated_at, project_id, {MEMO_CONFIDENTIAL}, 0 \
+                     FROM ranked JOIN memos ON memos.id = ranked.id \
+                     ORDER BY ranked.here DESC, ranked.at DESC, ranked.id DESC"
+                )
+            } else {
+                format!(
+                    "SELECT id, title, first_line, created_at, updated_at, project_id, {MEMO_CONFIDENTIAL}, \
+                       steno_link_score(?2, title_key) AS score \
+                     FROM memos WHERE deleted_at IS NULL AND steno_link_score(?2, title_key) IS NOT NULL \
+                     ORDER BY coalesce(project_id = ?3, 0) DESC, score, unixepoch(updated_at) DESC, id DESC LIMIT ?1"
+                )
+            };
+            let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(rusqlite::params![limit, query, project_id], |r| {
                 let (title, first_line): (String, String) = (r.get(1)?, r.get(2)?);
                 Ok(Candidate {
