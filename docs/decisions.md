@@ -852,3 +852,46 @@ Deleting a note removed it immediately and replaced every database backup within
 ### Related
 
 #1080, #1169, #1162, D-013. Decided by the maintainer.
+
+---
+
+## D-019 — Sténo 1.x reaches Khairan 2.0 through a 1.2.1 bridge release
+
+- **Date**: 2026-12-21
+- **Status**: accepted
+- **Replaces**: in D-015, point 3, how "prebuilt updates migrate seamlessly": through an
+  intermediate version, not directly from 1.x to 2.0.
+
+### Context
+
+The in-app updater of a prebuilt install runs the copy of `scripts/install.sh` built into the
+installed version (`updates/explain.rs`). The copy in 1.2.0 downloads
+`Steno-X.Y.Z-macos-arm64.tar.gz` or `steno_X.Y.Z_amd64.deb` and expects `Steno.app` and `steno`
+in the macOS archive; its Windows updater downloads `Steno-X.Y.Z-windows-x64-setup.exe`. Since
+the rename (D-015, #1194, #1202, #1213), releases publish `Khairan-…` / `khairan_…` assets
+holding `Khairan.app` and `khairan`. A 1.x install offered 2.0.0 would fail to download it, or
+refuse the archive's content.
+
+### Decision
+
+1. Version **1.2.1** is a bridge: Sténo 1.2.0 plus an updater (`install.sh` and the Windows
+   updater) that knows the Khairan asset names, archive layout and binaries for versions from
+   2.0.0, and replaces `Steno.app` with `Khairan.app` on macOS. It changes nothing else.
+2. 1.2.1 is published, with the Sténo names, before 2.0.0, and stays the latest release long
+   enough for 1.x installs to pick it up.
+3. 2.0.0 and later publish only the Khairan names. A 1.x install that skipped 1.2.1 is
+   reinstalled with the install command of the README (`install.sh` / `install.ps1` from `main`,
+   which install either name).
+
+### Consequences
+
+- 1.2.1 is built from the `v1.2.0` tag, not from `main` (which already carries the 2.0 rename).
+  The release workflow of that commit checks that the tagged commit is on `main`: the bridge
+  needs its own protected branch accepted by that check, set up by the maintainer.
+- The release notes of 1.2.1 and 2.0.0 say that 1.x users update to 1.2.1 first, then to 2.0.0
+  (macOS asks for its permissions again after 2.0.0: new bundle identifier, D-015).
+- `main` publishes no release below 2.0.0 any more.
+
+### Related
+
+D-015, #1194, #1202, #1213. Decided by the maintainer.
