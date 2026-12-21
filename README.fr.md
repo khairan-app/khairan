@@ -425,8 +425,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   proposer des liens vérifiés vers vos réunions, notes, projets et personnes publics, ou d'extraire
   des actions en liste de cases — rien n'est écrit avant validation, un seul Annuler revient en
   arrière, et l'assistant reste désactivé sur les notes confidentielles.
-  Dans une note, **⌘F / Ctrl+F** ouvre la barre Rechercher et remplacer (les libellés des liens
-  sont cherchés sans jamais réécrire leur adresse `steno:`, « Tout remplacer » s'annule en une fois,
+  Dans une note, **⌘F / Ctrl+F** ouvre la barre Rechercher et remplacer (**⌥⌘F / Ctrl+H** avec le
+  champ de remplacement ; les libellés des liens sont cherchés sans jamais réécrire leur adresse
+  `steno:`, un remplacement qui casserait un lien est ignoré, « Tout remplacer » s'annule en une fois,
   et ouvrir une note depuis la recherche globale saute directement à la première occurrence) ; un
   **Plan** latéral liste les titres (masqué s'il n'y en a aucun), et le bas de la note affiche le
   nombre de mots et de caractères (ou celui de la sélection).

@@ -8,6 +8,7 @@ import { EditorView } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import {
   extractEmbeds,
+  isEmbeddedExtractCard,
   setExtractEntries,
   setMeetingAudios,
   type ExtractEmbedHost,
@@ -294,5 +295,63 @@ describe('CodeMirror extractEmbeds extension', () => {
     } finally {
       cleanup();
     }
+  });
+
+  it('keeps cards right through edits: lines added above, a fence opened and closed, a line broken and fixed', () => {
+    const { view, cleanup } = mount(['Intro', '```', '![Caché](steno:extract/13)', '```', '![Budget](steno:extract/12)'].join('\n'));
+    const cards = () => [...view.dom.querySelectorAll<HTMLElement>('.cm-extract-card')].map((c) => c.dataset.extractId);
+    try {
+      expect(cards()).toEqual(['12']);
+      // Lines added above: the card moves with its line.
+      view.dispatch({ changes: { from: 0, insert: 'Titre\n\n' } });
+      expect(cards()).toEqual(['12']);
+      // The opening fence goes: the line it held (not edited) becomes a card, and the closing
+      // fence left alone now opens a block holding the last line (not edited either).
+      const fence = view.state.doc.toString().indexOf('```\n');
+      view.dispatch({ changes: { from: fence, to: fence + 4 } });
+      expect(cards()).toEqual(['13']);
+      const closing = view.state.doc.toString().indexOf('```\n');
+      view.dispatch({ changes: { from: closing, to: closing + 4 } });
+      expect(cards()).toEqual(['13', '12']);
+      // Breaking a line removes its card, fixing it brings the card back.
+      const at = view.state.doc.toString().indexOf('(steno:extract/12)') + '(steno:extract/12)'.length;
+      view.dispatch({ changes: { from: at, insert: ' x' } });
+      expect(cards()).toEqual(['13']);
+      view.dispatch({ changes: { from: view.state.doc.length, insert: '\nSuite' } });
+      expect(cards()).toEqual(['13']);
+      view.dispatch({ changes: { from: at, to: at + 2 } });
+      expect(cards()).toEqual(['13', '12']);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('does not rescan a 1 MiB note on each key press (#1111)', () => {
+    const line = 'Point budget avec [Projet Cygne](steno:project/7) et détails du suivi trimestriel.\n';
+    const body = line.repeat(Math.ceil(524_288 / line.length));
+    const doc = `${body}![Budget](steno:extract/12)\n${body}`;
+    const host: ExtractEmbedHost = {
+      getExtract: vi.fn(async () => sampleExtract()),
+      getMeetingAudio: vi.fn(async () => keptAudio()),
+      openExtract: vi.fn(),
+      isPlaying: vi.fn(() => false),
+      togglePlay: vi.fn(),
+      onPlaybackChange: vi.fn(() => () => {}),
+    };
+    // No Markdown parser here: re-parsing a 1 MiB note on every transaction without a view would
+    // dominate the timing (in the app it runs in the background). Fenced code is covered above.
+    let state = EditorState.create({ doc, extensions: [extractEmbeds(host)] });
+    const cardLine = state.doc.lineAt(body.length).from;
+    expect(isEmbeddedExtractCard(state, cardLine)).toBe(true);
+
+    const t0 = performance.now();
+    for (let i = 0; i < 300; i++) {
+      state = state.update({ changes: { from: 10 + i, insert: 'a' } }).state;
+    }
+    const ms = performance.now() - t0;
+    // The card moved with its line, and 300 key presses read a line each instead of scanning the
+    // whole note 300 times.
+    expect(isEmbeddedExtractCard(state, cardLine + 300)).toBe(true);
+    expect(ms).toBeLessThan(300);
   });
 });

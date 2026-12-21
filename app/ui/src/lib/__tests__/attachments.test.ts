@@ -221,6 +221,27 @@ describe('CodeMirror attachments extension', () => {
     }
   });
 
+  it('keeps image blocks right through edits and fenced code (incremental scan, #1111)', () => {
+    const img = sampleFile({ id: 1, name: 'schema.png', inline: true });
+    const { view, cleanup } = mount(['Intro', '![schema.png](steno:file/1)', '```', '![schema.png](steno:file/1)', '```'].join('\n'), [img]);
+    const blocks = () => view.dom.querySelectorAll('.cm-file-block').length;
+    try {
+      expect(blocks()).toBe(1);
+      view.dispatch({ changes: { from: 0, insert: 'Titre\n\n' } });
+      expect(blocks()).toBe(1);
+      // The fence's opening line goes: the image it held becomes a block without being edited.
+      const fence = view.state.doc.toString().indexOf('```\n');
+      view.dispatch({ changes: { from: fence, to: fence + 4 } });
+      expect(blocks()).toBe(2);
+      // Text after an image on its line: no longer a block.
+      const end = view.state.doc.line(4).to;
+      view.dispatch({ changes: { from: end, insert: ' suite' } });
+      expect(blocks()).toBe(1);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('enforces the owner check: unknown or other-note file ids never load images or open', () => {
     const owned = sampleFile({ id: 1, name: 'mine.png', inline: true });
     const { view, host, cleanup } = mount('![secret.png](steno:file/999)\n[autre.pdf](steno:file/888)', [owned]);

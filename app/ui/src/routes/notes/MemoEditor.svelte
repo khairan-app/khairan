@@ -49,6 +49,7 @@
     countWordsAndChars,
     extractHeadings,
     findNoteMatches,
+    noteFindShortcut,
     replaceAllNoteMatches,
     replaceNoteMatch,
     type MatchRange,
@@ -56,6 +57,7 @@
     type TextStats,
   } from '../../lib/editor/noteTools';
   import { composing } from '../../lib/composition';
+  import { isMac } from '../../lib/platform';
   import type { EditorView } from '@codemirror/view';
 
   /**
@@ -132,10 +134,14 @@
   let findReplacement = $state('');
   let findMatchCase = $state(false);
   let findShowReplace = $state(false);
-  let findMatches = $state<MatchRange[]>([]);
+  // Raw (not deeply reactive): a large note can hold thousands of matches or headings, which are
+  // only ever replaced as a whole.
+  let findMatches = $state.raw<MatchRange[]>([]);
+  /** The counter stopped at `FIND_LIMIT` matches: more are in the note. */
+  let findCapped = $state(false);
   let findActive = $state(-1);
   let outlineOpen = $state(false);
-  let headings = $state<NoteHeading[]>([]);
+  let headings = $state.raw<NoteHeading[]>([]);
   let docStats = $state<TextStats>({ words: 0, chars: 0 });
   let selStats = $state<TextStats | null>(null);
   let hasBody = $state(false);
@@ -282,6 +288,15 @@
     docStats = countWordsAndChars(text);
   }
 
+  /**
+   * Waiting time before rescanning the whole note after a key press: longer for a large note, so
+   * typing in it (with pauses between keys) does not rescan up to 1 MiB after almost every key.
+   */
+  function scanDelay(base: number): number {
+    const len = editorNow()?.length() ?? initialBody.length;
+    return len > 400_000 ? base * 4 : len > 100_000 ? base * 2 : base;
+  }
+
   let linksTimer: ReturnType<typeof setTimeout> | undefined;
   function refreshLinksSoon() {
     clearTimeout(linksTimer);
@@ -303,19 +318,27 @@
           docStats = countWordsAndChars(text);
         }, 0);
       }, 0);
-    }, 300);
+    }, scanDelay(300));
   }
 
+  /** Most matches counted and highlighted: past it the counter shows `+` (Replace all still replaces every one). */
+  const FIND_LIMIT = 5_000;
   let findTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The refresh waiting since the note or the query changed, if any. */
+  let findPending: 'first' | 'keep' | 'none' | null = null;
   function computeFind(jump: 'first' | 'keep' | 'none' = 'none') {
+    clearTimeout(findTimer);
+    findPending = null;
     if (!findOpen || !findQuery) {
       findMatches = [];
+      findCapped = false;
       findActive = -1;
       bodyEditor?.setHighlights([], -1);
       return;
     }
-    const matches = findNoteMatches(bodyText(), findQuery, { matchCase: findMatchCase });
+    const matches = findNoteMatches(bodyText(), findQuery, { matchCase: findMatchCase, limit: FIND_LIMIT });
     findMatches = matches;
+    findCapped = matches.length >= FIND_LIMIT;
     if (matches.length === 0) {
       findActive = -1;
       bodyEditor?.setHighlights([], -1);
@@ -337,9 +360,10 @@
 
   function refreshFindSoon(jump: 'first' | 'keep' | 'none' = 'keep') {
     clearTimeout(findTimer);
+    findPending = findPending === 'first' ? 'first' : jump;
     findTimer = setTimeout(() => {
-      if (!destroyed) computeFind(jump);
-    }, 120);
+      if (!destroyed) computeFind(findPending ?? jump);
+    }, scanDelay(120));
   }
 
   async function openFind(withReplace = false) {
@@ -356,16 +380,22 @@
 
   function closeFind() {
     clearTimeout(findTimer);
+    findPending = null;
     findOpen = false;
     findMatches = [];
+    findCapped = false;
     findActive = -1;
     bodyEditor?.setHighlights([], -1);
     bodyEditor?.focus();
   }
 
   function stepFind(delta: 1 | -1) {
-    clearTimeout(findTimer);
-    if (findMatches.length === 0) computeFind('keep');
+    if (findPending === 'first') {
+      // Enter right after typing the query: go to its first match.
+      computeFind('first');
+      return;
+    }
+    if (findPending || findMatches.length === 0) computeFind('keep');
     if (findMatches.length === 0) return;
     findActive = (findActive + delta + findMatches.length) % findMatches.length;
     bodyEditor?.setHighlights(findMatches, findActive);
@@ -374,12 +404,16 @@
   }
 
   function replaceOne() {
-    clearTimeout(findTimer);
     if (!bodyView) return;
-    if (findMatches.length === 0) computeFind('keep');
+    // Matches refresh a moment after a key press: search again now so the replaced text is the
+    // one highlighted, not where a match was before the last edit.
+    computeFind(findPending === 'first' ? 'first' : 'keep');
     if (findMatches.length === 0) return;
     const idx = findActive >= 0 && findActive < findMatches.length ? findActive : 0;
-    replaceNoteMatch(bodyView, findMatches[idx], findReplacement);
+    if (!replaceNoteMatch(bodyView, findMatches[idx], findReplacement)) {
+      toast(t('Ce remplacement casserait un lien : il n’a pas été fait.'));
+      return;
+    }
     computeFind('keep');
     if (findMatches.length > 0 && findActive >= 0) {
       const next = findMatches[findActive];
@@ -389,11 +423,23 @@
 
   function replaceAll() {
     clearTimeout(findTimer);
-    if (!bodyView) return;
-    if (findMatches.length === 0) computeFind('keep');
-    if (findMatches.length === 0) return;
-    replaceAllNoteMatches(bodyView, findMatches, findReplacement);
+    if (!bodyView || !findOpen || !findQuery) return;
+    // Searched again now, without the counter's limit: every current match is replaced.
+    const matches = findNoteMatches(bodyText(), findQuery, { matchCase: findMatchCase });
+    if (matches.length === 0) {
+      computeFind('none');
+      return;
+    }
+    const { skipped } = replaceAllNoteMatches(bodyView, matches, findReplacement);
     computeFind('none');
+    if (skipped > 0)
+      toast(
+        tn(
+          skipped,
+          '{n} occurrence laissée telle quelle pour ne pas casser un lien.',
+          '{n} occurrences laissées telles quelles pour ne pas casser un lien.',
+        ),
+      );
   }
 
   let selTimer: ReturnType<typeof setTimeout> | undefined;
@@ -694,13 +740,10 @@
       void cancelDictation();
       return;
     }
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.shiftKey && e.key.toLowerCase() === 'f') {
+    const shortcut = noteFindShortcut(e, isMac);
+    if (shortcut) {
       e.preventDefault();
-      openFind(e.altKey);
-    } else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'h') {
-      e.preventDefault();
-      openFind(true);
+      openFind(shortcut === 'replace');
     }
   }
 
@@ -1058,11 +1101,11 @@
         if (initialFindQuery && memo) {
           await tick();
           let q = initialFindQuery;
-          let matches = findNoteMatches(bodyText(), q, { matchCase: false });
+          let matches = findNoteMatches(bodyText(), q, { matchCase: false, limit: FIND_LIMIT });
           if (matches.length === 0) {
             const firstWord = q.split(/\s+/).find((w) => w.length > 0);
             if (firstWord && firstWord !== q) {
-              const fallback = findNoteMatches(bodyText(), firstWord, { matchCase: false });
+              const fallback = findNoteMatches(bodyText(), firstWord, { matchCase: false, limit: FIND_LIMIT });
               if (fallback.length > 0) {
                 q = firstWord;
                 matches = fallback;
@@ -1072,6 +1115,7 @@
           findQuery = q;
           findOpen = true;
           findMatches = matches;
+          findCapped = matches.length >= FIND_LIMIT;
           findActive = matches.length > 0 ? 0 : -1;
           bodyEditor?.setHighlights(matches, findActive);
           if (matches.length > 0) {
@@ -1497,6 +1541,7 @@
         bind:matchCase={findMatchCase}
         bind:showReplace={findShowReplace}
         total={findMatches.length}
+        more={findCapped}
         active={findActive}
         onQueryInput={() => refreshFindSoon('first')}
         onMatchCaseChange={() => computeFind('first')}

@@ -11,6 +11,7 @@
     matchCase = $bindable(false),
     showReplace = $bindable(false),
     total = 0,
+    more = false,
     active = -1,
     onQueryInput,
     onMatchCaseChange,
@@ -25,6 +26,8 @@
     matchCase: boolean;
     showReplace: boolean;
     total: number;
+    /** The note holds more matches than `total` (the counter stopped there). */
+    more?: boolean;
     active: number;
     onQueryInput: () => void;
     onMatchCaseChange: () => void;
@@ -76,7 +79,7 @@
       ? ''
       : total === 0
         ? t('0 résultat')
-        : `${Math.max(1, active + 1)}/${total}`,
+        : `${Math.max(1, active + 1)}/${total}${more ? '+' : ''}`,
   );
 </script>
 

@@ -34,6 +34,7 @@ import { i18n, t } from '../i18n.svelte';
 import { scanLine } from '../references';
 import type { Extract, MeetingAudio } from '../types';
 import { dayMonth, icon } from './references';
+import { inFencedCode, scanLineBlocks, updateLineBlocks } from './embedLines';
 
 /** What embedded extract cards ask of the hosting page (`MemoEditor`). */
 export type ExtractEmbedHost = {
@@ -90,33 +91,25 @@ type ExtractBlock = {
   label: string;
 };
 
-/** Scans standalone `![label](steno:extract/<id>)` lines outside fenced code blocks. */
-function findEmbeddedExtracts(state: EditorState): ExtractBlock[] {
-  const doc = state.doc;
+const EXTRACT_NEEDLE = 'steno:extract/';
+
+/** A line holding a lone `![label](steno:extract/<id>)` (fenced code not checked here), or null. */
+function readExtractLine(text: string, from: number, to: number): ExtractBlock | null {
+  const refs = scanLine(text, from, true);
+  if (refs.length !== 1) return null;
+  const ref = refs[0];
+  if (!ref.embed || ref.ref.kind !== 'extract') return null;
+  if (text.slice(0, ref.from - from).trim() !== '' || text.slice(ref.to - from).trim() !== '') return null;
+  const extractId = Number(ref.ref.target);
+  if (!Number.isSafeInteger(extractId) || extractId <= 0) return null;
+  return { from, to, extractId, label: ref.label };
+}
+
+/** The candidate lines outside fenced code blocks (as parsed so far). */
+function outsideFences(state: EditorState, candidates: readonly ExtractBlock[]): ExtractBlock[] {
+  if (!candidates.length) return [];
   const tree = syntaxTree(state);
-  const fences: { from: number; to: number }[] = [];
-  tree.iterate({
-    enter: (n) => {
-      if (n.name !== 'FencedCode') return;
-      fences.push({ from: n.from, to: n.to });
-      return false;
-    },
-  });
-  const out: ExtractBlock[] = [];
-  for (let i = 1; i <= doc.lines; i++) {
-    const line = doc.line(i);
-    if (!line.text.includes('steno:extract/')) continue;
-    if (fences.some((f) => f.from <= line.from && line.from <= f.to)) continue;
-    const refs = scanLine(line.text, line.from, true);
-    if (refs.length !== 1) continue;
-    const ref = refs[0];
-    if (!ref.embed || ref.ref.kind !== 'extract') continue;
-    if (line.text.slice(0, ref.from - line.from).trim() !== '' || line.text.slice(ref.to - line.from).trim() !== '') continue;
-    const extractId = Number(ref.ref.target);
-    if (!Number.isSafeInteger(extractId) || extractId <= 0) continue;
-    out.push({ from: line.from, to: line.to, extractId, label: ref.label });
-  }
-  return out;
+  return candidates.filter((c) => !inFencedCode(tree, c.from));
 }
 
 function sameBlocks(a: ExtractBlock[], b: ExtractBlock[]): boolean {
@@ -352,19 +345,35 @@ export function isEmbeddedExtractCard(state: EditorState, lineFrom: number): boo
   return !state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
 }
 
-/** Lightweight metadata field (always read by `livePreview.ts` without needing the host). */
-const extractBlocksMetaField = StateField.define<{ blocks: ExtractBlock[]; focused: boolean }>({
+type ExtractLines = {
+  /** Lines holding a lone embedded extract, inside fenced code or not. */
+  candidates: readonly ExtractBlock[];
+  /** The candidates outside fenced code: the lines drawn as cards. */
+  blocks: ExtractBlock[];
+  focused: boolean;
+};
+
+/**
+ * Embedded extract lines, kept up to date incrementally (`embedLines.ts`): a change reads again
+ * only the lines it touched, and the fenced-code check runs only for candidate lines. Read by
+ * `livePreview.ts` without needing the host, and by the card field below.
+ */
+const extractBlocksMetaField = StateField.define<ExtractLines>({
   create(state) {
-    return { blocks: findEmbeddedExtracts(state), focused: false };
+    const candidates = scanLineBlocks(state.doc, EXTRACT_NEEDLE, readExtractLine);
+    return { candidates, blocks: outsideFences(state, candidates), focused: false };
   },
   update(value, tr) {
     let focused = value.focused;
     for (const e of tr.effects) if (e.is(setFocus)) focused = e.value;
-    const treeChanged = syntaxTree(tr.startState) !== syntaxTree(tr.state);
-    const found = tr.docChanged || treeChanged ? findEmbeddedExtracts(tr.state) : value.blocks;
-    const blocks = sameBlocks(found, value.blocks) ? value.blocks : found;
-    if (blocks === value.blocks && focused === value.focused) return value;
-    return { blocks, focused };
+    const candidates = updateLineBlocks(value.candidates, tr, EXTRACT_NEEDLE, readExtractLine);
+    let blocks = value.blocks;
+    if (candidates !== value.candidates || (candidates.length > 0 && syntaxTree(tr.startState) !== syntaxTree(tr.state))) {
+      const found = outsideFences(tr.state, candidates);
+      if (!sameBlocks(found, value.blocks)) blocks = found;
+    }
+    if (candidates === value.candidates && blocks === value.blocks && focused === value.focused) return value;
+    return { candidates, blocks, focused };
   },
 });
 
@@ -551,7 +560,7 @@ export function extractEmbeds(host: ExtractEmbedHost): Extension {
 
   const blocksField = StateField.define<BlocksState>({
     create(state) {
-      const blocks = findEmbeddedExtracts(state);
+      const blocks = state.field(extractBlocksMetaField).blocks;
       return { blocks, focused: false, tick: 0, decorations: decorateBlocks(state, blocks, false) };
     },
     update(value, tr: Transaction) {
@@ -563,16 +572,13 @@ export function extractEmbeds(host: ExtractEmbedHost): Extension {
         if (e.is(setExtractEntries) || e.is(setMeetingAudios)) dataChanged = true;
         if (e.is(playbackTick)) tick = e.value;
       }
-      const treeChanged = syntaxTree(tr.startState) !== syntaxTree(tr.state);
-      const found = tr.docChanged || treeChanged ? findEmbeddedExtracts(tr.state) : value.blocks;
-      const blocks = sameBlocks(found, value.blocks) ? value.blocks : found;
+      const blocks = tr.state.field(extractBlocksMetaField).blocks;
       if (
         blocks === value.blocks &&
         focused === value.focused &&
         tick === value.tick &&
         !dataChanged &&
-        !tr.selection &&
-        !tr.docChanged
+        ((!tr.selection && !tr.docChanged) || blocks.length === 0)
       )
         return value;
       return { blocks, focused, tick, decorations: decorateBlocks(tr.state, blocks, focused) };
@@ -608,7 +614,7 @@ export function extractEmbeds(host: ExtractEmbedHost): Extension {
           this.loadMissing();
           return;
         }
-        if (u.docChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) {
+        if (u.state.field(blocksField).blocks !== u.startState.field(blocksField).blocks) {
           this.loadMissing();
         }
       }

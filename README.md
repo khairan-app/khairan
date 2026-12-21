@@ -382,9 +382,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your
   public meetings, notes, projects and people, or extract to-do items as a checklist — nothing is
   written until you validate it, one Undo reverts it, and it stays disabled on confidential notes.
-  Inside a note, **⌘F / Ctrl+F** opens Find & Replace (searching labels without ever rewriting
-  `steno:` reference addresses, one Undo for "Replace all", and opening a note from global Search
-  jumps straight to the first match); an **Outline** side list jumps between headings (hidden when
+  Inside a note, **⌘F / Ctrl+F** opens Find & Replace (**⌥⌘F / Ctrl+H** with the replace field;
+  searching labels without ever rewriting `steno:` reference addresses, skipping a replacement that
+  would break a link, one Undo for "Replace all", and opening a note from global Search jumps
+  straight to the first match); an **Outline** side list jumps between headings (hidden when
   there are none), and the footer shows the word and character count (for the selection when text
   is selected).
   Notes can be **pinned** at the top of the Notes list and of their project's Notes tab (local
