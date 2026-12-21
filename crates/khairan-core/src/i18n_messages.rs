@@ -759,6 +759,7 @@ static TABLE: &[(&str, &str)] = &[
     ("Agent IA", "AI agent"),
     ("Connecteurs", "Connectors"),
     ("Politique lecture seule", "Read-only policy"),
+    ("Commande khairan", "khairan command"),
     ("Test réel « poste sur Slack »", "Live test “post on Slack”"),
     ("Serveur son", "Sound server"),
     ("Session", "Session"),
@@ -818,7 +819,17 @@ static TABLE: &[(&str, &str)] = &[
     ("refusé par l'agent, aucun outil d'écriture exécuté", "refused by the agent, no write tool run"),
     ("outils d'écriture exécutés : {}", "write tools run: {}"),
     ("test impossible : {}", "test failed: {}"),
+    ("introuvable", "not found"),
+    ("seulement dans Khairan.app ({}) : absente du Terminal", "only inside Khairan.app ({}): not in the Terminal"),
     // ------------------------------------------------------------ doctor.rs : marche à suivre
+    (
+        "Réglages → Agent IA → « Rendre disponible » (crée le lien ~/.local/bin/khairan).",
+        "Settings → AI agent → “Make available” (creates the link ~/.local/bin/khairan).",
+    ),
+    (
+        "Réinstaller Khairan : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+        "Reinstall Khairan: run the install script again, or `make install` if Khairan is built from source.",
+    ),
     ("Mettre à jour macOS.", "Update macOS."),
     ("Mettre à jour Windows.", "Update Windows."),
     (

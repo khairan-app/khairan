@@ -327,7 +327,7 @@ pub async fn status() -> SkillStatus {
 
 /// Whether Settings offers [`link_cli`] for `cli`: on macOS, when it is only found inside the app
 /// bundle.
-fn offers_link(cli: Option<&FoundCli>) -> bool {
+pub(crate) fn offers_link(cli: Option<&FoundCli>) -> bool {
     cfg!(target_os = "macos") && cli.is_some_and(|c| c.bundled && c.path.parent().is_some_and(in_app_bundle))
 }
 

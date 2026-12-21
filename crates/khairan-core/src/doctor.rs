@@ -894,6 +894,11 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
 
     v.extend(local_model_items(core));
 
+    // The `khairan` command, which the agents run as their MCP server (`khairan mcp`).
+    crate::paths::program_lookup_ready().await;
+    let cli = crate::agents::skill::find_cli(&dirs::home_dir().unwrap_or_default());
+    v.push(cli_item(cli.as_ref(), crate::agents::skill::offers_link(cli.as_ref())));
+
     // Politique lecture seule
     v.push(match policy_self_test() {
         Ok(()) => item("Politique lecture seule", "ok", "les outils d'écriture et commandes dangereuses sont refusés", None),
@@ -911,6 +916,28 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
     let lang = s.lang();
     let tr = |t: &str| crate::i18n_messages::localize(lang, t);
     v.into_iter().map(|i| DoctorItem { name: tr(&i.name), message: tr(&i.message), fix: i.fix.as_deref().map(tr), ..i }).collect()
+}
+
+/// The `khairan` command's row: ok when the terminal has it (or next to the app, where the
+/// packaged Linux app puts it); a warning when it is only inside Khairan.app (`offers_link`:
+/// Settings can link it, macOS) or nowhere.
+fn cli_item(cli: Option<&crate::agents::skill::FoundCli>, offers_link: bool) -> DoctorItem {
+    const NAME: &str = "Commande khairan";
+    match cli {
+        Some(c) if c.bundled && offers_link => item(
+            NAME,
+            "warn",
+            format!("seulement dans Khairan.app ({}) : absente du Terminal", c.path.display()),
+            Some("Réglages → Agent IA → « Rendre disponible » (crée le lien ~/.local/bin/khairan)."),
+        ),
+        Some(c) => item(NAME, "ok", c.path.display().to_string(), None),
+        None => item(
+            NAME,
+            "warn",
+            "introuvable",
+            Some("Réinstaller Khairan : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."),
+        ),
+    }
 }
 
 /// The warning on the row of an agent that may write files despite Khairan's read-only settings
@@ -1403,5 +1430,31 @@ mod tests {
         assert_eq!(item.message, "Fake (connectors: slack): refused by the agent, no write tool run");
         assert_eq!(crate::i18n_messages::localize("en", &item.message), item.message);
         assert_eq!(quick.pending(), 0, "the quick-notes agent is not the one tested");
+    }
+
+    #[test]
+    fn cli_row_says_when_the_command_is_only_inside_the_app() {
+        use crate::agents::skill::FoundCli;
+        let found = |path: &str, bundled: bool| FoundCli { path: std::path::PathBuf::from(path), bundled };
+        let ok = cli_item(Some(&found("/home/x/.local/bin/khairan", false)), false);
+        assert_eq!((ok.status.as_str(), ok.message.as_str(), ok.fix), ("ok", "/home/x/.local/bin/khairan", None));
+        let bundled = cli_item(Some(&found("/Applications/Khairan.app/Contents/MacOS/khairan", true)), true);
+        assert_eq!(bundled.status, "warn");
+        assert_eq!(
+            crate::i18n_messages::localize("en", &bundled.message),
+            "only inside Khairan.app (/Applications/Khairan.app/Contents/MacOS/khairan): not in the Terminal"
+        );
+        assert_eq!(
+            crate::i18n_messages::localize("en", bundled.fix.as_deref().unwrap_or_default()),
+            "Settings → AI agent → “Make available” (creates the link ~/.local/bin/khairan)."
+        );
+        // Next to the packaged Linux app (/usr/bin): nothing to link.
+        assert_eq!(cli_item(Some(&found("/usr/bin/khairan", true)), false).status, "ok");
+        let missing = cli_item(None, false);
+        assert_eq!((missing.status.as_str(), crate::i18n_messages::localize("en", &missing.name).as_str()), ("warn", "khairan command"));
+        assert_eq!(
+            crate::i18n_messages::localize("en", missing.fix.as_deref().unwrap_or_default()),
+            "Reinstall Khairan: run the install script again, or `make install` if Khairan is built from source."
+        );
     }
 }
