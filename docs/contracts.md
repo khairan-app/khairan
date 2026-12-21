@@ -44,6 +44,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
+| Linked folder files (notes kept in step with a folder on disk) | One note per `.md` file named after its title, a note folder per sub-folder; the front matter first, `khairan_id` its first key (the note's identity), the keys Khairan owns (`khairan_id`, `title`, `created`, `updated`, `tags`) and their formats, every other front-matter line kept verbatim. A file written by any 1.x is read by every later 1.x as the same note. Not stable: the order of the owned keys after `khairan_id`, how a name is made safe, and when a file is written again. | [Linked folder files](#linked-folder-files) |
 | Markdown and note-vault exports (`khairan export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
 
 **Downgrades are not supported.** A database written by a newer version is refused at start
@@ -2471,6 +2472,74 @@ unzipped; the archive itself has no manifest.
 - The OS: Sténo does not declare `.zip` files, which stay with the system's archive tool; each
   `.khairan` file an archive holds opens on its own once unzipped (Opening from the OS above).
 
+### Linked folder files
+
+The files Khairan writes in a folder on disk linked to a project root or a note folder (#1245),
+for the user's own tools (Obsidian, an editor, git, a sync client) to read, edit, rename, move and
+delete. How they are read back, and the sync's rules, are in
+[§9 Linked note folders](#linked-note-folders). A note Khairan writes:
+
+```markdown
+---
+khairan_id: 6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b
+created: 2026-03-12T10:00:00+01:00
+updated: 2026-03-14T18:30:00+01:00
+tags:
+  - "Cygne"
+  - "point budget"
+aliases: [Bilan Q3]
+---
+Trois postes à revoir, voir [Recette](steno:note/42).
+```
+
+- **One note, one file**: `<title>.md`, in the sub-folder of its note folder (a note folder is a
+  sub-folder, nested as in Khairan). An untitled note is named after what names it in the lists.
+- **Names** are made safe as the note-vault export makes them: control characters and
+  `/ \ : * ? " < > | [ ] # ^` become spaces, spaces are collapsed, leading and trailing dots and
+  spaces trimmed, at most 120 bytes, Windows' reserved names (`con`, `nul`, `com1`…) prefixed with
+  `_`; `note.md` (`folder` for a folder) when nothing is left. A name taken gets ` (2)`, ` (3)`…
+  before `.md`; names are compared as macOS and Windows compare them (case and Unicode form aside).
+  A note renamed or moved in Khairan has its file renamed or moved; a file renamed or moved on disk
+  renames or moves its note (the file's name is its title, unless the file has a `title:` key).
+- **Front matter**, always first, between `---` lines. Khairan owns these keys:
+  - `khairan_id`, always the first line: the note's stable id, a random UUID (v4, lowercase) given
+    to the note when it first enters a link, or the one its file already held. Never the
+    database's integer id, so that two computers syncing the same folder never mistake one note
+    for another;
+  - `title` (a JSON-quoted string), only when the file had a `title:` key: else the file's name is
+    the title;
+  - `created` and `updated`: the note's dates, RFC 3339 with the local offset. Read: `date` as
+    `created` when that is missing. A value that does not parse stays as written, and Khairan
+    writes none over it;
+  - `tags`: a YAML list, one JSON-quoted tag per line (`tags: [a, b]` is read too), left out when
+    the note has none.
+- **Other front-matter lines** (Obsidian properties, `aliases`, a plugin's keys…), with their
+  indented continuation lines, are kept verbatim and in their order, after the owned keys. Khairan
+  stores them with the link: they are not shown, searched, nor sent to an AI.
+- **Body**: the note's Markdown as stored, after the front matter. References to other notes,
+  meetings, projects or people are `steno:` links (#1092), kept when the file comes back only if
+  Khairan wrote them there; an attachment is a `steno:file/<id>` link, its file not copied to the
+  folder. Line ends are `\n`.
+- **A file Khairan did not write** (found in the folder when it is linked, or added there later)
+  becomes a note, and only its `khairan_id` line is added, first in its front matter (a front
+  matter holding only that line is added on top when it has none): its text, other keys and line
+  ends are left as they are.
+- **Identity**: a file is its note's by its `khairan_id` first, then by the path the link's last
+  pass recorded for that note. A file renamed or moved, in the folder or to another linked folder
+  (when it is gone from the first), keeps its note, with its references and attachments. A file
+  copied (its id still in its original) becomes a new note with an id of its own.
+- **Deletions**: a note moved to the trash in Khairan, or deleted, has its file moved to the
+  vault's `.trash/` folder when there is one (next to the nearest `.obsidian`, as Obsidian does),
+  else deleted; restoring the note writes its file again. A file deleted on disk sends its note to
+  the 30-day trash.
+- **Conflicts**: a note changed in Khairan and its file changed on disk since the last sync keep
+  both texts: the file gets the note's text, and a copy of the note beside it, « <title> (conflit
+  <date>) » ("<title> (conflict <date>)" in English), holds the file's version and gets its own
+  file at the next pass.
+- **Never written**: a confidential note (a note made confidential has its file deleted), files
+  Khairan did not write or link, hidden files and folders, other files than `.md` and
+  `.markdown`.
+
 ### Events (`listen`)
 
 | Event | Payload |
@@ -2941,7 +3010,9 @@ running git (no commit, pull, push, nor history read):
   link the system refuses when the name is taken; a file or symbolic link the walk did not count
   makes it take the next free name). A synced file is written over only if it still has the hash
   last synced, checked right before (else both texts are kept as a conflict), and is flushed to the
-  disk first. A note moved to another link's scope takes its file along only if that file was not
+  disk first. The ids written back into the files of a folder being linked are flushed by batches
+  of 500 (one flush of the drive for the batch, before any of them replaces its file), and their
+  notes inserted 50 to a transaction: linking a folder of 10,000 files takes a few seconds. A note moved to another link's scope takes its file along only if that file was not
   edited since; otherwise the file stays and becomes a note there. A confidential note is never written; a note made confidential
   has its file deleted outright (not moved to the trash), with a notification that a git history
   or a backup may keep earlier versions; a project made confidential pauses its link, its files

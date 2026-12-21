@@ -431,27 +431,33 @@ propose un message à coller dans le chat de l'appel. Détails dans
   dedans (le dossier ou le projet affiché par la liste est proposé d'office ; ou « Importer des
   notes ici… » dans le menu de l'arbre des dossiers). Un import de dossier lit au plus 512 Mo,
   comme une archive `.zip`. Tout reste local, sans appel d'IA.
-  Un projet ou un dossier de notes peut aussi rester synchronisé avec un dossier du disque, comme
-  un coffre Obsidian : « Synchroniser avec un dossier… » dans le menu de l'arbre des dossiers, ou
+  Un projet ou un dossier de notes peut aussi rester synchronisé avec un dossier du disque, comme un
+  coffre Obsidian : « Synchroniser avec un dossier… » dans le menu de l'arbre des dossiers, ou
   « Garder synchronisé avec ce dossier » à l'import d'un dossier (un dossier de notes à son nom est
   alors créé dans la destination). Chaque note devient un fichier Markdown de ce dossier
   (`/home/demo/Coffre/Plans/Budget.md` pour la note « Budget » du dossier « Plans ») et chaque
   fichier Markdown du dossier devient une note ; une note enregistrée dans Khairan réécrit son
   fichier quelques secondes plus tard, et les modifications faites dans le dossier (dans un autre
-  éditeur, après un `git pull`) sont lues au démarrage de Khairan. Khairan ne lance jamais git :
-  quand le dossier est dans un dépôt git, la fenêtre prévient que les notes écrites là peuvent être
-  publiées par vos propres outils. Les notes confidentielles ne sont jamais écrites dans le
-  dossier, et un projet confidentiel ne peut pas être synchronisé. Une note modifiée des deux côtés
-  garde les deux versions (celle du dossier devient une note « … (conflit <date>) »), un fichier
-  supprimé du dossier met sa note dans la corbeille pendant 30 jours, et une note mise à la
+  éditeur, après un `git pull`) sont prises en compte en quelques secondes tant que Khairan tourne,
+  et à son prochain démarrage pour celles faites pendant qu'il était fermé. Khairan ne lance jamais
+  git : quand le dossier est dans un dépôt git, la fenêtre prévient que les notes écrites là peuvent
+  être publiées par vos propres outils. Les notes confidentielles ne sont jamais écrites dans le
+  dossier (une note devenue confidentielle voit son fichier retiré, mais un historique git ou une
+  sauvegarde peut en garder des versions antérieures), et un projet confidentiel ne peut pas être
+  synchronisé (un projet devenu confidentiel met son lien en pause). Une note modifiée des deux
+  côtés garde les deux versions (celle du dossier devient une note « … (conflit <date>) »), un
+  fichier supprimé du dossier met sa note dans la corbeille pendant 30 jours, et une note mise à la
   corbeille dans Khairan retire son fichier (dans le `.trash/` du coffre s'il en a un). Quand
   beaucoup de fichiers disparaissent d'un coup (plus de 20 et plus d'un cinquième d'entre eux : un
   disque débranché, un `git checkout`), la synchronisation se met en pause et ne met rien à la
-  corbeille tant que vous n'avez pas choisi « Reprendre » (fichiers réécrits à partir des notes)
-  ou « Mettre à la corbeille » (leurs notes). L'arbre signale les lignes synchronisées et leur
-  état, et Réglages → Dossiers synchronisés liste chaque lien avec « Délier » (notes et fichiers
-  restent). Chaque fichier reçoit une ligne `khairan_id` dans son en-tête, ses autres propriétés
-  gardées telles quelles ; les fichiers cachés et non Markdown ne sont jamais touchés.
+  corbeille tant que vous n'avez pas choisi « Reprendre » (fichiers réécrits à partir des notes) ou
+  « Mettre à la corbeille » (leurs notes). Quand le dossier est introuvable (un disque non monté),
+  la synchronisation se met aussi en pause et reprend d'elle-même à son retour. L'arbre signale les
+  lignes synchronisées et leur état, et Réglages → Dossiers synchronisés liste chaque lien avec
+  « Délier » (notes et fichiers restent). Chaque fichier reçoit une ligne `khairan_id` dans son
+  en-tête, ses autres propriétés gardées telles quelles ; les fichiers cachés et non Markdown ne
+  sont jamais touchés, et les pièces jointes restent dans Khairan (elles ne sont pas copiées dans le
+  dossier).
   Sur les notes publiques, le menu **✨ Assistant** demande à votre agent distant (sur toute la
   note ou sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire
   le texte (revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de
