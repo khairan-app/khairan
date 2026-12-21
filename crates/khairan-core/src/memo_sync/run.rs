@@ -3,13 +3,15 @@
 //! through the core, the file operations between them, never inside one.
 
 use super::disk;
-use super::format::{RenderInput, addresses, conflict_title, insert_uid, keep_known_references, render_file};
+use super::disk::{Expect, WriteRefused};
+use super::format::{RenderInput, addresses, conflict_title, insert_uid, keep_known_references, name_key, render_file};
 use super::plan::{Action, DiskStat, DiskView, Elsewhere, Plan, ReadFile, Scope, Snapshot, files_to_read, plan};
 use crate::core::{Core, MemoConflict};
 use crate::db::memo_sync::{LinkRow, SyncRow};
 use crate::db::memos::{ImportedMemo, NewMemo};
 use crate::events::{CoreEvent, MemosChanged};
 use crate::i18n::tr;
+use crate::inbound::file_name::distinct;
 use crate::memo_import::{decode_text, fence_unknown_front_matter, sha256_hex, title_from_key};
 use crate::model::{MemoSyncFileError, MemoSyncState};
 use anyhow::{Context, Result, anyhow, bail};
@@ -18,6 +20,9 @@ use std::path::{Path, PathBuf};
 
 /// Files read at a time.
 const READ_BATCH: usize = 500;
+
+/// Names a new file tries when the one it was given is taken on disk.
+const MAX_NAME_TRIES: usize = 20;
 
 /// Route of the notifications about a link.
 pub(crate) const SETTINGS_ROUTE: &str = "/settings?section=notes-sync";
@@ -70,6 +75,10 @@ fn local_stamp() -> String {
 
 fn dir_of(rel: &str) -> &str {
     rel.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+fn file_name_of(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or(rel, |(_, f)| f)
 }
 
 fn stem_of(rel: &str) -> String {
@@ -175,18 +184,57 @@ impl Pass<'_> {
 
     /// Writes the note `id` to `rel` and records its row. Nothing for a confidential note.
     fn write(&mut self, id: i64, rel: &str) -> Result<()> {
+        self.write_as(id, rel, true)
+    }
+
+    /// [`Pass::write`]. A new file never replaces one already at that name (one the walk did not
+    /// see, or made since): it takes the next free name. A synced file changed on disk since it was
+    /// read is never written over: with `may_conflict`, both texts are kept as a conflict.
+    fn write_as(&mut self, id: i64, rel: &str, may_conflict: bool) -> Result<()> {
         let row = self.rows.get(&id).cloned();
         if row.is_none()
             && let Some((other, dir)) = self.db().sync_row(id)?
             && other.link_id != self.link.id
             && let Some(old) = other.rel_path.as_deref()
         {
-            // The note came from another link's scope: its file there goes to that vault's trash.
-            disk::remove_file(Path::new(&dir), old, true)?;
+            // The note came from another link's scope: its file there goes to that vault's trash,
+            // unless it was edited there since its last sync. Then it stays, and that link's next
+            // pass makes it a note of its own: neither text is lost.
+            let unchanged =
+                disk::read_raw(Path::new(&dir), old).is_ok_and(|b| other.disk_sha256.as_deref() == Some(sha256_hex(&b).as_str()));
+            if unchanged {
+                disk::remove_file(Path::new(&dir), old, true)?;
+            }
         }
         let Some((text, memo)) = self.render(id, row.as_ref())? else { return Ok(()) };
         let db = self.db().clone();
-        let stat = disk::write_atomic(&self.root, rel, &text, || writable_now(&db, id))?;
+        let synced = row.as_ref().filter(|r| r.rel_path.as_deref() == Some(rel)).and_then(|r| r.disk_sha256.clone());
+        let mut rel = rel.to_string();
+        let given = file_name_of(&rel).to_string();
+        let mut tried: HashSet<String> = HashSet::from([name_key(&given)]);
+        let stat = loop {
+            let expect = synced.as_deref().map_or(Expect::New, Expect::Sha);
+            match disk::write_atomic(&self.root, &rel, &text, expect, || writable_now(&db, id)) {
+                Ok(stat) => break stat,
+                Err(e) => match disk::refused(&e) {
+                    Some(WriteRefused::Taken) if synced.is_none() && tried.len() < MAX_NAME_TRIES => {
+                        let next = distinct(&given, &mut tried);
+                        rel = match rel.rsplit_once('/') {
+                            Some((dir, _)) => format!("{dir}/{next}"),
+                            None => next,
+                        };
+                    }
+                    Some(WriteRefused::Changed) if may_conflict => {
+                        // Edited on disk since it was read (or within the clock's resolution):
+                        // read again, and both texts kept.
+                        self.reads.insert(rel.clone(), disk::read_note(&self.root, &rel).light());
+                        return self.conflict(id, &rel);
+                    }
+                    _ => return Err(e),
+                },
+            }
+        };
+        let rel = rel.as_str();
         let sha = sha256_hex(text.as_bytes());
         let base = row.unwrap_or_default();
         let new = SyncRow {
@@ -222,13 +270,19 @@ impl Pass<'_> {
             // Changed since it was read: the next pass sees it.
             return Ok(());
         }
+        let raw_bytes = raw.clone();
         let text = match String::from_utf8(raw) {
             Ok(t) => t,
             Err(e) => decode_text(e.as_bytes()),
         };
         let text = insert_uid(&text, &uid);
         let db = self.db().clone();
-        let stat = disk::write_atomic(&self.root, rel, &text, || writable_now(&db, id))?;
+        let stat = match disk::write_atomic(&self.root, rel, &text, Expect::Sha(&sha256_hex(&raw_bytes)), || writable_now(&db, id)) {
+            Ok(stat) => stat,
+            // Changed in the meantime: the next pass reads it again.
+            Err(e) if disk::refused(&e).is_some() => return Ok(()),
+            Err(e) => return Err(e),
+        };
         if let Some(row) = self.rows.get_mut(&id) {
             row.disk_sha256 = Some(sha256_hex(text.as_bytes()));
             row.disk_size = i64::try_from(stat.size).ok();
@@ -240,8 +294,14 @@ impl Pass<'_> {
         Ok(())
     }
 
+    /// The file `rel` as it is now, read again (a pass keeps only what it planned with): refused
+    /// when it is not what was planned with any more (the next pass sees it).
     fn read_of(&self, rel: &str) -> Result<(ReadFile, super::format::DiskNote)> {
-        let r = self.reads.get(rel).cloned().with_context(|| format!("chemin illisible : {rel}"))?;
+        let planned = self.reads.get(rel).with_context(|| format!("chemin illisible : {rel}"))?;
+        let r = disk::read_note(&self.root, rel);
+        if r.sha256 != planned.sha256 {
+            bail!("le fichier a changé sur le disque pendant la synchronisation");
+        }
         let n = r.note.clone().map_err(|e| anyhow!(e))?;
         Ok((r, n))
     }
@@ -285,7 +345,9 @@ impl Pass<'_> {
             return self.conflict(id, rel);
         }
         // The title: the file's `title:` key, else its name when it was renamed, else the note's.
-        let renamed = base.as_ref().and_then(|b| b.rel_path.as_deref()).is_some_and(|old| stem_of(old) != stem_of(rel));
+        // A name changed in case or Unicode form only (a file system that ignores them) is no rename.
+        let renamed =
+            base.as_ref().and_then(|b| b.rel_path.as_deref()).is_some_and(|old| name_key(&stem_of(old)) != name_key(&stem_of(rel)));
         let title = match &n.title {
             Some(t) => Some(t.clone()),
             None if renamed => Some(crate::inbound::text::single_line(&stem_of(rel), 500)),
@@ -351,7 +413,7 @@ impl Pass<'_> {
         row.synced_revision = memo.revision;
         self.rows.insert(id, row);
         self.report.conflicts.push((id, copy));
-        self.write(id, rel)
+        self.write_as(id, rel, false)
     }
 
     fn import(&mut self, rel: &str, uid: Option<&str>) -> Result<()> {
@@ -589,17 +651,22 @@ impl Core {
         }
         let mut snapshot =
             Snapshot { link: link.clone(), notes, rows, folders, elsewhere: HashMap::new(), origins: HashMap::new(), deletions_confirmed };
+        disk::remove_leftovers(&root, &view.leftovers);
+        // Only what the plan needs is kept of each file (not its text): the few applied are read
+        // again, so memory stays small whatever the folder holds.
         let mut reads: Vec<ReadFile> = Vec::new();
         for batch in files_to_read(&snapshot, &view, scope).chunks(READ_BATCH) {
-            reads.extend(batch.iter().map(|rel| disk::read_note(&root, rel)));
+            reads.extend(batch.iter().map(|rel| disk::read_note(&root, rel).light()));
         }
         // What the files read point at outside this link's notes: short reads again.
         let own: HashSet<&str> = snapshot.notes.iter().filter_map(|n| n.uid.as_deref()).collect();
         let uids: Vec<String> =
             reads.iter().filter_map(|r| r.note.as_ref().ok()?.uid.clone()).filter(|u| !own.contains(u.as_str())).collect();
-        for (uid, memo, other, revision, deleted) in db.sync_rows_by_uid(&uids)? {
-            if other != link.id {
-                snapshot.elsewhere.insert(uid, Elsewhere { memo, link: other, revision, deleted });
+        for u in db.sync_rows_by_uid(&uids)? {
+            if u.link != link.id {
+                let present = u.rel_path.as_deref().is_some_and(|rel| std::fs::symlink_metadata(Path::new(&u.dir).join(rel)).is_ok());
+                let e = Elsewhere { memo: u.memo, link: u.link, revision: u.synced_revision, deleted: u.deleted, present };
+                snapshot.elsewhere.insert(u.uid, e);
             }
         }
         if link.last_sync_at.is_none() {
@@ -636,8 +703,15 @@ impl Core {
                 .collect(),
             lang,
         };
+        // A note whose action failed gets none of the others of this pass (its file is never
+        // removed after its text could not be applied, say).
+        let mut failed: HashSet<i64> = HashSet::new();
         for action in &planned.actions {
+            if action.memo().is_some_and(|m| failed.contains(&m)) {
+                continue;
+            }
             if let Err(e) = pass.apply(action) {
+                failed.extend(action.memo());
                 let path = match action {
                     Action::Write { rel_path, .. }
                     | Action::Remove { rel_path, .. }
@@ -664,6 +738,8 @@ impl Core {
         db.set_sync_link_state(link.id, MemoSyncState::Active, 0, last_error.as_deref(), &errors)?;
         db.mark_link_synced(link.id, &crate::now_iso())?;
         if report.changed_notes() {
+            // The background loop takes this one for the sync's own: no full pass again for it.
+            self.inner.memo_sync.own_change();
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         }
         self.notify_report(&link, &report, lang);

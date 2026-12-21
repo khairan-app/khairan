@@ -265,6 +265,7 @@ static TABLE: &[(&str, &str)] = &[
     ("un fichier porte déjà ce nom", "a file already has this name"),
     ("impossible de renommer {}", "cannot rename {}"),
     ("impossible de supprimer {}", "cannot delete {}"),
+    ("le fichier a changé sur le disque pendant la synchronisation", "the file changed on disk during the sync"),
     ("ce dossier est déjà synchronisé", "this folder is already synced"),
     ("ce dossier est dans un dossier déjà synchronisé, ou en contient un", "this folder is inside a synced folder, or contains one"),
     ("un projet confidentiel ne peut pas être synchronisé", "a confidential project cannot be synced"),

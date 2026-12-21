@@ -57,9 +57,20 @@ pub(crate) struct SyncRow {
     pub conflict_at: Option<String>,
 }
 
-/// A synced note found by its stable id: the uid, the note, its link, its revision and whether
-/// it is in the trash ([`Db::sync_rows_by_uid`]).
-pub(crate) type UidRow = (String, i64, i64, i64, bool);
+/// A synced note found by its stable id ([`Db::sync_rows_by_uid`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UidRow {
+    pub uid: String,
+    pub memo: i64,
+    pub link: i64,
+    /// The revision it was synced at.
+    pub synced_revision: i64,
+    /// In the trash.
+    pub deleted: bool,
+    /// Its file, relative to its link's folder `dir`.
+    pub rel_path: Option<String>,
+    pub dir: String,
+}
 
 /// A note of a link's scope, as the sync reads it: never its body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,8 +281,7 @@ impl Db {
         })
     }
 
-    /// For each of `uids` that a synced note holds: the uid, the note, its link, its revision and
-    /// whether it is in the trash.
+    /// The synced notes holding one of `uids`, with where their file is.
     pub(crate) fn sync_rows_by_uid(&self, uids: &[String]) -> Result<Vec<UidRow>> {
         if uids.is_empty() {
             return Ok(Vec::new());
@@ -279,10 +289,21 @@ impl Db {
         let json = serde_json::to_string(uids)?;
         self.with(|c| {
             let mut st = c.prepare_cached(
-                "SELECT m.uid, s.memo_id, s.link_id, m.revision, m.deleted_at IS NOT NULL FROM memos m \
-                 JOIN memo_sync_files s ON s.memo_id = m.id WHERE m.uid IN (SELECT value FROM json_each(?1))",
+                "SELECT m.uid, s.memo_id, s.link_id, s.synced_revision, m.deleted_at IS NOT NULL, s.rel_path, l.dir FROM memos m \
+                 JOIN memo_sync_files s ON s.memo_id = m.id JOIN memo_sync_links l ON l.id = s.link_id \
+                 WHERE m.uid IN (SELECT value FROM json_each(?1))",
             )?;
-            let rows = st.query_map([json], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+            let rows = st.query_map([json], |r| {
+                Ok(UidRow {
+                    uid: r.get(0)?,
+                    memo: r.get(1)?,
+                    link: r.get(2)?,
+                    synced_revision: r.get(3)?,
+                    deleted: r.get(4)?,
+                    rel_path: r.get(5)?,
+                    dir: r.get(6)?,
+                })
+            })?;
             rows.collect()
         })
     }

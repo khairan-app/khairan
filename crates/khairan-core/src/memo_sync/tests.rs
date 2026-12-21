@@ -427,3 +427,182 @@ fn a_file_too_large_is_listed_and_left_alone() {
     assert_eq!(v.notes().len(), 2);
     assert_eq!(std::fs::metadata(v.root.join("Gros.md")).unwrap().len(), 2 * 1024 * 1024 + 10);
 }
+
+// ---------------------------------------------------------------- regressions found in review
+
+impl Vault {
+    /// A second project, « Héron », linked to a second folder next to the first, synced once.
+    fn second_link(&self) -> (i64, i64, PathBuf) {
+        let project = self.core.create_project("Héron").unwrap().project.id;
+        let root = self.root.parent().unwrap().join("Coffre2");
+        std::fs::create_dir_all(&root).unwrap();
+        let link = self.core.db().insert_sync_link(&root.to_string_lossy(), Some(project), None).unwrap();
+        self.core.reconcile_link(link, &Scope::All).unwrap();
+        (link, project, root)
+    }
+
+    fn project_notes(&self, project: i64) -> Vec<Memo> {
+        let f = MemoFilter { project_id: Some(project), limit: Some(200), ..Default::default() };
+        let mut v: Vec<Memo> = self.core.list_memo_summaries(&f).unwrap().memos.iter().map(|m| self.core.memo(m.id).unwrap()).collect();
+        v.sort_by_key(|m| m.id);
+        v
+    }
+}
+
+#[test]
+fn a_disk_edit_of_a_note_made_confidential_keeps_both_texts() {
+    let v = vault();
+    v.pass();
+    let id = v.by_title("Budget").id;
+    v.core.update_memo(id, MemoInput { body: Some("Version de Khairan.\n".into()), ..Default::default() }).unwrap();
+    v.core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    v.edit_body("Budget.md", "Version du disque.\n");
+    let r = v.pass();
+    assert_eq!(v.core.memo(id).unwrap().body, "Version de Khairan.\n", "the edit in Khairan is kept");
+    assert_eq!(r.conflicts.len(), 1, "{r:?}");
+    let copy = v.core.memo(r.conflicts[0].1).unwrap();
+    assert_eq!(copy.body, "Version du disque.\n", "the file's text is kept");
+    assert!(copy.confidential, "the copy of a confidential note is confidential");
+    // Neither the note nor its copy is in the folder.
+    assert_eq!(v.files(), vec!["Recette.md"]);
+    v.pass();
+    assert_eq!(v.files(), vec!["Recette.md"]);
+}
+
+#[test]
+fn a_file_copied_to_another_linked_folder_becomes_a_new_note() {
+    let v = vault();
+    v.pass();
+    let (link2, heron, root2) = v.second_link();
+    let id = v.by_title("Budget").id;
+    // The user copies the file to the other vault and edits the copy; the note is edited too.
+    let text = v.read("Budget.md");
+    std::fs::write(root2.join("Budget.md"), text.replace("Trois postes", "Copie modifiée")).unwrap();
+    v.core.update_memo(id, MemoInput { body: Some("Pas encore synchronisée.\n".into()), ..Default::default() }).unwrap();
+    for _ in 0..2 {
+        v.core.reconcile_link(link2, &Scope::All).unwrap();
+        v.pass();
+    }
+    let note = v.core.memo(id).unwrap();
+    assert_eq!((note.project_id, note.body.as_str()), (Some(v.project), "Pas encore synchronisée.\n"));
+    let copies = v.project_notes(heron);
+    assert_eq!(copies.len(), 1);
+    assert!(copies[0].body.starts_with("Copie modifiée"), "{:?}", copies[0].body);
+    // The copy has its own id, written into its file; both folders settle.
+    let in_file = parse_file(&std::fs::read(root2.join("Budget.md")).unwrap()).uid;
+    assert_eq!(in_file, Some(v.core.db().ensure_memo_uid(copies[0].id).unwrap()));
+    assert_ne!(in_file, Some(v.core.db().ensure_memo_uid(id).unwrap()));
+    assert_eq!(v.core.reconcile_link(link2, &Scope::All).unwrap().wrote, 0);
+    assert_eq!(v.pass().wrote, 0);
+}
+
+#[test]
+fn a_note_moved_to_another_link_keeps_its_old_file_when_edited_there() {
+    let v = vault();
+    v.pass();
+    let (link2, heron, root2) = v.second_link();
+    let id = v.by_title("Budget").id;
+    v.edit_body("Budget.md", "Modifié sur le disque, pas synchronisé.\n");
+    v.core.move_memo(id, None, Some(heron)).unwrap();
+    v.pass();
+    v.core.reconcile_link(link2, &Scope::All).unwrap();
+    v.pass();
+    // The note is written to the other folder; its old file stays and becomes a note of its own.
+    assert!(root2.join("Budget.md").exists());
+    assert!(v.read("Budget.md").ends_with("Modifié sur le disque, pas synchronisé.\n"));
+    assert_eq!(v.core.memo(id).unwrap().body, "Trois postes à revoir.\n");
+    let kept = v.by_title("Budget");
+    assert_ne!(kept.id, id);
+    assert_eq!(kept.body, "Modifié sur le disque, pas synchronisé.\n");
+}
+
+#[test]
+fn a_note_moved_to_another_link_unchanged_on_disk_moves_its_file() {
+    let v = vault();
+    v.pass();
+    let (link2, heron, root2) = v.second_link();
+    let id = v.by_title("Budget").id;
+    v.core.move_memo(id, None, Some(heron)).unwrap();
+    v.core.reconcile_link(link2, &Scope::All).unwrap();
+    v.pass();
+    assert!(root2.join("Budget.md").exists());
+    assert_eq!(v.files(), vec!["Recette.md"]);
+    assert_eq!(v.notes().len(), 1);
+}
+
+#[test]
+fn a_file_named_in_another_unicode_form_is_never_overwritten() {
+    let v = vault();
+    let nfd = "Cafe\u{301}.md";
+    v.put(nfd, "Le texte de quelqu'un.\n");
+    note(&v.core, "Café", "Le texte de Khairan.\n", v.project);
+    v.pass();
+    let notes = v.notes();
+    let theirs = notes.iter().find(|m| {
+        super::format::name_key(&m.title) == super::format::name_key("Café")
+            && v.core.memo(m.id).unwrap().body.starts_with("Le texte de quelqu'un")
+    });
+    assert!(theirs.is_some(), "the file became a note of its own: {:?}", notes.iter().map(|m| &m.title).collect::<Vec<_>>());
+    let bodies: Vec<String> = v.files().iter().map(|f| v.read(f)).collect();
+    assert!(bodies.iter().any(|b| b.ends_with("Le texte de quelqu'un.\n")));
+    assert!(bodies.iter().any(|b| b.ends_with("Le texte de Khairan.\n")));
+    // Settled: nothing trashed nor written at the next pass.
+    let r = v.pass();
+    assert_eq!((r.trashed, r.wrote), (0, 0), "{r:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_named_like_a_note_is_never_replaced() {
+    let v = vault();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("t.md"), "dehors").unwrap();
+    std::os::unix::fs::symlink(outside.path().join("t.md"), v.root.join("Budget.md")).unwrap();
+    v.pass();
+    assert!(std::fs::symlink_metadata(v.root.join("Budget.md")).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(outside.path().join("t.md")).unwrap(), "dehors");
+    // The note took another name.
+    assert!(v.read("Budget (2).md").ends_with("Trois postes à revoir.\n"));
+}
+
+#[test]
+fn a_synced_file_edited_within_the_clock_resolution_is_not_overwritten() {
+    let v = vault();
+    v.pass();
+    let id = v.by_title("Budget").id;
+    // Edited on disk with the same size and the same modification time (a coarse clock, or an
+    // edit while the pass runs): the walk sees nothing new.
+    let path = v.root.join("Budget.md");
+    let before = std::fs::metadata(&path).unwrap();
+    let text = v.read("Budget.md").replace("Trois postes à revoir.", "Douze postes à revoir.");
+    std::fs::write(&path, &text).unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(before.modified().unwrap()).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), before.len());
+    v.core.update_memo(id, MemoInput { body: Some("Version de Khairan.\n".into()), ..Default::default() }).unwrap();
+    let r = v.pass();
+    assert_eq!(r.conflicts.len(), 1, "{r:?}");
+    assert_eq!(v.core.memo(r.conflicts[0].1).unwrap().body, "Douze postes à revoir.\n");
+    assert_eq!(v.core.memo(id).unwrap().body, "Version de Khairan.\n");
+}
+
+#[test]
+fn a_case_only_rename_in_khairan_sticks() {
+    let v = vault();
+    v.pass();
+    let id = v.by_title("Budget").id;
+    v.core.update_memo(id, MemoInput { title: Some("budget".into()), ..Default::default() }).unwrap();
+    v.pass();
+    assert!(v.link_row().file_errors.is_empty(), "{:?}", v.link_row().file_errors);
+    v.pass();
+    assert_eq!(v.core.memo(id).unwrap().title, "budget");
+    assert_eq!(v.files(), vec!["Recette.md", "budget.md"]);
+}
+
+#[test]
+fn a_leftover_temporary_file_is_removed_at_the_next_pass() {
+    let v = vault();
+    v.pass();
+    v.put(".Budget.md.khairan-tmp", "à moitié écrit");
+    v.pass();
+    assert!(!v.root.join(".Budget.md.khairan-tmp").exists());
+}

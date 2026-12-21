@@ -83,22 +83,33 @@ pub(crate) fn parse_file(bytes: &[u8]) -> DiskNote {
         }
         if let Some((key, val)) = key_value(line) {
             let owned = match key.as_str() {
-                "khairan_id" => {
-                    n.uid = valid_uid(val);
-                    true
-                }
+                // The first valid id is the file's; another valid one is dropped (a file has one
+                // id), an invalid one kept as a comment (its text is not lost, and the key stays
+                // single).
+                "khairan_id" => match valid_uid(val) {
+                    Some(u) => {
+                        n.uid.get_or_insert(u);
+                        true
+                    }
+                    None if val.is_empty() => true,
+                    None => {
+                        n.extras.push(format!("# {line}"));
+                        true
+                    }
+                },
                 "title" => {
                     n.title = Some(unquote(val));
                     true
                 }
-                "created" => {
-                    n.created = parse_date_to_rfc3339(&unquote(val));
-                    true
-                }
-                "updated" => {
-                    n.updated = parse_date_to_rfc3339(&unquote(val));
-                    true
-                }
+                // A date that does not parse stays as written (and Khairan writes none over it).
+                "created" | "updated" => match parse_date_to_rfc3339(&unquote(val)) {
+                    Some(d) => {
+                        let slot = if key == "created" { &mut n.created } else { &mut n.updated };
+                        slot.get_or_insert(d);
+                        true
+                    }
+                    None => false,
+                },
                 "tags" if !val.is_empty() => {
                     n.tags.extend(parse_inline_tags(val));
                     true
@@ -159,6 +170,11 @@ pub(crate) struct RenderInput<'a> {
     pub body: &'a str,
 }
 
+/// Whether the kept lines `extras` hold the top-level key `key`.
+fn has_key(extras: &str, key: &str) -> bool {
+    extras.lines().any(|l| key_value(l).is_some_and(|(k, _)| k == key))
+}
+
 /// The file of a note: the owned keys first, then the kept lines, then the body as stored.
 pub(crate) fn render_file(r: &RenderInput<'_>) -> String {
     let mut out = String::with_capacity(r.body.len() + 256);
@@ -167,7 +183,12 @@ pub(crate) fn render_file(r: &RenderInput<'_>) -> String {
     if r.title_key {
         out.push_str(&format!("title: {}\n", yaml(r.title)));
     }
-    out.push_str(&format!("created: {}\nupdated: {}\n", r.created, r.updated));
+    // A date the file holds and that does not parse is kept among its other lines instead.
+    for (key, value) in [("created", r.created), ("updated", r.updated)] {
+        if !has_key(r.extras, key) {
+            out.push_str(&format!("{key}: {value}\n"));
+        }
+    }
     if !r.tags.is_empty() {
         out.push_str("tags:\n");
         for t in r.tags {
@@ -184,9 +205,10 @@ pub(crate) fn render_file(r: &RenderInput<'_>) -> String {
     out
 }
 
-/// `text` with `khairan_id: <uid>` as the first line of its front matter (an invalid one already
-/// there replaced), or a new front matter holding only it on top; nothing else changes (its line
-/// ends are followed).
+/// `text` with `khairan_id: <uid>` as the first line of its front matter, or a new front matter
+/// holding only it on top. Any other id line goes: an invalid one is kept as a comment (as
+/// [`parse_file`] reads it), a valid one dropped (a file has one id, the first valid one).
+/// Nothing else changes (its line ends are followed).
 pub(crate) fn insert_uid(text: &str, uid: &str) -> String {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let (bom, rest) = match text.strip_prefix('\u{FEFF}') {
@@ -197,25 +219,41 @@ pub(crate) fn insert_uid(text: &str, uid: &str) -> String {
     let Some((lines, _)) = front_matter(rest) else {
         return format!("{bom}---{nl}{line}---{nl}{rest}");
     };
-    // An id line already there (not a valid one: the caller would have used it) takes the new one.
-    let mut offset = rest.find('\n').map_or(rest.len(), |i| i + 1);
+    let first = rest.find('\n').map_or(rest.len(), |i| i + 1);
+    let mut out = format!("{bom}{}{line}", &rest[..first]);
+    let mut offset = first;
     for l in &lines {
         let raw_len = rest[offset..].find('\n').map_or(rest.len() - offset, |i| i + 1);
-        if key_value(l).is_some_and(|(k, _)| k == "khairan_id") {
-            return format!("{bom}{}{line}{}", &rest[..offset], &rest[offset + raw_len..]);
+        let raw = &rest[offset..offset + raw_len];
+        match key_value(l) {
+            Some((k, v)) if k == "khairan_id" => {
+                if !v.is_empty() && valid_uid(v).is_none() {
+                    out.push_str("# ");
+                    out.push_str(raw);
+                }
+            }
+            _ => out.push_str(raw),
         }
         offset += raw_len;
     }
-    let first = rest.find('\n').map_or(rest.len(), |i| i + 1);
-    format!("{bom}{}{line}{}", &rest[..first], &rest[first..])
+    out.push_str(&rest[offset..]);
+    out
+}
+
+/// How a file system that ignores case and Unicode forms (macOS, Windows) compares a name: NFC,
+/// lowercase.
+pub(crate) fn name_key(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    name.nfc().collect::<String>().to_lowercase()
 }
 
 /// The file name of a note: its title (else what names it in the lists) made safe, `.md`, distinct
 /// from `taken` (lowercase names: macOS and Windows compare without case); `note.md` when nothing
 /// is left of it.
 pub(crate) fn note_file_name(title: &str, display_title: &str, taken: &mut HashSet<String>) -> String {
+    use unicode_normalization::UnicodeNormalization;
     let base = if title.trim().is_empty() { display_title } else { title };
-    let safe = safe_title(base);
+    let safe = safe_title(&base.nfc().collect::<String>());
     let safe = if safe.is_empty() { "note".to_string() } else { safe };
     distinct(&format!("{safe}.md"), taken)
 }

@@ -41,9 +41,9 @@ fn hidden(name: &str) -> bool {
 pub(crate) fn walk(root: &Path) -> DiskView {
     match std::fs::symlink_metadata(root) {
         Ok(m) if m.is_dir() => {}
-        _ => return DiskView { stats: Vec::new(), complete: false, root_missing: true },
+        _ => return DiskView { root_missing: true, ..DiskView::default() },
     }
-    let mut view = DiskView { stats: Vec::new(), complete: true, root_missing: false };
+    let mut view = DiskView { complete: true, ..DiskView::default() };
     let mut folders = 0usize;
     // (folder, its path from the root, its depth)
     let mut stack: Vec<(PathBuf, String, usize)> = vec![(root.to_path_buf(), String::new(), 0)];
@@ -55,7 +55,7 @@ pub(crate) fn walk(root: &Path) -> DiskView {
         }
         let entries = match std::fs::read_dir(&dir) {
             Ok(e) => e,
-            Err(_) if depth == 0 => return DiskView { stats: Vec::new(), complete: false, root_missing: true },
+            Err(_) if depth == 0 => return DiskView { root_missing: true, ..DiskView::default() },
             Err(_) => {
                 view.complete = false;
                 continue;
@@ -68,6 +68,10 @@ pub(crate) fn walk(root: &Path) -> DiskView {
             };
             let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
             if hidden(&name) {
+                // A temporary file of a write that never ended (a crash): removed at the pass.
+                if name.ends_with(TMP_SUFFIX) && entry.file_type().is_ok_and(|k| k.is_file()) {
+                    view.leftovers.push(if rel.is_empty() { name } else { format!("{rel}/{name}") });
+                }
                 continue;
             }
             let Ok(kind) = entry.file_type() else {
@@ -162,36 +166,159 @@ pub(crate) fn read_raw(root: &Path, rel: &str) -> Result<Vec<u8>> {
     crate::inbound::bytes::read_bounded_file(&root.join(confined(rel)?), MAX_RAW_NOTE_BYTES)
 }
 
+/// What [`write_atomic`] may write over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Expect<'a> {
+    /// Nothing: a file already at that name (one the walk did not see, made since, a symbolic
+    /// link, the same name in another case or Unicode form) is never written over.
+    New,
+    /// The file Khairan last synced, still with this SHA-256 (else it changed since it was read).
+    Sha(&'a str),
+}
+
+/// Why [`write_atomic`] wrote nothing, for the caller to choose another name or keep both texts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriteRefused {
+    /// [`Expect::New`] and something is at that name.
+    Taken,
+    /// [`Expect::Sha`] and the file is not what was synced any more.
+    Changed,
+}
+
+impl std::fmt::Display for WriteRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            WriteRefused::Taken => "un fichier porte déjà ce nom",
+            WriteRefused::Changed => "le fichier a changé sur le disque pendant la synchronisation",
+        })
+    }
+}
+
+impl std::error::Error for WriteRefused {}
+
+/// The refusal of a [`write_atomic`], if that is why it failed.
+pub(crate) fn refused(e: &anyhow::Error) -> Option<WriteRefused> {
+    e.downcast_ref::<WriteRefused>().copied()
+}
+
+/// Puts the written temporary file `tmp` at `path` when nothing is there: a hard link, which the
+/// system refuses when the name is taken (in any case or Unicode form the folder's file system
+/// treats as the same), then the temporary name removed. A file system without hard links falls
+/// back to a check then a rename.
+fn put_new(tmp: &Path, path: &Path) -> Result<()> {
+    match std::fs::hard_link(tmp, path) {
+        Ok(()) => {
+            // A failure leaves a second name of the same file, removed at the next pass.
+            let _ = std::fs::remove_file(tmp);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(WriteRefused::Taken.into()),
+        Err(_) => {
+            if std::fs::symlink_metadata(path).is_ok() {
+                return Err(WriteRefused::Taken.into());
+            }
+            std::fs::rename(tmp, path).with_context(|| format!("impossible d'écrire {}", path.display()))
+        }
+    }
+}
+
 /// Writes `text` to the file `rel` of `root` atomically: a hidden temporary file next to it, then
-/// renamed over it, but only if `still_public()` says the note may still be written when the
-/// rename comes (otherwise the temporary file is removed and nothing is written). Returns the
-/// written file's stat.
+/// put in its place. `still_public()` is asked before anything is written and again just before
+/// the file is put in place (a note that became confidential meanwhile writes nothing). `expect`
+/// says what may be there: nothing ([`Expect::New`]), or the file last synced, checked by its
+/// SHA-256 right before ([`Expect::Sha`]; a file gone since counts as nothing). A file written
+/// over is flushed to the disk first, so that a crash never leaves it empty. Returns the written
+/// file's stat.
 ///
 /// # Errors
 ///
-/// A path outside the folder, a parent that is a symbolic link, an I/O error, and a note that
-/// became confidential.
-pub(crate) fn write_atomic(root: &Path, rel: &str, text: &str, still_public: impl Fn() -> bool) -> Result<DiskStat> {
+/// A path outside the folder, a parent that is a symbolic link, an I/O error, a note that became
+/// confidential, and [`WriteRefused`].
+pub(crate) fn write_atomic(root: &Path, rel: &str, text: &str, expect: Expect<'_>, still_public: impl Fn() -> bool) -> Result<DiskStat> {
+    if !still_public() {
+        bail!("note confidentielle : fichier non écrit");
+    }
     let path = confined_parent(root, rel)?;
     let name = path.file_name().and_then(|n| n.to_str()).context("chemin du fichier invalide")?;
     let tmp = path.with_file_name(format!(".{name}{TMP_SUFFIX}"));
-    std::fs::write(&tmp, text.as_bytes()).with_context(|| format!("impossible d'écrire {}", tmp.display()))?;
-    if !still_public() {
+    let replacing = matches!(expect, Expect::Sha(_)) && std::fs::symlink_metadata(&path).is_ok();
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        if replacing {
+            f.sync_all()?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
-        bail!("note confidentielle : fichier non écrit");
+        return Err(e).with_context(|| format!("impossible d'écrire {}", tmp.display()));
     }
-    if let Err(e) = std::fs::rename(&tmp, &path) {
+    let put = (|| -> Result<()> {
+        if !still_public() {
+            bail!("note confidentielle : fichier non écrit");
+        }
+        match expect {
+            Expect::Sha(sha) => match std::fs::symlink_metadata(&path) {
+                Err(_) => put_new(&tmp, &path),
+                Ok(m) if !m.is_file() => Err(WriteRefused::Taken.into()),
+                Ok(_) => {
+                    let now = crate::inbound::bytes::read_bounded_file(&path, MAX_RAW_NOTE_BYTES);
+                    if !now.is_ok_and(|b| sha256_hex(&b) == sha) {
+                        return Err(WriteRefused::Changed.into());
+                    }
+                    std::fs::rename(&tmp, &path).with_context(|| format!("impossible d'écrire {}", path.display()))
+                }
+            },
+            Expect::New => put_new(&tmp, &path),
+        }
+    })();
+    if let Err(e) = put {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e).with_context(|| format!("impossible d'écrire {}", path.display()));
+        return Err(e);
     }
     stat_of(rel, &path)
 }
 
-/// Renames the file `from` of `root` to `to` (parent folders created). Refused when `to` exists.
+/// Removes the temporary files `leftovers` (relative to `root`) that a write interrupted by a
+/// crash left: only Khairan's own (`.<name>.khairan-tmp`), never followed through a link.
+pub(crate) fn remove_leftovers(root: &Path, leftovers: &[String]) {
+    for rel in leftovers {
+        let name = rel.rsplit_once('/').map_or(rel.as_str(), |(_, n)| n);
+        if !(name.starts_with('.') && name.ends_with(TMP_SUFFIX)) || rel.split('/').any(|seg| seg == ".." || seg.is_empty()) {
+            continue;
+        }
+        let path = root.join(rel);
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// Whether `a` and `b` name the same file (a name in another case on a file system that ignores
+/// case): the same device and inode on Unix, the same canonical path elsewhere.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+    }
+}
+
+/// Renames the file `from` of `root` to `to` (parent folders created). Refused when another file
+/// is at `to`; a change of case only (the same file on macOS and Windows) is a rename.
 pub(crate) fn move_file(root: &Path, from: &str, to: &str) -> Result<DiskStat> {
     let src = root.join(confined(from)?);
     let dest = confined_parent(root, to)?;
-    if std::fs::symlink_metadata(&dest).is_ok() {
+    if std::fs::symlink_metadata(&dest).is_ok() && !same_file(&src, &dest) {
         bail!("un fichier porte déjà ce nom");
     }
     std::fs::rename(&src, &dest).with_context(|| format!("impossible de renommer {}", src.display()))?;
@@ -326,28 +453,28 @@ mod tests {
     #[test]
     fn write_atomic_leaves_no_temp_file() {
         let d = tmp();
-        let st = write_atomic(d.path(), "Lectures/Dune.md", "---\nkhairan_id: x\n---\nTexte", || true).unwrap();
+        let st = write_atomic(d.path(), "Lectures/Dune.md", "---\nkhairan_id: x\n---\nTexte", Expect::New, || true).unwrap();
         assert_eq!(st.rel_path, "Lectures/Dune.md");
         assert_eq!(std::fs::read_to_string(d.path().join("Lectures/Dune.md")).unwrap(), "---\nkhairan_id: x\n---\nTexte");
         let names: Vec<String> =
             std::fs::read_dir(d.path().join("Lectures")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names, vec!["Dune.md"]);
-        assert!(write_atomic(d.path(), "../dehors.md", "x", || true).is_err());
-        assert!(write_atomic(d.path(), "/tmp/x.md", "x", || true).is_err());
-        assert!(write_atomic(d.path(), ".obsidian/x.md", "x", || true).is_err());
+        assert!(write_atomic(d.path(), "../dehors.md", "x", Expect::New, || true).is_err());
+        assert!(write_atomic(d.path(), "/tmp/x.md", "x", Expect::New, || true).is_err());
+        assert!(write_atomic(d.path(), ".obsidian/x.md", "x", Expect::New, || true).is_err());
     }
 
     #[test]
     fn write_atomic_does_not_rename_once_the_note_is_secret() {
         let d = tmp();
         put(d.path(), "Budget.md", "ancien");
-        let err = write_atomic(d.path(), "Budget.md", "nouveau", || false).unwrap_err();
+        let err = write_atomic(d.path(), "Budget.md", "nouveau", Expect::Sha(&sha256_hex(b"ancien")), || false).unwrap_err();
         assert_eq!(err.to_string(), "note confidentielle : fichier non écrit");
         assert_eq!(std::fs::read_to_string(d.path().join("Budget.md")).unwrap(), "ancien");
         let names: Vec<String> =
             std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names, vec!["Budget.md"]);
-        assert!(write_atomic(d.path(), "Neuf.md", "x", || false).is_err());
+        assert!(write_atomic(d.path(), "Neuf.md", "x", Expect::New, || false).is_err());
         assert!(!d.path().join("Neuf.md").exists());
     }
 
@@ -357,8 +484,81 @@ mod tests {
         let d = tmp();
         let outside = tmp();
         std::os::unix::fs::symlink(outside.path(), d.path().join("Lien")).unwrap();
-        assert!(write_atomic(d.path(), "Lien/x.md", "x", || true).is_err());
+        assert!(write_atomic(d.path(), "Lien/x.md", "x", Expect::New, || true).is_err());
         assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_one_already_there() {
+        let d = tmp();
+        put(d.path(), "Budget.md", "le texte de quelqu'un");
+        let err = write_atomic(d.path(), "Budget.md", "nouveau", Expect::New, || true).unwrap_err();
+        assert_eq!(refused(&err), Some(WriteRefused::Taken));
+        assert_eq!(std::fs::read_to_string(d.path().join("Budget.md")).unwrap(), "le texte de quelqu'un");
+        // The same name in another case, on a file system that ignores case, is the same file.
+        if d.path().join("budget.md").exists() {
+            let err = write_atomic(d.path(), "budget.md", "nouveau", Expect::New, || true).unwrap_err();
+            assert_eq!(refused(&err), Some(WriteRefused::Taken));
+        }
+        let names: Vec<String> =
+            std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["Budget.md"], "no temporary file left");
+    }
+
+    #[test]
+    fn a_synced_file_changed_since_it_was_read_is_not_written_over() {
+        let d = tmp();
+        put(d.path(), "Budget.md", "synchronisé");
+        let synced = sha256_hex("synchronisé".as_bytes());
+        put(d.path(), "Budget.md", "modifié à l'instant");
+        let err = write_atomic(d.path(), "Budget.md", "Khairan", Expect::Sha(&synced), || true).unwrap_err();
+        assert_eq!(refused(&err), Some(WriteRefused::Changed));
+        assert_eq!(std::fs::read_to_string(d.path().join("Budget.md")).unwrap(), "modifié à l'instant");
+        // Still what was synced: written over.
+        let now = sha256_hex("modifié à l'instant".as_bytes());
+        write_atomic(d.path(), "Budget.md", "Khairan", Expect::Sha(&now), || true).unwrap();
+        assert_eq!(std::fs::read_to_string(d.path().join("Budget.md")).unwrap(), "Khairan");
+    }
+
+    #[test]
+    fn a_confidential_note_never_reaches_a_temporary_file() {
+        let d = tmp();
+        let tmp_file = d.path().join(format!(".Secret.md{TMP_SUFFIX}"));
+        let asked = std::cell::Cell::new(0);
+        let err = write_atomic(d.path(), "Secret.md", "confidentiel", Expect::New, || {
+            asked.set(asked.get() + 1);
+            assert!(!tmp_file.exists(), "asked before anything is written");
+            false
+        })
+        .unwrap_err();
+        assert_eq!(err.to_string(), "note confidentielle : fichier non écrit");
+        assert_eq!(asked.get(), 1);
+        assert!(std::fs::read_dir(d.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn leftover_temporary_files_are_found_and_removed() {
+        let d = tmp();
+        put(d.path(), "Budget.md", "x");
+        put(d.path(), &format!("Lectures/.Dune.md{TMP_SUFFIX}"), "moitié");
+        put(d.path(), ".obsidian/workspace.json", "{}");
+        let v = walk(d.path());
+        assert_eq!(v.leftovers, vec![format!("Lectures/.Dune.md{TMP_SUFFIX}")]);
+        remove_leftovers(d.path(), &v.leftovers);
+        remove_leftovers(d.path(), &["../.x.khairan-tmp".to_string(), "Budget.md".to_string()]);
+        assert!(!d.path().join(format!("Lectures/.Dune.md{TMP_SUFFIX}")).exists());
+        assert!(d.path().join("Budget.md").exists() && d.path().join(".obsidian/workspace.json").exists());
+    }
+
+    #[test]
+    fn a_case_only_rename_is_a_rename() {
+        let d = tmp();
+        put(d.path(), "Budget.md", "b");
+        let st = move_file(d.path(), "Budget.md", "budget.md").unwrap();
+        assert_eq!(st.rel_path, "budget.md");
+        let names: Vec<String> =
+            std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["budget.md"]);
     }
 
     #[test]

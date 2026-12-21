@@ -30,8 +30,16 @@ pub(crate) struct SyncQueue {
     notes: Mutex<HashMap<i64, (Instant, Instant)>>,
     /// Links to check in full.
     all: Mutex<HashSet<i64>>,
-    /// Every link to check in full.
-    every: AtomicBool,
+    /// Every link to check in full, after changes to many notes at once: the first and the last
+    /// of them (a burst makes one full pass, [`WRITE_DEBOUNCE`] after the last).
+    every: Mutex<Option<(Instant, Instant)>>,
+    /// Every link to check in full now (the start, events missed).
+    every_now: AtomicBool,
+    /// Changes to many notes the sync made itself, not seen by the loop yet: they start no pass.
+    own: Mutex<usize>,
+    /// Full passes run (tests).
+    #[cfg(test)]
+    pub(crate) full_passes: std::sync::atomic::AtomicUsize,
     pub(crate) wake: Notify,
 }
 
@@ -49,48 +57,93 @@ impl SyncQueue {
         self.wake.notify_one();
     }
 
-    /// Every link is to be checked in full (many notes changed at once, events missed).
+    /// Many notes changed at once (a project made confidential, merged or deleted…): every link
+    /// is checked in full once the burst is over.
     pub(crate) fn all_dirty(&self) {
-        self.every.store(true, Ordering::SeqCst);
+        let now = Instant::now();
+        let mut every = self.every.lock().unwrap_or_else(|e| e.into_inner());
+        *every = Some(every.map_or((now, now), |(first, _)| (first, now)));
+        drop(every);
         self.wake.notify_one();
     }
 
-    /// When the next note is due: [`WRITE_DEBOUNCE`] after its last save, or
-    /// [`WRITE_MAX_DELAY`] after its first. Now when a link waits for a full check.
-    fn next_due(&self) -> Option<Instant> {
-        if self.every.load(Ordering::SeqCst) || !self.all.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
-            return Some(Instant::now());
-        }
-        let notes = self.notes.lock().unwrap_or_else(|e| e.into_inner());
-        notes.values().map(|&(first, last)| (last + WRITE_DEBOUNCE).min(first + WRITE_MAX_DELAY)).min()
+    /// Every link is to be checked in full now.
+    fn all_dirty_now(&self) {
+        self.every_now.store(true, Ordering::SeqCst);
+        self.wake.notify_one();
     }
 
-    /// Takes the work due at `now` (every note when `flush`): the notes, the links to check in
+    /// The sync is about to tell that it changed many notes: that change starts no pass.
+    pub(crate) fn own_change(&self) {
+        *self.own.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    }
+
+    /// When the next work is due: a note [`WRITE_DEBOUNCE`] after its last save or
+    /// [`WRITE_MAX_DELAY`] after its first, the full passes after many changes likewise; now for
+    /// a link to check in full.
+    fn next_due(&self) -> Option<Instant> {
+        if self.every_now.load(Ordering::SeqCst) || !self.all.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+            return Some(Instant::now());
+        }
+        let due = |(first, last): (Instant, Instant)| (last + WRITE_DEBOUNCE).min(first + WRITE_MAX_DELAY);
+        let every = self.every.lock().unwrap_or_else(|e| e.into_inner()).map(due);
+        let notes = self.notes.lock().unwrap_or_else(|e| e.into_inner());
+        notes.values().copied().map(due).chain(every).min()
+    }
+
+    /// Takes the work due at `now` (all of it when `flush`): the notes, the links to check in
     /// full, and whether every link is.
     fn take_due(&self, now: Instant, flush: bool) -> (Vec<i64>, HashSet<i64>, bool) {
+        let is_due = |first: Instant, last: Instant| flush || now >= last + WRITE_DEBOUNCE || now >= first + WRITE_MAX_DELAY;
         let mut notes = self.notes.lock().unwrap_or_else(|e| e.into_inner());
-        let due: Vec<i64> = notes
-            .iter()
-            .filter(|(_, (first, last))| flush || now >= *last + WRITE_DEBOUNCE || now >= *first + WRITE_MAX_DELAY)
-            .map(|(id, _)| *id)
-            .collect();
+        let due: Vec<i64> = notes.iter().filter(|(_, (first, last))| is_due(*first, *last)).map(|(id, _)| *id).collect();
         for id in &due {
             notes.remove(id);
         }
         drop(notes);
         let links = std::mem::take(&mut *self.all.lock().unwrap_or_else(|e| e.into_inner()));
-        (due, links, self.every.swap(false, Ordering::SeqCst))
+        let mut every = self.every.lock().unwrap_or_else(|e| e.into_inner());
+        let every_due = every.is_some_and(|(first, last)| is_due(first, last));
+        if every_due {
+            *every = None;
+        }
+        drop(every);
+        (due, links, self.every_now.swap(false, Ordering::SeqCst) || every_due)
     }
 
     fn on_event(&self, e: &CoreEvent) {
-        match e {
-            CoreEvent::Memos(c) => match c.id {
+        // Only notes matter: a meeting or a project made confidential, merged or deleted that
+        // changes notes says so with `steno://memos` (several notes).
+        if let CoreEvent::Memos(c) = e {
+            match c.id {
                 Some(id) => self.note_changed(id),
+                None if self.take_own() => {}
                 None => self.all_dirty(),
-            },
-            CoreEvent::MeetingsChanged => self.all_dirty(),
-            _ => {}
+            }
         }
+    }
+
+    /// Counts a full pass (tests).
+    #[cfg(test)]
+    fn count_full_pass(&self) {
+        self.full_passes.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[cfg(not(test))]
+    fn count_full_pass(&self) {}
+
+    /// Whether a change to many notes is the sync's own (then counted as seen).
+    fn take_own(&self) -> bool {
+        let mut own = self.own.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = *own > 0;
+        *own = own.saturating_sub(1);
+        mine
+    }
+
+    /// Events were missed: whatever they were, every link is checked now.
+    fn lagged(&self) {
+        *self.own.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+        self.all_dirty_now();
     }
 }
 
@@ -112,6 +165,7 @@ fn run_passes(core: &Core, notes: &[i64], links: &HashSet<i64>, every: bool) -> 
         v
     };
     for &link in &full {
+        core.inner.memo_sync.count_full_pass();
         if let Err(e) = core.reconcile_link(link, &Scope::All) {
             tracing::warn!(link, "notes sync: {e:#}");
         }
@@ -182,7 +236,7 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
                 e = events.recv() => {
                     match e {
                         Ok(e) => inner.memo_sync.on_event(&e),
-                        Err(RecvError::Lagged(_)) => inner.memo_sync.all_dirty(),
+                        Err(RecvError::Lagged(_)) => inner.memo_sync.lagged(),
                         Err(RecvError::Closed) => return,
                     }
                     continue;
@@ -195,7 +249,7 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
                     continue;
                 }
                 started = true;
-                inner.memo_sync.all_dirty();
+                inner.memo_sync.all_dirty_now();
             }
             if !inner.owns_heartbeat.load(Ordering::SeqCst) {
                 // The queue stays: the notes are written once this process owns the heartbeat.

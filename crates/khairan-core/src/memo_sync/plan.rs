@@ -8,7 +8,7 @@
 //! unreadable sub-folder, root gone) never trashes anything, and neither does a pass that sees
 //! many files disappear at once (the link pauses and asks).
 
-use super::format::{DiskNote, folder_dir_name, note_file_name};
+use super::format::{DiskNote, folder_dir_name, name_key, note_file_name};
 use crate::db::memo_sync::{LinkRow, ScopeNote, SyncRow};
 use crate::model::{MemoFolder, MemoSyncFileError, MemoSyncState};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -37,6 +37,8 @@ pub(crate) struct DiskView {
     pub complete: bool,
     /// The folder is gone or is not a folder.
     pub root_missing: bool,
+    /// Temporary files of writes a crash interrupted (`.<name>.khairan-tmp`), removed at the pass.
+    pub leftovers: Vec<String>,
 }
 
 /// A file read for a pass.
@@ -49,13 +51,31 @@ pub(crate) struct ReadFile {
     pub note: Result<DiskNote, String>,
 }
 
-/// A synced note of another link whose id a file of this one holds (moved between linked folders).
+impl ReadFile {
+    /// What the plan needs of it (its hash, its id, whether it could be read), without its text:
+    /// a pass keeps thousands of files in hand, and reads again the few it applies.
+    pub(crate) fn light(mut self) -> ReadFile {
+        if let Ok(n) = &mut self.note {
+            n.body = String::new();
+            n.extras = Vec::new();
+            n.tags = Vec::new();
+            n.title = None;
+        }
+        self
+    }
+}
+
+/// A synced note of another link whose id a file of this one holds: moved between linked folders
+/// when its file there is gone, a copy of it otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Elsewhere {
     pub memo: i64,
     pub link: i64,
+    /// The revision it was synced at there.
     pub revision: i64,
     pub deleted: bool,
+    /// Its file in the other folder is still there.
+    pub present: bool,
 }
 
 /// What the database holds for a link, read before the disk.
@@ -113,6 +133,25 @@ pub(crate) enum Action {
     MoveNote { memo: i64, dir: String },
     /// Write the note's id into its file (nothing else changes).
     WriteId { memo: i64, rel_path: String },
+}
+
+impl Action {
+    /// The note it is about (`None` for a new file).
+    pub(crate) fn memo(&self) -> Option<i64> {
+        match self {
+            Action::Import { .. } => None,
+            Action::Write { memo, .. }
+            | Action::Move { memo, .. }
+            | Action::Remove { memo, .. }
+            | Action::Adopt { memo, .. }
+            | Action::ApplyDisk { memo, .. }
+            | Action::Conflict { memo, .. }
+            | Action::Trash { memo }
+            | Action::Restore { memo, .. }
+            | Action::MoveNote { memo, .. }
+            | Action::WriteId { memo, .. } => Some(*memo),
+        }
+    }
 }
 
 /// The outcome of [`plan`].
@@ -208,19 +247,19 @@ fn folder_dirs(s: &Snapshot, d: &DiskView) -> HashMap<Option<i64>, String> {
         // The disk folders directly under `base`.
         let mut under: Vec<&str> = existing.iter().filter(|e| dir_of(e) == base).map(|e| file_name_of(e)).collect();
         under.sort_unstable();
-        let mut taken: HashSet<String> = under.iter().map(|n| n.to_lowercase()).collect();
+        let mut taken: HashSet<String> = under.iter().map(|n| name_key(n)).collect();
         let mut used: HashSet<String> = HashSet::new();
         let mut pending = Vec::new();
         for f in list {
-            let safe = crate::export::vault::safe_title(&f.name).to_lowercase();
+            let safe = name_key(&crate::export::vault::safe_title(&f.name));
             let matched = under.iter().find(|n| {
-                let key = n.to_lowercase();
+                let key = name_key(n);
                 !used.contains(&key)
-                    && (crate::core::imported_folder_name(n).is_some_and(|m| m.to_lowercase() == f.name.to_lowercase()) || key == safe)
+                    && (crate::core::imported_folder_name(n).is_some_and(|m| name_key(&m) == name_key(&f.name)) || key == safe)
             });
             match matched {
                 Some(n) => {
-                    used.insert(n.to_lowercase());
+                    used.insert(name_key(n));
                     out.insert(Some(f.id), join(&base, n));
                     queue.push(Some(f.id));
                 }
@@ -243,7 +282,7 @@ fn expected_paths(s: &Snapshot, d: &DiskView, dirs: &HashMap<Option<i64>, String
     let rows: HashMap<i64, &SyncRow> = s.rows.iter().map(|r| (r.memo_id, r)).collect();
     let mut taken: HashMap<String, HashSet<String>> = HashMap::new();
     for p in d.stats.iter().map(|st| st.rel_path.as_str()).chain(s.rows.iter().filter_map(|r| r.rel_path.as_deref())) {
-        taken.entry(dir_of(p).to_string()).or_default().insert(file_name_of(p).to_lowercase());
+        taken.entry(name_key(dir_of(p))).or_default().insert(name_key(file_name_of(p)));
     }
     let mut notes: Vec<&ScopeNote> = s.notes.iter().filter(|n| !n.deleted && !n.secret).collect();
     notes.sort_by_key(|n| n.id);
@@ -261,22 +300,19 @@ fn expected_paths(s: &Snapshot, d: &DiskView, dirs: &HashMap<Option<i64>, String
     }
     let mut fresh = Vec::new();
     for (n, dir) in later {
-        let names = taken.entry(dir.clone()).or_default();
+        let names = taken.entry(name_key(&dir)).or_default();
         match rows.get(&n.id).and_then(|r| Some((r, r.rel_path.as_deref()?))) {
-            Some((r, rel)) if r.synced_title == n.title && !names.contains(&file_name_of(rel).to_lowercase()) => {
-                names.insert(file_name_of(rel).to_lowercase());
+            Some((r, rel)) if r.synced_title == n.title && !names.contains(&name_key(file_name_of(rel))) => {
+                names.insert(name_key(file_name_of(rel)));
                 out.insert(n.id, join(&dir, file_name_of(rel)));
             }
             _ => fresh.push((n, dir)),
         }
     }
     for (n, dir) in fresh {
-        let names = taken.entry(dir.clone()).or_default();
-        let own = rows
-            .get(&n.id)
-            .and_then(|r| r.rel_path.as_deref())
-            .filter(|rel| dir_of(rel) == dir)
-            .map(|rel| file_name_of(rel).to_lowercase());
+        let names = taken.entry(name_key(&dir)).or_default();
+        let own =
+            rows.get(&n.id).and_then(|r| r.rel_path.as_deref()).filter(|rel| dir_of(rel) == dir).map(|rel| name_key(file_name_of(rel)));
         if let Some(own) = &own {
             names.remove(own);
         }
@@ -440,7 +476,10 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
                 }
                 if n.secret {
                     if disk_changed || disk_moved {
-                        p.actions.push(Action::ApplyDisk { memo: id, rel_path: path.to_string(), base_revision: n.revision });
+                        // Made on the synced revision: an edit in Khairan since makes it a conflict
+                        // (both texts kept), never a text lost. The file goes only once applied.
+                        let base_revision = if disk_changed { row.synced_revision } else { n.revision };
+                        p.actions.push(Action::ApplyDisk { memo: id, rel_path: path.to_string(), base_revision });
                     }
                     p.actions.push(Action::Remove { memo: id, rel_path: path.to_string(), to_trash: false, keep_row: true });
                     continue;
@@ -507,6 +546,11 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
     }
 
     for (path, e) in foreign {
+        if e.present {
+            // Its file is still in the other folder: this one is a copy, a note of its own.
+            imports.push((path, None));
+            continue;
+        }
         if e.deleted {
             p.actions.push(Action::Restore { memo: e.memo, rel_path: path.to_string(), apply_disk: true });
         } else {

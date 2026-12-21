@@ -85,7 +85,7 @@ fn snapshot(notes: Vec<ScopeNote>, rows: Vec<SyncRow>) -> Snapshot {
 }
 
 fn view(stats: Vec<DiskStat>) -> DiskView {
-    DiskView { stats, complete: true, root_missing: false }
+    DiskView { stats, complete: true, ..Default::default() }
 }
 
 /// A linked project of `n` notes, each with its file, all in step.
@@ -315,7 +315,7 @@ fn twenty_files_gone_out_of_fifty_trashes_them() {
 #[test]
 fn a_missing_root_pauses_and_plans_nothing() {
     let (s, _) = fixture(3);
-    let d = DiskView { stats: vec![], complete: false, root_missing: true };
+    let d = DiskView { root_missing: true, ..Default::default() };
     let p = plan(&s, &d, &[], &Scope::All);
     assert_eq!(p.pause, Some(MemoSyncState::Missing));
     assert!(p.actions.is_empty());
@@ -373,7 +373,7 @@ fn an_imported_file_changed_on_both_sides_since_import_is_a_conflict() {
 #[test]
 fn a_file_moved_from_another_link_moves_its_note() {
     let (mut s, mut d) = fixture(1);
-    s.elsewhere.insert(uid(40), Elsewhere { memo: 40, link: 2, revision: 4, deleted: false });
+    s.elsewhere.insert(uid(40), Elsewhere { memo: 40, link: 2, revision: 4, deleted: false, present: false });
     d.stats.push(stat("Arrivée.md"));
     let p = plan(&s, &d, &[read("Arrivée.md", "s", Some(40), "x")], &Scope::All);
     assert_eq!(
@@ -476,4 +476,63 @@ fn a_file_that_cannot_be_read_is_listed_and_left_alone() {
     assert!(p.actions.is_empty());
     assert_eq!(p.errors.len(), 1);
     assert_eq!(p.errors[0].path, "Gros.md");
+}
+
+#[test]
+fn a_disk_edit_of_a_note_made_confidential_is_applied_on_its_synced_revision() {
+    // Edited in Khairan (revision 2), made confidential, then edited on disk.
+    let (mut s, mut d) = fixture(1);
+    s.notes[0].revision = 2;
+    s.notes[0].secret = true;
+    d.stats[0] = changed("Note 1.md");
+    let p = plan(&s, &d, &[read("Note 1.md", "sha-new", Some(1), "x")], &Scope::All);
+    assert_eq!(
+        p.actions,
+        vec![
+            // On revision 1: the edit in Khairan since makes it a conflict when applied.
+            Action::ApplyDisk { memo: 1, rel_path: "Note 1.md".into(), base_revision: 1 },
+            Action::Remove { memo: 1, rel_path: "Note 1.md".into(), to_trash: false, keep_row: true },
+        ]
+    );
+}
+
+#[test]
+fn a_file_copied_from_another_link_is_a_new_note() {
+    let (mut s, mut d) = fixture(1);
+    s.elsewhere.insert(uid(40), Elsewhere { memo: 40, link: 2, revision: 4, deleted: false, present: true });
+    d.stats.push(stat("Copie.md"));
+    let p = plan(&s, &d, &[read("Copie.md", "s", Some(40), "x")], &Scope::All);
+    assert_eq!(p.actions, vec![Action::Import { rel_path: "Copie.md".into(), uid: None }]);
+}
+
+#[test]
+fn a_new_note_never_takes_a_name_used_in_another_unicode_form_or_case() {
+    // « Café » on disk written in NFD, « CAFÉ.md » too: a new note « Café » takes another name.
+    let mut s = snapshot(vec![note(1, "Café", 1)], vec![]);
+    s.link.last_sync_at = Some("2026-03-12T10:00:00+01:00".into());
+    let d = view(vec![stat("Cafe\u{301}.md")]);
+    let reads = [read("Cafe\u{301}.md", "s", None, "x")];
+    let p = plan(&s, &d, &reads, &Scope::All);
+    assert!(p.actions.contains(&Action::Write { memo: 1, rel_path: "Café (2).md".into() }), "{:?}", p.actions);
+}
+
+#[test]
+fn a_light_read_keeps_what_the_plan_needs_only() {
+    let mut r = read("Budget.md", "sha-b", Some(7), "Un long texte.");
+    if let Ok(n) = &mut r.note {
+        n.tags = vec!["budget".into()];
+        n.extras = vec!["status: x".into()];
+        n.title = Some("Budget".into());
+    }
+    let light = r.clone().light();
+    assert_eq!((light.rel_path.as_str(), light.sha256.as_str()), ("Budget.md", "sha-b"));
+    let n = light.note.as_ref().unwrap();
+    assert_eq!(n.uid, Some(uid(7)));
+    assert!(n.body.is_empty() && n.tags.is_empty() && n.extras.is_empty() && n.title.is_none());
+    // The plan is the same with it.
+    let (mut s, mut d) = fixture(1);
+    s.rows[0].disk_sha256 = Some("old".into());
+    d.stats[0] = changed("Note 1.md");
+    let full = read("Note 1.md", "sha-new", Some(1), "Texte.");
+    assert_eq!(plan(&s, &d, std::slice::from_ref(&full), &Scope::All), plan(&s, &d, &[full.light()], &Scope::All));
 }

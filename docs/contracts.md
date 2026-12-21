@@ -2921,23 +2921,33 @@ running git (no commit, pull, push, nor history read):
   Windows-1252; line ends normalized), each file bounded to 2 MiB raw and 1 MiB of body;
 - **front matter:** Khairan owns `khairan_id` (the note's stable id, a UUID it writes), `title`,
   `created`, `updated` (`date` read as `created` when that is missing) and `tags`; every other line
-  is kept verbatim and written back as it was. No rule for a first heading: a file is read back
+  is kept verbatim and written back as it was. A `created` or `updated` that does not parse stays
+  as written (Khairan writes none over it); the first valid `khairan_id` is the file's, an invalid
+  one is kept as a comment (`# khairan_id: …`) and another valid one dropped. No rule for a first heading: a file is read back
   exactly as written. A title on one line, 500 characters at most; tags as typed ones; dates parsed
   by `steno_protocol::parse_rfc3339`, else the file's modification time;
 - **ids:** a file without `khairan_id`, or with one no note holds, becomes a new note and gets its
   id written into its front matter (the only change Khairan makes to a file it did not write). A
-  file whose id another file of the folder holds too (a copy) becomes a new note with a new id;
+  file whose id another file of the folder holds too, or a note whose file is still in another
+  linked folder (a copy), becomes a new note with a new id;
 - **references:** a `steno:` reference in a file stays only when Khairan wrote that address in
   that file; any other (nested ones included) becomes its label, so a file can never forge a
   reference. Attached files are not copied to the folder (their `steno:file/<id>` links are written
   as stored);
 - **what Khairan touches:** only the files it wrote or linked (`memo_sync_files`) and new files it
-  creates under a name not taken. A confidential note is never written; a note made confidential
+  creates under a name not taken: names are compared as macOS and Windows compare them (case and
+  Unicode form aside), and a new file is put in place only if nothing is at that name then (a hard
+  link the system refuses when the name is taken; a file or symbolic link the walk did not count
+  makes it take the next free name). A synced file is written over only if it still has the hash
+  last synced, checked right before (else both texts are kept as a conflict), and is flushed to the
+  disk first. A note moved to another link's scope takes its file along only if that file was not
+  edited since; otherwise the file stays and becomes a note there. A confidential note is never written; a note made confidential
   has its file deleted outright (not moved to the trash), with a notification that a git history
   or a backup may keep earlier versions; a project made confidential pauses its link, its files
   left as they are. A file removed by Khairan goes to the vault's `.trash/` (next to the nearest
-  `.obsidian`), else is deleted. Writes are atomic (a temporary file renamed over), and checked
-  again just before the rename;
+  `.obsidian`), else is deleted. Writes are atomic (a hidden `.<name>.khairan-tmp` file, then put
+  in place); confidentiality is checked before the temporary file is written and again just before
+  it is put in place, and a temporary file a crash left is removed at the next pass;
 - **both sides changed:** the note keeps its text and is written to its file; a copy of the note
   beside it holds the file's version (« <title> (conflit <date>) », "<title> (conflict <date>)" in English), and a notification names it.
   A note edited on disk while open in the editor has its revision raised: the editor's next save is

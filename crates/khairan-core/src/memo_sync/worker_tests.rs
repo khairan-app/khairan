@@ -174,3 +174,57 @@ fn sync_events_reach_only_the_main_window() {
     assert_eq!(payload["state"], "active");
     // Routed to the main window only: `app/src-tauri/src/lib.rs`, `note_events_go_to_the_main_window_only`.
 }
+
+fn full_passes(v: &Vault) -> usize {
+    v.core.inner.memo_sync.full_passes.load(Ordering::SeqCst)
+}
+
+#[tokio::test(start_paused = true)]
+async fn meeting_changes_start_no_full_pass() {
+    let v = vault();
+    v.start(true).await;
+    let after_start = full_passes(&v);
+    assert_eq!(after_start, 1, "the start-up check");
+    for _ in 0..5 {
+        v.core.inner.emit(CoreEvent::MeetingsChanged);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(WRITE_MAX_DELAY + Duration::from_secs(1)).await;
+    assert_eq!(full_passes(&v), after_start);
+    v.core.shutdown();
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_changes_at_once_make_one_full_pass() {
+    let v = vault();
+    v.start(true).await;
+    let after_start = full_passes(&v);
+    for _ in 0..5 {
+        v.core.inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert_eq!(full_passes(&v), after_start, "not while the burst goes on");
+    tokio::time::sleep(WRITE_MAX_DELAY + Duration::from_secs(1)).await;
+    assert_eq!(full_passes(&v), after_start + 1);
+    v.core.shutdown();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_syncs_own_changes_start_no_new_pass() {
+    let v = vault();
+    v.start(true).await;
+    let after_start = full_passes(&v);
+    // A file edited on disk, then a full pass asked: it changes the note and says so.
+    let text = v.read("Budget.md").replace("Trois postes à revoir.", "Modifié sur le disque.");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    std::fs::write(v.root.join("Budget.md"), text).unwrap();
+    let mut rx = v.core.subscribe();
+    v.core.inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
+    tokio::time::sleep(WRITE_MAX_DELAY + Duration::from_secs(1)).await;
+    assert_eq!(v.core.memo(v.budget).unwrap().body, "Modifié sur le disque.\n");
+    let many = std::iter::from_fn(|| rx.try_recv().ok()).filter(|e| matches!(e, CoreEvent::Memos(c) if c.id.is_none())).count();
+    assert_eq!(many, 2, "the one asked, and the sync's own");
+    tokio::time::sleep(WRITE_MAX_DELAY + Duration::from_secs(1)).await;
+    assert_eq!(full_passes(&v), after_start + 1, "its own change started no other pass");
+    v.core.shutdown();
+}

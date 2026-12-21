@@ -93,8 +93,9 @@ fn insert_uid_changes_nothing_else() {
         assert_eq!(parse_file(out.as_bytes()).uid.as_deref(), Some(U), "{src:?}");
     }
     // An invalid id already there is replaced, not doubled.
+    // An invalid id stays as a comment, as the parser reads it.
     let out = insert_uid("---\nkhairan_id: 42\nstatus: x\n---\nT", U);
-    assert_eq!(out, format!("---\nkhairan_id: {U}\nstatus: x\n---\nT"));
+    assert_eq!(out, format!("---\nkhairan_id: {U}\n# khairan_id: 42\nstatus: x\n---\nT"));
 }
 
 #[test]
@@ -148,4 +149,43 @@ fn a_new_reference_nested_in_a_label_is_neutralized_too() {
 fn conflict_titles_name_the_date() {
     assert_eq!(conflict_title("Budget", "2026-03-12 10-00", "fr"), "Budget (conflit 2026-03-12 10-00)");
     assert_eq!(conflict_title("Budget", "2026-03-12 10-00", "en"), "Budget (conflict 2026-03-12 10-00)");
+}
+
+#[test]
+fn an_unparseable_date_or_id_is_kept_as_written() {
+    let n = parse_file(b"---\nkhairan_id: 42\ncreated: mardi dernier\nupdated: 2026-03-12\n---\nTexte");
+    assert_eq!(n.uid, None);
+    assert_eq!(n.created, None);
+    assert!(n.updated.is_some());
+    assert_eq!(n.extras, vec!["# khairan_id: 42".to_string(), "created: mardi dernier".to_string()]);
+    // Written back: the date as it was (no second `created:`), the invalid id as a comment.
+    let extras = n.extras.join("\n");
+    let text = render_file(&RenderInput {
+        uid: U,
+        title: "Budget",
+        title_key: false,
+        created: "2026-03-12T10:00:00+01:00",
+        updated: "2026-03-12T10:00:00+01:00",
+        tags: &[],
+        extras: &extras,
+        body: "Texte",
+    });
+    assert_eq!(
+        text,
+        format!("---\nkhairan_id: {U}\nupdated: 2026-03-12T10:00:00+01:00\n# khairan_id: 42\ncreated: mardi dernier\n---\nTexte")
+    );
+    let again = parse_file(text.as_bytes());
+    assert_eq!((again.uid.as_deref(), again.extras), (Some(U), n.extras));
+}
+
+#[test]
+fn the_first_valid_id_is_the_files_and_a_rewrite_keeps_only_it() {
+    const OTHER: &str = "6f1c1d2e-3b4a-4c5d-8e9f-0a1b2c3d4e5f";
+    let src = format!("---\nkhairan_id: zz\nkhairan_id: {U}\nkhairan_id: {OTHER}\nstatus: x\n---\nT");
+    assert_eq!(parse_file(src.as_bytes()).uid.as_deref(), Some(U));
+    let out = insert_uid(&src, U);
+    assert_eq!(out, format!("---\nkhairan_id: {U}\n# khairan_id: zz\nstatus: x\n---\nT"));
+    assert_eq!(parse_file(out.as_bytes()).uid.as_deref(), Some(U));
+    // The other id given: it is the file's now, for the parser too.
+    assert_eq!(parse_file(insert_uid(&src, OTHER).as_bytes()).uid.as_deref(), Some(OTHER));
 }
