@@ -6,8 +6,8 @@ import { navigate, router } from './router.svelte';
 
 export const newNote = $state({ asked: 0 });
 
-/** Whether the page shown is a new note outside any project (`/notes/new` without `?project=`). */
-const onNewNote = () => router.route.path === '/notes/new' && !router.route.query.project;
+/** Whether the page shown is a new note outside any project or folder (`/notes/new` without `?project=` nor `?folder=`). */
+const onNewNote = () => router.route.path === '/notes/new' && !router.route.query.project && !router.route.query.folder;
 
 /** Opens a new note: a fresh editor when a new note is already shown, `/notes/new` otherwise. */
 export function openNewNote(): void {

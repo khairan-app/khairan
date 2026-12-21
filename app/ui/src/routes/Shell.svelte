@@ -34,6 +34,7 @@
   import TranscriptImportDialog from '../lib/components/TranscriptImportDialog.svelte';
   import TranscriptBatchDialog from '../lib/components/TranscriptBatchDialog.svelte';
   import MemoImportDialog from '../lib/components/MemoImportDialog.svelte';
+  import FolderTree from '../lib/components/FolderTree.svelte';
   import { isGranolaExportPath, isTranscriptPath, openBatchPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
   import Today from './Today.svelte';
   import Meetings from './Meetings.svelte';
@@ -344,6 +345,10 @@
           {#if item.id === 'live' && s.pending_requests > 0}<span class="count" aria-hidden="true">{s.pending_requests}</span><span class="sr-only">{tn(s.pending_requests, '{n} demande en cours', '{n} demandes en cours')}</span>{/if}
           {#if !(item.id === 'live' && (s.state === 'listening' || s.pending_requests > 0))}<span class="kbd-hint" aria-hidden="true">{modKey}{i + 1}</span>{/if}
         </a>
+
+        {#if item.id === 'notes' && section === 'notes' && !rail}
+          <FolderTree />
+        {/if}
 
         {#if item.id === 'settings' && section === 'settings'}
           <ul class="sub" aria-label={t('Sections des réglages')}>

@@ -9,7 +9,7 @@
 
   $effect(() => {
     if (d && el && !el.open) {
-      value = d.input?.value ?? '';
+      value = d.input?.value ?? d.choices?.value ?? '';
       typed = '';
       el.showModal();
     } else if (!d && el?.open) el.close();
@@ -25,12 +25,18 @@
 
 <dialog bind:this={el} oncancel={(e) => { e.preventDefault(); done(null); }} aria-labelledby="dlg-title" aria-describedby={d?.message ? 'dlg-msg' : undefined}>
   {#if d}
-    <form method="dialog" onsubmit={(e) => { e.preventDefault(); if (canConfirm) done(d.input ? value : true); }}>
+    <form method="dialog" onsubmit={(e) => { e.preventDefault(); if (canConfirm) done(d.input || d.choices ? value : true); }}>
       <h2 id="dlg-title">{d.title}</h2>
       {#if d.message}<p id="dlg-msg" class="muted msg">{d.message}</p>{/if}
       {#if d.input}
         <!-- svelte-ignore a11y_autofocus (initial focus of a modal dialog, as the WAI-ARIA dialog pattern asks) -->
         <input class="input" bind:value placeholder={d.input.placeholder} aria-label={d.input.label ?? d.title} autofocus />
+      {/if}
+      {#if d.choices}
+        <!-- svelte-ignore a11y_autofocus (initial focus of a modal dialog, as the WAI-ARIA dialog pattern asks) -->
+        <select class="input" bind:value aria-label={d.choices.label} autofocus data-dialog-choice>
+          {#each d.choices.options as o (o.value)}<option value={o.value} disabled={o.disabled}>{o.label}</option>{/each}
+        </select>
       {/if}
       {#if d.typeToConfirm}
         <label class="col small">

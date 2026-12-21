@@ -439,6 +439,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   supprimées passent dans une **Corbeille** en bas de Notes (avec toast Annuler — une note vide est
   simplement supprimée, sans rien à annuler —, Restaurer, Supprimer définitivement et
   Vider la corbeille) pendant 30 jours avant d'être définitivement effacées.
+  Les notes se rangent dans des **dossiers** : sous « Notes » dans la barre latérale, un seul arbre
+  réunit vos projets et « Sans projet », chacun avec des dossiers imbriqués que vous créez,
+  renommez, déplacez (glisser-déposer ou « Déplacer… ») et supprimez (ses notes vont dans la
+  corbeille). Une note est à un seul endroit : déplacez-la depuis la liste (glissée sur un dossier,
+  ou clic droit → « Déplacer vers… ») ou depuis son éditeur. Choisir un dossier affiche ses notes et
+  celles de ses sous-dossiers. Un dossier n'a pas de confidentialité propre : une note déplacée
+  dans un projet confidentiel devient confidentielle et le reste, et l'arbre se pilote au clavier
+  (flèches, Entrée, F2 pour renommer, Suppr).
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).
