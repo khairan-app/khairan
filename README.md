@@ -388,24 +388,28 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   sub-folders recreated below it (preselected to the folder or project the list shows, or use
   "Import notes here…" in the folder tree's menu). A folder import reads at most 512 MB, as a
   `.zip`. Everything runs locally with no AI calls.
-  A project or a note folder can instead be kept in sync with a folder on disk, such as an
-  Obsidian vault: "Sync with a folder…" in the folder tree's menu, or "Keep in sync with this
-  folder" when importing a folder (a note folder named after it is then created at the
-  destination). Each note becomes a Markdown file of that folder (`/home/demo/Vault/Plans/Budget.md`
-  for the note "Budget" of the folder "Plans") and each Markdown file of the folder becomes a note;
-  a note saved in Khairan rewrites its file a few seconds later, and changes made in the folder
-  (in another editor, after a `git pull`) are read when Khairan starts. Khairan never runs git: when
-  the folder is in a git repository, the dialog warns that notes written there may be published
-  by your own tools. Confidential notes are never written to the folder, and a confidential
-  project cannot be synced. A note changed on both sides keeps both versions (the folder's becomes
-  a note "… (conflict <date>)"), a file deleted from the folder sends its note to the 30-day
+  A project or a note folder can instead be kept in sync with a folder on disk, such as an Obsidian
+  vault: "Sync with a folder…" in the folder tree's menu, or "Keep in sync with this folder" when
+  importing a folder (a note folder named after it is then created at the destination). Each note
+  becomes a Markdown file of that folder (`/home/demo/Vault/Plans/Budget.md` for the note "Budget"
+  of the folder "Plans") and each Markdown file of the folder becomes a note; a note saved in
+  Khairan rewrites its file a few seconds later, and changes made in the folder (in another editor,
+  after a `git pull`) are picked up within seconds while Khairan runs, and at its next start for
+  those made while it was closed. Khairan never runs git: when the folder is in a git repository,
+  the dialog warns that notes written there may be published by your own tools. Confidential notes
+  are never written to the folder (a note made confidential has its file removed, though a git
+  history or a backup may keep earlier versions), and a confidential project cannot be synced (one
+  made confidential pauses its link). A note changed on both sides keeps both versions (the folder's
+  becomes a note "… (conflict <date>)"), a file deleted from the folder sends its note to the 30-day
   Trash, and a note trashed in Khairan removes its file (into the vault's `.trash/` when there is
   one). When many files disappear at once (more than 20 and more than a fifth of them: a drive
-  unplugged, a `git checkout`), syncing pauses and trashes nothing until you choose "Resume"
-  (files written again from the notes) or "Move to Trash" (their notes). The tree marks synced
-  rows with their state, and Settings → Synced folders lists every link with "Unlink" (notes and
-  files both stay). Each file gets a `khairan_id` line in its front matter, its other properties
-  kept as written; hidden and non-Markdown files are never touched.
+  unplugged, a `git checkout`), syncing pauses and trashes nothing until you choose "Resume" (files
+  written again from the notes) or "Move to Trash" (their notes). When the folder is missing (a
+  drive not mounted), syncing pauses too and resumes by itself once it is back. The tree marks
+  synced rows with their state, and Settings → Synced folders lists every link with "Unlink" (notes
+  and files both stay). Each file gets a `khairan_id` line in its front matter, its other properties
+  kept as written; hidden and non-Markdown files are never touched, and attachments stay in Khairan
+  (they are not copied to the folder).
   On public notes, the **✨ Assistant** menu asks your remote agent (on the whole note or on a
   selection) to fix, clarify, shorten, expand, structure or translate the text (reviewed as raw
   Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your

@@ -141,6 +141,16 @@ fn in_scope(alias: &str) -> String {
     )
 }
 
+/// A note made from a file of a linked folder, its id `uid`, and its sync row: the note's id and
+/// revision.
+fn insert_synced_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>, uid: &str, row: &SyncRow) -> Result<(i64, i64, Withdrawn)> {
+    let (id, withdrawn) = insert_imported_in(t, m)?;
+    t.execute("UPDATE memos SET uid=?2 WHERE id=?1", params![id, uid])?;
+    let revision: i64 = t.query_row("SELECT revision FROM memos WHERE id=?1", [id], |r| r.get(0))?;
+    upsert(t, &SyncRow { memo_id: id, synced_revision: revision, ..row.clone() })?;
+    Ok((id, revision, withdrawn))
+}
+
 fn upsert(c: &Connection, row: &SyncRow) -> rusqlite::Result<()> {
     c.prepare_cached(&format!(
         "INSERT OR REPLACE INTO memo_sync_files ({ROW_COLS}, synced_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"
@@ -515,6 +525,14 @@ impl Db {
         self.with(|c| upsert(c, row))
     }
 
+    /// Writes several notes' sync rows in one transaction.
+    pub(crate) fn upsert_sync_rows(&self, rows: &[SyncRow]) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        self.tx(|t| rows.iter().try_for_each(|r| upsert(t, r)))
+    }
+
     /// Drops a note's sync row.
     pub(crate) fn delete_sync_row(&self, memo_id: i64) -> Result<()> {
         self.with(|c| {
@@ -544,20 +562,17 @@ impl Db {
         })
     }
 
-    /// Inserts a note read from a linked folder, with its stable id `uid`, its `memo_origins` row
-    /// and its sync row (`row.memo_id` is the new note's), in one transaction.
+    /// Inserts notes read from a linked folder, each with its stable id `uid`, its `memo_origins`
+    /// row and its sync row (`row.memo_id` is the new note's), in one transaction: all of them or
+    /// none (a pass inserts the files of a folder being linked by batches). Returns each new
+    /// note's id and revision, in order.
     ///
     /// # Errors
     ///
-    /// Those of [`Db::insert_imported_memo`], and a `uid` another note holds.
-    pub(crate) fn insert_synced_memo(&self, m: &ImportedMemo<'_>, uid: &str, row: &SyncRow) -> Result<(i64, Withdrawn)> {
-        self.try_tx(|t| {
-            let (id, withdrawn) = insert_imported_in(t, m)?;
-            t.execute("UPDATE memos SET uid=?2 WHERE id=?1", params![id, uid])?;
-            let revision: i64 = t.query_row("SELECT revision FROM memos WHERE id=?1", [id], |r| r.get(0))?;
-            upsert(t, &SyncRow { memo_id: id, synced_revision: revision, ..row.clone() })?;
-            Ok((id, withdrawn))
-        })
+    /// Those of [`Db::insert_imported_memo`], and a `uid` another note holds (then nothing is
+    /// written).
+    pub(crate) fn insert_synced_memos(&self, items: &[(ImportedMemo<'_>, &str, &SyncRow)]) -> Result<Vec<(i64, i64, Withdrawn)>> {
+        self.try_tx(|t| items.iter().map(|(m, uid, row)| insert_synced_in(t, m, uid, row)).collect())
     }
 
     /// Applies a file's version to its note: title and body (`None` keeps them) and tags (`None`

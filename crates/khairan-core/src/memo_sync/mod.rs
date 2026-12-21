@@ -218,6 +218,17 @@ impl Core {
         self.reconcile_link(id, &Scope::All).map(|_| ())
     }
 
+    /// The pass a save makes: the link `id`'s notes `notes` only, now, in this thread
+    /// (performance tests: the background loop makes it after a save's debounce).
+    ///
+    /// # Errors
+    ///
+    /// An unknown link, database errors.
+    #[doc(hidden)]
+    pub fn sync_memo_notes_now(&self, id: i64, notes: &[i64]) -> Result<()> {
+        self.reconcile_link(id, &Scope::Notes(notes.to_vec())).map(|_| ())
+    }
+
     /// The rows of the link's files gone from its folder lose their file: the next pass writes
     /// those notes again, under a name free on disk.
     fn forget_missing_files(&self, link: &LinkRow) -> Result<()> {
