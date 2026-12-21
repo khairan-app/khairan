@@ -130,6 +130,36 @@ describe('Today: targeted reloads', () => {
     expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['day', 'rail'] as const)('a note changed after the %s is read but before the other list is never shown as it was', async (first) => {
+    // One list's answer lands first, read before the note was made confidential; the change's
+    // event comes next, then the other list's answer (read after it). Neither keeps the old text.
+    const before = { ...memo(3, '', ago(1)), first_line: 'Budget secret du trimestre' };
+    const after: MemoSummary = { ...before, confidential: true, updated_at: ago(0), revision: 2 };
+    let answerDay!: (p: MemoPage) => void;
+    let answerRail!: (p: MemoPage) => void;
+    mocks.listMemoSummaries.mockImplementation((f: MemoFilter = {}) =>
+      new Promise<MemoPage>((r) => (f.createdFrom !== undefined ? (answerDay = r) : (answerRail = r))),
+    );
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    if (first === 'day') answerDay(page([before]));
+    else answerRail(page([before]));
+    await settle();
+    emit('steno://memos', { id: 3, change: 'meta', memo: after, write_id: null, links_changed: false } satisfies MemosChanged);
+    await settle();
+    if (first === 'day') answerRail(page([after]));
+    else answerDay(page([after]));
+    await settle();
+    const shown = () => `${day()} ${rail().join(' ')}`;
+    expect(rail()[0]).toContain('Note confidentielle');
+    expect(day()).toContain('Note confidentielle');
+    expect(shown()).not.toContain('Budget secret');
+    // Right from the event: no reload was needed, and none comes later to show it again.
+    await settle(400);
+    expect(mocks.listMemoSummaries).toHaveBeenCalledTimes(4);
+    expect(shown()).not.toContain('Budget secret');
+  });
+
   it('focus reloads everything', async () => {
     window.dispatchEvent(new Event('focus'));
     await settle();
