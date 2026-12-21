@@ -512,3 +512,141 @@ fn imported_notes_keep_their_folders() {
     assert_eq!(velo.project_id, None);
     assert_eq!(core.db().memo_folder_paths().unwrap()[&velo.folder_id.unwrap()], (None, "Export/Idees".to_string()));
 }
+
+/// A folder as the destination (#1243): the notes go into it and its project (no `project_id`
+/// needed), the import's sub-folders are recreated below it (an existing one reused, case aside),
+/// and a note at the top of the import goes into the folder itself.
+#[test]
+fn notes_go_into_the_chosen_folder_and_their_folders_below_it() {
+    let core = core_in_memory();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let archives = core.create_memo_folder("Archives", None, Some(cygne)).unwrap().id;
+    let annee = core.create_memo_folder("2026", Some(archives), None).unwrap().id;
+    let existing = core.create_memo_folder("lectures", Some(annee), None).unwrap().id;
+    // A same-named folder at the project's root is left alone.
+    let at_root = core.create_memo_folder("Lectures", None, Some(cygne)).unwrap().id;
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_file(root, "Accueil.md", b"# Accueil\nBienvenue.\n");
+    write_file(root, "Lectures/Dune.md", b"# Dune\nPlanete desert.\n");
+    write_file(root, "Lectures/Romans/Fondation.md", b"# Fondation\nPsychohistoire.\n");
+    write_file(root, "Projets/Plan.md", b"# Plan\nTrois etapes.\n");
+    let path = root.to_str().unwrap().to_owned();
+    let outcome = core.import_memos(&MemoImportRequest { path, folder_id: Some(annee), ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 4);
+    assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+    let paths = core.db().memo_folder_paths().unwrap();
+    let folder_of = |title: &str| {
+        let m = core.list_memos(&crate::model::MemoFilter { query: Some(title.into()), ..Default::default() }).unwrap().remove(0);
+        assert_eq!(m.project_id, Some(cygne), "{title}");
+        m.folder_id.map(|f| paths[&f].1.clone())
+    };
+    assert_eq!(folder_of("Accueil").as_deref(), Some("Archives/2026"));
+    assert_eq!(folder_of("Dune").as_deref(), Some("Archives/2026/lectures"));
+    assert_eq!(folder_of("Fondation").as_deref(), Some("Archives/2026/lectures/Romans"));
+    assert_eq!(folder_of("Plan").as_deref(), Some("Archives/2026/Projets"));
+    let tree = core.memo_folder_tree().unwrap();
+    let counts = |id: i64| tree.folders.iter().find(|f| f.id == id).map(|f| (f.notes, f.total));
+    assert_eq!(counts(existing), Some((1, 2)));
+    assert_eq!(counts(at_root), Some((0, 0)));
+    assert_eq!(counts(annee), Some((1, 4)));
+    assert!(tree.folders.iter().all(|f| f.project_id == Some(cygne)));
+
+    // The same project given with the folder is fine; a folder out of any project works too.
+    let loose = core.create_memo_folder("Vrac", None, None).unwrap().id;
+    write_file(root, "Encore.md", b"# Encore\nUne autre.\n");
+    let single = root.join("Encore.md").to_str().unwrap().to_owned();
+    let outcome =
+        core.import_memos(&MemoImportRequest { path: single, project_id: Some(cygne), folder_id: Some(annee), ..Default::default() });
+    assert_eq!(outcome.unwrap().created.len(), 1);
+    write_file(root, "Hors.md", b"# Hors\nSans projet.\n");
+    let hors = root.join("Hors.md").to_str().unwrap().to_owned();
+    let outcome = core.import_memos(&MemoImportRequest { path: hors, folder_id: Some(loose), ..Default::default() }).unwrap();
+    let memo = core.memo(outcome.created[0]).unwrap();
+    assert_eq!((memo.project_id, memo.folder_id), (None, Some(loose)));
+}
+
+/// A folder of another project than the one given, or an unknown folder, is refused before
+/// anything is written (as `create_memo`), in both languages.
+#[test]
+fn a_folder_of_another_project_or_an_unknown_folder_is_refused() {
+    let core = core_in_memory();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let hublot = core.create_project("Hublot").unwrap().project.id;
+    let suivi = core.create_memo_folder("Suivi", None, Some(cygne)).unwrap().id;
+    let loose = core.create_memo_folder("Vrac", None, None).unwrap().id;
+    let dir = TempDir::new().unwrap();
+    write_file(dir.path(), "Sous/Note.md", b"# Note\nTexte.\n");
+    let path = dir.path().to_str().unwrap().to_owned();
+    let folders_before = core.memo_folder_tree().unwrap().folders.len();
+    for (project_id, folder_id, message) in [
+        (Some(hublot), suivi, "ce dossier n'est pas dans ce projet"),
+        (Some(cygne), loose, "ce dossier n'est pas dans ce projet"),
+        (None, 9999, "dossier introuvable"),
+    ] {
+        let err = core
+            .import_memos(&MemoImportRequest { path: path.clone(), project_id, folder_id: Some(folder_id), ..Default::default() })
+            .unwrap_err();
+        assert_eq!(err.to_string(), message);
+        assert_ne!(crate::i18n_messages::localize("en", message), message, "{message} has an English translation");
+    }
+    assert_eq!(core.list_memo_summaries(&Default::default()).unwrap().total, 0);
+    assert_eq!(core.memo_folder_tree().unwrap().folders.len(), folders_before);
+
+    // A folder of an archived project is refused too.
+    core.set_project_archived(cygne, true).unwrap();
+    let err = core.import_memos(&MemoImportRequest { path, folder_id: Some(suivi), ..Default::default() }).unwrap_err();
+    assert_eq!(err.to_string(), "ce projet est archivé");
+    assert_eq!(core.list_memo_summaries(&Default::default()).unwrap().total, 0);
+}
+
+/// A folder of a confidential project makes the imported notes confidential, as its project does.
+#[test]
+fn notes_imported_into_a_folder_of_a_confidential_project_are_confidential() {
+    let core = core_in_memory();
+    let secret = core.create_project("Phare").unwrap().project.id;
+    core.set_project_settings(secret, &crate::model::ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    let dossier = core.create_memo_folder("Dossier", None, Some(secret)).unwrap().id;
+    let dir = TempDir::new().unwrap();
+    write_file(dir.path(), "Haut.md", b"# Haut\nTexte.\n");
+    write_file(dir.path(), "Bas/Profond.md", b"# Profond\nTexte.\n");
+    let path = dir.path().to_str().unwrap().to_owned();
+    let outcome = core.import_memos(&MemoImportRequest { path, folder_id: Some(dossier), ..Default::default() }).unwrap();
+    assert_eq!(outcome.created.len(), 2);
+    for id in outcome.created {
+        let memo = core.memo(id).unwrap();
+        assert_eq!(memo.project_id, Some(secret));
+        assert!(memo.confidential, "{} inherits the project's confidentiality", memo.title);
+    }
+}
+
+/// Below a deep folder, the import's sub-folders stop at the deepest level allowed: deeper notes
+/// go into the last folder made, and a folder already at that level takes them all.
+#[test]
+fn an_import_below_a_deep_folder_stops_at_the_deepest_level() {
+    use crate::db::memo_folders::MAX_FOLDER_DEPTH;
+    let core = core_in_memory();
+    let mut chain = vec![core.create_memo_folder("N1", None, None).unwrap().id];
+    for level in 2..=MAX_FOLDER_DEPTH {
+        chain.push(core.create_memo_folder(&format!("N{level}"), chain.last().copied(), None).unwrap().id);
+    }
+    let dir = TempDir::new().unwrap();
+    write_file(dir.path(), "A/B/C/Profond.md", b"# Profond\nTexte.\n");
+    let path = dir.path().to_str().unwrap().to_owned();
+
+    // One level left below N23: `A` is made there, `B/C` are not.
+    let n23 = chain[MAX_FOLDER_DEPTH - 2];
+    let outcome = core.import_memos(&MemoImportRequest { path: path.clone(), folder_id: Some(n23), ..Default::default() }).unwrap();
+    let memo = core.memo(outcome.created[0]).unwrap();
+    let paths = core.db().memo_folder_paths().unwrap();
+    let (_, p) = &paths[&memo.folder_id.unwrap()];
+    assert!(p.ends_with("/N23/A"), "{p}");
+
+    // At N24, nothing more is made.
+    let n24 = chain[MAX_FOLDER_DEPTH - 1];
+    write_file(dir.path(), "A/B/C/Profond.md", b"# Profond\nAutre texte.\n");
+    let before = core.memo_folder_tree().unwrap().folders.len();
+    let outcome = core.import_memos(&MemoImportRequest { path, folder_id: Some(n24), ..Default::default() }).unwrap();
+    assert_eq!(core.memo(outcome.created[0]).unwrap().folder_id, Some(n24));
+    assert_eq!(core.memo_folder_tree().unwrap().folders.len(), before);
+}

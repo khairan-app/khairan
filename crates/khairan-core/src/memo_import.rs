@@ -117,6 +117,10 @@ pub struct MemoImportRequest {
     pub keys: Vec<String>,
     #[serde(default)]
     pub project_id: Option<i64>,
+    /// Folder the notes go into (#1243): its project is theirs (`project_id`, when given, must be
+    /// that one), and the import's sub-folders are recreated below it.
+    #[serde(default)]
+    pub folder_id: Option<i64>,
     #[serde(default)]
     pub confidential: bool,
 }
@@ -1477,8 +1481,9 @@ impl Core {
     /// 1. Each note is inserted in its own transaction with its original RFC 3339 dates, tags, and
     ///    `memo_origins` row (already-imported files are skipped), in the folder matching its path
     ///    in the import (#1221: `Lectures/Romans/Dune.md` goes into `Lectures` › `Romans`, created
-    ///    under the chosen project or « No project » when missing, reused when it has the same
-    ///    name, case aside).
+    ///    under the chosen folder (#1243), or at the root of the chosen project or « No project »,
+    ///    when missing, reused when it has the same name, case aside). A note at the top of the
+    ///    import goes into the chosen folder itself.
     /// 2. Referenced attachments are stored via [`crate::memo_files`] and intra-import links and
     ///    attachments are rewritten to `steno:note/<id>` and `steno:file/<id>` without touching
     ///    `updated_at`.
@@ -1487,10 +1492,23 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// Refused (writing nothing) for an invalid/unsupported path or an unknown/archived project.
+    /// Refused (writing nothing) for an invalid/unsupported path, an unknown/archived project, an
+    /// unknown folder, and a `project_id` that is not the folder's (« ce dossier n'est pas dans ce
+    /// projet »).
     pub fn import_memos(&self, request: &MemoImportRequest) -> Result<MemoImportOutcome> {
+        // The destination: a folder gives the notes its project.
+        let (project_id, base_folder) = match request.folder_id {
+            Some(f) => {
+                let p = self.inner.db.memo_folder_project(f)?;
+                if request.project_id.is_some_and(|wanted| Some(wanted) != p) {
+                    bail!("ce dossier n'est pas dans ce projet");
+                }
+                (p, Some(f))
+            }
+            None => (request.project_id, None),
+        };
         // Validate project up-front so we fail before writing anything.
-        if let Some(project_id) = request.project_id {
+        if let Some(project_id) = project_id {
             let Some(project) = self.inner.db.get_project(project_id)? else {
                 bail!("projet introuvable");
             };
@@ -1510,7 +1528,7 @@ impl Core {
         let mut note_ids: HashMap<String, i64> = HashMap::new();
         let mut created_notes: Vec<(i64, &ParsedNote)> = Vec::new();
         // Folder of each sub-folder path of the import (#1221), created once, under the chosen
-        // project or « No project ».
+        // folder (#1243), or at the root of the chosen project or « No project ».
         let mut folders: HashMap<String, Option<i64>> = HashMap::new();
 
         // Pass 1: create each selected note in its own transaction.
@@ -1533,7 +1551,7 @@ impl Core {
                         Some(f) => *f,
                         None => {
                             let path: Vec<String> = dir.split('/').filter_map(crate::core::imported_folder_name).collect();
-                            match self.inner.db.memo_folder_for_path(request.project_id, &path) {
+                            match self.inner.db.memo_folder_for_path(project_id, base_folder, &path) {
                                 Ok(f) => {
                                     folders.insert(dir.to_owned(), f);
                                     f
@@ -1552,7 +1570,7 @@ impl Core {
                     let row = ImportedMemo {
                         title: &note.title,
                         body: &note.body,
-                        project_id: request.project_id,
+                        project_id,
                         confidential: request.confidential,
                         created_at: &note.created_at,
                         updated_at: &note.updated_at,

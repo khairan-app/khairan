@@ -942,3 +942,56 @@ fn backlinks_of_a_project_a_meeting_and_a_person() {
     let page = best_of("« Cité dans » of a person under three merged spellings", 300, 3, || list(LinkKind::Person, "ines garnier"));
     assert_eq!(page.total, 5000);
 }
+
+// ------------------------------------------------------------------ Notes import into a folder (#1243)
+
+/// 5,000 notes (the most an import reads) in 500 sub-folders of a vault, imported into a folder 20
+/// levels deep: about as fast as into a project's root. A folder of the import is looked up once,
+/// never once per note, whatever the depth of the destination.
+#[test]
+#[ignore]
+fn five_thousand_notes_imported_into_a_deep_folder() {
+    use khairan_core::core::{Core, CoreOptions};
+    use khairan_core::memo_import::MemoImportRequest;
+    let write_vault = |root: &std::path::Path| {
+        for n in 0..5_000usize {
+            let dir = root.join(format!("Classeur {}", n / 500)).join(format!("Intercalaire {}", n / 10 % 50));
+            std::fs::create_dir_all(&dir).unwrap();
+            let body = format!("# Note {n}\nPoint {n} sur la {}.\nVoir [[Note {}]].\n", NOTE_WORDS[n % NOTE_WORDS.len()], n / 2);
+            std::fs::write(dir.join(format!("Note {n}.md")), body).unwrap();
+        }
+    };
+    let import = |what: &str, deep: bool| {
+        let core = Core::new(Db::open_in_memory().unwrap(), CoreOptions::default()).unwrap();
+        let cygne = core.create_project("Cygne").unwrap().project.id;
+        let mut folder = None;
+        if deep {
+            folder = Some(core.create_memo_folder("Niveau 1", None, Some(cygne)).unwrap().id);
+            for level in 2..=20 {
+                folder = Some(core.create_memo_folder(&format!("Niveau {level}"), folder, None).unwrap().id);
+            }
+        }
+        let vault = tempfile::tempdir().unwrap();
+        write_vault(vault.path());
+        let request = MemoImportRequest {
+            path: vault.path().to_str().unwrap().into(),
+            project_id: Some(cygne),
+            folder_id: folder,
+            ..Default::default()
+        };
+        let t = Instant::now();
+        let outcome = core.import_memos(&request).unwrap();
+        let took = t.elapsed();
+        eprintln!("{what}: {took:?}");
+        assert_eq!(outcome.created.len(), 5_000);
+        assert_eq!(outcome.links_converted, 5_000);
+        let tree = core.memo_folder_tree().unwrap();
+        assert_eq!(tree.folders.len(), if deep { 20 } else { 0 } + 10 + 500);
+        took
+    };
+    let root = import("5,000 notes in 500 sub-folders into a project's root", false);
+    let deep = import("5,000 notes in 500 sub-folders into a folder 20 levels deep", true);
+    // Folders made below a deep one cost a walk up of its parents each (510 of them): never more
+    // than a fraction of the import itself.
+    assert!(deep.as_millis() < root.as_millis() * 3 / 2 + 200, "into a deep folder {deep:?}, into a root {root:?}");
+}

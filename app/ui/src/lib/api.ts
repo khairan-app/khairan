@@ -697,12 +697,16 @@ export const api = {
   pickMemoImport: (folder: boolean) => call<string | null>('pick_memo_import', { folder }),
   /** Previews notes from a file, folder or `.zip` archive without writing anything (#1096). */
   inspectMemoImport: (path: string) => call<MemoImportPreview>('inspect_memo_import', { path }),
-  /** Imports the chosen notes from a file, folder or `.zip` archive (#1096). */
-  importMemos: (path: string, keys: string[], o: { projectId?: number | null; confidential?: boolean } = {}) =>
+  /**
+   * Imports the chosen notes from a file, folder or `.zip` archive (#1096), into the folder
+   * `folderId` and its project (#1243), or at the root of `projectId` without one.
+   */
+  importMemos: (path: string, keys: string[], o: { projectId?: number | null; folderId?: number | null; confidential?: boolean } = {}) =>
     call<MemoImportOutcome>('import_memos', {
       path,
       keys,
       ...(o.projectId != null ? { projectId: o.projectId } : {}),
+      ...(o.folderId != null ? { folderId: o.folderId } : {}),
       confidential: !!o.confidential,
     }),
   /**

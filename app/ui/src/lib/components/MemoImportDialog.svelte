@@ -2,11 +2,14 @@
   // Note import dialog (issue #1096): imports Markdown/text files, folders (Obsidian vaults, Apple
   // Notes Markdown exports, Bear / Notion / Joplin exports) or `.zip` archives. Previews every note,
   // converted links, unresolved links, attachments, already-imported items and errors before writing
-  // anything. Project and confidentiality apply to all selected notes.
+  // anything. The destination (a folder at any depth, a project's root or « Sans projet », picked in
+  // the same tree as the sidebar's: #1243) and confidentiality apply to all selected notes.
   import { api, isTauri } from '../api';
   import { navigate } from '../router.svelte';
   import { closeMemoImport, memoImport, openMemoImportPath, pickMemoImport } from '../memoImport.svelte';
-  import { loadProjects, pickable, projects } from '../projects.svelte';
+  import { loadProjects, projects } from '../projects.svelte';
+  import { loadFolders, memoFolders } from '../memoFolders.svelte';
+  import { folderKey, placeOf, placeOptions, rootKey } from '../memoFolders';
   import { shortDate } from '../format';
   import { toast } from '../ui.svelte';
   import { t, tn } from '../i18n.svelte';
@@ -15,7 +18,8 @@
   let el: HTMLDialogElement | undefined = $state();
   let path = $state('');
   let chosen = $state<Set<string>>(new Set());
-  let project = $state('');
+  /** The destination's option value (`p:<id>`, `p:none` or `f:<id>`). */
+  let place = $state(rootKey(null));
   let confidential = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -24,6 +28,13 @@
   const preview = $derived(memoImport.preview);
   const importable = $derived((preview?.items ?? []).filter((i) => !i.error && i.existing === null));
   const allChosen = $derived(importable.length > 0 && importable.every((i) => chosen.has(i.key)));
+  // Every place of the tree, archived projects left out; a destination gone meanwhile (a folder
+  // deleted, a project archived) falls back to « Sans projet ».
+  const places = $derived(placeOptions(memoFolders.tree, projects.list));
+  const chosenPlace = $derived(places.some((o) => o.value === place) ? place : rootKey(null));
+  const dest = $derived(placeOf(chosenPlace, memoFolders.tree) ?? { projectId: null, folderId: null });
+  /** A confidential project makes its notes confidential, whatever is ticked. */
+  const secretDest = $derived(dest.projectId !== null && !!projects.list.find((p) => p.id === dest.projectId)?.confidential);
 
   $effect(() => {
     if (memoImport.open && el && !el.open) {
@@ -38,11 +49,13 @@
     const p = memoImport.preview;
     if (!p) return;
     chosen = new Set(p.items.filter((i) => !i.error && i.existing === null).map((i) => i.key));
-    project = '';
+    const d = memoImport.dest;
+    place = d.folderId !== null ? folderKey(d.folderId) : rootKey(d.projectId);
     confidential = false;
     error = null;
     outcome = null;
     void loadProjects();
+    void loadFolders();
   });
 
   function toggle(key: string, on: boolean) {
@@ -83,10 +96,8 @@
     error = null;
     try {
       const keys = importable.filter((i) => chosen.has(i.key)).map((i) => i.key);
-      const r = await api.importMemos(preview.path, keys, {
-        projectId: project ? Number(project) : null,
-        confidential,
-      });
+      // A folder gives the notes its project: the core takes it from there.
+      const r = await api.importMemos(preview.path, keys, dest.folderId !== null ? { folderId: dest.folderId, confidential } : { projectId: dest.projectId, confidential });
       if (r.failed.length) {
         outcome = r;
       } else {
@@ -183,15 +194,15 @@
             <p class="small muted">{t('Aucune note trouvée dans cet emplacement.')}</p>
           {/if}
           <label class="col">
-            <span class="small muted">{t('Projet')}</span>
-            <select class="input" bind:value={project} aria-label={t('Projet des notes importées')}>
-              <option value="">{t('Sans projet')}</option>
-              {#each pickable(projects.list) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+            <span class="small muted">{t('Destination')}</span>
+            <select class="input" value={chosenPlace} onchange={(e) => (place = e.currentTarget.value)} aria-label={t('Destination des notes importées')} data-memo-import-dest>
+              {#each places as o (o.value)}<option value={o.value}>{'\u00a0\u00a0\u00a0'.repeat(o.depth)}{o.label ?? t('Sans projet')}</option>{/each}
             </select>
           </label>
+          {#if dest.folderId !== null}<p class="faint small">{t('Les sous-dossiers de l’import sont recréés dans ce dossier.')}</p>{/if}
           <label class="check">
-            <input type="checkbox" bind:checked={confidential} />
-            <span>{t('Confidentielles')}<span class="faint small">{' — '}{t('aucun appel à une IA qui quitte l’ordinateur')}</span></span>
+            <input type="checkbox" checked={confidential || secretDest} disabled={secretDest} onchange={(e) => (confidential = e.currentTarget.checked)} />
+            <span>{t('Confidentielles')}<span class="faint small">{' — '}{secretDest ? t('comme toutes les notes de ce projet confidentiel') : t('aucun appel à une IA qui quitte l’ordinateur')}</span></span>
           </label>
           <p class="faint small">{t('Les fichiers sont lus sur cet ordinateur, sans appel d’IA. Les originaux ne sont pas modifiés.')}</p>
           {#if error}<p class="err small" role="alert">{error}</p>{/if}

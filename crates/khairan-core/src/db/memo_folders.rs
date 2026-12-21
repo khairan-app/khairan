@@ -461,18 +461,39 @@ impl Db {
         })
     }
 
-    /// The folder at `path` (names from the root, already cleaned by the core) in `project`
-    /// (`None`: « No project »), created with the missing ones (#1221: a note import keeps its
-    /// folders). An existing folder is reused when its name is the same, case aside. A path deeper
-    /// than [`MAX_FOLDER_DEPTH`] stops there. `None` for an empty path.
-    pub(crate) fn memo_folder_for_path(&self, project: Option<i64>, path: &[String]) -> Result<Option<i64>> {
+    /// The project of the folder `id` (`None`: « No project »), without counting its notes.
+    ///
+    /// # Errors
+    ///
+    /// « dossier introuvable » for an unknown folder.
+    pub(crate) fn memo_folder_project(&self, id: i64) -> Result<Option<i64>> {
+        self.try_tx(|t| folder_project(t, id))
+    }
+
+    /// The folder at `path` (names from `base`, already cleaned by the core) below the folder
+    /// `base`, or from the root of `project` (`None`: « No project ») without one, created with the
+    /// missing ones (#1221: a note import keeps its folders, #1243: under the folder chosen as its
+    /// destination). An existing folder is reused when its name is the same, case aside. A path that
+    /// would go deeper than [`MAX_FOLDER_DEPTH`] stops there. `base` for an empty path.
+    ///
+    /// # Errors
+    ///
+    /// An unknown or archived project, an unknown `base`, and a `base` that is not `project`'s.
+    pub(crate) fn memo_folder_for_path(&self, project: Option<i64>, base: Option<i64>, path: &[String]) -> Result<Option<i64>> {
         if path.is_empty() {
-            return Ok(None);
+            return Ok(base);
         }
         self.try_tx(|t| {
             check_project_open(t, project)?;
-            let mut parent: Option<i64> = None;
-            for name in path.iter().take(MAX_FOLDER_DEPTH) {
+            let room = match base {
+                Some(b) => {
+                    check_folder_in(t, b, project)?;
+                    MAX_FOLDER_DEPTH.saturating_sub(depth(t, b)?)
+                }
+                None => MAX_FOLDER_DEPTH,
+            };
+            let mut parent: Option<i64> = base;
+            for name in path.iter().take(room) {
                 let found = siblings(t, parent, project, None)?.into_iter().find(|(_, n)| same_name(n, name)).map(|(id, _)| id);
                 parent = Some(match found {
                     Some(id) => id,

@@ -418,8 +418,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   depuis le menu `⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, dossiers,
   liens entre notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un
   second import des mêmes fichiers ne crée aucun doublon (un fichier modifié est importé comme
-  nouvelle note, et un fichier dont la note est dans la corbeille est importé à nouveau). Un
-  import de dossier lit au plus 512 Mo, comme une archive `.zip`. Tout reste local, sans appel d'IA.
+  nouvelle note, et un fichier dont la note est dans la corbeille est importé à nouveau). Les
+  notes vont où vous voulez dans le même arbre de projets et de dossiers que la barre latérale :
+  « Sans projet », la racine d'un projet ou n'importe quel dossier, ses sous-dossiers recréés
+  dedans (le dossier ou le projet affiché par la liste est proposé d'office ; ou « Importer des
+  notes ici… » dans le menu de l'arbre des dossiers). Un import de dossier lit au plus 512 Mo,
+  comme une archive `.zip`. Tout reste local, sans appel d'IA.
   Sur les notes publiques, le menu **✨ Assistant** demande à votre agent distant (sur toute la
   note ou sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire
   le texte (revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de
@@ -444,7 +448,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   renommez, déplacez (glisser-déposer ou « Déplacer… ») et supprimez (ses notes vont dans la
   corbeille). Une note est à un seul endroit : déplacez-la depuis la liste (glissée sur un dossier,
   ou clic droit → « Déplacer vers… ») ou depuis son éditeur. Choisir un dossier affiche ses notes et
-  celles de ses sous-dossiers. Un dossier n'a pas de confidentialité propre : une note déplacée
+  celles de ses sous-dossiers, et « Nouvelle note » y range la nouvelle note dans ce dossier (ou à
+  la racine de ce projet). Un dossier n'a pas de confidentialité propre : une note déplacée
   dans un projet confidentiel devient confidentielle et le reste, et l'arbre se pilote au clavier
   (flèches, Entrée, F2 pour renommer, Suppr).
   **Plusieurs notes à la fois** : ⌘-clic (Ctrl-clic sous Linux et Windows) ajoute ou retire une

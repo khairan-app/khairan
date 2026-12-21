@@ -1676,12 +1676,15 @@ export function createMockBackend(): Backend {
       total: memos.filter((m) => m.folder_id != null && sub.has(m.folder_id)).length,
     };
   };
-  /** As the core (`memo_folder_for_path`): the folder at `path` in `project`, created with the missing ones. */
-  const folderForPath = (project: number | null, path: string[]): number | null => {
-    if (!path.length) return null;
+  /**
+   * As the core (`memo_folder_for_path`): the folder at `path` below `base` (#1243), or from the
+   * root of `project` without one, created with the missing ones; never deeper than 24 levels.
+   */
+  const folderForPath = (project: number | null, path: string[], base: number | null = null): number | null => {
+    if (!path.length) return base;
     checkFolderProjectOpen(project);
-    let parent: number | null = null;
-    for (const name of path.slice(0, MAX_FOLDER_DEPTH)) {
+    let parent: number | null = base;
+    for (const name of path.slice(0, MAX_FOLDER_DEPTH - (base === null ? 0 : folderDepth(base)))) {
       const found: MockFolder | undefined = folderSiblings(parent, project).find((f) => sameFolderName(f.name, name));
       parent = (found ?? insertFolder(parent, project, name)).id;
     }
@@ -3798,9 +3801,12 @@ export function createMockBackend(): Backend {
     pick_memo_import: (a) => (a.folder ? '/home/demo/Coffre' : '/home/demo/Téléchargements/notes.zip'),
     inspect_memo_import: (a) => mockMemoImport(a.path),
     import_memos: (a) => {
+      // A folder gives the notes its project (#1243); a `projectId` given must be the folder's.
+      const folder = a.folderId == null ? null : findFolder(a.folderId);
+      if (folder && a.projectId != null && Number(a.projectId) !== folder.project_id) throw 'Ce dossier n’est pas dans ce projet.';
       const preview = mockMemoImport(a.path);
-      const project = a.projectId ? findProject(Number(a.projectId)) : null;
-      if (a.projectId && !project) throw 'Projet introuvable.';
+      const projectId = folder ? folder.project_id : a.projectId ? Number(a.projectId) : null;
+      const project = projectId !== null ? findProject(projectId) : null;
       if (project?.archived) throw 'Ce projet est archivé.';
       const keys = Array.isArray(a.keys) ? (a.keys as string[]) : [];
       const out: MemoImportOutcome = { created: [], existing: 0, attachments: 0, links_converted: 0, failed: [] };
@@ -3812,7 +3818,7 @@ export function createMockBackend(): Backend {
         else {
           // Into the folder matching its path in the import (#1221).
           const dirs = item.key.split('/').slice(0, -1).map(importedFolderName).filter((n): n is string => n !== null);
-          const folder_id = folderForPath(project?.id ?? null, dirs);
+          const folder_id = folderForPath(project?.id ?? null, dirs, folder?.id ?? null);
           const id = nextMemoId++;
           const memo: Memo = {
             id,

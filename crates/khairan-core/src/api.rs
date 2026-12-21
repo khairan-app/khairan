@@ -778,6 +778,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
                 path: a.s("path")?,
                 keys: a.opt("keys")?.unwrap_or_default(),
                 project_id: a.opt("projectId")?,
+                folder_id: a.opt("folderId")?,
                 confidential: a.opt("confidential")?.unwrap_or(false),
             };
             let c = core.clone();
