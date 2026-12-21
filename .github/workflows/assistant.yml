@@ -22,8 +22,9 @@ name: Repository assistant
 #     code is never checked out nor run: its diff is read as text through the API. Untrusted
 #     text never reaches a `run:` line through `${{ }}`: the script reads the event file.
 #   - The `assistant` environment is open to the main branch only; its variables hold the
-#     federation IDs (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, optionally
-#     ANTHROPIC_WORKSPACE_ID), which are not secrets. The workspace has a monthly spend limit.
+#     federation IDs (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, and when the
+#     rule needs them ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID), which are not
+#     secrets. The workspace has a monthly spend limit.
 #   - Off unless the repository variable ASSISTANT_ENABLED is `true` (the kill switch). A manual
 #     run (Run workflow) works either way, so it can be tried before being turned on: only
 #     people with write access can start one, and it posts only when asked to.
@@ -100,7 +101,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: --no-deps \
             -r .github/assistant/requirements.txt
-      # GitHub's identity token for this job (sub: repo:GetSteno/Steno:environment:assistant),
+      # GitHub's identity token for this job (sub: repo:khairan-app/khairan:environment:assistant),
       # valid about 5 minutes and accepted once by Anthropic.
       - name: GitHub identity token
         if: steps.context.outputs.ready == 'true'
@@ -115,11 +116,13 @@ jobs:
         if: steps.context.outputs.ready == 'true'
         run: |
           [ -n "$ANTHROPIC_WORKSPACE_ID" ] || unset ANTHROPIC_WORKSPACE_ID # only for a multi-workspace rule
+          [ -n "$ANTHROPIC_SERVICE_ACCOUNT_ID" ] || unset ANTHROPIC_SERVICE_ACCOUNT_ID # only for a rule bound to a service account
           "$RUNNER_TEMP/venv/bin/python" .github/assistant/assistant.py draft \
             --context "$RUNNER_TEMP/context.json" --out "$RUNNER_TEMP/comment.md"
         env:
           ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
           ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/gha-jwt
           ASSISTANT_MODEL: ${{ vars.ASSISTANT_MODEL }}
