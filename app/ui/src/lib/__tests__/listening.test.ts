@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  DEFAULT_CALL_APPS, DEFAULT_CONSENT_MESSAGE, DEFAULT_CONSENT_MESSAGE_EN, LINUX_CALL_APPS, MACOS_CALL_APPS, WINDOWS_CALL_APPS, callAppsFor, callAppId, callAppName, callAppShortName, callLabel, callOffer,
+  DEFAULT_CALL_APPS, DEFAULT_CONSENT_MESSAGE, DEFAULT_CONSENT_MESSAGE_EN, FORMER_DEFAULT_CONSENT_MESSAGES, LINUX_CALL_APPS, MACOS_CALL_APPS, WINDOWS_CALL_APPS, callAppsFor, callAppId, callAppName, callAppShortName, callLabel, callOffer,
   consentMessage, defaultCallApps, formatShortcut,
   isBrowserApp, isBuiltinCallApp, isListening, isValidBundle, meetingCallChip, normalizeLiveState,
   normalizeSettings, notePhrase, parseBundles, searchPhrase, stopPhrase, withLocalizedConsent,
@@ -316,6 +316,19 @@ describe('English interface defaults', () => {
     expect(consentMessage(DEFAULT_CONSENT_MESSAGE_EN, 'fr')).toBe(DEFAULT_CONSENT_MESSAGE);
   });
 
+  it('a default consent message saved before the rename follows the new name and the language', () => {
+    const [fr, en] = FORMER_DEFAULT_CONSENT_MESSAGES;
+    setLang('en');
+    expect(consentMessage(fr)).toBe(DEFAULT_CONSENT_MESSAGE_EN);
+    expect(consentMessage(`${en}\n`)).toBe(DEFAULT_CONSENT_MESSAGE_EN);
+    expect(withLocalizedConsent({ privacy: { consent_message: fr } } as unknown as Settings).privacy.consent_message).toBe(DEFAULT_CONSENT_MESSAGE_EN);
+    setLang('fr');
+    expect(consentMessage(en)).toBe(DEFAULT_CONSENT_MESSAGE);
+    expect(consentMessage(fr, 'en')).toBe(DEFAULT_CONSENT_MESSAGE_EN);
+    // Edited: kept as typed, even when it still names Sténo.
+    expect(consentMessage('J’utilise Sténo pour ce point.')).toBe('J’utilise Sténo pour ce point.');
+  });
+
   it('withLocalizedConsent only replaces a default message', () => {
     setLang('en');
     const s = { privacy: { consent_message: DEFAULT_CONSENT_MESSAGE } } as unknown as Settings;
@@ -328,6 +341,7 @@ describe('English interface defaults', () => {
   it('the French default matches the core', () => {
     const rs = fs.readFileSync(path.resolve(__dirname, '../../../../../crates/khairan-core/src/settings/mod.rs'), 'utf8');
     expect(rs).toContain(`const DEFAULT_CONSENT_MESSAGE: &str = "${DEFAULT_CONSENT_MESSAGE}";`);
+    for (const former of FORMER_DEFAULT_CONSENT_MESSAGES) expect(rs).toContain(`"${former}"`);
   });
 
   it('a built-in call app keeps its default name translated, a renamed one is shown as typed (#434)', () => {

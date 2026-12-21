@@ -397,7 +397,7 @@ pub(crate) fn read_within(bytes: &[u8], bounds: Bounds) -> Result<Vec<Entry>> {
     }
     if files.is_empty() {
         if names.iter().flatten().any(|n| n == "manifest.json") {
-            bail!("ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l'ouvrir");
+            bail!("ce fichier est un fichier Khairan, pas une archive : renommez-le en .khairan pour l'ouvrir");
         }
         bail!("aucun fichier Khairan dans cette archive");
     }

@@ -28,6 +28,12 @@ import type { ArchivePreview, Extract, Meeting, MergeOutcome, Project, Selection
 import type { MenuItem } from './components/Menu.svelte';
 
 /**
+ * Extension of the shared files written today (the core's `share::EXTENSION`); `.steno` files from
+ * before the rename are still opened.
+ */
+export const SHARE_EXTENSION = 'khairan';
+
+/**
  * Largest `.steno` file (the core's bound, `MAX_INPUT_BYTES`): 32 MiB, plus the 77 bytes a
  * password adds (header and tag). A bigger one is refused before it is read.
  */
@@ -122,7 +128,7 @@ export function stenoShareItem(m: Meeting): MenuItem {
   return {
     label: t('Partager en fichier Khairan…'),
     icon: 'share',
-    hint: '.khairan',
+    hint: `.${SHARE_EXTENSION}`,
     action: () => askShare(m),
     separatorBefore: true,
     disabled: !!blocked,
@@ -138,7 +144,7 @@ export function stenoShareItem(m: Meeting): MenuItem {
 export async function saveMeetingFile(m: Meeting, transcript: boolean, password?: string): Promise<string | null> {
   if (isTauri) return password ? api.saveMeetingFile(m.id, transcript, password) : api.saveMeetingFile(m.id, transcript);
   const data = password ? await api.exportMeetingFile(m.id, transcript, password) : await api.exportMeetingFile(m.id, transcript);
-  const name = `${m.id}.khairan`;
+  const name = `${m.id}.${SHARE_EXTENSION}`;
   downloadBase64(name, data, 'application/x-steno');
   return name;
 }
@@ -169,7 +175,7 @@ export function projectShareItem(p: SharedProjectRef): MenuItem {
 export function projectFileName(p: Pick<Project, 'id' | 'name'>): string {
   const slug = p.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
     .slice(0, 40).replace(/-+$/, '');
-  return `${slug || `projet-${p.id}`}.khairan`;
+  return `${slug || `projet-${p.id}`}.${SHARE_EXTENSION}`;
 }
 
 /**
@@ -347,7 +353,7 @@ export function openStenoPath(path: string): Promise<void> {
 export function pickStenoFile(): void {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.khairan,.steno,.zip';
+  input.accept = `.${SHARE_EXTENSION},.steno,.zip`;
   input.hidden = true;
   input.addEventListener('change', () => {
     const file = input.files?.[0];

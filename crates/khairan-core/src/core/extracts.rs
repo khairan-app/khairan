@@ -120,14 +120,17 @@ impl Core {
         crate::export::extract_export(&e, format, self.inner.lang())
     }
 
-    /// Name proposed when an extract is saved as a file: `2026-03-12-weekly-committee-extrait-1042.md`.
+    /// Name proposed when an extract is saved as a file: `2026-03-12-weekly-committee-extrait-1042.md`,
+    /// or `….khairan` as a shared file (format `khairan`, or `steno` as before the rename).
     ///
     /// # Errors
     ///
     /// Refused for an unknown extract or format.
     pub fn extract_file_name(&self, id: i64, format: &str) -> Result<String> {
         let e = self.inner.db.extract(id)?.context("extrait introuvable")?;
-        let ext = if format == "steno" { "steno" } else { crate::export::extension(format)? };
+        // A shared file is always named with today's extension, also when asked as `steno`.
+        let shared = crate::share::EXTENSIONS.iter().any(|e| format.eq_ignore_ascii_case(e));
+        let ext = if shared { crate::share::EXTENSION } else { crate::export::extension(format)? };
         Ok(crate::export::extract_file_name(&e, ext, self.inner.lang()))
     }
 

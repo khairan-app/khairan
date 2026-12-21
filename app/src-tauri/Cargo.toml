@@ -31,6 +31,9 @@ tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-autostart = "2"
+# Reads and removes the launch-at-login entry 1.x registered under its former name ("Steno"),
+# the way the autostart plugin above handles Khairan's: the crate and version it already uses.
+auto-launch = "0.6"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 dirs.workspace = true

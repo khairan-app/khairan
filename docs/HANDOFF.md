@@ -450,3 +450,16 @@ RUST_LOG=debug                # verbose logs (app: ~/Library/Application Support
   during an agent run, the request fails cleanly (tool denied).
 - A child process started by a test must have stdout/stderr set to `null`, otherwise the
   `cargo test` pipe stays open after a failure.
+- Rename to Khairan (#1193, #1194): the webview's storage (`localStorage`) belongs to the bundle
+  identifier, which went from `app.getsteno.steno` to `app.khairan.app`. A 1.x install updated to
+  Khairan starts with an empty one: the unsent home draft (`steno.home-draft`), open tabs, list
+  sort orders, collapsed panels, recent palette items and dismissed banners are lost once (the
+  settings, the notes and the meetings live in the core's database and are kept). The old storage
+  is left where it was (macOS: `~/Library/WebKit/app.getsteno.steno/WebsiteData/Default/<salted
+  origin hash>/<hash>/LocalStorage/localstorage.sqlite3`; WebKitGTK and WebView2 keep theirs under
+  folders named after the old identifier too) but is not migrated: copying another identity's
+  WebKit or WebView2 profile relies on undocumented, engine-version-dependent layouts (salted
+  origin hashes, SQLite WAL files, profile locks), must happen before the first webview of the
+  process exists, and cannot be tested in CI. Anything that must survive such a change belongs in
+  the core's database, not in `localStorage`. The launch-at-login entry registered under the former
+  name (`Steno`) is replaced at start (`app/src-tauri/src/autostart.rs`).

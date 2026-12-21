@@ -864,7 +864,7 @@ test.describe('réglages', () => {
     await open(page, '/settings?section=agent');
     // Version and link to the project's website, discreet, at the bottom of Settings.
     await expect(page.getByText(/^Khairan \d+\.\d+\.\d+ ·/)).toBeVisible();
-    await expect(page.getByRole('link', { name: 'getsteno.app' })).toHaveAttribute('href', 'https://getsteno.app');
+    await expect(page.getByRole('link', { name: 'khairan.app' })).toHaveAttribute('href', 'https://khairan.app');
     await expect(page.getByText('Modèle par niveau')).toHaveCount(0);
 
     const defaults = page.getByRole('radiogroup', { name: 'Agent par défaut' });

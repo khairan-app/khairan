@@ -1376,7 +1376,7 @@ export function createMockBackend(): Backend {
     }
     if (json?.format === 'steno-mock-archive') return json as MockArchive;
     if (json?.format === 'steno-mock' || json?.format === 'steno-mock-locked') {
-      throw 'Ce fichier est un fichier Khairan, pas une archive : renommez-le en .steno pour l’ouvrir.';
+      throw 'Ce fichier est un fichier Khairan, pas une archive : renommez-le en .khairan pour l’ouvrir.';
     }
     throw 'Ce fichier n’est pas une archive de fichiers Khairan.';
   }

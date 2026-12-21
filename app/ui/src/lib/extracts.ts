@@ -11,7 +11,7 @@ import { confirmDialog, copyText, downloadBase64, downloadText, promptDialog, sl
 import { offset } from './format';
 import { t } from './i18n.svelte';
 import { speakerName } from './components/speakers';
-import { shareBlocked, stenoFiles } from './stenoFiles.svelte';
+import { SHARE_EXTENSION, shareBlocked, stenoFiles } from './stenoFiles.svelte';
 
 /** Most characters of an extract's title or comment (the core's bound). */
 export const MAX_EXTRACT_TITLE = 500;
@@ -84,14 +84,14 @@ async function copy(e: Extract, format: 'txt' | 'markdown'): Promise<void> {
 }
 
 /**
- * Saves the extract as a `.steno` file, protected by `password` when one is given. In the app: the
+ * Saves the extract as a `.khairan` file, protected by `password` when one is given. In the app: the
  * "Save as…" window, then the core writes the file (the path, or `null` if cancelled). Elsewhere: a
  * download.
  */
 export async function saveExtractFile(e: Extract, password?: string): Promise<string | null> {
   if (isTauri) return password ? api.saveExtractFile(e.id, password) : api.saveExtractFile(e.id);
   const data = password ? await api.exportExtractFile(e.id, password) : await api.exportExtractFile(e.id);
-  const name = `${e.meeting_id}-${slug(extractLabel(e), t('extrait'))}.steno`;
+  const name = `${e.meeting_id}-${slug(extractLabel(e), t('extrait'))}.${SHARE_EXTENSION}`;
   downloadBase64(name, data, 'application/x-steno');
   return name;
 }

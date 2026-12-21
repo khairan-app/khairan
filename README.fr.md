@@ -692,8 +692,9 @@ pour que le menu n'affiche pas Khairan en double.
 s'ouvre à l'ouverture de session (coché par défaut) ; vous pouvez le changer à tout moment dans
 Réglages → Profil → Ouverture de session. Khairan démarre alors dans la barre des menus (barre
 d'état sous Linux), sans fenêtre, et n'écoute pas tant que vous ne démarrez pas l'écoute.
-L'entrée du système est `~/Library/LaunchAgents/Steno.plist` sur Mac et
-`~/.config/autostart/Steno.desktop` sous Linux.
+L'entrée du système est `~/Library/LaunchAgents/Khairan.plist` sur Mac et
+`~/.config/autostart/Khairan.desktop` sous Linux ; l'entrée `Steno` d'une version 1.x est
+remplacée par celle-ci au premier démarrage.
 
 **Désinstaller** : décochez d'abord Réglages → Profil → Ouverture de session, ce qui retire cette
 entrée (supprimer l'app la laisse en place). Si vous avez ajouté Khairan à votre agent
@@ -707,8 +708,8 @@ paquet précompilé, ou pour une version compilée `~/.local/lib/steno`, `~/.loc
 `~/.local/share/mime/packages/steno.xml` et les icônes `steno.png` de
 `~/.local/share/icons/hicolor/*/apps/`. Depuis une copie des sources, `make uninstall` fait les
 deux (le skill, puis ces fichiers). Si l'app n'est déjà plus là, supprimez l'entrée d'ouverture de
-session à la main : `rm ~/Library/LaunchAgents/Steno.plist` (Mac) ou
-`rm ~/.config/autostart/Steno.desktop` (Linux). Vos réunions, vos réglages et les modèles de
+session à la main : `rm ~/Library/LaunchAgents/Khairan.plist` (Mac) ou
+`rm ~/.config/autostart/Khairan.desktop` (Linux), `Steno.*` pour une version 1.x. Vos réunions, vos réglages et les modèles de
 reconnaissance vocale restent dans `~/Library/Application Support/Steno/` et
 `~/.local/share/Steno/` (Mac) ou `~/.local/share/Steno/` (Linux) : supprimez-les aussi pour tout
 effacer, avec le cache (`~/Library/Caches/Steno` sur Mac, `~/.cache/Steno` sous Linux). Sur Mac,

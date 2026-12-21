@@ -1319,6 +1319,25 @@ fn consent_message_keeps_its_lines_within_its_limit() {
     assert_eq!(m.privacy.consent_message, format!("Bonjour\n{}", "m".repeat(MAX_CONSENT_MESSAGE_CHARS - "Bonjour\n".len())));
 }
 
+/// A consent message saved before the rename that was never edited (the French default, or the
+/// English one the interface showed and saved) reads as today's default, which names Khairan and
+/// is shown in the interface language; an edited one naming Sténo stays as it is.
+#[test]
+fn a_former_default_consent_message_follows_the_new_name() {
+    for former in FORMER_DEFAULT_CONSENT_MESSAGES {
+        let db = Db::open_in_memory().unwrap();
+        db.set_setting("privacy", &serde_json::json!({ "consent_message": format!("{former}\n") }).to_string()).unwrap();
+        assert_eq!(Settings::load(&db).unwrap().privacy.consent_message, DEFAULT_CONSENT_MESSAGE);
+        let mut s = Settings::default();
+        s.privacy.consent_message = former.into();
+        assert_eq!(s.validated().unwrap().privacy.consent_message, DEFAULT_CONSENT_MESSAGE, "imported team settings too");
+    }
+    let edited = "Pour information : j'utilise Sténo pour transcrire notre point hebdo.";
+    let db = Db::open_in_memory().unwrap();
+    db.set_setting("privacy", &serde_json::json!({ "consent_message": edited }).to_string()).unwrap();
+    assert_eq!(Settings::load(&db).unwrap().privacy.consent_message, edited);
+}
+
 /// Saved settings over a limit (written before it existed) load as they are, and are cut at the
 /// next save.
 #[test]

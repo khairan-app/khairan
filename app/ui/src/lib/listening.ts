@@ -258,6 +258,16 @@ export const DEFAULT_CONSENT_MESSAGE =
 export const DEFAULT_CONSENT_MESSAGE_EN =
   'For your information: I am using Khairan to transcribe this meeting and prepare its minutes. The transcript stays on my computer; an AI assistant uses it to write the minutes. Let me know if you would rather I did not transcribe.';
 
+/**
+ * Default consent messages from before the rename (French, then English; as
+ * `FORMER_DEFAULT_CONSENT_MESSAGES` in the core): never edited, so they follow the new name and
+ * the interface language.
+ */
+export const FORMER_DEFAULT_CONSENT_MESSAGES = [
+  "Pour information : j\'utilise Sténo pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s\'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas.",
+  'For your information: I am using Sténo to transcribe this meeting and prepare its minutes. The transcript stays on my computer; an AI assistant uses it to write the minutes. Let me know if you would rather I did not transcribe.',
+];
+
 /** Default consent message in the interface language. */
 export function defaultConsentMessage(lang: string = i18n.lang): string {
   return lang === 'en' ? DEFAULT_CONSENT_MESSAGE_EN : DEFAULT_CONSENT_MESSAGE;
@@ -265,14 +275,15 @@ export function defaultConsentMessage(lang: string = i18n.lang): string {
 
 /**
  * Consent message to show and copy. The core saves the French default on first launch, so a
- * message that is empty or still one of the defaults (never edited) follows the interface
- * language; an edited message is kept as is.
+ * message that is empty or still one of the defaults, current or from before the rename (never
+ * edited), follows the interface language; an edited message is kept as is.
  */
 export function consentMessage(saved: string | null | undefined, lang?: string | null): string {
   const m = saved?.trim() ?? '';
   // Language of the meeting's project (French or English default only), else the interface's.
   const l = lang === 'en' || lang === 'fr' ? lang : undefined;
-  return !m || m === DEFAULT_CONSENT_MESSAGE || m === DEFAULT_CONSENT_MESSAGE_EN ? defaultConsentMessage(l) : (saved as string);
+  const unedited = !m || m === DEFAULT_CONSENT_MESSAGE || m === DEFAULT_CONSENT_MESSAGE_EN || FORMER_DEFAULT_CONSENT_MESSAGES.includes(m);
+  return unedited ? defaultConsentMessage(l) : (saved as string);
 }
 
 /** Settings with a never-edited consent message shown in the interface language. */

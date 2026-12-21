@@ -309,6 +309,10 @@ fn an_extract_is_exported_as_text_and_markdown_with_its_context_line() {
     assert!(md.starts_with("## Dates\n\n_Revue Atlas, 24 novembre 2026, 10:00–10:01_\n\n> [00:58] Moi : Il faudra"), "{md}");
     assert!(core.export_extract(e.id, "pdf").is_err());
     assert_eq!(core.extract_file_name(e.id, "markdown").unwrap(), "2026-11-24-revue-atlas-extrait-1000.md");
+    // A shared file gets today's extension, also asked under the former name.
+    for format in ["khairan", "steno"] {
+        assert_eq!(core.extract_file_name(e.id, format).unwrap(), "2026-11-24-revue-atlas-extrait-1000.khairan");
+    }
 
     let en = core_in("en");
     let s = atlas(&en);

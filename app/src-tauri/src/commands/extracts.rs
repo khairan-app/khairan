@@ -133,7 +133,7 @@ pub(crate) async fn export_extract_file(
     .map_err(er)
 }
 
-/// The extract as a `.steno` file written where the user chooses ("Save as…" window), protected by
+/// The extract as a `.khairan` file written where the user chooses ("Save as…" window), protected by
 /// `password` when there is one; the path, or `None` if cancelled.
 #[tauri::command]
 pub(crate) async fn save_extract_file(
@@ -145,7 +145,7 @@ pub(crate) async fn save_extract_file(
 ) -> R<Option<String>> {
     let password = password.map(khairan_core::share::Password::new);
     main_window_only(&window)?;
-    let name = st.core.extract_file_name(id, "steno").map_err(er)?;
+    let name = st.core.extract_file_name(id, khairan_core::share::EXTENSION).map_err(er)?;
     // A password the core would refuse: said before the save window opens.
     if let Some(p) = &password {
         khairan_core::share::crypt::check_password(p).map_err(er)?;
