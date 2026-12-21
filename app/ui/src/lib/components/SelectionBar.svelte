@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Actions on the rows checked in a list (meetings, projects), shown while some are: "select
+  // Actions on the rows checked in a list (meetings, projects, notes), shown while some are: "select
   // all" for the rows shown, how many are checked, Tags (meetings only), Share (one archive of Khairan
-  // files), Delete, and clearing (Escape too).
+  // files; not for notes), Move (notes only), Delete, and clearing (Escape too).
   import Icon from './Icon.svelte';
   import { t } from '../i18n.svelte';
 
@@ -13,7 +13,9 @@
     onclear,
     onshare,
     ontag,
+    onmove,
     ondelete,
+    deleteLabel,
   }: {
     /** Rows checked. */
     count: number;
@@ -23,10 +25,15 @@
     label: string;
     onall: (on: boolean) => void;
     onclear: () => void;
-    onshare: () => void;
+    /** One archive of Khairan files: the button is shown only with it. */
+    onshare?: () => void;
     /** Tags of the rows checked (meetings): the button is shown only with it. */
     ontag?: () => void;
+    /** Into a folder or a project (notes, #1242): the button is shown only with it. */
+    onmove?: () => void;
     ondelete: () => void;
+    /** The delete button's text, « Supprimer… » by default. */
+    deleteLabel?: string;
   } = $props();
 
   let box: HTMLInputElement | undefined = $state();
@@ -46,9 +53,10 @@
   />
   <span class="count grow" aria-live="polite">{label}</span>
   <span class="acts">
-    {#if ontag}<button class="btn sm icon" onclick={ontag} title={t('Ajouter ou retirer une étiquette sur chaque réunion sélectionnée')} aria-label={t('Étiquettes…')}><Icon name="tag" size={13} /></button>{/if}
-    <button class="btn sm" onclick={onshare} title={t('Un fichier Khairan par élément, réunis dans une archive .zip')}><Icon name="share" size={13} />{t('Partager…')}</button>
-    <button class="btn sm danger" onclick={ondelete}><Icon name="trash" size={13} />{t('Supprimer…')}</button>
+    {#if ontag}<button class="btn sm icon" onclick={ontag} disabled={!count} title={t('Ajouter ou retirer une étiquette sur chaque réunion sélectionnée')} aria-label={t('Étiquettes…')}><Icon name="tag" size={13} /></button>{/if}
+    {#if onshare}<button class="btn sm" onclick={onshare} disabled={!count} title={t('Un fichier Khairan par élément, réunis dans une archive .zip')}><Icon name="share" size={13} />{t('Partager…')}</button>{/if}
+    {#if onmove}<button class="btn sm" onclick={onmove} disabled={!count}><Icon name="folder" size={13} />{t('Déplacer…')}</button>{/if}
+    <button class="btn sm danger" onclick={ondelete} disabled={!count}><Icon name="trash" size={13} />{deleteLabel ?? t('Supprimer…')}</button>
     <button class="btn ghost sm icon" onclick={onclear} title={t('Annuler la sélection (Échap)')} aria-label={t('Annuler la sélection')}><Icon name="x" size={13} /></button>
   </span>
 </div>

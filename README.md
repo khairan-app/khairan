@@ -402,6 +402,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   those of its sub-folders. A folder has no confidentiality of its own: a note moved into a
   confidential project becomes confidential and stays so, and the tree is keyboard friendly
   (arrows, Enter, F2 to rename, Delete).
+  **Several notes at once**: ⌘-click (Ctrl-click on Linux and Windows) adds or removes a note,
+  ⇧-click selects a range, ⌘A / Ctrl+A every note shown in the list, Esc clears; the "Select
+  notes" button in the list shows a checkbox on each row. A bar then moves them all to the Trash
+  (after a confirmation that says how many) or into a folder or project ("Move…"), in one go.
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").

@@ -2476,6 +2476,40 @@
       "write_id": null
     }
   ],
+  "MemosDeletion": [
+    {
+      "not_found": [
+        4
+      ],
+      "removed": [
+        3
+      ],
+      "trashed": [
+        1,
+        2
+      ]
+    },
+    {
+      "not_found": [],
+      "removed": [],
+      "trashed": []
+    }
+  ],
+  "MemosMove": [
+    {
+      "moved": [
+        1,
+        2
+      ],
+      "not_found": [
+        3
+      ]
+    },
+    {
+      "moved": [],
+      "not_found": []
+    }
+  ],
   "MergeCandidate": [
     {
       "confidential": false,

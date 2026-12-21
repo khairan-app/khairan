@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -130,7 +130,10 @@ const MANY_MEMOS: MemosChanged = { id: null, change: 'meta', memo: null, write_i
 
 export function createMockBackend(): Backend {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
+  /** A bulk note command (#1242) runs the single-note handlers, then tells the lists once. */
+  let quietMemos = false;
   const emit = <K extends EventName>(name: K, payload: EventMap[K]) => {
+    if (quietMemos && name === 'steno://memos') return;
     listeners.get(name)?.forEach((cb) => {
       try {
         cb(clone(payload));
@@ -2432,6 +2435,22 @@ export function createMockBackend(): Backend {
       emit('steno://memos', { id: m.id, change: 'deleted', memo: null, write_id: null, links_changed: false });
       return { trashed: hasText || hasFiles };
     },
+    // Several notes at once (#1242): each as alone, one `steno://memos` at the end.
+    delete_memos: (a): MemosDeletion => {
+      const out: MemosDeletion = { trashed: [], removed: [], not_found: [] };
+      quietMemos = true;
+      try {
+        for (const id of bulkIds<number>(a.ids, (x) => Number.isInteger(x) && Number(x) > 0)) {
+          if (!memos.some((m) => m.id === id)) out.not_found.push(id);
+          else if ((handlers.delete_memo({ id }) as MemoDeletion).trashed) out.trashed.push(id);
+          else out.removed.push(id);
+        }
+      } finally {
+        quietMemos = false;
+      }
+      if (out.trashed.length || out.removed.length) emit('steno://memos', MANY_MEMOS);
+      return out;
+    },
     list_trashed_memos: (a): MemoTrashPage => {
       const limit = Math.max(1, Math.min(200, typeof a.limit === 'number' ? a.limit : 50));
       const offset = Math.max(0, typeof a.offset === 'number' ? a.offset : 0);
@@ -2568,6 +2587,34 @@ export function createMockBackend(): Backend {
       }
       if (flagged.some((f) => f !== m.id)) emit('steno://memos', MANY_MEMOS);
       return summaryOf(m);
+    },
+    move_memos: (a): MemosMove => {
+      const ids = bulkIds<number>(a.ids, (x) => Number.isInteger(x) && Number(x) > 0);
+      // All or nothing, as the core: the destination is checked before any note moves.
+      const folder = a.folderId == null ? null : findFolder(a.folderId);
+      const project_id = folder ? folder.project_id : optId(a.projectId);
+      const p = project_id === null ? null : projects.find((x) => x.id === project_id);
+      if (project_id !== null && !p) throw 'Projet introuvable.';
+      if (p?.archived) throw 'Ce projet est archivé.';
+      const out: MemosMove = { moved: [], not_found: [] };
+      const before = new Map(memos.map((m) => [m.id, `${m.project_id}/${m.folder_id}/${m.confidential}`]));
+      quietMemos = true;
+      try {
+        for (const id of ids) {
+          if (!memos.some((m) => m.id === id)) {
+            out.not_found.push(id);
+            continue;
+          }
+          handlers.move_memo({ id, folderId: a.folderId, projectId: a.projectId });
+          out.moved.push(id);
+        }
+      } finally {
+        quietMemos = false;
+      }
+      if (memos.some((m) => before.has(m.id) && before.get(m.id) !== `${m.project_id}/${m.folder_id}/${m.confidential}`)) {
+        emit('steno://memos', MANY_MEMOS);
+      }
+      return out;
     },
     list_memo_folders: (): MemoFolderTree => {
       const folders = [...memoFolders].sort((x, y) => x.position - y.position || x.id - y.id).map(folderView);

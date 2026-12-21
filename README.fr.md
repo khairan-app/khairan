@@ -447,6 +447,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   celles de ses sous-dossiers. Un dossier n'a pas de confidentialité propre : une note déplacée
   dans un projet confidentiel devient confidentielle et le reste, et l'arbre se pilote au clavier
   (flèches, Entrée, F2 pour renommer, Suppr).
+  **Plusieurs notes à la fois** : ⌘-clic (Ctrl-clic sous Linux et Windows) ajoute ou retire une
+  note, ⇧-clic sélectionne une plage, ⌘A / Ctrl+A toutes les notes affichées dans la liste, Échap
+  annule ; le bouton « Sélectionner des notes » de la liste affiche une case sur chaque ligne. Une
+  barre les met alors toutes à la corbeille (après une confirmation qui dit combien) ou les déplace
+  dans un dossier ou un projet (« Déplacer… »), en une fois.
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).

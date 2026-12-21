@@ -393,3 +393,100 @@ fn folder_errors_are_translated() {
         assert_eq!(crate::i18n_messages::localize("en", fr), en);
     }
 }
+
+/// Several notes trashed at once (#1242): one transaction, one event, the rules of a single
+/// deletion for each (blank ones removed outright, confidential ones alike), unknown and
+/// already-trashed ids left out, the ids checked before anything is deleted.
+#[test]
+fn several_notes_go_to_the_trash_at_once() {
+    let core = core();
+    let plan = note(&core, "Plan", None, None);
+    let secret = core
+        .create_memo(MemoInput { title: Some("Salaires".into()), body: Some("x".into()), confidential: Some(true), ..Default::default() })
+        .unwrap()
+        .id;
+    let blank = note(&core, "Brouillon", None, None);
+    core.update_memo(blank, MemoInput { title: Some(" ".into()), body: Some("\n".into()), ..Default::default() }).unwrap();
+    let earlier = note(&core, "Ancien", None, None);
+    core.delete_memo(earlier).unwrap();
+    let kept = note(&core, "Ailleurs", None, None);
+    let job = core.db().enqueue_memo_job(JobKind::RewriteMemo, plan, &serde_json::json!({ "local": false })).unwrap();
+    assert!(job.is_some());
+    core.db().delete_runtime("backups_outdated").unwrap();
+    let rev = core.db().notes_rev().unwrap();
+    let mut rx = core.subscribe();
+
+    // Refused as a whole: nothing deleted.
+    let too_many: Vec<i64> = (1..=i64::try_from(super::MAX_BULK_IDS).unwrap() + 1).collect();
+    assert_eq!(core.delete_memos(&too_many).unwrap_err().to_string(), "trop d'éléments dans ids (plus de 1000)");
+    assert_eq!(core.delete_memos(&[plan, 0]).unwrap_err().to_string(), "identifiant invalide dans ids : « 0 »");
+    assert!(core.memo(plan).is_ok());
+    assert!(rx.try_recv().is_err(), "a refused deletion tells nobody");
+
+    let out = core.delete_memos(&[secret, plan, 9999, blank, earlier, plan]).unwrap();
+    assert_eq!(out, MemosDeletion { trashed: vec![secret, plan], removed: vec![blank], not_found: vec![9999, earlier] });
+    let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert_eq!(events.len(), 1, "one event for the whole deletion: {events:?}");
+    let trash: Vec<i64> = core.list_trashed_memos(None, None).unwrap().memos.iter().map(|m| m.id).collect();
+    for id in [secret, plan, earlier] {
+        assert!(trash.contains(&id) && core.memo(id).is_err(), "{id}");
+    }
+    assert!(!trash.contains(&blank), "a blank note leaves nothing in the trash");
+    assert!(core.memo(kept).is_ok());
+    let jobs: i64 = core.db().with(|c| c.query_row("SELECT count(*) FROM jobs WHERE memo_id=?1", [plan], |r| r.get(0))).unwrap();
+    assert_eq!(jobs, 0, "its jobs went with it");
+    assert!(core.db().notes_rev().unwrap() > rev, "a public note with text was withdrawn");
+    assert!(core.db().get_runtime("backups_outdated").unwrap().is_some(), "the blank note's earlier text leaves the backups");
+    assert!(core.restore_memo(secret).unwrap().confidential, "a confidential note stays so through the trash");
+
+    // Only confidential or blank notes: an agent could have read none of them.
+    let rev = core.db().notes_rev().unwrap();
+    assert_eq!(core.delete_memos(&[secret]).unwrap().trashed, [secret]);
+    assert_eq!(core.db().notes_rev().unwrap(), rev);
+    // Nothing found: nothing happens, nobody is told.
+    let mut rx = core.subscribe();
+    assert_eq!(core.delete_memos(&[secret, 9999]).unwrap().not_found, [secret, 9999]);
+    assert_eq!(core.delete_memos(&[]).unwrap(), MemosDeletion::default());
+    assert!(rx.try_recv().is_err());
+}
+
+/// Several notes moved at once (#1242): to a folder (its project's rules: confidentiality only
+/// goes up) or a project's root, all or nothing, one event; unknown and trashed ids left out.
+#[test]
+fn several_notes_move_at_once_all_or_nothing() {
+    let core = core();
+    let cygne = project(&core, "Cygne", false);
+    let vault = project(&core, "Coffre", true);
+    let budget = folder(&core, "Budget", None, Some(cygne));
+    let a = note(&core, "Plan", None, None);
+    let b = note(&core, "Détail", Some(budget), None);
+    let gone = note(&core, "Ancien", None, None);
+    core.delete_memo(gone).unwrap();
+    let mut rx = core.subscribe();
+
+    let out = core.move_memos(&[a, gone, b, 9999], Some(budget), None).unwrap();
+    assert_eq!(out, MemosMove { moved: vec![a, b], not_found: vec![gone, 9999] });
+    assert_eq!((memo(&core, a).project_id, memo(&core, a).folder_id), (Some(cygne), Some(budget)));
+    let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert_eq!(events.len(), 1, "{events:?}");
+    // Already there: nothing changes, nobody is told.
+    core.move_memos(&[a, b], Some(budget), None).unwrap();
+    assert!(rx.try_recv().is_err());
+
+    // A refused destination moves none of them.
+    assert_eq!(core.move_memos(&[a, b], Some(9999), None).unwrap_err().to_string(), "dossier introuvable");
+    assert_eq!(memo(&core, a).folder_id, Some(budget));
+    assert!(core.move_memos(&[a, 0], None, None).is_err());
+
+    // Into a confidential project, then out of it: confidential, and they stay so.
+    core.move_memos(&[a, b], None, Some(vault)).unwrap();
+    for id in [a, b] {
+        let m = memo(&core, id);
+        assert_eq!((m.project_id, m.folder_id, m.confidential), (Some(vault), None, true), "{id}");
+    }
+    core.move_memos(&[a, b], None, None).unwrap();
+    for id in [a, b] {
+        let m = memo(&core, id);
+        assert_eq!((m.project_id, m.confidential), (None, true), "{id}");
+    }
+}

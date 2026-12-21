@@ -72,6 +72,12 @@ pub(crate) fn checked_project_ids(ids: &[i64]) -> Result<Vec<i64>> {
     inbound::list::checked_ids("ids", ids, MAX_BULK_IDS, |id| *id > 0)
 }
 
+/// The ids of a bulk note action (`delete_memos`, `move_memos`, #1242): at most [`MAX_BULK_IDS`],
+/// each positive, repeats dropped. Also checked by the API as it reads them.
+pub(crate) fn checked_memo_ids(ids: &[i64]) -> Result<Vec<i64>> {
+    inbound::list::checked_ids("ids", ids, MAX_BULK_IDS, |id| *id > 0)
+}
+
 /// An item whose deletion failed: left out, the cause logged.
 fn failed<Id: std::fmt::Display>(id: Id, title: Option<String>, err: &anyhow::Error) -> Skipped<Id> {
     tracing::warn!("bulk deletion: {id} not deleted: {err:#}");

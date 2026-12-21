@@ -690,6 +690,34 @@ pub(crate) struct MemoInserted {
     pub withdrawn: Withdrawn,
 }
 
+/// What [`Db::trash_memos`] did, each list in the order given.
+#[derive(Debug, Default)]
+pub(crate) struct MemosTrashed {
+    /// Moved to the trash.
+    pub trashed: Vec<i64>,
+    /// Blank notes deleted outright (nothing to restore).
+    pub removed: Vec<i64>,
+    /// Unknown, or already in the trash: left alone.
+    pub missing: Vec<i64>,
+    /// What the deletion withdrew, for the core to stop the notes' runs.
+    pub withdrawn: Withdrawn,
+}
+
+/// What [`Db::move_memos`] did, each list in the order given.
+#[derive(Debug, Default)]
+pub(crate) struct MemosMoved {
+    /// Now at the destination (those already there included).
+    pub moved: Vec<i64>,
+    /// Unknown, or in the trash: left alone.
+    pub missing: Vec<i64>,
+    /// At least one note changed place or project.
+    pub changed: bool,
+    /// Other notes were made confidential because they cite a moved one (`links::spread`).
+    pub flagged_others: bool,
+    /// The notes the moves made confidential, for the core to stop their runs.
+    pub withdrawn: Withdrawn,
+}
+
 /// What [`Db::delete_memo_with_files`] removed.
 #[derive(Debug)]
 pub(crate) struct MemoDeleted {
@@ -1346,6 +1374,92 @@ impl Db {
             };
             let raised = memos_withdrawn(t, &[], &[id], &unread)?;
             Ok(Some((Withdrawn::notes(Vec::new(), vec![id], raised), hard_deleted)))
+        })
+    }
+
+    /// [`Db::trash_memo`] for several notes at once (#1242), in one transaction: each active note
+    /// of `ids` goes to the 30-day trash, or is deleted outright when blank, with the same rules
+    /// (jobs removed, waiting AI proposals dropped, `notes_rev` raised once when one of them was
+    /// public and non-empty). Unknown and already-trashed ids are left out (`missing`). The
+    /// notes' state is read in one query, not one per note; a titled note's body is never read.
+    pub(crate) fn trash_memos(&self, ids: &[i64]) -> Result<MemosTrashed> {
+        if ids.is_empty() {
+            return Ok(MemosTrashed::default());
+        }
+        let ids_json = serde_json::to_string(ids)?;
+        let now = now_iso();
+        self.try_tx(|t| {
+            // id → (public, has text, has attachments). `CASE` stops at a title: only an
+            // untitled note's body is looked at, as `memo_has_text` does.
+            let found: std::collections::HashMap<i64, (bool, bool, bool)> = {
+                let mut st = t.prepare_cached(&format!(
+                    "SELECT id, NOT {MEMO_CONFIDENTIAL}, \
+                       CASE WHEN trim(title, char(32, 9, 10, 13)) <> '' THEN 1 \
+                         ELSE EXISTS (SELECT 1 FROM memo_bodies b WHERE b.memo_id = memos.id AND trim(b.body, char(32, 9, 10, 13)) <> '') END, \
+                       EXISTS (SELECT 1 FROM memo_files f WHERE f.memo_id = memos.id) \
+                     FROM memos WHERE id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL"
+                ))?;
+                let rows = st.query_map([&ids_json], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            let mut out = MemosTrashed::default();
+            let mut unread = Vec::new();
+            for &id in ids {
+                let Some(&(public, has_text, has_files)) = found.get(&id) else {
+                    out.missing.push(id);
+                    continue;
+                };
+                if !(public && has_text) {
+                    unread.push(id);
+                }
+                if !has_text && !has_files { out.removed.push(id) } else { out.trashed.push(id) }
+            }
+            if !out.removed.is_empty() {
+                t.prepare_cached("DELETE FROM memos WHERE id IN (SELECT value FROM json_each(?1))")?
+                    .execute([serde_json::to_string(&out.removed)?])?;
+            }
+            if !out.trashed.is_empty() {
+                let trashed = serde_json::to_string(&out.trashed)?;
+                t.prepare_cached("UPDATE memos SET deleted_at=?2, revision=revision+1 WHERE id IN (SELECT value FROM json_each(?1))")?
+                    .execute(rusqlite::params![trashed, now])?;
+                t.prepare_cached("DELETE FROM memo_rewrites WHERE memo_id IN (SELECT value FROM json_each(?1))")?.execute([&trashed])?;
+                t.prepare_cached("DELETE FROM memo_assists WHERE memo_id IN (SELECT value FROM json_each(?1))")?.execute([&trashed])?;
+            }
+            let gone: Vec<i64> = out.trashed.iter().chain(&out.removed).copied().collect();
+            let raised = memos_withdrawn(t, &[], &gone, &unread)?;
+            out.withdrawn = Withdrawn::notes(Vec::new(), gone, raised);
+            Ok(out)
+        })
+    }
+
+    /// [`Db::update_memo`] with the same place `change` (a folder, or a project's root) for several
+    /// notes at once (#1242), all or nothing, in one transaction: a refused destination (unknown or
+    /// archived project, unknown folder) moves none. Unknown and trashed ids are left out
+    /// (`missing`). Returns the ids found, those missing, whether one of them moved, whether other
+    /// notes were flagged, and what the moves withdrew.
+    pub(crate) fn move_memos(&self, ids: &[i64], change: &MemoChange<'_>) -> Result<MemosMoved> {
+        self.try_tx(|t| {
+            let mut out = MemosMoved::default();
+            let mut made = Vec::new();
+            let mut raised = false;
+            for &id in ids {
+                if narrow(t, id)?.is_none() {
+                    out.missing.push(id);
+                    continue;
+                }
+                let (_, write) = update_memo_in(t, id, change)?;
+                out.moved.push(id);
+                out.changed |= write.changed || write.moved;
+                out.flagged_others |= write.flagged_others;
+                raised |= write.withdrawn.notes_rev_raised;
+                for m in write.withdrawn.memos {
+                    if !made.contains(&m) {
+                        made.push(m);
+                    }
+                }
+            }
+            out.withdrawn = Withdrawn::notes(made, Vec::new(), raised);
+            Ok(out)
         })
     }
 

@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoDeletion, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -452,6 +452,8 @@ export const api = {
     call<MemoSummary>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
   /** Moves a note to the trash, or deletes it outright when it is blank (`trashed: false`, #1169). */
   deleteMemo: (id: number) => call<MemoDeletion>('delete_memo', { id }),
+  /** Several notes to the trash in one transaction (#1242), at most 1,000 ids a call (`MAX_BULK_IDS`). */
+  deleteMemos: (ids: number[]) => call<MemosDeletion>('delete_memos', { ids }),
   /** Lists trashed notes, most recently deleted first (#1169). */
   listTrashedMemos: (opts?: { limit?: number; offset?: number }) => call<MemoTrashPage>('list_trashed_memos', opts ?? {}),
   /** Restores a note from the 30-day trash (#1169). */
@@ -473,6 +475,9 @@ export const api = {
    */
   moveMemo: (id: number, to: { folderId?: number | null; projectId?: number | null }) =>
     call<MemoSummary>('move_memo', { id, ...to }),
+  /** `moveMemo` for several notes to the same place, all or nothing in one transaction (#1242), at most 1,000 ids a call. */
+  moveMemos: (ids: number[], to: { folderId?: number | null; projectId?: number | null }) =>
+    call<MemosMove>('move_memos', { ids, ...to }),
   /** Every note folder with its counts, and the counts of each project's root (#1221). */
   listMemoFolders: () => call<MemoFolderTree>('list_memo_folders'),
   /** Creates a folder under `parentId`, or at the root of `projectId` (absent: « No project ») (#1221). */

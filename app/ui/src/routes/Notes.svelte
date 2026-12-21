@@ -6,7 +6,7 @@
   import { debounce, isoDate, shortDate, time } from '../lib/format';
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
-  import { selectDialog, toastError } from '../lib/ui.svelte';
+  import { confirmDialog, selectDialog, toast, toastError } from '../lib/ui.svelte';
   import { announceMemoDeletion } from '../lib/memoDeletion';
   import Icon from '../lib/components/Icon.svelte';
   import Menu from '../lib/components/Menu.svelte';
@@ -20,6 +20,9 @@
   import { folderKey, folderPath, placeOf, placeOptions, rootKey } from '../lib/memoFolders';
   import { memoFolders, notesPlace, shownFolders, useFolders } from '../lib/memoFolders.svelte';
   import { endNoteDrag, startNoteDrag } from '../lib/noteDrag';
+  import { createRowSelection, escapeClears } from '../lib/selection.svelte';
+  import SelectionBar from '../lib/components/SelectionBar.svelte';
+  import { modKey } from '../lib/platform';
 
   let query = $state('');
   // The project filter (`all`, `none` for no project, or a project id) and the folder filter
@@ -299,6 +302,105 @@
     }
   }
 
+  // ---- Several notes at once (#1242): ⌘/Ctrl-click, ⇧-click, ⌘/Ctrl+A, « Sélectionner » ----
+  // Only the notes shown can be selected: a note that leaves the list leaves the selection.
+  const selection = createRowSelection<number>();
+  /** « Sélectionner »: the rows show their checkbox before any is checked. */
+  let selectMode = $state(false);
+  const selecting = $derived(selectMode || selection.size > 0);
+  /** The notes shown, in the order of the rows (pinned ones first). */
+  const shownIds = $derived([...pinnedList.map((m) => m.id), ...list.map((m) => m.id)]);
+  $effect(() => {
+    const rows = shownIds;
+    untrack(() => selection.keep(rows));
+  });
+  /** As the core's `MAX_BULK_IDS`: a longer selection goes in several calls of one transaction each. */
+  const BULK_IDS = 1000;
+  const inChunks = (ids: number[]) => Array.from({ length: Math.ceil(ids.length / BULK_IDS) }, (_, i) => ids.slice(i * BULK_IDS, (i + 1) * BULK_IDS));
+  /** ⌘ on a Mac, Ctrl elsewhere; both are accepted, as every shortcut of the interface. */
+  const withMod = (e: MouseEvent | KeyboardEvent) => e.metaKey || e.ctrlKey;
+
+  function endSelection() {
+    selection.clear();
+    selectMode = false;
+  }
+
+  /** A plain click opens the note (and is where a ⇧-click extends from); ⌘-click and ⇧-click select. */
+  function rowClick(e: MouseEvent, id: number) {
+    if (e.shiftKey) {
+      e.preventDefault();
+      selection.extend(shownIds, id, selectedId);
+    } else if (withMod(e)) {
+      e.preventDefault();
+      selection.toggle(id, !selection.has(id));
+    } else {
+      selection.anchor = id;
+    }
+  }
+
+  async function trashSelected() {
+    const ids = selection.ids;
+    const n = ids.length;
+    if (!n) return;
+    const ok = await confirmDialog({
+      title: tn(n, 'Mettre {n} note à la corbeille ?', 'Mettre {n} notes à la corbeille ?'),
+      message: tn(
+        n,
+        'Elle reste 30 jours dans la corbeille, d’où vous pouvez la restaurer.',
+        'Elles restent 30 jours dans la corbeille, d’où vous pouvez les restaurer.',
+      ),
+      confirm: tn(n, 'Mettre {n} note à la corbeille', 'Mettre {n} notes à la corbeille'),
+      danger: true,
+    });
+    if (!ok) return;
+    let trashed = 0;
+    let removed = 0;
+    try {
+      for (const part of inChunks(ids)) {
+        const out = await api.deleteMemos(part);
+        trashed += out.trashed.length;
+        removed += out.removed.length;
+      }
+    } catch (e) {
+      toastError(e);
+    }
+    endSelection();
+    if (selectedId !== null && ids.includes(selectedId)) navigate('/notes');
+    void loadTrashCount();
+    if (trashed) toast(tn(trashed, '{n} note déplacée dans la corbeille.', '{n} notes déplacées dans la corbeille.'), 'ok');
+    if (removed) toast(tn(removed, '{n} note vide supprimée.', '{n} notes vides supprimées.'));
+  }
+
+  /** « Déplacer… » for the notes selected: the destinations of « Déplacer vers… » (#1221). */
+  async function moveSelected() {
+    const ids = selection.ids;
+    const n = ids.length;
+    if (!n) return;
+    const options = placeOptions(memoFolders.tree, projects.list).map((o) => ({
+      value: o.value,
+      label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
+    }));
+    const value = await selectDialog({
+      title: tn(n, 'Déplacer {n} note', 'Déplacer {n} notes'),
+      message: t('Dans un projet confidentiel, les notes deviennent confidentielles et le restent.'),
+      label: t('Destination'),
+      options,
+      confirm: t('Déplacer'),
+    });
+    const to = value ? placeOf(value, memoFolders.tree) : null;
+    if (!to) return;
+    let moved = 0;
+    try {
+      for (const part of inChunks(ids)) {
+        moved += (await api.moveMemos(part, to.folderId !== null ? { folderId: to.folderId } : { projectId: to.projectId })).moved.length;
+      }
+      endSelection();
+    } catch (e) {
+      toastError(e);
+    }
+    if (moved) toast(tn(moved, '{n} note déplacée.', '{n} notes déplacées.'), 'ok');
+  }
+
   // Core events come in bursts (several notes changed, an import): they are coalesced into one reload.
   const RELOAD_DELAY_MS = 300;
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -359,6 +461,12 @@
     link?.click();
   }
   async function listKeydown(e: KeyboardEvent) {
+    // ⌘A / Ctrl+A in the list: every note shown (not the page's text).
+    if (e.key.toLowerCase() === 'a' && withMod(e) && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      selection.all(shownIds, true);
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const links = rows();
     const i = links.indexOf(document.activeElement as HTMLAnchorElement);
@@ -390,11 +498,67 @@
   }
 </script>
 
+{#snippet noteRow(m: MemoSummary, pinned: boolean)}
+  {@const label = memoListLabel(m, i18n.lang)}
+  {@const first = firstLine(m)}
+  <div class="nrow">
+    {#if selecting}
+      <!-- Each row reads its own id only (`createRowSelection`): checking one re-renders that row. -->
+      <input
+        type="checkbox"
+        class="pick"
+        checked={selection.has(m.id)}
+        onchange={(e) => selection.toggle(m.id, e.currentTarget.checked)}
+        aria-label={t('Sélectionner « {title} »', { title: label })}
+      />
+    {/if}
+    <a
+      class="mitem"
+      class:sel={selectedId === m.id}
+      class:picked={selection.has(m.id)}
+      href={href(`/notes/${m.id}`)}
+      aria-current={selectedId === m.id ? 'true' : undefined}
+      data-pinned-note={pinned ? m.id : undefined}
+      onclick={(e) => rowClick(e, m.id)}
+      onmousedown={(e) => {
+        // ⇧-click selects notes, not the text between them.
+        if (e.shiftKey) e.preventDefault();
+      }}
+      oncontextmenu={(e) => openRowContext(e, m)}
+      ondragstart={(e) => startNoteDrag(e, m.id)}
+      ondragend={endNoteDrag}
+    >
+      <div class="row top">
+        <span class="title grow ellipsis">{label}</span>
+        <span class="when">{when(m)}</span>
+      </div>
+      {#if first}<p class="snippet">{first}</p>{/if}
+      {#if projectName(projects.list, m.project_id) || folderName(m.folder_id) || m.tags.length || m.confidential}
+        <div class="row meta">
+          {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
+          {#if folderName(m.folder_id)}<span class="pill" title={t('Dossier')}><Icon name="folder" size={11} /> {folderName(m.folder_id)}</span>{/if}
+          {#each m.tags as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
+          {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
+        </div>
+      {/if}
+    </a>
+  </div>
+{/snippet}
+
 <div class="split">
   <section class="listpane" aria-label={t('Liste des notes')}>
     <header class="lhead">
       <div class="row">
         <h1 class="grow">{t('Notes')}</h1>
+        <button
+          type="button"
+          class="btn sm ghost icon"
+          aria-pressed={selecting}
+          onclick={() => (selecting ? endSelection() : (selectMode = true))}
+          title={t('Sélectionner des notes ({mod}clic, ⇧-clic, {mod}A)', { mod: modKey })}
+          aria-label={t('Sélectionner des notes')}
+          data-notes-select
+        ><Icon name="checkcircle" size={14} /></button>
         <a class="btn sm" href={href(notesPlace.folder !== null ? `/notes/new?folder=${notesPlace.folder}` : '/notes/new')} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
         <Menu icon="dots" items={[{ label: t('Importer des notes…'), icon: 'folder', action: openMemoImport }]} title={t('Actions sur les notes')} />
       </div>
@@ -440,9 +604,22 @@
       </div>
     </header>
 
+    {#if selecting}
+      <SelectionBar
+        count={selection.size}
+        total={shownIds.length}
+        label={selection.size ? tn(selection.size, '{n} note sélectionnée', '{n} notes sélectionnées') : t('Aucune note sélectionnée')}
+        onall={(on) => selection.all(shownIds, on)}
+        onclear={endSelection}
+        onmove={moveSelected}
+        ondelete={trashSelected}
+        deleteLabel={t('Mettre à la corbeille')}
+      />
+    {/if}
+
     <p class="sr-only" role="status">{resultsStatus}</p>
-    <!-- svelte-ignore a11y_no_static_element_interactions (delegated arrow keys of the focused links inside the list) -->
-    <div class="mlist scroll" onkeydown={listKeydown}>
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex (delegated keys of the links inside the list; focusable so that ⌘A reaches it after a click, which does not focus a link in WebKit) -->
+    <div class="mlist scroll" class:selecting tabindex="-1" onkeydown={listKeydown} data-notes-list>
       {#if loading && !list.length && !pinnedList.length}
         <div class="skel" aria-hidden="true">
           {#each [0, 1, 2] as k (k)}
@@ -460,62 +637,9 @@
           <Icon name="pin" size={11} />
           <span>{t('Épinglées')}</span>
         </div>
-        {#each pinnedList as m (m.id)}
-          {@const label = memoListLabel(m, i18n.lang)}
-          {@const first = firstLine(m)}
-          <a
-            class="mitem"
-            class:sel={selectedId === m.id}
-            href={href(`/notes/${m.id}`)}
-            aria-current={selectedId === m.id ? 'true' : undefined}
-            data-pinned-note={m.id}
-            oncontextmenu={(e) => openRowContext(e, m)}
-            ondragstart={(e) => startNoteDrag(e, m.id)}
-            ondragend={endNoteDrag}
-          >
-            <div class="row top">
-              <span class="title grow ellipsis">{label}</span>
-              <span class="when">{when(m)}</span>
-            </div>
-            {#if first}<p class="snippet">{first}</p>{/if}
-            {#if projectName(projects.list, m.project_id) || folderName(m.folder_id) || m.tags.length || m.confidential}
-              <div class="row meta">
-                {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
-                {#if folderName(m.folder_id)}<span class="pill" title={t('Dossier')}><Icon name="folder" size={11} /> {folderName(m.folder_id)}</span>{/if}
-                {#each m.tags as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
-                {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
-              </div>
-            {/if}
-          </a>
-        {/each}
+        {#each pinnedList as m (m.id)}{@render noteRow(m, true)}{/each}
       {/if}
-      {#each list as m (m.id)}
-        {@const label = memoListLabel(m, i18n.lang)}
-        {@const first = firstLine(m)}
-        <a
-          class="mitem"
-          class:sel={selectedId === m.id}
-          href={href(`/notes/${m.id}`)}
-          aria-current={selectedId === m.id ? 'true' : undefined}
-          oncontextmenu={(e) => openRowContext(e, m)}
-          ondragstart={(e) => startNoteDrag(e, m.id)}
-          ondragend={endNoteDrag}
-        >
-          <div class="row top">
-            <span class="title grow ellipsis">{label}</span>
-            <span class="when">{when(m)}</span>
-          </div>
-          {#if first}<p class="snippet">{first}</p>{/if}
-          {#if projectName(projects.list, m.project_id) || folderName(m.folder_id) || m.tags.length || m.confidential}
-            <div class="row meta">
-              {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
-                {#if folderName(m.folder_id)}<span class="pill" title={t('Dossier')}><Icon name="folder" size={11} /> {folderName(m.folder_id)}</span>{/if}
-              {#each m.tags as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
-              {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
-            </div>
-          {/if}
-        </a>
-      {/each}
+      {#each list as m (m.id)}{@render noteRow(m, false)}{/each}
       {#if next && list.length}
         <div class="more" {@attach watchEnd}>
           <button type="button" class="btn ghost sm" onclick={() => void loadMore()}>{t('Afficher les notes plus anciennes')}</button>
@@ -583,6 +707,7 @@
   onclick={() => (ctxMenu = null)}
   onkeydown={(e) => {
     if (e.key === 'Escape' && ctxMenu) ctxMenu = null;
+    else if (escapeClears(e, selection) || (e.key === 'Escape' && selectMode && !document.querySelector('dialog[open]'))) selectMode = false;
   }}
 />
 
@@ -714,6 +839,13 @@
     color: var(--text-2);
   }
   .mitem.sel .pill { background: var(--bg); }
+  /* Several notes selected (#1242): a checkbox before each row, the rows checked tinted. */
+  .mlist:focus { outline: none; }
+  .nrow { position: relative; }
+  .selecting .mitem { padding-left: 34px; }
+  .pick { position: absolute; left: 11px; top: 13px; z-index: 1; }
+  .mitem.picked { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .mitem.picked.sel { box-shadow: 0 0 0 1px var(--accent-line), var(--shadow-md); }
   .snippet {
     margin-top: 4px;
     color: var(--text-2);
