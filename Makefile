@@ -248,9 +248,9 @@ ifeq ($(UNAME),Darwin)
 	    || { ID=-; codesign --force --deep $(CODESIGN_HARDENED) --sign - "$(APP_DIR)/Khairan.app"; }; \
 	  if [ "$$ID" = "-" ]; then echo "Ad hoc signature (macOS will ask for permissions again after each update)."; \
 	  else echo "Signed with $$ID: permissions are kept across versions."; fi
-	# Sténo 1.x's app, which Khairan.app replaces: removed (quit first, Khairan started in its
-	# place) only when its bundle identifier is Sténo's. Otherwise the 1.x updater keeps
-	# restarting it, and it still opens .steno files.
+	# Sténo 1.x's app, which Khairan.app replaces: removed only when its bundle identifier is
+	# Sténo's and it is not running (never quit: it may be recording). Otherwise the 1.x updater
+	# keeps restarting it, and it still opens .steno files.
 	@sh scripts/remove-steno-app.sh "$(APP_DIR)"
 else
 	# Linux: install into the user's home directory (no sudo). The app is launched from the

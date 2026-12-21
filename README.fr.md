@@ -534,9 +534,10 @@ les modèles sont téléchargés à la première réunion, qui le signale et tra
 prêts ; `khairan-audio --prefetch-models` les télécharge à l'avance.
 
 Sur macOS, une fois Khairan.app installé, le script supprime le `Steno.app` de Sténo 1.x du même
-dossier (seulement si son identifiant d'app est celui de Sténo, `app.getsteno.steno` ; il est
-d'abord quitté s'il tourne, et Khairan démarre à sa place). Vos données sont gardées : Khairan les
-lit. `~/.local/bin/steno` devient un lien vers `khairan`, pour que les agents qui lancent encore
+dossier, seulement si son identifiant d'app est celui de Sténo (`app.getsteno.steno`) et que
+Sténo ne tourne pas : un Sténo ouvert n'est jamais quitté (il enregistre peut-être une réunion),
+le script le signale ; quittez Sténo, puis supprimez `Steno.app` ou relancez le script. Vos
+données sont gardées : Khairan les lit. `~/.local/bin/steno` devient un lien vers `khairan`, pour que les agents qui lancent encore
 `steno mcp` continuent de fonctionner jusqu'à ce que vous réinstalliez le skill (Réglages → Agent
 IA). `make install` fait de même.
 

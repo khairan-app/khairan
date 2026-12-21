@@ -486,8 +486,9 @@ meeting, which says so and transcribes once they are ready; `khairan-audio --pre
 downloads them beforehand.
 
 On macOS, once Khairan.app is installed, the script removes Sténo 1.x's `Steno.app` from the same
-folder (only when its bundle identifier is Sténo's, `app.getsteno.steno`; it is quit first if
-it runs, and Khairan starts in its place). Your data is kept: Khairan reads it. `~/.local/bin/steno`
+folder, only when its bundle identifier is Sténo's (`app.getsteno.steno`) and Sténo is not
+running: a running Sténo is never quit (it may be recording a meeting), the script says so;
+quit Sténo, then delete `Steno.app` or run the script again. Your data is kept: Khairan reads it. `~/.local/bin/steno`
 becomes a link to `khairan`, so agents that still run `steno mcp` keep working until you install
 the skill again (Settings → AI agent). `make install` does the same.
 

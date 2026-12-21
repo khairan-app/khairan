@@ -1735,12 +1735,17 @@ fn shell_function<'a>(script: &'a str, name: &str) -> &'a str {
 
 /// Installing Khairan.app removes Sténo 1.x's app next to it, and only that one: install.sh and
 /// `make install` (scripts/remove-steno-app.sh) share the same function, called once Khairan.app
-/// is in place. A `Steno.app` with another bundle identifier stays.
+/// is in place. A `Steno.app` with another bundle identifier stays, and so does a running Sténo:
+/// it is never quit (AGENTS.md rule 4: it may be recording, and a quit from outside skips its
+/// "meeting in progress" question).
 #[cfg(unix)]
 #[test]
 fn installing_khairan_removes_steno_1_x_s_app_and_nothing_else() {
     let script = include_str!("../../../../scripts/remove-steno-app.sh");
     assert_eq!(shell_function(INSTALL_SCRIPT, "remove_steno_app"), shell_function(script, "remove_steno_app"));
+    for text in [INSTALL_SCRIPT, script] {
+        assert!(!text.contains("osascript") && !text.contains("STENO_QUIT"), "Sténo 1.x is never quit");
+    }
     let pos = |text: &str, needle: &str| text.find(needle).unwrap_or_else(|| panic!("missing: {needle}"));
     assert!(pos(INSTALL_SCRIPT, r#"mv "$NEW" "$APP_DIR/Khairan.app""#) < pos(INSTALL_SCRIPT, r#"remove_steno_app "$APP_DIR""#));
     // Sténo 1.x's CLI name keeps running the new CLI (agents that declared `steno mcp`).
@@ -1794,6 +1799,22 @@ fn installing_khairan_removes_steno_1_x_s_app_and_nothing_else() {
         let said = run(&old);
         assert!(!old.join("Steno.app").exists(), "{said}");
         assert!(old.join("Khairan.app").is_dir());
-        assert!(said.contains("Removed Sténo 1.x") && !said.contains("Starting Khairan"), "{said}");
+        assert!(said.contains("Removed Sténo 1.x"), "{said}");
+
+        // Running (it may be recording a meeting): never quit, left in place with what to do.
+        use std::os::unix::fs::PermissionsExt;
+        let running = d.path().join("running");
+        bundle(&running, "Steno.app", "app.getsteno.steno");
+        let exe = running.join("Steno.app/Contents/MacOS/steno-app");
+        std::fs::write(&exe, "#!/bin/sh\nsleep 30\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut child = Command::new(&exe).spawn().unwrap();
+        let said = run(&running);
+        let alive = child.try_wait().unwrap().is_none();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(alive, "the running Sténo is not quit");
+        assert!(exe.is_file(), "a running Sténo is left in place: {said}");
+        assert!(said.contains("Sténo 1.x is running") && said.contains("quit Sténo, then delete"), "{said}");
     }
 }
