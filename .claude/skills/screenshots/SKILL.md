@@ -5,7 +5,7 @@ description: Regenerate the documentation screenshots (docs/screenshots/) with t
 
 # Screenshots
 
-The `captures` Playwright project (`app/ui/e2e/captures/`) runs `steno serve` on the
+The `captures` Playwright project (`app/ui/e2e/captures/`) runs `khairan serve` on the
 synthetic daily meeting (`fixtures/daily-45min.jsonl`) and **rewrites `docs/screenshots/`**.
 
 1. `cd app/ui && npm run captures`.

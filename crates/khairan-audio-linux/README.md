@@ -100,7 +100,7 @@ skipped. Only the binding id is logged and sent, never a key.
 
 ## Models
 
-Directory: `KHAIRAN_MODELS_DIR`, otherwise `$KHAIRAN_HOME/models`, otherwise `~/.local/share/Steno/models`.
+Directory: `KHAIRAN_MODELS_DIR`, otherwise `$KHAIRAN_HOME/models`, otherwise `~/.local/share/Khairan/models`.
 `khairan-audio --prefetch-models` (run by `make install`) downloads everything (≈ 700 MB) from the
 sherpa-onnx releases; otherwise each model is downloaded on first use. A download that receives
 nothing for 30 s fails (`model_missing`, retried at the next `start`); there is no limit on its total
@@ -185,7 +185,7 @@ khairan-audio --prefetch-models
   `speaker`, `portable`, `hifi` or `car`);
 - selected microphone unplugged (`device_missing`, fallback to the default) then plugged back in
   (resumed), `set_input`, sound server restart while listening (reconnection, streams reopened);
-- full chain `steno serve` → core → this sidecar → meeting notes (fake agent).
+- full chain `khairan serve` → core → this sidecar → meeting notes (fake agent).
 
 Not tested for lack of hardware: real Teams for Linux / Slack / Zoom clients, native PipeWire
 (only PulseAudio was used; PipeWire serves the same API through pipewire-pulse), Bluetooth headsets.

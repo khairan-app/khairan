@@ -8,7 +8,7 @@ the heart of the project. Please report any vulnerability responsibly.
 - **Do not disclose** the vulnerability in a public issue.
 - Use GitHub's private reporting (the repository's **Security → Report a vulnerability** tab)
   or write to **contact@khairan.app** with the subject "Khairan security".
-- Describe the vulnerability, the version (`steno --version` or Settings), the steps to
+- Describe the vulnerability, the version (`khairan --version` or Settings), the steps to
   reproduce it, and its impact.
 
 We acknowledge reports within 7 days and aim for a fix within 30 days depending on severity.
@@ -20,7 +20,7 @@ Only the **latest published release** (`vX.Y.Z`, listed on the repository's Rele
 receives security fixes. A fix is made on `main` and ships in a new release: a published
 release is never changed (`RELEASING.md`), and there is no maintenance branch for older
 versions, so an older version gets a fix only by updating. The app only ever offers the latest
-release (Settings → Updates, `steno update`). If you build from source, use the latest release
+release (Settings → Updates, `khairan update`). If you build from source, use the latest release
 tag or the latest `main`.
 
 ## Security model
@@ -28,8 +28,8 @@ tag or the latest `main`.
 ### What stays on your computer
 
 - **Audio**: captured and transcribed locally (Neural Engine / GPU on a Mac, CPU on Linux).
-  Never sent over the network. Temporary files (`~/Library/Caches/Steno/<meeting>` on macOS,
-  `~/.cache/Steno/<meeting>` on Linux) are deleted once the meeting is processed (after the
+  Never sent over the network. Temporary files (`~/Library/Caches/Khairan/<meeting>` on macOS,
+  `~/.cache/Khairan/<meeting>` on Linux) are deleted once the meeting is processed (after the
   summary, written or failed, or as soon as a confidential meeting without a local summary
   ends), unless you chose a
   retention period (0 days by default).
@@ -37,15 +37,15 @@ tag or the latest `main`.
   meeting's audio to play it back, the two recordings are mixed into one compact file
   (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, next to the database, mode 600), with
   the asides cut out. Never for a confidential meeting or project (marking it confidential
-  deletes the file), never in an export, a `.steno` file, the MCP server, a prompt or the API
+  deletes the file), never in an export, a `.khairan` file, the MCP server, a prompt or the API
   data; only the meeting page's player reads it (the app's `stenoaudio:` scheme, main window
-  only; `GET /api/audio/<id>` with the token for `steno serve`). Deleted with the meeting, by
+  only; `GET /api/audio/<id>` with the token for `khairan serve`). Deleted with the meeting, by
   the transcript retention, with "Delete the audio" and by "Delete everything".
 - **Data**: local SQLite database (`~/Library/Application Support/Khairan/khairan.db` on macOS,
   `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry.
 - **Backups**: full copies of the database (transcripts, summaries, notes, requests, settings),
-  mode 600, in `backups/` next to it (`~/Library/Application Support/Steno/backups` on macOS,
-  `~/.local/share/Steno/backups` on Linux):
+  mode 600, in `backups/` next to it (`~/Library/Application Support/Khairan/backups` on macOS,
+  `~/.local/share/Khairan/backups` on Linux):
   - `steno-YYYY-MM-DD.db`, taken once per day Khairan runs: at most 7, none older than 7 days, or
     than the transcript retention ("Delete transcripts after N days") when it is shorter;
   - `avant-migration-v{N}-{timestamp}.db`, taken right before a database update: the last 2,
@@ -55,7 +55,7 @@ tag or the latest `main`.
   project with its meetings), permanently delete a note (or empty the trash, or once the 30-day
   trash delay expires, or delete a blank note emptied in the editor), or once the retention
   deleted transcripts, Khairan takes today's backup again and deletes every other one,
-  pre-migration copies included. While Khairan runs (the app or `steno serve`) it looks for such a
+  pre-migration copies included. While Khairan runs (the app or `khairan serve`) it looks for such a
   deletion every minute, so permanently deleted data stays in the backups for about a minute; if
   Khairan was closed first, until about 20 seconds after its next start. While a deleted note is
   in the 30-day trash (D-018), it stays in the database and backups so it can be restored, and is
@@ -65,14 +65,14 @@ tag or the latest `main`.
 
   A failed backup (full disk, `backups/` not writable) does not stop the rest of the
   maintenance: transcripts past their retention and old audio are still deleted. The failure
-  is logged, notified once a day and shown by `steno doctor` until a backup is written again.
+  is logged, notified once a day and shown by `khairan doctor` until a backup is written again.
 - **Documents attached** to a meeting's context: their text is extracted locally and kept in
   the database; the original file is not kept. Reading one takes bounded memory: a document
   that would decompress to more than 200 MB, or an encrypted PDF (whose content cannot be
   checked first), is refused.
 - **Files attached to notes** (outside meetings, #1095): each file is stored in `files/` next to
-  the database (`~/Library/Application Support/Steno/files` on macOS,
-  `~/.local/share/Steno/files` on Linux; folder mode 700, files mode 600), named by the SHA-256 of
+  the database (`~/Library/Application Support/Khairan/files` on macOS,
+  `~/.local/share/Khairan/files` on Linux; folder mode 700, files mode 600), named by the SHA-256 of
   its content, so the same file attached twice is stored once; only Khairan's core writes there. The
   database keeps its name, type, size and the text extracted from it (as for a meeting's
   documents, to find it with the search). 20 MB at most per file.
@@ -91,19 +91,19 @@ tag or the latest `main`.
     their name) are shown in a note; every other file (HTML, SVG, PDF…) is only served as a
     download, with `nosniff` and a sandboxing content security policy, so a web page or an SVG
     attached to a note never runs as a page with the app's commands. The app serves them to its
-    main window only (`stenofile:` scheme); `steno serve` behind its token (`GET /api/files/<id>`).
+    main window only (`stenofile:` scheme); `khairan serve` behind its token (`GET /api/files/<id>`).
   - **Opened in another app**: Khairan writes a temporary copy in a private folder of its cache
-    (`~/Library/Caches/Steno/opened` on macOS, `~/.cache/Steno/opened` on Linux; mode 700, file
+    (`~/Library/Caches/Khairan/opened` on macOS, `~/.cache/Khairan/opened` on Linux; mode 700, file
     mode 600, a confidential note's files included) under a cleaned name, and opens it with the
     system's default app. Only documents and media are opened; programs, scripts, `.app`,
     `.command`, `.desktop`, `.exe`, `.sh`, web pages, SVG, archives and documents with macros are
     refused (save them instead). The copies are removed when Khairan quits (or by the maintenance
     pass an hour later after a crash) and by "Delete everything". The app you open the copy with may keep its own
     history or recent-files list.
-  - **Never sent to an agent**: Khairan puts no attached file, nor its text, in a prompt. `steno
+  - **Never sent to an agent**: Khairan puts no attached file, nor its text, in a prompt. `khairan
     mcp` lists a public note's attachments by name and size only, never their content or text,
     and nothing of a confidential note; a note's reference to another note's file reads as
-    missing everywhere (the export, `steno mcp`).
+    missing everywhere (the export, `khairan mcp`).
 - **"Delete everything"** (Settings → Privacy) deletes every meeting (transcript, speakers,
   notes, requests, summaries and their versions, decisions, actions, context, attached
   documents, participants), every note outside meetings (with its tags, references and attached files, `files/`), every
@@ -145,7 +145,7 @@ tag or the latest `main`.
   - A release build only runs the helper installed with Khairan (next to the app, or in its install
     folder), never one found through an environment variable or the `PATH`.
   - A model file is used only with the size, SHA-256 and modification time recorded when it was
-    downloaded and checked; Settings and `steno doctor` warn when the catalogue is replaced by
+    downloaded and checked; Settings and `khairan doctor` warn when the catalogue is replaced by
     `agent/local-models.json` in the data folder.
   - **Only the summaries are local when the summary is the only use set to the local AI**: with a
     cloud agent for searches, automatic correlation and the project status still send those
@@ -159,7 +159,7 @@ tag or the latest `main`.
   turned automatic summaries on, and for correlation if it is enabled.
 - **Confidential meeting** (or project): no AI call that leaves the computer, neither search nor
   summary; its excerpts are never used as context for questions about past meetings, and the
-  local MCP server (`steno mcp`, opened read-only) neither lists nor returns it. With a local
+  local MCP server (`khairan mcp`, opened read-only) neither lists nor returns it. With a local
   model downloaded and « Compte rendu local pour les réunions confidentielles » on (Settings →
   Privacy, on by default), its summary is written by the local model, never by the agent you
   picked nor by the quota backup agent (D-001 in `docs/decisions.md`). The core checks this
@@ -173,35 +173,35 @@ tag or the latest `main`.
   deleted, moved or made public), or through what it cites: a note citing a confidential meeting,
   project or note, or an extract, action or decision of a confidential meeting, becomes
   confidential, and so do the notes citing it, in turn. This is checked whenever a note is saved
-  and whenever a meeting's or a project's confidentiality changes (a `.steno` import included). A
+  and whenever a meeting's or a project's confidentiality changes (a `.khairan` import included). A
   note never becomes public on its own: only you make it public, which is refused while its
   project is confidential or one of its references still is. A confidential note makes no AI call
   that leaves the computer: on request only ("Rewrite"), the offline local AI may rewrite it
-  (D-016); if no local model is ready, the action is disabled and refused. Your agent reads public notes only through `steno mcp`
-  (when you use it, or when `steno` is ticked as a connector of Khairan's runs), so a public note it
-  reads reaches its model like any text it reads; `steno mcp` neither lists nor returns a
+  (D-016); if no local model is ready, the action is disabled and refused. Your agent reads public notes only through `khairan mcp`
+  (when you use it, or when `khairan` is ticked as a connector of Khairan's runs), so a public note it
+  reads reaches its model like any text it reads; `khairan mcp` neither lists nor returns a
   confidential one: `list_notes` leaves it out before the page is
   cut, and `get_note` answers « note introuvable » exactly as for an unknown id. "Export as
   Markdown" writes a confidential note too, since you asked for it. An agent that can read your
   disk is not stopped by this (next point).
-  What `steno mcp` does let through (accepted): a note's id is never given to another note, so a
+  What `khairan mcp` does let through (accepted): a note's id is never given to another note, so a
   gap in the ids `list_notes` answers (1, 2, 4) tells your agent that a note 3 exists or existed.
   That id says nothing of the note: not its title, text, tags or project, nor whether it was
   deleted or is confidential (both answer the same); ids follow creation order, so at most it
-  was created between its neighbours. `steno mcp` runs on this computer and only reads.
+  was created between its neighbours. `khairan mcp` runs on this computer and only reads.
   **When a note turns confidential or is deleted** (its switch, its project made confidential,
-  a move or a merge into a confidential project, a reference that became confidential, a `.steno`
+  a move or a merge into a confidential project, a reference that became confidential, a `.khairan`
   import), in the same transaction: the remote AI jobs that belong to it are cancelled (all jobs
   removed with a deleted note), and the remote runs about it are stopped and their result dropped,
   even if it comes anyway (an offline local-AI rewrite stays on the computer, D-016, and still
   stops if the note is deleted). A run with
-  `steno` among its connectors could read any public note, and which ones it read is not known: it
+  `khairan` (or Sténo 1.x's `steno`) among its connectors could read any public note, and which ones it read is not known: it
   is stopped when any note it could have read (public and not empty) turns confidential or is
   deleted; an empty note, or one that was confidential already, changes nothing. A question's
   answer written by such a run is then no longer sent to an agent again (follow-up questions, summaries) nor returned by
-  `steno mcp` (`get_meeting`); you still see it in the app. The agent sessions of the meetings
+  `khairan mcp` (`get_meeting`); you still see it in the app. The agent sessions of the meetings
   where such an answer was given are no longer resumed. Not covered yet: what a correlation or an
-  action check wrote with `steno` ticked (the correlation section of a summary, an action's
+  action check wrote with `khairan` ticked (the correlation section of a summary, an action's
   evidence) stays as written (#1191). What the agent already read went to its vendor: Sténo
   cannot take it back. The quota backup agent is never handed a job of a confidential note.
 - **What this does not cover: an agent that can read your disk.** The rule above is about the
@@ -211,7 +211,7 @@ tag or the latest `main`.
   in what the agent reads (a transcript, a document: prompt injection) could lead it to open
   them, and what an agent reads goes to its vendor. Khairan does not prevent this: it warns you
   when you choose one of these agents (Settings → AI agent, a project's settings, the first-run
-  setup, `steno init`), without blocking or asking for confirmation (D-002 in
+  setup, `khairan init`), without blocking or asking for confirmation (D-002 in
   `docs/decisions.md`):
   - Codex: every run, summaries and notes included (its read-only sandbox allows any read);
   - Grok Build and Antigravity: every run (Khairan does not limit what their file tools read);
@@ -223,19 +223,19 @@ tag or the latest `main`.
   checks, for every use that goes to a cloud agent (the local AI can write the summaries), and
   do not tick a repository that holds Khairan's data or your exports.
 - **Asides**: the private transcript and the requests made in an aside appear neither in the
-  summary, nor in the export, nor in `steno mcp`, nor in the menu bar's recent requests; they
+  summary, nor in the export, nor in `khairan mcp`, nor in the menu bar's recent requests; they
   do not resume the meeting's agent session, are never replayed to a public request, a note
   dictated in an aside stays private, and an aside's notifications show no text.
 - **Switching to confidential mid-meeting**: the meeting's pending jobs (summary, correlation,
   export, requests) are cancelled, running agent runs are stopped, and automatic export never
   writes a confidential meeting.
-- **Shared meetings (`.steno` files)**: Khairan only writes the file (`steno export <id> --format
-  steno`) and reads one you give it (`steno import`); nothing is sent anywhere, you pass the file
+- **Shared meetings (`.khairan` files)**: Khairan only writes the file (`khairan export <id> --format
+  khairan`) and reads one you give it (`khairan import`); nothing is sent anywhere, you pass the file
   on yourself. A confidential meeting is never exported; the file holds no audio, notes, requests,
   context, documents, asides, echoes or participants' emails, and the transcript only when asked.
   The summary's links to code and tools and the actions' checks are in it with https links only: a
   link to code or a tool without one is left out.
-  A whole project may be shared the same way (`steno export-project`, "Share the project" in the
+  A whole project may be shared the same way (`khairan export-project`, "Share the project" in the
   app): its template (never repositories, connectors or documents) and its non-confidential
   meetings, written as above; its confidential meetings are left out and named to you before the
   file is written, and a confidential project is never exported. On import, a project's template
@@ -249,27 +249,27 @@ tag or the latest `main`.
   tabs); nothing in
   it is run, and the import makes no AI call and queues no job. Imported meetings keep the
   confidential flag you choose (or their project's). A meeting file you merge into one of your
-  meetings instead (`steno import --merge-into`, "Merge with an existing meeting" in the app) only
+  meetings instead (`khairan import --merge-into`, "Merge with an existing meeting" in the app) only
   adds to it (nothing of your meeting is removed, its confidentiality stays yours, and a file whose
   title has one of your excluded words only goes into a confidential meeting); the merge itself makes
   no AI call and then queues a new summary of that meeting exactly as "Regenerate" does: for a
   confidential meeting, only the local AI writes it. The sender's name in a file is free text and
   proves nothing and nothing depends on it: a newer file replaces a meeting imported before, or adds
-  its new content to the meeting it was merged into, only when you explicitly ask for it (`steno
+  its new content to the meeting it was merged into, only when you explicitly ask for it (`khairan
   import --update`, "Update" in the app).
-  A file opened from the OS (double-click, "Open with") is checked like any `.steno` file: only a
-  regular `*.steno` file is read, with the same bound, and nothing is imported without a click in
+  A file opened from the OS (double-click, "Open with") is checked like any `.khairan` file: only a
+  regular `*.khairan` file is read, with the same bound, and nothing is imported without a click in
   the window that shows what it holds.
-  **Several at once (`.zip`)**: sharing the meetings or projects checked in a list (`steno
-  export-selection`, "Share…" in the selection bar) writes one `.steno` file per meeting or project,
+  **Several at once (`.zip`)**: sharing the meetings or projects checked in a list (`khairan
+  export-selection`, "Share…" in the selection bar) writes one `.khairan` file per meeting or project,
   each exactly as when it is shared alone (same exclusions; the optional password protects each
   file on its own), in one zip archive; what cannot be shared is left out and named before the
   archive is written. A received archive is untrusted input too: its size (32 MB), its number of
   entries (1,100) and of files (500), and what its entries and their files decompress (64 MB and
-  512 MB in all) are limited; only its `*.steno` entries are read (an archive inside it refuses
+  512 MB in all) are limited; only its `*.khairan` entries are read (an archive inside it refuses
   it), each one is checked like a file received alone, nothing is imported without a click, and it
   is never merged into your meetings. With a password, the names of the files in the archive
-  (`<meeting id>.steno`, a project's name) stay readable without it, as a single file's name does.
+  (`<meeting id>.khairan`, a project's name) stay readable without it, as a single file's name does.
   **Optional password**: the sender may protect the file with a password (8 to 1,024 characters,
   used as typed; `--password-file` in the CLI, never on the command line). The whole file is then
   encrypted with XChaCha20-Poly1305 under a key derived with Argon2id (64 MiB, 3 iterations, a
@@ -277,7 +277,7 @@ tag or the latest `main`.
   Protected files). What it protects: the file's content in transit, wherever the file goes before
   the recipient opens it (email, chat, a shared folder, a lost USB stick). What it does not protect:
   the recipient's copy once imported, which is stored like any other meeting in their database; the
-  sender's own meeting; the file's name (`<meeting id>.steno`, which holds the date and the title's
+  sender's own meeting; the file's name (`<meeting id>.khairan`, which holds the date and the title's
   first words; a project's name for a project file) and its approximate size; and the password
   itself if it travels with the file. There
   is no recovery: a forgotten password leaves the file unreadable, and the sender must share it again.
@@ -303,7 +303,7 @@ tag or the latest `main`.
     pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
     refused and nothing of it is kept. Once installed, the files are not checked again.
 - **Calendar subscriptions** (Linux): the `.ics` addresses you list in
-  `~/.local/share/Steno/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
+  `~/.local/share/Khairan/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
   ignored), at most every 10 minutes, with the usual proxy environment variables; nothing else
   is sent with the request.
 - **Local AI models** are downloaded from Hugging Face only when you ask for one in Settings
@@ -317,7 +317,7 @@ tag or the latest `main`.
   the releases of `khairan-app/khairan`, or of `NakileSolutions/Steno` while the former has none
   (D-010).
   This can be turned off in Settings → Updates. Only the latest release is offered, and it is
-  installed when you click "Install" (or `steno update --install`), or by itself if you turn
+  installed when you click "Install" (or `khairan update --install`), or by itself if you turn
   on automatic install (off by default); never during a meeting. A failed install leaves the
   running version in place. It is installed in one of two ways:
   - **Prebuilt release** (installed with `scripts/install.sh` or the `.deb`): the app runs the
@@ -392,7 +392,7 @@ agents, the limits on what they read and the tool-call budget are only stated in
 - The local AI (summaries and on-request note rewrites only, D-007, D-016) gets no tool, no shell, no connector and no network access.
 - Grok and Antigravity take the prompt in a mode 600 file of the run folder, not on their
   command line, where other accounts of the computer could read it.
-- For Claude Code, every tool call goes through a hook (`steno policy-hook`) that refuses MCP
+- For Claude Code, every tool call goes through a hook (`khairan policy-hook`) that refuses MCP
   tools by default: only those whose name says they read (`get…`, `list…`, `search…`, or a
   known read tool of a common connector) run, never a name that says it writes (`*send*`,
   `*create*`, `*comment*`, `executeWrite`…) and never one of a server you did not tick (exact
@@ -432,7 +432,7 @@ agents, the limits on what they read and the tool-call budget are only stated in
 
 ### Local development API
 
-`steno serve` (tests and development) only listens on `127.0.0.1` and refuses requests from
+`khairan serve` (tests and development) only listens on `127.0.0.1` and refuses requests from
 another origin or another host name (DNS rebinding). In the app, commands that edit settings,
 meetings, actions, repositories or connectors, delete data, install an update, write a file or
 request a permission are only accepted from the main window. The menu bar panel and the island

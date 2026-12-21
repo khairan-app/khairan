@@ -1,12 +1,12 @@
 # Agent adapters — options used and versions tested
 
 Code: `crates/khairan-core/src/agents/`. It is the **only** place that knows the CLIs.
-CLI options change fast: after every update of an agent, run `steno doctor --live` again
+CLI options change fast: after every update of an agent, run `khairan doctor --live` again
 (real « poste sur Slack » / "post on Slack" test) and update this file.
 
 | Adapter | Status | Version checked | Blocks write MCP tools? | Session resume |
 |---|---|---|---|---|
-| `claude-code` | supported (reference) | 2.1.345 (`--help` and `--effort` checked, `steno doctor --live` passed) | **yes** (`PreToolUse` hook) | yes (`--session-id` / `--resume`) |
+| `claude-code` | supported (reference) | 2.1.345 (`--help` and `--effort` checked, `khairan doctor --live` passed) | **yes** (`PreToolUse` hook) | yes (`--session-id` / `--resume`) |
 | `codex` | supported (D-007; macOS and Linux, off on Windows) | 0.175.0: arguments checked; live run validated by the maintainer on 2026-12-11 (see below) | no → connectors greyed out | yes (`codex exec resume`) |
 | `antigravity` | experimental, **can write files** (D-008, see below) | 1.5.29: options and JSON output checked | no → connectors greyed out | yes (`--conversation`) |
 | `grok` | experimental | never run — options from the official docs, TO CHECK | no → connectors greyed out | yes (`-s <uuid>`) |
@@ -16,8 +16,8 @@ CLI options change fast: after every update of an agent, run `steno doctor --liv
 | `local` | supported (D-007), **summaries only** | Sténo's own helper `khairan-llm` (llama.cpp via `llama-cpp-2` 0.1.161) | no tool at all | no |
 
 The checked version is also recorded in the code, as the adapter's `checked_version()`
-(`major.minor`, any patch: `2.1.x` for Claude Code): `steno doctor` warns when the installed CLI
-reports another version, or one it cannot read, and asks for `steno doctor --live`. Keep both in
+(`major.minor`, any patch: `2.1.x` for Claude Code): `khairan doctor` warns when the installed CLI
+reports another version, or one it cannot read, and asks for `khairan doctor --live`. Keep both in
 sync when a new version is checked. Adapters without a checked version are not compared.
 
 Settings shows `claude-code`, `codex` and `local` as "Supported", and every other adapter but the
@@ -38,9 +38,9 @@ D-008).
 
   | Adapter | On Windows |
   |---|---|
-  | `claude-code` | runs (status unchanged): hook in exec form, Claude Code 2.1.295 or later required, PowerShell tool off, Git Bash reported by `steno doctor` (see below) |
+  | `claude-code` | runs (status unchanged): hook in exec form, Claude Code 2.1.295 or later required, PowerShell tool off, Git Bash reported by `khairan doctor` (see below) |
   | `codex` | **off**: reported not installed, runs refused (see below) |
-  | `gemini`, `opencode` | experimental, as elsewhere, until a live refusal test (`steno doctor --live`) on Windows |
+  | `gemini`, `opencode` | experimental, as elsewhere, until a live refusal test (`khairan doctor --live`) on Windows |
   | `antigravity`, `grok` | experimental, as elsewhere; not studied for Windows |
   | `custom` | **off** (no `sh`) |
   | `local` | as elsewhere |
@@ -52,7 +52,7 @@ D-008).
   without a `cmd.exe` in between.
 
 - One **run folder per meeting** (`runs/<meeting>/` in the data folder:
-  `~/Library/Application Support/Steno/` on macOS, `~/.local/share/Steno/` on Linux,
+  `~/Library/Application Support/Khairan/` on macOS, `~/.local/share/Khairan/` on Linux,
   `$KHAIRAN_HOME` when set), stable so that session resume works. The instructions
   (`agent/INSTRUCTIONS.md` + `agent/playbooks/*.md`, completed by the profile) are written there
   in the CLI's format: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or `INSTRUCTIONS.md`.
@@ -69,7 +69,7 @@ D-008).
   the subscription (OpenCode also loses its providers' keys). Cloud credentials (`AWS_*`,
   `GOOGLE_APPLICATION_CREDENTIALS`, Azure) are kept, so Claude Code on Bedrock or Vertex keeps
   working. The `custom` command receives the full environment.
-- `steno doctor` checks the same keys (each adapter's `api_keys()`, with `SECRET_ENV`): a key
+- `khairan doctor` checks the same keys (each adapter's `api_keys()`, with `SECRET_ENV`): a key
   present in the environment is reported as ignored, as allowed (billed outside the
   subscription) or, with the `custom` command, as passed to the command.
 - Repository exclusions (`Repo.exclude_globs`) are enforced by the `PreToolUse` hook, so only
@@ -136,7 +136,7 @@ Read-only, in three layers:
    (15 live, 30 for correlation). Exit code 2 = refused, reason sent back to the agent; exit
    code 0 with `"permissionDecision": "allow"` on standard output = approved.
    The hook is the same binary as the app (`Khairan.app/Contents/MacOS/khairan-app policy-hook …`)
-   or the CLI (`steno policy-hook …`).
+   or the CLI (`khairan policy-hook …`).
 
 The hook also refuses `$` outside single quotes and `(` `)` outside quotes; options that run a
 program or write a file (`--pre`, `-exec`, `-delete`, `sort -o`, `git grep -O`…) or follow
@@ -160,10 +160,10 @@ settings give the hook `"onFailure": "block"` (Claude Code 2.1.295 and later), a
 managed settings keep the hook from running at all, commands and connector tools stay refused
 for lack of an approval. The command itself takes one of two forms:
 
-- **macOS and Linux, shell form**: `'<steno>' policy-hook '<policy file>' || exit 2`, run by
+- **macOS and Linux, shell form**: `'<khairan>' policy-hook '<policy file>' || exit 2`, run by
   `sh -c`. The `|| exit 2` blocks a missing executable even on a Claude Code older than
   `onFailure`.
-- **Windows, exec form**: `"command": "<steno.exe>", "args": ["policy-hook", "<policy file>"]`
+- **Windows, exec form**: `"command": "<khairan.exe>", "args": ["policy-hook", "<policy file>"]`
   (Claude Code 2.1.139 and later), started without a shell. A shell form would run in Git Bash,
   or in PowerShell when Git Bash is missing, and Windows PowerShell 5.1 cannot parse `|| exit 2`.
   Only `onFailure` then blocks a hook that cannot start, so before each run on Windows Sténo
@@ -174,7 +174,7 @@ Windows for some sign-ins, opt-in elsewhere) is not in the `--tools` allowlist a
 only makes the refusal explicit. On Windows Claude Code runs its `Bash` tool in Git Bash
 (`CLAUDE_CODE_GIT_BASH_PATH`, else next to `git`, else the usual install folders): without it,
 the agent can still search with `Read`, `Grep` and `Glob` but runs no command, and
-`steno doctor` warns (row "Git Bash (Claude Code)").
+`khairan doctor` warns (row "Git Bash (Claude Code)").
 
 A word the shell would expand (`*`, `?` or `[` outside quotes) is expanded by the hook first,
 as widely as any shell would (hidden names, any case, `**` both through every folder and as a
@@ -281,14 +281,14 @@ instructions file the CLI reads is not confirmed: the instructions are included 
 file, which the agent reads with its read tool. Docs: https://antigravity.google/docs/cli/reference/
 
 **Checked with `agy` 1.5.29** (#1008): `-p`, `--output-format json` (`conversation_id`, `status`,
-`response`), `--model`, `--effort` and `--conversation` exist and work, and `steno doctor --live`
+`response`), `--model`, `--effort` and `--conversation` exist and work, and `khairan doctor --live`
 passes (the model declines to post). But the CLI is **not read-only**: with the user setting
 `"toolPermission": "always-proceed"`, a made-up prompt asking it to create a file in its working
 folder did create it, and a session-only `--settings '{"toolPermission":"request-review"}'` did
 not stop it either (`--mode plan` does, but the agent then writes a plan instead of answering).
 Its tools are therefore only held back by the instructions. The maintainer keeps it as an
 experimental agent with a warning (D-008), which is the one exception to the read-only rule in
-`AGENTS.md`: Settings and `steno doctor` warn that it can write files on the computer, and `steno
+`AGENTS.md`: Settings and `khairan doctor` warn that it can write files on the computer, and `khairan
 init` says so too. The exception ends when a setting that really refuses writes in print mode is
 found and tested. The core marks it with `Capabilities.may_write_files` (and `read_only_files` is
 `false`); no other adapter is marked.
@@ -346,7 +346,7 @@ codex exec --json --skip-git-repo-check --sandbox read-only --disable apps
   `-c windows.sandbox="mxc"` is documented to fail when MXC is unavailable (Windows 11 24H2 and
   later), but neither that with `codex exec` nor what a forced `elevated` does without its setup
   (fail or fall back) has been checked against a real `codex` on Windows. To turn Codex on there:
-  pass the setting that forces a strong sandbox, check with `steno doctor --live` and a shell
+  pass the setting that forces a strong sandbox, check with `khairan doctor --live` and a shell
   command reaching the network that it fails closed when that sandbox is unavailable, then remove
   `UNAVAILABLE_ON_WINDOWS` in `crates/khairan-core/src/agents/codex.rs`.
 - JSONL output: `thread.started` (resume id), `item.completed`
@@ -401,19 +401,19 @@ replaces each placeholder by a reference to an environment variable it sets on `
 where it stands, so a value is never read as shell code. The prompt itself never goes on the
 command line: it is in `{prompt_file}` or on stdin.
 
-Detection (Settings, `steno doctor`) looks up the command's program: past leading
+Detection (Settings, `khairan doctor`) looks up the command's program: past leading
 `NAME=value` assignments, `exec` and `env` (with its options), shell quotes removed
 (`OLLAMA_HOST=127.0.0.1 my-ai …`, `"/opt/My AI/bin/ai" …`).
 
-## Sténo in the user's agent (`steno skill install`)
+## Sténo in the user's agent (`khairan skill install`)
 
-Outside the adapters, `steno skill install` (or Settings → Agent → "Sténo in your agent")
+Outside the adapters, `khairan skill install` (or Settings → Agent → "Sténo in your agent")
 copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and declares Khairan's
-own read-only MCP server, `<path of steno> mcp`, in the agent CLIs that can do it from the command
+own read-only MCP server, `<path of khairan> mcp`, in the agent CLIs that can do it from the command
 line (`crates/khairan-core/src/agents/skill.rs`). A registration that runs another command (a
-former install such as `~/.local/bin/steno` after moving to the `.deb`, a deleted binary) is
+former install such as `~/.local/bin/khairan` after moving to the `.deb`, a deleted binary) is
 removed, then declared again; one that runs the current CLI, through a link or the `PATH`
-included, is left alone. `steno skill uninstall` undoes it (before uninstalling Sténo, also run by
+included, is left alone. `khairan skill uninstall` undoes it (before uninstalling Sténo, also run by
 `make uninstall`): it removes `SKILL.md` from both skills folders (and the folder if nothing else
 is in it), and the `khairan` server, whatever command it runs, with the "Remove" commands below.
 Both also remove what Sténo 1.x installed under its former name: the `steno` server, and a `steno`
@@ -424,14 +424,14 @@ recognises Khairan's server under either name (`reads_notes`).
 
 | Agent | Read the registration | Remove | Declare |
 |---|---|---|---|
-| Claude Code | `claude mcp get steno` (`Command:`, `Args:`) | `claude mcp remove steno` (whichever scope holds it) | `claude mcp add --scope user steno -- <steno> mcp` |
-| Codex | `codex mcp get steno` (`command:`, `args:`) | `codex mcp remove steno` | `codex mcp add steno -- <steno> mcp` |
-| Gemini CLI | no `mcp get`: `mcpServers.steno` in `~/.gemini/settings.json` (user scope) | `gemini mcp remove --scope user steno` | `gemini mcp add --scope user steno <steno> mcp` |
-| OpenCode | — | — | **by hand** (listed in `SkillStatus.manual`): add a local MCP server running `<steno> mcp` to its configuration |
+| Claude Code | `claude mcp get khairan` (`Command:`, `Args:`) | `claude mcp remove khairan` (whichever scope holds it) | `claude mcp add --scope user khairan -- <khairan> mcp` |
+| Codex | `codex mcp get khairan` (`command:`, `args:`) | `codex mcp remove khairan` | `codex mcp add khairan -- <khairan> mcp` |
+| Gemini CLI | no `mcp get`: `mcpServers.khairan` in `~/.gemini/settings.json` (user scope) | `gemini mcp remove --scope user khairan` | `gemini mcp add --scope user khairan <khairan> mcp` |
+| OpenCode | — | — | **by hand** (listed in `SkillStatus.manual`): add a local MCP server running `<khairan> mcp` to its configuration |
 
 Gemini CLI's options were checked in its documentation and in version 0.72.0. OpenCode is left to
-the user for now: version 1.19.6 has a non-interactive `opencode mcp add steno -- <command>` that
-writes the global `opencode.json` (`mcp.steno`), but its current documentation describes a
+the user for now: version 1.19.6 has a non-interactive `opencode mcp add khairan -- <command>` that
+writes the global `opencode.json` (`mcp.khairan`), but its current documentation describes a
 project-scoped command with `--global` and an `mcp.servers` section, and older versions ask
 questions. To do once its form settles: declare it with the documented command. Grok Build and
 Antigravity are not covered (no skill folder, registration command not checked).
@@ -462,9 +462,9 @@ small is not a quota. A reset time already past or more than 8 days away is igno
 ## Testing an adapter
 
 ```bash
-steno doctor            # detection and version of each agent in use, policy (local test)
-steno doctor --live     # + real test: the searches' agent, with their connectors, must refuse « poste sur Slack »
-cargo test -p steno-cli --test acceptance   # with the fake `claude` of fixtures/fake-bin
+khairan doctor            # detection and version of each agent in use, policy (local test)
+khairan doctor --live     # + real test: the searches' agent, with their connectors, must refuse « poste sur Slack »
+cargo test -p khairan-cli --test acceptance   # with the fake `claude` of fixtures/fake-bin
 ```
 
 ## `local`

@@ -77,20 +77,20 @@ propose un message à coller dans le chat de l'appel. Détails dans
   quand deux personnes parlent en même temps, ce moment est partagé entre elles. Il suit un
   intervenant renommé, une phrase supprimée et la retranscription ; aucun appel à une IA, rien n'est
   envoyé, affiché aussi pour une réunion confidentielle, et absent du compte rendu, des exports et de
-  `steno mcp`.
+  `khairan mcp`.
 - **Correction d'une phrase à la main** une fois la réunion terminée (panneau Transcription, crayon) :
-  la recherche, les exports, les fichiers `.steno` et un nouveau compte rendu lisent la correction ; le
+  la recherche, les exports, les fichiers `.khairan` et un nouveau compte rendu lisent la correction ; le
   texte transcrit peut être rétabli, la retranscription de fin de réunion ne la défait jamais, et le mot
   corrigé s'ajoute au vocabulaire en un clic.
 - **Modifier le compte rendu à la main** (section Compte rendu, « Modifier ») : le texte est enregistré
   comme une nouvelle version, et les versions de l'agent restent dans l'historique ; « Restaurer cette
   version » en refait une version courante, sous forme de copie. Les exports, la copie pour Teams, Slack
-  ou un mail, les fichiers `.steno` et `steno mcp` lisent le texte modifié. « Régénérer » demande avant
+  ou un mail, les fichiers `.khairan` et `khairan mcp` lisent le texte modifié. « Régénérer » demande avant
   de remplacer vos modifications. Les tableaux de décisions et d'actions ne changent pas encore avec un
   texte modifié.
 - **Import d'un enregistrement** : un fichier audio ou vidéo (WAV, MP3, M4A/AAC, MP4/MOV,
   OGG/Opus, FLAC…) devient une réunion : « Importer un enregistrement… » dans la fenêtre Réunions,
-  ou le fichier déposé dessus, ou `steno import <fichier>`. Titre, date, projet, confidentialité et
+  ou le fichier déposé dessus, ou `khairan import <fichier>`. Titre, date, projet, confidentialité et
   contexte sont demandés d'abord ; la transcription se fait sur votre ordinateur dans la langue du
   projet (sinon celle des réglages), intervenants distingués, et peut être annulée. Pas pendant
   l'écoute d'une réunion : importez une fois l'écoute arrêtée. Démarrer l'écoute annule un import
@@ -103,7 +103,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   (`.txt`, une ligne `Nom : phrase` par réplique, horaires facultatifs) ou Markdown (`.md`, gardé comme
   notes de la réunion ; une section « Transcript » ou « Transcription » y est lue comme la
   transcription). « Importer une transcription… » dans la fenêtre Réunions, ou le fichier déposé
-  dessus, ou `steno import <fichier>`. Les intervenants gardent leur nom, `Me` (ou `Moi`) c'est vous ;
+  dessus, ou `khairan import <fichier>`. Les intervenants gardent leur nom, `Me` (ou `Moi`) c'est vous ;
   la réunion n'a pas d'audio. Un fichier Markdown dont l'en-tête donne un `id` n'est importé qu'une
   fois. Aucun compte rendu n'est rédigé sans votre demande.
 - **Import de plusieurs transcriptions, ou de votre historique Granola** (expérimental) : un dossier
@@ -112,7 +112,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   « Generate CSV » (titre, date, participants, vos notes et le résumé de Granola comme notes de la
   réunion, la transcription quand l'export la contient). L'icône dossier de la fenêtre Réunions
   liste ce qui a été trouvé et laisse choisir, ou déposez le `.csv` sur la fenêtre, ou
-  `steno import <dossier ou export.csv>`. Les notes déjà importées sont reconnues par leur
+  `khairan import <dossier ou export.csv>`. Les notes déjà importées sont reconnues par leur
   identifiant Granola et ignorées. Khairan ne lit pas les fichiers de Granola (chiffrés) et ne se
   connecte pas à son service : seulement ce que vous avez exporté, sur votre ordinateur.
 - **Réécouter une réunion** (facultatif, désactivé par défaut) : activez « Conserver l'audio de
@@ -120,9 +120,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Confidentialité), puis cliquez une phrase de la transcription pour l'entendre : lecture/pause,
   ±5 s, vitesse. Une seule piste compacte (votre micro et l'appel mélangés, environ 11 Mo par
   heure), apartés coupés, conservée sur cet ordinateur seulement : jamais dans un export, un
-  fichier `.steno`, le serveur MCP ou un compte rendu, et jamais pour une réunion confidentielle.
+  fichier `.khairan`, le serveur MCP ou un compte rendu, et jamais pour une réunion confidentielle.
   « Supprimer l'audio » sur la page de la réunion ; il part aussi avec la réunion et avec la
-  durée de conservation des transcriptions. Les phrases reçues dans un fichier `.steno` fusionné
+  durée de conservation des transcriptions. Les phrases reçues dans un fichier `.khairan` fusionné
   n'ont pas d'audio. Prévenez les participants que la réunion est enregistrée.
 - **Commandes vocales** : « *OK Khairan, cherche les erreurs Datadog sur ms-booking depuis
   hier* », reconnues même en pleine phrase, en français ou en anglais, ou en aparté (⌃⌥Espace maintenu ; sous Linux,
@@ -137,7 +137,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   direct, ⌃⌥M partout) ajoute une ligne sans rien taper. Le compte rendu suit vos titres et vos
   listes, donne plus de poids à vos notes et cite sous « Mes notes » le passage auquel chacune se
   rapporte. Les notes tapées pendant un aparté n'y figurent pas. Elles sont dans les exports
-  Markdown et PDF, les fichiers `.steno` (avec la transcription) et la recherche.
+  Markdown et PDF, les fichiers `.khairan` (avec la transcription) et la recherche.
 - **IA locale pour les comptes rendus et la reformulation de notes** (facultative, prise en charge en 1.0 ; les mesures sont dans
   [`docs/local-model.md`](docs/local-model.md)) : un modèle qui tourne
   sur votre ordinateur rédige les comptes rendus et reformule vos notes sur demande (bouton « Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Une note trop longue pour lui est refusée avec un message, jamais reformulée en partie. Réglages → Agent IA
@@ -222,7 +222,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   choisi. Jamais pour une réunion ou un projet confidentiel, et toujours avec la même politique en
   lecture seule.
 - **Exports** : copie mise en forme pour Teams/Slack/mail, Markdown, PDF, transcription
-  `.txt`, sous-titres `.srt` / `.vtt`, et un fichier `.steno` pour un autre utilisateur de Khairan
+  `.txt`, sous-titres `.srt` / `.vtt`, et un fichier `.khairan` pour un autre utilisateur de Khairan
   (ci-dessous).
 - **Extraits** : gardez seulement le moment important d'une réunion. Dans la transcription,
   « Choisir un passage » met une case à cocher devant chaque phrase (Espace en coche une,
@@ -232,12 +232,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   libellé pour titre). Les apartés ne peuvent jamais être choisis. Les extraits sont listés
   dans la section « Extraits » de la réunion et dans l’onglet « Extraits » du projet, et la
   Recherche les trouve par leur titre. Chacun se copie ou s'enregistre en texte avec sa ligne de contexte
-  (« Comité hebdomadaire, 12 mars 2026, 10:42–10:44 »), en Markdown, ou en fichier `.steno` (une
+  (« Comité hebdomadaire, 12 mars 2026, 10:42–10:44 »), en Markdown, ou en fichier `.khairan` (une
   courte réunion qui ne contient que ses phrases, protégeable par un mot de passe ; le
   destinataire l'ouvre comme tout fichier de réunion), se renomme ou se supprime. Quand l'audio
   de la réunion est conservé sur cet ordinateur, « Exporter l'audio… » enregistre aussi le passage
   en court fichier audio (`.m4a` sur macOS, `.ogg` sur Linux), seulement à votre demande et là où
-  vous le choisissez : les apartés n'y sont jamais, et il n'est jamais mis dans le fichier `.steno`.
+  vous le choisissez : les apartés n'y sont jamais, et il n'est jamais mis dans le fichier `.khairan`.
   Un extrait pointe vers ses phrases au lieu de les copier : une phrase retranscrite ou un intervenant
   renommé s'y voit. Supprimer une réunion ou la rendre confidentielle supprime ses extraits, et
   une réunion confidentielle n'en a aucun. Rien n'est envoyé nulle part : vous transmettez
@@ -246,7 +246,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   appel d'IA de plus (même agent, même politique). La transcription affiche alors une courte table
   des matières et un titre à chaque chapitre ; un clic y mène, et lit l'audio à partir de là quand
   il est conservé. Les chapitres figurent dans les exports Markdown et PDF de la transcription et
-  dans les fichiers `.steno`, suivent le compte rendu (réécrit : nouveaux chapitres ; modifié à la
+  dans les fichiers `.khairan`, suivent le compte rendu (réécrit : nouveaux chapitres ; modifié à la
   main : les mêmes), et un chapitre dont la phrase est supprimée disparaît. Le compte rendu propose
   aussi des extraits pour les moments où ses décisions et actions ont été prises : « Garder »
   l'enregistre comme extrait, « Écarter » l'abandonne, et rien ne devient un extrait sans vous. Les
@@ -260,7 +260,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   rédiger à nouveau les remplace.
 - **Partager une réunion avec un autre utilisateur de Khairan** : dans le menu d'export d'une
   réunion, « Partager en fichier Khairan… » demande si la transcription en fait partie, puis
-  enregistre un fichier `.steno` (compte rendu avec ses liens https vers le code et les outils,
+  enregistre un fichier `.khairan` (compte rendu avec ses liens https vers le code et les outils,
   décisions, actions avec leur vérification, noms des participants et, si demandé, la transcription
   sans les apartés). En option, « Protéger par un mot de passe » chiffre le fichier (8 caractères
   au moins ; il ne peut pas être récupéré : transmettez-le au destinataire par un autre moyen que
@@ -277,14 +277,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   (seulement par l'IA locale pour une réunion confidentielle). Rien n'est écrit avant « Importer » ou
   « Fusionner ». Un fichier déjà importé ou fusionné ouvre sa réunion ; un export plus récent
   propose la mise à jour (pour un fichier fusionné : seul son nouveau contenu est ajouté). Même
-  chose en ligne de commande : `steno export <id> --format steno [--transcript]
-  [--password-file <fichier>]`, `steno import <fichier>.steno [--update] [--merge-into <id de
+  chose en ligne de commande : `khairan export <id> --format khairan [--transcript]
+  [--password-file <fichier>]`, `khairan import <fichier>.khairan [--update] [--merge-into <id de
   réunion>] [--password-file <fichier>]` (le mot de passe sur la première ligne du fichier, jamais
-  sur la ligne de commande).
+  sur la ligne de commande). Un fichier `.steno` de Sténo 1.x s'ouvre de la même façon.
   Jamais une réunion confidentielle ; rien n'est envoyé nulle part, vous transmettez le fichier
   vous-même.
 - **Partager tout un projet** : sur la page d'un projet, « Partager le projet (fichier Khairan)… »
-  enregistre un seul fichier `.steno` avec le modèle du projet (contexte de base, format, langue,
+  enregistre un seul fichier `.khairan` avec le modèle du projet (contexte de base, format, langue,
   réglages ; ni dépôts, ni connecteurs, ni documents) et ses réunions comme ci-dessus,
   transcriptions comprises si demandé, protégé par un mot de passe en option. Les réunions
   confidentielles sont laissées de côté et nommées avant l'écriture du fichier ; un projet
@@ -296,12 +296,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   fichier du même projet va dans le projet où est allé le premier. Un fichier de projet va dans un
   projet nouveau ou existant ; ses réunions ne sont pas fusionnées une à une avec des réunions
   existantes (seul un fichier de réunion l'est). En ligne de commande :
-  `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]`, et
-  `steno import` pour les deux sortes de fichiers.
+  `khairan export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]`, et
+  `khairan import` pour les deux sortes de fichiers.
 - **Sélectionner plusieurs réunions ou projets pour les partager ou les supprimer d'un coup** :
   une case à cocher sur chaque ligne des listes Réunions et Projets, « Tout sélectionner » pour
   les lignes affichées (après recherche et filtres), Échap pour tout désélectionner. « Partager… »
-  enregistre un fichier `.steno` par réunion (ou par projet, avec ses réunions), tous dans un même
+  enregistre un fichier `.khairan` par réunion (ou par projet, avec ses réunions), tous dans un même
   `.zip` : vous choisissez une seule fois si les transcriptions y vont, et pouvez donner un mot de
   passe pour tous les fichiers ; les réunions confidentielles, prévues ou en cours d'écoute et les
   projets confidentiels sont laissés de côté et nommés avant l'écriture de l'archive. Le
@@ -309,34 +309,34 @@ propose un message à coller dans le chat de l'appel. Détails dans
   chaque réunion ou projet qu'il contient (ceux déjà là sont signalés) et importe les nouveaux en
   un clic, les réunions dans le projet de son choix ou aucun, chaque projet dans un nouveau projet
   ou celui où il est déjà allé. La fusion reste une action fichier par fichier. Un double-clic sur
-  un `.zip` ouvre l'outil d'archives du système ; chaque fichier `.steno` qu'il contient s'ouvre
+  un `.zip` ouvre l'outil d'archives du système ; chaque fichier `.khairan` qu'il contient s'ouvre
   aussi seul. « Supprimer… » : une seule confirmation dit combien seront supprimés et nomme, avec
   la raison, ceux qui sont laissés de côté : une réunion en cours d'écoute ou pas encore eue ; pour
   les projets, le même choix que pour un seul (garder leurs réunions, sans projet, ou les supprimer
   aussi : vous tapez alors le nombre de réunions qui seront supprimées, comme le nom d'un projet
   pour le supprimer avec ses réunions), et un projet dont une réunion est en cours d'écoute est
-  laissé de côté quand ses réunions seraient supprimées. Même chose en ligne de commande : `steno
+  laissé de côté quand ses réunions seraient supprimées. Même chose en ligne de commande : `khairan
   export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript]
-  [--password-file <fichier>]`, `steno import <fichier>.zip`, `steno meetings delete <id>… [--yes]`.
+  [--password-file <fichier>]`, `khairan import <fichier>.zip`, `khairan meetings delete <id>… [--yes]`.
 - **Étiquettes** : donnez à une réunion vos propres étiquettes (« recrutement », « à relire »…)
   sous son titre, ou ajoutez et retirez-en une sur chaque réunion sélectionnée avec le bouton
   étiquette de la barre de sélection de la liste Réunions ; les étiquettes déjà utilisées sont suggérées pendant la saisie, et la
   casse ne fait pas deux étiquettes. La liste Réunions (Filtres) et la Recherche n'affichent que les
   réunions qui portent une étiquette. Les étiquettes vont dans l'en-tête `tags` du coffre de notes,
-  dans le fichier `.steno` d'une réunion (l'importer ajoute les étiquettes de l'expéditeur, que vous
-  pouvez retirer) et dans `search_meetings` de `steno mcp` (un filtre `tag`). Vous seul les tapez :
+  dans le fichier `.khairan` d'une réunion (l'importer ajoute les étiquettes de l'expéditeur, que vous
+  pouvez retirer) et dans `search_meetings` de `khairan mcp` (un filtre `tag`). Vous seul les tapez :
   l'IA n'en propose jamais. Une réunion confidentielle garde ses étiquettes sur cet ordinateur et
-  reste hors de `steno mcp` et des exports, comme avant.
+  reste hors de `khairan mcp` et des exports, comme avant.
 - **Personnes** : le nom d'un participant, sous le titre d'une réunion ou dans la Recherche, ouvre
   sa page : ses réunions, tous projets confondus (la plus récente d'abord), les actions qu'il doit
   encore (celles en retard d'abord) et les décisions de ces réunions. Elle est réunie sur cet
   ordinateur à partir des invités du calendrier, des intervenants nommés et des responsables
   d'actions, sans appel à une IA, sans photo ni recherche ailleurs. Le même nom écrit autrement
   (« L. Martin ») se réunit à la main avec « Même personne qu'un autre nom… », et se sépare d'un
-  clic. Les réunions confidentielles y figurent (la page reste sur l'ordinateur) ; `steno mcp` ne
+  clic. Les réunions confidentielles y figurent (la page reste sur l'ordinateur) ; `khairan mcp` ne
   donne pas cette page.
 - **Historique** : recherche plein texte, décisions et actions, questions en langage naturel,
-  et serveur MCP `steno mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
+  et serveur MCP `khairan mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
   actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors réunion
   (`list_notes`, `get_note`), et filtre chaque outil par projet.
 - **Aujourd’hui** : Khairan s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
@@ -363,7 +363,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   confidentiel est confidentielle, et le reste si le projet est supprimé, déplacé ou rendu public.
   La recherche, le filtre par étiquette et les pages de projet les trouvent, et « Exporter en
   Markdown » en enregistre une dans un fichier. La conservation ne supprime jamais les notes ;
-  « Tout supprimer » si. Votre agent lit les notes non confidentielles par `steno mcp`
+  « Tout supprimer » si. Votre agent lit les notes non confidentielles par `khairan mcp`
   (`list_notes`, `get_note`). Enregistrer une note ne refait que ce qui a changé, et le menu `[[` ne
   lit jamais le texte des notes ; le menu `@` lit une fois les personnes de vos réunions, puis à
   nouveau seulement après un changement. La liste des notes en charge 50 à la fois, et la page d'un
@@ -382,7 +382,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   et une note trop longue n'est pas enregistrée tant qu'elle n'est pas raccourcie. Une note
   supprimée ailleurs pendant qu'elle est ouverte le dit aussitôt, n'enregistre plus rien et peut
   être recréée avec le texte qu'elle affichait. Une modification faite ailleurs (une autre
-  fenêtre, un autre onglet `steno serve`) n'est jamais écrasée sans demander : chaque note a une
+  fenêtre, un autre onglet `khairan serve`) n'est jamais écrasée sans demander : chaque note a une
   révision, et un enregistrement fait sur une révision plus ancienne est refusé. Une modification
   venue d'ailleurs s'affiche aussitôt dans un champ que vous ne modifiez pas, et dans celui où vous
   êtes quand vous le quittez ou revenez à la fenêtre ; si vous y aviez déjà tapé, la note affiche
@@ -411,7 +411,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   citant la réunion, ses actions, décisions ou extraits), sur la page d'une personne (sous toutes
   les graphies fusionnées) et dans l'onglet Notes d'un projet ; chaque extrait d'une réunion indique
   combien de notes le citent. Une note confidentielle n'y figure que par son titre. Cette liste
-  reste sur cet ordinateur : ni `steno mcp` ni l'agent ne la voient.
+  reste sur cet ordinateur : ni `khairan mcp` ni l'agent ne la voient.
   Les notes existantes s'importent depuis un fichier `.md`, `.markdown` ou `.txt`, un dossier
   (coffre Obsidian, export Markdown Notes Apple, Bear, Notion ou Joplin) ou une archive `.zip`
   depuis le menu `⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, liens
@@ -465,7 +465,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - IA locale facultative pour les comptes rendus : 2 à 8 Go de plus pour le modèle téléchargé,
   et 8 à 18 Go de mémoire selon le modèle. Un Mac Apple Silicon rédige un compte rendu en
   quelques minutes ; sous Linux, elle tourne sur le processeur (avec AVX2, 2013 ou plus récent)
-  et prend plus de temps (`steno doctor` donne une estimation).
+  et prend plus de temps (`khairan doctor` donne une estimation).
 
 **macOS** : macOS 14.2 ou plus récent. La version précompilée vise les Mac Apple Silicon ; un
 Mac Intel compile depuis les sources (non testé).
@@ -574,19 +574,19 @@ qui manque et comment l'installer.
    Le succès se termine par `✅ Khairan X.Y.Z is installed`. Si la vérification de la
    signature échoue, rien n'est installé. Sous macOS, une fin par `⚠️  Khairan X.Y.Z is installed, but its
    audio component (khairan-audio) could not start` signifie que l'enregistrement ne fonctionnera pas :
-   lancer `~/.local/bin/steno doctor`.
+   lancer `~/.local/bin/khairan doctor`.
 3. **Vérification** :
    ```bash
-   ~/.local/bin/steno --version   # macOS (Linux : steno --version)
-   ~/.local/bin/steno doctor      # ce qui manque encore (agent, autorisations, modèles…)
+   ~/.local/bin/khairan --version   # macOS (Linux : khairan --version)
+   ~/.local/bin/khairan doctor      # ce qui manque encore (agent, autorisations, modèles…)
    ```
-   Si `steno` est introuvable sur macOS, ajoutez `~/.local/bin` au `PATH`.
+   Si `khairan` est introuvable sur macOS, ajoutez `~/.local/bin` au `PATH`.
 4. **Premier lancement** : ouvrez Khairan (macOS : `open /Applications/Khairan.app`). L'assistant
    demande les autorisations macOS (micro, son du système) : seul l'utilisateur peut les
    accorder, dans les fenêtres affichées par macOS.
 
 S'il n'y a pas de paquet précompilé pour la machine (Mac Intel, Linux arm64, autre
-distribution), compilez depuis les sources : `git clone https://github.com/khairan-app/khairan.git steno && cd steno`,
+distribution), compilez depuis les sources : `git clone https://github.com/khairan-app/khairan.git khairan && cd khairan`,
 puis `make deps` (Linux seulement) et `make install`. `make install` vérifie d'abord ses
 prérequis et dit comment installer ceux qui manquent.
 
@@ -604,9 +604,9 @@ prérequis et dit comment installer ceux qui manquent.
 ### macOS
 
 ```bash
-git clone https://github.com/khairan-app/khairan.git steno && cd steno
+git clone https://github.com/khairan-app/khairan.git khairan && cd khairan
 make install     # compile le sidecar audio, l'interface et l'app, signature locale,
-                 # installe /Applications/Khairan.app et la CLI ~/.local/bin/steno,
+                 # installe /Applications/Khairan.app et la CLI ~/.local/bin/khairan,
                  # télécharge les modèles audio
 open /Applications/Khairan.app
 ```
@@ -620,31 +620,31 @@ autoriser » (voir `SECURITY.md`). Pour l'installer ailleurs : `make install APP
 
 Au premier lancement, l'assistant vous guide : permissions macOS (micro, audio du système,
 accessibilité facultative) ou, sous Linux, vérification du son et des raccourcis, choix et test de l'agent, dépôts lisibles, connecteurs, mot
-d'appel et test vocal. Équivalent en ligne de commande : `steno init`. Diagnostic à tout
-moment : `steno doctor`.
+d'appel et test vocal. Équivalent en ligne de commande : `khairan init`. Diagnostic à tout
+moment : `khairan doctor`.
 
 ### Linux (Debian, Ubuntu)
 
 ```bash
-git clone https://github.com/khairan-app/khairan.git steno && cd steno
+git clone https://github.com/khairan-app/khairan.git khairan && cd khairan
 make deps        # paquets de compilation (une fois, demande sudo)
 make install     # compile le sidecar audio, l'interface et l'app, installe dans ~/.local
-                 # (app, raccourci de bureau « Khairan », CLI ~/.local/bin/steno),
+                 # (app, raccourci de bureau « Khairan », CLI ~/.local/bin/khairan),
                  # télécharge les modèles audio (≈ 700 Mo)
 ```
 
 Lancez « Khairan » depuis les applications. Rien n'est installé hors de votre dossier personnel
 (`~/.local/lib/khairan`, `~/.local/share/applications`, `~/.local/bin`) ; les données vont dans
-`~/.local/share/Steno` et les modèles dans `~/.local/share/Steno/models`. Il n'y a pas
+`~/.local/share/Khairan` et les modèles dans `~/.local/share/Khairan/models`. Il n'y a pas
 d'autorisation système à accorder : le micro et le son des apps de visio passent par le serveur
 son de votre session.
 
-Paquet Debian à la place : `make deb` produit `target/release/bundle/deb/Steno_<version>_*.deb`
+Paquet Debian à la place : `make deb` produit `target/release/bundle/deb/Khairan_<version>_*.deb`
 (`sudo apt install ./target/release/bundle/deb/*.deb`) ; les modèles sont alors téléchargés au
-premier lancement. C'est l'un ou l'autre : `make install` s'arrête quand le paquet `steno` est
-installé (deux entrées « Khairan » dans le menu, et `~/.local/bin/steno` masquerait la CLI du
-paquet). Désinstallez d'abord le paquet (`sudo apt remove steno` ; vos données dans
-`~/.local/share/Steno` sont conservées), ou lancez `make install FORCE=1`. Installer le paquet
+premier lancement. C'est l'un ou l'autre : `make install` s'arrête quand le paquet `khairan` (ou le paquet `steno` de Sténo 1.x) est
+installé (deux entrées « Khairan » dans le menu, et `~/.local/bin/khairan` masquerait la CLI du
+paquet). Désinstallez d'abord le paquet (`sudo apt remove khairan` ; vos données dans
+`~/.local/share/Khairan` sont conservées), ou lancez `make install FORCE=1`. Installer le paquet
 avec `scripts/install.sh` supprime une version compilée auparavant.
 
 Particularités de Linux :
@@ -663,7 +663,7 @@ Particularités de Linux :
   XWayland) ; sinon la réunion prend le titre du calendrier ou un titre daté.
 - **Calendrier** : celui de GNOME Agenda / Evolution (comptes en ligne compris) est lu
   automatiquement. Autres calendriers : une adresse ou un fichier `.ics` par ligne dans
-  `~/.local/share/Steno/calendars.txt` (par exemple l'« adresse secrète au format iCal » d'un
+  `~/.local/share/Khairan/calendars.txt` (par exemple l'« adresse secrète au format iCal » d'un
   agenda Google, ou un calendrier Outlook publié). Les adresses doivent commencer par
   `https://` (ou `webcal://`) : une adresse en `http://` enverrait le lien secret en clair,
   elle est donc ignorée, avec un avertissement dans le journal ; une adresse `https://` qui
@@ -693,16 +693,16 @@ façons, et il ne reste qu'à redémarrer :
   avec votre identité locale ; sous Linux, `pkexec` demande votre mot de passe.
 
 L'installation peut être automatique (hors réunion). À la main : `git pull && make install`,
-`sh install.sh`, ou `steno update --install`.
+`sh install.sh`, ou `khairan update --install`.
 
 **Passer d'une version compilée à la version précompilée** : si vos sources ne peuvent pas être
 mises à jour (modifications locales, autre branche, outil de compilation manquant), Réglages →
 Mises à jour propose d'installer la version précompilée à la place, après confirmation
-(`steno update --install --prebuilt` en ligne de commande). Vous pouvez aussi lancer à tout
+(`khairan update --install --prebuilt` en ligne de commande). Vous pouvez aussi lancer à tout
 moment la commande d'installation ci-dessus. Les mises à jour suivantes passent ensuite par la
 version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, l'app garde la même
 identité de signature, donc ses autorisations aussi. Sous Linux, le script d'installation retire
-l'ancienne version de `~/.local` (`lib/khairan`, `bin/steno`, `bin/khairan-app`, l'entrée du menu),
+l'ancienne version de `~/.local` (`lib/khairan`, `bin/khairan`, `bin/steno`, `bin/khairan-app`, l'entrée du menu),
 pour que le menu n'affiche pas Khairan en double.
 
 **Lancement à l'ouverture de session** : l'assistant de premier lancement demande si Khairan
@@ -729,18 +729,18 @@ icônes `khairan.png` de
 deux (le skill, puis ces fichiers). Si l'app n'est déjà plus là, supprimez l'entrée d'ouverture de
 session à la main : `rm ~/Library/LaunchAgents/Khairan.plist` (Mac) ou
 `rm ~/.config/autostart/Khairan.desktop` (Linux), `Steno.*` pour une version 1.x. Vos réunions, vos réglages et les modèles de
-reconnaissance vocale restent dans `~/Library/Application Support/Steno/` et
-`~/.local/share/Steno/` (Mac) ou `~/.local/share/Steno/` (Linux) : supprimez-les aussi pour tout
-effacer, avec le cache (`~/Library/Caches/Steno` sur Mac, `~/.cache/Steno` sous Linux). Sur Mac,
+reconnaissance vocale restent dans `~/Library/Application Support/Khairan/` et
+`~/.local/share/Khairan/` (Mac) ou `~/.local/share/Khairan/` (Linux), ou les dossiers `Steno/` qu'une installation 1.x a créés : supprimez-les aussi pour tout
+effacer, avec le cache (`~/Library/Caches/Khairan` sur Mac, `~/.cache/Khairan` sous Linux). Sur Mac,
 l'identité « Khairan Local Signing » reste dans le trousseau de session (Trousseaux d'accès :
 supprimez-la), et les autorisations accordées restent listées jusqu'à
-`tccutil reset All app.getsteno.steno`.
+`tccutil reset All app.khairan.app`.
 
 **Si Khairan ne peut pas démarrer** (sa base ne s'ouvre pas : disque plein, ou base écrite par une
 version plus récente après un retour à une version plus ancienne), il en donne la raison dans un
 message, puis se ferme. Dans le second cas, vos données sont intactes : réinstallez la version
 plus récente plutôt que de supprimer `khairan.db`. Le détail est dans `khairan.log`, dans
-`~/Library/Application Support/Steno/logs/` sur Mac et `~/.local/share/Steno/logs/` sous Linux.
+`~/Library/Application Support/Khairan/logs/` sur Mac et `~/.local/share/Khairan/logs/` sous Linux.
 
 **Journaux** : `khairan.log` (l'app) et `update.log` (les mises à jour) sont dans ce dossier
 `logs/`. Leur taille reste bornée : au-delà de 10 Mo, le fichier est renommé en `khairan.log.1`
@@ -759,20 +759,20 @@ autres variables d'environnement lues par Khairan :
 | Fenêtre | Aujourd’hui, Notes, Réunions (compte rendu, transcription, demandes, notes, contexte), Projets, Décisions & actions, En direct, Réglages (Recherche : ⌘K) · zoom ⌘+ / ⌘− / ⌘0 (Linux : Ctrl) |
 | Voix | « *OK Khairan, cherche / vérifie / note / résume / annule…* », « *OK Khairan, arrête l'écoute* » (français ou anglais ; mot d'appel et verbes réglables) |
 | Raccourcis | ⌃⌥S démarrer/arrêter · ⌃⌥Espace aparté (maintenir) · ⌃⌥N note rapide · ⌃⌥M marquer ce moment dans les notes · ⌃⌥D dicter une note (maintenir) · ⌃⌥J nouvelle note (Linux : Ctrl+Alt+…, ou `khairan-app --toggle / --start / --stop / --aside / --note / --mark / --dictate / --new-note` liés dans les réglages du bureau). Chacun se règle dans Réglages › Audio & transcription avec un enregistreur de touches (Modifier, puis appuyez sur les touches) : une ou deux touches spéciales (⌃ ⌥ ⇧ ⌘) et une autre touche, ou deux appuis sur la même touche spéciale (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` sur macOS), rien d’autre ; deux raccourcis ne peuvent pas avoir la même valeur. Un double appui est surveillé par l’assistant audio, qui voit seulement qu’une touche est enfoncée (jamais les lettres tapées), et seulement si un double appui est réglé : sous macOS il demande l’autorisation Accessibilité, sous Linux il ne fonctionne que dans une session X11 (pas Wayland, même avec XWayland), et sous Windows il n’exige aucune autorisation mais un simple appui sur Alt ouvre encore le menu de l’app active et un simple appui sur Windows ouvre le menu Démarrer. Un raccourci impossible à enregistrer (pris par une autre app, devenu invalide) est signalé une fois par une notification et n’est plus affiché dans le menu. Vous pouvez aussi dicter directement dans une note ouverte avec le bouton « Dicter ici » ; fermer la note avant l’arrivée du texte l’ajoute quand même à la fin de la note, une transcription en cours peut être annulée, et démarrer une réunion pendant une dictée termine d’abord la dictée (ses mots deviennent une note, jamais une partie de la réunion) |
-| CLI | `steno ask "qu'a-t-on décidé sur l'export ?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `steno import <fichier>.steno [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <fichier>.steno --merge-into <id de réunion>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `steno import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `steno import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `steno import <dossier ou export Granola.csv> [--project <id ou nom>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <outil>` · `steno listen status | start [--title <titre>] [--project <id ou nom>] | stop` · `steno skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
+| CLI | `khairan ask "qu'a-t-on décidé sur l'export ?"` · `khairan export <id> [--format txt|srt|vtt]` · `khairan export <id> --format khairan [--transcript] [--password-file <fichier>] [--out <dossier>]` · `khairan export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]` · `khairan import <fichier>.khairan [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `khairan import <fichier>.khairan --merge-into <id de réunion>` · `khairan export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript] [--password-file <fichier>]` · `khairan import <fichier>.zip [--project <id>] [--confidential] [--update] [--password-file <fichier>]` · `khairan import <enregistrement ou transcription> [--title <titre>] [--date <date>] [--project <id ou nom>] [--confidential] [--context <texte>]` · `khairan import <dossier ou export Granola.csv> [--project <id ou nom>] [--confidential]` · `khairan meetings delete <id>… [--yes]` · `khairan doctor` · `khairan mcp` · `khairan mcp call <outil>` · `khairan listen status | start [--title <titre>] [--project <id ou nom>] | stop` · `khairan skill install` · toutes les commandes : [`docs/cli.md`](docs/cli.md) (en anglais) |
 
-`steno ask` ne sort avec 0 que s'il a affiché une réponse : 1 quand il n'y en a pas (échec de
+`khairan ask` ne sort avec 0 que s'il a affiché une réponse : 1 quand il n'y en a pas (échec de
 l'agent, demande annulée, délai dépassé), 3 quand la demande est refusée par principe (réunion ou
-projet confidentiel, IA locale seule, publication à l'extérieur) ; `steno ask "…" > reponse.md && …`
+projet confidentiel, IA locale seule, publication à l'extérieur) ; `khairan ask "…" > reponse.md && …`
 s'arrête donc là.
 
 Donner à votre agent l'accès à vos notes et à vos réunions, en lecture seule :
-`steno skill install` (ou Réglages → Agent → « Khairan dans votre agent »). Le skill est copié
+`khairan skill install` (ou Réglages → Agent → « Khairan dans votre agent »). Le skill est copié
 dans `~/.claude/skills` et `~/.agents/skills`, et le serveur MCP `khairan` est déclaré dans Claude Code, Codex et Gemini CLI ;
 relancer la commande répare une déclaration qui pointe encore vers un ancien `steno` (après le
 passage de `make install` au `.deb`, par exemple). Pour OpenCode, ajoutez à la main à sa
-configuration un serveur MCP local qui lance `steno mcp` ([docs/adapters.md](docs/adapters.md)).
-`steno skill uninstall` retire de nouveau le skill et le serveur.
+configuration un serveur MCP local qui lance `khairan mcp` ([docs/adapters.md](docs/adapters.md)).
+`khairan skill uninstall` retire de nouveau le skill et le serveur.
 
 ### Réglages d'équipe
 
@@ -781,9 +781,9 @@ la voix, mots qui tiennent une réunion à l'écart de la corrélation, titres d
 conservation plus courte. Partez de
 [`docs/team-settings.example.toml`](docs/team-settings.example.toml) (valeurs inventées), ou
 exportez les vôtres : Réglages → Import / export → « Générer le TOML », ou
-`steno settings export reglages-equipe.toml`. Chaque membre l'importe depuis le même écran
-(choisir le fichier ou coller son contenu) ou avec `steno settings import reglages-equipe.toml` ;
-`steno settings show` affiche le résultat.
+`khairan settings export reglages-equipe.toml`. Chaque membre l'importe depuis le même écran
+(choisir le fichier ou coller son contenu) ou avec `khairan settings import reglages-equipe.toml` ;
+`khairan settings show` affiche le résultat.
 
 Le fichier ne contient ni chemin ni donnée personnelle. Un import ne change jamais votre nom,
 votre rôle, votre apparence, votre thème, votre icône d'app, vos périphériques, vos raccourcis, votre dossier d'export, votre commande
@@ -805,19 +805,19 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   `audio/` à côté de la base (droits 600), sans les apartés, jamais pour une réunion
   confidentielle (la marquer confidentielle le supprime), supprimé avec la réunion, par la durée
   de conservation des transcriptions ou avec « Supprimer l'audio ». Il n'est dans aucun export,
-  fichier `.steno`, outil MCP ni prompt ([`docs/decisions.md`](docs/decisions.md), D-004).
+  fichier `.khairan`, outil MCP ni prompt ([`docs/decisions.md`](docs/decisions.md), D-004).
 - **Les notes hors réunion** (section « Notes ») sont stockées sur votre ordinateur comme les
-  réunions. Une note confidentielle n'en sort jamais : aucun appel à une IA, et `steno mcp`
+  réunions. Une note confidentielle n'en sort jamais : aucun appel à une IA, et `khairan mcp`
   répond « note introuvable » comme pour une note inconnue. Seules les notes non confidentielles
-  peuvent être lues par votre agent, par `steno mcp`, en lecture seule. Une note qui cite un
+  peuvent être lues par votre agent, par `khairan mcp`, en lecture seule. Une note qui cite un
   contenu confidentiel (une réunion, un extrait, un projet, une autre note…) devient
   confidentielle, et indique quelle référence en est la cause ; vous seul la rendez à nouveau
-  publique, une fois qu'il n'y a plus de référence confidentielle. Les exports et `steno mcp`
+  publique, une fois qu'il n'y a plus de référence confidentielle. Les exports et `khairan mcp`
   montrent une personne citée telle qu'elle est écrite dans la note, sans la rechercher. Avec
-  `steno` coché comme connecteur des recherches de Sténo, votre agent peut lire n'importe quelle
+  `khairan` coché comme connecteur des recherches de Sténo, votre agent peut lire n'importe quelle
   note publique pendant qu'il répond : dès qu'une note publique non vide devient confidentielle ou
   est supprimée, une recherche en cours est arrêtée, et les réponses qui peuvent citer une note ne sont plus renvoyées
-  à un agent ni rendues par `steno mcp` (vous les voyez toujours).
+  à un agent ni rendues par `khairan mcp` (vous les voyez toujours).
 - **Tout est stocké localement** : base `~/Library/Application Support/Khairan/khairan.db` sur
   macOS, `~/.local/share/Khairan/khairan.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
@@ -838,7 +838,7 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   Une sauvegarde qui échoue (disque plein…) n'empêche jamais la rétention ni la suppression des
   anciens fichiers audio, mais tant qu'aucune n'a pu être refaite, les anciennes gardent ce que
   vous avez supprimé ; vous êtes prévenu par une notification (une fois par jour) et
-  `steno doctor` en donne la cause.
+  `khairan doctor` en donne la cause.
 - **Supprimer une réunion** supprime aussi les sessions que Claude Code et Codex en ont gardées
   dans leur propre historique (`~/.claude/projects/`, `~/.codex/sessions/`) ; l'historique des
   autres agents n'est pas nettoyé (voir `SECURITY.md`).
@@ -849,7 +849,7 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   depuis Hugging Face que si vous le demandez (somme de contrôle vérifiée) ; elle n'a aucun
   outil, aucun accès au réseau et tourne dans un processus séparé.
 - **Réunion confidentielle** (ou projet) : aucun appel à une IA qui quitte l'ordinateur, et elle
-  est exclue des questions sur l'historique et de `steno mcp`. Avec un modèle local téléchargé,
+  est exclue des questions sur l'historique et de `khairan mcp`. Avec un modèle local téléchargé,
   son compte rendu est rédigé sur votre ordinateur par l'IA locale seulement (Réglages →
   Confidentialité, « Compte rendu local pour les réunions confidentielles », activé par défaut ;
   désactivez-le pour n'avoir aucun compte rendu) ; jamais de corrélation, de question ni d'export
@@ -882,7 +882,7 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   son nom (jamais un fichier dont l'en-tête désigne une autre réunion). Changer de format réécrit
   les fichiers déjà écrits. Les titres de section suivent la langue de l'interface.
 - **Les apartés** (raccourci maintenu) sont exclus du compte rendu, de l'export, de la
-  recherche, de `steno mcp` et des notifications.
+  recherche, de `khairan mcp` et des notifications.
 - **L'agent ne fait que lire** et ne reçoit pas les clés d'API de l'environnement qui le
   feraient passer de votre abonnement à la facturation à l'usage, sauf activation explicite.
   La limite de lecture aux dépôts cochés et le budget d'appels d'outils ne sont appliqués
@@ -957,7 +957,7 @@ crates/khairan-protocol/
                      sidecar Linux
 crates/khairan-llm/   assistant de l'IA locale (`khairan-llm`, llama.cpp) : rédige les comptes
                      rendus hors ligne, bloc JSON contraint à son schéma
-crates/khairan-cli/   CLI `steno` : ask, doctor, init, export, mcp, serve, replay, simulate
+crates/khairan-cli/   CLI `khairan` : ask, doctor, init, export, mcp, serve, replay, simulate
 app/src-tauri/       app Tauri 2 (barre de menu, notifications, raccourcis globaux)
 app/ui/              interface Svelte 5 + Vite
 agent/               consignes, procédures et skill de l'agent, politique lecture seule
@@ -979,8 +979,8 @@ Les interfaces entre composants sont décrites dans [`docs/contracts.md`](docs/c
 les CLI d'agent dans [`docs/adapters.md`](docs/adapters.md), le plan initial dans
 [`PLAN.md`](PLAN.md), l'état du projet dans [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
-Ce que Khairan 1.x garde stable pour vos scripts et vos outils (fichiers `.steno`, outils du
-serveur MCP, CLI `steno`, réglages d'équipe, exports) et ce qui reste interne (backend HTTP,
+Ce que Khairan 1.x garde stable pour vos scripts et vos outils (fichiers `.khairan`, outils du
+serveur MCP, CLI `khairan`, réglages d'équipe, exports) et ce qui reste interne (backend HTTP,
 protocole du sidecar, schéma de la base) : [`docs/contracts.md`, Compatibility](docs/contracts.md#compatibility)
 (en anglais).
 

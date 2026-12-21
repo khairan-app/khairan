@@ -168,7 +168,7 @@ In `app/src-tauri/tauri.conf.json`:
 Tauri then copies the binary to `Khairan.app/Contents/MacOS/khairan-audio` and signs it with the app
 (ad hoc signing is enough). On the Rust side, the app picks the program (`sidecar_spec` in
 `app/src-tauri/src/lib.rs`): the command in `KHAIRAN_SIDECAR` if set (development, e.g.
-`steno replay <file.jsonl>`), otherwise `khairan-audio` next to the app's executable
+`khairan replay <file.jsonl>`), otherwise `khairan-audio` next to the app's executable
 (`Contents/MacOS`), otherwise `khairan-audio` from the `PATH`. The core starts it as a Tokio child
 process (`SidecarProcess::spawn` in `crates/khairan-core/src/sidecar.rs`, through
 `paths::async_command`), writes commands to stdin and reads stdout line by line; stderr is copied

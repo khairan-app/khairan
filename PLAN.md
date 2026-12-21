@@ -30,9 +30,9 @@ Rules for all agents:
 ## 1. Overview
 
 ```
-┌──────────────────────────── Steno.app (Mac) ─────────────────────────────┐
+┌──────────────────────────── Khairan.app (Mac) ───────────────────────────┐
 │                                                                            │
-│  ┌─ steno-audio (Swift sidecar, binary embedded in the app) ────────────┐  │
+│  ┌─ khairan-audio (Swift sidecar, binary embedded in the app) ──────────┐  │
 │  │  Mic (AVAudioEngine + AEC)             → "me" channel   (Moi)        │  │
 │  │  Core Audio process tap on Teams       → "them" channel (Eux)        │  │
 │  │  Teams call detection, window title (Accessibility)                  │  │
@@ -40,7 +40,7 @@ Rules for all agents:
 │  │  ⇄ JSON lines over stdin/stdout (section 4.3)                        │  │
 │  └──────────────────────────────────────────────────────────────────────┘  │
 │                         │ segments                                         │
-│  ┌─ steno-core (Rust, inside the Tauri process) ────────────────────────┐  │
+│  ┌─ khairan-core (Rust, inside the Tauri process) ──────────────────────┐  │
 │  │  SQLite (WAL + FTS5): meetings, transcript, requests, reports,       │  │
 │  │  decisions, actions, settings                                        │  │
 │  │  Wake-word detection ("me" channel only)                             │  │
@@ -54,12 +54,12 @@ Rules for all agents:
 │  │  "live" view                                                         │  │
 │  └──────────────────────────────────────────────────────────────────────┘  │
 └────────────────────────────────────────────────────────────────────────────┘
-   steno (Rust CLI): ask · doctor · init · export · mcp (local MCP server)
+   khairan (Rust CLI): ask · doctor · init · export · mcp (local MCP server)
           │ text only (never audio)
           ▼
    AI agent chosen by the dev (their subscription) + their MCPs (Atlassian, Datadog, GitLab…)
 
-   Orca: optional. Its agents can query meetings through `steno mcp`.
+   Orca: optional. Its agents can query meetings through `khairan mcp`.
 ```
 
 **Cost principle**: continuous local transcription; the AI is only called on request (voice or text), once at the end of the meeting, and for correlation if it is enabled.
@@ -73,7 +73,7 @@ Rules for all agents:
 | Desktop app | **Tauri 2** (Rust + system WKWebView), UI in **Svelte 5** + Vite, no heavy framework | No embedded Chromium: a few tens of MB of RAM instead of several hundred for Electron | 100 % native Rust UI (Slint or egui) if the WebView causes problems |
 | Core | Stable Rust, `tokio`, `rusqlite` (`bundled` feature, FTS5 included), `rusqlite_migration`, `serde`, `tracing` | A single language for the app, the CLI and the MCP server | — |
 | MCP server | `rmcp` crate (official Rust SDK), stdio transport | All agents speak MCP | Minimal handmade stdio JSON-RPC |
-| Audio + ASR | **Swift sidecar** `steno-audio`: Core Audio process taps (`CATapDescription`, macOS 14.2+), `AVAudioEngine` with voice processing, **FluidAudio** (Parakeet TDT v3 + Silero VAD, Apache 2.0) | Best Apple APIs + transcription on the Neural Engine, very little CPU | All in Rust: `objc2-core-audio` for the taps + `whisper-rs` (Metal) or `sherpa-onnx` (Parakeet ONNX) |
+| Audio + ASR | **Swift sidecar** `khairan-audio`: Core Audio process taps (`CATapDescription`, macOS 14.2+), `AVAudioEngine` with voice processing, **FluidAudio** (Parakeet TDT v3 + Silero VAD, Apache 2.0) | Best Apple APIs + transcription on the Neural Engine, very little CPU | All in Rust: `objc2-core-audio` for the taps + `whisper-rs` (Metal) or `sherpa-onnx` (Parakeet ONNX) |
 | Global shortcuts | `tauri-plugin-global-shortcut` (press/release events) | "Hold to talk" aside mode | — |
 | Launch at login | `tauri-plugin-autostart` | The app lives in the menu bar | — |
 | Markdown rendering | `marked` + `DOMPurify` (AI-generated content, so always sanitized) + strict CSP | Security | — |
@@ -85,7 +85,7 @@ Performance targets (acceptance criteria):
 - Window opens in < 500 ms; full-text search over 500 meetings < 200 ms.
 
 Points of attention:
-- **macOS permissions**: microphone, "System Audio Recording" (`NSAudioCaptureUsageDescription` in the `Info.plist`), Accessibility (Teams window title). Check that the permission granted to `Steno.app` does cover the embedded sidecar (spike S1).
+- **macOS permissions**: microphone, "System Audio Recording" (`NSAudioCaptureUsageDescription` in the `Info.plist`), Accessibility (Teams window title). Check that the permission granted to `Khairan.app` does cover the embedded sidecar (spike S1).
 - **Teams**: the new Teams (probable bundle `com.microsoft.teams2`) may output audio through a helper process → tap the whole Teams process tree.
 - **Company-managed Mac**: MDM may block the system audio permission (spike S4).
 
@@ -93,9 +93,9 @@ Points of attention:
 
 ## 3. Data — local SQLite
 
-File: `~/Library/Application Support/Steno/steno.db` (permissions 600; rely on FileVault).
+File: `~/Library/Application Support/Khairan/khairan.db` (permissions 600; rely on FileVault).
 `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. Versioned migrations.
-**A single main writer**: `steno-core` inside the app. The CLI opens the database read-only, and to act it inserts a job into `jobs` (which the app processes); if the app is not running, the CLI runs the job itself.
+**A single main writer**: `khairan-core` inside the app. The CLI opens the database read-only, and to act it inserts a job into `jobs` (which the app processes); if the app is not running, the CLI runs the job itself.
 
 ```sql
 CREATE TABLE meetings (
@@ -162,14 +162,14 @@ CREATE TABLE connectors (               -- MCPs detected in the chosen agent
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);   -- JSON
 ```
 
-- **Audio**: never in the database. Temporary buffer in `~/Library/Caches/Steno/`, deleted after processing ("keep audio for N days" setting, 0 by default).
+- **Audio**: never in the database. Temporary buffer in `~/Library/Caches/Khairan/`, deleted after processing ("keep audio for N days" setting, 0 by default).
 - **Retention**: "delete transcripts after N days" setting (empty = never). Reports can be kept longer.
 - **Backup**: daily copy (`VACUUM INTO`) into `backups/`, last 7 kept.
 - **Export**: markdown per meeting on demand, or automatic export to a folder (setting, disabled by default).
 
 ---
 
-## 4. Component A — `steno-audio` (Swift sidecar)
+## 4. Component A — `khairan-audio` (Swift sidecar)
 
 ### 4.1 Role
 Audio → text segments only. No business logic, no database access.
@@ -208,7 +208,7 @@ Core → sidecar (stdin):
 
 ---
 
-## 5. Component B — `steno-core` (Rust): database, jobs, agents
+## 5. Component B — `khairan-core` (Rust): database, jobs, agents
 
 ### 5.1 Receiving segments
 - Writes segments to the database and feeds the "live" view.
@@ -252,7 +252,7 @@ These CLIs' options change fast: the agent implementing them **checks them again
 
 ### 5.4 Shared read-only policy
 `agent/policy.toml`: readable repositories (those checked in the settings), no writable folder, allowed shell commands (`rg`, `git log|show|blame|grep`, `glab mr view|list`…), and forbidden MCP tool patterns (`*send*`, `*post*`, `*create*`, `*update*`, `*edit*`, `*delete*`, `*transition*`, `*comment*`, `*merge*`, `*push*`). Each adapter translates it into its CLI's mechanism.
-**Safety rule**: if an adapter cannot forbid write MCP tools, its connectors are marked `write_blockable = 0` and **cannot be enabled** (checkbox greyed out in the UI, with the explanation). The agent only reads and answers on its standard output: `steno-core` is what writes to the database.
+**Safety rule**: if an adapter cannot forbid write MCP tools, its connectors are marked `write_blockable = 0` and **cannot be enabled** (checkbox greyed out in the UI, with the explanation). The agent only reads and answers on its standard output: `khairan-core` is what writes to the database.
 
 ### 5.5 Agent instructions (`agent/`)
 - A single source: `agent/INSTRUCTIONS.md` + `agent/playbooks/*.md`, generated on the fly into each CLI's format in a temporary run folder.
@@ -393,14 +393,14 @@ No heavy framework; front-end bundle < 300 KB gzip; light and dark theme followi
 
 ## 9. CLI, MCP server and Orca (optional)
 
-- `steno ask "qu'a-t-on décidé sur l'export Brindille ?"`: searches the history, then possibly runs a cross-search.
-- `steno doctor`: macOS permissions, Teams, sidecar, agent and version, MCPs visible in non-interactive mode, and an **automatic test of the read-only policy** (« poste sur Slack » ("post on Slack") must fail) → ✅ / ⚠️ / ❌ with the steps to follow.
-- `steno init`: first-run setup from the command line (equivalent of the app's wizard).
-- `steno export <id|--all> --format md`.
-- `steno mcp`: **local MCP server (stdio, read-only)** for any agent, including in Orca:
+- `khairan ask "qu'a-t-on décidé sur l'export Brindille ?"`: searches the history, then possibly runs a cross-search.
+- `khairan doctor`: macOS permissions, Teams, sidecar, agent and version, MCPs visible in non-interactive mode, and an **automatic test of the read-only policy** (« poste sur Slack » ("post on Slack") must fail) → ✅ / ⚠️ / ❌ with the steps to follow.
+- `khairan init`: first-run setup from the command line (equivalent of the app's wizard).
+- `khairan export <id|--all> --format md`.
+- `khairan mcp`: **local MCP server (stdio, read-only)** for any agent, including in Orca:
   - `search_meetings(query, from?, to?)`, `get_meeting(id)`, `get_transcript(id, from_ts?, to_ts?)` (without private sentences), `get_report(id)`, `list_decisions(since?)`, `list_actions(status?, owner?)`.
-  - To use it in an agent: `claude mcp add steno -- steno mcp` (or the CLI's equivalent).
-- **Orca is no longer required**; for those who use it, `steno mcp` gives their agents access to meetings.
+  - To use it in an agent: `claude mcp add khairan -- khairan mcp` (or the CLI's equivalent).
+- **Orca is no longer required**; for those who use it, `khairan mcp` gives their agents access to meetings.
 
 ---
 
@@ -416,7 +416,7 @@ No heavy framework; front-end bundle < 300 KB gzip; light and dark theme followi
 | S5 Footprint | empty Tauri app + menu bar, idle RAM measurement | < 120 MB |
 
 ### Phase 1 — Foundation
-`steno-core` (schema, migrations, job queue), sidecar (capture + transcription), minimal "live" view.
+`khairan-core` (schema, migrations, job queue), sidecar (capture + transcription), minimal "live" view.
 
 ### Phase 2 — Report + history
 End-of-meeting report, Meetings / Detail screens, full-text search.
@@ -428,10 +428,10 @@ End-of-meeting report, Meetings / Detail screens, full-text search.
 Wake-word detection, aside mode, Voice screen with the « Tester » (Test) button.
 
 ### Phase 5 — Correlation + polish
-`correlate` job, Correlation screen, decisions and actions, `ask` / `export` CLI, `steno mcp` server, settings import/export.
+`correlate` job, Correlation screen, decisions and actions, `ask` / `export` CLI, `khairan mcp` server, settings import/export.
 
 ### Phase 6 — Team
-`make install`, first-run wizard, complete `steno doctor`, `gemini` and `opencode` adapters (experimental), README.
+`make install`, first-run wizard, complete `khairan doctor`, `gemini` and `opencode` adapters (experimental), README.
 
 ---
 
@@ -453,8 +453,8 @@ steno/
   docs/{contracts.md, spikes.md, adapters.md}
   audio/KhairanAudio/            # Swift package, sidecar executable
   crates/khairan-core/           # Rust lib: db, jobs, agents/, policy, wake/
-  crates/khairan-cli/            # `steno` bin: ask, doctor, init, export, mcp
-  app/src-tauri/                # Rust (depends on steno-core), embeds the sidecar
+  crates/khairan-cli/            # `khairan` bin: ask, doctor, init, export, mcp
+  app/src-tauri/                # Rust (depends on khairan-core), embeds the sidecar
   app/ui/                       # Svelte 5 + Vite
   agent/                        # INSTRUCTIONS.md, playbooks/, policy.toml
   fixtures/
@@ -482,7 +482,7 @@ steno/
 | Teams outputs audio through a helper process | Tap the whole Teams process tree; plan B: global tap excluding Sténo |
 | Echo (speakers) | AEC + deduplication + headset recommended |
 | False triggers | Wake word at the start of the sentence + verb, strict mode, forbidden words, history analysis, `me` channel only, tests |
-| An agent CLI changes its options | Isolated adapters, tested versions recorded, `steno doctor` reports any mismatch |
+| An agent CLI changes its options | Isolated adapters, tested versions recorded, `khairan doctor` reports any mismatch |
 | An agent cannot block write MCPs | Connectors cannot be enabled for that adapter |
 | The agent writes externally | Explicit-deny policy + automatic test in `doctor` and in CI |
 | Malicious AI content in the UI | Sanitized markdown (DOMPurify) + strict CSP |
@@ -496,8 +496,8 @@ steno/
 Goal: clone, build and be up and running in under 15 minutes.
 
 - **Prerequisites** (README): macOS 14.2+ on Apple Silicon, Xcode (for the Swift sidecar), stable Rust (`rustup`), Node 22 (only to build the UI), at least one agent CLI installed and signed in.
-- **`make install`**: builds the sidecar, the UI and the Tauri app, applies ad hoc signing, copies `Steno.app` into `~/Applications`, installs the `steno` CLI, downloads the audio models.
-- **First-run wizard** (in the app, or `steno init`):
+- **`make install`**: builds the sidecar, the UI and the Tauri app, applies ad hoc signing, copies `Khairan.app` into `~/Applications`, installs the `khairan` CLI, downloads the audio models.
+- **First-run wizard** (in the app, or `khairan init`):
   1. macOS permissions, guided step by step;
   2. choice of agent among those detected, then a test;
   3. repositories to make readable;

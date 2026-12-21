@@ -52,7 +52,7 @@ summary is written and how the models of the catalogue
 make llm
 KHAIRAN_LLM=$PWD/target/release/khairan-llm-runner KHAIRAN_EVAL_MODEL=ministral-3-8b \
   KHAIRAN_EVAL_MODELS=<folder holding the .gguf files> \
-  cargo test -p steno-cli --test local_eval -- --ignored --nocapture
+  cargo test -p khairan-cli --test local_eval -- --ignored --nocapture
 ```
 
 The 45-minute synthetic daily (`fixtures/daily-45min.jsonl`, made-up meeting: 488 sentences,
@@ -104,6 +104,6 @@ the GPU), Ministral 3 3B (Q4_K_M) downloaded from Settings' catalogue (SHA-256 c
 | CPU used by the helper | 2.8 s of CPU for 26.6 s: the GPU does the work, the app keeps its cores |
 | Helper of the installed app (hardened runtime, `Khairan.entitlements`) | same run, Metal used: no extra entitlement needed |
 
-`steno doctor` estimates about 2 minutes for this model: its rates are those of an M1-class GPU
+`khairan doctor` estimates about 2 minutes for this model: its rates are those of an M1-class GPU
 (`local_model::estimate_minutes`), so on a recent chip with many GPU cores the real time is
 shorter. The 8B and 14B models, and base M1 / M2 chips, are not measured yet.

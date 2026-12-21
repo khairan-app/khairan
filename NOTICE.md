@@ -24,7 +24,7 @@ after conversion to the CoreML format by FluidInference, without any other modif
 
 On Linux, the `khairan-audio` sidecar (`crates/khairan-audio-linux`) uses the ONNX conversions
 published by the sherpa-onnx project (downloaded from its GitHub releases, stored in
-`~/.local/share/Steno/models`):
+`~/.local/share/Khairan/models`):
 
 | Use in Sténo | Model | Author | License |
 |---|---|---|---|
@@ -75,8 +75,8 @@ versions, not the licenses. To list the licenses:
 
 ## In the packages
 
-The macOS archive (`Steno-X.Y.Z-macos-arm64.tar.gz`) carries `LICENSE` and this file at its
-top level and in `Steno.app/Contents/Resources/`. The `.deb` installs them as
+The macOS archive (`Khairan-X.Y.Z-macos-arm64.tar.gz`) carries `LICENSE` and this file at its
+top level and in `Khairan.app/Contents/Resources/`. The `.deb` installs them as
 `/usr/share/doc/khairan/copyright` and `/usr/share/doc/khairan/NOTICE.md`.
 
 ## AI agents

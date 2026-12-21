@@ -193,7 +193,7 @@ What the person will see:
 
 - **macOS**: a dialog asking to let `codesign` use the "Khairan Local Signing" key, asking for
   the computer's login password. Type it and choose **"Allow"** (not "Always Allow"). It
-  installs `/Applications/Steno.app` and the `steno` command in `~/.local/bin`.
+  installs `/Applications/Khairan.app` and the `khairan` command in `~/.local/bin`.
 - **Ubuntu / Debian**: the Terminal asks for their password (`sudo`) to install the package.
   If `ssh-keygen is needed` appears: `sudo apt install openssh-client`, then run the install
   command again.
@@ -204,8 +204,8 @@ troubleshooting table ("Step by step, for scripts and AI agents") for the messag
 Then check what is still missing:
 
 ```bash
-~/.local/bin/steno doctor    # macOS
-steno doctor                 # Linux
+~/.local/bin/khairan doctor    # macOS
+khairan doctor                 # Linux
 ```
 
 It lists the agent found, the speech models and the permissions. Missing permissions are
@@ -213,7 +213,7 @@ normal at this point: they are granted in the next step.
 
 ## Step 6: open Sténo
 
-- macOS: `open /Applications/Steno.app` (or from Launchpad / the Applications folder). Sténo
+- macOS: `open /Applications/Khairan.app` (or from Launchpad / the Applications folder). Sténo
   lives in the **menu bar**, at the top right of the screen: its window opens from there.
 - Linux: "Sténo" in the applications menu.
 
@@ -232,7 +232,7 @@ summary appear in the meeting's page.
 
 ## If something is still wrong
 
-Run `steno doctor` again and read its advice: each line says what is missing and how to fix it.
+Run `khairan doctor` again and read its advice: each line says what is missing and how to fix it.
 If the problem remains, the person can open an issue at
-<https://github.com/GetSteno/Steno/issues> with what `steno doctor` prints. Issues are public:
+<https://github.com/GetSteno/Steno/issues> with what `khairan doctor` prints. Issues are public:
 have them remove anything personal (names, folder paths) before posting.
