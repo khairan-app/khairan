@@ -191,6 +191,9 @@ pub const COMMANDS: &[&str] = &[
     "check_update",
     "install_update",
     "restart_app",
+    "old_app_status",
+    "dismiss_old_app",
+    "trash_old_app",
     "upcoming",
     "plan_meeting",
     "start_planned",
@@ -650,6 +653,17 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "install_update" => ok(core.install_update(a.opt::<bool>("prebuilt")?.unwrap_or(false)).map_err(e)?),
         // Redémarrage : propre à l'app Tauri.
         "restart_app" => Ok(Value::Null),
+        "old_app_status" => {
+            let c = core.clone();
+            ok(blocking(move || c.old_app_status()).await?.map_err(e)?)
+        }
+        "dismiss_old_app" => ok(core.dismiss_old_app(a.opt::<bool>("forever")?.unwrap_or(false)).map_err(e)?),
+        // Moving to the Trash needs the app (NSFileManager): `khairan serve` refuses it.
+        "trash_old_app" => {
+            let c = core.clone();
+            let refusal = core.inner.tr("seulement depuis l’app Khairan", "only from the Khairan app");
+            ok(blocking(move || c.trash_old_app(|_| Err(anyhow::anyhow!(refusal)))).await?.map_err(e)?)
+        }
         "correlate" => ok(core.correlate(&a.s("id")?).map_err(e)?),
         "export_meeting" => {
             let format: Option<String> = a.opt("format")?;

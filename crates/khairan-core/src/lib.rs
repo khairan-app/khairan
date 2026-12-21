@@ -31,6 +31,7 @@ pub mod meeting_audio;
 pub mod memo_files;
 pub mod memo_import;
 pub mod model;
+pub mod old_app;
 pub mod paths;
 pub mod permissions;
 pub mod planning;

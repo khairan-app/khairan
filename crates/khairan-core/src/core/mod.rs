@@ -138,6 +138,9 @@ pub(crate) struct Inner {
     post_meeting: Mutex<HashMap<String, CancellationToken>>,
     /// Meeting whose stop window the interface has yet to show (`take_stop_prompt`).
     pub(crate) stop_prompt: Mutex<Option<String>>,
+    /// « Plus tard » on the offer to move Sténo 1.x's app to the Trash: not offered again during
+    /// this run (`old_app`).
+    pub(crate) old_app_later: AtomicBool,
     /// État des mises à jour (voir `updates`).
     pub update: Mutex<crate::updates::UpdateStatus>,
     /// Derniers événements du calendrier reçus du sidecar.
@@ -558,6 +561,7 @@ impl Core {
                 summary_holds: Mutex::default(),
                 post_meeting: Mutex::default(),
                 stop_prompt: Mutex::default(),
+                old_app_later: AtomicBool::new(false),
                 update: Mutex::new(crate::updates::initial_status()),
                 calendar_cache: Mutex::new(vec![]),
                 local_download: Mutex::new(None),

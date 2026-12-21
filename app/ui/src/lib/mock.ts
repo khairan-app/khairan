@@ -7,7 +7,7 @@ import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
   MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
-  ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, UpdateStatus, Participant, UpcomingEvent,
+  ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
@@ -46,6 +46,21 @@ const skillStatus: SkillStatus = {
   cli: bundledCli ? '/Applications/Khairan.app/Contents/MacOS/khairan' : '~/.local/bin/khairan',
   offer_cli_link: bundledCli,
 };
+
+// `?oldApp`: Sténo 1.x's app is still in /Applications (macOS); `?oldApp=running`: it is open,
+// and quit by the time it is checked again. « Ne plus demander » is kept in the tab (reloads).
+// Functions, not constants: a backend can be created while this module is still being evaluated.
+function seedOldApp(): OldApp | null {
+  const param = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('oldApp') : null;
+  return param === null ? null : { path: '/Applications/Steno.app', running: param === 'running' };
+}
+function oldAppDismissed(): boolean {
+  try {
+    return sessionStorage.getItem('steno-mock-old-app-dismissed') === '1';
+  } catch {
+    return false;
+  }
+}
 
 // Réglages simulés conservés dans l'onglet (rechargement de la page) ; jamais requis.
 const SETTINGS_KEY = 'steno-mock-settings';
@@ -1156,6 +1171,8 @@ export function createMockBackend(): Backend {
     checked_at: iso(new Date()), state: 'idle', message: null, source_dir: '/Users/camille/dev/steno', can_install: true, prebuilt_fallback: false, log_path: null,
   };
   const emitUpdate = () => emit('steno://update', clone(updateStatus));
+  let oldApp = seedOldApp();
+  let oldAppLater = false;
 
   // --- `.steno` files (JSON in base64 here; the core writes a zip) ---
   type MockStenoFile = {
@@ -4594,6 +4611,30 @@ export function createMockBackend(): Backend {
     restart_app: () => {
       Object.assign(updateStatus, { current: updateStatus.latest, available: false, state: 'idle', message: null });
       emitUpdate();
+      return null;
+    },
+    old_app_status: (): OldApp | null => {
+      if (!oldApp || oldAppLater || oldAppDismissed()) return null;
+      const shown = clone(oldApp);
+      // Open when first seen: quit by the time the user checks again.
+      oldApp.running = false;
+      return shown;
+    },
+    dismiss_old_app: (a) => {
+      oldAppLater = true;
+      if (a.forever) {
+        try {
+          sessionStorage.setItem('steno-mock-old-app-dismissed', '1');
+        } catch {
+          // Storage unavailable: hidden until the page reloads.
+        }
+      }
+      return null;
+    },
+    trash_old_app: (): OldApp | null => {
+      if (!oldApp) return null;
+      if (oldApp.running) return clone(oldApp);
+      oldApp = null;
       return null;
     },
     get_meeting_context: (a) => {

@@ -551,6 +551,13 @@ données sont gardées : Khairan les lit. `~/.local/bin/steno` devient un lien v
 `steno mcp` continuent de fonctionner jusqu'à ce que vous réinstalliez le skill (Réglages → Agent
 IA). `make install` fait de même.
 
+Tant que `Steno.app` est encore là (dans `/Applications`, `~/Applications` ou à côté de
+Khairan.app), l'écran **Aujourd'hui** de Khairan propose de le mettre à la corbeille : **Mettre
+Sténo à la corbeille** (seulement sur votre clic, récupérable dans la corbeille, son ouverture à
+la connexion retirée aussi), **Plus tard** (redemande au prochain lancement) ou **Ne plus
+demander**. Tant que Sténo est ouvert, il n'est ni déplacé ni quitté : quittez-le d'abord, puis
+cliquez sur **Vérifier à nouveau**.
+
 **macOS, installation manuelle — `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`** depuis
 la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé avec un
 certificat Apple Developer ID et notarisé par Apple), ouvrez-le et glissez **Khairan.app** dans
@@ -559,7 +566,7 @@ sert pour le skill des agents ; pour taper `khairan` dans le Terminal, cliquez s
 disponible** dans Réglages → Agent IA (cela crée le lien `~/.local/bin/khairan`, et vous donne la
 ligne à ajouter au profil de votre shell si `~/.local/bin` n'est pas dans votre `PATH`). Les
 modèles de transcription se téléchargent à la première réunion, et le `.dmg` laisse en place un
-ancien `Steno.app` : mettez-le vous-même à la corbeille.
+ancien `Steno.app` : Khairan propose de le mettre à la corbeille (voir plus haut).
 
 Pour compiler depuis les sources (contributeurs, Mac Intel, autres systèmes Linux), suivez les
 sections ci-dessous.

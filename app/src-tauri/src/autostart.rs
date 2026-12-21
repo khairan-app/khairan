@@ -173,6 +173,16 @@ pub(crate) fn apply(app: &AppHandle, setting: Option<bool>) {
     follow(on, false, &Current(app), &Legacy::new());
 }
 
+/// Once Sténo 1.x's app is in the Trash (`trash_old_app`): removes the entry it registered under
+/// the former name, whatever Khairan's own entry is. [`follow`] keeps it while Khairan's could not
+/// be written, and Sténo 1.x writes it back each time it starts; neither applies once it is gone.
+pub(crate) fn remove_legacy_entry() {
+    let legacy = Legacy::new();
+    if legacy.registered() == Some(true) {
+        legacy.remove();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -764,5 +764,14 @@ const en: Record<string, string> = {
   'Ne plus filtrer par dossier': 'Stop filtering by folder',
   'Dossier de la note': 'Note folder',
   'Aucun dossier': 'No folder',
+  // Sténo 1.x's app still installed (OldAppNotice, macOS)
+  'Sténo est encore installé': 'Sténo is still installed',
+  'Khairan remplace Sténo. Vos réunions, vos notes et vos réglages sont déjà dans Khairan : rien n’est supprimé, et Sténo pourra être récupéré dans la corbeille.': 'Khairan replaces Sténo. Your meetings, notes and settings are already in Khairan: nothing is deleted, and Sténo can be recovered from the Trash.',
+  'Sténo est toujours ouvert. Quittez-le depuis son icône de la barre des menus, puis vérifiez à nouveau.': 'Sténo is still open. Quit it from its menu bar icon, then check again.',
+  'Sténo est ouvert : quittez-le d’abord, puis vérifiez à nouveau. Khairan ne le quitte jamais à votre place, car il enregistre peut-être une réunion.': 'Sténo is open: quit it first, then check again. Khairan never quits it for you, as it may be recording a meeting.',
+  'Vérifier à nouveau': 'Check again',
+  'Mettre Sténo à la corbeille': 'Move Sténo to the Trash',
+  'Ne plus demander': 'Don’t ask again',
+  'Sténo est dans la corbeille : vous pouvez l’y récupérer si besoin.': 'Sténo is in the Trash: you can recover it from there if needed.',
 };
 export default en;

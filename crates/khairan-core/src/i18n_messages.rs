@@ -772,6 +772,8 @@ static TABLE: &[(&str, &str)] = &[
     ("commande inconnue : {}", "unknown command: {}"),
     ("une réunion est en cours : redémarrez après la réunion", "a meeting is in progress: restart after the meeting"),
     ("commande réservée à la fenêtre principale de Khairan", "command reserved for Khairan's main window"),
+    ("chemin illisible : {}", "unreadable path: {}"),
+    ("corbeille non prise en charge ici : {}", "Trash not supported here: {}"),
     // ------------------------------------------------------------ doctor.rs : noms
     ("Apps de visio", "Video call apps"),
     ("Système", "System"),

@@ -502,6 +502,12 @@ quit Sténo, then delete `Steno.app` or run the script again. Your data is kept:
 becomes a link to `khairan`, so agents that still run `steno mcp` keep working until you install
 the skill again (Settings → AI agent). `make install` does the same.
 
+Whenever `Steno.app` is still there (in `/Applications`, `~/Applications` or next to
+Khairan.app), Khairan's **Today** screen offers to move it to the Trash: **Move Sténo to the
+Trash** (on your click only, recoverable from the Trash, its login item removed too), **Later**
+(asks again at the next launch) or **Don't ask again**. While Sténo is open it is never moved
+nor quit: quit it first, then click **Check again**.
+
 **macOS, manual install — `.dmg`**: download **`Khairan-X.Y.Z-macos-arm64.dmg`** from the
 [latest release](https://github.com/khairan-app/khairan/releases/latest) (signed with Apple
 Developer ID and notarized by Apple), open it and drag **Khairan.app** into **Applications**.
@@ -509,7 +515,7 @@ The `khairan` CLI is inside the app (`Khairan.app/Contents/MacOS/khairan`), whic
 agent skill; to type `khairan` in the Terminal, click **Make available** in Settings → AI agent
 (it creates the link `~/.local/bin/khairan`, and tells you the line to add to your shell profile
 if `~/.local/bin` is not in your `PATH`). The speech models download at the first meeting, and
-the `.dmg` leaves a former `Steno.app` in place: drag it to the Trash yourself.
+the `.dmg` leaves a former `Steno.app` in place: Khairan offers to move it to the Trash (see above).
 
 To build from source instead (contributors, Intel Macs, other Linux systems), follow the
 sections below.

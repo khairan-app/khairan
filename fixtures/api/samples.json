@@ -2539,6 +2539,16 @@
       "ts": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "OldApp": [
+    {
+      "path": "/Applications/Steno.app",
+      "running": false
+    },
+    {
+      "path": "/Users/sacha/Applications/Steno.app",
+      "running": true
+    }
+  ],
   "OpenedMeetingFile": [
     {
       "data": "UEsDBA==",

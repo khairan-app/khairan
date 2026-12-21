@@ -17,6 +17,7 @@ mod off_main;
 mod opened;
 mod quit;
 mod shortcuts;
+mod trash;
 mod tray;
 #[cfg(test)]
 mod window_capabilities;
@@ -742,6 +743,9 @@ pub fn run() {
             commands::check_update,
             commands::install_update,
             commands::restart_app,
+            commands::old_app_status,
+            commands::dismiss_old_app,
+            commands::trash_old_app,
             commands::correlate,
             commands::export_meeting,
             commands::export_meeting_file,

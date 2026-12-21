@@ -9,7 +9,7 @@ import type {
   Action, ActionFilter, AgentInfo, AudioDevices, Connector, Decision, DictationStatus, DoctorItem, EventMap, EventName,
   LiveState, Meeting, MeetingAudio, MeetingDetail, MeetingFilter, MeetingSummary, ModelInfo, Note, Repo, Report,
   Permissions, PermissionKind, Request, SearchHit, Segment, Settings, TestAgentResult, VariantCheck, WakeCheck, WakeDetect, WakeText,
-  ContextFile, MeetingContext, ReportTemplate, TemplateDraft, SkillStatus, CliLink, UpdateStatus, Participant, PrepAnswer, Upcoming,
+  ContextFile, MeetingContext, ReportTemplate, TemplateDraft, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, PrepAnswer, Upcoming,
   ProjectBrief, ProjectDetail, ProjectFile, ProjectReport, ProjectSettings, ProjectSuggestion, ProjectSummary,
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
@@ -925,4 +925,11 @@ export const api = {
   /** `prebuilt`: replace a build from source with the verified prebuilt release (after the user confirmed). */
   installUpdate: (prebuilt = false) => call<null>('install_update', { prebuilt }),
   restartApp: () => call<null>('restart_app'),
+
+  // Sténo 1.x's app left next to Khairan (macOS; always null elsewhere)
+  oldAppStatus: () => call<OldApp | null>('old_app_status'),
+  /** « Plus tard » (until Khairan restarts), or « Ne plus demander » (`forever`). */
+  dismissOldApp: (forever = false) => call<null>('dismiss_old_app', forever ? { forever } : {}),
+  /** Moves it to the Trash unless it is running; what is left to offer (null: none). */
+  trashOldApp: () => call<OldApp | null>('trash_old_app'),
 };
