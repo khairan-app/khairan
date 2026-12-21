@@ -587,15 +587,15 @@
       {/if}
       <div class="filters">
         {#if projects.list.length && notesPlace.folder === null}
-          <select class="input" bind:value={notesPlace.project} aria-label={t('Projet')}>
-            <option value="all">{t('Tous les projets')}</option>
+          <select class="input" bind:value={notesPlace.project} aria-label={t('Projet')} title={t('Tous les projets')}>
+            <option value="all">{t('Projets')}</option>
             <option value="none">{t('Sans projet')}</option>
             {#each pickable(projects.list, notesPlace.project === 'all' || notesPlace.project === 'none' ? null : Number(notesPlace.project)) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
           </select>
         {/if}
         {#if tagList.length || tag}
-          <select class="input" bind:value={tag} aria-label={t('Étiquette')}>
-            <option value="">{t('Toutes les étiquettes')}</option>
+          <select class="input" bind:value={tag} aria-label={t('Étiquette')} title={t('Toutes les étiquettes')}>
+            <option value="">{t('Étiquettes')}</option>
             {#if tag && !tagList.some((x) => tagKey(x.tag) === tagKey(tag))}<option value={tag}>{tag}</option>{/if}
             {#each tagList as x (x.tag)}<option value={x.tag}>{x.tag} ({x.memos})</option>{/each}
           </select>
