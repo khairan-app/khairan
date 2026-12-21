@@ -1140,6 +1140,10 @@ pub struct Memo {
     /// only — never populated by `steno mcp`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<String>,
+    /// The folder the note is in (`memos.folder_id`, #1221), always one of its project's (or of
+    /// « No project »); `None` at the root of its project or of « No project ».
+    #[serde(default)]
+    pub folder_id: Option<i64>,
 }
 
 /// A file attached to a note (`memo_files`, #1095): what the interface lists of it, never its
@@ -1217,6 +1221,9 @@ pub struct MemoFilter {
     /// With `query`: best match first instead of most recently changed first.
     #[serde(default)]
     pub ranked: bool,
+    /// Only the notes in this folder or one of its sub-folders (#1221).
+    #[serde(default)]
+    pub folder_id: Option<i64>,
     /// Sort order for unpinned notes (#1171); defaults to `updated`.
     #[serde(default)]
     pub sort: Option<MemoSort>,
@@ -1253,6 +1260,9 @@ pub struct MemoSummary {
     /// `steno mcp`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<String>,
+    /// The note's folder ([`Memo::folder_id`], #1221).
+    #[serde(default)]
+    pub folder_id: Option<i64>,
 }
 
 /// What [`crate::core::Core::delete_memo`] did with a note (#1169).
@@ -1292,6 +1302,47 @@ pub struct MemoPage {
     pub next: Option<MemoCursor>,
     /// How many notes the filter keeps, all pages together.
     pub total: i64,
+}
+
+/// A folder of notes (`memo_folders`, #1221): inside a project or outside any project, nested in
+/// another folder or at the root. A folder has no confidentiality of its own: its notes follow their
+/// project's rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoFolder {
+    pub id: i64,
+    /// `None` at the root of its project (or of « No project »).
+    pub parent_id: Option<i64>,
+    /// Always its parent's.
+    pub project_id: Option<i64>,
+    /// One line, 200 characters at most, without `/`; unique among its siblings (case aside).
+    pub name: String,
+    /// Order among its siblings, from 0.
+    pub position: i64,
+    pub created_at: String,
+    /// Notes directly in it, out of the trash (confidential ones included: the user's own tree).
+    pub notes: i64,
+    /// Notes in it and in its sub-folders, out of the trash.
+    pub total: i64,
+}
+
+/// The notes at the root of a project, or of « No project » (`project_id` `None`), in the tree of
+/// [`MemoFolderTree`] (#1221).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoFolderRoot {
+    pub project_id: Option<i64>,
+    /// Notes at its root, in no folder.
+    pub notes: i64,
+    /// Every note of the project (or of « No project »), folders included.
+    pub total: i64,
+}
+
+/// Every folder of notes with its counts, and the counts of each project's root (#1221): what the
+/// sidebar's tree shows. Folders in their order among their siblings; roots for « No project »
+/// (always) and every project that has notes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MemoFolderTree {
+    pub folders: Vec<MemoFolder>,
+    pub roots: Vec<MemoFolderRoot>,
 }
 
 /// A note that cites something, as « Cité dans » lists it (`list_backlinks`, #1094).

@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoPage, MemoSummary, MemoDeletion, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoDeletion, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -426,9 +426,18 @@ export const api = {
   /** A page of notes without their bodies (#1111): 50 by default, 200 at most; `next` is the `after` of the next page. */
   listMemoSummaries: (filter?: MemoFilter) => call<MemoPage>('list_memo_summaries', { filter }),
   getMemo: (id: number) => call<Memo>('get_memo', { id }),
-  /** `writeId` comes back as `write_id` in the `steno://memos` of the new note, as for `updateMemo`. */
-  createMemo: (input: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; writeId?: number }) =>
-    call<Memo>('create_memo', input),
+  /**
+   * `writeId` comes back as `write_id` in the `steno://memos` of the new note, as for `updateMemo`.
+   * With `folderId` (#1221), the note is created in that folder and its project.
+   */
+  createMemo: (input: {
+    title?: string;
+    body?: string;
+    projectId?: number | null;
+    folderId?: number | null;
+    confidential?: boolean;
+    writeId?: number;
+  }) => call<Memo>('create_memo', input),
   /**
    * A field left out stays as it is; `projectId: null` takes the note out of its project. Answers with the note's summary (no body).
    * `writeId` comes back as `write_id` in the `steno://memos` of this change: the editor's own save, told from others'.
@@ -455,8 +464,30 @@ export const api = {
   setMemoTags: (id: number, tags: string[]) => call<string[]>('set_memo_tags', { id, tags }),
   /** Pins or unpins a note (#1171). Local presentation only. */
   setMemoPinned: (id: number, pinned: boolean) => call<Memo>('set_memo_pinned', { id, pinned }),
-  /** Duplicates a note (#1171): body, tags, project and confidentiality, unpinned. */
+  /** Duplicates a note (#1171): body, tags, project, folder and confidentiality, unpinned. */
   duplicateMemo: (id: number) => call<Memo>('duplicate_memo', { id }),
+  /**
+   * Moves a note into a folder and its project, or, without `folderId`, to the root of `projectId`
+   * (absent: « No project ») (#1221). A confidential project makes the note confidential; leaving
+   * one never makes it public.
+   */
+  moveMemo: (id: number, to: { folderId?: number | null; projectId?: number | null }) =>
+    call<MemoSummary>('move_memo', { id, ...to }),
+  /** Every note folder with its counts, and the counts of each project's root (#1221). */
+  listMemoFolders: () => call<MemoFolderTree>('list_memo_folders'),
+  /** Creates a folder under `parentId`, or at the root of `projectId` (absent: « No project ») (#1221). */
+  createMemoFolder: (name: string, at: { parentId?: number | null; projectId?: number | null } = {}) =>
+    call<MemoFolder>('create_memo_folder', { name, ...at }),
+  /** Renames a folder (#1221). */
+  renameMemoFolder: (id: number, name: string) => call<MemoFolder>('rename_memo_folder', { id, name }),
+  /**
+   * Moves a folder, with its sub-folders and notes, under `parentId` or to the root of `projectId`,
+   * at `position` among its new siblings (absent: last) (#1221).
+   */
+  moveMemoFolder: (id: number, to: { parentId?: number | null; projectId?: number | null; position?: number }) =>
+    call<MemoFolder>('move_memo_folder', { id, ...to }),
+  /** Deletes a folder and its sub-folders, moving their notes to the 30-day trash; returns how many (#1221). */
+  deleteMemoFolder: (id: number) => call<number>('delete_memo_folder', { id }),
   /** Queues an AI rewrite of a note on request (#1084). */
   rewriteMemo: (id: number) => call<Memo>('rewrite_memo', { id }),
   /** Applies the waiting AI rewrite proposal of a note (#1084), checking `baseRevision` (#1152). */

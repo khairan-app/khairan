@@ -111,6 +111,16 @@ static TABLE: &[(&str, &str)] = &[
     ("cette note cite du contenu confidentiel : {}", "this note cites confidential content: {}"),
     ("titre de la note trop long (plus de {} caractères)", "note title too long (over {} characters)"),
     ("texte de la note trop long (plus de {} octets)", "note text too long (over {} bytes)"),
+    // Note folders (#1221).
+    ("dossier introuvable", "folder not found"),
+    ("plusieurs dossiers « {} » : précisez project ou le folder_id", "several folders “{}”: give project or the folder_id"),
+    ("ce dossier n'est pas dans ce projet", "this folder is not in this project"),
+    ("un dossier porte déjà ce nom ici", "a folder already has this name here"),
+    ("un dossier ne peut pas aller dans l'un de ses sous-dossiers", "a folder cannot go into one of its own sub-folders"),
+    ("dossiers trop imbriqués ({} niveaux au plus)", "folders nested too deeply ({} levels at most)"),
+    ("le nom du dossier est vide", "the folder name is empty"),
+    ("le nom d'un dossier ne contient pas de « / »", "a folder name cannot contain “/”"),
+    ("nom du dossier trop long (plus de {} caractères)", "folder name too long (over {} characters)"),
     // Files attached to notes (#1095).
     ("pièce jointe introuvable", "attachment not found"),
     ("nom de fichier trop long ({} caractères au plus)", "file name too long ({} characters at most)"),

@@ -1475,7 +1475,10 @@ impl Core {
 
     /// Imports the chosen notes from a file, folder, or `.zip` archive in two passes:
     /// 1. Each note is inserted in its own transaction with its original RFC 3339 dates, tags, and
-    ///    `memo_origins` row (already-imported files are skipped).
+    ///    `memo_origins` row (already-imported files are skipped), in the folder matching its path
+    ///    in the import (#1221: `Lectures/Romans/Dune.md` goes into `Lectures` › `Romans`, created
+    ///    under the chosen project or « No project » when missing, reused when it has the same
+    ///    name, case aside).
     /// 2. Referenced attachments are stored via [`crate::memo_files`] and intra-import links and
     ///    attachments are rewritten to `steno:note/<id>` and `steno:file/<id>` without touching
     ///    `updated_at`.
@@ -1506,6 +1509,9 @@ impl Core {
         // so incremental re-imports still resolve links to previously imported notes!).
         let mut note_ids: HashMap<String, i64> = HashMap::new();
         let mut created_notes: Vec<(i64, &ParsedNote)> = Vec::new();
+        // Folder of each sub-folder path of the import (#1221), created once, under the chosen
+        // project or « No project ».
+        let mut folders: HashMap<String, Option<i64>> = HashMap::new();
 
         // Pass 1: create each selected note in its own transaction.
         for entry in &loaded.notes {
@@ -1522,6 +1528,27 @@ impl Core {
                     if !chosen {
                         continue;
                     }
+                    let dir = dir_of(&note.key);
+                    let folder_id = match folders.get(dir) {
+                        Some(f) => *f,
+                        None => {
+                            let path: Vec<String> = dir.split('/').filter_map(crate::core::imported_folder_name).collect();
+                            match self.inner.db.memo_folder_for_path(request.project_id, &path) {
+                                Ok(f) => {
+                                    folders.insert(dir.to_owned(), f);
+                                    f
+                                }
+                                Err(err) => {
+                                    outcome.failed.push(MemoImportFailure {
+                                        key: note.key.clone(),
+                                        title: note.title.clone(),
+                                        error: crate::i18n_messages::localize(lang, &err.to_string()),
+                                    });
+                                    continue;
+                                }
+                            }
+                        }
+                    };
                     let row = ImportedMemo {
                         title: &note.title,
                         body: &note.body,
@@ -1532,6 +1559,7 @@ impl Core {
                         tags: &note.tags,
                         source_path: &note.key,
                         content_sha256: &note.content_sha256,
+                        folder_id,
                     };
                     match self.inner.db.insert_imported_memo(&row) {
                         Ok((id, withdrawn)) => {

@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -394,7 +394,11 @@ export function createMockBackend(): Backend {
       if (deleteMeetings) meetings = meetings.filter((m) => !gone(m));
       else for (const m of meetings.filter(gone)) m.meeting.project_id = null;
       // Their notes stay, without a project.
-      for (const m of memos) if (out.deleted.includes(m.project_id ?? 0)) Object.assign(m, { project_id: null, revision: m.revision + 1 });
+      // Their notes stay, without a project; their folders too, with their notes (#1221).
+      for (const m of [...memos, ...trashedMemos.map((e) => e.memo)]) {
+        if (out.deleted.includes(m.project_id ?? 0)) Object.assign(m, { project_id: null, revision: m.revision + 1 });
+      }
+      for (const f of memoFolders) if (out.deleted.includes(f.project_id ?? 0)) f.project_id = null;
       projects = projects.filter((p) => !out.deleted.includes(p.id));
       emit('steno://meetings', null);
       emit('steno://memos', MANY_MEMOS);
@@ -1526,7 +1530,7 @@ export function createMockBackend(): Backend {
       ? [item(name, name.replace(/\.(md|markdown|txt)$/i, ''), day(2), ['roadmap'], 0, 0, 0)]
       : [
           item('Plan.md', 'Plan Q3', day(5), ['roadmap', 'produit'], 2, 1, 1),
-          item('Architecture.md', 'Architecture cible', day(4), ['tech'], 1, 0, 1),
+          item('Tech/Architecture.md', 'Architecture cible', day(4), ['tech'], 1, 0, 1),
           item('vide.txt', 'vide', null, [], 0, 0, 0, 'La note est vide.'),
         ];
     const fresh = items.filter((i) => !i.error && !i.existing);
@@ -1571,6 +1575,97 @@ export function createMockBackend(): Backend {
     const m = memos.find((x) => x.id === Number(id));
     if (!m) throw 'Note introuvable.';
     return m;
+  };
+  // --- Note folders (#1221), with the core's checks and messages (`db::memo_folders`) ---
+  type MockFolder = Omit<MemoFolder, 'notes' | 'total'>;
+  let memoFolders: MockFolder[] = [];
+  let nextFolderId = 1;
+  const MAX_FOLDER_DEPTH = 24;
+  const MAX_FOLDER_NAME = 200;
+  const findFolder = (id: unknown) => {
+    const f = memoFolders.find((x) => x.id === Number(id));
+    if (!f) throw 'Dossier introuvable.';
+    return f;
+  };
+  /** As the core (`checked_folder_name`): a title's cleaning, then refused empty or with a `/`. */
+  const folderName = (v: unknown) => {
+    const raw = String(v ?? '');
+    if ([...raw].length > MAX_FOLDER_NAME) throw `Nom du dossier trop long (plus de ${MAX_FOLDER_NAME} caractères).`;
+    const name = raw.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').split(RUST_SPACES).filter(Boolean).join(' ');
+    if (!name) throw 'Le nom du dossier est vide.';
+    if (name.includes('/')) throw 'Le nom d’un dossier ne contient pas de « / ».';
+    return name;
+  };
+  /** As the core (`imported_folder_name`): a path segment of an import as a folder name, `null` when empty. */
+  const importedFolderName = (segment: string) => {
+    const name = [...segment.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').split(RUST_SPACES).filter(Boolean).join(' ')]
+      .slice(0, MAX_FOLDER_NAME).join('').trim();
+    return name || null;
+  };
+  /** The folder `id` and all its sub-folders, `id` first. */
+  const folderSubtree = (id: number): number[] => {
+    const out = [id];
+    for (let i = 0; i < out.length; i++) for (const f of memoFolders) if (f.parent_id === out[i]) out.push(f.id);
+    return out;
+  };
+  /** How deep a folder is: 1 at a root. */
+  const folderDepth = (id: number) => {
+    let n = 1;
+    for (let f = findFolder(id); f.parent_id !== null && n <= MAX_FOLDER_DEPTH; f = findFolder(f.parent_id)) n++;
+    return n;
+  };
+  /** How many levels a folder and its sub-folders take: 1 without sub-folders. */
+  const folderHeight = (id: number): number =>
+    1 + Math.max(0, ...memoFolders.filter((f) => f.parent_id === id).map((f) => folderHeight(f.id)));
+  /** The folders under `parent` (or at the root of `project`) but `except`, in their order. */
+  const folderSiblings = (parent: number | null, project: number | null, except: number | null = null) =>
+    memoFolders
+      .filter((f) => f.parent_id === parent && (parent !== null || f.project_id === project) && f.id !== except)
+      .sort((x, y) => x.position - y.position || x.id - y.id);
+  const sameFolderName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const checkFolderNameFree = (parent: number | null, project: number | null, name: string, except: number | null = null) => {
+    if (folderSiblings(parent, project, except).some((f) => sameFolderName(f.name, name))) throw 'Un dossier porte déjà ce nom ici.';
+  };
+  const checkFolderProjectOpen = (project: number | null) => {
+    if (project === null) return;
+    const p = projects.find((x) => x.id === project);
+    if (!p) throw 'Projet introuvable.';
+    if (p.archived) throw 'Ce projet est archivé.';
+  };
+  /** `parentId` absent or null, `projectId` absent or null: as the core reads them (`opt`). */
+  const optId = (v: unknown) => (v == null ? null : Number(v));
+  /** The project a new place gives: the parent's, or `project` at a root. */
+  const folderTargetProject = (parent: number | null, project: number | null) => {
+    if (parent === null) return project;
+    const fp = findFolder(parent).project_id;
+    if (project !== null && project !== fp) throw 'Ce dossier n’est pas dans ce projet.';
+    return fp;
+  };
+  const insertFolder = (parent: number | null, project: number | null, name: string): MockFolder => {
+    const position = Math.max(-1, ...folderSiblings(parent, project).map((f) => f.position)) + 1;
+    const f: MockFolder = { id: nextFolderId++, parent_id: parent, project_id: project, name, position, created_at: iso(new Date()) };
+    memoFolders.push(f);
+    return f;
+  };
+  /** A folder with its counts: active notes in it, and in it and its sub-folders. */
+  const folderView = (f: MockFolder): MemoFolder => {
+    const sub = new Set(folderSubtree(f.id));
+    return {
+      ...clone(f),
+      notes: memos.filter((m) => m.folder_id === f.id).length,
+      total: memos.filter((m) => m.folder_id != null && sub.has(m.folder_id)).length,
+    };
+  };
+  /** As the core (`memo_folder_for_path`): the folder at `path` in `project`, created with the missing ones. */
+  const folderForPath = (project: number | null, path: string[]): number | null => {
+    if (!path.length) return null;
+    checkFolderProjectOpen(project);
+    let parent: number | null = null;
+    for (const name of path.slice(0, MAX_FOLDER_DEPTH)) {
+      const found: MockFolder | undefined = folderSiblings(parent, project).find((f) => sameFolderName(f.name, name));
+      parent = (found ?? insertFolder(parent, project, name)).id;
+    }
+    return parent;
   };
   // --- Files attached to notes (#1095), as the core keeps them: content by SHA-256 (here: the base64 itself) ---
   type MockMemoFile = MemoFile & { data: string; text: string };
@@ -1656,7 +1751,7 @@ export function createMockBackend(): Backend {
       }
       memos.push({
         id, title: i % 5 === 0 ? '' : `Carnet du jardin n° ${i + 1}`, body: `${paragraphs.join('\n\n')}\n`,
-        project_id: i % 10 < 3 ? (i % 2) + 1 : null, confidential: false, source: 'typed', tags: [],
+        project_id: i % 10 < 3 ? (i % 2) + 1 : null, folder_id: null, confidential: false, source: 'typed', tags: [],
         created_at: at, updated_at: at, revision: 1,
       });
     }
@@ -1676,7 +1771,7 @@ export function createMockBackend(): Backend {
       const at = iso(new Date(latest));
       memos.push({
         id: bigId, title: 'Grand carnet du jardin', body: parts.join(sep).slice(0, opts.bigBytes),
-        project_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1,
+        project_id: null, folder_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1,
       });
     }
     emit('steno://memos', MANY_MEMOS);
@@ -1709,9 +1804,12 @@ export function createMockBackend(): Backend {
     if (f.createdFrom != null && from === null) return { list: [], scores };
     // As the core (`filter_key`): cleaned as a tag, and no filter once empty.
     const tagFilter = f.tag ? cleanTag(f.tag) : null;
+    // The folder and its sub-folders (an unknown folder keeps no note, as the core).
+    const inFolders = f.folderId == null ? null : new Set(memoFolders.some((x) => x.id === f.folderId) ? folderSubtree(f.folderId) : []);
     const list = (scores ? [...scores.keys()] : memos)
       .filter((m) => f.projectId == null || m.project_id === f.projectId)
       .filter((m) => !f.noProject || m.project_id === null)
+      .filter((m) => inFolders === null || (m.folder_id != null && inFolders.has(m.folder_id)))
       .filter((m) => !tagFilter || m.tags.some((t) => tagKey(t) === tagKey(tagFilter)))
       .filter((m) => from === null || Math.floor(Date.parse(m.created_at) / 1000) >= from)
       // By instant, as the core (#1151): dates carry their offset, their text does not sort.
@@ -2221,15 +2319,20 @@ export function createMockBackend(): Backend {
     },
     get_memo: (a) => clone(findMemo(a.id)),
     create_memo: (a) => {
+      // A folder gives the note its project (#1221); a `projectId` given must be the folder's.
+      const folder = a.folderId == null ? null : findFolder(a.folderId);
+      const wanted = a.clearProject || a.projectId === null ? null : a.projectId === undefined ? undefined : Number(a.projectId);
+      if (folder && wanted !== undefined && wanted !== folder.project_id) throw 'Ce dossier n’est pas dans ce projet.';
       const title = memoTitle(a.title);
       const body = memoBody(a.body);
       if (!title && !body.trim()) throw 'La note est vide.';
-      const project_id = memoProject(a);
+      if (folder) checkFolderProjectOpen(folder.project_id);
+      const project_id = folder ? folder.project_id : memoProject(a);
       const now = iso(new Date());
       const id = nextMemoId++;
       const { rows } = cheapIndex(id, body, null);
       const m: Memo = {
-        id, title, body, project_id,
+        id, title, body, project_id, folder_id: folder?.id ?? null,
         // In a confidential project, or citing confidential content: confidential from its first save.
         confidential: Boolean(a.confidential) || projectConfidential(project_id) || citesSecret(rows),
         source: 'typed', tags: [],
@@ -2280,7 +2383,8 @@ export function createMockBackend(): Backend {
       // As the core: what the note cites changed (a reference added or removed).
       const [was, now] = bodyChanged ? [citedKeys(m.body), citedKeys(body)] : [new Set<string>(), new Set<string>()];
       const citesChanged = was.size !== now.size || [...now].some((k) => !was.has(k));
-      Object.assign(m, { title, body, project_id, confidential });
+      // A note whose project changes leaves its folder (#1221, `attach_memo`).
+      Object.assign(m, { title, body, project_id, confidential, folder_id: project_id === before.project_id ? m.folder_id : null });
       memoLinks.set(m.id, { body, rows });
       const becameSecret = (!before.confidential && confidential) || (!before.secret && (confidential || projectConfidential(project_id)));
       const flagged = linksChanged || becameSecret ? spread() : [];
@@ -2327,6 +2431,9 @@ export function createMockBackend(): Backend {
       const idx = trashedMemos.findIndex((e) => e.memo.id === id);
       if (idx < 0) throw 'Note introuvable.';
       const restored = { ...trashedMemos[idx].memo, revision: trashedMemos[idx].memo.revision + 1 };
+      // Its folder gone, or in another project: at its project's root (#1221).
+      const folder = memoFolders.find((f) => f.id === restored.folder_id);
+      if (!folder || folder.project_id !== restored.project_id) restored.folder_id = null;
       trashedMemos = trashedMemos.filter((_, i) => i !== idx);
       memos = [restored, ...memos];
       emit('steno://memos', MANY_MEMOS);
@@ -2406,6 +2513,7 @@ export function createMockBackend(): Backend {
         title,
         body,
         project_id: src.project_id,
+        folder_id: src.folder_id,
         confidential: src.confidential || projectConfidential(src.project_id) || citesSecret(rows),
         source: 'typed',
         tags: [...src.tags],
@@ -2417,6 +2525,114 @@ export function createMockBackend(): Backend {
       memoLinks.set(id, { body, rows });
       emit('steno://memos', { id: copy.id, change: 'body', memo: summaryOf(copy), write_id: null, links_changed: citedKeys(body).size > 0 });
       return clone(copy);
+    },
+    move_memo: (a) => {
+      const m = findMemo(a.id);
+      const before = { project_id: m.project_id, folder_id: m.folder_id, confidential: m.confidential, revision: m.revision };
+      const folder = a.folderId == null ? null : findFolder(a.folderId);
+      const project_id = folder ? folder.project_id : optId(a.projectId);
+      if (project_id !== m.project_id) {
+        // As `attach_memo`: an unknown or archived project refused, a confidential one makes the note so.
+        if (project_id !== null) {
+          const p = projects.find((x) => x.id === project_id);
+          if (!p) throw 'Projet introuvable.';
+          if (p.archived) throw 'Ce projet est archivé.';
+        }
+        m.project_id = project_id;
+      }
+      m.folder_id = folder?.id ?? null;
+      if (projectConfidential(project_id)) m.confidential = true;
+      const flagged = !before.confidential && m.confidential ? spread() : [];
+      const changed = m.project_id !== before.project_id || m.confidential !== before.confidential;
+      // A move within its project is not a change of the note (#1221): same `updated_at` and revision.
+      if (changed) Object.assign(m, { updated_at: iso(new Date()), revision: before.revision + 1 });
+      if (changed || (m.folder_id ?? null) !== (before.folder_id ?? null)) {
+        emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
+      }
+      if (flagged.some((f) => f !== m.id)) emit('steno://memos', MANY_MEMOS);
+      return summaryOf(m);
+    },
+    list_memo_folders: (): MemoFolderTree => {
+      const folders = [...memoFolders].sort((x, y) => x.position - y.position || x.id - y.id).map(folderView);
+      // « No project » always first, then each project with active notes, as the core.
+      const roots: MemoFolderTree['roots'] = [{ project_id: null, notes: 0, total: 0 }];
+      for (const m of memos) {
+        let root = roots.find((r) => r.project_id === m.project_id);
+        if (!root) roots.push((root = { project_id: m.project_id, notes: 0, total: 0 }));
+        root.total += 1;
+        if (m.folder_id == null) root.notes += 1;
+      }
+      return { folders, roots };
+    },
+    create_memo_folder: (a) => {
+      const name = folderName(a.name);
+      const parent = optId(a.parentId);
+      const project = folderTargetProject(parent, optId(a.projectId));
+      checkFolderProjectOpen(project);
+      if (parent !== null && folderDepth(parent) >= MAX_FOLDER_DEPTH) throw `Dossiers trop imbriqués (${MAX_FOLDER_DEPTH} niveaux au plus).`;
+      checkFolderNameFree(parent, project, name);
+      const f = insertFolder(parent, project, name);
+      emit('steno://memos', MANY_MEMOS);
+      return folderView(f);
+    },
+    rename_memo_folder: (a) => {
+      const name = folderName(a.name);
+      const f = findFolder(a.id);
+      checkFolderNameFree(f.parent_id, f.project_id, name, f.id);
+      if (f.name !== name) {
+        f.name = name;
+        emit('steno://memos', MANY_MEMOS);
+      }
+      return folderView(f);
+    },
+    move_memo_folder: (a) => {
+      const f = findFolder(a.id);
+      const parent = optId(a.parentId);
+      const sub = folderSubtree(f.id);
+      if (parent !== null && sub.includes(parent)) throw 'Un dossier ne peut pas aller dans l’un de ses sous-dossiers.';
+      const project = folderTargetProject(parent, optId(a.projectId));
+      const projectChanges = project !== f.project_id;
+      if (projectChanges) checkFolderProjectOpen(project);
+      if ((parent === null ? 0 : folderDepth(parent)) + folderHeight(f.id) > MAX_FOLDER_DEPTH) {
+        throw `Dossiers trop imbriqués (${MAX_FOLDER_DEPTH} niveaux au plus).`;
+      }
+      if (parent !== f.parent_id || projectChanges) checkFolderNameFree(parent, project, f.name, f.id);
+      // Its new siblings, renumbered with it at its place.
+      const order = folderSiblings(parent, project, f.id);
+      const at = typeof a.position === 'number' ? Math.min(Math.max(0, Math.trunc(a.position)), order.length) : order.length;
+      order.splice(at, 0, f);
+      order.forEach((x, i) => (x.position = i));
+      f.parent_id = parent;
+      if (projectChanges) {
+        // Its sub-folders and notes, trashed ones included, go with it, with the project rules.
+        const inSub = new Set(sub);
+        for (const x of memoFolders) if (inSub.has(x.id)) x.project_id = project;
+        const secret = projectConfidential(project);
+        for (const m of [...memos, ...trashedMemos.map((e) => e.memo)]) {
+          if (m.folder_id == null || !inSub.has(m.folder_id)) continue;
+          Object.assign(m, { project_id: project, confidential: m.confidential || secret, revision: m.revision + 1 });
+        }
+        if (secret) spread();
+      }
+      emit('steno://memos', MANY_MEMOS);
+      return folderView(f);
+    },
+    delete_memo_folder: (a) => {
+      const f = findFolder(a.id);
+      const sub = new Set(folderSubtree(f.id));
+      const now = iso(new Date());
+      const gone = memos.filter((m) => m.folder_id != null && sub.has(m.folder_id));
+      memos = memos.filter((m) => !gone.includes(m));
+      // Blank notes too, unlike `delete_memo`: they go to the trash without a folder, their proposals dropped.
+      const trashed = gone.map((m) => ({
+        memo: { ...m, folder_id: null, revision: m.revision + 1, rewrite: null, rewrite_pending: false, assist: null, assist_pending: false },
+        deleted_at: now,
+      }));
+      for (const e of trashedMemos) if (e.memo.folder_id != null && sub.has(e.memo.folder_id)) e.memo.folder_id = null;
+      trashedMemos = [...trashed, ...trashedMemos];
+      memoFolders = memoFolders.filter((x) => !sub.has(x.id));
+      emit('steno://memos', MANY_MEMOS);
+      return trashed.length;
     },
     rewrite_memo: (a) => {
       const m = findMemo(a.id);
@@ -3530,12 +3746,16 @@ export function createMockBackend(): Backend {
         if (item.error) out.failed.push({ key: item.key, title: item.title, error: item.error });
         else if (item.existing !== null) out.existing += 1;
         else {
+          // Into the folder matching its path in the import (#1221).
+          const dirs = item.key.split('/').slice(0, -1).map(importedFolderName).filter((n): n is string => n !== null);
+          const folder_id = folderForPath(project?.id ?? null, dirs);
           const id = nextMemoId++;
           const memo: Memo = {
             id,
             title: item.title,
             body: `Contenu importé de ${item.key}.`,
             project_id: project?.id ?? null,
+            folder_id,
             confidential: !!a.confidential || !!project?.confidential,
             source: 'imported',
             tags: [...item.tags],
@@ -3848,6 +4068,8 @@ export function createMockBackend(): Backend {
           m.revision++;
         }
       }
+      // Its folders follow, with their notes (#1221).
+      for (const f of memoFolders) if (f.project_id === src.id) f.project_id = dst.id;
       projects = projects.filter((x) => x.id !== src.id);
       // The notes citing what turned confidential follow (`links::spread`); the lists read again anyway.
       if (dst.confidential) spread();
@@ -3979,8 +4201,9 @@ export function createMockBackend(): Backend {
       } else {
         for (const m of ms) m.meeting.project_id = null;
       }
-      // Its notes stay, without a project.
-      for (const m of memos) if (m.project_id === p.id) m.project_id = null;
+      // Its notes stay, without a project; its folders too, with their notes (#1221).
+      for (const m of [...memos, ...trashedMemos.map((e) => e.memo)]) if (m.project_id === p.id) m.project_id = null;
+      for (const f of memoFolders) if (f.project_id === p.id) f.project_id = null;
       projects = projects.filter((x) => x.id !== p.id);
       emit('steno://meetings', null);
       emit('steno://memos', MANY_MEMOS);
@@ -4491,6 +4714,7 @@ export function createMockBackend(): Backend {
       // As the core: the notes outside meetings, their tags, references and attached files go too.
       memos = [];
       trashedMemos = [];
+      memoFolders = [];
       memoLinks.clear();
       searchIndex.clear();
       memoFiles = [];

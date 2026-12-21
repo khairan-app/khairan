@@ -172,18 +172,36 @@ impl Core {
     ///
     /// Those of [`Core::create_memo`].
     pub fn create_memo_as(&self, input: MemoInput, write_id: Option<i64>) -> Result<Memo> {
+        self.create_memo_in(input, None, write_id)
+    }
+
+    /// [`Core::create_memo_as`] in the folder `folder` (#1221): the note is filed in the folder's
+    /// project (a `project_id` given too must be that one), with its rules.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Core::create_memo`], an unknown folder, and a `project_id` that is not the
+    /// folder's (« ce dossier n'est pas dans ce projet »).
+    pub fn create_memo_in(&self, input: MemoInput, folder: Option<i64>, write_id: Option<i64>) -> Result<Memo> {
+        let project_id = match folder {
+            Some(f) => {
+                let p = self.inner.db.memo_folder(f)?.ok_or_else(|| anyhow!("dossier introuvable"))?.project_id;
+                if input.project_id.is_some_and(|wanted| wanted != p) {
+                    bail!("ce dossier n'est pas dans ce projet");
+                }
+                p
+            }
+            None => input.project_id.flatten(),
+        };
         let title = checked_title(input.title.as_deref().unwrap_or_default())?;
         let body = checked_body(input.body.as_deref().unwrap_or_default())?;
         if title.is_empty() && body.trim().is_empty() {
             bail!("la note est vide");
         }
-        let inserted = self.inner.db.insert_memo_flagging(&NewMemo {
-            title: &title,
-            body: &body,
-            project_id: input.project_id.flatten(),
-            confidential: input.confidential.unwrap_or(false),
-            source: "typed",
-        })?;
+        let inserted = self.inner.db.insert_memo_in(
+            &NewMemo { title: &title, body: &body, project_id, confidential: input.confidential.unwrap_or(false), source: "typed" },
+            folder,
+        )?;
         self.inner.stop_runs(&inserted.withdrawn);
         self.emit_memo(inserted.memo.id, MemoChangeKind::Body, write_id, inserted.cites);
         if !inserted.withdrawn.memos.is_empty() {
@@ -236,16 +254,42 @@ impl Core {
             title: title.as_deref(),
             body: body.as_deref(),
             project_id: input.project_id,
+            folder_id: None,
             confidential: input.confidential,
             base_revision,
         };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         // The runs about the notes it made confidential stop now (their jobs went with the change).
         self.inner.stop_runs(&write.withdrawn);
-        if write.changed {
+        if write.changed || write.moved {
             let kind = if write.body_changed { MemoChangeKind::Body } else { MemoChangeKind::Meta };
             let links_changed = write.links_changed;
             self.inner.emit(CoreEvent::Memos(MemosChanged { write_id, links_changed, ..MemosChanged::one(summary.clone(), kind) }));
+        }
+        if write.flagged_others {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        Ok(summary)
+    }
+
+    /// Moves a note into the folder `folder` (#1221), or to the root of `project` (`None`: « No
+    /// project ») when `folder` is `None`. A folder of another project moves the note to that
+    /// project, with the project rules (a confidential project makes it confidential; leaving one
+    /// never makes it public). A move within its project changes neither its `updated_at` nor its
+    /// `revision`. Returns its summary, and tells the lists when it moved.
+    ///
+    /// # Errors
+    ///
+    /// An unknown note, folder or project, and an archived project.
+    pub fn move_memo(&self, id: i64, folder: Option<i64>, project: Option<i64>) -> Result<MemoSummary> {
+        let change = match folder {
+            Some(f) => MemoChange { folder_id: Some(Some(f)), ..Default::default() },
+            None => MemoChange { project_id: Some(project), folder_id: Some(None), ..Default::default() },
+        };
+        let (summary, write) = self.inner.db.update_memo(id, &change)?;
+        self.inner.stop_runs(&write.withdrawn);
+        if write.changed || write.moved {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::one(summary.clone(), MemoChangeKind::Meta)));
         }
         if write.flagged_others {
             self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
@@ -514,8 +558,8 @@ impl Core {
         self.memo(id)
     }
 
-    /// Duplicates note `id` (#1171): copies its body, tags, project, confidentiality and
-    /// attachments into a new unpinned note titled « `<title>` (copie) » (or « `<title>` (copy) »
+    /// Duplicates note `id` (#1171): copies its body, tags, project, folder (#1221),
+    /// confidentiality and attachments into a new unpinned note titled « `<title>` (copie) » (or « `<title>` (copy) »
     /// in English). The copy's attachments name the same stored files, and its body cites them by
     /// their new ids: deleting either note leaves the other's files intact.
     ///

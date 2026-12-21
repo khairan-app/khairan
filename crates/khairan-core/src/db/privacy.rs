@@ -437,8 +437,8 @@ fn memo_membership(t: &Connection, memo_id: i64) -> rusqlite::Result<Option<(Opt
     .optional()
 }
 
-/// Moves a memo to a project (`None`: out of any). A confidential project makes it confidential;
-/// leaving a project never makes it public again. Each change raises the memo's revision
+/// Moves a memo to a project (`None`: out of any), at its root (out of its folder, #1221). A
+/// confidential project makes it confidential; leaving a project never makes it public again. Each change raises the memo's revision
 /// ([`super::Db::update_memo`] counts its whole call as one).
 pub(super) fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<i64>) -> Result<bool> {
     let (current, _) = memo_membership(t, memo_id)?.context("note introuvable")?;
@@ -450,7 +450,8 @@ pub(super) fn attach_memo(t: &Transaction<'_>, memo_id: i64, project_id: Option<
         if target.is_some_and(|(_, archived)| archived) {
             bail!("ce projet est archivé");
         }
-        t.execute("UPDATE memos SET project_id=?2, revision=revision+1 WHERE id=?1", params![memo_id, project_id])?;
+        // Its folder was one of the project it leaves (#1221): at the root of the new one.
+        t.execute("UPDATE memos SET project_id=?2, folder_id=NULL, revision=revision+1 WHERE id=?1", params![memo_id, project_id])?;
     }
     if target.is_some_and(|(secret, _)| secret) {
         t.execute("UPDATE memos SET confidential=1, revision=revision+1 WHERE id=?1 AND confidential=0", [memo_id])?;
@@ -723,6 +724,8 @@ impl Db {
                 }
             }
             // Its notes leave it (`ON DELETE SET NULL`): a change of their project, as a move is.
+            // Its folders go with them to « No project » (`ON DELETE SET NULL` too, #1221), where
+            // the notes keep their folder.
             t.execute("UPDATE memos SET revision=revision+1 WHERE project_id=?1", [id])?;
             t.execute("DELETE FROM projects WHERE id=?1", [id])?;
             w.projects.push(id);
@@ -780,6 +783,8 @@ impl Db {
                 "UPDATE memos SET project_id=?2, confidential=MAX(confidential, ?3), revision=revision+1 WHERE project_id=?1",
                 params![from, into, dst_secret],
             )?;
+            // Its folders follow its notes (#1221): at the root of `into`, and so do theirs.
+            t.execute("UPDATE memo_folders SET project_id=?2 WHERE project_id=?1", params![from, into])?;
             t.execute("UPDATE projects SET context=COALESCE(?2, context), updated_at=?3 WHERE id=?1", params![into, merged, now_iso()])?;
             for table in ["project_files", "requests", "project_series"] {
                 t.execute(&format!("UPDATE {table} SET project_id=?2 WHERE project_id=?1"), params![from, into])?;

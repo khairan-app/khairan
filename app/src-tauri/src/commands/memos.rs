@@ -5,7 +5,7 @@ use crate::AppState;
 use khairan_core::core::MemoInput;
 use khairan_core::model::{
     BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
-    MemoPage, MemoSummary, MemoTrashPage, ResolvedLink,
+    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -33,19 +33,22 @@ pub(crate) fn export_memo(window: tauri::WebviewWindow, st: State<'_, AppState>,
     st.core.export_memo(id).map_err(er)
 }
 
+/// `folder_id` (#1221): the folder to create the note in, whose project it takes.
 #[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]
 pub(crate) fn create_memo(
     window: tauri::WebviewWindow,
     st: State<'_, AppState>,
     title: Option<String>,
     body: Option<String>,
     project_id: Option<i64>,
+    folder_id: Option<i64>,
     confidential: Option<bool>,
     write_id: Option<i64>,
 ) -> R<Memo> {
     main_window_only(&window)?;
     let input = MemoInput { title, body, project_id: project_id.map(Some), confidential };
-    st.core.create_memo_as(input, write_id).map_err(er)
+    st.core.create_memo_in(input, folder_id, write_id).map_err(er)
 }
 
 /// A field left out stays as it is; returns the note's summary (no body). Tauri reads an absent
@@ -132,6 +135,73 @@ pub(crate) fn set_memo_pinned(window: tauri::WebviewWindow, st: State<'_, AppSta
 pub(crate) fn duplicate_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
     main_window_only(&window)?;
     st.core.duplicate_memo(id).map_err(er)
+}
+
+/// Moves a note into a folder (#1221), or to the root of `project_id` (none: « No project ») when
+/// `folder_id` is absent.
+#[tauri::command(async)]
+pub(crate) fn move_memo(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    folder_id: Option<i64>,
+    project_id: Option<i64>,
+) -> R<MemoSummary> {
+    main_window_only(&window)?;
+    st.core.move_memo(id, folder_id, project_id).map_err(er)
+}
+
+/// Every note folder with its counts, and the counts of each project's root (#1221).
+#[tauri::command(async)]
+pub(crate) fn list_memo_folders(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<MemoFolderTree> {
+    main_window_only(&window)?;
+    st.core.memo_folder_tree().map_err(er)
+}
+
+/// Creates a note folder under `parent_id`, or at the root of `project_id` (none: « No project »).
+#[tauri::command(async)]
+pub(crate) fn create_memo_folder(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    name: String,
+    parent_id: Option<i64>,
+    project_id: Option<i64>,
+) -> R<MemoFolder> {
+    main_window_only(&window)?;
+    st.core.create_memo_folder(&name, parent_id, project_id).map_err(er)
+}
+
+/// Renames a note folder.
+#[tauri::command(async)]
+pub(crate) fn rename_memo_folder(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, name: String) -> R<MemoFolder> {
+    main_window_only(&window)?;
+    st.core.rename_memo_folder(id, &name).map_err(er)
+}
+
+/// Moves a note folder, its sub-folders and its notes (thousands of them: blocking work).
+#[tauri::command]
+pub(crate) async fn move_memo_folder(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    parent_id: Option<i64>,
+    project_id: Option<i64>,
+    position: Option<i64>,
+) -> R<MemoFolder> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.move_memo_folder(id, parent_id, project_id, position))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(er)
+}
+
+/// Deletes a note folder and its sub-folders; their notes go to the 30-day trash.
+#[tauri::command]
+pub(crate) async fn delete_memo_folder(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<u64> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.delete_memo_folder(id)).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
 /// Queues an AI rewrite of a note on request (#1084).
