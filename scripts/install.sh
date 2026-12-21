@@ -76,6 +76,36 @@ macos_version() {
   sw_vers -productVersion 2>/dev/null | grep -Eo '^[0-9]+(\.[0-9]+)?' | awk -F. '{print $1 "." ($2 + 0)}' || true
 }
 
+# remove_steno_app DIR (macOS; the same function as in scripts/remove-steno-app.sh): removes
+# DIR/Steno.app when it is Sténo 1.x's app, quitting it first.
+# Sets STENO_QUIT=1 when it quit a running Sténo.
+remove_steno_app() {
+  STENO_QUIT=0
+  OLD_APP="${1}/Steno.app"
+  [ -d "$OLD_APP" ] || return 0
+  OLD_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${OLD_APP}/Contents/Info.plist" 2>/dev/null) || OLD_ID=""
+  if [ "$OLD_ID" != app.getsteno.steno ]; then
+    printf '%s\n' "${OLD_APP} is not Sténo 1.x (bundle identifier: ${OLD_ID:-none}): left as it is."
+    return 0
+  fi
+  if pgrep -f "${OLD_APP}/Contents/MacOS/" >/dev/null 2>&1; then
+    printf '%s\n' "Quitting Sténo 1.x (${OLD_APP}), which Khairan replaces…"
+    osascript -e 'tell application id "app.getsteno.steno" to quit' >/dev/null 2>&1 || true
+    WAITED=0
+    while pgrep -f "${OLD_APP}/Contents/MacOS/" >/dev/null 2>&1 && [ "$WAITED" -lt 30 ]; do
+      sleep 1
+      WAITED=$((WAITED + 1))
+    done
+    if pgrep -f "${OLD_APP}/Contents/MacOS/" >/dev/null 2>&1; then
+      printf '%s\n' "Sténo 1.x is still running: quit it, then delete ${OLD_APP} (Khairan replaces it)."
+      return 0
+    fi
+    STENO_QUIT=1
+  fi
+  rm -rf "$OLD_APP"
+  printf '%s\n' "Removed Sténo 1.x (${OLD_APP}): Khairan replaces it, and your data is kept."
+}
+
 # Version: argument, otherwise the latest published release.
 VERSION=${1:-}
 if [ -z "$VERSION" ]; then
@@ -264,7 +294,12 @@ fi
 rm -rf "$APP_DIR/Khairan.app"
 mv "$NEW" "$APP_DIR/Khairan.app"
 install -m 755 "$CLI_SRC" "$BIN_DIR/khairan"
+# Sténo 1.x's name: agents whose MCP server was declared as `steno mcp` keep working until the
+# skill is installed again (Settings, or `khairan skill install`).
 ln -sf khairan "$BIN_DIR/steno"
+# Sténo 1.x's app, replaced by Khairan.app: otherwise both stay installed, the old one still
+# opens .steno files and may start at login.
+remove_steno_app "$APP_DIR"
 
 if [ "$APPLE_SIGNED" = 1 ]; then
   say "Signed with Apple Developer ID (notarized): permissions are kept across versions."
@@ -298,4 +333,9 @@ else
   # non-zero exit as a failed install (updates/install.rs, run_prebuilt).
   say "⚠️  Khairan $VERSION is installed, but its audio component ($(basename "$AUDIO")) could not start: recording will not work and the speech models were not downloaded."
   say "   Check with: $BIN_DIR/khairan doctor"
+fi
+# Sténo 1.x was quit to be removed: Khairan starts in its place.
+if [ "$STENO_QUIT" = 1 ]; then
+  say "Starting Khairan in place of Sténo 1.x."
+  open "$APP_DIR/Khairan.app" || true
 fi

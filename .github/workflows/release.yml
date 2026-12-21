@@ -114,6 +114,10 @@ jobs:
           mkdir -p dist/pkg
           cp -R target/release/bundle/macos/Khairan.app dist/pkg/
           cp target/release/khairan dist/pkg/
+          # The CLI inside the app too (before signing: the signature seals Contents/MacOS): the
+          # .dmg holds only Khairan.app, and the app finds the CLI next to itself (Settings can link
+          # it to ~/.local/bin). The standalone copy stays for install.sh and the 1.x updater.
+          cp target/release/khairan dist/pkg/Khairan.app/Contents/MacOS/khairan
           # The installer signs with the same script as `make install` (covered by the
           # attestation, like the rest of the archive).
           cp scripts/local-signing.sh dist/pkg/
@@ -130,8 +134,9 @@ jobs:
           codesign -d -v dist/pkg/Khairan.app 2>&1 | grep -q 'flags=.*runtime' || { echo "::error::no hardened runtime"; exit 1; }
           dist/pkg/Khairan.app/Contents/MacOS/khairan-audio --version
           dist/pkg/Khairan.app/Contents/MacOS/khairan-llm --version
+          dist/pkg/Khairan.app/Contents/MacOS/khairan --version
           tar -C dist/pkg -czf "dist/$FILE" Khairan.app khairan local-signing.sh Khairan.entitlements LICENSE NOTICE.md
-          for F in LICENSE NOTICE.md Khairan.app/Contents/Resources/LICENSE Khairan.app/Contents/Resources/NOTICE.md; do
+          for F in LICENSE NOTICE.md Khairan.app/Contents/Resources/LICENSE Khairan.app/Contents/Resources/NOTICE.md Khairan.app/Contents/MacOS/khairan; do
             tar -tzf "dist/$FILE" | grep -qx "$F" || { echo "::error::$F is missing from the archive"; exit 1; }
           done
           echo "file=dist/$FILE" >> "$GITHUB_OUTPUT"
