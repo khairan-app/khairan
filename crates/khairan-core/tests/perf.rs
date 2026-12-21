@@ -1039,3 +1039,105 @@ fn polling_ten_thousand_linked_files() {
     // The sync's own writes are not changes made on disk.
     best_of("poll of 10,000 linked files after the edit", 500, 2, || assert_eq!(core.poll_memo_sync_now(), 0));
 }
+
+/// A folder of 10,000 Markdown files of about 4 KB in 50 sub-folders, written by another tool
+/// (no `khairan_id`; a third with an Obsidian front matter), linked to project « Cygne »:
+/// - linking it imports every file and writes each one's id back into it: about 5.5 s on an
+///   M-series Mac (it took 79 s when each id written back was flushed to the drive on its own,
+///   `F_FULLFSYNC`, about 5 ms each; now one flush per batch of 500);
+/// - then a full pass with nothing changed, an idle poll, an edit made on disk, a save made in
+///   Khairan (only that note's file rewritten), and the notes budgets (#1111) with the link there.
+#[test]
+#[ignore]
+fn ten_thousand_linked_files_stay_fast() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    use khairan_core::model::MemoFilter;
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let vault = std::fs::canonicalize(dir.path()).unwrap().join("Coffre");
+    let mut rng = Rng(23);
+    let t = Instant::now();
+    for n in 0..10_000usize {
+        let sub = vault.join(format!("Carnet {}", n % 50));
+        std::fs::create_dir_all(&sub).unwrap();
+        let mut text = if n % 3 == 0 { format!("---\ntags: [recette, lot-{}]\naliases: [Point {n}]\n---\n", n % 7) } else { String::new() };
+        text.push_str(&format!("Point {n} sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]));
+        pad_with_words(&mut text, 4_000, &mut rng);
+        std::fs::write(sub.join(format!("Note {n}.md")), text).unwrap();
+    }
+    eprintln!("fill: {:?} (10,000 files of 4 KB in 50 folders)", t.elapsed());
+
+    let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
+    // About 5.5 s alone, up to about 15 s beside the other perf tests (`cargo test` runs them
+    // side by side, as CI does): 30 s still fails the 79 s of one flush per file.
+    timed("linking a folder of 10,000 files (imported, ids written back)", 30_000, || core.sync_memo_folder_now(link.id).unwrap());
+    assert_eq!(core.list_memo_sync_links().unwrap()[0].files, 10_000);
+    for n in [0, 4_241, 9_999] {
+        let text = std::fs::read_to_string(vault.join(format!("Carnet {}", n % 50)).join(format!("Note {n}.md"))).unwrap();
+        assert!(text.starts_with("---\nkhairan_id: "), "Note {n}: {}", &text[..80]);
+        assert_eq!(text.contains("aliases: [Point"), n % 3 == 0, "Note {n}: the other tool's keys are kept");
+    }
+
+    best_of("full pass of 10,000 linked files, nothing changed", 300, 3, || core.sync_memo_folder_now(link.id).unwrap());
+    timed("first poll of 10,000 linked files (index read from the database)", 500, || assert_eq!(core.poll_memo_sync_now(), 0));
+    best_of("poll of 10,000 linked files, nothing changed", 150, 3, || assert_eq!(core.poll_memo_sync_now(), 0));
+
+    // An edit made on disk, old enough to have settled by the next poll: one pass over that file.
+    let edited = vault.join("Carnet 42").join("Note 4242.md");
+    let text = std::fs::read_to_string(&edited).unwrap().replace("Point 4242 ", "Point 4242 revu dans l'éditeur ");
+    std::fs::write(&edited, text).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    timed("poll of 10,000 linked files, one edit applied", 1_500, || assert_eq!(core.poll_memo_sync_now(), 1));
+    let note_titled = |title: &str| -> i64 {
+        let found = core.list_memo_summaries(&MemoFilter { query: Some(title.into()), ranked: true, ..Default::default() }).unwrap();
+        found.memos.iter().find(|m| m.title == title).unwrap().id
+    };
+    let note = note_titled("Note 4242");
+    assert!(core.memo(note).unwrap().body.contains("revu dans l'éditeur"));
+
+    // A save made in Khairan: its pass rewrites that note's file only.
+    let mtimes = || -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+        let mut out = Vec::new();
+        for d in std::fs::read_dir(&vault).unwrap() {
+            let d = d.unwrap().path();
+            if !d.is_dir() || d.file_name().unwrap().to_str().unwrap().starts_with('.') {
+                continue;
+            }
+            for f in std::fs::read_dir(&d).unwrap() {
+                let f = f.unwrap();
+                out.push((f.path(), f.metadata().unwrap().modified().unwrap()));
+            }
+        }
+        out.sort();
+        out
+    };
+    let saved = note_titled("Note 777");
+    let before = mtimes();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let body = format!("{}Retouche dans Khairan.\n", core.memo(saved).unwrap().body);
+    core.update_memo(saved, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    // Like every pass, a save's walks the folder (~15 ms here) and reads the link's rows (~8 ms);
+    // the file it rewrites holds the user's text, so it is flushed to the drive before it replaces
+    // the old one (5–15 ms on macOS). About 45 ms here, in the background, 2 s after the last
+    // keystroke, with no connection held while it walks or writes.
+    timed("a save's pass: one note written to its file", 100, || core.sync_memo_notes_now(link.id, &[saved]).unwrap());
+    let after = mtimes();
+    assert_eq!(before.len(), after.len());
+    let changed: Vec<_> = before.iter().zip(&after).filter(|(b, a)| b != a).map(|(_, a)| a.0.clone()).collect();
+    assert_eq!(changed, vec![vault.join("Carnet 27").join("Note 777.md")]);
+    assert!(std::fs::read_to_string(&changed[0]).unwrap().contains("Retouche dans Khairan."));
+    best_of("poll of 10,000 linked files after the save", 150, 2, || assert_eq!(core.poll_memo_sync_now(), 0));
+
+    // The notes budgets (#1111) hold with the link in place.
+    for (limit, budget) in [(50, 10), (200, 30)] {
+        let page = best_of(&format!("list_memo_summaries limit {limit}, 10,000 linked notes"), budget, 3, || {
+            core.list_memo_summaries(&MemoFilter { limit: Some(limit), ..Default::default() }).unwrap()
+        });
+        assert_eq!(page.memos.len(), usize::try_from(limit).unwrap());
+    }
+    let page = best_of("ranked search « recette budget », 10,000 linked notes", 100, 3, || {
+        core.list_memo_summaries(&MemoFilter { query: Some("recette budget".into()), ranked: true, ..Default::default() }).unwrap()
+    });
+    assert!(!page.memos.is_empty());
+}

@@ -21,6 +21,17 @@ use std::path::{Path, PathBuf};
 /// Files read at a time.
 const READ_BATCH: usize = 500;
 
+/// Ids written back at a time (`Pass::write_id`): the files of a batch are made durable with one
+/// flush of the drive (about 5 ms on macOS) instead of one each, before any of them is replaced.
+/// Small in the tests, so that every pass that writes ids back goes over several batches.
+const ID_BATCH: usize = if cfg!(test) { 3 } else { 500 };
+
+/// New notes inserted in one transaction when a pass imports files (a few milliseconds each).
+const IMPORT_BATCH: usize = if cfg!(test) { 2 } else { 50 };
+
+/// Bytes of files a batch keeps in hand at most, whatever its count: a batch ends there.
+const BATCH_BYTES: usize = 8 << 20;
+
 /// Names a new file tries when the one it was given is taken on disk.
 const MAX_NAME_TRIES: usize = 20;
 
@@ -132,6 +143,62 @@ struct Pass<'a> {
     report: PassReport,
     errors: Vec<MemoSyncFileError>,
     lang: &'static str,
+    /// Ids to write back into their files, waiting for their batch (`Pass::flush_ids`).
+    ids: Vec<PendingId>,
+    /// Bytes of their texts.
+    ids_bytes: usize,
+    /// Notes whose id could not be written back since the pass last asked.
+    ids_failed: HashSet<i64>,
+    /// The file the action applied last read, and its bytes.
+    last_read: Option<(String, Vec<u8>)>,
+}
+
+/// A file to be imported as a new note, read and checked (`Pass::prepare_import`).
+struct NewFile {
+    rel: String,
+    title: String,
+    body: String,
+    created: String,
+    updated: String,
+    tags: Vec<String>,
+    sha256: String,
+    folder_id: Option<i64>,
+    uid: String,
+    /// Whether the file does not hold `uid` yet.
+    write_id: bool,
+    row: SyncRow,
+    /// The bytes read, for the id written back.
+    bytes: Option<Vec<u8>>,
+}
+
+/// An id to write back into a file, waiting for its batch (`Pass::flush_ids`).
+struct PendingId {
+    memo: i64,
+    rel: String,
+    /// The file's text with the id.
+    text: String,
+    /// SHA-256 of the file it replaces, checked again just before.
+    replaces: String,
+    /// SHA-256 of `text`.
+    sha: String,
+}
+
+/// Threads a batch of file operations runs on at most.
+const FILE_THREADS: usize = 4;
+
+/// `f` of each of `items`, in order, on a few threads: most of a file operation is waiting on the
+/// disk, and a batch's are independent.
+fn on_threads<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(FILE_THREADS);
+    if threads < 2 || items.len() < 2 {
+        return items.iter().map(&f).collect();
+    }
+    let f = &f;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> =
+            items.chunks(items.len().div_ceil(threads)).map(|part| scope.spawn(move || part.iter().map(f).collect::<Vec<R>>())).collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    })
 }
 
 impl Pass<'_> {
@@ -262,50 +329,118 @@ impl Pass<'_> {
     }
 
     /// Writes the note's id into its file read for this pass (nothing else changes), if the file
-    /// is still what was read.
+    /// is still what was read. The file is written with the rest of its batch
+    /// ([`Pass::flush_ids`]), before anything else is done to its note.
     fn write_id(&mut self, id: i64, rel: &str) -> Result<()> {
         if !self.db().memo_writable(id)? {
             return Ok(());
         }
         let uid = self.db().ensure_memo_uid(id)?;
-        let raw = disk::read_raw(&self.root, rel)?;
-        let read_sha = self.reads.get(rel).map(|r| r.sha256.clone());
-        if read_sha.as_deref().is_some_and(|s| s != sha256_hex(&raw)) {
+        // The bytes this action read, else the file read again: what the id goes into. Whatever
+        // changed since is seen just before it is replaced (`disk::commit_staged`).
+        let raw = match self.last_read.take() {
+            Some((path, bytes)) if path == rel => bytes,
+            _ => disk::read_raw(&self.root, rel)?,
+        };
+        let replaces = sha256_hex(&raw);
+        if self.reads.get(rel).is_some_and(|r| r.sha256 != replaces) {
             // Changed since it was read: the next pass sees it.
             return Ok(());
         }
-        let raw_bytes = raw.clone();
         let text = match String::from_utf8(raw) {
             Ok(t) => t,
             Err(e) => decode_text(e.as_bytes()),
         };
         let text = insert_uid(&text, &uid);
-        let db = self.db().clone();
-        let stat = match disk::write_atomic(&self.root, rel, &text, Expect::Sha(&sha256_hex(&raw_bytes)), || writable_now(&db, id)) {
-            Ok(stat) => stat,
-            // Changed in the meantime: the next pass reads it again.
-            Err(e) if disk::refused(&e).is_some() => return Ok(()),
-            Err(e) => return Err(e),
-        };
-        if let Some(row) = self.rows.get_mut(&id) {
-            row.disk_sha256 = Some(sha256_hex(text.as_bytes()));
-            row.disk_size = i64::try_from(stat.size).ok();
-            row.disk_mtime_ns = Some(stat.mtime_ns);
-            let row = row.clone();
-            self.db().upsert_sync_row(&row)?;
+        self.ids_bytes += text.len();
+        self.ids.push(PendingId { memo: id, rel: rel.to_string(), sha: sha256_hex(text.as_bytes()), text, replaces });
+        if self.ids.len() >= ID_BATCH || self.ids_bytes >= BATCH_BYTES {
+            self.flush_ids();
         }
-        self.stats.insert(rel.to_string(), stat);
         Ok(())
+    }
+
+    /// Whether the note `id` has an id written back still waiting for its batch.
+    fn id_pending(&self, id: i64) -> bool {
+        self.ids.iter().any(|p| p.memo == id)
+    }
+
+    /// Writes the ids waiting into their files: each text to its temporary file, one flush that
+    /// makes them all durable, then each put in place if its file is still what was read and its
+    /// note still public (a few files at a time: most of it is waiting on the disk). A file changed
+    /// or gone since is left as it is (the next pass sees it); a failure is the file's error.
+    fn flush_ids(&mut self) {
+        let pending = std::mem::take(&mut self.ids);
+        self.ids_bytes = 0;
+        if pending.is_empty() {
+            return;
+        }
+        let db = self.db().clone();
+        let root = self.root.clone();
+        let staged = on_threads(&pending, |p| disk::stage(&root, &p.rel, &p.text, || writable_now(&db, p.memo)));
+        let mut ready: Vec<(&PendingId, disk::Staged)> = Vec::new();
+        for (p, s) in pending.iter().zip(staged) {
+            match s {
+                Ok(s) => ready.push((p, s)),
+                Err(e) => {
+                    self.fail(&p.rel, &e);
+                    self.ids_failed.insert(p.memo);
+                }
+            }
+        }
+        let flushed = disk::flush_staged(ready.iter().map(|(_, s)| s));
+        if let Err(e) = flushed {
+            let e = anyhow::Error::from(e).context("les fichiers n'ont pas pu être écrits sur le disque");
+            for (p, _) in &ready {
+                self.fail(&p.rel, &e);
+                self.ids_failed.insert(p.memo);
+            }
+            disk::discard_staged(ready.iter().map(|(_, s)| s));
+            return;
+        }
+        let put = on_threads(&ready, |(p, s)| disk::commit_staged(s, &p.replaces, || writable_now(&db, p.memo)));
+        let mut written: Vec<(String, SyncRow)> = Vec::new();
+        for ((p, _), done) in ready.iter().zip(put) {
+            let (memo, rel) = (p.memo, p.rel.clone());
+            match done {
+                Ok(stat) => {
+                    if let Some(row) = self.rows.get_mut(&memo) {
+                        row.disk_sha256 = Some(p.sha.clone());
+                        row.disk_size = i64::try_from(stat.size).ok();
+                        row.disk_mtime_ns = Some(stat.mtime_ns);
+                        written.push((rel.clone(), row.clone()));
+                    }
+                    self.stats.insert(rel, stat);
+                }
+                // Changed or gone in the meantime: the next pass reads it again.
+                Err(e) if disk::refused(&e).is_some() => {}
+                Err(e) => {
+                    self.fail(&rel, &e);
+                    self.ids_failed.insert(memo);
+                }
+            }
+        }
+        // Their rows in one short transaction. Not recorded, a file with its id is only read
+        // again at the next pass, which finds its text unchanged.
+        let rows: Vec<SyncRow> = written.iter().map(|(_, r)| r.clone()).collect();
+        if let Err(e) = self.db().upsert_sync_rows(&rows) {
+            for (rel, row) in &written {
+                self.fail(rel, &e);
+                self.ids_failed.insert(row.memo_id);
+            }
+        }
     }
 
     /// The file `rel` as it is now, read again (a pass keeps only what it planned with): refused
     /// when it is not what was planned with any more (the next pass sees it).
-    fn read_of(&self, rel: &str) -> Result<(ReadFile, super::format::DiskNote)> {
+    fn read_of(&mut self, rel: &str) -> Result<(ReadFile, super::format::DiskNote)> {
         let planned = self.reads.get(rel).with_context(|| format!("chemin illisible : {rel}"))?;
-        let r = disk::read_note(&self.root, rel);
+        let (r, bytes) = disk::read_note_bytes(&self.root, rel);
         if r.sha256 != planned.sha256 {
             bail!("le fichier a changé sur le disque pendant la synchronisation");
         }
+        // Kept for the id written back into it just after, if any (`Pass::write_id`).
+        self.last_read = bytes.map(|b| (rel.to_string(), b));
         let n = r.note.clone().map_err(|e| anyhow!(e))?;
         Ok((r, n))
     }
@@ -420,7 +555,34 @@ impl Pass<'_> {
         self.write_as(id, rel, false)
     }
 
-    fn import(&mut self, rel: &str, uid: Option<&str>) -> Result<()> {
+    /// New notes from the files `items` (each with the id it holds, if not another note's), by
+    /// batches of [`IMPORT_BATCH`] notes in one transaction each: a folder being linked holds
+    /// thousands. Each file then gets its id written back. Returns the files not imported, and why.
+    fn import_all(&mut self, items: &[(&str, Option<&str>)]) -> Vec<(String, anyhow::Error)> {
+        let mut errors = Vec::new();
+        let mut ready: Vec<NewFile> = Vec::new();
+        let mut bytes = 0;
+        for (rel, uid) in items {
+            self.last_read = None;
+            let taken: HashSet<&str> = ready.iter().map(|f| f.uid.as_str()).collect();
+            match self.prepare_import(rel, *uid, &taken) {
+                Ok(f) => {
+                    bytes += f.bytes.as_ref().map_or(0, Vec::len);
+                    ready.push(f);
+                }
+                Err(e) => errors.push(((*rel).to_string(), e)),
+            }
+            if ready.len() >= IMPORT_BATCH || bytes >= BATCH_BYTES {
+                self.insert_new(std::mem::take(&mut ready), &mut errors);
+                bytes = 0;
+            }
+        }
+        self.insert_new(ready, &mut errors);
+        errors
+    }
+
+    /// What a new note is made of a file.
+    fn prepare_import(&mut self, rel: &str, uid: Option<&str>, taken: &HashSet<&str>) -> Result<NewFile> {
         let (read, n) = self.read_of(rel)?;
         let title = match &n.title {
             Some(t) => t.clone(),
@@ -436,34 +598,86 @@ impl Pass<'_> {
             updated.clone_from(&created);
         }
         let folder_id = self.folder_for(dir_of(rel))?;
+        // An id another note holds, or another file of this batch, is not this file's.
         let uid = match uid {
-            Some(u) if !self.db().uid_taken(u)? => u.to_string(),
+            Some(u) if !taken.contains(u) && !self.db().uid_taken(u)? => u.to_string(),
             _ => uuid::Uuid::new_v4().to_string(),
         };
         let mut row = self.row_for(0, rel, &read, &n, None, &title);
         row.refs = addresses(&body);
-        let m = ImportedMemo {
-            title: &title,
-            body: &body,
-            project_id: self.project,
-            confidential: false,
-            created_at: &created,
-            updated_at: &updated,
-            tags: &n.tags,
-            source_path: rel,
-            content_sha256: &read.sha256,
+        Ok(NewFile {
+            rel: rel.to_string(),
+            title,
+            body,
+            created,
+            updated,
+            tags: n.tags,
+            sha256: read.sha256,
             folder_id,
-        };
-        let (id, withdrawn) = self.db().insert_synced_memo(&m, &uid, &row)?;
-        self.core.inner.stop_runs(&withdrawn);
-        row.memo_id = id;
-        row.synced_revision = self.db().memo(id)?.map_or(1, |m| m.revision);
-        self.rows.insert(id, row);
-        self.report.imported += 1;
-        if n.uid.as_deref() != Some(uid.as_str()) {
-            self.write_id(id, rel)?;
+            write_id: n.uid.as_deref() != Some(uid.as_str()),
+            uid,
+            row,
+            bytes: self.last_read.take().map(|(_, b)| b),
+        })
+    }
+
+    /// Inserts the notes of `files` in one transaction (each one alone if that fails, so that
+    /// one refused file leaves the others imported), then writes their ids back.
+    fn insert_new(&mut self, files: Vec<NewFile>, errors: &mut Vec<(String, anyhow::Error)>) {
+        if files.is_empty() {
+            return;
         }
-        Ok(())
+        let insert = |db: &crate::db::Db, files: &[NewFile]| {
+            let items: Vec<(ImportedMemo<'_>, &str, &SyncRow)> = files
+                .iter()
+                .map(|f| {
+                    let m = ImportedMemo {
+                        title: &f.title,
+                        body: &f.body,
+                        project_id: self.project,
+                        confidential: false,
+                        created_at: &f.created,
+                        updated_at: &f.updated,
+                        tags: &f.tags,
+                        source_path: &f.rel,
+                        content_sha256: &f.sha256,
+                        folder_id: f.folder_id,
+                    };
+                    (m, f.uid.as_str(), &f.row)
+                })
+                .collect();
+            db.insert_synced_memos(&items)
+        };
+        let db = self.db().clone();
+        let inserted: Vec<Result<(i64, i64, crate::db::Withdrawn)>> = match insert(&db, &files) {
+            Ok(done) => done.into_iter().map(Ok).collect(),
+            Err(e) if files.len() == 1 => vec![Err(e)],
+            Err(_) => files
+                .iter()
+                .map(|f| insert(&db, std::slice::from_ref(f)).and_then(|v| v.into_iter().next().context("note non créée")))
+                .collect(),
+        };
+        for (f, done) in files.into_iter().zip(inserted) {
+            let (id, revision, withdrawn) = match done {
+                Ok(done) => done,
+                Err(e) => {
+                    errors.push((f.rel, e));
+                    continue;
+                }
+            };
+            self.core.inner.stop_runs(&withdrawn);
+            let mut row = f.row;
+            row.memo_id = id;
+            row.synced_revision = revision;
+            self.rows.insert(id, row);
+            self.report.imported += 1;
+            if f.write_id {
+                self.last_read = f.bytes.map(|b| (f.rel.clone(), b));
+                if let Err(e) = self.write_id(id, &f.rel) {
+                    errors.push((f.rel, e));
+                }
+            }
+        }
     }
 
     /// A note an earlier import made from this file, unchanged on both sides since: it takes the
@@ -485,6 +699,8 @@ impl Pass<'_> {
     }
 
     fn apply(&mut self, a: &Action) -> Result<()> {
+        // What an earlier action read is no use to this one.
+        self.last_read = None;
         match a {
             Action::Write { memo, rel_path } => self.write(*memo, rel_path),
             Action::Move { memo, from, to } => {
@@ -521,7 +737,10 @@ impl Pass<'_> {
                 }
                 Ok(())
             }
-            Action::Import { rel_path, uid } => self.import(rel_path, uid.as_deref()),
+            Action::Import { rel_path, uid } => match self.import_all(&[(rel_path.as_str(), uid.as_deref())]).pop() {
+                Some((_, e)) => Err(e),
+                None => Ok(()),
+            },
             Action::Adopt { memo, rel_path } => self.adopt(*memo, rel_path),
             Action::ApplyDisk { memo, rel_path, base_revision } => self.apply_disk(*memo, rel_path, *base_revision),
             Action::Conflict { memo, rel_path } => self.conflict(*memo, rel_path),
@@ -724,11 +943,39 @@ impl Core {
                 .map(|e| MemoSyncFileError { path: e.path.clone(), error: crate::i18n_messages::localize(lang, &e.error) })
                 .collect(),
             lang,
+            ids: Vec::new(),
+            ids_bytes: 0,
+            ids_failed: HashSet::new(),
+            last_read: None,
         };
         // A note whose action failed gets none of the others of this pass (its file is never
         // removed after its text could not be applied, say).
         let mut failed: HashSet<i64> = HashSet::new();
-        for action in &planned.actions {
+        let mut next = 0;
+        while let Some(action) = planned.actions.get(next) {
+            next += 1;
+            if matches!(action, Action::Import { .. }) {
+                // The files to import that follow each other, in batches.
+                let items: Vec<(&str, Option<&str>)> = planned
+                    .actions
+                    .iter()
+                    .skip(next - 1)
+                    .map_while(|a| match a {
+                        Action::Import { rel_path, uid } => Some((rel_path.as_str(), uid.as_deref())),
+                        _ => None,
+                    })
+                    .collect();
+                next += items.len() - 1;
+                for (path, e) in pass.import_all(&items) {
+                    pass.fail(&path, &e);
+                }
+                continue;
+            }
+            // A note's id written back goes to its file before anything else is done to it.
+            if action.memo().is_some_and(|m| pass.id_pending(m)) {
+                pass.flush_ids();
+            }
+            failed.extend(pass.ids_failed.drain());
             if action.memo().is_some_and(|m| failed.contains(&m)) {
                 continue;
             }
@@ -750,6 +997,7 @@ impl Core {
                 pass.fail(&path, &e);
             }
         }
+        pass.flush_ids();
         pass.restat()?;
         let unsynced: Vec<DiskStat> = pass.errors.iter().filter_map(|e| pass.stats.get(&e.path).cloned()).collect();
         let mut report = pass.report;

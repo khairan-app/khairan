@@ -189,3 +189,14 @@ fn the_first_valid_id_is_the_files_and_a_rewrite_keeps_only_it() {
     // The other id given: it is the file's now, for the parser too.
     assert_eq!(parse_file(insert_uid(&src, OTHER).as_bytes()).uid.as_deref(), Some(OTHER));
 }
+
+#[test]
+fn a_name_key_is_the_nfc_lowercase_form_whatever_the_shortcut() {
+    use unicode_normalization::UnicodeNormalization;
+    let names = ["Budget Q3.md", "BUDGET q3.MD", "Écran.md", "E\u{301}cran.md", "ÉCRAN.md", "Cygne – Bilan.md", "ﬁn.md", "Σίσυφος.md"];
+    for n in names {
+        assert_eq!(name_key(n), n.nfc().collect::<String>().to_lowercase(), "{n}");
+    }
+    assert_eq!(name_key("E\u{301}cran.md"), name_key("écran.md"));
+    assert_eq!(name_key("Budget.md"), name_key("BUDGET.md"));
+}

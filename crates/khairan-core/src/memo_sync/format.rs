@@ -243,8 +243,15 @@ pub(crate) fn insert_uid(text: &str, uid: &str) -> String {
 /// How a file system that ignores case and Unicode forms (macOS, Windows) compares a name: NFC,
 /// lowercase.
 pub(crate) fn name_key(name: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    name.nfc().collect::<String>().to_lowercase()
+    use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
+    // A pass compares thousands of names: most are ASCII, or already NFC, and skip composing.
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    match is_nfc_quick(name.chars()) {
+        IsNormalized::Yes => name.to_lowercase(),
+        IsNormalized::No | IsNormalized::Maybe => name.nfc().collect::<String>().to_lowercase(),
+    }
 }
 
 /// The file name of a note: its title (else what names it in the lists) made safe, `.md`, distinct

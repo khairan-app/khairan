@@ -606,3 +606,89 @@ fn a_leftover_temporary_file_is_removed_at_the_next_pass() {
     v.pass();
     assert!(!v.root.join(".Budget.md.khairan-tmp").exists());
 }
+
+/// Files another tool wrote in « Carnet », none with an id: their text by name.
+fn foreign_files(v: &Vault, n: usize) -> Vec<(String, String)> {
+    let files: Vec<(String, String)> =
+        (0..n).map(|i| (format!("Carnet/Point {i}.md"), format!("---\naliases: [P{i}]\n---\nPoint {i} sur la recette.\n"))).collect();
+    for (rel, text) in &files {
+        v.put(rel, text);
+    }
+    files
+}
+
+#[test]
+fn linking_a_folder_writes_every_id_back_over_several_batches() {
+    let v = vault();
+    // More files than one batch of ids written back and of notes inserted (3 and 2 in the tests).
+    let files = foreign_files(&v, 8);
+    let r = v.pass();
+    assert_eq!((r.imported, r.wrote), (8, 2));
+    let mut uids = std::collections::HashSet::new();
+    for (rel, text) in &files {
+        let now = v.read(rel);
+        let uid = parse_file(now.as_bytes()).uid.unwrap();
+        // Only the id was added, first in the front matter; the other tool's keys stay.
+        assert_eq!(now.replacen(&format!("khairan_id: {uid}\n"), "", 1), *text, "{rel}");
+        let stem = rel.trim_start_matches("Carnet/").trim_end_matches(".md");
+        assert_eq!(v.core.db().ensure_memo_uid(v.by_title(stem).id).unwrap(), uid);
+        assert!(uids.insert(uid));
+    }
+    // No temporary file left, and the next pass finds nothing to do.
+    assert!(v.files().iter().all(|f| !f.contains(".khairan-tmp")));
+    let reads = super::disk::probe::reads(&v.root);
+    let again = v.pass();
+    assert_eq!((again.wrote, again.imported, again.applied), (0, 0, 0));
+    assert_eq!(super::disk::probe::reads(&v.root), reads, "no file read again");
+}
+
+#[test]
+fn two_new_files_holding_the_same_id_become_two_notes() {
+    let v = vault();
+    let uid = "0b9d7c1e-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
+    v.put("Copie A.md", &format!("---\nkhairan_id: {uid}\n---\nUn texte.\n"));
+    v.put("Copie B.md", &format!("---\nkhairan_id: {uid}\n---\nUn autre texte.\n"));
+    assert_eq!(v.pass().imported, 2);
+    let a = parse_file(v.read("Copie A.md").as_bytes()).uid.unwrap();
+    let b = parse_file(v.read("Copie B.md").as_bytes()).uid.unwrap();
+    assert_eq!(a, uid, "the first keeps its id");
+    assert_ne!(a, b, "the other gets one of its own");
+    assert_eq!(v.core.db().ensure_memo_uid(v.by_title("Copie B").id).unwrap(), b);
+    assert_eq!(v.by_title("Copie B").body, "Un autre texte.\n");
+}
+
+/// An id written back is not flushed file by file: a power cut can lose it, the file then being
+/// as the other tool wrote it. The next pass finds that file by its row's path: its note is the
+/// same, nothing is imported twice, no conflict copy, and the same id is written back again.
+#[test]
+fn an_id_written_back_and_lost_to_a_power_cut_is_written_again() {
+    let v = vault();
+    let files = foreign_files(&v, 5);
+    v.pass();
+    let before: Vec<(i64, String)> = files
+        .iter()
+        .map(|(rel, _)| {
+            let stem = rel.trim_start_matches("Carnet/").trim_end_matches(".md");
+            (v.by_title(stem).id, parse_file(v.read(rel).as_bytes()).uid.unwrap())
+        })
+        .collect();
+    let notes = v.notes().len();
+    // The renames did not reach the disk: each file is back to its text without its id.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    for (rel, text) in &files {
+        v.put(rel, text);
+    }
+    let r = v.pass();
+    assert_eq!((r.imported, r.conflicts.len(), r.trashed), (0, 0, 0));
+    assert_eq!(v.notes().len(), notes);
+    for ((rel, text), (id, uid)) in files.iter().zip(&before) {
+        let now = v.read(rel);
+        assert_eq!(parse_file(now.as_bytes()).uid.as_deref(), Some(uid.as_str()), "{rel}");
+        assert_eq!(now.replacen(&format!("khairan_id: {uid}\n"), "", 1), *text, "{rel}");
+        let stem = rel.trim_start_matches("Carnet/").trim_end_matches(".md");
+        let memo = v.by_title(stem);
+        assert_eq!(memo.id, *id);
+        assert_eq!(memo.body, format!("Point {} sur la recette.\n", stem.trim_start_matches("Point ")));
+    }
+    assert_eq!(v.pass().wrote, 0);
+}
