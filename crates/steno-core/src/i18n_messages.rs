@@ -376,6 +376,10 @@ static TABLE: &[(&str, &str)] = &[
     ("Vérification impossible : {}", "Check failed: {}"),
     ("Installation de Sténo {}… (quelques minutes)", "Installing Sténo {}… (a few minutes)"),
     ("Sténo {} est installé : redémarrez pour l'utiliser.", "Sténo {} is installed: restart to use it."),
+    // Moving to Khairan from 2.0.0 (updates/khairan.rs, docs/decisions.md D-019).
+    ("Khairan {} remplace Sténo : redémarrez pour l'utiliser.", "Khairan {} replaces Sténo: restart to use it."),
+    ("lancement du passage à Khairan impossible", "could not start the move to Khairan"),
+    ("seuls macOS et Linux passent à Khairan ainsi", "only macOS and Linux move to Khairan this way"),
     // Windows installer (updates/windows.rs, issue #971).
     ("Sténo {} est prêt : redémarrez Sténo pour l'installer.", "Sténo {} is ready: restart Sténo to install it."),
     (

@@ -12,12 +12,19 @@
 # versions. The `steno` CLI goes to ~/.local/bin (BIN_DIR).
 # Debian / Ubuntu (amd64): installs the .deb with apt (asks for sudo).
 #
+# From 2.0.0 (FIRST_KHAIRAN), Sténo is Khairan (docs/decisions.md, D-019): its packages are
+# Khairan-X.Y.Z-macos-arm64.tar.gz (Khairan.app and the `khairan` CLI) and khairan_X.Y.Z_amd64.deb.
+# On macOS, Khairan.app goes next to Steno.app, `steno` becomes a link to `khairan`, and
+# Steno.app is removed when it is Sténo 1.x's and is not running (the in-app updater of a
+# running Sténo removes it once Sténo quits: updates/khairan.rs). The .deb replaces the steno
+# package (Conflicts / Replaces).
+#
 # Needs curl and ssh-keygen (OpenSSH, present on macOS, Debian and Ubuntu); no account. Nothing
 # is installed if the verification fails. Versions released before signed checksums
 # (< FIRST_SIGNED) are checked with their GitHub attestation instead, which needs the GitHub CLI.
 set -eu
 
-REPO=GetSteno/Steno
+REPO=khairan-app/khairan
 # Where Sténo was published up to 1.0.1 (docs/decisions.md, D-010): looked up when REPO does not
 # have the release (before the move), and where the versions released before signed checksums
 # (< FIRST_SIGNED) were built and attested.
@@ -29,6 +36,8 @@ BIN_DIR=${BIN_DIR:-$HOME/.local/bin}
 RELEASE_SIGNERS='contact@getsteno.app namespaces="git,steno-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMAIevH2R7H67cal0qhf8Mq2mCukK9br0G6TkfNgHbws'
 # First version whose release carries SHA256SUMS.sig.
 FIRST_SIGNED=0.7.1
+# First version whose release assets carry the Khairan name (docs/decisions.md, D-015, D-019).
+FIRST_KHAIRAN=2.0.0
 # Oldest glibc the prebuilt .deb runs on: the libc6 dependency in app/src-tauri/tauri.conf.json
 # (a test keeps them identical), set by the system the Release workflow builds it on.
 MIN_GLIBC=2.35
@@ -73,6 +82,27 @@ macos_version() {
   sw_vers -productVersion 2>/dev/null | grep -Eo '^[0-9]+(\.[0-9]+)?' | awk -F. '{print $1 "." ($2 + 0)}' || true
 }
 
+# remove_steno_app DIR (macOS; the same function as in main's scripts/install.sh and
+# scripts/remove-steno-app.sh): removes DIR/Steno.app when it is Sténo 1.x's app and is not
+# running (it is never quit).
+remove_steno_app() {
+  OLD_APP="${1}/Steno.app"
+  [ -d "$OLD_APP" ] || return 0
+  OLD_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${OLD_APP}/Contents/Info.plist" 2>/dev/null) || OLD_ID=""
+  if [ "$OLD_ID" != app.getsteno.steno ]; then
+    printf '%s\n' "${OLD_APP} is not Sténo 1.x (bundle identifier: ${OLD_ID:-none}): left as it is."
+    return 0
+  fi
+  # Never quit it: it may be recording a meeting, and a quit sent from outside skips its
+  # "meeting in progress" question.
+  if pgrep -f "${OLD_APP}/Contents/MacOS/" >/dev/null 2>&1; then
+    printf '%s\n' "Sténo 1.x is running, so ${OLD_APP} was left in place. Khairan replaces it: quit Sténo, then delete ${OLD_APP} (or run this installer again)."
+    return 0
+  fi
+  rm -rf "$OLD_APP"
+  printf '%s\n' "Removed Sténo 1.x (${OLD_APP}): Khairan replaces it, and your data is kept."
+}
+
 # Version: argument, otherwise the latest published release.
 VERSION=${1:-}
 if [ -z "$VERSION" ]; then
@@ -85,6 +115,12 @@ if [ -z "$VERSION" ]; then
 fi
 VERSION=${VERSION#v}
 echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "invalid version: $VERSION (expected X.Y.Z)"
+# The product's name, and its CLI, in this version.
+if older "$VERSION" "$FIRST_KHAIRAN"; then
+  NAME=Sténo CLI=steno
+else
+  NAME=Khairan CLI=khairan
+fi
 
 OS=$(uname -s)
 ARCH=$(uname -m)
@@ -97,7 +133,11 @@ case "$OS" in
       fail "macOS $MIN_MACOS or later is required (system audio capture), this Mac has macOS $MACOS.
   Update macOS first (System Settings, General, Software Update)."
     fi
-    FILE="Steno-$VERSION-macos-arm64.tar.gz" ;;
+    if [ "$CLI" = steno ]; then
+      FILE="Steno-$VERSION-macos-arm64.tar.gz"
+    else
+      FILE="Khairan-$VERSION-macos-arm64.tar.gz"
+    fi ;;
   Linux)
     [ "$ARCH" = x86_64 ] || fail "prebuilt packages are for amd64 only; on this machine, build from source (README)."
     command -v apt-get >/dev/null || fail "the prebuilt package is a .deb (Debian / Ubuntu); on this system, build from source (README)."
@@ -107,13 +147,13 @@ case "$OS" in
       fail "the prebuilt package needs a newer system: glibc $MIN_GLIBC or later, this one has glibc $GLIBC.
   Update the system, or build from source (README)."
     fi
-    FILE="steno_${VERSION}_amd64.deb" ;;
+    FILE="${CLI}_${VERSION}_amd64.deb" ;;
   *) fail "unsupported system: $OS" ;;
 esac
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-say "Downloading Sténo ${VERSION}…"
+say "Downloading ${NAME} ${VERSION}…"
 URL=
 for R in "$REPO" "$LEGACY_REPO"; do
   if curl -fL --retry 3 --progress-bar -o "$TMP/$FILE" "https://github.com/$R/releases/download/v$VERSION/$FILE"; then
@@ -177,26 +217,28 @@ if [ "$OS" = Linux ]; then
   fi
   # As on macOS: the speech models now (as this user, into ~/.local/share/Steno/models), not at
   # the first meeting, which would transcribe nothing for minutes. Quick when already there.
-  AUDIO=/usr/bin/steno-audio
+  AUDIO=/usr/bin/$CLI-audio
   if "$AUDIO" --version >/dev/null 2>&1; then
     say "Downloading the speech models (first install only, about 700 MB, a few minutes)…"
     "$AUDIO" --prefetch-models \
-      || say "Model download failed: Sténo will retry at the first meeting (or run: $AUDIO --prefetch-models)."
+      || say "Model download failed: ${NAME} will retry at the first meeting (or run: $AUDIO --prefetch-models)."
   fi
   say ""
-  say "✅ Sténo $VERSION is installed. Launch it from your applications, then check with: steno doctor"
+  say "✅ ${NAME} $VERSION is installed. Launch it from your applications, then check with: $CLI doctor"
   exit 0
 fi
 
 # macOS
 mkdir -p "$TMP/pkg"
 tar -xzf "$TMP/$FILE" -C "$TMP/pkg"
-[ -d "$TMP/pkg/Steno.app" ] && [ -f "$TMP/pkg/steno" ] || fail "unexpected archive content."
+# Steno.app and Steno.entitlements up to 1.x, Khairan.app and Khairan.entitlements from 2.0.0.
+if [ "$CLI" = steno ]; then APP=Steno; else APP=Khairan; fi
+[ -d "$TMP/pkg/$APP.app" ] && [ -f "$TMP/pkg/$CLI" ] || fail "unexpected archive content."
 
 mkdir -p "$APP_DIR" "$BIN_DIR"
-NEW="$APP_DIR/.Steno.app.new"
+NEW="$APP_DIR/.$APP.app.new"
 rm -rf "$NEW"
-cp -R "$TMP/pkg/Steno.app" "$NEW"
+cp -R "$TMP/pkg/$APP.app" "$NEW"
 # Verified above: drop the "downloaded from the Internet" flag a browser may have set.
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 # Same signature as `make install`: the stable local identity, otherwise ad hoc.
@@ -210,8 +252,8 @@ else
 fi
 # Hardened runtime (another program cannot load its code into Sténo and use its permissions),
 # with the entitlements the package ships. Older packages have none: signed as before.
-if [ -f "$TMP/pkg/Steno.entitlements" ]; then
-  set -- --options runtime --entitlements "$TMP/pkg/Steno.entitlements"
+if [ -f "$TMP/pkg/$APP.entitlements" ]; then
+  set -- --options runtime --entitlements "$TMP/pkg/$APP.entitlements"
 else
   set --
 fi
@@ -219,9 +261,15 @@ if ! codesign --force --deep "$@" --sign "$ID" "$NEW" 2>/dev/null; then
   ID=-
   codesign --force --deep "$@" --sign - "$NEW"
 fi
-rm -rf "$APP_DIR/Steno.app"
-mv "$NEW" "$APP_DIR/Steno.app"
-install -m 755 "$TMP/pkg/steno" "$BIN_DIR/steno"
+rm -rf "$APP_DIR/$APP.app"
+mv "$NEW" "$APP_DIR/$APP.app"
+install -m 755 "$TMP/pkg/$CLI" "$BIN_DIR/$CLI"
+if [ "$CLI" = khairan ]; then
+  # Sténo 1.x's name: agents whose MCP server was declared as `steno mcp` keep working.
+  ln -sf khairan "$BIN_DIR/steno"
+  # Sténo 1.x's app, replaced by Khairan.app: otherwise both stay installed.
+  remove_steno_app "$APP_DIR"
+fi
 
 if [ "$ID" = "-" ]; then
   say "Ad hoc signature (macOS will ask for permissions again after each update)."
@@ -229,26 +277,26 @@ else
   say "Signed with $ID: permissions are kept across versions."
 fi
 
-AUDIO="$APP_DIR/Steno.app/Contents/MacOS/steno-audio"
+AUDIO="$APP_DIR/$APP.app/Contents/MacOS/$CLI-audio"
 AUDIO_OK=1
 if ! "$AUDIO" --version >/dev/null; then
-  # When steno-audio refuses to run (exit 2, e.g. macOS too old), its message above says why.
+  # When the audio sidecar refuses to run (exit 2, e.g. macOS too old), its message above says why.
   # If the system stops it instead (signature, loader), there may be no message: steno doctor checks it.
   # A model download would fail the same way, so skip it.
   AUDIO_OK=0
 else
   say "Downloading the speech models (first install only, a few minutes)…"
   "$AUDIO" --prefetch-models \
-    || say "Model download failed: Sténo will retry on first use."
+    || say "Model download failed: ${NAME} will retry on first use."
 fi
 
 say ""
 if [ "$AUDIO_OK" = 1 ]; then
-  say "✅ Sténo $VERSION is installed. CLI: $BIN_DIR/steno (add this directory to your PATH if needed)."
-  say "   Launch Sténo from $APP_DIR, then check with: steno doctor"
+  say "✅ ${NAME} $VERSION is installed. CLI: $BIN_DIR/$CLI (add this directory to your PATH if needed)."
+  say "   Launch ${NAME} from $APP_DIR, then check with: $CLI doctor"
 else
   # Exit 0 on purpose: the app is already replaced, and the in-app updater reports any
   # non-zero exit as a failed install (updates/install.rs, run_prebuilt).
-  say "⚠️  Sténo $VERSION is installed, but its audio component (steno-audio) could not start: recording will not work and the speech models were not downloaded."
-  say "   Check with: $BIN_DIR/steno doctor"
+  say "⚠️  ${NAME} $VERSION is installed, but its audio component ($CLI-audio) could not start: recording will not work and the speech models were not downloaded."
+  say "   Check with: $BIN_DIR/$CLI doctor"
 fi

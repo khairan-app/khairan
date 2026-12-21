@@ -138,7 +138,8 @@ fn install_script_prefetches_the_speech_models_on_linux() {
     let start = INSTALL_SCRIPT.find("if [ \"$OS\" = Linux ]; then").expect("no Linux install branch");
     let linux = &INSTALL_SCRIPT[start..];
     let linux = &linux[..linux.find("exit 0").expect("the Linux branch no longer ends with exit 0")];
-    assert!(linux.contains("/usr/bin/steno-audio"), "the packaged sidecar is not used");
+    assert!(linux.contains("AUDIO=/usr/bin/$CLI-audio"), "the packaged sidecar is not used");
+    assert!(INSTALL_SCRIPT.contains("NAME=Sténo CLI=steno") && INSTALL_SCRIPT.contains("NAME=Khairan CLI=khairan"));
     assert!(linux.contains("--prefetch-models \\\n"), "the models are not downloaded after the package");
     assert!(linux.contains("|| say \"Model download failed"), "a failed download must not fail the install");
 }
@@ -334,9 +335,15 @@ fn releases_are_x_y_z_only() {
 /// the tag trusts the release key, or another one. `windows`: the draft also holds the Windows
 /// installer, and the tag's install.ps1 trusts the release key (`Some(true)`) or another one.
 /// Returns the script's success, its output, the folder of uploaded files and the installer of
-/// the tag.
+/// the tag. `tag_branch`: the branch whose commit is tagged; any other than `main`, the release
+/// keys move to `crates/khairan-core` on `main` after the branch left it (as since the rename).
 #[cfg(unix)]
-fn run_sign_release(d: &Path, installer_trusts_the_release_key: bool, windows: Option<bool>) -> (bool, String, PathBuf, String) {
+fn run_sign_release(
+    d: &Path,
+    installer_trusts_the_release_key: bool,
+    windows: Option<bool>,
+    tag_branch: &str,
+) -> (bool, String, PathBuf, String) {
     use std::os::unix::fs::PermissionsExt;
     let (src, bin, uploaded) = (d.join("src"), d.join("bin"), d.join("uploaded"));
     for dir in [&src.join("scripts"), &src.join("crates/steno-core"), &bin, &uploaded] {
@@ -374,7 +381,16 @@ fn run_sign_release(d: &Path, installer_trusts_the_release_key: bool, windows: O
     g(&["init", "-q", "-b", "main"]);
     g(&["add", "-A"]);
     g(&["commit", "-q", "-m", "9.9.9"]);
+    if tag_branch != "main" {
+        g(&["checkout", "-q", "-b", tag_branch]);
+        g(&["commit", "-q", "--allow-empty", "-m", "9.9.9 on its own branch"]);
+    }
     g(&["tag", "-s", "v9.9.9", "-m", "9.9.9"]);
+    if tag_branch != "main" {
+        g(&["checkout", "-q", "main"]);
+        g(&["mv", "crates/steno-core", "crates/khairan-core"]);
+        g(&["commit", "-q", "-m", "rename"]);
+    }
     std::fs::write(src.join("scripts/install.sh"), format!("{installer}# merged after the tag\n")).unwrap();
     g(&["commit", "-q", "-a", "-m", "later"]);
     let clone = d.join("clone");
@@ -420,7 +436,7 @@ fn releases_carry_their_signed_installer() {
     // The installer can come from the release, covered by the offline key, and not only from
     // `main` (#898).
     let d = tempfile::tempdir().unwrap();
-    let (ok, text, uploaded, installer) = run_sign_release(d.path(), true, None);
+    let (ok, text, uploaded, installer) = run_sign_release(d.path(), true, None, "main");
     assert!(ok, "{text}");
     assert_eq!(std::fs::read_to_string(uploaded.join("install.sh")).unwrap(), installer, "the installer of the tag, not of main");
     let sums = std::fs::read_to_string(uploaded.join("SHA256SUMS")).unwrap();
@@ -441,7 +457,7 @@ fn releases_carry_their_signed_installer() {
 #[test]
 fn an_installer_that_could_not_verify_its_release_is_not_published() {
     let d = tempfile::tempdir().unwrap();
-    let (ok, text, uploaded, _) = run_sign_release(d.path(), false, None);
+    let (ok, text, uploaded, _) = run_sign_release(d.path(), false, None, "main");
     assert!(!ok && text.contains("does not trust this key"), "{text}");
     assert_eq!(std::fs::read_dir(uploaded).unwrap().count(), 0, "{text}");
 }
@@ -452,7 +468,7 @@ fn a_windows_installer_on_the_draft_is_signed_with_its_install_script() {
     // While WINDOWS_RELEASE is off the draft has no Windows installer, and nothing changes
     // (tests above). Once it is on, the installer and install.ps1 are listed and signed.
     let d = tempfile::tempdir().unwrap();
-    let (ok, text, uploaded, _) = run_sign_release(d.path(), true, Some(true));
+    let (ok, text, uploaded, _) = run_sign_release(d.path(), true, Some(true), "main");
     assert!(ok, "{text}");
     let sums = std::fs::read_to_string(uploaded.join("SHA256SUMS")).unwrap();
     let listed: Vec<&str> = sums.lines().filter_map(|l| l.split_whitespace().nth(1)).collect();
@@ -463,7 +479,7 @@ fn a_windows_installer_on_the_draft_is_signed_with_its_install_script() {
     assert!(ps1.contains("function Assert-Release"), "the install.ps1 of the tag");
     // An install.ps1 that could not verify the release stops everything.
     let d = tempfile::tempdir().unwrap();
-    let (ok, text, uploaded, _) = run_sign_release(d.path(), true, Some(false));
+    let (ok, text, uploaded, _) = run_sign_release(d.path(), true, Some(false), "main");
     assert!(!ok && text.contains("the install.ps1 of v9.9.9 does not trust this key"), "{text}");
     assert_eq!(std::fs::read_dir(uploaded).unwrap().count(), 0, "{text}");
 }
@@ -810,6 +826,10 @@ fn official_repository() {
         "https://github.com/getsteno/steno",
         "git@github.com:GetSteno/Steno.git",
         "ssh://git@ssh.github.com:443/GetSteno/Steno.git",
+        "https://github.com/khairan-app/khairan.git",
+        "https://github.com/khairan-app/khairan",
+        "git@github.com:khairan-app/khairan.git",
+        "ssh://git@ssh.github.com:443/khairan-app/khairan.git",
     ] {
         assert!(official_remote(u), "{u}");
     }
@@ -831,22 +851,25 @@ fn official_repository() {
     }
 }
 
-/// A clone of the repository Sténo lived in up to 1.0.1 moves to GetSteno with the same
-/// protocol, user, port and suffix (D-010); any other address stays as it is.
+/// A clone of a repository Sténo lived in (`NakileSolutions/Steno` up to 1.0.1, D-010;
+/// `GetSteno/Steno`, renamed `khairan-app/khairan`, D-015) moves to the current one with the same
+/// protocol, user, port and suffix; any other address stays as it is.
 #[test]
-fn a_clone_of_the_legacy_repository_moves_to_getsteno() {
+fn a_clone_of_the_legacy_repository_moves_to_khairan() {
     for (old, new) in [
-        ("https://github.com/NakileSolutions/Steno.git", "https://github.com/GetSteno/Steno.git"),
-        ("https://github.com/nakilesolutions/steno/", "https://github.com/GetSteno/Steno/"),
-        ("  git@github.com:NakileSolutions/Steno\n", "git@github.com:GetSteno/Steno"),
-        ("https://moi@github.com/NakileSolutions/Steno", "https://moi@github.com/GetSteno/Steno"),
-        ("ssh://git@ssh.github.com:443/NakileSolutions/Steno.git", "ssh://git@ssh.github.com:443/GetSteno/Steno.git"),
+        ("https://github.com/NakileSolutions/Steno.git", "https://github.com/khairan-app/khairan.git"),
+        ("https://github.com/nakilesolutions/steno/", "https://github.com/khairan-app/khairan/"),
+        ("  git@github.com:NakileSolutions/Steno\n", "git@github.com:khairan-app/khairan"),
+        ("https://moi@github.com/NakileSolutions/Steno", "https://moi@github.com/khairan-app/khairan"),
+        ("ssh://git@ssh.github.com:443/NakileSolutions/Steno.git", "ssh://git@ssh.github.com:443/khairan-app/khairan.git"),
+        ("https://github.com/GetSteno/Steno.git", "https://github.com/khairan-app/khairan.git"),
+        ("git@github.com:GetSteno/Steno.git", "git@github.com:khairan-app/khairan.git"),
     ] {
         assert_eq!(moved_remote(old).as_deref(), Some(new), "{old}");
         assert!(official_remote(new), "{new}");
     }
     for same in [
-        "https://github.com/GetSteno/Steno.git",
+        "https://github.com/khairan-app/khairan.git",
         "https://github.com/NakileSolutions/Steno-fork.git",
         "https://evil.example/NakileSolutions/Steno.git",
         "/Users/moi/miroir/Steno",
@@ -871,7 +894,8 @@ fn bare_with_tag(dir: &Path, tag: &str) {
 }
 
 /// A clone whose `origin` is `url`; `insteadOf` rules send `https://github.com/<owner>/` and
-/// `git@github.com:<owner>/` to the folder `<root>/<owner>/`, which holds `Steno.git` or nothing.
+/// `git@github.com:<owner>/` to the folder `<root>/<owner>/`, which holds a bare repository or
+/// nothing.
 fn clone_following(root: &Path, url: &str) -> PathBuf {
     let clone = root.join("clone");
     std::fs::create_dir_all(&clone).unwrap();
@@ -884,7 +908,7 @@ fn clone_following(root: &Path, url: &str) -> PathBuf {
     // `file:///C:/…` on Windows, `file:///tmp/…` elsewhere.
     let root_url = root.display().to_string().replace('\\', "/");
     let root_url = format!("file://{}{root_url}", if root_url.starts_with('/') { "" } else { "/" });
-    for owner in ["NakileSolutions", "GetSteno"] {
+    for owner in ["NakileSolutions", "GetSteno", "khairan-app"] {
         std::fs::create_dir_all(root.join(owner)).unwrap();
         let base = format!("url.{root_url}/{owner}/.insteadOf");
         g(&["config", "--add", &base, &format!("https://github.com/{owner}/")]);
@@ -902,27 +926,30 @@ fn origin(dir: &Path) -> String {
 }
 
 #[test]
-fn an_update_moves_the_legacy_origin_to_getsteno() {
-    let d = tempfile::tempdir().unwrap();
-    bare_with_tag(&d.path().join("NakileSolutions/Steno.git"), "v1.0.1");
-    bare_with_tag(&d.path().join("GetSteno/Steno.git"), "v1.0.2");
-    let (old, new) = ("https://github.com/NakileSolutions/Steno.git", "https://github.com/GetSteno/Steno.git");
-    let clone = clone_following(d.path(), old);
-    let log_path = d.path().join("update.log");
-    let mut log = std::fs::File::create(&log_path).unwrap();
-    fetch_origin(&clone, &mut log).unwrap();
-    assert_eq!(origin(&clone), new);
-    assert_eq!(tags(&clone), "v1.0.2", "fetched from the new repository");
-    assert!(std::fs::read_to_string(&log_path).unwrap().contains(&format!("origin : {old} → {new}")));
-    // Moved once: the next update fetches the new repository directly.
-    fetch_origin(&clone, &mut log).unwrap();
-    assert_eq!(origin(&clone), new);
+fn an_update_moves_the_legacy_origin_to_khairan() {
+    for old in ["https://github.com/GetSteno/Steno.git", "https://github.com/NakileSolutions/Steno.git"] {
+        let d = tempfile::tempdir().unwrap();
+        bare_with_tag(&d.path().join("NakileSolutions/Steno.git"), "v1.0.1");
+        bare_with_tag(&d.path().join("GetSteno/Steno.git"), "v1.2.0");
+        bare_with_tag(&d.path().join("khairan-app/khairan.git"), "v2.0.0");
+        let new = "https://github.com/khairan-app/khairan.git";
+        let clone = clone_following(d.path(), old);
+        let log_path = d.path().join("update.log");
+        let mut log = std::fs::File::create(&log_path).unwrap();
+        fetch_origin(&clone, &mut log).unwrap();
+        assert_eq!(origin(&clone), new);
+        assert_eq!(tags(&clone), "v2.0.0", "fetched from the new repository");
+        assert!(std::fs::read_to_string(&log_path).unwrap().contains(&format!("origin : {old} → {new}")));
+        // Moved once: the next update fetches the new repository directly.
+        fetch_origin(&clone, &mut log).unwrap();
+        assert_eq!(origin(&clone), new);
+    }
 }
 
 #[test]
 fn before_the_move_the_legacy_origin_is_kept() {
     let d = tempfile::tempdir().unwrap();
-    // GetSteno/Steno does not exist yet.
+    // khairan-app/khairan cannot be reached.
     bare_with_tag(&d.path().join("NakileSolutions/Steno.git"), "v1.0.1");
     let old = "git@github.com:NakileSolutions/Steno.git";
     let clone = clone_following(d.path(), old);
@@ -1135,7 +1162,7 @@ fn macos_app_is_signed_with_the_hardened_runtime() {
     assert!(makefile.contains("CODESIGN_HARDENED := --options runtime --entitlements app/src-tauri/macos/Steno.entitlements"));
     let signs: Vec<&str> = makefile.lines().filter(|l| l.contains("codesign --force")).collect();
     assert!(!signs.is_empty() && signs.iter().all(|l| l.contains("$(CODESIGN_HARDENED)")), "{signs:?}");
-    assert!(INSTALL_SCRIPT.contains(r#"set -- --options runtime --entitlements "$TMP/pkg/Steno.entitlements""#));
+    assert!(INSTALL_SCRIPT.contains(r#"set -- --options runtime --entitlements "$TMP/pkg/$APP.entitlements""#));
     let signs: Vec<&str> = INSTALL_SCRIPT.lines().filter(|l| l.contains("codesign --force")).collect();
     assert!(!signs.is_empty() && signs.iter().all(|l| l.contains(r#""$@""#)), "{signs:?}");
     // The package carries the entitlements the installer signs with.
@@ -1374,6 +1401,7 @@ fn windows_install_script_carries_the_release_keys_and_names_the_release_asset()
     assert_eq!(value.lines().collect::<Vec<_>>(), keys, "update $ReleaseSigners in scripts/install.ps1");
     assert!(INSTALL_PS1.contains("\"Steno-$Value-windows-x64-setup.exe\""), "install.ps1 and the core name the installer alike");
     assert_eq!(windows::installer_name("1.2.3"), "Steno-1.2.3-windows-x64-setup.exe");
+    assert_eq!(windows::installer_name("2.0.0"), "Khairan-2.0.0-windows-x64-setup.exe", "from 2.0.0 (D-019)");
     // Windows PowerShell 5.1 reads a script without a byte order mark in the system code page.
     assert!(INSTALL_PS1.is_ascii(), "install.ps1 must stay ASCII");
     assert!(INSTALL_PS1.contains("$Value -match '^[0-9]+\\.[0-9]+\\.[0-9]+$'"), "install.ps1 accepts X.Y.Z only");
@@ -1499,4 +1527,285 @@ fn windows_install_script_verifies_before_installing() {
     check(&release(b"installer", file, &key), std::slice::from_ref(&old), false, "OpenSSH 8.1 or later");
     // The first tool that verifies for real is used.
     check(&release(b"installer", file, &key), &[old, ssh_keygen], true, "verified with");
+}
+
+// ------------------------------------------------------------------ Khairan (D-019)
+
+#[test]
+fn install_script_and_core_agree_on_the_first_khairan_version() {
+    assert_eq!(install_script_value("FIRST_KHAIRAN"), khairan::FIRST_KHAIRAN, "update FIRST_KHAIRAN in scripts/install.sh");
+    assert!(!khairan::is_khairan("1.2.1") && !khairan::is_khairan("1.99.99"));
+    assert!(khairan::is_khairan("2.0.0") && khairan::is_khairan("2.0.1") && khairan::is_khairan("10.0.0"));
+}
+
+/// What a fake release serves: the package `file` and the signed `SHA256SUMS` (listing
+/// `listed`, which is `file` unless a test says otherwise).
+#[cfg(unix)]
+struct FakeRelease {
+    root: tempfile::TempDir,
+    installer: PathBuf,
+}
+
+#[cfg(unix)]
+impl FakeRelease {
+    /// A release folder, fake tools (curl, uname, codesign…) in `bin`, and install.sh trusting
+    /// a throwaway key.
+    fn new() -> FakeRelease {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let (bin, release, log) = (root.path().join("bin"), root.path().join("release"), root.path().join("log"));
+        for dir in [&bin, &release, &log, &root.path().join("home"), &root.path().join("Applications")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let tools = [
+            (
+                "curl",
+                r#"out=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift ;;
+    -H|--retry) shift ;;
+    -*) ;;
+    *) url=$1 ;;
+  esac
+  shift
+done
+echo "$url" >> "$FAKE_LOG/curl"
+case "$url" in https://github.com/khairan-app/khairan/releases/download/*) ;; *) exit 22 ;; esac
+[ -f "$FAKE_RELEASE/${url##*/}" ] || exit 22
+cp "$FAKE_RELEASE/${url##*/}" "$out""#,
+            ),
+            ("uname", r#"case "$1" in -s) echo "$FAKE_OS" ;; -m) echo "$FAKE_ARCH" ;; esac"#),
+            ("sw_vers", "echo 15.1"),
+            ("getconf", "echo glibc 2.39"),
+            ("codesign", r#"echo "$*" >> "$FAKE_LOG/codesign""#),
+            ("xattr", "exit 0"),
+            ("apt-get", r#"echo "$*" >> "$FAKE_LOG/apt-get""#),
+        ];
+        for (name, body) in tools {
+            std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let key = TestKey::new(9);
+        let trusted = format!("release@test namespaces=\"git,steno-release\" {}", key.public());
+        let installer_text: String = INSTALL_SCRIPT
+            .lines()
+            .map(|l| if l.starts_with("RELEASE_SIGNERS=") { format!("RELEASE_SIGNERS='{trusted}'\n") } else { format!("{l}\n") })
+            .collect();
+        let installer = root.path().join("install.sh");
+        std::fs::write(&installer, installer_text).unwrap();
+        FakeRelease { root, installer }
+    }
+
+    fn path(&self, p: &str) -> PathBuf {
+        self.root.path().join(p)
+    }
+
+    /// Publishes `file` (its content), listed as `listed` in the signed SHA256SUMS.
+    fn publish(&self, file: &str, content: &[u8], listed: &str) {
+        use sha2::Digest;
+        std::fs::write(self.path("release").join(file), content).unwrap();
+        let hash: String = sha2::Sha256::digest(content).iter().map(|b| format!("{b:02x}")).collect();
+        let sums = format!("{hash}  {listed}\n{}  install.sh\n", "1".repeat(64));
+        std::fs::write(self.path("release/SHA256SUMS"), &sums).unwrap();
+        std::fs::write(self.path("release/SHA256SUMS.sig"), TestKey::new(9).sign("steno-release", sums.as_bytes())).unwrap();
+    }
+
+    /// A macOS archive holding `app` (with its audio sidecar `<cli>-audio`), the CLI `cli`, the
+    /// entitlements `<app stem>.entitlements` and a signing script that fails (ad hoc signature).
+    fn macos_archive(&self, app: &str, cli: &str) -> Vec<u8> {
+        use std::os::unix::fs::PermissionsExt;
+        let pkg = self.path("pkg");
+        let _ = std::fs::remove_dir_all(&pkg);
+        let macos = pkg.join(app).join("Contents/MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        let audio = macos.join(format!("{cli}-audio"));
+        std::fs::write(&audio, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&audio, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(pkg.join(app).join("Contents/new-version"), "").unwrap();
+        std::fs::write(pkg.join(cli), format!("#!/bin/sh\necho {cli}\n")).unwrap();
+        std::fs::write(pkg.join("local-signing.sh"), "exit 1\n").unwrap();
+        let stem = app.trim_end_matches(".app");
+        std::fs::write(pkg.join(format!("{stem}.entitlements")), "<plist/>\n").unwrap();
+        let out = self.path("archive.tar.gz");
+        let made = Command::new("tar").arg("-C").arg(&pkg).arg("-czf").arg(&out).arg(".").status().unwrap();
+        assert!(made.success());
+        std::fs::read(out).unwrap()
+    }
+
+    /// Runs install.sh for `version` as on `os` (`Darwin` or `Linux`): success, and its output.
+    fn run(&self, os: &str, version: &str) -> (bool, String) {
+        let path = format!("{}:{}", self.path("bin").display(), std::env::var("PATH").unwrap());
+        let out = Command::new("sh")
+            .arg(&self.installer)
+            .arg(version)
+            .env("PATH", path)
+            .env("HOME", self.path("home"))
+            .env("APP_DIR", self.path("Applications"))
+            .env("BIN_DIR", self.path("home/.local/bin"))
+            .env("STENO_SUDO", "env")
+            .env("FAKE_OS", os)
+            .env("FAKE_ARCH", if os == "Darwin" { "arm64" } else { "x86_64" })
+            .env("FAKE_RELEASE", self.path("release"))
+            .env("FAKE_LOG", self.path("log"))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    }
+
+    fn log(&self, tool: &str) -> String {
+        std::fs::read_to_string(self.path("log").join(tool)).unwrap_or_default()
+    }
+
+    /// `Steno.app` as Sténo 1.x installed it in the applications folder.
+    fn installed_steno_app(&self) {
+        let contents = self.path("Applications/Steno.app/Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        std::fs::write(
+            contents.join("Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.getsteno.steno</string></dict></plist>
+"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(self.path("home/.local/bin")).unwrap();
+        std::fs::write(self.path("home/.local/bin/steno"), "#!/bin/sh\necho old steno\n").unwrap();
+    }
+}
+
+/// From 2.0.0, install.sh (the copy in this binary, which the in-app update runs) downloads
+/// Khairan's macOS archive, installs Khairan.app and the `khairan` CLI, keeps `steno` as a link to
+/// it, and removes Sténo 1.x's Steno.app when it is not running.
+#[cfg(unix)]
+#[test]
+fn install_script_moves_a_mac_to_khairan_from_2_0_0() {
+    let r = FakeRelease::new();
+    r.installed_steno_app();
+    let archive = r.macos_archive("Khairan.app", "khairan");
+    r.publish("Khairan-2.0.0-macos-arm64.tar.gz", &archive, "Khairan-2.0.0-macos-arm64.tar.gz");
+    let (ok, out) = r.run("Darwin", "2.0.0");
+    assert!(ok, "{out}");
+    assert_eq!(
+        r.log("curl").lines().next(),
+        Some("https://github.com/khairan-app/khairan/releases/download/v2.0.0/Khairan-2.0.0-macos-arm64.tar.gz")
+    );
+    assert!(out.contains("Downloading Khairan 2.0.0…"), "{out}");
+    assert!(r.path("Applications/Khairan.app/Contents/new-version").is_file(), "{out}");
+    assert!(!r.path("Applications/.Khairan.app.new").exists());
+    assert!(r.path("home/.local/bin/khairan").is_file());
+    let steno = r.path("home/.local/bin/steno");
+    assert_eq!(std::fs::read_link(&steno).unwrap(), Path::new("khairan"), "Sténo 1.x's CLI name runs Khairan's");
+    let codesign = r.log("codesign");
+    let entitlements = r.path("Applications").display().to_string();
+    assert!(codesign.contains("--options runtime --entitlements") && codesign.contains("/pkg/Khairan.entitlements"), "{codesign}");
+    assert!(codesign.contains("--sign -") && codesign.contains(&format!("{entitlements}/.Khairan.app.new")), "{codesign}");
+    // Steno.app goes, read by macOS's PlistBuddy (elsewhere its identifier cannot be read: kept).
+    if cfg!(target_os = "macos") {
+        assert!(!r.path("Applications/Steno.app").exists(), "{out}");
+        assert!(out.contains("Removed Sténo 1.x"), "{out}");
+    } else {
+        assert!(r.path("Applications/Steno.app").is_dir(), "{out}");
+    }
+    assert!(out.contains("Khairan 2.0.0 is installed") && out.contains("khairan doctor"), "{out}");
+}
+
+/// Below 2.0.0, install.sh does exactly what 1.2.0's did on a Mac: Steno.app replaced in place,
+/// the `steno` CLI, nothing of Khairan's.
+#[cfg(unix)]
+#[test]
+fn install_script_keeps_steno_names_below_2_0_0_on_a_mac() {
+    let r = FakeRelease::new();
+    r.installed_steno_app();
+    let archive = r.macos_archive("Steno.app", "steno");
+    r.publish("Steno-1.2.1-macos-arm64.tar.gz", &archive, "Steno-1.2.1-macos-arm64.tar.gz");
+    let (ok, out) = r.run("Darwin", "1.2.1");
+    assert!(ok, "{out}");
+    assert_eq!(
+        r.log("curl").lines().next(),
+        Some("https://github.com/khairan-app/khairan/releases/download/v1.2.1/Steno-1.2.1-macos-arm64.tar.gz")
+    );
+    assert!(out.contains("Downloading Sténo 1.2.1…"), "{out}");
+    assert!(r.path("Applications/Steno.app/Contents/new-version").is_file(), "replaced in place: {out}");
+    assert!(!r.path("Applications/Khairan.app").exists());
+    let steno = r.path("home/.local/bin/steno");
+    assert!(std::fs::symlink_metadata(&steno).unwrap().file_type().is_file());
+    assert_eq!(std::fs::read_to_string(&steno).unwrap(), "#!/bin/sh\necho steno\n");
+    assert!(!r.path("home/.local/bin/khairan").exists());
+    assert!(r.log("codesign").contains("/pkg/Steno.entitlements"));
+    assert!(out.contains("Sténo 1.2.1 is installed") && out.contains("steno doctor"), "{out}");
+}
+
+/// An archive named for Khairan that does not hold Khairan.app and `khairan` installs nothing.
+#[cfg(unix)]
+#[test]
+fn install_script_refuses_a_khairan_archive_without_khairan_app() {
+    let r = FakeRelease::new();
+    r.installed_steno_app();
+    let archive = r.macos_archive("Steno.app", "steno");
+    r.publish("Khairan-2.0.0-macos-arm64.tar.gz", &archive, "Khairan-2.0.0-macos-arm64.tar.gz");
+    let (ok, out) = r.run("Darwin", "2.0.0");
+    assert!(!ok && out.contains("unexpected archive content"), "{out}");
+    assert!(r.path("Applications/Steno.app/Contents/Info.plist").is_file() && !r.path("Applications/Khairan.app").exists());
+    assert_eq!(std::fs::read_to_string(r.path("home/.local/bin/steno")).unwrap(), "#!/bin/sh\necho old steno\n");
+    // Nor one that the signed SHA256SUMS does not list.
+    r.publish("Khairan-2.0.0-macos-arm64.tar.gz", &r.macos_archive("Khairan.app", "khairan"), "Steno-2.0.0-macos-arm64.tar.gz");
+    let (ok, out) = r.run("Darwin", "2.0.0");
+    assert!(!ok && out.contains("is not listed in the signed SHA256SUMS"), "{out}");
+    assert!(!r.path("Applications/Khairan.app").exists());
+}
+
+/// Linux: the `khairan` package from 2.0.0 (it replaces `steno`: Conflicts / Replaces), the
+/// `steno` package before.
+#[cfg(unix)]
+#[test]
+fn install_script_installs_the_khairan_package_from_2_0_0_on_linux() {
+    for (version, file, name, cli) in
+        [("2.0.0", "khairan_2.0.0_amd64.deb", "Khairan", "khairan"), ("1.2.1", "steno_1.2.1_amd64.deb", "Sténo", "steno")]
+    {
+        let r = FakeRelease::new();
+        r.publish(file, b"deb", file);
+        let (ok, out) = r.run("Linux", version);
+        assert!(ok, "{out}");
+        assert_eq!(r.log("curl").lines().next().map(|u| u.rsplit('/').next().unwrap_or("")), Some(file));
+        let apt = r.log("apt-get");
+        assert!(apt.starts_with("install -y ") && apt.trim_end().ends_with(&format!("/{file}")), "{apt}");
+        assert!(out.contains(&format!("{name} {version} is installed")) && out.contains(&format!("{cli} doctor")), "{out}");
+    }
+}
+
+/// A bridge release (D-019): its tag is on `release/1.2`, not on `main`, and `main` keeps the
+/// release keys in `crates/khairan-core`. A tag on any other branch is refused.
+#[cfg(unix)]
+#[test]
+fn a_bridge_release_tagged_on_release_1_2_is_signed() {
+    let d = tempfile::tempdir().unwrap();
+    let (ok, text, uploaded, installer) = run_sign_release(d.path(), true, None, "release/1.2");
+    assert!(ok && text.contains("Tag v9.9.9: signed by a release key, on release/1.2."), "{text}");
+    assert_eq!(std::fs::read_to_string(uploaded.join("install.sh")).unwrap(), installer, "the installer of the tag");
+    let sums = std::fs::read_to_string(uploaded.join("SHA256SUMS")).unwrap();
+    let signers = std::fs::read_to_string(d.path().join("src/crates/khairan-core/release-signers")).unwrap();
+    let sig = std::fs::read(uploaded.join("SHA256SUMS.sig")).unwrap();
+    assert!(sshsig::verify(&signers, "steno-release", sums.as_bytes(), &sig).is_ok());
+
+    let d = tempfile::tempdir().unwrap();
+    let (ok, text, uploaded, _) = run_sign_release(d.path(), true, None, "side");
+    assert!(!ok && text.contains("v9.9.9 is neither on main nor on release/1.2."), "{text}");
+    assert_eq!(std::fs::read_dir(uploaded).unwrap().count(), 0, "{text}");
+}
+
+/// The release workflow and the signing script accept a tag on `main` or on `release/1.2` (the
+/// bridge releases, D-019), and read the release keys from `main`, where the crates now carry
+/// Khairan's name.
+#[test]
+fn bridge_releases_are_built_and_signed_from_release_1_2() {
+    let release = include_str!("../../../../.github/workflows/release.yml");
+    assert!(release.contains(r#""+refs/heads/release/1.2:refs/remotes/origin/release/1.2""#));
+    assert!(release.contains(r#"git merge-base --is-ancestor "refs/tags/$GITHUB_REF_NAME^{commit}" origin/main \"#));
+    assert!(release.contains(r#"|| git merge-base --is-ancestor "refs/tags/$GITHUB_REF_NAME^{commit}" origin/release/1.2 \"#));
+    assert!(release.contains("git show origin/main:crates/khairan-core/release-signers"));
+    let sign = include_str!("../../../../scripts/sign-release.sh");
+    assert!(sign.contains("\nREPO=khairan-app/khairan\n"), "attestations are checked against the repository's current name");
+    assert!(sign.contains("git show origin/main:crates/khairan-core/release-signers"));
+    assert!(sign.contains(r#"git merge-base --is-ancestor "refs/tags/$TAG^{commit}" origin/release/1.2"#));
 }
