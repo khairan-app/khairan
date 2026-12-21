@@ -225,14 +225,14 @@
           {/each}
           {#each skill.mcp as m (m.agent)}
             <li>
-              <span class="muted">{t('Serveur MCP « steno » dans {agent}', { agent: m.agent })}</span> · {m.registered ? t('déclaré') : m.stale ? t('déclaré avec une autre commande') : t('non déclaré')}
+              <span class="muted">{t('Serveur MCP « khairan » dans {agent}', { agent: m.agent })}</span> · {m.registered ? t('déclaré') : m.stale ? t('déclaré avec une autre commande') : t('non déclaré')}
               {#if m.stale && !m.registered}<p class="warnline small" role="status">{t('Il lance « {old} » au lieu de « {cmd} » : « Mettre à jour » le remplace.', { old: m.stale, cmd: `${skill.cli ?? 'khairan'} mcp` })}</p>{/if}
               {#if m.error}<p class="warnline small" role="status">{t('{agent} a répondu : {error}', { agent: m.agent, error: m.error })}</p>{/if}
             </li>
           {/each}
           {#each skill.manual as agent (agent)}
             <li>
-              <span class="muted">{t('Serveur MCP « steno » dans {agent}', { agent })}</span> · {t('à ajouter à la main')}
+              <span class="muted">{t('Serveur MCP « khairan » dans {agent}', { agent })}</span> · {t('à ajouter à la main')}
               <p class="faint small">{t('Son CLI ne sait pas encore le déclarer pour Khairan : ajoutez un serveur MCP local qui lance « {cmd} » à sa configuration.', { cmd: `${skill.cli ?? 'khairan'} mcp` })}</p>
             </li>
           {/each}
