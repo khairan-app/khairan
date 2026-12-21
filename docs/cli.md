@@ -5,7 +5,7 @@ source on Linux, in the `PATH` with the `.deb`). It works on the same database a
 the app is running or not. `steno --help` and `steno <command> --help` give the same list, with
 each option's help.
 
-Definitions: `crates/steno-cli/src/main.rs` (`enum Cmd`). Keep this page in step with it.
+Definitions: `crates/khairan-cli/src/main.rs` (`enum Cmd`). Keep this page in step with it.
 
 Results, the `steno init` wizard and error messages follow the interface language (Settings →
 General, `profile.language`; the system language when it is "automatic" or before the first

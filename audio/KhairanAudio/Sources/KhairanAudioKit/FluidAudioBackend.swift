@@ -55,9 +55,9 @@ final class FluidAudioBackend: SpeechBackend {
         self.modelsDirectory = modelsDirectory
     }
 
-    static func modelsDirectoryFromEnvironment() -> URL? {
-        let env = ProcessInfo.processInfo.environment
-        guard let path = [env["KHAIRAN_MODELS_DIR"], env["KHAIRAN_MODELS_DIR"]].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
+    /// `KHAIRAN_MODELS_DIR`, then the former `STENO_MODELS_DIR` (D-015).
+    static func modelsDirectoryFromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
+        guard let path = [env["KHAIRAN_MODELS_DIR"], env["STENO_MODELS_DIR"]].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
             return nil
         }
         return URL(fileURLWithPath: path, isDirectory: true)

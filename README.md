@@ -855,14 +855,14 @@ crates/khairan-audio-windows/
 crates/khairan-audio-common/
                      Rust: the system-independent part of these sidecars (protocol, models,
                      pipeline, filters, echo cancellation, WAV, recording import)
-crates/steno-core/  Rust: SQLite (WAL + FTS5), job queue, wake word, echo filter,
+crates/khairan-core/  Rust: SQLite (WAL + FTS5), job queue, wake word, echo filter,
                      agent adapters, read-only policy, summary, context
-crates/steno-protocol/
+crates/khairan-protocol/
                      Rust: wire types of the sidecar protocol, shared by the core and the
                      Linux sidecar
 crates/khairan-llm/   local AI helper (`khairan-llm`, llama.cpp): writes summaries offline,
                      the JSON block constrained to its schema
-crates/steno-cli/   `steno` CLI: ask, doctor, init, export, mcp, serve, replay, simulate
+crates/khairan-cli/   `steno` CLI: ask, doctor, init, export, mcp, serve, replay, simulate
 app/src-tauri/       Tauri 2 app (menu bar, notifications, global shortcuts)
 app/ui/              Svelte 5 + Vite UI
 agent/               the agent's instructions, playbooks and skill, read-only policy

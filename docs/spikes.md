@@ -412,7 +412,7 @@ real Windows machine for each CLI.
   managed rollout. Then a winget manifest.
 - **Update verification**: `install.sh`, `/bin/sh` and `ssh-keygen` are not there (OpenSSH Client
   is an optional Windows feature). Replace `ssh-keygen -Y verify` with a Rust verifier (done for
-  version tags on every system, #969: `crates/steno-core/src/updates/sshsig.rs`, ready for
+  version tags on every system, #969: `crates/khairan-core/src/updates/sshsig.rs`, ready for
   `SHA256SUMS.sig`), then download, check `SHA256SUMS.sig`, the hash and the Authenticode
   signature, and run the installer. A PowerShell script for the first install.
 - **Signing**: see point 2 of the verdict. The Authenticode key would live in a cloud service

@@ -10,7 +10,7 @@ summary is written and how the models of the catalogue
 (`agent/local-models.json`) are measured. The numbers below are published in the catalogue
 (`quality`) and shown in Settings → AI agent → Local AI.
 
-## How a summary is written (`crates/steno-core/src/local_summary.rs`)
+## How a summary is written (`crates/khairan-core/src/local_summary.rs`)
 
 1. **Same inputs as the cloud agents**: the request built by `prompts::report` (project base
    context and language, meeting context, attached documents within the size limits, invited
@@ -46,7 +46,7 @@ summary is written and how the models of the catalogue
 
 ## Evaluation
 
-`crates/steno-cli/tests/local_eval.rs` (ignored test, it needs the helper and a model):
+`crates/khairan-cli/tests/local_eval.rs` (ignored test, it needs the helper and a model):
 
 ```bash
 make llm

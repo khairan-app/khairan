@@ -40,9 +40,9 @@ Product rules added after the initial plan (applied everywhere):
 
 | Folder | Contents |
 |---|---|
-| `crates/steno-core` | Rust lib: SQLite database, settings, job queue, live session, wake word, echo suppression, agent adapters, read-only policy, report, correlation, diagnostics, API dispatcher |
-| `crates/steno-protocol` | Rust lib: wire types of the sidecar protocol, shared by `steno-core` and `khairan-audio-linux` |
-| `crates/steno-cli` | `steno` bin: ask, doctor, init, update, export, export-project, export-selection, import, mcp (and `mcp call`), listen (status, start, stop), skill, meetings, settings, jobs, replay, simulate, daemon, serve, policy-hook (`docs/cli.md`) |
+| `crates/khairan-core` | Rust lib: SQLite database, settings, job queue, live session, wake word, echo suppression, agent adapters, read-only policy, report, correlation, diagnostics, API dispatcher |
+| `crates/khairan-protocol` | Rust lib: wire types of the sidecar protocol, shared by `steno-core` and `khairan-audio-linux` |
+| `crates/khairan-cli` | `steno` bin: ask, doctor, init, update, export, export-project, export-selection, import, mcp (and `mcp call`), listen (status, start, stop), skill, meetings, settings, jobs, replay, simulate, daemon, serve, policy-hook (`docs/cli.md`) |
 | `app/src-tauri` | Tauri 2 app: status bar, windows, global shortcuts, notifications, every API command |
 | `app/ui` | Svelte 5 + Vite + TS, fake backend, HTTP backend, Vitest and Playwright tests |
 | `audio/KhairanAudio` | Swift sidecar: Teams process tap, microphone with echo cancellation, FluidAudio, diarization, spikes |
@@ -57,7 +57,7 @@ Sizes are not listed here because they drift with every merge. To measure a fold
 tracked source lines, for example:
 
 ```bash
-git ls-files 'crates/steno-core/*.rs' | xargs cat | wc -l
+git ls-files 'crates/khairan-core/*.rs' | xargs cat | wc -l
 git ls-files 'app/ui/src/*.ts' 'app/ui/src/*.svelte' 'app/ui/src/*.css' | xargs cat | wc -l
 git ls-files 'audio/KhairanAudio/*.swift' | xargs cat | wc -l
 ```
@@ -81,7 +81,7 @@ Key points:
   - `api::tests::contract_table_lists_exactly_the_commands` (the §5 table lists exactly `COMMANDS`);
   - `api::tests::toutes_les_commandes_du_contrat_sont_connues`;
   - `tests::commandes_tauri_conformes_au_contrat`.
-- **Agent security** (`crates/steno-core/src/policy/`, `agents/claude_code.rs`). With Claude Code:
+- **Agent security** (`crates/khairan-core/src/policy/`, `agents/claude_code.rs`). With Claude Code:
   - `dontAsk` mode and a tool allowlist;
   - explicit denials of write tools;
   - a `PreToolUse` hook → `<Sténo executable> policy-hook <policy.json>`, which denies MCP tools not named as reads (and write patterns and keywords) and servers that are not checked (exact name), shell commands not on the list, shell expansions and redirections, options that run a program, write a file or follow symbolic links, reads outside the checked repositories (symbolic links resolved) and excluded repository files read directly, and enforces the call budget. Any hook error denies, and Claude Code is not started without the hook.
@@ -171,7 +171,7 @@ AppIndicator icon, clicking on notifications.
   sidecar (`steno replay fixtures/daily-45min.jsonl --speed 20`), as `make dev` does. The fake
   agents of `fixtures/fake-bin` are Python scripts that Windows does not start by themselves:
   the CLI's tests start them through copies of a small launcher named `claude.exe`, `agy.exe`…
-  (`crates/steno-cli/tests/support/`), so the acceptance tests run in CI's `windows` job;
+  (`crates/khairan-cli/tests/support/`), so the acceptance tests run in CI's `windows` job;
   `make dev` and Playwright do not use it yet.
 - **Opening a `.steno` file from Explorer**: the installer's file association (`fileAssociations`
   in `tauri.conf.json`) runs `khairan-app.exe "%1"`. `opened.rs` reads a drive path (`C:\…`) as a
@@ -257,7 +257,7 @@ AppIndicator icon, clicking on notifications.
 | Meeting tags (issue #1034): free tags typed by the user (never proposed by the AI) under a meeting's title, and the tag button (« Étiquettes… ») on the selection bar of the Meetings list (add or remove on each); known tags suggested while typing; tag filter in the Meetings list and Search. `set_meeting_tags`, `tag_meetings`, `list_tags`, `tag` on `list_meetings` and `search` (migration 029 `meeting_tags`, case-insensitive, the first spelling kept). Vault `tags` header, `.steno` `tags` (an import or merge adds the sender's tags), `steno mcp` `search_meetings` `tag` filter and `tags` (confidential meetings still left out). Renaming or merging tags from Settings: not done | 🟡 not tried in the built app | `core::tags_tests::*`, `inbound::tags::*`, `export::vault_tests::the_meeting_s_tags_go_in_the_header`, `share::tests::tags_round_trip_and_only_ever_add`, `share::merge_tests::a_merged_file_adds_its_tags`, `db::tests::tags_migration_keeps_meetings_without_tags`, `mcp::tests::tag_filter_on_search_meetings`, Vitest `meeting-tags.test.ts` |
 | A page per participant (issue #1035): `#/people/<key>`, opened from the people row under a meeting's title (`MeetingDetail.people`, filled by `Core::meeting_detail` only, so never by `steno mcp`) and from the Search page (`find_people`). A person is a name of a meeting that took place: calendar or typed participant, named speaker, action owner (a speaker label is read as its name, an unnamed one is nobody), compared by `text::normalize`. Their meetings across projects (confidential ones included), open actions (late first), decisions of those meetings; two spellings merged by hand (`merge_people`, `separate_person`, migration 030 `person_merges`). No AI, nothing sent, no lookup elsewhere. Not decided yet: a list of everyone, « ask the AI about this person » | ✅ | `core::people_tests` (gathers across projects, links a meeting's people, merges and separates two spellings), `api::tests`, `mcp::tests::person_pages_are_absent_from_every_tool`, Vitest `person-page.test.ts` |
 | Manual listening only; end of Teams call has no effect; voice stop | ✅ | `appel_teams_propose_sans_demarrer_et_arret_a_la_voix`, `daily_complete…` |
-| CLI (ask, export, mcp, mcp call, listen, settings, policy-hook, serve, simulate) | ✅ | `crates/steno-cli/tests/cli.rs` (binary as a subprocess), `listen::tests::*`, `mcp::tests::call_once_*` |
+| CLI (ask, export, mcp, mcp call, listen, settings, policy-hook, serve, simulate) | ✅ | `crates/khairan-cli/tests/cli.rs` (binary as a subprocess), `listen::tests::*`, `mcp::tests::call_once_*` |
 | Read-only MCP server | ✅ | `cli::serveur_mcp_lecture_seule` |
 | `.steno` files, step 1 (issue #539): one meeting exported to a file and imported on another install (already imported recognised, newer export updates it), API, CLI (`steno export --format steno`, `steno import`) | ✅ | `share::tests::*`, `db::tests::shared_meetings_migration`, `cli::steno_file_to_another_install` |
 | `.steno` files, step 2 (issue #539): in the app, "Share as a Sténo file…" (transcript or not, save window), "Open a Sténo file…" (meeting list, ⌘K), confirmation window (project, confidential), imported meeting line, "Update" banner for a newer export; double-click on a file (macOS UTI `app.getsteno.steno.meeting`, Linux MIME type `application/x-steno`), also while Sténo runs | 🟡 tested without a real double-click in the Finder or a file manager, nor a real `.deb` install | `share::tests::*` (saving, reading from a path, `api_open_from_a_path`), `opened::tests::*` (app), Vitest `steno-files.test.ts`, Playwright `fichiers .steno` |
@@ -376,7 +376,7 @@ adapter right before they start (`confidential_meeting_summary_is_local_only`,
 ### P2 — Features to refine
 - Wake word: tune the verbs and variants on real Parakeet transcripts, and run through the voice test on the Voice screen on a Mac.
 - Diarization: matching speaker turns to `them` segments, suggested renaming (« Marie ? ») to validate in the UI.
-- Prompts (`crates/steno-core/src/prompts.rs`, `agent/playbooks/`): to adjust on real answers (`TL;DR` format, final JSON block of the report and of the correlation).
+- Prompts (`crates/khairan-core/src/prompts.rs`, `agent/playbooks/`): to adjust on real answers (`TL;DR` format, final JSON block of the report and of the correlation).
 - `gemini`, `opencode`, `grok`, `antigravity` (experimental, D-007 and D-008): check the options on the installed versions, then update `docs/adapters.md`. If a CLI can block MCP tools by pattern, set `tool_deny_list: true` and translate the policy.
 - ~~Pause / resume listening~~: done (`pause_meeting` / `resume_meeting`, `LiveState.state = "paused"`).
 - ~~Clicking a notification → open the answer; "last 5 answers" in the native menu~~: done (`notify.rs`, `tray.rs`).

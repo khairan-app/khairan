@@ -1,6 +1,6 @@
 # Agent adapters — options used and versions tested
 
-Code: `crates/steno-core/src/agents/`. It is the **only** place that knows the CLIs.
+Code: `crates/khairan-core/src/agents/`. It is the **only** place that knows the CLIs.
 CLI options change fast: after every update of an agent, run `steno doctor --live` again
 (real « poste sur Slack » / "post on Slack" test) and update this file.
 
@@ -45,10 +45,10 @@ D-008).
   | `custom` | **off** (no `sh`) |
   | `local` | as elsewhere |
 
-  The acceptance tests that use the fake CLIs (`crates/steno-cli/tests/acceptance.rs`) run on
+  The acceptance tests that use the fake CLIs (`crates/khairan-cli/tests/acceptance.rs`) run on
   Windows too, except Codex's: `fixtures/fake-bin` holds Python scripts, which the tests start
   through copies of a small `.exe` launcher named after each CLI
-  (`crates/steno-cli/tests/support/fake_agent.rs`), as Sténo starts a real CLI's native `.exe`,
+  (`crates/khairan-cli/tests/support/fake_agent.rs`), as Sténo starts a real CLI's native `.exe`,
   without a `cmd.exe` in between.
 
 - One **run folder per meeting** (`runs/<meeting>/` in the data folder:
@@ -123,7 +123,7 @@ With tools, `--tools` takes `builtin_read_tools` of `agent/policy.toml` (`LS` le
 `--allowedTools`): the hook approves each call. When no connector is ticked, the run with tools also
 gets `--strict-mcp-config --mcp-config '{"mcpServers":{}}'`, so no configured MCP server starts.
 `--model` and `--effort` are passed only when the tier sets them (`build_args` in
-`crates/steno-core/src/agents/claude_code.rs`).
+`crates/khairan-core/src/agents/claude_code.rs`).
 
 Read-only, in three layers:
 1. `dontAsk`: a call that nothing approves is refused without asking. File reads inside the
@@ -194,7 +194,7 @@ checked; 200,000 for the pattern of a built-in tool, which reads the whole folde
 and 5 seconds in all, and 64 folders deep for `**`. Everything that is cheap to refuse
 (options, paths written in full) is checked before any word is looked up on disk.
 
-On Windows the hook reads paths as Windows does (`crates/steno-core/src/policy/winpath.rs`, rules
+On Windows the hook reads paths as Windows does (`crates/khairan-core/src/policy/winpath.rs`, rules
 tested on every system). A path is accepted on a drive (`C:\x`, `C:/x`, `\\?\C:\x` as
 `canonicalize` writes it, `/c/x` as Git Bash writes it) or relative to the working folder; refused
 before anything is looked up on disk: network and device paths (`\\server\share`, `//server/share`,
@@ -313,7 +313,7 @@ https://docs.x.ai/build/cli/reference
 ## `codex` (supported, D-007)
 
 Supported in 1.0 on macOS and Linux, after a live run validated by the maintainer on
-2026-12-11 (D-007; `Support::Supported` in `crates/steno-core/src/agents/codex.rs`). The
+2026-12-11 (D-007; `Support::Supported` in `crates/khairan-core/src/agents/codex.rs`). The
 arguments below were checked against `codex-cli` 0.175.0 (#1008, #1015): they are accepted,
 `--json` streams `thread.started` / `turn.failed` as parsed, and `--disable apps` stops the
 built-in `codex_apps` connector, which `-c mcp_servers={}` leaves running. `exec resume` refuses
@@ -348,7 +348,7 @@ codex exec --json --skip-git-repo-check --sandbox read-only --disable apps
   (fail or fall back) has been checked against a real `codex` on Windows. To turn Codex on there:
   pass the setting that forces a strong sandbox, check with `steno doctor --live` and a shell
   command reaching the network that it fails closed when that sandbox is unavailable, then remove
-  `UNAVAILABLE_ON_WINDOWS` in `crates/steno-core/src/agents/codex.rs`.
+  `UNAVAILABLE_ON_WINDOWS` in `crates/khairan-core/src/agents/codex.rs`.
 - JSONL output: `thread.started` (resume id), `item.completed`
   (`agent_message`, `command_execution`, `mcp_tool_call`), `turn.failed`; the former format
   `{"msg": …}` is read too. The final answer comes from `--output-last-message`.
@@ -410,7 +410,7 @@ Detection (Settings, `steno doctor`) looks up the command's program: past leadin
 Outside the adapters, `steno skill install` (or Settings → Agent → "Sténo in your agent")
 copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and declares Khairan's
 own read-only MCP server, `<path of steno> mcp`, in the agent CLIs that can do it from the command
-line (`crates/steno-core/src/agents/skill.rs`). A registration that runs another command (a
+line (`crates/khairan-core/src/agents/skill.rs`). A registration that runs another command (a
 former install such as `~/.local/bin/steno` after moving to the `.deb`, a deleted binary) is
 removed, then declared again; one that runs the current CLI, through a link or the `PATH`
 included, is left alone. `steno skill uninstall` undoes it (before uninstalling Sténo, also run by
@@ -439,7 +439,7 @@ Antigravity are not covered (no skill folder, registration command not checked).
 ## Quota exhausted
 
 When the user's plan or API quota is used up, every CLI fails with its own message. Sténo
-recognises it in one place (`crates/steno-core/src/agents/error.rs`, `AgentError::QuotaExhausted`)
+recognises it in one place (`crates/khairan-core/src/agents/error.rs`, `AgentError::QuotaExhausted`)
 and reads the reset time when the CLI gives one. Background jobs then wait for it instead of
 failing; a live request fails at once with a clear message (`docs/contracts.md` §1).
 

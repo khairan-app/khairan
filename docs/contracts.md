@@ -39,7 +39,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 |---|---|---|
 | `.steno` files (meetings, projects, `.zip` archives of them, protected or not) | `manifest.json` with `"format": "steno"`, `"version": 1`, and the fields of each entry. A file written by any 1.x opens in every later 1.x. A file whose `version` is higher than the reader knows is refused with « this file was made by a newer version of Sténo », never read in part. | [`.steno` files](#steno-files) |
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
-| MCP server (`steno mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/steno-cli/src/mcp.rs` |
+| MCP server (`steno mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/khairan-cli/src/mcp.rs` |
 | `steno` CLI | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `steno settings show`, the files `steno export` writes, the one-line JSON of `steno listen status` (`{"listening", "app_running"}`), the exit codes of `steno listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `steno mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
 | Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `steno listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `steno settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
@@ -79,7 +79,7 @@ A data folder Sténo 1.x created keeps its `Steno` name, and its `steno.db` is r
 (WAL files first, put back if the database itself cannot be renamed) when the app or a CLI command
 that writes opens it; until then `steno.db` is the database, read-only commands included.
 Pragmas at every open: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`.
-File permissions: `0600` (on Windows, the owner-only access list of the data folder: the user, `SYSTEM` and the administrators, protected from the parent folder and inherited by every file inside). Migrations: `crates/steno-core/src/db/migrations/NNN_*.sql`,
+File permissions: `0600` (on Windows, the owner-only access list of the data folder: the user, `SYSTEM` and the administrators, protected from the parent folder and inherited by every file inside). Migrations: `crates/khairan-core/src/db/migrations/NNN_*.sql`,
 applied by `rusqlite_migration` (`user_version`). A `VACUUM INTO` backup is made before any
 migration of a non-empty database.
 A database whose `user_version` is higher than the number of migrations this version knows
@@ -434,13 +434,13 @@ Transport: the sidecar is started by the core; one JSON line per message on stdo
 (sidecar → core) and stdin (core → sidecar), UTF-8, ended by `\n`. The sidecar's logs go to
 **stderr** only. The core ignores unknown fields and unknown types (forward compatibility).
 
-The Rust wire types (messages, payloads, codes, bounds) live in `crates/steno-protocol`, shared by
+The Rust wire types (messages, payloads, codes, bounds) live in `crates/khairan-protocol`, shared by
 the core and the Linux and Windows sidecars; round-trip tests in `crates/khairan-audio-common` (the
 Rust sidecars' protocol handling) check every command and every message against both sides, and
 every line of `fixtures/protocol/commands.jsonl` must parse there. The Swift
 sidecar implements the protocol by hand; golden files bind it to the Rust types:
 `fixtures/protocol/commands.jsonl` is written from `SidecarCommand`
-(`crates/steno-protocol/tests/wire_fixtures.rs` fails when it is stale) and every line must parse in the Swift sidecar, and `fixtures/protocol/events.jsonl` is what the Swift encoder
+(`crates/khairan-protocol/tests/wire_fixtures.rs` fails when it is stale) and every line must parse in the Swift sidecar, and `fixtures/protocol/events.jsonl` is what the Swift encoder
 writes (checked by `WireFixtureTests.swift`), every line parsed by `SidecarEvent` into the expected
 event. A change to a command or a message updates these files, so `swift test` (macOS CI) checks
 it. How the core reads the sidecar's lines and log
@@ -829,7 +829,7 @@ replayed; `calendar_events` answers with their events that overlap `from`–`to`
 
 ## 3. `AgentAdapter` trait
 
-Location: `crates/steno-core/src/agents/`. No other module knows the names of CLIs, models or
+Location: `crates/khairan-core/src/agents/`. No other module knows the names of CLIs, models or
 options.
 
 ```rust
@@ -910,7 +910,7 @@ pub struct RunResult { pub answer: String, pub session_id: Option<String>,
 The run carries no tier: the core resolves the tier (`quick`, `search`, `summary`) into
 `model`, `effort` and the agent before calling `run`. Refused tool calls are not reported
 separately: an adapter that sees one (Claude Code's `tool_result` in error) drops it from
-`tools_used`. The definitions live in `crates/steno-core/src/agents/mod.rs`; this block follows
+`tools_used`. The definitions live in `crates/khairan-core/src/agents/mod.rs`; this block follows
 them.
 
 Adapter `local` (`agents/local.rs`): Sténo's own local model, for **summaries only**. It starts
@@ -1141,7 +1141,7 @@ Structure (default values):
   most 4,000 characters (cut beyond) without control characters other than line breaks and tabs.
   In the summary prompt, the chosen format's instructions sit in a data block, introduced as a
   description of the summary's form only. The name and instructions are cleaned by
-  `crates/steno-core/src/inbound/` (`text`, §9).
+  `crates/khairan-core/src/inbound/` (`text`, §9).
 - `privacy.auto_export_dir`: after each summary of a non-confidential meeting, an `export` job
   writes `<dir>/<meeting id>.md` (full Markdown export). A meeting made confidential (directly, live,
   or through its project) or deleted (`delete_meeting`, `delete_project` with its meetings,
@@ -1228,7 +1228,7 @@ Structure (default values):
   compared with the user's, and are added after them: when the list reaches its limit, the
   file's last entries are the ones left out.
 - **Texts and lists of the settings** (every save: `save_settings`, `import_settings`; checked by
-  `crates/steno-core/src/inbound/`, §9). A single line means: control characters and Unicode line
+  `crates/khairan-core/src/inbound/`, §9). A single line means: control characters and Unicode line
   or paragraph separators become spaces, runs of white space one space, both ends trimmed. A list
   entry longer than its limit once on a single line is dropped, never cut.
   - Word lists, `audio.vocabulary`, `privacy.excluded_titles`, `correlation.exclude_words`,
@@ -1280,7 +1280,7 @@ The front end calls `invoke(name, args)`; argument names are in `camelCase` on t
 
 Errors: a command that fails rejects with a string in the interface language (`profile.language`;
 `auto` follows the system). The core writes its messages with `tr(fr, en)`
-(`crates/steno-core/src/i18n.rs`) or in French translated on the way out by
+(`crates/khairan-core/src/i18n.rs`) or in French translated on the way out by
 `i18n_messages::localize` (`steno_core::api::dispatch`, and `e()` in
 `app/src-tauri/src/commands/mod.rs`). The text is for people: never match on it, in the interface
 or in a test. Behind the string, `dispatch` returns a typed `ApiError`: `UnknownCommand` (not
@@ -1361,7 +1361,7 @@ type MemoFilter = { query?: string; projectId?: number; noProject?: boolean; tag
   limit?: number; offset?: number; after?: MemoCursor; createdFrom?: string; ranked?: boolean;
   sort?: MemoSort; pinsFirst?: boolean };
 // A note without its body (#1111), what lists show. `first_line`: the first line of the body with text once read as
-// plain text (`plain_line`, `crates/steno-core/src/db/plain_line.rs`, cases in `fixtures/notes/plain-lines.json`:
+// plain text (`plain_line`, `crates/khairan-core/src/db/plain_line.rs`, cases in `fixtures/notes/plain-lines.json`:
 // references and links as their labels, a code span as its text, no Markdown marks: quote, heading, list item, task
 // box, emphasis; a line that is only a mark, such as `---` or a code fence, has none; read in time linear in its
 // length), trimmed, 200 characters at most (no `…`);
@@ -1979,7 +1979,7 @@ for the meeting being listened to.
 
 ### `.steno` files
 
-A meeting, or a whole project (Project files below), shared with another Sténo user (`crates/steno-core/src/share/`). Sténo writes and reads
+A meeting, or a whole project (Project files below), shared with another Sténo user (`crates/khairan-core/src/share/`). Sténo writes and reads
 the file; the user passes it on as they like, nothing is sent anywhere. Version 1 is a zip archive
 (deflate) holding:
 
@@ -2053,9 +2053,9 @@ decision or an action 5,000, the summary 2 MB; a reference's `kind` or `ref` 200
 provider, model, call app, decisions, actions, the references' and checks' texts) lose their control
 characters and line breaks. Multi-line texts (summary, sentences) have their line breaks written `\n`
 and keep no control character other than `\n` and `\t`. An unknown action status is `open`; empty decisions, actions and participants are left
-out. These checks come from `crates/steno-core/src/inbound/` (§9).
+out. These checks come from `crates/khairan-core/src/inbound/` (§9).
 
-**Protected files** (`crates/steno-core/src/share/crypt.rs`). A file may be protected by a password
+**Protected files** (`crates/khairan-core/src/share/crypt.rs`). A file may be protected by a password
 chosen by the sender: same `.steno` extension, the plain file above (the whole zip) encrypted.
 Format, version 1 (integers little-endian):
 
@@ -2130,7 +2130,7 @@ merge.
 
 **Merge** (`merge_meeting_file`, `steno import <file> --merge-into <meeting id>`). A meeting file may
 go into one of the user's meetings instead of becoming a new one: typically the same meeting, listened
-to by both. Rules (`crates/steno-core/src/share/merge.rs`), the data in one transaction:
+to by both. Rules (`crates/khairan-core/src/share/merge.rs`), the data in one transaction:
 
 - Target: an existing meeting that is neither `live` nor `planned` and whose summary is not being
   written (« un compte rendu est déjà en cours de rédaction »). It keeps its id, title, project and
@@ -2326,7 +2326,7 @@ yet ».
   the import the project opens and a message says how many meetings were imported, already there or
   updated.
 
-**Archives** (`.zip`; `crates/steno-core/src/share/archive.rs`, `crates/steno-core/src/core/share_selection.rs`).
+**Archives** (`.zip`; `crates/khairan-core/src/share/archive.rs`, `crates/khairan-core/src/core/share_selection.rs`).
 Several meetings, or several projects with their meetings, shared at once: one `.steno` file per
 meeting, or per project, in one zip archive. Each file is exactly the one shared alone (same format,
 version, rules and optional password), so that each one also opens on its own once the archive is
@@ -2439,7 +2439,7 @@ unzipped; the archive itself has no manifest.
 - `fixtures/fake-bin/` (`claude`, `codex`, `agy`, `grok`): fake agent CLIs (scripts) that
   mimic the real CLIs' output, so the adapters are tested without a subscription. The tests
   put this folder first in `PATH`; on Windows, a folder of `.exe` launchers that run them
-  (`crates/steno-cli/tests/support/fake_bin.rs`) instead.
+  (`crates/khairan-cli/tests/support/fake_bin.rs`) instead.
 
 ---
 
@@ -2452,7 +2452,7 @@ interface on the same origin. Open the address it prints at start,
 - `POST /api/invoke/<command>`: body = JSON arguments in camelCase (empty = none);
   200 → JSON of the result (`null` if nothing). A failure answers `{"error": "…"}` with the message
   in the interface language (§5), and a status chosen from the `ApiError` variant
-  (`crates/steno-cli/src/serve.rs`): `UnknownCommand` → 404, `InvalidArgument` and `Failed` →
+  (`crates/khairan-cli/src/serve.rs`): `UnknownCommand` → 404, `InvalidArgument` and `Failed` →
   400, `Unavailable` (an agent feature the settings leave unavailable: the local AI is the main
   engine, §4) → 409, `PasswordRequired` (a protected `.steno` file without its password) → 422,
   its body also carrying `"code": "password_required"` (the interface matches the code, never the
@@ -2547,7 +2547,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 
 - **A written contract per input**: where it comes from, its format and version, its limits, what
   is refused, what is cleaned, and where it is checked. The table below points to each one.
-- **One place for the checks**: `crates/steno-core/src/inbound/`. An input path uses its helpers,
+- **One place for the checks**: `crates/khairan-core/src/inbound/`. An input path uses its helpers,
   with the input's own limits as parameters, rather than a check of its own: bounded reads and
   base64 (`bytes`), zip archives (`zip`: number of entries, bytes decompressed by each entry and by
   the whole read, every read bounded whatever size the archive declares), lines of a stream
@@ -2583,7 +2583,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Notes outside meetings | what the user types in a note (`create_memo`, `update_memo`, `set_memo_tags`) | [§5 Commands](#commands): a title of one line (500 characters at most, « titre de la note trop long », cleaned as other single-line fields: control characters and line breaks become spaces), a body of 1 MiB at most (« texte de la note trop long »; UTF-8 bytes; line breaks written `\n`, control characters other than `\n` and `\t` removed), tags as `set_meeting_tags`; the text is data, never an instruction |
 | Note references | `steno:` links in a note body, typed or pasted by the user (`create_memo`, `update_memo`) | [Note references](#note-references) below |
 | Note attachments | a file the user attaches to a note: its name and content (`add_memo_file`), or the path of a file dropped on it (`add_memo_file_path`); `steno:file/<id>` in a note body | [Note attachments](#note-attachments) below |
-| Note filters | the `filter` of `list_memos` and `list_memo_summaries` (the interface, `steno serve` clients), and the `query`, `tag`, `offset` and `limit` of the MCP tool `list_notes` | `MemoFilter` (`crates/steno-core/src/db/memos.rs`): `query` through `db::search::fts_query`, any characters accepted: each run of letters and digits becomes a quoted prefix (FTS5 syntax and operators are read as words, never an FTS5 error), and a query with no letter or digit matches nothing; `tag` through `inbound::tags::filter_key`, as the tag filter of [Meeting tags](#inputs-and-their-contracts) (one line, leading `#` removed, compared by its lowercase form; empty once cleaned, it filters nothing); `projectId`, `limit`, `offset`, `after` and `createdFrom` are bound as SQL parameters. `createdFrom` is parsed by `steno_protocol::parse_rfc3339` (`T`, `t` or a space between the date and the time, any offset, a leap second read as the second before) and bound as its instant in whole seconds, compared with `unixepoch(created_at)` (never parsed by SQLite, which reads neither a lowercase `t` nor a leap second); one that does not parse keeps no note in `list_memos` (and counts none), and `list_memo_summaries` refuses it as an invalid argument. `list_notes` pages as the other MCP lists ([MCP requests](#mcp-requests)) |
+| Note filters | the `filter` of `list_memos` and `list_memo_summaries` (the interface, `steno serve` clients), and the `query`, `tag`, `offset` and `limit` of the MCP tool `list_notes` | `MemoFilter` (`crates/khairan-core/src/db/memos.rs`): `query` through `db::search::fts_query`, any characters accepted: each run of letters and digits becomes a quoted prefix (FTS5 syntax and operators are read as words, never an FTS5 error), and a query with no letter or digit matches nothing; `tag` through `inbound::tags::filter_key`, as the tag filter of [Meeting tags](#inputs-and-their-contracts) (one line, leading `#` removed, compared by its lowercase form; empty once cleaned, it filters nothing); `projectId`, `limit`, `offset`, `after` and `createdFrom` are bound as SQL parameters. `createdFrom` is parsed by `steno_protocol::parse_rfc3339` (`T`, `t` or a space between the date and the time, any offset, a leap second read as the second before) and bound as its instant in whole seconds, compared with `unixepoch(created_at)` (never parsed by SQLite, which reads neither a lowercase `t` nor a leap second); one that does not parse keeps no note in `list_memos` (and counts none), and `list_memo_summaries` refuses it as an invalid argument. `list_notes` pages as the other MCP lists ([MCP requests](#mcp-requests)) |
 | Team settings import | a TOML text the user picks, pastes or gives to the CLI (`import_settings`, `steno settings import`) | [§4 Settings](#4-settings), Team settings import, and Texts and lists of the settings |
 | Project template import | a TOML text the user picks (`import_project`) | [Project template import](#project-template-import) below, and [§5 Commands](#commands), `import_project` |
 | Settings file | the saved settings (table `settings`, JSON) | [§4 Settings](#4-settings), Settings file |
@@ -2598,8 +2598,8 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | HTTP API requests | `steno serve` clients | [§7](#7-http-backend-steno-serve) |
 | Bulk deletion ids | the lists of meetings or projects to delete (`delete_meetings`, `delete_projects` and their previews; `steno meetings delete`) | [Bulk deletion ids](#bulk-deletion-ids) below |
 | Extract selections | the sentences and title of a new extract (`create_extract`, `rename_extract`) | [§5 Commands](#commands), `create_extract`: at most 2,000 sentence ids (the HTTP dispatcher keeps at most 2,001 as it reads them, the Tauri command refuses more), each one checked against the meeting (not private, not an echo); the title on one line, 500 characters at most (`inbound::text::checked_line`) |
-| Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.steno` file | `crates/steno-core/src/inbound/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.steno` files](#steno-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
-| People names | the name or key of a person (`get_person`, `find_people`, `merge_people`, `separate_person`, #1035) | `crates/steno-core/src/core/people.rs`: refused over 200 characters (`inbound::text::checked_line`), then compared by its key (`text::normalize`: lowercase, no accents, punctuation as spaces); empty once normalized: nobody (`null`, `[]`, `false`), or « personne introuvable » for `merge_people`. Only used to find people already in the meetings: never stored except as a merge of two keys found there |
+| Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.steno` file | `crates/khairan-core/src/inbound/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.steno` files](#steno-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
+| People names | the name or key of a person (`get_person`, `find_people`, `merge_people`, `separate_person`, #1035) | `crates/khairan-core/src/core/people.rs`: refused over 200 characters (`inbound::text::checked_line`), then compared by its key (`text::normalize`: lowercase, no accents, punctuation as spaces); empty once normalized: nobody (`null`, `[]`, `false`), or « personne introuvable » for `merge_people`. Only used to find people already in the meetings: never stored except as a merge of two keys found there |
 | Selection ids | the lists of meetings or projects to share at once (`preview_share_selection`, `export_selection_archive`, `save_selection_archive`; `steno export-selection`) | [Selection ids](#selection-ids) below |
 | Meeting title on the command line | `steno listen start --title`, `khairan-app --title=` | `inbound::text::meeting_title_arg`: one line (control characters and line breaks become spaces, trimmed), 200 characters at most (refused above), empty = no title. Visible to other programs of the account as a process argument |
 | CLI files | files given to the `steno` CLI | [CLI files](#cli-files) below |
@@ -2631,7 +2631,7 @@ import never uses to widen the user's choices: `import_project` in [§5](#comman
 
 The `ids` of `delete_meetings`, `delete_projects`, `preview_delete_meetings` and
 `preview_delete_projects` (from the interface or a `steno serve` client), and the ids given to
-`steno meetings delete`. Checked by `crates/steno-core/src/core/bulk.rs` with `inbound::list`
+`steno meetings delete`. Checked by `crates/khairan-core/src/core/bulk.rs` with `inbound::list`
 (`checked_ids`), in the core whatever calls it, and by the HTTP dispatcher as it reads the request
 (`inbound::list::bounded`: at most the limit and one more item kept).
 Refused as a whole, nothing read or deleted: a list of more than 1,000 ids, counted as given
@@ -2648,7 +2648,7 @@ Then each id is looked up: an unknown one is left out (`not_found`), never an er
 The `meetingIds` or `projectIds` of `preview_share_selection`, `export_selection_archive` and
 `save_selection_archive` (from the interface or a `steno serve` client), and the ids given to
 `steno export-selection` (`--meetings` or `--projects`). Exactly one of the two lists (« give
-meetingIds or projectIds, one of them »). Checked by `crates/steno-core/src/core/share_selection.rs`
+meetingIds or projectIds, one of them »). Checked by `crates/khairan-core/src/core/share_selection.rs`
 with `inbound::list` (`checked_ids`), in the core whatever calls it, and by the HTTP dispatcher as it
 reads the request (`inbound::list::bounded`: at most 1,000 and one more items kept).
 Refused as a whole, nothing read or written: more than 500 ids, counted as given (« too many items in
@@ -2662,7 +2662,7 @@ is left out (`not_found`), never an error.
 The files given to the `steno` CLI are read with a bound, whatever size the file system reports
 for them (a device or a pipe reports none): at most the bound and one byte are read.
 `steno settings import` and `steno replay` read through `steno_core::read_bounded_file`
-(`crates/steno-core/src/inbound/bytes.rs`).
+(`crates/khairan-core/src/inbound/bytes.rs`).
 
 | Command | Bound | Then |
 |---|---|---|
@@ -2678,7 +2678,7 @@ policy file of `steno policy-hook` is the « Policy file » input above.
 
 ### Imported recordings
 
-Checked in `crates/steno-core/src/inbound/recording.rs`, before anything reads the file:
+Checked in `crates/khairan-core/src/inbound/recording.rs`, before anything reads the file:
 
 - the path is absolute, and the file exists once symbolic links are resolved, as a regular file;
 - its extension (any case) is one of `wav`, `wave`, `mp3`, `m4a`, `m4b`, `aac`, `mp4`, `m4v`,
@@ -2696,7 +2696,7 @@ never instructions. `title` and `context` given with the import are cleaned like
 
 ### Imported transcripts
 
-Checked and parsed in `crates/steno-core/src/inbound/transcript.rs`:
+Checked and parsed in `crates/khairan-core/src/inbound/transcript.rs`:
 
 - the path is absolute, and the file exists once symbolic links are resolved, as a regular file;
 - its extension (any case) is `vtt`, `srt`, `txt`, `md` or `markdown` (« format de transcription
@@ -2755,7 +2755,7 @@ a recording's; `startedAt` must be RFC 3339.
 
 ### Transcript batches and Granola exports
 
-Read in `crates/steno-core/src/transcript_batch.rs`, `inbound/granola.rs` and `inbound/csv.rs`
+Read in `crates/khairan-core/src/transcript_batch.rs`, `inbound/granola.rs` and `inbound/csv.rs`
 (Sténo never reads Granola's own files, encrypted, nor calls its service; only what the user exported
 is read):
 
@@ -2823,7 +2823,7 @@ the source files:
 ### Sidecar JSON lines
 
 The audio sidecar's standard output, one JSON object per line in UTF-8
-([§2](#2-khairan-audio-sidecar-protocol)), read by `crates/steno-core/src/sidecar.rs` with
+([§2](#2-khairan-audio-sidecar-protocol)), read by `crates/khairan-core/src/sidecar.rs` with
 `inbound::lines`. A line of more than 1 MB (1,048,576 bytes), or one that is not UTF-8, is dropped
 and the next line is read: khairan.log notes its length, never its content. A line that is not JSON,
 or whose fields do not decode, is skipped and logged with its shape only (field names and JSON
@@ -2861,7 +2861,7 @@ empty once cleaned is not saved, and an empty retranscription keeps the live tex
 core's labels: `Moi`, `Salle`, `Eux`, and `Eux-N`, made from a number the sidecar recognized live
 ([Sidecar JSON lines](#sidecar-json-lines)) or numbered in order from the speaker turns of the
 diarization; the speaker names of those turns are never saved. Checked in
-`crates/steno-core/src/sidecar.rs` (`checked`, `live_speaker_label`). A sentence corrected by hand
+`crates/khairan-core/src/sidecar.rs` (`checked`, `live_speaker_label`). A sentence corrected by hand
 (`edit_segment`) is refused over 20,000 characters, then read the same way; empty once cleaned, it is
 refused (the user deletes the sentence instead).
 
@@ -2872,14 +2872,14 @@ unknown): on a single line, at most 200 characters (cut beyond, ending with `…
 cleaned is unknown. It is then shown in the live state and in the notification of a detected call,
 replaces the title of the meeting of that call unless the user typed one
 (`title_source = "call_window"`), and makes that meeting confidential when it holds an excluded word
-(Settings → Privacy). Checked in `crates/steno-core/src/sidecar.rs`.
+(Settings → Privacy). Checked in `crates/khairan-core/src/sidecar.rs`.
 
 ### Note references
 
 A note body is markdown. A link whose destination is a `steno:` address cites a note, meeting,
 extract, person, project, action or decision. Source: the body of a note typed or pasted by the
 user (`create_memo`, `update_memo`). Nothing is refused: a link that does not match the grammar is
-ordinary text and stays an inert link. The checks are in `crates/steno-core/src/inbound/links.rs`,
+ordinary text and stays an inert link. The checks are in `crates/khairan-core/src/inbound/links.rs`,
 tested against the tables `fixtures/references/addresses.json` and `bodies.json`; the interface's
 TypeScript mirror (PR B of #1092) is tested against the same tables.
 
@@ -2920,8 +2920,8 @@ Grammar:
 
 ### Note attachments
 
-Files attached to notes outside meetings (#1095). Checked in `crates/steno-core/src/inbound/file_name.rs`
-and `crates/steno-core/src/memo_files.rs`:
+Files attached to notes outside meetings (#1095). Checked in `crates/khairan-core/src/inbound/file_name.rs`
+and `crates/khairan-core/src/memo_files.rs`:
 
 - **Name** (`inbound::file_name::checked`): only the last part is kept (anything up to a `/` or a `\`
   is a path and is dropped: `../../steno.db` is `steno.db`); control characters and runs of white
@@ -2968,8 +2968,8 @@ the local cache of Evolution Data Server and the `.ics` files and addresses of `
 are shown in Upcoming, become planned meetings (title, notes in the context, attendees as
 participants), name the meeting of a call, and link a meeting to its event and series.
 
-What the core keeps, whatever the sidecar (`crates/steno-core/src/planning.rs`, `checked_events`,
-called by `crates/steno-core/src/sidecar.rs` on each `calendar` event; the line itself is a
+What the core keeps, whatever the sidecar (`crates/khairan-core/src/planning.rs`, `checked_events`,
+called by `crates/khairan-core/src/sidecar.rs` on each `calendar` event; the line itself is a
 [sidecar JSON line](#sidecar-json-lines), 1 MB at most):
 
 - at most 1,000 events, the first ones as sent (both sidecars send at most 200, sorted by start);
@@ -3017,8 +3017,8 @@ its CLI's own format: stream-json events for Claude Code, JSON lines for Codex a
 JSON object for Gemini CLI, Grok Build and Antigravity, plain text for the custom command and the
 local AI), and the short commands Sténo runs to describe the CLI (`--version`, the list of models,
 `mcp list`, `mcp add` and `mcp get`). Every one of them is started and read by
-`crates/steno-core/src/agents/process.rs` (`run_streaming`, lines read with `inbound::lines`); what
-Sténo keeps of it is checked in `crates/steno-core/src/agents/output.rs`, for every adapter, before
+`crates/khairan-core/src/agents/process.rs` (`run_streaming`, lines read with `inbound::lines`); what
+Sténo keeps of it is checked in `crates/khairan-core/src/agents/output.rs`, for every adapter, before
 it reaches the database, the interface, khairan.log or a later prompt. The formats themselves are
 not versioned (each CLI's own, see [docs/adapters.md](adapters.md)): unknown fields and events are
 ignored, and a line that is not JSON is skipped where JSON is expected.
@@ -3132,7 +3132,7 @@ moments per summary (table above) also caps the sources: at most 20 items of a s
 
 ### Correlation references
 
-The `refs` of the JSON block that ends a correlation (`crates/steno-core/src/correlate.rs`), saved as
+The `refs` of the JSON block that ends a correlation (`crates/khairan-core/src/correlate.rs`), saved as
 the summary's references (`report_refs`): at most 200, the first ones. `kind` and `ref` on a single
 line, at most 200 characters, `title` 300 and `note` 600, the limits of a `.steno` file's references
 (cut beyond, ending with `…`; an empty `title` or `note` is none). `url` is kept when it is an http
@@ -3145,7 +3145,7 @@ not decode gives no reference.
 ### Update metadata
 
 The description of the latest release, read from GitHub's API when checking for updates
-(`crates/steno-core/src/updates/mod.rs`): that of `GetSteno/Steno`, or of `NakileSolutions/Steno`
+(`crates/khairan-core/src/updates/mod.rs`): that of `GetSteno/Steno`, or of `NakileSolutions/Steno`
 (where versions up to 1.0.1 were published, `docs/decisions.md` D-010) while the former has none;
 only a strict `vX.Y.Z` tag is offered. What the interface is given (`UpdateStatus`): `url`, the
 release page, only when it is an https link of at most 500 bytes that passes the link check and
@@ -3157,7 +3157,7 @@ multi-line text cut at 20,000 characters (`null` when empty); `published_at` onl
 ### MCP requests
 
 The JSON-RPC 2.0 messages of the MCP client of the user's agent, one per line on the standard input
-of `steno mcp` (`crates/steno-cli/src/mcp.rs`, read with `steno_core::read_bounded_line`). A line of
+of `steno mcp` (`crates/khairan-cli/src/mcp.rs`, read with `steno_core::read_bounded_line`). A line of
 more than 1 MB (1,048,576 bytes) is answered with the error `-32600` and `id` `null`, and the next
 line is read; a line that is not JSON in UTF-8 is answered with `-32700`. A batch (a JSON array) is
 answered with a single `-32600` error and `id` `null`: MCP 2025-06-18 has no batches. A response from
@@ -3250,7 +3250,7 @@ deleted or is confidential, nor anything it holds (accepted: `SECURITY.md`).
 The read-only policy reaches the agent's hook in three steps, each read with a bound.
 
 **The user's `policy.toml`** (in the data folder, optional), which adjusts `agent/policy.toml`
-(`crates/steno-core/src/policy/mod.rs`, `PolicyFile::load`, read before each agent run): at most
+(`crates/khairan-core/src/policy/mod.rs`, `PolicyFile::load`, read before each agent run): at most
 256 KB, read with `inbound::bytes` whatever size the file system reports, UTF-8 TOML. Refused as a
 whole, the built-in policy then applying, with a line in khairan.log giving the reason: a file over
 256 KB or not in UTF-8; invalid TOML; an unknown key (unlike most inputs: a typo must never leave a
@@ -3271,7 +3271,7 @@ at most 8 MB. Unknown fields are ignored (it is written by the same Sténo). A f
 over 8 MB or not valid JSON refuses the tool call (exit code 2).
 
 **The tool call** the agent's CLI writes on the hook's standard input
-(`crates/steno-core/src/policy/hook.rs`): at most 4 MB, read with `inbound::bytes`; over it, or
+(`crates/khairan-core/src/policy/hook.rs`): at most 4 MB, read with `inbound::bytes`; over it, or
 unreadable, the call is refused. Bytes that are not UTF-8 are replaced by U+FFFD, then the call must
 be a JSON object; anything else is refused. When in doubt, the hook refuses: an internal error or a
 panic is a refusal too.

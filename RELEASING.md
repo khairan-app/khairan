@@ -98,7 +98,7 @@ public API, every 6 hours) and offer to install it:
    ```
    The script builds the tagged `steno` CLI and plays a made-up scenario with it (sample
    meeting, confidential meeting, project, settings, `.steno` export); the result goes to
-   `fixtures/data-folders/v0.5.0/`. `crates/steno-cli/tests/data_folders.rs` opens every such
+   `fixtures/data-folders/v0.5.0/`. `crates/khairan-cli/tests/data_folders.rs` opens every such
    folder with the current core, so a later change that loses data written by this version
    fails CI. A folder is never regenerated: it stands for what that version's users have on
    disk.
@@ -155,7 +155,7 @@ Anyone can check a package, or the release's `install.sh`, against the signed ch
 before installing anything; `release-signers` comes from `main`):
 
 ```sh
-ssh-keygen -Y verify -f crates/steno-core/release-signers -I contact@getsteno.app \
+ssh-keygen -Y verify -f crates/khairan-core/release-signers -I contact@getsteno.app \
   -n steno-release -s SHA256SUMS.sig < SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
@@ -192,8 +192,8 @@ built in `NakileSolutions/Steno` (D-010): give that repository to `--repo` and `
   The release notes name what a version deprecates.
 - Tags are signed with the SSH release key. The real checks are the **Release** workflow
   (keys read from `main`, tagged commit on `main`) and the app (keys compiled in, tag on
-  `main`): `git verify-tag` against `crates/steno-core/release-signers` in the workflow, and
-  the app's own SSH signature verifier (Rust, `crates/steno-core/src/updates/sshsig.rs`, no
+  `main`): `git verify-tag` against `crates/khairan-core/release-signers` in the workflow, and
+  the app's own SSH signature verifier (Rust, `crates/khairan-core/src/updates/sshsig.rs`, no
   `ssh-keygen`). The tag ruleset
   (`.github/rulesets/tags.json`) only stops tags from being created, moved or deleted by
   anyone but administrators; it does not require signatures, which those checks verify. To change keys: first release, signed with the old
