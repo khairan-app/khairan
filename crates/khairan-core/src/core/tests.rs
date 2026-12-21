@@ -87,7 +87,7 @@ async fn agent_detection_errors_follow_the_language() {
 #[tokio::test]
 async fn shutdown_and_wait_drains_in_flight_work() {
     let dir = tempfile::tempdir().unwrap();
-    let core = Core::new(Db::open(&dir.path().join("steno.db")).unwrap(), Default::default()).unwrap();
+    let core = Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), Default::default()).unwrap();
     core.start_background();
     let (saw_shutdown, shutdown_seen) = tokio::sync::oneshot::channel();
     let (release, released) = tokio::sync::oneshot::channel::<()>();
@@ -165,7 +165,7 @@ async fn live_meeting_closed_only_without_another_process() {
 #[tokio::test]
 async fn control_commands_from_another_process_are_forwarded() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     let app = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     let cli = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     // Without the app, the CLI runs the command itself.
@@ -193,7 +193,7 @@ async fn control_commands_from_another_process_are_forwarded() {
 #[tokio::test]
 async fn settings_saved_by_another_process_are_reloaded() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     let app = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     let cli = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     assert!(!app.inner.reload_settings_if_changed().unwrap());
@@ -213,7 +213,7 @@ async fn settings_saved_by_another_process_are_reloaded() {
 #[tokio::test]
 async fn own_save_and_import_emit_settings_changed() {
     let dir = tempfile::tempdir().unwrap();
-    let app = Core::new(Db::open(&dir.path().join("steno.db")).unwrap(), Default::default()).unwrap();
+    let app = Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), Default::default()).unwrap();
     let mut rx = app.subscribe();
     let mut s = app.settings();
     s.audio.shortcuts.toggle = "Ctrl+Alt+L".into();
@@ -236,7 +236,7 @@ async fn own_save_and_import_emit_settings_changed() {
 #[tokio::test]
 async fn a_second_core_leaves_the_job_queue_to_the_heartbeat_owner() {
     let dir = tempfile::tempdir().unwrap();
-    let core = Core::new(Db::open(&dir.path().join("steno.db")).unwrap(), Default::default()).unwrap();
+    let core = Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), Default::default()).unwrap();
     let db = core.db();
     let running = db.enqueue_job(JobKind::Export, Some("m-elsewhere"), &serde_json::json!({})).unwrap();
     assert_eq!(db.claim_job(&[JobKind::Export]).unwrap().map(|j| j.id), Some(running), "claimed by the app");
@@ -398,7 +398,7 @@ async fn sidecar_exit_fails_pending_requests() {
     core.shutdown();
 }
 
-/// `steno-app --toggle` on a cold start waits for the live session: it is not started until
+/// `khairan-app --toggle` on a cold start waits for the live session: it is not started until
 /// the background tasks give it a handle.
 #[tokio::test]
 async fn live_session_started_once_the_background_tasks_run() {

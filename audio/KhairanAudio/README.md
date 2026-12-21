@@ -1,4 +1,4 @@
-# steno-audio — Khairan's audio sidecar
+# khairan-audio — Khairan's audio sidecar
 
 Swift binary launched by the Khairan core. It only turns audio into text:
 
@@ -45,9 +45,9 @@ from Hugging Face, via FluidAudio).
 
 ```sh
 cd audio/KhairanAudio
-swift build -c release            # binary: .build/release/steno-audio
+swift build -c release            # binary: .build/release/khairan-audio
 swift test                        # hardware-free tests (protocol, vocabulary, segmenter…)
-.build/release/steno-audio --prefetch-models   # downloads and compiles the models (≈ 1 GB)
+.build/release/khairan-audio --prefetch-models   # downloads and compiles the models (≈ 1 GB)
 ```
 
 `Package.swift` embeds `Info.plist` into the binary (`__TEXT,__info_plist` section) so that the
@@ -155,27 +155,27 @@ Tauri expects the binary suffixed with the target triple:
 cd audio/KhairanAudio
 swift build -c release --arch arm64
 mkdir -p ../../app/src-tauri/binaries
-cp .build/arm64-apple-macosx/release/steno-audio \
-   ../../app/src-tauri/binaries/steno-audio-aarch64-apple-darwin
+cp .build/arm64-apple-macosx/release/khairan-audio \
+   ../../app/src-tauri/binaries/khairan-audio-aarch64-apple-darwin
 ```
 
 In `app/src-tauri/tauri.conf.json`:
 
 ```json
-{ "bundle": { "externalBin": ["binaries/steno-audio"] } }
+{ "bundle": { "externalBin": ["binaries/khairan-audio"] } }
 ```
 
-Tauri then copies the binary to `Khairan.app/Contents/MacOS/steno-audio` and signs it with the app
+Tauri then copies the binary to `Khairan.app/Contents/MacOS/khairan-audio` and signs it with the app
 (ad hoc signing is enough). On the Rust side, the app picks the program (`sidecar_spec` in
 `app/src-tauri/src/lib.rs`): the command in `KHAIRAN_SIDECAR` if set (development, e.g.
-`steno replay <file.jsonl>`), otherwise `steno-audio` next to the app's executable
-(`Contents/MacOS`), otherwise `steno-audio` from the `PATH`. The core starts it as a Tokio child
+`steno replay <file.jsonl>`), otherwise `khairan-audio` next to the app's executable
+(`Contents/MacOS`), otherwise `khairan-audio` from the `PATH`. The core starts it as a Tokio child
 process (`SidecarProcess::spawn` in `crates/khairan-core/src/sidecar.rs`, through
 `paths::async_command`), writes commands to stdin and reads stdout line by line; stderr is copied
 into `khairan.log`. Closing stdin (or sending `{"cmd":"shutdown"}`) stops the sidecar cleanly.
 
 The post-meeting jobs (`diarize`, `retranscribe`, `transcribe_file`) run in a short-lived child of
-the sidecar, `steno-audio --job` (`JobProcess.swift`): the sidecar hands it the command line (and
+the sidecar, `khairan-audio --job` (`JobProcess.swift`): the sidecar hands it the command line (and
 `cancel_file`), copies its messages to its own stdout unchanged, and answers the job's error itself
 if the child dies without answering. The memory of the models (up to 1.6 GB) goes back to the
 system when the child exits; freed in a long-lived process, macOS's allocator kept most of it
@@ -222,20 +222,20 @@ Steps 1 to 7 target Teams; **S1-bis** repeats them with Slack and Zoom.
 2. Start a Teams call (meeting with a colleague, or Paramètres › Appareils › « Passer un appel
    test » (Settings › Devices › "Make a test call")). Speak and have the other participant speak.
 3. Identify Teams' audio processes:
-   `.build/release/steno-audio --list-audio-processes`
+   `.build/release/khairan-audio --list-audio-processes`
    → note the bundles marked `teams` in the « app » column and check that no other process (e.g.
    `com.apple.WebKit.GPU`, Edge WebView helper) plays the call audio without being identified.
 4. From the terminal (the terminal must be authorized for the microphone and system audio):
-   `.build/release/steno-audio --spike-record 60 ~/Desktop/s1`
+   `.build/release/khairan-audio --spike-record 60 ~/Desktop/s1`
    → the « moi » ("me") and « eux » ("them") levels are shown every second; at the end, open
    `~/Desktop/s1/me.wav` and `them.wav` in QuickTime: both tracks must be audible,
    separate, and the echo of « eux » almost absent from `me.wav` (AEC).
 5. During recording, unplug then replug the headset: stderr must report
    « micro reparti » ("microphone restarted") within 5 s.
 6. **Decisive criterion**: redo step 4 from an **empty Tauri app** that launches the sidecar with
-   the same arguments (`sidecar("steno-audio").args(["--spike-record","60","/tmp/s1"])`), after
+   the same arguments (`sidecar("khairan-audio").args(["--spike-record","60","/tmp/s1"])`), after
    **revoking** the terminal's authorization. Check that the system prompts name the app, that
-   both WAVs are audible, and that System Settings lists the app (not `steno-audio`).
+   both WAVs are audible, and that System Settings lists the app (not `khairan-audio`).
 7. If `them.wav` is silent while Teams is playing sound: retry with
    `KHAIRAN_TAP_MODE=global` (global tap); if that works, the audio goes through an unidentified
    process (step 3) → note its bundle in `docs/spikes.md`.
@@ -245,7 +245,7 @@ Steps 1 to 7 target Teams; **S1-bis** repeats them with Slack and Zoom.
 Goal: check the device list, microphone selection, switching microphones while listening and
 the fallback when AirPods are connected then disconnected.
 
-1. `.build/release/steno-audio --list-devices` without then with the AirPods connected: note the UIDs
+1. `.build/release/khairan-audio --list-devices` without then with the AirPods connected: note the UIDs
    of the built-in microphone and of the AirPods; check `transport` (`builtin`, `bluetooth`), the
    default, and that no private aggregate appears in the first two lists. Redo during a capture
    (`--spike-record` in another terminal): the `Khairan-Tap` aggregate and AVAudioEngine's
@@ -255,7 +255,7 @@ the fallback when AirPods are connected then disconnected.
 
    ```sh
    mkfifo /tmp/khairan-in
-   .build/release/steno-audio < /tmp/khairan-in > /tmp/khairan-out.jsonl &
+   .build/release/khairan-audio < /tmp/khairan-in > /tmp/khairan-out.jsonl &
    exec 3>/tmp/khairan-in            # keeps the pipe open
    tail -f /tmp/khairan-out.jsonl    # in another terminal
    echo '{"cmd":"start","keep_audio":true,"audio_dir":"/tmp/s1-ter","input_device":"BuiltInMicrophoneDevice"}' >&3
@@ -294,12 +294,12 @@ Goal: check call detection, title and capture for each app, with the bundle pref
 will send in `watch`.
 
 1. For each app (Slack huddle in a channel, Zoom meeting, Google Meet in Chrome and Safari):
-   during the call, `.build/release/steno-audio --list-audio-processes --apps slack,zoom,meet`
+   during the call, `.build/release/khairan-audio --list-audio-processes --apps slack,zoom,meet`
    → note the bundles with `entrée = oui` or `sortie = oui` (input / output = yes) and the
    recognized app (« app » column). A process that plays the call audio with « — » in the app
    column is a missing prefix (or an XPC process outside the process tree, e.g.
    `com.apple.WebKit.GPU` for Safari).
-2. `.build/release/steno-audio --spike-record 60 ~/Desktop/s1-slack --apps slack` (then `zoom`,
+2. `.build/release/khairan-audio --spike-record 60 ~/Desktop/s1-slack --apps slack` (then `zoom`,
    `meet`): the output shows, per app, the processes found, whether the microphone is in use and
    the **title** read through accessibility; `them.wav` must contain the participants and nothing else.
 3. Record in `docs/spikes.md` the real window titles (Slack huddle expanded or collapsed, Zoom in
@@ -315,8 +315,8 @@ will send in `watch`.
 
 Goal: readable French, technical names understood, under one second per sentence.
 
-1. `.build/release/steno-audio --prefetch-models` (first model download).
-2. `.build/release/steno-audio --spike-transcribe ~/Desktop/s1/them.wav`
+1. `.build/release/khairan-audio --prefetch-models` (first model download).
+2. `.build/release/khairan-audio --spike-transcribe ~/Desktop/s1/them.wav`
    then the same on `me.wav`.
 3. Read the output: each sentence with its bounds and transcription time; the final summary
    gives the average time, the maximum and the real-time factor. Criterion: maximum < 1 s.
@@ -336,7 +336,7 @@ Goal: find out right away whether MDM blocks a permission.
    that Micro, « Enregistrement audio du système » (System Audio Recording) (or « Enregistrement
    de l'écran et audio du système », Screen & System Audio Recording) and Accessibilité are
    editable (not greyed out).
-3. Run `printf '{"cmd":"permissions"}\n' | .build/release/steno-audio`: you should see `ready`
+3. Run `printf '{"cmd":"permissions"}\n' | .build/release/khairan-audio`: you should see `ready`
    then two `permissions` messages (microphone `granted`, accessibility `granted` once authorized).
 4. Redo S1 step 4. If tap creation fails, the output says « accès à l'audio système
    refusé » ("system audio access denied") (protocol: `system_audio_denied`). **If a permission is
@@ -354,7 +354,7 @@ Goal: find out right away whether MDM blocks a permission.
   sleep 3
   echo '{"cmd":"diarize","meeting_id":"essai","audio_dir":"/tmp/khairan-essai"}'
   sleep 60
-) | .build/release/steno-audio
+) | .build/release/khairan-audio
 ```
 
 Expected: `ready`, `permissions`, `devices`, `call` at each start or end of a Teams or Slack call,

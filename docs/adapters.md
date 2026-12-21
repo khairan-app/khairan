@@ -13,7 +13,7 @@ CLI options change fast: after every update of an agent, run `steno doctor --liv
 | `gemini` | experimental | never run — TO CHECK | no → connectors greyed out | no (summary replayed) |
 | `opencode` | experimental | never run — TO CHECK | no → connectors greyed out | yes (`--session`) |
 | `custom` | generic | — | no → connectors greyed out | no (summary replayed) |
-| `local` | supported (D-007), **summaries only** | Sténo's own helper `steno-llm` (llama.cpp via `llama-cpp-2` 0.1.161) | no tool at all | no |
+| `local` | supported (D-007), **summaries only** | Sténo's own helper `khairan-llm` (llama.cpp via `llama-cpp-2` 0.1.161) | no tool at all | no |
 
 The checked version is also recorded in the code, as the adapter's `checked_version()`
 (`major.minor`, any patch: `2.1.x` for Claude Code): `steno doctor` warns when the installed CLI
@@ -53,7 +53,7 @@ D-008).
 
 - One **run folder per meeting** (`runs/<meeting>/` in the data folder:
   `~/Library/Application Support/Steno/` on macOS, `~/.local/share/Steno/` on Linux,
-  `$STENO_HOME` when set), stable so that session resume works. The instructions
+  `$KHAIRAN_HOME` when set), stable so that session resume works. The instructions
   (`agent/INSTRUCTIONS.md` + `agent/playbooks/*.md`, completed by the profile) are written there
   in the CLI's format: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or `INSTRUCTIONS.md`.
 - The prompt is sent on **standard input** (no command-line size limit).
@@ -135,7 +135,7 @@ Read-only, in three layers:
    not on the list (`;`, `>`, `$(`… refused), paths outside the ticked repositories, call budget
    (15 live, 30 for correlation). Exit code 2 = refused, reason sent back to the agent; exit
    code 0 with `"permissionDecision": "allow"` on standard output = approved.
-   The hook is the same binary as the app (`Steno.app/Contents/MacOS/steno-app policy-hook …`)
+   The hook is the same binary as the app (`Khairan.app/Contents/MacOS/khairan-app policy-hook …`)
    or the CLI (`steno policy-hook …`).
 
 The hook also refuses `$` outside single quotes and `(` `)` outside quotes; options that run a
@@ -397,7 +397,7 @@ is the answer. No connector.
 A placeholder may be written bare or inside quotes (`--input {prompt_file}`,
 `--input "{prompt_file}"`, `'{model}'`): the program receives the bare value either way. Sténo
 replaces each placeholder by a reference to an environment variable it sets on `sh -c`
-(`STENO_CMD_PROMPT_FILE`, `STENO_CMD_RUN_DIR`, `STENO_CMD_MODEL`, `STENO_CMD_EFFORT`), quoted for
+(`KHAIRAN_CMD_PROMPT_FILE`, `KHAIRAN_CMD_RUN_DIR`, `KHAIRAN_CMD_MODEL`, `KHAIRAN_CMD_EFFORT`), quoted for
 where it stands, so a value is never read as shell code. The prompt itself never goes on the
 command line: it is in `{prompt_file}` or on stdin.
 
@@ -408,14 +408,19 @@ Detection (Settings, `steno doctor`) looks up the command's program: past leadin
 ## Sténo in the user's agent (`steno skill install`)
 
 Outside the adapters, `steno skill install` (or Settings → Agent → "Sténo in your agent")
-copies the skill to `~/.claude/skills/steno` and `~/.agents/skills/steno`, and declares Sténo's
+copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and declares Khairan's
 own read-only MCP server, `<path of steno> mcp`, in the agent CLIs that can do it from the command
 line (`crates/steno-core/src/agents/skill.rs`). A registration that runs another command (a
 former install such as `~/.local/bin/steno` after moving to the `.deb`, a deleted binary) is
 removed, then declared again; one that runs the current CLI, through a link or the `PATH`
 included, is left alone. `steno skill uninstall` undoes it (before uninstalling Sténo, also run by
 `make uninstall`): it removes `SKILL.md` from both skills folders (and the folder if nothing else
-is in it), and the `steno` server, whatever command it runs, with the "Remove" commands below.
+is in it), and the `khairan` server, whatever command it runs, with the "Remove" commands below.
+Both also remove what Sténo 1.x installed under its former name: the `steno` server, and a `steno`
+skill whose `SKILL.md` names itself `steno`. `status` shows an agent that only has the `steno`
+server as not registered, with that server's command as `stale`. A connector list detected with
+`khairan` for the first time gives it the uses ticked for `steno`, and a run that may read notes
+recognises Khairan's server under either name (`reads_notes`).
 
 | Agent | Read the registration | Remove | Declare |
 |---|---|---|---|
@@ -466,12 +471,12 @@ cargo test -p steno-cli --test acceptance   # with the fake `claude` of fixtures
 
 Supported for the summaries in 1.0 (D-007). Sténo's own local AI (#507), for the **summaries
 only** (`summary` tier). Not a CLI: the helper
-`steno-llm` (crate `crates/steno-llm`, binary `steno-llm-runner` in Cargo, installed as
-`steno-llm` next to the app) runs a GGUF model with llama.cpp (Metal on Apple Silicon, CPU with
+`khairan-llm` (crate `crates/khairan-llm`, binary `khairan-llm-runner` in Cargo, installed as
+`khairan-llm` next to the app) runs a GGUF model with llama.cpp (Metal on Apple Silicon, CPU with
 AVX2 on x86-64).
 
 ```
-nice -n 10 steno-llm generate --model <data>/models/llm/<file>.gguf --job -
+nice -n 10 khairan-llm generate --model <data>/models/llm/<file>.gguf --job -
 ```
 
 - Job (JSON, on standard input: no file holds the request): `system` (the instructions, `agent/INSTRUCTIONS.md` as for the other agents),

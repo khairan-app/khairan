@@ -370,9 +370,9 @@ mod tests {
         assert!(app_shortcuts(&db).is_none());
         let p = with_system_info(Permissions::default(), &db);
         assert_eq!(p.global_shortcuts, None);
-        record_app_shortcuts(&db, &AppShortcuts { global: false, command: "/usr/bin/steno-app".into() }).unwrap();
+        record_app_shortcuts(&db, &AppShortcuts { global: false, command: "/usr/bin/khairan-app".into() }).unwrap();
         let p = with_system_info(Permissions::default(), &db);
         assert_eq!(p.global_shortcuts, Some(false));
-        assert_eq!(p.app_command.as_deref(), Some("/usr/bin/steno-app"));
+        assert_eq!(p.app_command.as_deref(), Some("/usr/bin/khairan-app"));
     }
 }

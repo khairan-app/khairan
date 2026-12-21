@@ -40,10 +40,10 @@ describe('end-to-end server ports', () => {
     const values = Object.values(PORTS);
     expect(Object.keys(PORTS).sort()).toEqual(['captures', 'maquette', 'reel', 'slack', 'voix']);
     expect(new Set(values).size).toBe(values.length);
-    expect(parsePorts(process.env.STENO_E2E_PORTS)).toEqual(PORTS);
+    expect(parsePorts(process.env.KHAIRAN_E2E_PORTS)).toEqual(PORTS);
   });
 
-  it('reads ports chosen in STENO_E2E_PORTS, and ignores an incomplete value', () => {
+  it('reads ports chosen in KHAIRAN_E2E_PORTS, and ignores an incomplete value', () => {
     const chosen = { maquette: 5101, reel: 5102, voix: 5103, captures: 5104, slack: 5105 };
     expect(parsePorts(JSON.stringify(chosen))).toEqual(chosen);
     expect(parsePorts(JSON.stringify({ maquette: 5101 }))).toBeUndefined();

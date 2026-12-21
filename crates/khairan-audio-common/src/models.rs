@@ -8,7 +8,7 @@
 //! | Retranscription de fin de réunion (langue imposée : fr, en, es, de) | Canary 180M Flash int8 | ≈ 150 Mo |
 //! | Diarisation | pyannote segmentation 3.0 + 3D-Speaker ERes2Net | ≈ 45 Mo |
 //!
-//! Folder: `STENO_MODELS_DIR`, else `$STENO_HOME/models`, else `models` in Sténo's data folder
+//! Folder: `KHAIRAN_MODELS_DIR`, else `$KHAIRAN_HOME/models`, else `models` in Sténo's data folder
 //! (`~/.local/share/Steno/models` on Linux, `%LOCALAPPDATA%\Steno\models` on Windows).
 //! Les modèles sont téléchargés depuis les publications de sherpa-onnx sur GitHub
 //! (`make install` les télécharge d'avance avec `--prefetch-models`) ; aucun audio ne sort.
@@ -37,21 +37,17 @@ pub const FINAL_LANGUAGES: [&str; 4] = ["fr", "en", "es", "de"];
 pub const ASR_NAME: &str = "parakeet-tdt-v3";
 
 pub fn models_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("STENO_MODELS_DIR")
-        && !d.is_empty()
-    {
+    if let Some(d) = crate::env::var_os("MODELS_DIR") {
         return PathBuf::from(d);
     }
-    if let Ok(h) = std::env::var("STENO_HOME")
-        && !h.is_empty()
-    {
+    if let Some(h) = crate::env::var_os("HOME") {
         return PathBuf::from(h).join("models");
     }
     // The core's data folder (`khairan_core::paths::data_dir`): on Windows the local
     // `%LOCALAPPDATA%`, not the roaming `%APPDATA%` that `dirs::data_dir()` names there (about
     // 700 MB of models must not follow a roaming profile to a server).
     let parent = if cfg!(windows) { dirs::data_local_dir() } else { dirs::data_dir() };
-    parent.unwrap_or_else(|| PathBuf::from(".")).join("Steno").join("models")
+    crate::env::app_dir(&parent.unwrap_or_else(|| PathBuf::from("."))).join("models")
 }
 
 /// Most threads one model uses.
@@ -213,8 +209,8 @@ pub fn ensure(asset: Asset) -> Result<()> {
     if asset.present(&dir) {
         return Ok(());
     }
-    if downloads_disabled(std::env::var_os("STENO_MODELS_OFFLINE").as_deref()) {
-        bail!("{} missing, and model downloads are disabled (STENO_MODELS_OFFLINE=1)", asset.label());
+    if downloads_disabled(crate::env::var_os("MODELS_OFFLINE").as_deref()) {
+        bail!("{} missing, and model downloads are disabled (KHAIRAN_MODELS_OFFLINE=1)", asset.label());
     }
     let _guard = DOWNLOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if asset.present(&dir) {
@@ -234,7 +230,7 @@ pub fn ensure(asset: Asset) -> Result<()> {
     Ok(())
 }
 
-/// Pure decision (tested): `STENO_MODELS_OFFLINE=1` makes a missing model fail at once instead of
+/// Pure decision (tested): `KHAIRAN_MODELS_OFFLINE=1` makes a missing model fail at once instead of
 /// being downloaded (tests, machines without network access).
 fn downloads_disabled(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|v| v == "1")
@@ -810,7 +806,7 @@ impl SpeechModels {
 }
 
 /// A channel's voice detection: Silero when its model is there, energy otherwise
-/// (`STENO_VAD=energy` to force it). It lives on the thread that also writes the meeting's WAV, so
+/// (`KHAIRAN_VAD=energy` to force it). It lives on the thread that also writes the meeting's WAV, so
 /// nothing here downloads or waits for a download.
 #[expect(missing_debug_implementations, reason = "may hold a sherpa-onnx voice detector, which has no Debug")]
 pub enum ChannelVad {
@@ -824,7 +820,7 @@ pub enum ChannelVad {
 
 impl ChannelVad {
     pub fn make() -> ChannelVad {
-        if std::env::var("STENO_VAD").as_deref() == Ok("energy") {
+        if crate::env::var("VAD").as_deref() == Some("energy") {
             return ChannelVad::Energy { vad: Default::default(), waiting_in: None };
         }
         Self::make_in(models_dir())

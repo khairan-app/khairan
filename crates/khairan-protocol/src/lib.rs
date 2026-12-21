@@ -1,5 +1,5 @@
 //! Wire types of the JSON-lines protocol between the core and the audio sidecars
-//! (`docs/contracts.md` §2), shared by `steno-core` (the client) and `steno-audio-linux`
+//! (`docs/contracts.md` §2), shared by `steno-core` (the client) and `khairan-audio-linux`
 //! (a sidecar). The Swift sidecar (`audio/KhairanAudio`) implements the same contract.
 //!
 //! - One JSON object per line, UTF-8, ended by `"\n"`.
@@ -9,7 +9,7 @@
 //! [`SidecarCommand`] and [`SidecarEvent`] are the client's lenient view: unknown fields are
 //! ignored, missing optional fields take their default, and an unknown event type parses as
 //! [`SidecarEvent::Unknown`]. A sidecar validates the commands it receives on its own and
-//! answers `bad_command` (see `steno-audio-common`'s `protocol` module, the Linux sidecar's
+//! answers `bad_command` (see `khairan-audio-common`'s `protocol` module, the Linux sidecar's
 //! protocol handling, whose round-trip tests bind both views).
 
 #![forbid(unsafe_code)]
@@ -45,7 +45,7 @@ pub const DECODED_FILE: &str = "decoded.wav";
 /// Environment variable the core sets on a recording import's sidecar: the absolute path of an
 /// installed `ffmpeg`, found by the core (`paths::resolve_program`). The Linux sidecar sends what its
 /// own decoder cannot read (Opus…) through it; unset, those formats answer `file_unsupported`.
-pub const FFMPEG_ENV: &str = "STENO_FFMPEG";
+pub const FFMPEG_ENV: &str = "KHAIRAN_FFMPEG";
 
 /// Bounds of `start.silence_ms`, inclusive: a sidecar clamps the value into them.
 pub const SILENCE_RANGE: (u32, u32) = (300, 3000);

@@ -1,4 +1,4 @@
-//! `local`: Khairan's own local model (`steno-llm`, llama.cpp), for the summaries only.
+//! `local`: Khairan's own local model (`khairan-llm`, llama.cpp), for the summaries only.
 //!
 //! No tool, no connector, no session, no network: the request goes in, Markdown comes out. The
 //! helper runs as a separate process at a lower priority, so a crash or an out-of-memory error
@@ -43,10 +43,10 @@ impl std::fmt::Display for TooLong {
 
 impl std::error::Error for TooLong {}
 
-/// Generation request written for the helper (`steno-llm generate --job`).
+/// Generation request written for the helper (`khairan-llm generate --job`).
 pub(crate) fn job(system: &str, prompt: &str, json: Option<&JsonOutput>, n_ctx: u32, rewrite: bool) -> serde_json::Value {
     let (mode, max_tokens) = if rewrite {
-        // Plain text with a generous upper cap; `steno-llm` tightens it to the exact input token
+        // Plain text with a generous upper cap; `khairan-llm` tightens it to the exact input token
         // count (`effective_max_tokens`).
         let cap = u32::try_from((prompt.len() / 2).saturating_add(128).clamp(256, 4096)).unwrap_or(4096);
         ("rewrite", cap)
@@ -80,7 +80,7 @@ pub(crate) async fn generate(
     timeout: Duration,
     cancel: CancellationToken,
 ) -> Result<String> {
-    let helper = local_model::helper().context("programme steno-llm introuvable : réinstallez Khairan")?;
+    let helper = local_model::helper().context("programme khairan-llm introuvable : réinstallez Khairan")?;
     if !local_model::installed(m) {
         anyhow::bail!("modèle local non téléchargé : Réglages → Agent IA → Modèle local");
     }
@@ -147,7 +147,7 @@ impl AgentAdapter for Local {
         let helper = local_model::helper();
         let installed = local_model::catalog().1.into_iter().find(local_model::installed);
         let error = if helper.is_none() {
-            Some("programme steno-llm introuvable : réinstallez Khairan".to_string())
+            Some("programme khairan-llm introuvable : réinstallez Khairan".to_string())
         } else if installed.is_none() {
             Some("modèle local non téléchargé : Réglages → Agent IA → Modèle local".to_string())
         } else {

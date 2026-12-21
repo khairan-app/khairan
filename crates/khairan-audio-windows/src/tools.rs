@@ -127,7 +127,7 @@ pub(crate) fn list_calls(apps: &[WatchedApp]) -> i32 {
 }
 
 /// Records `seconds` of the microphone (`me.wav`) and of the apps' sound (`them.wav`, or the
-/// default output with `STENO_TAP_MODE=global`) into `dir`, printing both levels every second.
+/// default output with `KHAIRAN_TAP_MODE=global`) into `dir`, printing both levels every second.
 pub(crate) fn record(seconds: f64, dir: &Path, apps: &[WatchedApp]) -> i32 {
     let _ = wasapi::initialize_mta();
     let (ended_tx, ended_rx) = crossbeam_channel::unbounded();

@@ -276,7 +276,7 @@ mod tests {
             // A WebView2 process whose parent ended: nobody's.
             p(1700, 5555, "msedgewebview2.exe"),
             p(2000, 900, "steno.exe"),
-            p(2001, 2000, "steno-audio.exe"),
+            p(2001, 2000, "khairan-audio.exe"),
         ]
     }
 

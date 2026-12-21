@@ -483,7 +483,7 @@ What it installs: on macOS, `/Applications/Khairan.app` (`APP_DIR=…` to change
 `~/.local/bin/khairan` (`BIN_DIR=…`), then the speech models; on Linux, the Khairan `.deb` package
 (app, CLI, desktop entry), then the speech models (about 700 MB, once). Then launch Khairan and
 run `khairan doctor`. With the `.deb` alone (`apt install`), the models are downloaded at the first
-meeting, which says so and transcribes once they are ready; `steno-audio --prefetch-models`
+meeting, which says so and transcribes once they are ready; `khairan-audio --prefetch-models`
 downloads them beforehand.
 
 To build from source instead (contributors, Intel Macs, other Linux systems), follow the
@@ -506,7 +506,7 @@ how to install it.
    curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
    ```
    Success ends with `✅ Khairan X.Y.Z is installed`. A failed signature check installs nothing.
-   On macOS, an ending with `⚠️  Khairan X.Y.Z is installed, but its audio component (steno-audio) could not start` means recording will not work: run `~/.local/bin/steno doctor`.
+   On macOS, an ending with `⚠️  Khairan X.Y.Z is installed, but its audio component (khairan-audio) could not start` means recording will not work: run `~/.local/bin/steno doctor`.
 3. **Check**:
    ```bash
    ~/.local/bin/steno --version   # macOS (Linux: steno --version)
@@ -545,7 +545,7 @@ open /Applications/Khairan.app
 
 The app is built on your Mac, without an Apple developer account: macOS does not block it
 since it was not downloaded. It is signed with a local certificate created once in your
-keychain ("Steno Local Signing 2"), so that macOS permissions (microphone, system audio…) are
+keychain ("Khairan Local Signing"), so that macOS permissions (microphone, system audio…) are
 kept from one update to the next. At each install, macOS asks to let `codesign` use that key:
 choose "Allow", not "Always Allow" (see `SECURITY.md`). To install it elsewhere:
 `make install APP_DIR=~/Applications`.
@@ -566,7 +566,7 @@ make install     # builds the audio sidecar, the UI and the app, installs into ~
 ```
 
 Launch "Khairan" from your applications. Nothing is installed outside your home folder
-(`~/.local/lib/steno`, `~/.local/share/applications`, `~/.local/bin`); data goes to
+(`~/.local/lib/khairan`, `~/.local/share/applications`, `~/.local/bin`); data goes to
 `~/.local/share/Steno` and models to `~/.local/share/Steno/models`. There is no system
 permission to grant: the microphone and the audio of video-conferencing apps go through your
 session's sound server.
@@ -585,7 +585,7 @@ Linux specifics:
   "Browser" entry. Khairan captures the audio of the call app only, not other apps.
 - **Global shortcuts**: they work under X11, including double presses such as `Alt+Alt`. Under Wayland (Ubuntu's default session), create
   them in Settings › Keyboard › Custom Shortcuts with the commands Khairan shows
-  (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--start [--title=…] [--project=<id>]`, `--stop`). The tray icon menu and the desktop entry also
+  (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--start [--title=…] [--project=<id>]`, `--stop`). The tray icon menu and the desktop entry also
   offer these actions.
 - **Status bar**: under GNOME, Khairan's icon needs the "AppIndicator" extension (installed by
   default on Ubuntu). The icon, white on a dark outline, reads on dark and light panels (KDE
@@ -629,7 +629,7 @@ install the prebuilt version instead, after you confirm (`steno update --install
 from the command line). You can also run the install command above at any time. Later updates
 then use the prebuilt release. Your meetings and settings are kept; on a Mac the app keeps the
 same signing identity, so its permissions too. On Linux, the install script removes the old
-build from `~/.local` (`lib/steno`, `bin/steno`, `bin/steno-app`, the desktop entry), so the
+build from `~/.local` (`lib/khairan`, `bin/steno`, `bin/khairan-app`, the desktop entry), so the
 menu does not show Khairan twice.
 
 **Starting at login**: the first-launch assistant asks whether Khairan opens at login (ticked by
@@ -639,15 +639,15 @@ system entry is `~/Library/LaunchAgents/Steno.plist` on macOS and
 `~/.config/autostart/Steno.desktop` on Linux.
 
 **Uninstalling**: first untick Settings → Profile → At login, which removes that entry (removing
-the app leaves it behind). If you added Khairan to your agent (`steno skill install`, or Settings),
-run `steno skill uninstall`: it removes the skill from `~/.claude/skills/steno` and
-`~/.agents/skills/steno`, and the `steno` MCP server from Claude Code, Codex and Gemini CLI,
+the app leaves it behind). If you added Khairan to your agent (`khairan skill install`, or Settings),
+run `khairan skill uninstall`: it removes the skill from `~/.claude/skills/khairan` and
+`~/.agents/skills/khairan`, and the `khairan` MCP server from Claude Code, Codex and Gemini CLI,
 which would otherwise keep starting a server that is gone (OpenCode: remove it from its
-configuration by hand). Then quit Khairan and remove it: on macOS, `/Applications/Khairan.app` and
-`~/.local/bin/steno`; on Linux, `sudo apt remove steno` for the prebuilt package, or for a build
-from source `~/.local/lib/steno`, `~/.local/bin/steno`, `~/.local/bin/steno-app`,
-`~/.local/share/applications/steno.desktop`, `~/.local/share/mime/packages/steno.xml` and the
-`steno.png` icons in `~/.local/share/icons/hicolor/*/apps/`. From a clone of the sources,
+configuration by hand); the `steno` skill and server of a Sténo 1.x install go too. Then quit Khairan and remove it: on macOS, `/Applications/Khairan.app` and
+`~/.local/bin/khairan` and `~/.local/bin/steno`; on Linux, `sudo apt remove khairan` for the
+prebuilt package, or for a build from source `~/.local/lib/khairan`, `~/.local/bin/khairan`,
+`~/.local/bin/steno`, `~/.local/bin/khairan-app`, `~/.local/share/applications/khairan.desktop`,
+`~/.local/share/mime/packages/khairan.xml` and the `khairan.png` icons in `~/.local/share/icons/hicolor/*/apps/`. From a clone of the sources,
 `make uninstall` does both steps (the skill, then those files). If the app is already gone,
 delete the login entry by hand: `rm ~/Library/LaunchAgents/Steno.plist` (macOS) or
 `rm ~/.config/autostart/Steno.desktop` (Linux). Your meetings, settings and speech models stay in
@@ -659,12 +659,12 @@ you granted stay listed until `tccutil reset All app.getsteno.steno`.
 
 **If Khairan cannot start** (its database cannot be opened: disk full, or a database written by a
 newer version after going back to an older one), it says why in a message, then quits. In the
-latter case your data is intact: install the newer version again rather than deleting `steno.db`. The
-details are in `steno.log`, in `~/Library/Application Support/Steno/logs/` on macOS and
+latter case your data is intact: install the newer version again rather than deleting `khairan.db`. The
+details are in `khairan.log`, in `~/Library/Application Support/Steno/logs/` on macOS and
 `~/.local/share/Steno/logs/` on Linux.
 
-**Logs**: `steno.log` (the app) and `update.log` (updates) are in that `logs/` folder. They stay
-bounded: when a file is over 10 MB, it is renamed to `steno.log.1` (or `update.log.1`), replacing
+**Logs**: `khairan.log` (the app) and `update.log` (updates) are in that `logs/` folder. They stay
+bounded: when a file is over 10 MB, it is renamed to `khairan.log.1` (or `update.log.1`), replacing
 the previous one, at the next start of Khairan (at the next update for `update.log`). A refused
 action is logged without what its message quotes (a title, a label: `«…»`): a refusal that names
 confidential content does not write it there. More detail
@@ -678,7 +678,7 @@ in the log (`RUST_LOG=debug`) and every other environment variable Khairan reads
 | Menu bar (status bar on Linux) | Start / stop listening, in-person meeting, pause, mute mic, latest answers, open Khairan |
 | Window | Today, Notes, Meetings (summary, transcript, requests, notes, context), Projects, Decisions & actions, Live, Settings (Search: ⌘K) · zoom ⌘+ / ⌘− / ⌘0 (Linux: Ctrl) |
 | Voice | "*Hey Khairan, search / check / take a note / summarize / cancel…*", "*Hey Khairan, stop listening*" (French or English; wake word and verbs are configurable) |
-| Shortcuts | ⌃⌥S start/stop · ⌃⌥Space aside (hold) · ⌃⌥N quick note · ⌃⌥M mark this moment in the notes · ⌃⌥D dictate a note (hold) · ⌃⌥J new note (Linux: Ctrl+Alt+…, or `steno-app --toggle / --start / --stop / --aside / --note / --mark / --dictate / --new-note` bound in the desktop settings). Each one is set in Settings › Audio & transcription with a key recorder (Edit, then press the keys): one or two modifiers (⌃ ⌥ ⇧ ⌘) and one other key, or the same modifier pressed twice (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` on macOS), nothing else; two shortcuts cannot share a value. A double press is watched by the audio helper, which only sees that a key is down (never which letters you type), and only while a double press is set: on macOS it needs the Accessibility permission, on Linux it works on X11 sessions only (not Wayland, even with XWayland), and on Windows it needs no permission but a lone Alt tap still opens the focused app's menu bar and a lone Windows tap opens Start. A shortcut that cannot be registered (taken by another app, no longer valid) is reported once by a notification and no longer shown in the menu. You can also dictate straight into an open note with the "Dictate here" button |
+| Shortcuts | ⌃⌥S start/stop · ⌃⌥Space aside (hold) · ⌃⌥N quick note · ⌃⌥M mark this moment in the notes · ⌃⌥D dictate a note (hold) · ⌃⌥J new note (Linux: Ctrl+Alt+…, or `khairan-app --toggle / --start / --stop / --aside / --note / --mark / --dictate / --new-note` bound in the desktop settings). Each one is set in Settings › Audio & transcription with a key recorder (Edit, then press the keys): one or two modifiers (⌃ ⌥ ⇧ ⌘) and one other key, or the same modifier pressed twice (`Alt+Alt`, `Shift+Shift`, `Fn+Fn` on macOS), nothing else; two shortcuts cannot share a value. A double press is watched by the audio helper, which only sees that a key is down (never which letters you type), and only while a double press is set: on macOS it needs the Accessibility permission, on Linux it works on X11 sessions only (not Wayland, even with XWayland), and on Windows it needs no permission but a lone Alt tap still opens the focused app's menu bar and a lone Windows tap opens Start. A shortcut that cannot be registered (taken by another app, no longer valid) is reported once by a notification and no longer shown in the menu. You can also dictate straight into an open note with the "Dictate here" button |
 | CLI | `steno ask "what did we decide about the export?"` · `steno export <id> [--format txt|srt|vtt]` · `steno export <id> --format steno [--transcript] [--password-file <file>] [--out <dir>]` · `steno export-project <id> [--transcript] [--password-file <file>] [--out <dir>]` · `steno import <file>.steno [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <file>.steno --merge-into <meeting id>` · `steno export-selection --meetings <id>… | --projects <id>… --out <dir> [--transcript] [--password-file <file>]` · `steno import <file>.zip [--project <id>] [--confidential] [--update] [--password-file <file>]` · `steno import <recording or transcript> [--title <title>] [--date <date>] [--project <id or name>] [--confidential] [--context <text>]` · `steno import <folder or Granola export.csv> [--project <id or name>] [--confidential]` · `steno meetings delete <id>… [--yes]` · `steno doctor` · `steno mcp` · `steno mcp call <tool>` · `steno listen status | start [--title <title>] [--project <id or name>] | stop` · `steno skill install` · every command: [`docs/cli.md`](docs/cli.md) |
 
 `steno ask` exits with 0 only when it printed an answer: 1 when there is none (agent failure,
@@ -687,7 +687,7 @@ project, local AI only, publishing outside), so `steno ask "…" > answer.md && 
 
 Give your agent read-only access to your notes and meetings: `steno skill install` (or Settings →
 Agent → "Khairan in your agent"). The skill is copied to `~/.claude/skills` and
-`~/.agents/skills`, and the `steno` MCP server is registered in Claude Code, Codex and Gemini CLI;
+`~/.agents/skills`, and the `khairan` MCP server is registered in Claude Code, Codex and Gemini CLI;
 running it again repairs a registration that still points to a former `steno` (after moving from
 `make install` to the `.deb`, for instance). For OpenCode, add a local MCP server that runs
 `steno mcp` to its configuration by hand ([docs/adapters.md](docs/adapters.md)).
@@ -731,8 +731,8 @@ The interface language and the consent message are shared when the file has them
   Sténo's searches, your agent may read any public note while it answers: once a public note with
   text turns confidential or is deleted, a search still running is stopped, and the answers that may quote a
   note are no longer sent to an agent again nor returned by `steno mcp` (you still see them).
-- **Everything is stored locally**: database `~/Library/Application Support/Steno/steno.db` on
-  macOS, `~/.local/share/Steno/steno.db` on Linux (mode 600). No Khairan server, no telemetry,
+- **Everything is stored locally**: database `~/Library/Application Support/Khairan/khairan.db` on
+  macOS, `~/.local/share/Khairan/khairan.db` on Linux (mode 600). No Khairan server, no telemetry,
   no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
   [`docs/files.md`](docs/files.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
@@ -845,14 +845,14 @@ J’utilise Khairan, un assistant de réunion, pour transcrire cette réunion et
 audio/KhairanAudio/   Swift sidecar: Core Audio capture (process tap of the call app,
                      HAL microphone), Silero VAD, Parakeet v3 and Canary ASR (FluidAudio),
                      diarization → JSON lines
-crates/steno-audio-linux/
+crates/khairan-audio-linux/
                      Rust sidecar for Linux, same protocol: PulseAudio / PipeWire capture
                      (call app streams, microphone), WebRTC echo cancellation, Silero VAD,
                      Parakeet v3 and Canary ASR (sherpa-onnx), diarization, EDS calendar
-crates/steno-audio-windows/
+crates/khairan-audio-windows/
                      Rust sidecar for Windows (preview, not run on a real machine yet):
                      WASAPI capture (call app process trees, microphone), same pipeline
-crates/steno-audio-common/
+crates/khairan-audio-common/
                      Rust: the system-independent part of these sidecars (protocol, models,
                      pipeline, filters, echo cancellation, WAV, recording import)
 crates/steno-core/  Rust: SQLite (WAL + FTS5), job queue, wake word, echo filter,
@@ -860,7 +860,7 @@ crates/steno-core/  Rust: SQLite (WAL + FTS5), job queue, wake word, echo filter
 crates/steno-protocol/
                      Rust: wire types of the sidecar protocol, shared by the core and the
                      Linux sidecar
-crates/steno-llm/   local AI helper (`steno-llm`, llama.cpp): writes summaries offline,
+crates/khairan-llm/   local AI helper (`khairan-llm`, llama.cpp): writes summaries offline,
                      the JSON block constrained to its schema
 crates/steno-cli/   `steno` CLI: ask, doctor, init, export, mcp, serve, replay, simulate
 app/src-tauri/       Tauri 2 app (menu bar, notifications, global shortcuts)
@@ -894,7 +894,7 @@ protocol, the database schema): [`docs/contracts.md`, Compatibility](docs/contra
 app is not notarized and macOS would block a downloaded copy. The installer first checks the
 package (its SHA-256 must be in the release's `SHA256SUMS`, signed with the release key once the
 maintainer checked the package's GitHub artifact attestation), then signs it on your Mac with a
-certificate created once in your keychain ("Steno Local Signing 2"), so macOS keeps the
+certificate created once in your keychain ("Khairan Local Signing"), so macOS keeps the
 microphone and system audio permissions across updates (if that certificate cannot be used, it
 signs ad hoc and macOS asks for the permissions again after each update). See [Installation](#installation) and
 [`SECURITY.md`](SECURITY.md).
@@ -912,7 +912,7 @@ agent CLI you already have, or the local AI, which costs nothing. Khairan does n
 environment's API keys to the agent, so it never switches it to API billing unless you allow it.
 
 **Windows?** Not supported yet: the port is in progress. A Windows audio sidecar exists
-(`crates/steno-audio-windows`: WASAPI capture of the call app and the microphone, the same speech
+(`crates/khairan-audio-windows`: WASAPI capture of the call app and the microphone, the same speech
 models, call detection and call titles, echo cancellation) but has not been run on a real
 machine yet. What the port takes, with measurements of the speech models on Windows, is in
 [`docs/spikes.md`, S6](docs/spikes.md#s6--windows-issue-946).

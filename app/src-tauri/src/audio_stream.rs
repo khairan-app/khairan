@@ -69,7 +69,7 @@ mod tests {
         let id = |uri: &str| meeting_id(&Request::builder().uri(uri).body(Vec::new()).unwrap());
         assert_eq!(id("stenoaudio://localhost/2026-03-02-revue-nova"), Some("2026-03-02-revue-nova".into()));
         assert_eq!(id("http://stenoaudio.localhost/m1"), Some("m1".into()));
-        assert_eq!(id("stenoaudio://localhost/../steno.db"), None);
+        assert_eq!(id("stenoaudio://localhost/../khairan.db"), None);
         assert_eq!(id("stenoaudio://localhost/"), None);
         assert_eq!(id("stenoaudio://localhost/a/b"), None);
     }

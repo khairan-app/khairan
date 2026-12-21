@@ -1,7 +1,7 @@
 //! Test support, never installed: starts a fake agent CLI of `fixtures/fake-bin` on Windows.
 //!
 //! The fakes are Python scripts, and Windows only starts programs (`.exe`). The tests copy this
-//! program as `claude.exe`, `agy.exe`, `grok.exe`, `codex.exe` and `steno-llm.exe`
+//! program as `claude.exe`, `agy.exe`, `grok.exe`, `codex.exe` and `khairan-llm.exe`
 //! (`tests/support/fake_bin.rs`); each copy runs the script named after it with the same
 //! arguments, stdin, stdout and stderr, and exits with its exit code. Khairan thus starts the fakes
 //! as it starts the real agents' native `.exe` there, without a `cmd.exe` (`.cmd` wrapper) in

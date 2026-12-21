@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sténo's local signing identity (self-signed certificate in the login keychain).
+# Khairan's local signing identity (self-signed certificate in the login keychain).
 #
 # Without an Apple developer account, the app used to be signed "ad hoc": macOS then identifies
 # the app by the exact hash of the binary, which changes with every build, and asks again for
@@ -8,9 +8,9 @@
 #
 # The certificate is created once, on this Mac, and is only used to sign apps built here
 # (it never leaves the keychain). To remove it: Keychain Access →
-# "Steno Local Signing 2" → Delete.
+# "Khairan Local Signing" → Delete.
 #
-# Trade-off: macOS grants Sténo's permissions to any app with Sténo's identifier signed with
+# Trade-off: macOS grants Khairan's permissions to any app with Khairan's identifier signed with
 # this key. So no program may use the key silently: it is imported without pre-authorizing
 # `codesign` (`-T`), and macOS asks for access to the key at each signing, that is at each
 # install or update. Answer "Allow", never "Always Allow".
@@ -20,26 +20,44 @@
 # deleted, and so are the permissions macOS recorded for its certificate (`tccutil reset`):
 # macOS asks for them once more.
 #
+# The identity of Sténo 1.x ("Steno Local Signing 2", imported without `-T`) signed the app under
+# its former identifier (`app.getsteno.steno`): it is deleted too, without resetting anything.
+#
 # Prints the identity name to use with `codesign -s`, or fails (ad hoc signing then takes
 # over). Messages for the user go to stderr.
 set -eu
-NAME="Steno Local Signing 2"
+NAME="Khairan Local Signing"
 OLD_NAME="Steno Local Signing"
+PREVIOUS_NAME="Steno Local Signing 2"
 BUNDLE_ID="app.khairan.app"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
-# `find-certificate -c` matches a substring: "Steno Local Signing" would also find the new one.
+# `find-certificate -c` matches a substring: "Steno Local Signing" would also find
+# "Steno Local Signing 2".
 has_identity() {
   security find-certificate -a -c "$1" "$KEYCHAIN" 2>/dev/null | grep -q "\"labl\"<blob>=\"$1\""
 }
 
-if has_identity "$OLD_NAME"; then
-  # The exact name: `delete-identity -c` matches a substring as well, so look up the hash.
-  for HASH in $(security find-certificate -a -c "$OLD_NAME" -Z "$KEYCHAIN" 2>/dev/null \
-    | awk -v n="\"labl\"<blob>=\"$OLD_NAME\"" '/^SHA-1 hash:/ { h = $3 } index($0, n) { print h }'); do
+# The exact name: `delete-identity -c` matches a substring as well, so look up the hash.
+delete_identity() {
+  for HASH in $(security find-certificate -a -c "$1" -Z "$KEYCHAIN" 2>/dev/null \
+    | awk -v n="\"labl\"<blob>=\"$1\"" '/^SHA-1 hash:/ { h = $3 } index($0, n) { print h }'); do
     security delete-identity -Z "$HASH" "$KEYCHAIN" >/dev/null 2>&1 \
       || security delete-certificate -Z "$HASH" "$KEYCHAIN" >/dev/null 2>&1 || true
   done
+}
+
+if has_identity "$PREVIOUS_NAME"; then
+  delete_identity "$PREVIOUS_NAME"
+  if has_identity "$PREVIOUS_NAME"; then
+    echo "Could not delete Sténo's former \"$PREVIOUS_NAME\" identity: delete it in Keychain Access." >&2
+  else
+    echo "Sténo's former signing identity \"$PREVIOUS_NAME\" deleted (Khairan has its own)." >&2
+  fi
+fi
+
+if has_identity "$OLD_NAME"; then
+  delete_identity "$OLD_NAME"
   if has_identity "$OLD_NAME"; then
     echo "Could not delete the old \"$OLD_NAME\" identity: delete it in Keychain Access." >&2
   else
@@ -48,9 +66,9 @@ if has_identity "$OLD_NAME"; then
   # Permissions recorded for the old certificate: an app signed with the old key would still
   # get them. macOS asks again for the microphone, system audio, calendars and accessibility.
   if tccutil reset All "$BUNDLE_ID" >/dev/null 2>&1; then
-    echo "macOS permissions of Sténo reset: grant them again at the next launch." >&2
+    echo "macOS permissions of Khairan reset: grant them again at the next launch." >&2
   else
-    echo "Could not reset Sténo's macOS permissions: run \`tccutil reset All $BUNDLE_ID\`." >&2
+    echo "Could not reset Khairan's macOS permissions: run \`tccutil reset All $BUNDLE_ID\`." >&2
   fi
 fi
 

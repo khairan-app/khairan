@@ -4,8 +4,8 @@
 //!
 //! Active seulement quand la sortie par défaut n'est pas un casque : sans écho à retirer, AEC3
 //! atténue le micro pendant ses premières secondes de convergence chaque fois que les
-//! participants parlent (mesuré : début de phrase perdu). `STENO_AEC=1` force l'activation,
-//! `STENO_AEC=0` la désactive. Absente en présentiel (rien n'est joué, et le traitement
+//! participants parlent (mesuré : début de phrase perdu). `KHAIRAN_AEC=1` force l'activation,
+//! `KHAIRAN_AEC=0` la désactive. Absente en présentiel (rien n'est joué, et le traitement
 //! atténuerait les personnes éloignées du micro).
 
 #[cfg(all(feature = "aec", target_os = "linux"))]
@@ -150,11 +150,11 @@ mod imp {
 
 pub use imp::EchoCanceller3;
 
-/// Choix forcé par `STENO_AEC` (`Some(true)` / `Some(false)`), `None` = automatique.
+/// Choix forcé par `KHAIRAN_AEC` (ou `STENO_AEC`) (`Some(true)` / `Some(false)`), `None` = automatique.
 pub fn forced_by_env() -> Option<bool> {
-    match std::env::var("STENO_AEC").as_deref() {
-        Ok("0") => Some(false),
-        Ok("1") => Some(true),
+    match crate::env::var("AEC").as_deref() {
+        Some("0") => Some(false),
+        Some("1") => Some(true),
         _ => None,
     }
 }

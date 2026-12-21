@@ -115,7 +115,7 @@ pub fn run<S: ClipSource>(
             Ok(raw) => {
                 let raw = raw.trim();
                 if !usable(raw, item.t1 - item.t0) {
-                    // The words stay out of steno.log: only the debug level prints them.
+                    // The words stay out of khairan.log: only the debug level prints them.
                     crate::log::info(&doubtful_line(item.id, raw, item.t1 - item.t0));
                     crate::log::debug(&format!(
                         "retranscription: doubtful text of sentence {} « {} »",
@@ -176,7 +176,7 @@ pub fn turns(raw: &[RawSpeakerTurn], merge_gap: f64) -> Vec<Turn> {
 }
 
 /// INFO line for a sentence kept because its re-transcription looks doubtful: id, length and
-/// duration, never the words (steno.log ends up in bug reports).
+/// duration, never the words (khairan.log ends up in bug reports).
 fn doubtful_line(id: i64, raw: &str, duration: f64) -> String {
     format!("retranscription: sentence {id} kept (doubtful text, {} chars, {duration:.1} s)", raw.chars().count())
 }

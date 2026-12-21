@@ -91,7 +91,7 @@ body:
     attributes:
       label: Logs
       description: |
-        The output of `steno doctor`, and the relevant lines of `steno.log`: in
+        The output of `steno doctor`, and the relevant lines of `khairan.log`: in
         `~/Library/Application Support/Steno/logs/` on macOS, `~/.local/share/Steno/logs/` on Linux.
         Read them before pasting: log lines can hold meeting titles, names or paths. Replace any
         real data with made-up values.

@@ -3,7 +3,7 @@ import XCTest
 @testable import KhairanAudioKit
 
 /// Post-meeting jobs run in a child process (issue #1002). `/bin/sh` scripts stand in for
-/// `steno-audio --job`: they read the command lines and write protocol lines.
+/// `khairan-audio --job`: they read the command lines and write protocol lines.
 final class JobProcessTests: XCTestCase {
     private var dir: URL!
 

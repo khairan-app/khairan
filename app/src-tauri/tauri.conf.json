@@ -80,8 +80,8 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/steno-audio",
-      "binaries/steno-llm"
+      "binaries/khairan-audio",
+      "binaries/khairan-llm"
     ],
     "resources": [],
     "fileAssociations": [
@@ -105,7 +105,7 @@
         "Resources/fr.lproj/InfoPlist.strings": "macos/fr.lproj/InfoPlist.strings"
       },
       "signingIdentity": "-",
-      "entitlements": "macos/Steno.entitlements"
+      "entitlements": "macos/Khairan.entitlements"
     },
     "copyright": "© 2026 The Khairan contributors — MIT License",
     "publisher": "The Khairan contributors <contact@khairan.app>",
@@ -123,12 +123,20 @@
           "gstreamer1.0-plugins-good"
         ],
         "section": "utils",
-        "desktopTemplate": "../../packaging/linux/steno-deb.desktop",
+        "conflicts": [
+          "steno"
+        ],
+        "replaces": [
+          "steno"
+        ],
+        "desktopTemplate": "../../packaging/linux/khairan-deb.desktop",
         "files": {
           "/usr/bin/khairan": "../../target/release/khairan",
-          "/usr/share/mime/packages/steno.xml": "../../packaging/linux/steno-mime.xml",
-          "/usr/share/doc/steno/copyright": "../../LICENSE",
-          "/usr/share/doc/steno/NOTICE.md": "../../NOTICE.md"
+          "/usr/bin/steno": "../../packaging/linux/steno",
+          "/usr/bin/steno-app": "../../packaging/linux/steno-app",
+          "/usr/share/mime/packages/khairan.xml": "../../packaging/linux/khairan-mime.xml",
+          "/usr/share/doc/khairan/copyright": "../../LICENSE",
+          "/usr/share/doc/khairan/NOTICE.md": "../../NOTICE.md"
         }
       }
     },

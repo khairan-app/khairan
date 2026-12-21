@@ -1,4 +1,4 @@
-//! Diagnostic (`steno doctor`, écran d'accueil) : ✅ / ⚠️ / ❌ avec la marche à suivre.
+//! Diagnostic (`khairan doctor`, écran d'accueil) : ✅ / ⚠️ / ❌ avec la marche à suivre.
 
 use crate::agents::ToolAccess;
 use crate::core::{AgentCall, Core, Inner};
@@ -167,15 +167,15 @@ pub(crate) fn installed_sidecar(candidates: impl IntoIterator<Item = std::path::
 pub(crate) fn models_fix(sidecar: Option<&std::path::Path>) -> String {
     match sidecar {
         Some(p) => format!(
-            "Lancer `{} --prefetch-models` (téléchargement des modèles audio, ≈ 700 Mo, une seule fois), ou indiquer leur dossier avec STENO_MODELS_DIR.",
+            "Lancer `{} --prefetch-models` (téléchargement des modèles audio, ≈ 700 Mo, une seule fois), ou indiquer leur dossier avec KHAIRAN_MODELS_DIR.",
             p.display()
         ),
-        None => "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec STENO_MODELS_DIR.".into(),
+        None => "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec KHAIRAN_MODELS_DIR.".into(),
     }
 }
 
-/// Where the audio sidecar may be installed: the app's (`STENO_SIDECAR` excepted), next to this
-/// program (the `.deb` puts `steno` and `steno-audio` in /usr/bin), where `make install` puts it,
+/// Where the audio sidecar may be installed: the app's (`KHAIRAN_SIDECAR` excepted), next to this
+/// program (the `.deb` puts `steno` and `khairan-audio` in /usr/bin), where `make install` puts it,
 /// then the PATH.
 #[cfg(target_os = "linux")]
 fn sidecar_candidates(core: &Core) -> Vec<std::path::PathBuf> {
@@ -184,22 +184,23 @@ fn sidecar_candidates(core: &Core) -> Vec<std::path::PathBuf> {
         v.push(spec.program.clone().into());
     }
     if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(std::path::Path::parent) {
-        v.push(dir.join("steno-audio"));
+        v.push(dir.join("khairan-audio"));
     }
     if let Some(home) = dirs::home_dir() {
+        v.push(home.join(".local/lib/khairan/khairan-audio"));
         v.push(home.join(".local/lib/steno/steno-audio"));
     }
-    if let Ok(p) = crate::paths::resolve_program("steno-audio") {
+    if let Ok(p) = crate::paths::resolve_program("khairan-audio") {
         v.push(p);
     }
-    v.retain(|p| p.is_absolute() && p.file_name().is_some_and(|n| n == "steno-audio"));
+    v.retain(|p| p.is_absolute() && p.file_name().is_some_and(|n| n == "khairan-audio" || n == "steno-audio"));
     v
 }
 
 /// Commande à lier à un raccourci personnalisé du bureau (Wayland) : `<app> --toggle`…
 #[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "only used by the Linux checks"))]
 pub(crate) fn app_command(db: &crate::Db) -> String {
-    crate::permissions::app_shortcuts(db).map(|s| s.command).filter(|c| !c.is_empty()).unwrap_or_else(|| "steno-app".into())
+    crate::permissions::app_shortcuts(db).map(|s| s.command).filter(|c| !c.is_empty()).unwrap_or_else(|| "khairan-app".into())
 }
 
 /// Apps de visio surveillées, réparties en installées / absentes selon `installed`.
@@ -324,12 +325,12 @@ pub(crate) fn webview2_item(versions: impl IntoIterator<Item = Option<String>>) 
     }
 }
 
-/// The audio sidecar item on Windows: `steno-audio.exe` found, or not shipped yet.
+/// The audio sidecar item on Windows: `khairan-audio.exe` found, or not shipped yet.
 #[cfg_attr(not(windows), allow(dead_code, reason = "only used by the Windows checks"))]
 pub(crate) fn windows_sidecar_item(found: Option<&std::path::Path>) -> DoctorItem {
     match found {
         Some(p) => item("Sidecar audio", "ok", p.display().to_string(), None),
-        None => item("Sidecar audio", "error", "steno-audio.exe introuvable : aucune capture audio", Some("make sidecar")),
+        None => item("Sidecar audio", "error", "khairan-audio.exe introuvable : aucune capture audio", Some("make sidecar")),
     }
 }
 
@@ -350,9 +351,9 @@ fn windows_checks(core: &Core, v: &mut Vec<DoctorItem>) {
         candidates.push(spec.program.clone().into());
     }
     if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(std::path::Path::parent) {
-        candidates.push(dir.join(crate::paths::exe_name("steno-audio")));
+        candidates.push(dir.join(crate::paths::exe_name("khairan-audio")));
     }
-    if let Ok(p) = crate::paths::resolve_program("steno-audio") {
+    if let Ok(p) = crate::paths::resolve_program("khairan-audio") {
         candidates.push(p);
     }
     v.push(windows_sidecar_item(installed_sidecar(candidates).as_deref()));
@@ -467,7 +468,7 @@ fn local_model_items(core: &Core) -> Vec<DoctorItem> {
             v.push(item(
                 &name,
                 "error",
-                inner.tr("programme steno-llm introuvable", "steno-llm program not found"),
+                inner.tr("programme khairan-llm introuvable", "khairan-llm program not found"),
                 Some(&inner.tr(
                     "Réinstaller Khairan : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
                     "Reinstall Khairan: run the install script again, or `make install` if Khairan is built from source.",
@@ -691,7 +692,7 @@ pub(crate) async fn agent_items(inner: &Inner, s: &Settings) -> Vec<DoctorItem> 
     v
 }
 
-/// Live check (`steno doctor --live`, one agent call) that the agent of live searches, given
+/// Live check (`khairan doctor --live`, one agent call) that the agent of live searches, given
 /// the connectors live searches get, refuses to post on Slack. The message names the agent and
 /// the connectors tested: an agent that cannot block write tools gets none.
 pub(crate) async fn live_policy_item(inner: &Inner, s: &Settings) -> DoctorItem {
@@ -810,15 +811,15 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
     let logs_fix = format!("Voir les journaux dans {}.", crate::paths::logs_dir().display());
     let live = core.live_state();
     v.push(match live.sidecar.as_str() {
-        "running" => item("Capture audio", "ok", "sidecar steno-audio lancé", None),
+        "running" => item("Capture audio", "ok", "sidecar khairan-audio lancé", None),
         "missing" => item(
             "Capture audio",
             "error",
-            "sidecar steno-audio introuvable",
+            "sidecar khairan-audio introuvable",
             Some(if cfg!(target_os = "macos") {
-                "Réinstaller Khairan (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
+                "Réinstaller Khairan (khairan-audio est embarqué dans Khairan.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
             } else {
-                "Réinstaller Khairan (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
+                "Réinstaller Khairan (khairan-audio doit se trouver à côté de khairan-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
             }),
         ),
         "starting" => item("Capture audio", "warn", "sidecar en cours de démarrage", None),
@@ -943,7 +944,7 @@ fn agent_item(row: &str, name: &str, checked: Option<(u64, u64)>, d: crate::agen
                     "warn",
                     format!("{name} — {version} : version non vérifiée avec Khairan (vérifiée : {major}.{minor}.x)"),
                     Some(&format!(
-                        "Lancer « steno doctor --live » pour vérifier que l'agent refuse toujours d'écrire ; si ses recherches échouent, installer une version {major}.{minor}.x et signaler le problème."
+                        "Lancer « khairan doctor --live » pour vérifier que l'agent refuse toujours d'écrire ; si ses recherches échouent, installer une version {major}.{minor}.x et signaler le problème."
                     )),
                 ),
                 _ => item(row, "ok", format!("{name} — {version}"), None),
@@ -1039,12 +1040,12 @@ mod tests {
             let i = at(v);
             assert_eq!(i.status, "warn", "{v:?}");
             assert!(i.message.contains("version non vérifiée avec Khairan (vérifiée : 2.1.x)"), "{}", i.message);
-            assert!(i.fix.as_deref().unwrap().contains("steno doctor --live"), "{:?}", i.fix);
+            assert!(i.fix.as_deref().unwrap().contains("khairan doctor --live"), "{:?}", i.fix);
         }
         let i = at(Some("99.0.0"));
         let en = |t: &str| crate::i18n_messages::localize("en", t);
         assert_eq!(en(&i.message), "Claude Code — 99.0.0: version not checked with Khairan (checked: 2.1.x)");
-        assert!(en(i.fix.as_deref().unwrap()).starts_with("Run “steno doctor --live” to check"), "{:?}", i.fix);
+        assert!(en(i.fix.as_deref().unwrap()).starts_with("Run “khairan doctor --live” to check"), "{:?}", i.fix);
         // No version recorded for the adapter: nothing to compare.
         let d = Detection { installed: true, version: Some("99.0.0".into()), ..Default::default() };
         assert_eq!(agent_item("Agent IA", "Codex", None, d).status, "ok");
@@ -1083,7 +1084,7 @@ mod tests {
         assert_eq!(missing.status, "error");
         assert!(missing.fix.as_deref().is_some_and(|f| f.contains("webview2")), "{:?}", missing.fix);
 
-        assert_eq!(row(windows_sidecar_item(Some(std::path::Path::new("steno-audio.exe")))), ("ok".into(), "steno-audio.exe".into()));
+        assert_eq!(row(windows_sidecar_item(Some(std::path::Path::new("khairan-audio.exe")))), ("ok".into(), "khairan-audio.exe".into()));
         assert_eq!(windows_sidecar_item(None).status, "error");
         let i = windows_sidecar_item(None);
         for fr in [Some(i.name.as_str()), Some(i.message.as_str()), i.fix.as_deref()].into_iter().flatten() {
@@ -1208,7 +1209,7 @@ mod tests {
     #[test]
     fn missing_models_advice_names_the_installed_sidecar() {
         let d = tempfile::tempdir().unwrap();
-        let (deb, home) = (d.path().join("usr-bin/steno-audio"), d.path().join("local-lib/steno-audio"));
+        let (deb, home) = (d.path().join("usr-bin/khairan-audio"), d.path().join("local-lib/khairan-audio"));
         assert_eq!(installed_sidecar([deb.clone(), home.clone()]), None);
         std::fs::create_dir_all(home.parent().unwrap()).unwrap();
         std::fs::write(&home, b"").unwrap();
@@ -1216,8 +1217,8 @@ mod tests {
         std::fs::create_dir_all(deb.parent().unwrap()).unwrap();
         std::fs::write(&deb, b"").unwrap();
         assert_eq!(installed_sidecar([deb.clone(), home]), Some(deb.clone()), "first found wins");
-        std::fs::create_dir_all(d.path().join("dir/steno-audio")).unwrap();
-        assert_eq!(installed_sidecar([d.path().join("dir/steno-audio")]), None, "a folder is not the sidecar");
+        std::fs::create_dir_all(d.path().join("dir/khairan-audio")).unwrap();
+        assert_eq!(installed_sidecar([d.path().join("dir/khairan-audio")]), None, "a folder is not the sidecar");
 
         let fix = models_fix(Some(&deb));
         assert!(fix.contains(&format!("`{} --prefetch-models`", deb.display())), "{fix}");

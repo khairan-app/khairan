@@ -8,7 +8,7 @@
 //!   tests check their encoder writes exactly these objects; this test parses every line into the
 //!   [`SidecarEvent`] the core expects.
 //!
-//! After a deliberate change to the commands: `STENO_UPDATE_FIXTURES=1 cargo test -p
+//! After a deliberate change to the commands: `KHAIRAN_UPDATE_FIXTURES=1 cargo test -p
 //! steno-protocol --test wire_fixtures`, then run `swift test` on a Mac.
 
 use std::collections::BTreeSet;
@@ -191,13 +191,13 @@ fn every_command_is_in_the_fixture() {
 fn the_commands_fixture_is_up_to_date() {
     let path = fixture("commands.jsonl");
     let expected = command_lines();
-    if std::env::var_os("STENO_UPDATE_FIXTURES").is_some() {
+    if std::env::var_os("KHAIRAN_UPDATE_FIXTURES").is_some() {
         std::fs::write(&path, &expected).unwrap();
     }
     let actual = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         actual == expected,
-        "{} is stale: run `STENO_UPDATE_FIXTURES=1 cargo test -p khairan-protocol --test wire_fixtures`, \
+        "{} is stale: run `KHAIRAN_UPDATE_FIXTURES=1 cargo test -p khairan-protocol --test wire_fixtures`, \
          then `swift test` on a Mac (the Swift sidecar parses every line)",
         path.display()
     );

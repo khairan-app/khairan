@@ -343,7 +343,7 @@ fn asr_loop(
                     on_error(
                         ErrorCode::ModelMissing,
                         format!(
-                            "Modèle de transcription indisponible : {msg}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `steno doctor`."
+                            "Modèle de transcription indisponible : {msg}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`."
                         ),
                         false,
                     );
@@ -359,7 +359,7 @@ fn asr_loop(
                     return waited;
                 }
                 if let Some(why) = hallucination::rejection(&text, heard.confidence, u.duration(), hallucination::rms_db(&u.samples)) {
-                    // The words stay out of steno.log: only the debug level prints them.
+                    // The words stay out of khairan.log: only the debug level prints them.
                     crate::log::info(&rejected_line(channel.as_str(), &text, u.duration(), &why));
                     crate::log::debug(&format!("channel {}: dropped text « {text} »", channel.as_str()));
                     return waited;
@@ -379,7 +379,7 @@ fn asr_loop(
 }
 
 /// INFO line for a sentence the false-sentence filter dropped: channel, length, duration and
-/// reason, never the words (steno.log ends up in bug reports).
+/// reason, never the words (khairan.log ends up in bug reports).
 fn rejected_line(channel: &str, text: &str, duration: f64, why: &str) -> String {
     format!("channel {channel}: sentence dropped ({} chars, {duration:.1} s): {why}", text.chars().count())
 }

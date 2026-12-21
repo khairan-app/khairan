@@ -1,0 +1,3 @@
+#!/bin/sh
+# Sténo 1.x's CLI, kept for the agents whose MCP server still runs `/usr/bin/steno mcp` and for scripts.
+exec /usr/bin/khairan "$@"

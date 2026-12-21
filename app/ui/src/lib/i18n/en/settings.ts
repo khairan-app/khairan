@@ -477,7 +477,7 @@ const en: Record<string, string> = {
   "Un modèle qui tourne sur cet ordinateur rédige les comptes rendus, sans connexion ni abonnement : rien ne sort de l’ordinateur. Il ne répond à aucune question, ne corrèle pas avec le code et ne vérifie pas les actions : ces usages restent à votre agent IA.": "A model running on this computer writes the summaries, with no connection or subscription: nothing leaves the computer. It answers no question, does not correlate with the code and does not check actions: those stay with your AI agent.",
   "Pour l’utiliser : choisissez « IA locale » comme agent par défaut, ou pour l’usage « Compte rendu » dans Modèles et réflexion. Rien n’est téléchargé tant que vous ne le demandez pas.": "To use it: choose “Local AI” as the default agent, or for the “Summary” use in Models and reasoning. Nothing is downloaded until you ask for it.",
   "Cet ordinateur : {m}.": "This computer: {m}.",
-  "Programme steno-llm introuvable : réinstallez Khairan pour utiliser l’IA locale.": "steno-llm program not found: reinstall Khairan to use the local AI.",
+  "Programme khairan-llm introuvable : réinstallez Khairan pour utiliser l’IA locale.": "khairan-llm program not found: reinstall Khairan to use the local AI.",
   "Modèle local utilisé": "Local model used",
   "Téléchargé": "Downloaded",
   "{size} Go à télécharger": "{size} GB to download",

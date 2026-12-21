@@ -9,7 +9,7 @@
 //! An enum has a sample per variant. A type nested in another one is also sampled on its own: its
 //! `bare` shape would otherwise never be written, the list holding it being empty.
 //!
-//! After a deliberate change: `STENO_UPDATE_FIXTURES=1 cargo test -p khairan-core --test
+//! After a deliberate change: `KHAIRAN_UPDATE_FIXTURES=1 cargo test -p khairan-core --test
 //! api_samples`, then update `types.ts`.
 
 #![cfg(test)]
@@ -653,7 +653,7 @@ fn permissions(full: bool) -> Permissions {
         sound_server: full.then(|| "PulseAudio".into()),
         session: full.then(|| "wayland".into()),
         global_shortcuts: full.then_some(false),
-        app_command: full.then(|| "steno-app".into()),
+        app_command: full.then(|| "khairan-app".into()),
     }
 }
 
@@ -1493,14 +1493,14 @@ fn samples() -> Value {
 fn the_api_samples_are_what_the_core_serializes() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/api/samples.json");
     let current = format!("{}\n", serde_json::to_string_pretty(&samples()).unwrap());
-    if std::env::var_os("STENO_UPDATE_FIXTURES").is_some() {
+    if std::env::var_os("KHAIRAN_UPDATE_FIXTURES").is_some() {
         std::fs::write(&path, &current).unwrap();
     }
     // Git may check the file out with CRLF.
     let committed = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     assert!(
         committed == current,
-        "{} is stale: run `STENO_UPDATE_FIXTURES=1 cargo test -p khairan-core --test api_samples`, then update app/ui/src/lib/types.ts",
+        "{} is stale: run `KHAIRAN_UPDATE_FIXTURES=1 cargo test -p khairan-core --test api_samples`, then update app/ui/src/lib/types.ts",
         path.display()
     );
 }

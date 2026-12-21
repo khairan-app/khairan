@@ -11,33 +11,33 @@ import Foundation
 
 public enum KhairanAudioMain {
     static let usage = """
-    steno-audio \(SidecarInfo.version) — sidecar audio de Khairan
+    khairan-audio \(SidecarInfo.version) — sidecar audio de Khairan
 
     Usage :
-      steno-audio                                   mode protocole (JSON lines sur stdin/stdout)
-      steno-audio --spike-record <secondes> <dossier> [--apps teams,slack]
+      khairan-audio                                 mode protocole (JSON lines sur stdin/stdout)
+      khairan-audio --spike-record <secondes> <dossier> [--apps teams,slack]
                                                      enregistre me.wav et them.wav (spike S1)
-      steno-audio --spike-transcribe <fichier.wav>  transcrit un fichier, temps par phrase (spike S2)
-      steno-audio --spike-compare-asr <f.wav>…     compare Parakeet v3 et Canary (français imposé)
-      steno-audio --list-audio-processes [--apps teams,slack]
+      khairan-audio --spike-transcribe <fichier.wav>  transcrit un fichier, temps par phrase (spike S2)
+      khairan-audio --spike-compare-asr <f.wav>…   compare Parakeet v3 et Canary (français imposé)
+      khairan-audio --list-audio-processes [--apps teams,slack]
                                                      liste les processus audio vus par Core Audio
                                                      et l'app reconnue pour chacun
-      steno-audio --list-devices                    liste les micros et sorties avec leur UID
+      khairan-audio --list-devices                  liste les micros et sorties avec leur UID
                                                      (valeurs de input_device / set_input / play)
-      steno-audio --prefetch-models                 télécharge et prépare les modèles (make install)
-      steno-audio --job                             runs one post-meeting job (diarize, retranscribe,
+      khairan-audio --prefetch-models               télécharge et prépare les modèles (make install)
+      khairan-audio --job                           runs one post-meeting job (diarize, retranscribe,
                                                      transcribe_file) read on stdin, then exits; started
                                                      by the protocol mode itself
-      steno-audio --version
+      khairan-audio --version
 
     Apps connues de --apps : \(WatchedApp.catalog.map(\.id).joined(separator: ", ")) (par défaut : teams).
     En mode protocole, la liste des apps vient du cœur (commande watch).
 
     Variables d'environnement :
-      KHAIRAN_TAP_MODE=global   tap sur tout le son du Mac (hors Khairan) au lieu des apps de visio
-      KHAIRAN_VAD=energy        VAD par énergie au lieu de Silero
+      KHAIRAN_TAP_MODE=global tap sur tout le son du Mac (hors Khairan) au lieu des apps de visio
+      KHAIRAN_VAD=energy      VAD par énergie au lieu de Silero
       KHAIRAN_MODELS_DIR=<dir>  dossier des modèles (sinon cache de FluidAudio)
-      KHAIRAN_AUDIO_DEBUG=1     journaux détaillés sur stderr
+      KHAIRAN_AUDIO_DEBUG=1   journaux détaillés sur stderr
     """
 
     public static func run(arguments: [String]) -> Never {
@@ -45,7 +45,7 @@ public enum KhairanAudioMain {
         signal(SIGPIPE, SIG_IGN)
 
         guard #available(macOS 14.2, *) else {
-            fputs("steno-audio nécessite macOS 14.2 ou plus récent (process taps Core Audio).\n", stderr)
+            fputs("khairan-audio nécessite macOS 14.2 ou plus récent (process taps Core Audio).\n", stderr)
             exit(2)
         }
 

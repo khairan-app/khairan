@@ -1,0 +1,3 @@
+#!/bin/sh
+# Sténo 1.x's app command, kept for the desktop shortcuts written with it (`steno-app --toggle`…).
+exec /usr/bin/khairan-app "$@"

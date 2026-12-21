@@ -84,13 +84,13 @@ jobs:
       - name: Rust tests (unit, CLI functional, acceptance with the fake agent, command conformance)
         run: make sidecar-placeholder && cargo test --workspace --locked
       - name: The local AI helper holds no network code
-        # steno-llm (llama.cpp) must never reach the network: no socket, resolver, TLS or curl
+        # khairan-llm (llama.cpp) must never reach the network: no socket, resolver, TLS or curl
         # function, no libssl or libcurl. `cargo test` only builds the crate's test harness: the
         # binary is built here. The self-test first proves the check fails on curl and getent.
         run: |
-          cargo build --locked -p khairan-llm --bin steno-llm-runner
+          cargo build --locked -p khairan-llm --bin khairan-llm-runner
           scripts/check-no-network.sh --self-test
-          scripts/check-no-network.sh target/debug/steno-llm-runner
+          scripts/check-no-network.sh target/debug/khairan-llm-runner
       - name: Search performance (500 meetings)
         run: cargo test -p khairan-core --release --locked --test perf -- --ignored
       - name: e2e tests (mock + real via steno serve)
@@ -238,8 +238,8 @@ jobs:
         run: |
           sudo apt-get install -y desktop-file-utils
           mkdir -p "$RUNNER_TEMP/desktop"
-          sed -e 's|@EXEC@|/usr/lib/steno/steno-app|g' packaging/linux/steno.desktop > "$RUNNER_TEMP/desktop/steno.desktop"
-          sed -e 's|{{exec}}|steno-app|g; s|{{icon}}|steno-app|g' packaging/linux/steno-deb.desktop > "$RUNNER_TEMP/desktop/steno-deb.desktop"
+          sed -e 's|@EXEC@|/usr/lib/khairan/khairan-app|g' packaging/linux/khairan.desktop > "$RUNNER_TEMP/desktop/khairan.desktop"
+          sed -e 's|{{exec}}|khairan-app|g; s|{{icon}}|khairan-app|g' packaging/linux/khairan-deb.desktop > "$RUNNER_TEMP/desktop/khairan-deb.desktop"
           if grep -n -e '@EXEC@' -e '{{' "$RUNNER_TEMP"/desktop/*.desktop; then
             echo "::error::a desktop entry has a placeholder this check does not replace"; exit 1
           fi
@@ -250,15 +250,15 @@ jobs:
       - name: Package installs and its programs start
         run: |
           sudo apt-get install -y ./target/release/bundle/deb/*.deb
-          # Every shared library the app and the sidecar link must be found. `steno-app
+          # Every shared library the app and the sidecar link must be found. `khairan-app
           # --version` loads them all and exits before any window starts (no display needed).
-          if ldd /usr/bin/steno-app /usr/bin/steno-audio | grep 'not found'; then
+          if ldd /usr/bin/khairan-app /usr/bin/khairan-audio | grep 'not found'; then
             echo "::error::a shared library is missing: add its package to tauri.conf.json (deb depends)"; exit 1
           fi
           # License and third-party notices (tauri.conf.json, deb files).
           test -s /usr/share/doc/steno/copyright && test -s /usr/share/doc/steno/NOTICE.md \
             || { echo "::error::the package does not install its license and NOTICE.md"; exit 1; }
-          steno-app --version && steno-audio --version && khairan --help >/dev/null
+          khairan-app --version && khairan-audio --version && khairan --help >/dev/null
       - name: Package metadata (what apt show and software centres display)
         # From tauri.conf.json: publisher (Maintainer), homepage, shortDescription and
         # longDescription (Debian Policy: Maintainer is "Name <e-mail>", lines of at most 80 columns).
@@ -360,7 +360,7 @@ jobs:
           components: clippy
       # Same cache key as the Linux test job (see there): a cache made under another workspace
       # manifest or Cargo configuration is never restored. It keeps the compiled dependencies
-      # and llama.cpp (built by steno-llm's build script), the slowest part of the job.
+      # and llama.cpp (built by khairan-llm's build script), the slowest part of the job.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
@@ -415,9 +415,9 @@ jobs:
   # - the custom command's tests (agents::custom::tests, `sh -c`: the custom command is off on
   #   Windows) are skipped below, and so is the Codex acceptance test (Codex is off there, #967).
   # - the app actually started and used (#968).
-  # - steno-audio-linux: the Linux sidecar, never shipped on Windows, where its manifest has
+  # - khairan-audio-linux: the Linux sidecar, never shipped on Windows, where its manifest has
   #   unused dependencies.
-  # - steno-audio-windows is built and tested, but never against a real device or call (#958).
+  # - khairan-audio-windows is built and tested, but never against a real device or call (#958).
   # The lint job runs cargo-deny for the Windows target too (deny.toml).
   windows:
     name: Shared crates, core, CLI, app and UI (Windows)
@@ -440,7 +440,7 @@ jobs:
         with:
           toolchain: "1.100.1" # exact version, bumped on purpose: CONTRIBUTING.md
           components: clippy
-      # Keeps the compiled dependencies and llama.cpp (built by steno-llm's build script with
+      # Keeps the compiled dependencies and llama.cpp (built by khairan-llm's build script with
       # the runner's CMake, MSVC and LLVM). The speech build's own target folder
       # (target/crt-static, below) is kept with it. The job takes about 24 minutes from a cold
       # cache, 10 from a warm one.
@@ -486,7 +486,7 @@ jobs:
           check-latest: true
           cache: npm
           cache-dependency-path: app/ui/package-lock.json
-      # The build gives app/ui/dist, which steno-app embeds (tauri.conf.json, frontendDist).
+      # The build gives app/ui/dist, which khairan-app embeds (tauri.conf.json, frontendDist).
       - name: UI (dependencies, checks, unit tests, build)
         working-directory: app/ui
         run: npm ci && npm run check && npm run test:unit && npm run build
@@ -600,16 +600,16 @@ jobs:
           "./${SETUP[0]}" /S
           echo "Installed into $DIR:"; ls -l "$DIR"
           echo "Data folder $DATA:"; find "$DATA"
-          for F in steno-app.exe steno-audio.exe steno-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md; do
+          for F in khairan-app.exe khairan-audio.exe khairan-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md; do
             test -f "$DIR/$F" || { echo "::error::$F is missing from the installed app ($DIR)"; exit 1; }
           done
           test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::the install wrote into the data folder ($DATA)"; exit 1; }
-          "$DIR/steno-app.exe" --version
+          "$DIR/khairan-app.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
           # Installing again over it (an update) keeps the folder.
           "./${SETUP[0]}" /S
-          test -f "$DIR/steno-app.exe" && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
+          test -f "$DIR/khairan-app.exe" && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::a second install did not go to $DIR only"; exit 1; }
           # Nothing of Sténo may still run here (`--version` above must exit): a running program
           # keeps its file locked and the uninstaller would leave it.
@@ -625,8 +625,8 @@ jobs:
           fi
           # The uninstaller copies itself elsewhere and returns at once: wait for it.
           "$DIR/uninstall.exe" /S
-          for _ in $(seq 60); do test -f "$DIR/steno-app.exe" || break; sleep 2; done
-          if test -f "$DIR/steno-app.exe"; then
+          for _ in $(seq 60); do test -f "$DIR/khairan-app.exe" || break; sleep 2; done
+          if test -f "$DIR/khairan-app.exe"; then
             echo "Left in $DIR:"; ls -la "$DIR"
             echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(steno|un_|uninstall|au_)' || true
             echo "::error::the silent uninstall left the app in place"; exit 1
@@ -638,8 +638,9 @@ jobs:
   # scripts/install.sh ships with each release to every new user (README): run it for real, as a new
   # user would, against the latest published release, on a fresh Ubuntu 22.04 (the oldest glibc
   # the .deb supports) and Debian 12. A tampered download must fail and install nothing. The
-  # speech models (about 700 MB) are not downloaded: a dpkg diversion keeps steno-audio off
-  # /usr/bin, so the installer skips that step. Its macOS branch is not run here.
+  # speech models (about 700 MB) are not downloaded: a dpkg diversion keeps khairan-audio
+  # (steno-audio in releases before 2.0.0) off /usr/bin, so the installer skips that step. Its
+  # macOS branch is not run here.
   install:
     name: Installer (${{ matrix.image }})
     needs: changes
@@ -657,7 +658,7 @@ jobs:
         shell: bash # with pipefail: `install.sh | tee` fails when install.sh does
     env:
       # Root in the container: apt-get runs without sudo (`env apt-get …`).
-      STENO_SUDO: env
+      KHAIRAN_SUDO: env
       DEBIAN_FRONTEND: noninteractive
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -673,9 +674,11 @@ jobs:
           VERSION=$(curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/releases/latest" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)
           [ -n "$VERSION" ] || { echo "::error::no latest release found"; exit 1; }
-          echo "STENO_TEST_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "KHAIRAN_TEST_VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Keep the speech models out of the run
-        run: dpkg-divert --local --rename --divert /usr/bin/steno-audio.real --add /usr/bin/steno-audio
+        run: |
+          dpkg-divert --local --rename --divert /usr/bin/khairan-audio.real --add /usr/bin/khairan-audio
+          dpkg-divert --local --rename --divert /usr/bin/steno-audio.real --add /usr/bin/steno-audio
       - name: A tampered download is refused and nothing is installed
         run: |
           # A curl that appends one byte to the package it downloads, the release's signed
@@ -691,21 +694,26 @@ jobs:
           done
           SHIM
           chmod +x "$RUNNER_TEMP/tamper/curl"
-          if PATH="$RUNNER_TEMP/tamper:$PATH" sh scripts/install.sh "$STENO_TEST_VERSION" > "$RUNNER_TEMP/tampered.log" 2>&1; then
+          if PATH="$RUNNER_TEMP/tamper:$PATH" sh scripts/install.sh "$KHAIRAN_TEST_VERSION" > "$RUNNER_TEMP/tampered.log" 2>&1; then
             cat "$RUNNER_TEMP/tampered.log"; echo "::error::install.sh installed a tampered package"; exit 1
           fi
           cat "$RUNNER_TEMP/tampered.log"
           grep -q "does not match the signed SHA256SUMS. Nothing was installed." "$RUNNER_TEMP/tampered.log"
-          if dpkg -s steno >/dev/null 2>&1; then echo "::error::the steno package is installed"; exit 1; fi
+          for P in khairan steno; do
+            if dpkg -s "$P" >/dev/null 2>&1; then echo "::error::the $P package is installed"; exit 1; fi
+          done
       - name: install.sh installs the latest release
         run: |
-          sh scripts/install.sh "$STENO_TEST_VERSION" 2>&1 | tee "$RUNNER_TEMP/install.log"
-          grep -q "✅ Khairan $STENO_TEST_VERSION is installed" "$RUNNER_TEMP/install.log"
+          sh scripts/install.sh "$KHAIRAN_TEST_VERSION" 2>&1 | tee "$RUNNER_TEMP/install.log"
+          grep -q "✅ Khairan $KHAIRAN_TEST_VERSION is installed" "$RUNNER_TEMP/install.log"
           # Every shared library the programs link is there (as in the deb job). The released
           # app may not answer --version without a display (older versions start GTK first):
           # its libraries are what this job can check.
-          if ldd /usr/bin/steno-app /usr/bin/steno-audio.real | grep 'not found'; then exit 1; fi
-          (khairan --version || steno --version) && steno-audio.real --version
+          # Releases before 2.0.0 (Sténo) install steno-app and steno-audio.
+          APP=/usr/bin/khairan-app AUDIO=/usr/bin/khairan-audio.real
+          [ -e "$APP" ] || { APP=/usr/bin/steno-app AUDIO=/usr/bin/steno-audio.real; }
+          if ldd "$APP" "$AUDIO" | grep 'not found'; then exit 1; fi
+          (khairan --version || steno --version) && "$AUDIO" --version
 
   # The one check the main ruleset requires (.github/rulesets/main.json, required_status_checks:
   # keep this name in sync with it): it passes only when every job above

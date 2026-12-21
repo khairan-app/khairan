@@ -4177,7 +4177,7 @@ export function createMockBackend(): Backend {
               name: 'Session',
               status: 'warn',
               message: 'Wayland : les raccourcis globaux de Khairan sont indisponibles',
-              fix: 'Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/steno-app --toggle » (démarrer/arrêter l’écoute), « /usr/bin/steno-app --aside » (aparté), « /usr/bin/steno-app --note » (note rapide).',
+              fix: 'Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l’écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (note rapide).',
             },
           ]
         : isWindows
@@ -4194,7 +4194,7 @@ export function createMockBackend(): Backend {
       const items: DoctorItem[] = [
         ...system,
         { name: 'Apps de visio', status: 'ok', message: `Surveillées : ${settings.audio.call_apps.filter((x) => x.enabled).map((x) => x.name).join(', ') || 'aucune'}.`, fix: null },
-        { name: 'Sidecar audio', status: 'ok', message: 'steno-audio 0.1.0, modèle de transcription présent.', fix: null },
+        { name: 'Sidecar audio', status: 'ok', message: 'khairan-audio 0.1.0, modèle de transcription présent.', fix: null },
         { name: 'Agent IA', status: 'ok', message: `${agents.find((x) => x.id === settings.agent.provider)?.name ?? settings.agent.provider} détecté.`, fix: null },
         { name: 'Politique lecture seule', status: 'ok', message: 'Test « poste sur Slack » : refusé comme attendu.', fix: null },
       ];
@@ -4216,7 +4216,7 @@ export function createMockBackend(): Backend {
         sound_server: 'PulseAudio (on PipeWire 1.0.5)',
         session: x11 ? 'x11' : 'wayland',
         global_shortcuts: x11,
-        app_command: '/usr/bin/steno-app',
+        app_command: '/usr/bin/khairan-app',
       };
     },
     request_permission: (a) => {

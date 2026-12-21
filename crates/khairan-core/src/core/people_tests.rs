@@ -222,7 +222,7 @@ fn a_name_seen_most_often_names_the_person() {
 #[test]
 fn the_people_menu_follows_every_change() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     let core = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     let people = |q: &str| -> Vec<(String, String)> {
         core.find_link_targets(q, Some(&[LinkKind::Person]), None, None).unwrap().into_iter().map(|t| (t.target, t.title)).collect()

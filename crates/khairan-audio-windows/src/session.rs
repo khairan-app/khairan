@@ -1,7 +1,7 @@
 //! Capture session on Windows, from `start` to `stop`: the microphone (« me » channel), the
 //! call apps' sound (« them » channel: one process loopback per watched app's root process,
 //! mixed), or the whole output when per-app capture stays silent (`fallback.rs`) or with
-//! `STENO_TAP_MODE=global`. Reopens what Windows ends (device unplugged, app restarted), follows
+//! `KHAIRAN_TAP_MODE=global`. Reopens what Windows ends (device unplugged, app restarted), follows
 //! `set_input` and a chosen microphone that comes back, and turns echo cancellation on or off
 //! with the default output.
 //!
@@ -29,10 +29,10 @@ use crate::messages;
 use crate::stream::{self, DataSink, Ended, Source, Stream};
 use crate::targets::{self, CaptureTarget, ProcEntry, RETRY_DELAY};
 
-/// `STENO_TAP_MODE=global`: everything the default output plays, from the start, instead of
+/// `KHAIRAN_TAP_MODE=global`: everything the default output plays, from the start, instead of
 /// the call apps (the other sidecars' plan B; here also the automatic fallback).
 pub(crate) fn global_mode() -> bool {
-    std::env::var("STENO_TAP_MODE").as_deref() == Ok("global")
+    khairan_audio_common::env::var("TAP_MODE").as_deref() == Some("global")
 }
 
 /// Logged when echo cancellation would be on but this build has none (built without the default
@@ -67,7 +67,7 @@ struct AppCapture {
     watch: SilenceWatch,
 }
 
-/// The whole output's capture: `STENO_TAP_MODE=global`, or the silence fallback.
+/// The whole output's capture: `KHAIRAN_TAP_MODE=global`, or the silence fallback.
 #[derive(Default)]
 struct OutputCapture {
     stream: Option<Stream>,
@@ -133,7 +133,7 @@ impl Session {
         {
             let mut a = lock(&s.apps);
             if global_mode() {
-                log::info("STENO_TAP_MODE=global: capturing everything the default output plays");
+                log::info("KHAIRAN_TAP_MODE=global: capturing everything the default output plays");
                 a.output = Some(OutputCapture::default());
             } else if a.apps.is_empty() {
                 a.waiting = true;
@@ -473,7 +473,7 @@ impl Session {
 /// Echo cancellation at `start`, logged.
 fn initial_aec(headphones: Option<bool>) -> Option<EchoCanceller3> {
     if !aec::wanted(headphones) {
-        log::info("echo cancellation off (headset, or STENO_AEC=0)");
+        log::info("echo cancellation off (headset, or KHAIRAN_AEC=0)");
         return None;
     }
     let canceller = EchoCanceller3::new();

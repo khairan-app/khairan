@@ -29,7 +29,7 @@ fn fixture() -> PathBuf {
 }
 
 /// Set in the child processes started by [`run_in_child`].
-const CHILD_MARKER: &str = "STENO_ACCEPTANCE_CHILD";
+const CHILD_MARKER: &str = "KHAIRAN_ACCEPTANCE_CHILD";
 
 /// The core and the fake agents read their configuration from the environment (data folder,
 /// fake agents in `PATH`, their logs), and changing the environment of a running test binary
@@ -48,7 +48,7 @@ fn run_in_child(test: &str) -> bool {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args([test, "--exact", "--test-threads=1"])
         .env(CHILD_MARKER, "1")
-        .env("STENO_HOME", &home)
+        .env("KHAIRAN_HOME", &home)
         .env("PATH", fake_bin::path())
         .env("FAKE_CLAUDE_LOG", home.join("fake-claude.log"))
         .env("FAKE_CLAUDE_PROMPTS", home.join("fake-claude-prompts.log"))
@@ -56,8 +56,8 @@ fn run_in_child(test: &str) -> bool {
         .env("FAKE_AGY_LOG", home.join("fake-agy.log"))
         .env("FAKE_GROK_LOG", home.join("fake-grok.log"))
         .env("FAKE_CODEX_LOG", home.join("fake-codex.log"))
-        // The local AI helper: the fake one, never a `steno-llm` installed on the machine.
-        .env("STENO_LLM", fake_bin::program("steno-llm"))
+        // The local AI helper: the fake one, never a `khairan-llm` installed on the machine.
+        .env("KHAIRAN_LLM", fake_bin::program("khairan-llm"))
         .env("FAKE_LLM_LOG", home.join("fake-llm.log"))
         .env("FAKE_LLM_HOLD", home.join("fake-llm.hold"))
         // Codex models come from `$CODEX_HOME/config.toml`, never from the real `~/.codex`.
@@ -83,7 +83,7 @@ fn env() -> &'static PathBuf {
     static HOME: OnceLock<PathBuf> = OnceLock::new();
     HOME.get_or_init(|| {
         assert!(std::env::var_os(CHILD_MARKER).is_some(), "the test must start with `if run_in_child(\"<name>\") {{ return; }}`");
-        PathBuf::from(std::env::var_os("STENO_HOME").expect("STENO_HOME set by run_in_child"))
+        PathBuf::from(std::env::var_os("KHAIRAN_HOME").expect("KHAIRAN_HOME set by run_in_child"))
     })
 }
 
@@ -450,7 +450,7 @@ async fn confidential_daily_gets_local_chapters_and_no_suggestion() {
     assert_said_chapters(&c, &id, &["Ouverture", "Verrou de créneau"]);
     assert!(c.list_extract_suggestions(&id).unwrap().is_empty());
     // #1099: sources are kept for a confidential meeting (they point inside it). This only tests the
-    // wiring with the fake `steno-llm`, which emits a moment with an `item`: the real local AI decodes
+    // wiring with the fake `khairan-llm`, which emits a moment with an `item`: the real local AI decodes
     // under a schema without `moments`, so its summaries get no sources (ruling R4).
     let decisions = c.db().decisions(&id).unwrap();
     assert!(decisions[0].source.as_ref().is_some_and(|s| !s.segment_ids.is_empty()), "{decisions:?}");
@@ -688,7 +688,7 @@ async fn local_ai_rewrites_a_confidential_note_in_rewrite_mode() {
         .lines()
         .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
         .find(|j| j["mode"] == "rewrite")
-        .expect("a rewrite run on steno-llm");
+        .expect("a rewrite run on khairan-llm");
     assert!(job["json_schema"].is_null(), "rewrite mode uses plain text, not a JSON grammar");
     assert_eq!(job["_job_on_stdin"].as_bool(), Some(true));
     assert!(job["max_tokens"].as_u64().unwrap() < 3000, "output cap scales with input length");

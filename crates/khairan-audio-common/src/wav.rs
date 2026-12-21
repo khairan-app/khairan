@@ -49,7 +49,7 @@ impl WavWriter {
     /// A new file is readable by the user only: 0600 on Unix. On Windows it keeps the access list
     /// it inherits from its folder, as the core's data folder does (`khairan_core::paths`): under
     /// `%LOCALAPPDATA%` (the user's profile) that is the user, `SYSTEM` and the administrators
-    /// only. A `STENO_HOME` elsewhere gets whatever that folder grants.
+    /// only. A `KHAIRAN_HOME` elsewhere gets whatever that folder grants.
     pub fn create(path: &Path, sample_rate: u32) -> Result<Self> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("création de {}", dir.display()))?;

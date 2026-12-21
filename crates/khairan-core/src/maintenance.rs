@@ -474,7 +474,7 @@ mod tests {
 
     /// A core on a database file, with an empty backups folder (this test thread's own).
     fn core_with_file(dir: &tempfile::TempDir) -> Core {
-        let core = Core::new(Db::open(&dir.path().join("steno.db")).unwrap(), Default::default()).unwrap();
+        let core = Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), Default::default()).unwrap();
         let _ = std::fs::remove_dir_all(crate::paths::backups_dir());
         // A file in its place: left by `backup_failure_does_not_stop_retention_nor_audio_cleanup`.
         let _ = std::fs::remove_file(crate::paths::backups_dir());

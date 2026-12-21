@@ -191,7 +191,7 @@ It takes a few minutes (it also downloads the speech models, about 700 MB).
 
 What the person will see:
 
-- **macOS**: a dialog asking to let `codesign` use the "Steno Local Signing 2" key, asking for
+- **macOS**: a dialog asking to let `codesign` use the "Khairan Local Signing" key, asking for
   the computer's login password. Type it and choose **"Allow"** (not "Always Allow"). It
   installs `/Applications/Steno.app` and the `steno` command in `~/.local/bin`.
 - **Ubuntu / Debian**: the Terminal asks for their password (`sudo`) to install the package.

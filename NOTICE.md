@@ -22,7 +22,7 @@ after conversion to the CoreML format by FluidInference, without any other modif
 
 ### Linux
 
-On Linux, the `steno-audio` sidecar (`crates/steno-audio-linux`) uses the ONNX conversions
+On Linux, the `khairan-audio` sidecar (`crates/khairan-audio-linux`) uses the ONNX conversions
 published by the sherpa-onnx project (downloaded from its GitHub releases, stored in
 `~/.local/share/Steno/models`):
 
@@ -54,7 +54,7 @@ modification.
 | [rusqlite](https://github.com/rusqlite/rusqlite) / SQLite (local database) | MIT / public domain |
 | [calamine](https://github.com/tafia/calamine) (spreadsheet reading) | MIT |
 | [pdf-extract](https://github.com/jrmuizel/pdf-extract) (PDF reading) | MIT |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) / ggml, through [llama-cpp-2](https://github.com/utilityai/llama-cpp-rs) (local AI for the summaries, `steno-llm`) | MIT, MIT / Apache-2.0 |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) / ggml, through [llama-cpp-2](https://github.com/utilityai/llama-cpp-rs) (local AI for the summaries, `khairan-llm`) | MIT, MIT / Apache-2.0 |
 
 ## Agent logos
 

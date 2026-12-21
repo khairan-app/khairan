@@ -581,7 +581,7 @@ async fn api_requires_the_project_settings() {
 #[test]
 fn a_confidential_project_never_has_a_public_meeting() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     let a = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     let b = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     for i in 0..40 {
@@ -1201,8 +1201,8 @@ fn deleting_everything_leaves_no_copy_behind() {
     let found =
         |p: &std::path::Path, needle: &str| std::fs::read(p).is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle.as_bytes()));
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
-    let wal = dir.path().join("steno.db-wal");
+    let path = dir.path().join("khairan.db");
+    let wal = dir.path().join("khairan.db-wal");
     let core = Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
     core.db().insert_meeting(&meeting("verger", 1, None)).unwrap();
     for _ in 0..200 {
@@ -1239,9 +1239,9 @@ fn deleting_everything_leaves_no_copy_behind() {
         .unwrap();
     let logs = crate::paths::logs_dir();
     crate::paths::create_private_dir(&logs.join("old")).unwrap();
-    std::fs::write(logs.join("old").join("steno.log.1"), SENTENCE).unwrap();
+    std::fs::write(logs.join("old").join("khairan.log.1"), SENTENCE).unwrap();
     std::fs::write(logs.join("update.log"), SENTENCE).unwrap();
-    let mut log = std::fs::OpenOptions::new().create(true).append(true).open(logs.join("steno.log")).unwrap();
+    let mut log = std::fs::OpenOptions::new().create(true).append(true).open(logs.join("khairan.log")).unwrap();
     writeln!(log, "scheduled meeting « {SENTENCE} » resumed").unwrap();
     assert!(found(&path, SENTENCE) || found(&wal, SENTENCE));
     assert!(backups.read_dir().unwrap().all(|e| found(&e.unwrap().path(), SENTENCE)));
@@ -1271,7 +1271,7 @@ fn deleting_everything_leaves_no_copy_behind() {
     assert_eq!(std::fs::metadata(logs.join("update.log")).unwrap().len(), 0);
     // The log still being written goes on from its new, empty start.
     writeln!(log, "after").unwrap();
-    assert_eq!(std::fs::read_to_string(logs.join("steno.log")).unwrap(), "after\n");
+    assert_eq!(std::fs::read_to_string(logs.join("khairan.log")).unwrap(), "after\n");
 }
 
 // ------------------------------------------------------------------ what may start again

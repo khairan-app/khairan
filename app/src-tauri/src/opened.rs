@@ -1,9 +1,9 @@
 //! `.steno` files the OS asks Khairan to open: a double-click in the Finder or a file manager,
-//! "Open with Khairan", or `steno-app <file.steno>`.
+//! "Open with Khairan", or `khairan-app <file.steno>`.
 //!
 //! macOS sends them as `file://` URLs (`RunEvent::Opened`, at launch too); Linux passes them as
-//! arguments (`Exec=steno-app %f` in the desktop entry), and so does Windows (the NSIS file
-//! association runs `steno-app.exe "%1"` with a `C:\…` path), to the new process or, through
+//! arguments (`Exec=khairan-app %f` in the desktop entry), and so does Windows (the NSIS file
+//! association runs `khairan-app.exe "%1"` with a `C:\…` path), to the new process or, through
 //! `tauri-plugin-single-instance`, to the one already running. Either way, only the paths of
 //! existing regular `*.steno` files are kept. They wait in [`OpenedFiles`] until the interface
 //! takes them (`take_opened_files`, when its main screen starts and on `steno://opened-files`), so
@@ -146,7 +146,7 @@ mod tests {
         let s = |p: &Path| p.display().to_string();
         let got = from_args(
             &args(&[
-                "steno-app",
+                "khairan-app",
                 "--autostart",
                 &s(&meeting),
                 &s(&other),
@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(got, vec![meeting.clone(), upper]);
         // The program name is never a file to open, even when it is one.
         assert!(from_args(&args(&[&s(&meeting)]), dir.path()).is_empty());
-        assert!(from_args(&args(&["steno-app", "--toggle"]), dir.path()).is_empty());
+        assert!(from_args(&args(&["khairan-app", "--toggle"]), dir.path()).is_empty());
         assert!(from_args(&[], dir.path()).is_empty());
     }
 

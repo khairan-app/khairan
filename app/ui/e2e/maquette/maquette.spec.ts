@@ -1507,9 +1507,9 @@ test.describe('Linux', () => {
     await expect(perms.getByRole('button', { name: 'Réglages du son' }).first()).toBeVisible();
     // Wayland : commandes à lier dans les raccourcis personnalisés de GNOME.
     await expect(page.getByText(/Session Wayland/)).toBeVisible();
-    await expect(page.getByText('/usr/bin/steno-app --toggle')).toBeVisible();
-    await expect(page.getByText('/usr/bin/steno-app --aside')).toBeVisible();
-    await expect(page.getByText('/usr/bin/steno-app --note')).toBeVisible();
+    await expect(page.getByText('/usr/bin/khairan-app --toggle')).toBeVisible();
+    await expect(page.getByText('/usr/bin/khairan-app --aside')).toBeVisible();
+    await expect(page.getByText('/usr/bin/khairan-app --note')).toBeVisible();
     await page.getByRole('button', { name: 'Suivant' }).click();
     await expect(page.getByRole('heading', { name: 'Agent IA' })).toBeVisible();
   });
@@ -1524,18 +1524,18 @@ test.describe('Linux', () => {
     await apps.getByLabel('Programme ou identifiant Flatpak').fill('jitsi-meet, org.jitsi.jitsi-meet');
     await apps.getByRole('button', { name: 'Ajouter', exact: true }).click();
     await expect(apps.getByText('jitsi-meet · org.jitsi.jitsi-meet')).toBeVisible();
-    await expect(page.getByText('/usr/bin/steno-app --toggle')).toBeVisible();
+    await expect(page.getByText('/usr/bin/khairan-app --toggle')).toBeVisible();
 
     await page.goto('/?platform=linux#/settings?section=permissions');
     await expect(page.getByRole('heading', { name: 'Son et raccourcis' })).toBeVisible();
-    await expect(page.getByText('/usr/bin/steno-app --show')).toBeVisible();
+    await expect(page.getByText('/usr/bin/khairan-app --show')).toBeVisible();
   });
 
   test('settings: on X11, Permissions says the global shortcuts work (#418)', async ({ page }) => {
     await page.goto('/?platform=linux&session=x11#/settings?section=permissions');
     await expect(page.getByText(/Les raccourcis globaux de Khairan fonctionnent\./)).toBeVisible();
     await expect(page.getByText(/Raccourcis globaux indisponibles/)).toHaveCount(0);
-    await expect(page.getByText('/usr/bin/steno-app --toggle')).toBeVisible();
+    await expect(page.getByText('/usr/bin/khairan-app --toggle')).toBeVisible();
   });
 });
 

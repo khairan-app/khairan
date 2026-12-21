@@ -6,7 +6,7 @@ post-processing/CLI, Tauri app). Any change goes through an update of this file.
 Contents:
 - [Compatibility](#compatibility): what 1.0 keeps stable, and what stays internal
 1. SQLite schema
-2. `steno-audio` sidecar protocol (JSON lines)
+2. `khairan-audio` sidecar protocol (JSON lines)
 3. `AgentAdapter` trait
 4. Settings (JSON in the database, TOML for import/export)
 5. App API: Tauri commands and events
@@ -41,7 +41,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`steno mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/steno-cli/src/mcp.rs` |
 | `steno` CLI | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `steno settings show`, the files `steno export` writes, the one-line JSON of `steno listen status` (`{"listening", "app_running"}`), the exit codes of `steno listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `steno mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`steno-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `steno listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
+| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `steno listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `steno settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
 | Markdown and note-vault exports (`steno export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
@@ -56,7 +56,7 @@ These may change in any version, without notice or deprecation:
 
 - the HTTP backend (`steno serve`, [§7](#7-http-backend-steno-serve)) and the app API
   ([§5](#5-app-api-tauri-2)): made for Sténo's own interface and tests;
-- the sidecar protocol ([§2](#2-steno-audio-sidecar-protocol)): the sidecars ship with the core;
+- the sidecar protocol ([§2](#2-khairan-audio-sidecar-protocol)): the sidecars ship with the core;
 - the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`steno mcp` reads it
   through the core); read your data through the MCP server, the CLI or the exports instead;
 - the `AgentAdapter` trait ([§3](#3-agentadapter-trait)) and the Rust crates' APIs;
@@ -72,9 +72,12 @@ compatibility as above (`prepare-pr` skill).
 
 ## 1. SQLite schema
 
-File: `~/Library/Application Support/Steno/steno.db` on macOS,
-`~/.local/share/Steno/steno.db` on Linux, `%LOCALAPPDATA%\Steno\steno.db` on Windows (not
-supported yet, #946) (environment variable `STENO_HOME` to change the folder, used by the tests).
+File: `~/Library/Application Support/Khairan/khairan.db` on macOS,
+`~/.local/share/Khairan/khairan.db` on Linux, `%LOCALAPPDATA%\Khairan\khairan.db` on Windows (not
+supported yet, #946) (environment variable `KHAIRAN_HOME` to change the folder, used by the tests).
+A data folder Sténo 1.x created keeps its `Steno` name, and its `steno.db` is renamed `khairan.db`
+(WAL files first, put back if the database itself cannot be renamed) when the app or a CLI command
+that writes opens it; until then `steno.db` is the database, read-only commands included.
 Pragmas at every open: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`.
 File permissions: `0600` (on Windows, the owner-only access list of the data folder: the user, `SYSTEM` and the administrators, protected from the parent folder and inherited by every file inside). Migrations: `crates/steno-core/src/db/migrations/NNN_*.sql`,
 applied by `rusqlite_migration` (`user_version`). A `VACUUM INTO` backup is made before any
@@ -425,14 +428,14 @@ The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` 
 
 ---
 
-## 2. `steno-audio` sidecar protocol
+## 2. `khairan-audio` sidecar protocol
 
 Transport: the sidecar is started by the core; one JSON line per message on stdout
 (sidecar → core) and stdin (core → sidecar), UTF-8, ended by `\n`. The sidecar's logs go to
 **stderr** only. The core ignores unknown fields and unknown types (forward compatibility).
 
 The Rust wire types (messages, payloads, codes, bounds) live in `crates/steno-protocol`, shared by
-the core and the Linux and Windows sidecars; round-trip tests in `crates/steno-audio-common` (the
+the core and the Linux and Windows sidecars; round-trip tests in `crates/khairan-audio-common` (the
 Rust sidecars' protocol handling) check every command and every message against both sides, and
 every line of `fixtures/protocol/commands.jsonl` must parse there. The Swift
 sidecar implements the protocol by hand; golden files bind it to the Rust types:
@@ -700,13 +703,13 @@ delaying the capture (§5).
   Matroska/WebM; anything else (Opus above all, other video codecs' audio) is handed to `ffmpeg`
   when the core found one, and is `file_unsupported` otherwise. The sidecar never looks `ffmpeg`
   up: the core resolves it (`paths::resolve_program`) and passes its absolute path in the
-  environment variable `STENO_FFMPEG` (`FFMPEG_ENV`) of the import's sidecar. Canary 180M Flash
+  environment variable `KHAIRAN_FFMPEG` (`FFMPEG_ENV`) of the import's sidecar. Canary 180M Flash
   transcribes `fr`, `en`, `es` and `de`; other languages use Parakeet.
 - The core removes `audio_dir` when the import ends, and writes its pid in an `owner` file there:
   at the next start, and before each import, the folders of imports whose process is gone (the
   app or the CLI was killed) are removed.
 
-#### Linux sidecar (`crates/steno-audio-linux`)
+#### Linux sidecar (`crates/khairan-audio-linux`)
 
 Same protocol; what differs:
 
@@ -731,7 +734,7 @@ Same protocol; what differs:
 - **`calendar_events`**: Evolution Data Server's local cache
   (`~/.cache/evolution/calendar/*/cache.db`, `~/.local/share/evolution/calendar/*/calendar.ics`)
   and the `.ics` files or addresses listed in `<data folder>/calendars.txt`; recurrences,
-  exceptions and cancellations expanded; `me` from GNOME's online accounts or `STENO_EMAIL`.
+  exceptions and cancellations expanded; `me` from GNOME's online accounts or `KHAIRAN_EMAIL`.
   Recurrence rules read `FREQ` (daily to yearly), `INTERVAL`, `COUNT`, `UNTIL`,
   `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` and `WKST`; a rule with any other part
   (`BYWEEKNO`, `BYYEARDAY`, `BYHOUR`…) or a malformed value lists only its first occurrence (with
@@ -742,7 +745,7 @@ Same protocol; what differs:
 - **`retranscribe`**: Canary 180M Flash, languages `fr`, `en`, `es`, `de`; another language →
   recoverable `retranscribe_failed` (the live text is kept).
 - WebRTC echo cancellation on the microphone (except `room`), reference = the app's captured
-  sound; active only when the default output is not a headset (`STENO_AEC=0|1` to force it).
+  sound; active only when the default output is not a headset (`KHAIRAN_AEC=0|1` to force it).
 - Transcription that falls behind the meeting (slow or busy CPU): above 30 s between the end of an
   utterance and its transcription, a recoverable `asr_failed` says so; at most 120 s of speech
   waits per channel, beyond which the oldest utterances are dropped and a recoverable `asr_failed`
@@ -755,9 +758,9 @@ Same protocol; what differs:
 - A missing voice detection model (Silero) never delays recording: an energy-based detection is
   used until it is downloaded, with the transcription model.
 
-#### Windows sidecar (`crates/steno-audio-windows`)
+#### Windows sidecar (`crates/khairan-audio-windows`)
 
-Same protocol and same shared code as the Linux sidecar (`steno-audio-common`: pipelines,
+Same protocol and same shared code as the Linux sidecar (`khairan-audio-common`: pipelines,
 models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above); what differs:
 
 - **`watch`**: each entry of `bundles` is a prefix (case-insensitive) compared with the
@@ -787,7 +790,7 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   output device for 20 s when no session can be tied to it), the sidecar captures everything
   that output plays instead, for the rest of the session, and sends a recoverable `tap_failed`
   that says so (other apps and notifications are then captured too).
-  `STENO_TAP_MODE=global` does this from the start.
+  `KHAIRAN_TAP_MODE=global` does this from the start.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint, or the default one (followed when
   it changes). A missing chosen microphone: `device_missing` and the default one, back to the
   chosen one when it is plugged in again; a failure: recoverable `device_changed`, retried
@@ -806,7 +809,7 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   `system_audio_denied` are never sent.
 - **Echo cancellation**: WebRTC AEC3 on the microphone, through `sonora` (a pure Rust port of
   WebRTC's audio processing; `webrtc-audio-processing`'s C++ build does not build with MSVC).
-  Same rule as Linux: on with loudspeakers, off with a headset, `STENO_AEC=0|1` forces it.
+  Same rule as Linux: on with loudspeakers, off with a headset, `KHAIRAN_AEC=0|1` forces it.
 - **`play`**: the cue on the given output (`device` id, or the default one).
 - No signal handling: the core stops the sidecar with `shutdown` or by closing stdin.
 
@@ -911,7 +914,7 @@ separately: an adapter that sees one (Claude Code's `tool_result` in error) drop
 them.
 
 Adapter `local` (`agents/local.rs`): Sténo's own local model, for **summaries only**. It starts
-the helper `steno-llm` (crate `crates/steno-llm`, llama.cpp, installed next to the app) as a
+the helper `khairan-llm` (crate `crates/khairan-llm`, llama.cpp, installed next to the app) as a
 separate process at a lower priority (`nice`), with a JSON job file (instructions, request,
 JSON schema, context size); the answer is its standard output. No tool, no connector, no
 session, no network. The final ```` ```json ```` block is generated under a grammar built from
@@ -1537,7 +1540,7 @@ type BulkOutcome<Id> = { deleted: Id[] /* in the order given, each id once */;
   meetings?: number /* projects only: meetings of the deleted projects (planned ones included), deleted with them or detached */ };
 type BulkSkipped<Id> = { id: Id; title: string | null /* meeting title or project name; null when none or not found */;
   reason: "live" /* a meeting being listened to; a project with one, when its meetings would be deleted */
-    | "planned" /* a meeting that has not taken place yet */ | "not_found" | "failed" /* its deletion failed: cause in steno.log */ };
+    | "planned" /* a meeting that has not taken place yet */ | "not_found" | "failed" /* its deletion failed: cause in khairan.log */ };
 // A `.steno` file read from a path (`open_meeting_file`): imported as previewed.
 type OpenedMeetingFile = { data: string /* the file as read, in base64: what `import_meeting_file` takes */; preview: SharePreview };
 // Several meetings, or several projects, shared at once: a `.zip` of `.steno` files ("`.steno` files", Archives).
@@ -1637,14 +1640,14 @@ type AgentCapabilities = { local_only: boolean /* the local AI is the main engin
   local_summary: boolean /* the summaries are written by the local AI */,
   confidential_summary: boolean /* a confidential meeting gets a summary written by the local AI
     (D-001): `privacy.confidential_local_summary` on and a local model ready */;
-  local_ready: boolean /* a local model and `steno-llm` are ready on this computer (confidential note rewrites, #1084) */ };
+  local_ready: boolean /* a local model and `khairan-llm` are ready on this computer (confidential note rewrites, #1084) */ };
 type LocalModelEntry = { id: string; name: string; size_class: "fast" | "balanced" | "best"; file: string; url: string;
   sha256: string; size: number /* bytes */; license: string; author: string; languages: string[]; params_b: number;
   min_ram_gb: number; n_ctx: number; quality: { score: number; passed: boolean; minutes: number | null; measured_on: string } | null;
   installed: boolean; verdict: "ok" | "slow" | "insufficient" /* on this machine */; minutes_per_meeting: number | null };
 type LocalDownload = { model: string; received: number; total: number;
   state: "downloading" | "verifying" | "done" | "failed" | "cancelled"; error: string | null };
-type LocalModelStatus = { active: string; models: LocalModelEntry[]; helper: boolean /* steno-llm found */;
+type LocalModelStatus = { active: string; models: LocalModelEntry[]; helper: boolean /* khairan-llm found */;
   machine: { ram_gb: number | null; cores: number; apple_silicon: boolean; cpu_supported: boolean };
   download: LocalDownload | null };
 // An audio or video file before its import (`inspect_recording`): only its name, size and dates
@@ -1769,7 +1772,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `update_note` | `id: number, text` | `null` (saved at every change by the notepad; a marked moment may be left without text) |
 | `delete_note` | `id: number` | `null`; `steno://notes` follows |
 | `restore_note` | `meetingId, text, ts, atS: number \| null, kind, private: boolean, source` | `Note`: the notepad's Undo puts back a line it removed, with its time (`ts`, RFC 3339, at most a day ahead), place on the transcript (`atS`: finite, not negative), `kind` (`text` or `mark`, else refused) and `source` (`user`, `voice` or `shared`; anything else is stored as `user`), so it keeps its place in the notepad and in the summary. A text line must not be empty; `text` has at most 20,000 characters. Never less private than asked: restored while an aside of that meeting is under way, it is private. `steno://notes` follows |
-| `mark_moment` | `meetingId?: string` (default: the live meeting; the island always marks the live meeting) | `Note` of `kind: "mark"`, empty text, at the current point of the meeting being listened to; "no meeting in progress for this note" when nothing is listened to. `steno://notes` follows. The global shortcut `audio.shortcuts.mark` and `steno-app --mark` do the same |
+| `mark_moment` | `meetingId?: string` (default: the live meeting; the island always marks the live meeting) | `Note` of `kind: "mark"`, empty text, at the current point of the meeting being listened to; "no meeting in progress for this note" when nothing is listened to. `steno://notes` follows. The global shortcut `audio.shortcuts.mark` and `khairan-app --mark` do the same |
 | `list_extracts` | `meetingId?: string, projectId?: number` (neither: all of them) | `Extract[]`: newest meeting first, then in the order of the transcript |
 | `get_extract` | `id: number` | `Extract \| null`: one extract with its sentences (asides and echoes left out), or `null` when unknown / deleted (#1093) |
 | `create_extract` | `meetingId, segmentIds?: number[]` (at most 2,000, a repeated id kept once) `, noteId?: number, title?: string` (one line, 500 characters at most, line breaks and control characters become spaces) | `Extract`: the sentences `segmentIds`, or with `noteId` the sentences of that marked moment's passage (from 30 s before it to 30 s after, asides and echoes left out; its label is the title when none is given). Refused, nothing written: an unknown or confidential meeting (« réunion confidentielle : pas d'extrait »), no sentence, a sentence of another meeting or unknown, an aside sentence (« une phrase dite en aparté ne va jamais dans un extrait ») or an echo, a note that is not a marked moment of the meeting, one typed during an aside or one without `at_s`, a passage with no sentence. `steno://meetings` follows |
@@ -1804,8 +1807,8 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `set_participants` | `id, participants` | `Participant[]`; passed to the summary (« Participants invités », "Invited participants") to name the speakers |
 | `prepare_questions` | `id` | `string[]`: 3 to 5 questions from the agent to prepare the meeting |
 | `prepare_apply` | `id, answers: [{question, answer}]` | `MeetingContext`: the agent writes the context from the answers (added to the existing context) |
-| `steno_skill_status` | — | `SkillStatus` `{targets: [{agents, path, state: missing\|current\|outdated}], mcp: [{agent, registered, error?, stale?}], manual: [agent], cli}`: the « Sténo » skill and the `steno` MCP server in the user's agents. `registered` only when the server runs the current CLI's `steno mcp` (the same file, through a link or the `PATH`); `stale` is the command it runs instead (a former install, a deleted binary). `manual`: agents present whose CLI cannot declare it without asking questions (OpenCode), where the user adds `<cli> mcp` by hand |
-| `install_steno_skill` | — | `SkillStatus`: copies `SKILL.md` to `~/.claude/skills/steno` and `~/.agents/skills/steno` (agents present) and declares `steno mcp` in Claude Code, Codex and Gemini CLI if it is missing, or removes and declares it again where it runs another command (`docs/adapters.md`, "Sténo in the user's agent"); when a CLI refuses, `mcp[].error` gives its answer (last line of its error output) or the reason (no answer after 30 s, exit code) |
+| `steno_skill_status` | — | `SkillStatus` `{targets: [{agents, path, state: missing\|current\|outdated}], mcp: [{agent, registered, error?, stale?}], manual: [agent], cli}`: the « Khairan » skill and the `khairan` MCP server in the user's agents. `registered` only when the server runs the current CLI's `khairan mcp` (the same file, through a link or the `PATH`); `stale` is the command it runs instead (a former install, a deleted binary), or the command of Sténo 1.x's `steno` server when the agent only has that one. `manual`: agents present whose CLI cannot declare it without asking questions (OpenCode), where the user adds `<cli> mcp` by hand |
+| `install_steno_skill` | — | `SkillStatus`: copies `SKILL.md` to `~/.claude/skills/khairan` and `~/.agents/skills/khairan` (agents present) and declares `khairan mcp` as the `khairan` server in Claude Code, Codex and Gemini CLI if it is missing, or removes and declares it again where it runs another command; Sténo 1.x's `steno` server and skill are removed (`docs/adapters.md`, "Sténo in the user's agent"); when a CLI refuses, `mcp[].error` gives its answer (last line of its error output) or the reason (no answer after 30 s, exit code) |
 | `template_from_example` | `example` | `TemplateDraft` `{name, instructions}`: format the agent infers (tier `quick`, no tool) from a pasted summary; nothing is saved |
 | `list_report_templates` | — | `Template[]` `{id, name, description, instructions, builtin}`: built-in formats (`standard`, `daily`, `client`, `atelier`, `arbitrage`, `mail`, `slack`; their `name` and `description` in the interface language), then custom formats (`report.templates`) |
 | `correlate` | `id` | `null` (refused while a correlation of the meeting is queued or running; one `steno://meetings`) |
@@ -1868,7 +1871,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
-| `log_ui_error` | `message` | `null` (written to logs/steno.log) |
+| `log_ui_error` | `message` | `null` (written to logs/khairan.log) |
 | `get_permissions` | — | `{ microphone, system_audio, accessibility, calendar: "granted" \| "denied" \| "unknown", available: boolean, platform, sound_server, session, global_shortcuts, app_command }` (asks the sidecar for the state again; `available` = sidecar started; system fields, optional: `platform` `macos \| linux \| windows \| other`, `sound_server` (« pipewire … », « pulseaudio 16.1 »…), `session` `x11 \| wayland`, `global_shortcuts` (registered global shortcuts), `app_command` (the app's command for desktop shortcuts, runtime key `app_shortcuts`)) |
 | `request_permission` | `kind: "microphone" \| "system_audio" \| "accessibility" \| "calendar"` | `null` (macOS prompt shown by the sidecar; no effect if already answered) |
 | `open_permission_settings` | `kind` | `null` (opens the permission's System Settings page; fixed addresses. Linux: sound settings — `gnome-control-center sound`, otherwise `pavucontrol` — for `microphone` and `system_audio`, an error for the others. Windows: `ms-settings:privacy-microphone` for `microphone`, `ms-settings:sound` for `system_audio`, an error for the others) |
@@ -2224,11 +2227,11 @@ Files are taken one at a time: the next waits until the window of the previous o
 exported type `app.getsteno.steno.meeting` (conforms to `public.data`, MIME type
 `application/x-steno`), Sténo being its owner and viewer (`bundle.fileAssociations` in
 `app/src-tauri/tauri.conf.json`); on Linux the MIME type `application/x-steno`
-(`packaging/linux/steno-mime.xml`, glob `*.steno`, a subclass of `application/zip`), installed in
+(`packaging/linux/khairan-mime.xml`, glob `*.steno`, a subclass of `application/zip`), installed in
 `mime/packages/` by `make install` (`~/.local/share`, then `update-mime-database`) and by the
 `.deb` (`/usr/share/mime/packages/steno.xml`), and declared by the desktop entries
 (`MimeType=application/x-steno;`, `Exec=… %f`). A double-click, « Open with Sténo » or
-`steno-app <file.steno>` reaches the app as a `file://` URL (macOS: `RunEvent::Opened`, at launch
+`khairan-app <file.steno>` reaches the app as a `file://` URL (macOS: `RunEvent::Opened`, at launch
 too) or as an argument (Linux: to the new process, or through `tauri-plugin-single-instance` to
 the one already running, which keeps the second launch's working folder for a relative path). The
 app (`app/src-tauri/src/opened.rs`) keeps only the paths of existing regular files named `*.steno`
@@ -2496,13 +2499,13 @@ interface on the same origin. Open the address it prints at start,
   account or program of the computer, which can reach `127.0.0.1` as well, cannot use the API:
   in the `X-Steno-Token` header, or as the `token` query parameter for `GET /api/events`,
   `GET /api/audio/<id>` and `GET /api/files/<id>` (`EventSource`, `<audio>` and `<img>` send no
-  custom header). The token is `STENO_SERVE_TOKEN` when set (32
+  custom header). The token is `KHAIRAN_SERVE_TOKEN` when set (32
   characters at least: letters, digits, `-`, `_`), otherwise drawn at random at each start,
   and printed on stderr with the interface's address. The interface reads it from `?token=`,
   keeps it for the tab's session and removes it from the address bar; Playwright sends it as
   a header (`extraHTTPHeaders`).
-- Variables: `STENO_HOME`, `STENO_SIDECAR` (e.g. `steno replay file.jsonl --speed 20`),
-  `STENO_SERVE_TOKEN`.
+- Variables: `KHAIRAN_HOME`, `KHAIRAN_SIDECAR` (e.g. `steno replay file.jsonl --speed 20`),
+  `KHAIRAN_SERVE_TOKEN`.
 - `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch` and `pick_memo_import` return `null` (no native picker).
 
 The dispatcher (`steno_core::api::dispatch`) covers exactly the §5 commands; a test
@@ -2513,7 +2516,7 @@ exactly the dispatcher's commands, no more, no less.
 
 ## 8. Desktop app: command-line actions
 
-`steno-app --toggle` (start / stop listening), `--aside` (aside, as a toggle; toggles during a
+`khairan-app --toggle` (start / stop listening), `--aside` (aside, as a toggle; toggles during a
 meeting only, no effect otherwise), `--note` (quick note), `--mark` ("mark this moment" in the meeting
 being listened to, with a short notification), `--dictate` (voice dictation as a toggle: first call starts
 dictation without hold guard, second call stops it; no-op while transcribing), `--new-note` (open the main
@@ -2525,7 +2528,7 @@ with `--project`, in that project: refused and notified when it is archived or g
 instance passes the action to the app already running (`tauri-plugin-single-instance`), then
 exits; if the app is not running, it starts and runs the action. Used for the desktop's custom
 shortcuts under Wayland, where Tauri's global shortcuts do not work, and for the desktop entry's
-actions (`packaging/linux/steno.desktop`).
+actions (`packaging/linux/khairan.desktop`).
 
 `--if-running`, given with an action, makes it only for an app already running: a second instance
 passes it over as above (the app ignores the flag), but a launch that finds no app running exits at
@@ -2569,12 +2572,12 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 |---|---|---|
 | `.steno` files | a file the user receives, a meeting or a project (`inspect_meeting_file`, `import_meeting_file`, `merge_meeting_file`, `import_project_file`, `steno import`) | [§5 `.steno` files](#steno-files), and its Project files (`project.json`, 2,000 meetings at most, 2,100 zip entries); protected by a password: Protected files there (magic, container version, bounded Argon2id costs checked before any derivation, size, AEAD over the whole header) |
 | Passwords of `.steno` files | typed by the user (`password` of the `.steno` commands) or read from `steno … --password-file` | [§5 `.steno` files](#steno-files), Protected files: 8 to 1,024 characters, used as typed; [CLI files](#cli-files) below |
-| Paths from the OS | a `.steno` file the OS asks the app to open: double-click, « Open with », `steno-app <file>` (`take_opened_files`, `open_meeting_file`) | [§5 `.steno` files](#steno-files), Opening from the OS |
+| Paths from the OS | a `.steno` file the OS asks the app to open: double-click, « Open with », `khairan-app <file>` (`take_opened_files`, `open_meeting_file`) | [§5 `.steno` files](#steno-files), Opening from the OS |
 | Archives of `.steno` files | a `.zip` the user receives (`inspect_archive`, `import_archive`, `steno import <file>.zip`) | [§5 `.steno` files](#steno-files), Archives: 32 MB, 1,100 zip entries, 500 `.steno` files, 64 MB decompressed from the entries and 512 MB from their files' contents in all; each file checked as one received alone |
 | Imported transcripts | a transcript file (WebVTT, SubRip, text, Markdown) the user picks, drops on the Meetings window or gives to `steno import` (`inspect_transcript`, `import_transcript`) | [Imported transcripts](#imported-transcripts) below |
 | Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `steno import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
 | Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
-| Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `steno import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-steno-audio-sidecar-protocol), Recording import |
+| Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `steno import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
 | Notes outside meetings | what the user types in a note (`create_memo`, `update_memo`, `set_memo_tags`) | [§5 Commands](#commands): a title of one line (500 characters at most, « titre de la note trop long », cleaned as other single-line fields: control characters and line breaks become spaces), a body of 1 MiB at most (« texte de la note trop long »; UTF-8 bytes; line breaks written `\n`, control characters other than `\n` and `\t` removed), tags as `set_meeting_tags`; the text is data, never an instruction |
@@ -2584,10 +2587,10 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Team settings import | a TOML text the user picks, pastes or gives to the CLI (`import_settings`, `steno settings import`) | [§4 Settings](#4-settings), Team settings import, and Texts and lists of the settings |
 | Project template import | a TOML text the user picks (`import_project`) | [Project template import](#project-template-import) below, and [§5 Commands](#commands), `import_project` |
 | Settings file | the saved settings (table `settings`, JSON) | [§4 Settings](#4-settings), Settings file |
-| Agent outputs | the output of the agent CLIs: runs (answer, session id, tools, model, errors), `--version`, the lists of models and connectors, `mcp add` / `mcp get` / `mcp remove`, Gemini CLI's user settings (`steno` MCP server) | [Agent outputs](#agent-outputs) below |
+| Agent outputs | the output of the agent CLIs: runs (answer, session id, tools, model, errors), `--version`, the lists of models and connectors, `mcp add` / `mcp get` / `mcp remove`, Gemini CLI's user settings (`khairan` and former `steno` MCP servers) | [Agent outputs](#agent-outputs) below |
 | Summary JSON block | the JSON block at the end of a summary written by an agent | [Summary JSON block](#summary-json-block) below |
 | Correlation references | the references block at the end of a correlation written by an agent | [Correlation references](#correlation-references) below |
-| Sidecar JSON lines | the audio sidecar's standard output, and its log on standard error | [Sidecar JSON lines](#sidecar-json-lines) below, and [§2](#2-steno-audio-sidecar-protocol) |
+| Sidecar JSON lines | the audio sidecar's standard output, and its log on standard error | [Sidecar JSON lines](#sidecar-json-lines) below, and [§2](#2-khairan-audio-sidecar-protocol) |
 | Transcripts | the sentences of a meeting, and the user's corrections of them (`edit_segment`) | [Transcripts](#transcripts) below |
 | Call-window titles | the titles of the call apps' windows | [Call-window titles](#call-window-titles) below |
 | Calendars | the calendar sources of the computer, read by the audio sidecar (`calendar` answers) | [Calendars](#calendars) below |
@@ -2598,7 +2601,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.steno` file | `crates/steno-core/src/inbound/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.steno` files](#steno-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
 | People names | the name or key of a person (`get_person`, `find_people`, `merge_people`, `separate_person`, #1035) | `crates/steno-core/src/core/people.rs`: refused over 200 characters (`inbound::text::checked_line`), then compared by its key (`text::normalize`: lowercase, no accents, punctuation as spaces); empty once normalized: nobody (`null`, `[]`, `false`), or « personne introuvable » for `merge_people`. Only used to find people already in the meetings: never stored except as a merge of two keys found there |
 | Selection ids | the lists of meetings or projects to share at once (`preview_share_selection`, `export_selection_archive`, `save_selection_archive`; `steno export-selection`) | [Selection ids](#selection-ids) below |
-| Meeting title on the command line | `steno listen start --title`, `steno-app --title=` | `inbound::text::meeting_title_arg`: one line (control characters and line breaks become spaces, trimmed), 200 characters at most (refused above), empty = no title. Visible to other programs of the account as a process argument |
+| Meeting title on the command line | `steno listen start --title`, `khairan-app --title=` | `inbound::text::meeting_title_arg`: one line (control characters and line breaks become spaces, trimmed), 200 characters at most (refused above), empty = no title. Visible to other programs of the account as a process argument |
 | CLI files | files given to the `steno` CLI | [CLI files](#cli-files) below |
 | Update metadata | the description of a new version, read when checking for updates | [Update metadata](#update-metadata) below |
 | Local model catalogue | `agent/local-models.json`, or the one in the data folder | [§4 Settings](#4-settings), `agent.local_model` |
@@ -2667,7 +2670,7 @@ for them (a device or a pipe reports none): at most the bound and one byte are r
 | `steno import <file>.zip` | 32 MB (only a regular file is opened) | the archive contract ([§5](#steno-files), Archives) |
 | `--password-file <file>` (`steno export --format steno`, `steno export-project`, `steno export-selection`, `steno import`) | 4 KB (`share::crypt::read_password_file`) | text (UTF-8); its first line, without its line break (`\n` or `\r\n`), is the password, used as typed; the rest is not used. A password is never taken from the command line, where the other programs of the computer could read it |
 | `steno settings import <file>` | 1 MB, the team settings import's own | text (UTF-8), then the team settings import contract ([§4](#4-settings)) |
-| `steno replay <file>` (and `steno simulate <file>`, which runs it) | 16 MB, about 190 times the 45-minute sample meeting (`fixtures/daily-45min.jsonl`, 87 KB) | text (UTF-8) in JSON lines ([§2](#2-steno-audio-sidecar-protocol)); a line that is not JSON is skipped |
+| `steno replay <file>` (and `steno simulate <file>`, which runs it) | 16 MB, about 190 times the 45-minute sample meeting (`fixtures/daily-45min.jsonl`, 87 KB) | text (UTF-8) in JSON lines ([§2](#2-khairan-audio-sidecar-protocol)); a line that is not JSON is skipped |
 
 A file over its bound is refused with an error that gives the bound, and so is a file that cannot
 be read or, where text is expected, is not UTF-8: nothing is imported or replayed. The
@@ -2820,9 +2823,9 @@ the source files:
 ### Sidecar JSON lines
 
 The audio sidecar's standard output, one JSON object per line in UTF-8
-([§2](#2-steno-audio-sidecar-protocol)), read by `crates/steno-core/src/sidecar.rs` with
+([§2](#2-khairan-audio-sidecar-protocol)), read by `crates/steno-core/src/sidecar.rs` with
 `inbound::lines`. A line of more than 1 MB (1,048,576 bytes), or one that is not UTF-8, is dropped
-and the next line is read: steno.log notes its length, never its content. A line that is not JSON,
+and the next line is read: khairan.log notes its length, never its content. A line that is not JSON,
 or whose fields do not decode, is skipped and logged with its shape only (field names and JSON
 kinds). Unknown fields and event types are ignored. Then, per event:
 
@@ -2837,15 +2840,15 @@ kinds). Unknown fields and event types are ignored. Then, per event:
 - `call` and `teams_call`: `title` is a [call-window title](#call-window-titles); `app` on a single
   line, at most 64 characters.
 - `error`: `code` on a single line, at most 64 characters; `message` on a single line, at most 300
-  characters, before it reaches steno.log, the live state or a notification.
+  characters, before it reaches khairan.log, the live state or a notification.
 - `ready`: `version` and `asr` on a single line, at most 64 characters each.
 - `hotkey`: `state` is `pressed` or `released`, otherwise the event is dropped; `id` on a single line,
   at most 32 characters. The core then keeps the event only for an id it sent in its last `hotkeys`
   command.
 
-The sidecar's standard error is its log: each of its lines is copied to steno.log on a single line,
+The sidecar's standard error is its log: each of its lines is copied to khairan.log on a single line,
 at most 2,000 characters, bytes that are not UTF-8 replaced by U+FFFD; an empty line is left out. A read error on either
-stream (not a bad byte) ends that stream's reading and is noted in steno.log.
+stream (not a bad byte) ends that stream's reading and is noted in khairan.log.
 Single-line texts cut to their limit end with `…`.
 
 ### Transcripts
@@ -2960,7 +2963,7 @@ and `crates/steno-core/src/memo_files.rs`:
 ### Calendars
 
 The events of the computer's calendars, sent by the audio sidecar in its `calendar` answer to
-`calendar_events` ([§2](#2-steno-audio-sidecar-protocol)): from EventKit on macOS; on Linux, from
+`calendar_events` ([§2](#2-khairan-audio-sidecar-protocol)): from EventKit on macOS; on Linux, from
 the local cache of Evolution Data Server and the `.ics` files and addresses of `calendars.txt`. They
 are shown in Upcoming, become planned meetings (title, notes in the context, attendees as
 participants), name the meeting of a call, and link a meeting to its event and series.
@@ -2988,18 +2991,18 @@ called by `crates/steno-core/src/sidecar.rs` on each `calendar` event; the line 
 
 Single-line texts cut to their limit end with `…`. Unknown fields are ignored.
 
-What the Linux sidecar reads (`crates/steno-audio-linux/src/calendar.rs`), each source with a
+What the Linux sidecar reads (`crates/khairan-audio-linux/src/calendar.rs`), each source with a
 bound whatever size it announces: `calendars.txt` up to 64 KB, its first 100 entries; each `.ics`
 file or address, and the events of each Evolution Data Server cache, up to 64 MB. A source over its
 bound or that is not UTF-8 is left out, with a line in the sidecar's log that names neither its
 path nor its address (once an hour per kind of source and reason); the other sources are read as
-usual. Addresses are only fetched over HTTPS ([§2](#2-steno-audio-sidecar-protocol), Linux).
+usual. Addresses are only fetched over HTTPS ([§2](#2-khairan-audio-sidecar-protocol), Linux).
 They are fetched in a background thread, one at a time, at most every 10 minutes: a `calendar_events`
 request waits at most 4 s for them, then answers with the last copy of each (none before the first
 success), so an unreachable address never makes it time out. After a failure an address is tried
 again 1, 5, then 15 minutes later.
 
-Expanding the events is bounded too (`crates/steno-audio-common/src/ical.rs`), as an invitation or a
+Expanding the events is bounded too (`crates/khairan-audio-common/src/ical.rs`), as an invitation or a
 subscribed calendar is not trusted: a recurrence rule with more than 366 values in one list (`BYDAY`,
 `BYMONTHDAY`, `BYMONTH`, `BYSETPOS`) is unreadable (only its first occurrence); a series takes at
 most 100,000 expansion steps and the series of one source 5,000,000 together, past which
@@ -3016,7 +3019,7 @@ local AI), and the short commands Sténo runs to describe the CLI (`--version`, 
 `mcp list`, `mcp add` and `mcp get`). Every one of them is started and read by
 `crates/steno-core/src/agents/process.rs` (`run_streaming`, lines read with `inbound::lines`); what
 Sténo keeps of it is checked in `crates/steno-core/src/agents/output.rs`, for every adapter, before
-it reaches the database, the interface, steno.log or a later prompt. The formats themselves are
+it reaches the database, the interface, khairan.log or a later prompt. The formats themselves are
 not versioned (each CLI's own, see [docs/adapters.md](adapters.md)): unknown fields and events are
 ignored, and a line that is not JSON is skipped where JSON is expected.
 
@@ -3039,8 +3042,8 @@ What is kept of a run:
 | Field | Rule |
 |---|---|
 | answer | a multi-line text (general rules above); over 16 MiB once parsed, the run fails as output too large. It then goes through the contract of what it is read as: [Summary JSON block](#summary-json-block), [Correlation references](#correlation-references)… |
-| session id | kept only when it is 1 to 128 characters among `A-Z a-z 0-9 _ -` starting with a letter or a digit, the rule that keeps it from being read as an option or a path when it goes back on the agent's command line (`--resume`, `--session`…) or into a session file name; otherwise it is dropped (steno.log notes its length) and the meeting keeps the id the run was started with, if any. A saved id that breaks this rule is never resumed: the next run starts a new session |
-| tools called | the first 1,000, each on a single line of at most 200 characters (cut beyond, ending with `…`); repeats are kept (each is a call). Each call is noted in steno.log with its name cleaned the same way |
+| session id | kept only when it is 1 to 128 characters among `A-Z a-z 0-9 _ -` starting with a letter or a digit, the rule that keeps it from being read as an option or a path when it goes back on the agent's command line (`--resume`, `--session`…) or into a session file name; otherwise it is dropped (khairan.log notes its length) and the meeting keeps the id the run was started with, if any. A saved id that breaks this rule is never resumed: the next run starts a new session |
+| tools called | the first 1,000, each on a single line of at most 200 characters (cut beyond, ending with `…`); repeats are kept (each is a call). Each call is noted in khairan.log with its name cleaned the same way |
 | model | on a single line, at most 200 characters (cut beyond, ending with `…`); none when empty |
 | error | the error the agent reports itself (an error result or event) on a single line, at most 600 characters, its start kept (cut beyond, ending with `…`); a failed exit gives the end of standard error (standard output when it is empty) on a single line, its last 600 characters, starting with `…` when cut. A lost session and a used-up quota are told apart from that text |
 
@@ -3249,7 +3252,7 @@ The read-only policy reaches the agent's hook in three steps, each read with a b
 **The user's `policy.toml`** (in the data folder, optional), which adjusts `agent/policy.toml`
 (`crates/steno-core/src/policy/mod.rs`, `PolicyFile::load`, read before each agent run): at most
 256 KB, read with `inbound::bytes` whatever size the file system reports, UTF-8 TOML. Refused as a
-whole, the built-in policy then applying, with a line in steno.log giving the reason: a file over
+whole, the built-in policy then applying, with a line in khairan.log giving the reason: a file over
 256 KB or not in UTF-8; invalid TOML; an unknown key (unlike most inputs: a typo must never leave a
 key out silently) or a value of the wrong type; a list of more than 1,000 entries; an entry that is
 empty or only white space (an empty command would match every command), longer than 200

@@ -13,7 +13,7 @@ if (mirrorsZoom(nativeVibrancy, currentWindowLabel())) trackPageZoom();
 // The colour theme last saved on this computer, before the settings arrive (`setPrefs`).
 applyRememberedTheme();
 
-// Les erreurs de l'interface sont consignées dans le journal de l'app (logs/steno.log).
+// Les erreurs de l'interface sont consignées dans le journal de l'app (logs/khairan.log).
 if (isTauri) {
   const report = (message: string) => {
     import('@tauri-apps/api/core')

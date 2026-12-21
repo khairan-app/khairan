@@ -16,7 +16,7 @@ use windows_sys::Win32::Security::{
 /// Access list of Khairan's folders, in SDDL: protected (nothing inherited from the parent folder),
 /// full control for the user (`user_sid`), `SYSTEM` (`SY`) and the administrators (`BA`), passed
 /// down to every file and folder inside (`OICI`). The same three as the user's profile folder
-/// gives, whatever folder Khairan is pointed at (`STENO_HOME`). The user is named by SID, not as
+/// gives, whatever folder Khairan is pointed at (`KHAIRAN_HOME`). The user is named by SID, not as
 /// the folder's owner: a folder created from an elevated prompt belongs to the administrators.
 pub(crate) fn owner_only_sddl(user_sid: &str) -> String {
     format!("D:P(A;OICI;FA;;;{user_sid})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
@@ -281,7 +281,7 @@ mod tests {
         assert!(me == current_user_sid().unwrap() || (me.len() == 2 && me.chars().all(|c| c.is_ascii_uppercase())), "{list:?}");
         assert_eq!(list, [format!("(A;OICI;FA;;;{me})"), "(A;OICI;FA;;;SY)".into(), "(A;OICI;FA;;;BA)".into()]);
         // Files written there inherit it: the same three entries only, marked inherited (`ID`).
-        let file = dir.join("steno.db");
+        let file = dir.join("khairan.db");
         crate::paths::write_private(&file, b"x").unwrap();
         let (_, list) = entries(&dacl_sddl(&file).unwrap());
         assert_eq!(list, [format!("(A;ID;FA;;;{me})"), "(A;ID;FA;;;SY)".into(), "(A;ID;FA;;;BA)".into()]);

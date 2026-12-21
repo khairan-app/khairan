@@ -2,7 +2,7 @@
 # Fails when a Linux binary can reach the network: an imported socket, resolver, TLS or curl
 # function (versioned imports such as `socket@GLIBC_2.2.5` included), or libssl / libcurl among
 # its libraries. Only a dynamically linked ELF with imports can be checked this way: anything
-# else (a static binary, a script) fails. CI runs it on the local AI helper (`steno-llm-runner`).
+# else (a static binary, a script) fails. CI runs it on the local AI helper (`khairan-llm-runner`).
 #
 # `check-no-network.sh --self-test` proves the check catches what it must: it has to fail on
 # curl (libcurl) and on getent (getaddrinfo, without libcurl), with "Network code found".

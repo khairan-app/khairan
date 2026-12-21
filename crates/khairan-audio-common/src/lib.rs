@@ -29,7 +29,7 @@
 
 #[cfg(all(feature = "speech", target_env = "msvc", not(target_feature = "crt-static")))]
 compile_error!(
-    "steno-audio-common's `speech` feature links sherpa-onnx's prebuilt Windows libraries, which \
+    "khairan-audio-common's `speech` feature links sherpa-onnx's prebuilt Windows libraries, which \
      use the static C runtime: build the sidecar with RUSTFLAGS=\"-C target-feature=+crt-static\" \
      and an explicit --target (see the crate documentation)"
 );
@@ -38,6 +38,7 @@ pub mod aec;
 pub mod calls;
 pub mod devices;
 pub mod dictation;
+pub mod env;
 pub mod filejob;
 pub mod filters;
 pub mod hotkeys;

@@ -43,7 +43,7 @@ description: Checks to run before opening or updating a pull request on Sténo �
    - schema or setting changed → `migration` skill;
    - stable interface changed (`docs/contracts.md`, Compatibility: `.steno` files, project
      templates, `steno mcp` tools, `steno` CLI commands, options, exit codes and JSON outputs,
-     `steno-app` actions, team and saved settings, export file names and YAML header) → say so in
+     `khairan-app` actions, team and saved settings, export file names and YAML header) → say so in
      the PR description, and keep compatibility: additions only, nothing renamed or removed (mark
      it deprecated instead), files and settings from earlier 1.x versions still read;
    - user-visible behavior changed → `README.md` and `README.fr.md`; interface changed → `docs/contracts.md`.

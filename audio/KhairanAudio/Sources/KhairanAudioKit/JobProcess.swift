@@ -1,5 +1,5 @@
 // Post-meeting jobs (`diarize`, `retranscribe`, `transcribe_file`) run in a short-lived child
-// process, `steno-audio --job`, so that the memory they use goes back to the system when it exits.
+// process, `khairan-audio --job`, so that the memory they use goes back to the system when it exits.
 //
 // Why a process: the retranscription model (~1 GB), the diarizer and the decoded audio of an
 // imported file are freed after each job, but macOS's allocator keeps the freed pages in the
@@ -25,7 +25,7 @@ final class JobProcess: @unchecked Sendable {
     /// Lines sent before the job's command reached the child: they follow it.
     private var pending: [String]? = []
 
-    /// `executable` and `arguments`: `steno-audio --job` (another program in tests).
+    /// `executable` and `arguments`: `khairan-audio --job` (another program in tests).
     init(executable: URL, arguments: [String]) {
         process.executableURL = executable
         process.arguments = arguments
@@ -34,7 +34,7 @@ final class JobProcess: @unchecked Sendable {
         process.standardError = FileHandle.standardError
     }
 
-    /// The sidecar's own executable, run as `steno-audio --job`. Not `Bundle.main`: inside
+    /// The sidecar's own executable, run as `khairan-audio --job`. Not `Bundle.main`: inside
     /// Khairan.app, that is the app's main executable, not the sidecar.
     static func sidecar() -> (URL, [String])? {
         var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))

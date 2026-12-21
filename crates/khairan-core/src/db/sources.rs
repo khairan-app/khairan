@@ -104,9 +104,20 @@ impl Db {
 
     /// Met à jour la liste détectée pour un agent. Les connecteurs disparus sont marqués
     /// `absent`. Un connecteur non bloquable est forcé à « non utilisé ».
+    ///
+    /// Khairan's own server, first seen under its new name (`khairan`, once `khairan skill install`
+    /// replaced Sténo 1.x's `steno`), gets the uses the user had ticked for `steno`.
     pub(crate) fn sync_connectors(&self, provider: &str, servers: &[(String, String)], write_blockable: bool) -> Result<()> {
+        use crate::agents::skill::{LEGACY_NAME, NAME};
         let now = now_iso();
         self.tx(|t| {
+            let known = |name: &str| -> rusqlite::Result<bool> {
+                t.query_row("SELECT count(*) FROM connectors WHERE provider=?1 AND name=?2", params![provider, name], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .map(|n| n > 0)
+            };
+            let renamed = servers.iter().any(|(n, _)| n == NAME) && !known(NAME)? && known(LEGACY_NAME)?;
             t.execute("UPDATE connectors SET status='absent' WHERE provider=?1", [provider])?;
             for (name, status) in servers {
                 t.execute(
@@ -115,6 +126,14 @@ impl Db {
                      ON CONFLICT(provider, name) DO UPDATE SET status=excluded.status, detected_at=excluded.detected_at, \
                      write_blockable=excluded.write_blockable",
                     params![provider, name, status, now, write_blockable as i64],
+                )?;
+            }
+            if renamed {
+                t.execute(
+                    "UPDATE connectors SET (use_live, use_correlation) = \
+                     (SELECT use_live, use_correlation FROM connectors WHERE provider=?1 AND name=?3) \
+                     WHERE provider=?1 AND name=?2",
+                    params![provider, NAME, LEGACY_NAME],
                 )?;
             }
             t.execute("UPDATE connectors SET use_live=0, use_correlation=0 WHERE provider=?1 AND write_blockable=0", [provider])?;

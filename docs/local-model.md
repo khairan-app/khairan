@@ -1,8 +1,8 @@
 # Local AI for summaries and note rewrites: pipeline and evaluation
 
-Issue #507, #1084. The local AI (`local` agent, helper `steno-llm`, llama.cpp) writes meeting
+Issue #507, #1084. The local AI (`local` agent, helper `khairan-llm`, llama.cpp) writes meeting
 summaries and rewrites notes on request (D-007, D-016, `docs/decisions.md`), nothing else. For
-note rewrites, `steno-llm` runs in plain-text `rewrite` mode (no summary JSON grammar) with an
+note rewrites, `khairan-llm` runs in plain-text `rewrite` mode (no summary JSON grammar) with an
 output token cap scaled to the input length (`1.5 * input_tokens + 64`, bounded by `max_tokens`),
 and handles confidential notes as well as public notes when the `quick` tier uses `local`. The
 models and chips that are not measured yet are said where the measurements are. This page describes how a
@@ -50,8 +50,8 @@ summary is written and how the models of the catalogue
 
 ```bash
 make llm
-STENO_LLM=$PWD/target/release/steno-llm-runner STENO_EVAL_MODEL=ministral-3-8b \
-  STENO_EVAL_MODELS=<folder holding the .gguf files> \
+KHAIRAN_LLM=$PWD/target/release/khairan-llm-runner KHAIRAN_EVAL_MODEL=ministral-3-8b \
+  KHAIRAN_EVAL_MODELS=<folder holding the .gguf files> \
   cargo test -p steno-cli --test local_eval -- --ignored --nocapture
 ```
 
@@ -102,7 +102,7 @@ the GPU), Ministral 3 3B (Q4_K_M) downloaded from Settings' catalogue (SHA-256 c
 | One generation: 11,116 tokens read, 1,122 written | 26.6 s: about 1,140 tokens/s read, 69 tokens/s written |
 | Peak memory of the helper (`footprint`) | about 1.7 GB for one generation, 1.9 GB during the pipeline |
 | CPU used by the helper | 2.8 s of CPU for 26.6 s: the GPU does the work, the app keeps its cores |
-| Helper of the installed app (hardened runtime, `Steno.entitlements`) | same run, Metal used: no extra entitlement needed |
+| Helper of the installed app (hardened runtime, `Khairan.entitlements`) | same run, Metal used: no extra entitlement needed |
 
 `steno doctor` estimates about 2 minutes for this model: its rates are those of an M1-class GPU
 (`local_model::estimate_minutes`), so on a recent chip with many GPU cores the real time is

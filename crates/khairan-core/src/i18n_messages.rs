@@ -1,5 +1,5 @@
 //! Traduction anglaise des messages d'erreur et de diagnostic rédigés en français par le cœur
-//! (erreurs `anyhow`, `steno doctor`, erreurs du sidecar audio).
+//! (erreurs `anyhow`, `khairan doctor`, erreurs du sidecar audio).
 //!
 //! Les messages restent écrits en français dans le code ; la traduction se fait aux frontières
 //! (commandes de l'app, API HTTP, diagnostic, état du direct, notifications d'échec) avec
@@ -589,7 +589,7 @@ static TABLE: &[(&str, &str)] = &[
         "the local AI only writes summaries: choose another agent for questions and searches",
     ),
     ("Le modèle local", "The local model"),
-    ("programme steno-llm introuvable : réinstallez Khairan", "steno-llm program not found: reinstall Khairan"),
+    ("programme khairan-llm introuvable : réinstallez Khairan", "khairan-llm program not found: reinstall Khairan"),
     ("modèle local non téléchargé : Réglages → Agent IA → Modèle local", "local model not downloaded: Settings → AI agent → Local model"),
     ("ce processeur ne peut pas faire tourner le modèle local (AVX2 requis)", "this processor cannot run the local model (AVX2 required)"),
     ("le modèle local n'a accès à aucun outil", "the local model has no access to any tool"),
@@ -767,8 +767,8 @@ static TABLE: &[(&str, &str)] = &[
     ("{} — version inconnue", "{} — unknown version"),
     ("{} — {} : version non vérifiée avec Khairan (vérifiée : {})", "{} — {}: version not checked with Khairan (checked: {})"),
     (
-        "Lancer « steno doctor --live » pour vérifier que l'agent refuse toujours d'écrire ; si ses recherches échouent, installer une version {} et signaler le problème.",
-        "Run “steno doctor --live” to check that the agent still refuses to write; if its searches fail, install a {} version and report the problem.",
+        "Lancer « khairan doctor --live » pour vérifier que l'agent refuse toujours d'écrire ; si ses recherches échouent, installer une version {} et signaler le problème.",
+        "Run “khairan doctor --live” to check that the agent still refuses to write; if its searches fail, install a {} version and report the problem.",
     ),
     ("aucune app de visio surveillée n'est installée", "none of the monitored video call apps is installed"),
     ("surveillées et installées : {}", "monitored and installed: {}"),
@@ -796,12 +796,12 @@ static TABLE: &[(&str, &str)] = &[
         "runtime WebView2 absent : l'interface de Khairan ne peut pas s'afficher",
         "WebView2 runtime missing: Khairan's interface cannot be shown",
     ),
-    ("steno-audio.exe introuvable : aucune capture audio", "steno-audio.exe not found: no audio capture"),
+    ("khairan-audio.exe introuvable : aucune capture audio", "khairan-audio.exe not found: no audio capture"),
     ("base en mémoire", "in-memory database"),
     ("la sauvegarde quotidienne échoue depuis le {} : {}", "the daily backup has been failing since {}: {}"),
     ("état des sauvegardes illisible : {}", "unreadable backup status: {}"),
-    ("sidecar steno-audio lancé", "steno-audio sidecar running"),
-    ("sidecar steno-audio introuvable", "steno-audio sidecar not found"),
+    ("sidecar khairan-audio lancé", "khairan-audio sidecar running"),
+    ("sidecar khairan-audio introuvable", "khairan-audio sidecar not found"),
     ("sidecar en cours de démarrage", "sidecar starting"),
     ("sidecar : {}", "sidecar: {}"),
     ("autorisé", "granted"),
@@ -832,14 +832,14 @@ static TABLE: &[(&str, &str)] = &[
     ),
     ("Réglages → Audio & transcription → Apps de visio.", "Settings → Audio & transcription → Video call apps."),
     (
-        "Réinstaller Khairan (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
-        "Reinstall Khairan (steno-audio is bundled in Steno.app): run the install script again, or `make install` if Khairan is built from source.",
+        "Réinstaller Khairan (khairan-audio est embarqué dans Khairan.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+        "Reinstall Khairan (khairan-audio is bundled in Khairan.app): run the install script again, or `make install` if Khairan is built from source.",
     ),
     ("Voir les journaux dans {}.", "See the logs in {}."),
     ("Libérer de l'espace disque et vérifier que {} est accessible en écriture.", "Free up disk space and check that {} is writable."),
     (
-        "Réinstaller Khairan (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
-        "Reinstall Khairan (steno-audio must be next to steno-app): run the install script again, or `make install` if Khairan is built from source.",
+        "Réinstaller Khairan (khairan-audio doit se trouver à côté de khairan-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+        "Reinstall Khairan (khairan-audio must be next to khairan-app): run the install script again, or `make install` if Khairan is built from source.",
     ),
     (
         "Installer pipewire-pulse (`sudo apt install pipewire-pulse`), puis se reconnecter.",
@@ -854,12 +854,12 @@ static TABLE: &[(&str, &str)] = &[
         "Settings → Keyboard → Custom Shortcuts: “{} --toggle” (start/stop listening), “{} --aside” (aside), “{} --note” (quick note).",
     ),
     (
-        "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec STENO_MODELS_DIR.",
-        "Check the Internet connection, then start listening (the model downloads at that point), or set the models folder with STENO_MODELS_DIR.",
+        "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec KHAIRAN_MODELS_DIR.",
+        "Check the Internet connection, then start listening (the model downloads at that point), or set the models folder with KHAIRAN_MODELS_DIR.",
     ),
     (
-        "Lancer `{}` (téléchargement des modèles audio, ≈ 700 Mo, une seule fois), ou indiquer leur dossier avec STENO_MODELS_DIR.",
-        "Run `{}` (downloads the audio models, ≈ 700 MB, only once), or set their folder with STENO_MODELS_DIR.",
+        "Lancer `{}` (téléchargement des modèles audio, ≈ 700 Mo, une seule fois), ou indiquer leur dossier avec KHAIRAN_MODELS_DIR.",
+        "Run `{}` (downloads the audio models, ≈ 700 MB, only once), or set their folder with KHAIRAN_MODELS_DIR.",
     ),
     (
         "Vérifier le micro choisi dans les réglages du son (gnome-control-center sound ou pavucontrol), et que Khairan n'est pas confiné (Flatpak, Snap).",
@@ -894,8 +894,8 @@ static TABLE: &[(&str, &str)] = &[
     ("Désactiver tous les connecteurs et signaler le problème.", "Disable all connectors and report the problem."),
     // ------------------------------------------------------------ sidecar audio (Swift)
     (
-        "Modèle de transcription indisponible : {}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `steno doctor`.",
-        "Transcription model unavailable: {}. Check the Internet connection (the model downloads when listening starts) or run `steno doctor`.",
+        "Modèle de transcription indisponible : {}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`.",
+        "Transcription model unavailable: {}. Check the Internet connection (the model downloads when listening starts) or run `khairan doctor`.",
     ),
     ("Accès au micro refusé : test impossible.", "Microphone access denied: cannot run the test."),
     ("Micro indisponible pour le test : {}", "Microphone unavailable for the test: {}"),
@@ -1203,9 +1203,9 @@ pub(crate) mod tests {
         assert_eq!(
             localize(
                 "en",
-                "Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/steno-app --toggle » (démarrer/arrêter l'écoute), « /usr/bin/steno-app --aside » (aparté), « /usr/bin/steno-app --note » (note rapide)."
+                "Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l'écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (note rapide)."
             ),
-            "Settings → Keyboard → Custom Shortcuts: “/usr/bin/steno-app --toggle” (start/stop listening), “/usr/bin/steno-app --aside” (aside), “/usr/bin/steno-app --note” (quick note)."
+            "Settings → Keyboard → Custom Shortcuts: “/usr/bin/khairan-app --toggle” (start/stop listening), “/usr/bin/khairan-app --aside” (aside), “/usr/bin/khairan-app --note” (quick note)."
         );
     }
 
@@ -1426,7 +1426,7 @@ pub(crate) mod tests {
     }
 
     /// Issue #327: what the Linux sidecar sends at `start` while the live model downloads, and the
-    /// `steno doctor` advice for a missing model.
+    /// `khairan doctor` advice for a missing model.
     #[test]
     fn model_download_messages_are_translated() {
         let notice = "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). La transcription en direct commencera à la fin du téléchargement, dans quelques minutes.";
@@ -1435,8 +1435,8 @@ pub(crate) mod tests {
             "First use: downloading the transcription model (≈ 490 MB, only once). Live transcription will start when the download ends, in a few minutes."
         );
         assert_eq!(
-            localize("en", &crate::doctor::models_fix(Some(std::path::Path::new("/usr/bin/steno-audio")))),
-            "Run `/usr/bin/steno-audio --prefetch-models` (downloads the audio models, ≈ 700 MB, only once), or set their folder with STENO_MODELS_DIR."
+            localize("en", &crate::doctor::models_fix(Some(std::path::Path::new("/usr/bin/khairan-audio")))),
+            "Run `/usr/bin/khairan-audio --prefetch-models` (downloads the audio models, ≈ 700 MB, only once), or set their folder with KHAIRAN_MODELS_DIR."
         );
     }
 
@@ -1465,8 +1465,8 @@ pub(crate) mod tests {
     /// model downloads when listening starts), and the same French text in Swift and on Linux.
     #[test]
     fn model_missing_error_gives_packaged_install_advice() {
-        let fr = "Modèle de transcription indisponible : {}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `steno doctor`.";
-        let en = "Transcription model unavailable: {}. Check the Internet connection (the model downloads when listening starts) or run `steno doctor`.";
+        let fr = "Modèle de transcription indisponible : {}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`.";
+        let en = "Transcription model unavailable: {}. Check the Internet connection (the model downloads when listening starts) or run `khairan doctor`.";
         assert!(TABLE.contains(&(fr, en)), "missing table entry: {fr}");
         let cause = "error sending request for url (https://example.invalid/model.tar.bz2)";
         assert_eq!(localize("en", &fr.replace("{}", cause)), en.replace("{}", cause));
@@ -1491,16 +1491,16 @@ pub(crate) mod tests {
     fn reinstall_advice_covers_packaged_installs() {
         for (fr, en) in [
             (
-                "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec STENO_MODELS_DIR.",
-                "Check the Internet connection, then start listening (the model downloads at that point), or set the models folder with STENO_MODELS_DIR.",
+                "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec KHAIRAN_MODELS_DIR.",
+                "Check the Internet connection, then start listening (the model downloads at that point), or set the models folder with KHAIRAN_MODELS_DIR.",
             ),
             (
-                "Réinstaller Khairan (steno-audio est embarqué dans Steno.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
-                "Reinstall Khairan (steno-audio is bundled in Steno.app): run the install script again, or `make install` if Khairan is built from source.",
+                "Réinstaller Khairan (khairan-audio est embarqué dans Khairan.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+                "Reinstall Khairan (khairan-audio is bundled in Khairan.app): run the install script again, or `make install` if Khairan is built from source.",
             ),
             (
-                "Réinstaller Khairan (steno-audio doit se trouver à côté de steno-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
-                "Reinstall Khairan (steno-audio must be next to steno-app): run the install script again, or `make install` if Khairan is built from source.",
+                "Réinstaller Khairan (khairan-audio doit se trouver à côté de khairan-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
+                "Reinstall Khairan (khairan-audio must be next to khairan-app): run the install script again, or `make install` if Khairan is built from source.",
             ),
             (
                 "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",

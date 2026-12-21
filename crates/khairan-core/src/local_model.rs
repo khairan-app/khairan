@@ -1,6 +1,6 @@
 //! Local language model for the summaries (issue #507): the catalogue of models offered, their
 //! files on disk, the download (on demand, size shown first, SHA-256 checked, cancellable,
-//! removable), the helper program that runs them (`steno-llm`) and which ones this machine can run.
+//! removable), the helper program that runs them (`khairan-llm`) and which ones this machine can run.
 //!
 //! The models only write summaries: questions, correlation, action checks, project status and
 //! every other agent feature need tools and stay with the user's agent (see
@@ -190,36 +190,38 @@ pub(crate) fn catalog_overridden() -> bool {
     std::fs::read_to_string(crate::paths::home().join("agent").join("local-models.json")).ok().and_then(|t| parse_catalog(&t)).is_some()
 }
 
-/// The helper program, as installed with Khairan: `steno-llm` next to the running program (app
+/// The helper program, as installed with Khairan: `khairan-llm` next to the running program (app
 /// bundle, Linux install folder, `.deb`), or in the app's install folders (the CLI in
-/// `~/.local/bin`). A development build (debug assertions on) also takes `STENO_LLM`, the Cargo
-/// binary `steno-llm-runner` next to it, and the `PATH`: a release build never runs a helper
+/// `~/.local/bin`). A development build (debug assertions on) also takes `KHAIRAN_LLM`, the Cargo
+/// binary `khairan-llm-runner` next to it, and the `PATH`: a release build never runs a helper
 /// found elsewhere.
 pub(crate) fn helper() -> Option<PathBuf> {
     let dev = cfg!(debug_assertions);
-    if dev && let Some(p) = std::env::var_os("STENO_LLM").filter(|p| !p.is_empty()) {
+    if dev && let Some(p) = crate::paths::env_var_os("LLM") {
         return Some(PathBuf::from(p));
     }
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let mut candidates = vec![];
     if let Some(d) = &exe_dir {
         // The Cargo binary first: in a development build, `tauri-build` leaves the placeholder
-        // of `bundle.externalBin` as `steno-llm` next to it.
+        // of `bundle.externalBin` as `khairan-llm` next to it.
         if dev {
-            candidates.push(d.join(crate::paths::exe_name("steno-llm-runner")));
+            candidates.push(d.join(crate::paths::exe_name("khairan-llm-runner")));
         }
-        candidates.push(d.join(crate::paths::exe_name("steno-llm")));
+        candidates.push(d.join(crate::paths::exe_name("khairan-llm")));
     }
     if let Some(h) = dirs::home_dir() {
+        candidates.push(h.join(".local/lib/khairan").join(crate::paths::exe_name("khairan-llm")));
+        // Installs made before the rename (Sténo 1.x).
         candidates.push(h.join(".local/lib/steno").join(crate::paths::exe_name("steno-llm")));
         if cfg!(target_os = "macos") {
-            candidates.push(h.join("Applications/Khairan.app/Contents/MacOS/steno-llm"));
+            candidates.push(h.join("Applications/Khairan.app/Contents/MacOS/khairan-llm"));
             candidates.push(h.join("Applications/Steno.app/Contents/MacOS/steno-llm"));
         }
     }
-    candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/steno-llm"));
+    candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/khairan-llm"));
     candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-llm"));
-    candidates.into_iter().find(|p| p.is_file()).or_else(|| if dev { crate::paths::resolve_program("steno-llm").ok() } else { None })
+    candidates.into_iter().find(|p| p.is_file()).or_else(|| if dev { crate::paths::resolve_program("khairan-llm").ok() } else { None })
 }
 
 /// This machine.
@@ -341,7 +343,7 @@ pub struct Download {
     pub error: Option<String>,
 }
 
-/// The catalogue, the model chosen in the settings and this machine, for Settings and `steno doctor`.
+/// The catalogue, the model chosen in the settings and this machine, for Settings and `khairan doctor`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LocalModelStatus {
     /// Model chosen in the settings (`agent.local_model`, or the default one).

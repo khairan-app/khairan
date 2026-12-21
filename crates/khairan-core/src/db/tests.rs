@@ -440,6 +440,28 @@ fn connecteurs_non_bloquables() {
     assert!(!c.use_live && !c.use_correlation);
 }
 
+/// Sténo 1.x's server `steno`, ticked for live searches, replaced by `khairan` after
+/// `khairan skill install`: the new one keeps the user's choice, once.
+#[test]
+fn khairan_server_keeps_what_was_ticked_for_steno() {
+    let db = Db::open_in_memory().unwrap();
+    let ok = |n: &str| (n.to_string(), "connected".to_string());
+    let get = |db: &Db, n: &str| db.list_connectors(Some("x")).unwrap().into_iter().find(|c| c.name == n).unwrap();
+    db.sync_connectors("x", &[ok("steno"), ok("jira")], true).unwrap();
+    db.update_connector(get(&db, "steno").id, true, false).unwrap();
+
+    db.sync_connectors("x", &[ok("khairan"), ok("jira")], true).unwrap();
+    let k = get(&db, "khairan");
+    assert!(k.use_live && !k.use_correlation, "{k:?}");
+    assert_eq!(get(&db, "steno").status, "absent");
+    assert!(!get(&db, "jira").use_live, "another connector is not ticked");
+
+    // Unticked by the user afterwards: a later detection does not tick it again.
+    db.update_connector(k.id, false, false).unwrap();
+    db.sync_connectors("x", &[ok("khairan"), ok("jira")], true).unwrap();
+    assert!(!get(&db, "khairan").use_live);
+}
+
 #[test]
 fn suppression_en_cascade() {
     let db = Db::open_in_memory().unwrap();
@@ -487,7 +509,7 @@ fn per_meeting_lookups_use_an_index() {
 #[test]
 fn ouverture_fichier_et_permissions() {
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("steno.db");
+    let p = dir.path().join("khairan.db");
     let db = Db::open(&p).unwrap();
     db.with(|c| c.execute("INSERT INTO settings(key, value) VALUES ('a', '1')", [])).unwrap();
     drop(db);
@@ -507,7 +529,7 @@ fn ouverture_fichier_et_permissions() {
 #[test]
 fn newer_schema_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("steno.db");
+    let p = dir.path().join("khairan.db");
     let newer = i64::try_from(MIGRATIONS.len()).unwrap() + 1;
     Db::open(&p).unwrap().with(|c| c.pragma_update(None, "user_version", newer)).unwrap();
     let err = format!("{:#}", Db::open(&p).unwrap_err());
@@ -533,7 +555,7 @@ fn newer_schema_is_refused() {
 #[test]
 fn read_only_open() {
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("steno.db");
+    let p = dir.path().join("khairan.db");
     Db::open(&p).unwrap().with(|c| c.execute("INSERT INTO settings(key, value) VALUES ('a', '1')", [])).unwrap();
     let ro = Db::open_read_only(&p).unwrap();
     let v: String = ro.with(|c| c.query_row("SELECT value FROM settings WHERE key='a'", [], |r| r.get(0))).unwrap();
@@ -1474,7 +1496,7 @@ fn memo_revision_migration() {
     use rusqlite_migration::{M, Migrations};
     let before = MIGRATIONS.iter().position(|sql| sql.contains("ADD COLUMN revision")).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     {
         let mut conn = Connection::open(&path).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
@@ -1813,7 +1835,7 @@ fn every_child_of_a_rebuilt_table_is_kept_by_memo_links() {
 fn upgrading_to_035_keeps_every_note_and_fills_its_summary() {
     use rusqlite_migration::{M, Migrations};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("steno.db");
+    let path = dir.path().join("khairan.db");
     let at = "2026-03-12T12:00:00Z";
     let notes = [
         (1, "Préparation comité Cygne", "Relire le [budget](steno:meeting/m1)", "Relire le budget"),

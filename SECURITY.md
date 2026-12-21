@@ -41,8 +41,8 @@ tag or the latest `main`.
   data; only the meeting page's player reads it (the app's `stenoaudio:` scheme, main window
   only; `GET /api/audio/<id>` with the token for `steno serve`). Deleted with the meeting, by
   the transcript retention, with "Delete the audio" and by "Delete everything".
-- **Data**: local SQLite database (`~/Library/Application Support/Steno/steno.db` on macOS,
-  `~/.local/share/Steno/steno.db` on Linux, mode 600). No Khairan server, no telemetry.
+- **Data**: local SQLite database (`~/Library/Application Support/Khairan/khairan.db` on macOS,
+  `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry.
 - **Backups**: full copies of the database (transcripts, summaries, notes, requests, settings),
   mode 600, in `backups/` next to it (`~/Library/Application Support/Steno/backups` on macOS,
   `~/.local/share/Steno/backups` on Linux):
@@ -112,8 +112,8 @@ tag or the latest `main`.
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), and
   empties the log files (`logs/`). The database is then rewritten (`VACUUM`) and its
-  write-ahead log emptied, so the deleted text is left neither in `steno.db` nor in
-  `steno.db-wal`. It keeps the settings (including your profile, the consent message, the
+  write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
+  `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the
   excluded titles and summary templates), the downloaded audio models, the files you exported
   by hand (and any other file in the export folder), and what agent CLIs other than Claude Code
   and Codex keep in their own session history (see the next point). Files are removed, not overwritten: only disk encryption (FileVault, LUKS)
@@ -130,7 +130,7 @@ tag or the latest `main`.
   or deleted (Sténo only stops resuming those sessions, next point); the CLI's own retention
   applies (see `docs/adapters.md`).
 - **Summaries and note rewrites by the local AI** (optional, Settings → AI agent → Local AI): the model
-  runs in a separate helper process (`steno-llm`, llama.cpp) started by the core at a lower
+  runs in a separate helper process (`khairan-llm`, llama.cpp) started by the core at a lower
   priority. It gets the same text a cloud agent would get for the summary or note rewrite, has no tool, no
   connector, no shell and no network access, and its answer goes back to the core only. Nothing
   leaves the computer. It writes summaries and rewrites notes on request only (D-007, D-016): the core refuses to run it for anything else
@@ -291,7 +291,7 @@ tag or the latest `main`.
   that was being written when it switched removes the file it just wrote. Nothing else in the
   folder is removed. Making it non-confidential again exports it again.
 - The **audio models** are downloaded on first use, or ahead of time by `make install` and by
-  the macOS installer (`steno-audio --prefetch-models`). No data is sent during this download.
+  the macOS installer (`khairan-audio --prefetch-models`). No data is sent during this download.
   - macOS: from Hugging Face (`huggingface.co`, the `FluidInference/…` repositories listed in
     `NOTICE.md`), through the FluidAudio library. Integrity is left to FluidAudio: Khairan pins no
     checksum. With the version Khairan builds with (0.18.5), the speaker identification model is
@@ -470,7 +470,7 @@ your session's sound server (PipeWire or PulseAudio).
   certificate nor the SSH release key ever goes to GitHub — `scripts/sign-release.sh` verifies
   the tag and GitHub attestations first, signs `Khairan.app` (its helpers and bundle inside-out
   with the **hardened runtime** and minimal entitlements in
-  `app/src-tauri/macos/Steno.entitlements`) and the `khairan` CLI with **Apple Developer ID
+  `app/src-tauri/macos/Khairan.entitlements`) and the `khairan` CLI with **Apple Developer ID
   Application**, notarizes them with Apple (`xcrun notarytool`), staples the notarization ticket,
   builds a signed and notarized `Khairan-X.Y.Z-macos-arm64.dmg`, and signs `SHA256SUMS` with the
   SSH release key (`SHA256SUMS.sig`). Gatekeeper verifies the app directly without bypassing

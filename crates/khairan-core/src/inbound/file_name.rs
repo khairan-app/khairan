@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(checked("photo.png").unwrap(), "photo.png");
         assert_eq!(checked("/Users/nobody/Desktop/plan v2.pdf").unwrap(), "plan v2.pdf");
         assert_eq!(checked("C:\\Docs\\..\\devis.xlsx").unwrap(), "devis.xlsx");
-        assert_eq!(checked("../../steno.db").unwrap(), "steno.db");
+        assert_eq!(checked("../../khairan.db").unwrap(), "khairan.db");
         assert_eq!(checked("  compte\t rendu\n.txt  ").unwrap(), "compte rendu .txt");
         assert_eq!(checked("...cachée.").unwrap(), "cachée");
         // The right-to-left override that makes `exe` read backwards is dropped.

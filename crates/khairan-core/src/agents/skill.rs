@@ -1,7 +1,7 @@
-//! Skill « Khairan » pour l'agent de l'utilisateur, hors de l'app : `agent/skills/steno/SKILL.md`
-//! copié dans les dossiers de skills des CLI, et serveur MCP `steno mcp` (lecture seule)
+//! Skill « Khairan » pour l'agent de l'utilisateur, hors de l'app : `agent/skills/khairan/SKILL.md`
+//! copié dans les dossiers de skills des CLI, et serveur MCP `khairan mcp` (lecture seule)
 //! déclaré dans leur configuration. Rien n'est installé sans une action de l'utilisateur
-//! (`steno skill install` ou bouton des réglages).
+//! (`khairan skill install` ou bouton des réglages).
 
 use crate::inbound::text::single_line;
 use anyhow::{Result, bail};
@@ -11,10 +11,13 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// Contenu du skill (intégré au binaire).
-pub(crate) const SKILL_MD: &str = include_str!("../../../../agent/skills/steno/SKILL.md");
+pub(crate) const SKILL_MD: &str = include_str!("../../../../agent/skills/khairan/SKILL.md");
 /// Nom du skill et du serveur MCP.
-pub(crate) const NAME: &str = "steno";
-/// Largest agent settings file read to find the `steno` server (Gemini CLI's `settings.json`).
+pub(crate) const NAME: &str = "khairan";
+/// Name of the skill and of the MCP server before the rename (Sténo 1.x): `install` and
+/// `uninstall` remove them, and `status` reports such a server as stale.
+pub(crate) const LEGACY_NAME: &str = "steno";
+/// Largest agent settings file read to find the `khairan` server (Gemini CLI's `settings.json`).
 const SETTINGS_MAX_BYTES: u64 = 4 * 1024 * 1024;
 /// Finds a program (`paths::resolve_program`; fake CLIs in tests).
 type Resolve<'a> = dyn Fn(&str) -> Option<PathBuf> + Sync + 'a;
@@ -29,16 +32,16 @@ pub struct SkillTarget {
     pub state: String,
 }
 
-/// Déclaration du serveur MCP `steno` dans un CLI d'agent.
+/// Déclaration du serveur MCP `khairan` dans un CLI d'agent.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct McpTarget {
     pub agent: String,
-    /// Declared, and it runs the current CLI's `steno mcp`.
+    /// Declared, and it runs the current CLI's `khairan mcp`.
     pub registered: bool,
     /// Why the last attempt to declare it failed (what the agent's CLI answered), if it did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The command the agent runs for `steno` when it is not the current CLI's `steno mcp` (a
+    /// The command the agent runs for `khairan` when it is not the current CLI's `khairan mcp` (a
     /// former install, a deleted binary): `registered` is then false and `install` replaces it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale: Option<String>,
@@ -51,7 +54,7 @@ pub struct SkillStatus {
     /// Agents present on the computer whose CLI cannot declare the server without asking
     /// questions (OpenCode): the user adds `<cli> mcp` to their configuration by hand.
     pub manual: Vec<String>,
-    /// CLI `steno` utilisée par le serveur MCP (`None` : introuvable).
+    /// CLI `khairan` utilisée par le serveur MCP (`None` : introuvable).
     pub cli: Option<String>,
 }
 
@@ -66,6 +69,30 @@ pub(crate) fn skill_dirs(home: &Path) -> Vec<(&'static str, PathBuf)> {
         out.push(("Codex, Gemini CLI, OpenCode…", home.join(".agents").join("skills").join(NAME)));
     }
     out
+}
+
+/// Both skills folders for the skill `name`, whether or not their agent is present.
+fn all_skill_dirs(home: &Path, name: &str) -> [PathBuf; 2] {
+    [home.join(".claude").join("skills").join(name), home.join(".agents").join("skills").join(name)]
+}
+
+/// Removes the `SKILL.md` of a skill folder, then the folder when nothing else is in it (a file
+/// the user put there stays). `ours`: only when its content passes this test.
+fn remove_skill(dir: &Path, ours: impl Fn(&str) -> bool) -> std::io::Result<()> {
+    let file = dir.join("SKILL.md");
+    match std::fs::read_to_string(&file) {
+        Ok(text) if ours(&text) => std::fs::remove_file(&file)?,
+        Ok(_) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let _ = std::fs::remove_dir(dir);
+    Ok(())
+}
+
+/// Whether a `SKILL.md` is the skill Sténo 1.x installed (its front matter names it `steno`).
+fn is_legacy_skill(text: &str) -> bool {
+    text.starts_with(&format!("---\nname: {LEGACY_NAME}\n"))
 }
 
 fn target_state(dir: &Path) -> &'static str {
@@ -92,12 +119,12 @@ pub(crate) fn steno_cli(home: &Path) -> Option<PathBuf> {
     None
 }
 
-/// How Khairan finds the command an agent runs for the `steno` server.
+/// How Khairan finds the command an agent runs for the `khairan` server.
 enum Lookup {
-    /// `<cli> mcp get steno`: `Command: …` and `Args: …` (Claude Code), `command: …` and
+    /// `<cli> mcp get <name>`: `Command: …` and `Args: …` (Claude Code), `command: …` and
     /// `args: …` (Codex).
     McpGet,
-    /// No `mcp get`: `mcpServers.steno.command` and `args` in this settings file (Gemini CLI's
+    /// No `mcp get`: `mcpServers.<name>.command` and `args` in this settings file (Gemini CLI's
     /// user settings, the scope Khairan declares it in).
     Settings(PathBuf),
 }
@@ -107,8 +134,17 @@ struct McpCli {
     agent: &'static str,
     bin: &'static str,
     add: Vec<String>,
+    /// Removes a server: the arguments before its name.
     remove: Vec<&'static str>,
     lookup: Lookup,
+}
+
+impl McpCli {
+    fn remove_args<'a>(&self, name: &'a str) -> Vec<&'a str> {
+        let mut args = self.remove.clone();
+        args.push(name);
+        args
+    }
 }
 
 /// CLI d'agent qui savent déclarer un serveur MCP (`docs/adapters.md`).
@@ -121,27 +157,27 @@ fn mcp_clis(home: &Path, cli: &Path) -> Vec<McpCli> {
             bin: "claude",
             add: args(&["mcp", "add", "--scope", "user", NAME, "--", &exe, "mcp"]),
             // Without `--scope`, from whichever scope holds it.
-            remove: vec!["mcp", "remove", NAME],
+            remove: vec!["mcp", "remove"],
             lookup: Lookup::McpGet,
         },
         McpCli {
             agent: "Codex",
             bin: "codex",
             add: args(&["mcp", "add", NAME, "--", &exe, "mcp"]),
-            remove: vec!["mcp", "remove", NAME],
+            remove: vec!["mcp", "remove"],
             lookup: Lookup::McpGet,
         },
         McpCli {
             agent: "Gemini CLI",
             bin: "gemini",
             add: args(&["mcp", "add", "--scope", "user", NAME, &exe, "mcp"]),
-            remove: vec!["mcp", "remove", "--scope", "user", NAME],
+            remove: vec!["mcp", "remove", "--scope", "user"],
             lookup: Lookup::Settings(home.join(".gemini").join("settings.json")),
         },
     ]
 }
 
-/// Agents present whose `steno` server is added by hand: OpenCode, whose `mcp add` has changed
+/// Agents present whose `khairan` server is added by hand: OpenCode, whose `mcp add` has changed
 /// form between versions (scope, configuration format) and asks questions in older ones.
 fn manual_agents(home: &Path, resolve: &Resolve<'_>) -> Vec<String> {
     let mut out = vec![];
@@ -151,11 +187,11 @@ fn manual_agents(home: &Path, resolve: &Resolve<'_>) -> Vec<String> {
     out
 }
 
-/// Where an agent's `steno` server stands.
+/// Where an agent's `khairan` server stands.
 #[derive(Debug, PartialEq)]
 enum Registration {
     Missing,
-    /// It runs the current CLI's `steno mcp`, or its command cannot be read (left as it is).
+    /// It runs the current CLI's `khairan mcp`, or its command cannot be read (left as it is).
     Current,
     /// It runs something else: the command line, to show.
     Stale(String),
@@ -174,12 +210,12 @@ fn command_from_get(out: &str) -> Option<Vec<String>> {
     Some(argv)
 }
 
-/// The command line of `mcpServers.steno` in a Gemini CLI settings file: `None` when the file,
+/// The command line of `mcpServers.<name>` in a Gemini CLI settings file: `None` when the file,
 /// the entry or its command is missing, or the file is not JSON.
-fn command_from_settings(file: &Path) -> Option<Option<Vec<String>>> {
+fn command_from_settings(file: &Path, name: &str) -> Option<Option<Vec<String>>> {
     let bytes = crate::inbound::bytes::read_bounded_file(file, SETTINGS_MAX_BYTES).ok()?;
     let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let server = json.get("mcpServers")?.get(NAME)?;
+    let server = json.get("mcpServers")?.get(name)?;
     let Some(command) = server.get("command").and_then(|c| c.as_str()) else {
         return Some(None);
     };
@@ -196,7 +232,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Whether a registered command line is the current CLI's `steno mcp` (the same file, through a
+/// Whether a registered command line is the current CLI's `khairan mcp` (the same file, through a
 /// link or the PATH); without a current CLI, whether its program still exists.
 fn judge(argv: &[String], cli: Option<&Path>, resolve: &Resolve<'_>) -> Registration {
     let program = argv.first().and_then(|c| if Path::new(c).is_absolute() { Some(PathBuf::from(c)) } else { resolve(c) });
@@ -208,21 +244,27 @@ fn judge(argv: &[String], cli: Option<&Path>, resolve: &Resolve<'_>) -> Registra
     if same && argv.get(1..) == Some(&["mcp".to_string()][..]) { Registration::Current } else { Registration::Stale(argv.join(" ")) }
 }
 
-async fn registration(c: &McpCli, bin: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Registration {
-    let argv = match &c.lookup {
-        Lookup::McpGet => match run(bin, &["mcp", "get", NAME]).await {
-            Err(_) => return Registration::Missing,
-            Ok(out) => command_from_get(&out),
-        },
-        Lookup::Settings(file) => match command_from_settings(file) {
-            None => return Registration::Missing,
-            Some(argv) => argv,
-        },
-    };
-    match argv {
-        Some(argv) => judge(&argv, cli, resolve),
-        None => Registration::Current,
+/// The command an agent runs for its server `name`: `None` when it has no such server,
+/// `Some(None)` when its command cannot be read.
+async fn registered_command(c: &McpCli, bin: &Path, name: &str) -> Option<Option<Vec<String>>> {
+    match &c.lookup {
+        Lookup::McpGet => run(bin, &["mcp", "get", name]).await.ok().map(|out| command_from_get(&out)),
+        Lookup::Settings(file) => command_from_settings(file, name),
     }
+}
+
+async fn registration(c: &McpCli, bin: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Registration {
+    match registered_command(c, bin, NAME).await {
+        None => Registration::Missing,
+        Some(Some(argv)) => judge(&argv, cli, resolve),
+        Some(None) => Registration::Current,
+    }
+}
+
+/// The server Sténo 1.x declared under its former name, if the agent still has it: its command
+/// line, or the former name when the command cannot be read.
+async fn legacy_registration(c: &McpCli, bin: &Path) -> Option<String> {
+    registered_command(c, bin, LEGACY_NAME).await.map(|argv| argv.map_or_else(|| LEGACY_NAME.to_string(), |a| a.join(" ")))
 }
 
 /// Runs an agent CLI: its output, or `Err` with what it said (last line of its error output,
@@ -265,7 +307,8 @@ async fn status_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Sk
         if let Some(path) = resolve(c.bin) {
             let (registered, stale) = match registration(&c, &path, cli, resolve).await {
                 Registration::Current => (true, None),
-                Registration::Missing => (false, None),
+                // Only the former install's server: `install` replaces it.
+                Registration::Missing => (false, legacy_registration(&c, &path).await.map(|cmd| single_line(&cmd, 300))),
                 Registration::Stale(cmd) => (false, Some(single_line(&cmd, 300))),
             };
             mcp.push(McpTarget { agent: c.agent.into(), registered, error: None, stale });
@@ -297,15 +340,25 @@ async fn install_in(home: &Path, cli: &Path, resolve: &Resolve<'_>) -> Result<Sk
         std::fs::create_dir_all(dir)?;
         std::fs::write(dir.join("SKILL.md"), SKILL_MD)?;
     }
+    for dir in all_skill_dirs(home, LEGACY_NAME) {
+        remove_skill(&dir, is_legacy_skill)?;
+    }
     let mut errors: Vec<(&str, String)> = vec![];
     for (c, path) in clis {
+        if legacy_registration(&c, &path).await.is_some() {
+            tracing::info!("{}: the MCP server {LEGACY_NAME} of a former install, removed", c.agent);
+            if let Err(e) = run(&path, &c.remove_args(LEGACY_NAME)).await {
+                tracing::warn!("{}: cannot remove the former MCP server {LEGACY_NAME}: {e:?}", c.agent);
+                errors.push((c.agent, e));
+            }
+        }
         match registration(&c, &path, Some(cli), resolve).await {
             Registration::Current => continue,
             Registration::Missing => {}
             Registration::Stale(old) => {
                 tracing::info!("{}: the MCP server {NAME} runs another command, replaced", c.agent);
                 tracing::debug!("{}: former MCP command: {old}", c.agent);
-                if let Err(e) = run(&path, &c.remove).await {
+                if let Err(e) = run(&path, &c.remove_args(NAME)).await {
                     tracing::warn!("{}: cannot remove the former MCP server {NAME}: {e:?}", c.agent);
                     errors.push((c.agent, e));
                     continue;
@@ -327,8 +380,8 @@ async fn install_in(home: &Path, cli: &Path, resolve: &Resolve<'_>) -> Result<Sk
 }
 
 /// Undoes [`install`]: removes the skill from both skills folders (the `SKILL.md` Khairan wrote,
-/// then its folder if nothing else is in it) and the `steno` MCP server from the agent CLIs that
-/// declare it, whatever command it runs. For uninstalling Khairan: otherwise each agent session
+/// then its folder if nothing else is in it) and the `khairan` MCP server from the agent CLIs that
+/// declare it, whatever command it runs; the same for Sténo 1.x's `steno` skill and server. For uninstalling Khairan: otherwise each agent session
 /// keeps starting a server whose binary may be gone. OpenCode's server, added by hand, is left
 /// for the user to remove (`manual`).
 pub async fn uninstall() -> Result<SkillStatus> {
@@ -339,23 +392,23 @@ pub async fn uninstall() -> Result<SkillStatus> {
 
 async fn uninstall_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Result<SkillStatus> {
     // Both folders, even when the agent that reads one is gone since.
-    for dir in [home.join(".claude").join("skills").join(NAME), home.join(".agents").join("skills").join(NAME)] {
-        match std::fs::remove_file(dir.join("SKILL.md")) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
-        // Only when empty: a file the user put there stays.
-        let _ = std::fs::remove_dir(&dir);
+    for dir in all_skill_dirs(home, NAME) {
+        remove_skill(&dir, |_| true)?;
+    }
+    for dir in all_skill_dirs(home, LEGACY_NAME) {
+        remove_skill(&dir, is_legacy_skill)?;
     }
     let mut errors: Vec<(&str, String)> = vec![];
     for c in mcp_clis(home, cli.unwrap_or(Path::new("khairan"))) {
         let Some(path) = resolve(c.bin) else { continue };
-        if registration(&c, &path, cli, resolve).await == Registration::Missing {
-            continue;
-        }
-        if let Err(e) = run(&path, &c.remove).await {
-            tracing::warn!("{}: cannot remove the MCP server {NAME}: {e:?}", c.agent);
-            errors.push((c.agent, e));
+        for name in [NAME, LEGACY_NAME] {
+            if registered_command(&c, &path, name).await.is_none() {
+                continue;
+            }
+            if let Err(e) = run(&path, &c.remove_args(name)).await {
+                tracing::warn!("{}: cannot remove the MCP server {name}: {e:?}", c.agent);
+                errors.push((c.agent, e));
+            }
         }
     }
     let mut st = status_in(home, cli, resolve).await;
@@ -372,7 +425,7 @@ mod tests {
     #[test]
     fn skill_valide() {
         let fm = SKILL_MD.strip_prefix("---\n").and_then(|s| s.split_once("\n---\n")).map(|(f, _)| f).unwrap();
-        assert!(fm.lines().any(|l| l == "name: steno"));
+        assert!(fm.lines().any(|l| l == "name: khairan"));
         assert!(fm.lines().any(|l| l.starts_with("description: ") && l.len() < 1100));
         // Chaque outil cité existe dans le serveur MCP.
         for tool in [
@@ -428,7 +481,7 @@ mod tests {
     #[test]
     fn registration_is_judged_against_the_current_cli() {
         let d = tempfile::tempdir().unwrap();
-        let cli = d.path().join("steno");
+        let cli = d.path().join("khairan");
         std::fs::write(&cli, "").unwrap();
         let link = d.path().join("steno-link");
         std::os::unix::fs::symlink(&cli, &link).unwrap();
@@ -438,19 +491,19 @@ mod tests {
         assert_eq!(judge(&argv(&[&exe, "mcp"]), Some(&cli), &none), Registration::Current);
         // The same file through a symbolic link, or found in the PATH.
         assert_eq!(judge(&argv(&[&link.display().to_string(), "mcp"]), Some(&cli), &none), Registration::Current);
-        let found = |b: &str| (b == "steno").then(|| link.clone());
-        assert_eq!(judge(&argv(&["steno", "mcp"]), Some(&cli), &found), Registration::Current);
+        let found = |b: &str| (b == "khairan").then(|| link.clone());
+        assert_eq!(judge(&argv(&["khairan", "mcp"]), Some(&cli), &found), Registration::Current);
         // Another binary (a former install), a deleted one, other arguments.
-        let old = d.path().join("old").join("steno").display().to_string();
+        let old = d.path().join("old").join("khairan").display().to_string();
         assert_eq!(judge(&argv(&[&old, "mcp"]), Some(&cli), &none), Registration::Stale(format!("{old} mcp")));
-        assert_eq!(judge(&argv(&["steno", "mcp"]), Some(&cli), &none), Registration::Stale("steno mcp".into()));
+        assert_eq!(judge(&argv(&["khairan", "mcp"]), Some(&cli), &none), Registration::Stale("khairan mcp".into()));
         assert_eq!(judge(&argv(&[&exe, "serve"]), Some(&cli), &none), Registration::Stale(format!("{exe} serve")));
         // No current CLI: only a command that no longer exists is stale.
         assert_eq!(judge(&argv(&[&exe, "mcp"]), None, &none), Registration::Current);
         assert_eq!(judge(&argv(&[&old, "mcp"]), None, &none), Registration::Stale(format!("{old} mcp")));
     }
 
-    /// Fake agent CLIs in `bin/` that log their arguments to `log` and keep their `steno`
+    /// Fake agent CLIs in `bin/` that log their arguments to `log` and keep their `khairan`
     /// registration like the real ones: Claude Code in a state file read by `mcp get`, Gemini
     /// CLI in `<home>/.gemini/settings.json`.
     #[cfg(unix)]
@@ -469,7 +522,7 @@ mod tests {
             let (home, bin) = (dir.path().join("home"), dir.path().join("bin"));
             std::fs::create_dir_all(&home).unwrap();
             std::fs::create_dir_all(&bin).unwrap();
-            let cli = bin.join("steno");
+            let cli = bin.join("khairan");
             std::fs::write(&cli, "").unwrap();
             let log = dir.path().join("calls.log");
             Self { home, bin, log, cli, _dir: dir }
@@ -483,31 +536,42 @@ mod tests {
         }
 
         fn claude(&self, registered: Option<&str>) {
+            self.claude_as(NAME, registered);
+        }
+
+        /// Claude Code, with the server `name` declared to run `registered` (one state file per
+        /// server name).
+        fn claude_as(&self, name: &str, registered: Option<&str>) {
             std::fs::create_dir_all(self.home.join(".claude")).unwrap();
-            let state = self.bin.join("claude.state");
             if let Some(cmd) = registered {
-                std::fs::write(&state, format!("{cmd}\nmcp\n")).unwrap();
+                std::fs::write(self.bin.join(format!("claude.{name}.state")), format!("{cmd}\nmcp\n")).unwrap();
             }
-            let s = state.display();
+            let b = self.bin.display();
             self.script(
                 "claude",
                 &format!(
                     r#"case "$1 $2" in
-"mcp get") [ -f '{s}' ] || {{ echo 'No MCP server found with name: steno' >&2; exit 1; }}
-  printf 'steno:\n  Scope: User config\n  Type: stdio\n  Command: %s\n  Args: %s\n' "$(sed -n 1p '{s}')" "$(sed -n 2p '{s}')" ;;
-"mcp remove") rm '{s}' ;;
-"mcp add") [ -f '{s}' ] && {{ echo 'MCP server steno already exists in user config' >&2; exit 1; }}
-  printf '%s\n%s\n' "$7" "$8" > '{s}' ;;
+"mcp get") s="{b}/claude.$3.state"; [ -f "$s" ] || {{ echo "No MCP server found with name: $3" >&2; exit 1; }}
+  printf '%s:\n  Scope: User config\n  Type: stdio\n  Command: %s\n  Args: %s\n' "$3" "$(sed -n 1p "$s")" "$(sed -n 2p "$s")" ;;
+"mcp remove") rm "{b}/claude.$3.state" ;;
+"mcp add") s="{b}/claude.$5.state"; [ -f "$s" ] && {{ echo "MCP server $5 already exists in user config" >&2; exit 1; }}
+  printf '%s\n%s\n' "$7" "$8" > "$s" ;;
 esac"#
                 ),
             );
         }
 
         fn gemini(&self, registered: Option<&str>) {
+            self.gemini_as(NAME, registered);
+        }
+
+        /// Gemini CLI, with the server `name` declared in its user settings to run `registered`.
+        /// Its `mcp remove` empties the settings and its `mcp add` writes the one server added.
+        fn gemini_as(&self, name: &str, registered: Option<&str>) {
             let settings = self.home.join(".gemini").join("settings.json");
             std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
             if let Some(cmd) = registered {
-                let json = serde_json::json!({"theme": "x", "mcpServers": {"steno": {"command": cmd, "args": ["mcp"]}}});
+                let json = serde_json::json!({"theme": "x", "mcpServers": {name: {"command": cmd, "args": ["mcp"]}}});
                 std::fs::write(&settings, json.to_string()).unwrap();
             }
             let s = settings.display();
@@ -516,7 +580,7 @@ esac"#
                 &format!(
                     r#"case "$1 $2" in
 "mcp remove") echo '{{}}' > '{s}' ;;
-"mcp add") printf '{{"mcpServers":{{"steno":{{"command":"%s","args":["%s"]}}}}}}' "$6" "$7" > '{s}' ;;
+"mcp add") printf '{{"mcpServers":{{"%s":{{"command":"%s","args":["%s"]}}}}}}' "$5" "$6" "$7" > '{s}' ;;
 esac"#
                 ),
             );
@@ -548,8 +612,8 @@ esac"#
         let st = install_in(&f.home, &f.cli, &f.resolve()).await.unwrap();
         let exe = f.exe();
         let calls = f.calls();
-        assert!(calls.contains(&"claude mcp remove steno".to_string()), "{calls:?}");
-        assert!(calls.contains(&format!("claude mcp add --scope user steno -- {exe} mcp")), "{calls:?}");
+        assert!(calls.contains(&"claude mcp remove khairan".to_string()), "{calls:?}");
+        assert!(calls.contains(&format!("claude mcp add --scope user khairan -- {exe} mcp")), "{calls:?}");
         assert_eq!(st.mcp[0], McpTarget { agent: "Claude Code".into(), registered: true, error: None, stale: None });
     }
 
@@ -573,7 +637,7 @@ esac"#
         assert_eq!(st.mcp, vec![McpTarget { agent: "Gemini CLI".into(), registered: false, error: None, stale: None }]);
         let st = install_in(&f.home, &f.cli, &f.resolve()).await.unwrap();
         let exe = f.exe();
-        assert_eq!(f.calls(), vec![format!("gemini mcp add --scope user steno {exe} mcp")]);
+        assert_eq!(f.calls(), vec![format!("gemini mcp add --scope user khairan {exe} mcp")]);
         assert!(st.mcp[0].registered, "{:?}", st.mcp);
         assert_eq!(st.targets.len(), 1);
         assert_eq!(target_state(Path::new(&st.targets[0].path)), "current");
@@ -581,7 +645,7 @@ esac"#
         // A former install: removed from the user settings, then added again.
         std::fs::write(
             f.home.join(".gemini/settings.json"),
-            serde_json::json!({"mcpServers": {"steno": {"command": "/old/steno", "args": ["mcp"]}}}).to_string(),
+            serde_json::json!({"mcpServers": {"khairan": {"command": "/old/steno", "args": ["mcp"]}}}).to_string(),
         )
         .unwrap();
         let st = status_in(&f.home, Some(&f.cli), &f.resolve()).await;
@@ -589,11 +653,11 @@ esac"#
         install_in(&f.home, &f.cli, &f.resolve()).await.unwrap();
         assert_eq!(
             f.calls()[1..],
-            ["gemini mcp remove --scope user steno".to_string(), format!("gemini mcp add --scope user steno {exe} mcp")]
+            ["gemini mcp remove --scope user khairan".to_string(), format!("gemini mcp add --scope user khairan {exe} mcp")]
         );
     }
 
-    /// `steno skill uninstall` removes what `install` added, and a former install's server too,
+    /// `khairan skill uninstall` removes what `install` added, and a former install's server too,
     /// but leaves a file the user put in the skill's folder.
     #[cfg(unix)]
     #[tokio::test]
@@ -602,15 +666,15 @@ esac"#
         f.claude(None);
         f.gemini(Some("/old/steno"));
         install_in(&f.home, &f.cli, &f.resolve()).await.unwrap();
-        let claude_dir = f.home.join(".claude/skills/steno");
-        let agents_dir = f.home.join(".agents/skills/steno");
+        let claude_dir = f.home.join(".claude/skills/khairan");
+        let agents_dir = f.home.join(".agents/skills/khairan");
         assert!(claude_dir.join("SKILL.md").is_file() && agents_dir.join("SKILL.md").is_file());
         std::fs::write(agents_dir.join("notes.md"), "mine").unwrap();
         let before = f.calls().len();
 
         let st = uninstall_in(&f.home, Some(&f.cli), &f.resolve()).await.unwrap();
         let removes: Vec<String> = f.calls()[before..].iter().filter(|c| c.contains(" remove")).cloned().collect();
-        assert_eq!(removes, ["claude mcp remove steno", "gemini mcp remove --scope user steno"]);
+        assert_eq!(removes, ["claude mcp remove khairan", "gemini mcp remove --scope user khairan"]);
         assert!(st.mcp.iter().all(|m| !m.registered && m.stale.is_none() && m.error.is_none()), "{:?}", st.mcp);
         assert!(st.targets.iter().all(|t| t.state == "missing"), "{:?}", st.targets);
         assert!(!claude_dir.exists(), "the skill's folder goes with it");
@@ -620,6 +684,46 @@ esac"#
         let before = f.calls().len();
         uninstall_in(&f.home, Some(&f.cli), &f.resolve()).await.unwrap();
         assert!(f.calls()[before..].iter().all(|c| !c.contains("remove")), "{:?}", f.calls());
+    }
+
+    /// Sténo 1.x declared the server and copied the skill as `steno`: `status` shows that server
+    /// as stale, `install` replaces it with `khairan` and removes the former skill, but leaves a
+    /// `steno` skill that is not Sténo's.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_replaces_the_former_steno_server_and_skill() {
+        let f = FakeAgents::new();
+        f.claude_as(LEGACY_NAME, Some("/usr/local/bin/steno"));
+        f.gemini_as(LEGACY_NAME, Some("/usr/local/bin/steno"));
+        let [claude_old, agents_old] = all_skill_dirs(&f.home, LEGACY_NAME);
+        std::fs::create_dir_all(&claude_old).unwrap();
+        std::fs::write(claude_old.join("SKILL.md"), "---\nname: steno\ndescription: Réunions transcrites par Sténo\n---\n").unwrap();
+        std::fs::create_dir_all(&agents_old).unwrap();
+        std::fs::write(agents_old.join("SKILL.md"), "---\nname: other\n---\n").unwrap();
+
+        let st = status_in(&f.home, Some(&f.cli), &f.resolve()).await;
+        assert!(st.mcp.iter().all(|m| !m.registered && m.stale.as_deref() == Some("/usr/local/bin/steno mcp")), "{:?}", st.mcp);
+
+        let st = install_in(&f.home, &f.cli, &f.resolve()).await.unwrap();
+        let exe = f.exe();
+        let calls = f.calls();
+        for call in [
+            "claude mcp remove steno".to_string(),
+            format!("claude mcp add --scope user khairan -- {exe} mcp"),
+            "gemini mcp remove --scope user steno".to_string(),
+            format!("gemini mcp add --scope user khairan {exe} mcp"),
+        ] {
+            assert!(calls.contains(&call), "{call}: {calls:?}");
+        }
+        assert!(st.mcp.iter().all(|m| m.registered && m.stale.is_none() && m.error.is_none()), "{:?}", st.mcp);
+        assert!(!claude_old.exists(), "Sténo's former skill is removed");
+        assert!(agents_old.join("SKILL.md").is_file(), "another skill named steno stays");
+
+        // Nothing of the former install left: uninstall only removes the `khairan` server.
+        let before = f.calls().len();
+        uninstall_in(&f.home, Some(&f.cli), &f.resolve()).await.unwrap();
+        let removes: Vec<String> = f.calls()[before..].iter().filter(|c| c.contains(" remove")).cloned().collect();
+        assert_eq!(removes, ["claude mcp remove khairan", "gemini mcp remove --scope user khairan"]);
     }
 
     #[test]
@@ -638,7 +742,7 @@ esac"#
         std::fs::create_dir_all(d.path().join(".codex")).unwrap();
         let dirs = skill_dirs(d.path());
         assert_eq!(dirs.len(), 2);
-        assert!(dirs[0].1.ends_with(".claude/skills/steno") && dirs[1].1.ends_with(".agents/skills/steno"));
+        assert!(dirs[0].1.ends_with(".claude/skills/khairan") && dirs[1].1.ends_with(".agents/skills/khairan"));
         let dir = &dirs[0].1;
         assert_eq!(target_state(dir), "missing");
         std::fs::create_dir_all(dir).unwrap();

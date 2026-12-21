@@ -41,7 +41,7 @@ public API, every 6 hours) and offer to install it:
      one its build job produced, attests it (GitHub artifact attestation,
      `<file>.sigstore.json`) and attaches both to the draft:
      - `Khairan-X.Y.Z-macos-arm64.tar.gz`: `Khairan.app` (with the Swift sidecar and local AI
-       helper), the `khairan` CLI, `Steno.entitlements`, `LICENSE` and `NOTICE.md`, initially
+       helper), the `khairan` CLI, `Khairan.entitlements`, `LICENSE` and `NOTICE.md`, initially
        ad hoc signed by the runner;
      - `khairan_X.Y.Z_amd64.deb`: the Debian / Ubuntu package, built on Ubuntu 22.04 (the
        oldest supported system: binaries run on their build system's glibc or a newer one).
@@ -117,7 +117,7 @@ the hash check out.
 To turn it on, in this order:
 
 1. Capture has been checked on a real Windows 11 machine (#958). The job builds the audio
-   sidecar (`crates/steno-audio-windows`) and the local AI helper with the Makefile's `make
+   sidecar (`crates/khairan-audio-windows`) and the local AI helper with the Makefile's `make
    sidecar llm` (Git Bash). Try the job first from a pull request: with the variable on, the dry run
    builds, installs silently, starts and uninstalls the installer on a Windows runner.
 2. The pull request that publishes the first Windows package adds what D-005 asks: a Windows

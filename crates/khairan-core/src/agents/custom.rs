@@ -19,11 +19,15 @@ impl Custom {
 
 /// Each placeholder and the environment variable of `sh -c` that carries its value.
 const PLACEHOLDERS: [(&str, &str); 4] = [
-    ("{prompt_file}", "STENO_CMD_PROMPT_FILE"),
-    ("{run_dir}", "STENO_CMD_RUN_DIR"),
-    ("{model}", "STENO_CMD_MODEL"),
-    ("{effort}", "STENO_CMD_EFFORT"),
+    ("{prompt_file}", "KHAIRAN_CMD_PROMPT_FILE"),
+    ("{run_dir}", "KHAIRAN_CMD_RUN_DIR"),
+    ("{model}", "KHAIRAN_CMD_MODEL"),
+    ("{effort}", "KHAIRAN_CMD_EFFORT"),
 ];
+
+/// The same variables under Sténo 1.x's names, also set: a command line the user wrote with
+/// `${STENO_CMD_MODEL}` keeps working.
+const LEGACY_VARS: [&str; 4] = ["STENO_CMD_PROMPT_FILE", "STENO_CMD_RUN_DIR", "STENO_CMD_MODEL", "STENO_CMD_EFFORT"];
 
 /// Command line for `sh -c`, and the variables it reads the placeholders' values from.
 pub(crate) struct Rendered {
@@ -36,7 +40,7 @@ pub(crate) fn render(template: &str, prompt_file: &Path, run_dir: &Path, model: 
     render_full(template, prompt_file, run_dir, model, None)
 }
 
-/// Replaces each placeholder by a reference to its variable (`${STENO_CMD_MODEL}`), quoted for
+/// Replaces each placeholder by a reference to its variable (`${KHAIRAN_CMD_MODEL}`), quoted for
 /// where it stands: `"${…}"` outside quotes, bare inside double quotes, `'"${…}"'` inside single
 /// quotes. The values never become shell code, and `my-ai --input "{prompt_file}"` works like
 /// `my-ai --input {prompt_file}`. The template's own quotes are followed through `$( … )` and
@@ -106,7 +110,12 @@ pub(crate) fn render_full(template: &str, prompt_file: &Path, run_dir: &Path, mo
         model.unwrap_or("").to_string(),
         effort.unwrap_or("").to_string(),
     ];
-    let env = PLACEHOLDERS.iter().zip(values).map(|((_, var), value)| (*var, value)).collect();
+    let env = PLACEHOLDERS
+        .iter()
+        .zip(LEGACY_VARS)
+        .zip(values)
+        .flat_map(|(((_, var), legacy), value)| [(*var, value.clone()), (legacy, value)])
+        .collect();
     Rendered { line, env }
 }
 
@@ -302,7 +311,9 @@ mod tests {
     #[test]
     fn modele_de_commande() {
         let r = render("mon-ia --model {model} --input {prompt_file}", Path::new("/tmp/p.md"), Path::new("/r"), Some("x"));
-        assert_eq!(r.line, "mon-ia --model \"${STENO_CMD_MODEL}\" --input \"${STENO_CMD_PROMPT_FILE}\"");
+        assert_eq!(r.line, "mon-ia --model \"${KHAIRAN_CMD_MODEL}\" --input \"${KHAIRAN_CMD_PROMPT_FILE}\"");
+        assert!(r.env.contains(&("KHAIRAN_CMD_MODEL", "x".into())) && r.env.contains(&("KHAIRAN_CMD_PROMPT_FILE", "/tmp/p.md".into())));
+        // A command line written for Sténo 1.x still gets its values.
         assert!(r.env.contains(&("STENO_CMD_MODEL", "x".into())) && r.env.contains(&("STENO_CMD_PROMPT_FILE", "/tmp/p.md".into())));
     }
 

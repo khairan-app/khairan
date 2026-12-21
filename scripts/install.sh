@@ -39,7 +39,7 @@ MIN_GLIBC=2.35
 # app/src-tauri/tauri.conf.json (a test keeps them identical).
 MIN_MACOS=14.2
 # Linux: how to get root for apt (the app passes `pkexec`, which asks graphically).
-SUDO=${STENO_SUDO:-sudo}
+SUDO=${KHAIRAN_SUDO:-${STENO_SUDO:-sudo}}
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -172,23 +172,27 @@ if [ "$OS" = Linux ]; then
   say "Installing the package ($SUDO)…"
   $SUDO apt-get install -y "$TMP/$FILE"
   # A previous build from source (`make install`) lives in ~/.local: remove it, otherwise the
-  # menu shows two Sténo and ~/.local/bin/steno shadows the packaged CLI. Your data
-  # (~/.local/share/Steno: meetings, settings, models) is kept.
-  if [ -e "$HOME/.local/lib/steno/steno-app" ]; then
+  # menu shows two Khairan and ~/.local/bin/khairan shadows the packaged CLI. Your data
+  # (~/.local/share/Khairan or ~/.local/share/Steno: meetings, settings, models) is kept. Builds
+  # made before the rename (Sténo 1.x) used the `steno` names.
+  if [ -e "$HOME/.local/lib/khairan/khairan-app" ] || [ -e "$HOME/.local/lib/steno/steno-app" ]; then
     say "Removing the previous build from source in ~/.local (your data is kept)…"
-    rm -rf "$HOME/.local/lib/steno"
-    rm -f "$HOME/.local/bin/khairan" "$HOME/.local/bin/steno" "$HOME/.local/bin/steno-app" "$HOME/.local/share/applications/steno.desktop"
-    for s in 32x32 128x128 256x256; do rm -f "$HOME/.local/share/icons/hicolor/$s/apps/steno.png"; done
-    # Its `.steno` MIME type: the package installs its own in /usr/share/mime.
-    if [ -e "$HOME/.local/share/mime/packages/steno.xml" ]; then
-      rm -f "$HOME/.local/share/mime/packages/steno.xml"
+    rm -rf "$HOME/.local/lib/khairan" "$HOME/.local/lib/steno"
+    rm -f "$HOME/.local/bin/khairan" "$HOME/.local/bin/steno" "$HOME/.local/bin/khairan-app" "$HOME/.local/bin/steno-app" \
+      "$HOME/.local/share/applications/khairan.desktop" "$HOME/.local/share/applications/steno.desktop"
+    for s in 32x32 128x128 256x256; do
+      rm -f "$HOME/.local/share/icons/hicolor/$s/apps/khairan.png" "$HOME/.local/share/icons/hicolor/$s/apps/steno.png"
+    done
+    # Its MIME types: the package installs its own in /usr/share/mime.
+    if [ -e "$HOME/.local/share/mime/packages/khairan.xml" ] || [ -e "$HOME/.local/share/mime/packages/steno.xml" ]; then
+      rm -f "$HOME/.local/share/mime/packages/khairan.xml" "$HOME/.local/share/mime/packages/steno.xml"
       command -v update-mime-database >/dev/null && update-mime-database "$HOME/.local/share/mime" || true
     fi
     command -v update-desktop-database >/dev/null && update-desktop-database -q "$HOME/.local/share/applications" || true
   fi
-  # As on macOS: the speech models now (as this user, into ~/.local/share/Steno/models), not at
+  # As on macOS: the speech models now (as this user, into the data folder's models), not at
   # the first meeting, which would transcribe nothing for minutes. Quick when already there.
-  AUDIO=/usr/bin/steno-audio
+  if older "$VERSION" "$FIRST_KHAIRAN"; then AUDIO=/usr/bin/steno-audio; else AUDIO=/usr/bin/khairan-audio; fi
   if "$AUDIO" --version >/dev/null 2>&1; then
     say "Downloading the speech models (first install only, about 700 MB, a few minutes)…"
     "$AUDIO" --prefetch-models \
@@ -245,7 +249,9 @@ else
   fi
   # Hardened runtime (another program cannot load its code into Khairan and use its permissions),
   # with the entitlements the package ships. Older packages have none: signed as before.
-  if [ -f "$TMP/pkg/Steno.entitlements" ]; then
+  if [ -f "$TMP/pkg/Khairan.entitlements" ]; then
+    set -- --options runtime --entitlements "$TMP/pkg/Khairan.entitlements"
+  elif [ -f "$TMP/pkg/Steno.entitlements" ]; then
     set -- --options runtime --entitlements "$TMP/pkg/Steno.entitlements"
   else
     set --
@@ -268,10 +274,12 @@ else
   say "Signed with $ID: permissions are kept across versions."
 fi
 
-AUDIO="$APP_DIR/Khairan.app/Contents/MacOS/steno-audio"
+# Releases made before the rename (Sténo 1.x) ship it as `steno-audio`.
+AUDIO="$APP_DIR/Khairan.app/Contents/MacOS/khairan-audio"
+[ -e "$AUDIO" ] || AUDIO="$APP_DIR/Khairan.app/Contents/MacOS/steno-audio"
 AUDIO_OK=1
 if ! "$AUDIO" --version >/dev/null; then
-  # When steno-audio refuses to run (exit 2, e.g. macOS too old), its message above says why.
+  # When the audio sidecar refuses to run (exit 2, e.g. macOS too old), its message above says why.
   # If the system stops it instead (signature, loader), there may be no message: khairan doctor checks it.
   # A model download would fail the same way, so skip it.
   AUDIO_OK=0
@@ -288,6 +296,6 @@ if [ "$AUDIO_OK" = 1 ]; then
 else
   # Exit 0 on purpose: the app is already replaced, and the in-app updater reports any
   # non-zero exit as a failed install (updates/install.rs, run_prebuilt).
-  say "⚠️  Khairan $VERSION is installed, but its audio component (steno-audio) could not start: recording will not work and the speech models were not downloaded."
+  say "⚠️  Khairan $VERSION is installed, but its audio component ($(basename "$AUDIO")) could not start: recording will not work and the speech models were not downloaded."
   say "   Check with: $BIN_DIR/khairan doctor"
 fi

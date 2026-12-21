@@ -94,16 +94,21 @@ pub(crate) fn find_app(recorded: Option<&str>) -> Option<PathBuf> {
     }
     let mut candidates = Vec::new();
     if cfg!(target_os = "macos") {
-        candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/steno-app"));
+        candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/khairan-app"));
         if let Some(home) = std::env::var_os("HOME") {
-            candidates.push(PathBuf::from(&home).join("Applications/Khairan.app/Contents/MacOS/steno-app"));
+            candidates.push(PathBuf::from(&home).join("Applications/Khairan.app/Contents/MacOS/khairan-app"));
         }
         candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-app"));
         if let Some(home) = std::env::var_os("HOME") {
             candidates.push(PathBuf::from(home).join("Applications/Steno.app/Contents/MacOS/steno-app"));
         }
     }
-    candidates.into_iter().find(|p| p.is_file()).or_else(|| khairan_core::paths::resolve_program("steno-app").ok())
+    candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .or_else(|| khairan_core::paths::resolve_program("khairan-app").ok())
+        // Installed before the rename (Sténo 1.x).
+        .or_else(|| khairan_core::paths::resolve_program("steno-app").ok())
 }
 
 /// How long to wait for the app, and how often to look.
@@ -325,7 +330,7 @@ mod tests {
     fn a_launch_that_never_exits_is_killed_within_the_budget() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let app = dir.path().join("steno-app");
+        let app = dir.path().join("khairan-app");
         std::fs::write(&app, "#!/bin/sh\nexec sleep 30\n").unwrap();
         std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
@@ -339,7 +344,7 @@ mod tests {
     fn a_launch_that_finds_no_app_means_not_open() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let app = dir.path().join("steno-app");
+        let app = dir.path().join("khairan-app");
         std::fs::write(&app, "#!/bin/sh\nexit 3\n").unwrap();
         std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
         let r = launch_app(&app, &app_args(&Want::Stop), Instant::now() + Duration::from_secs(5), Duration::from_millis(5));
@@ -355,8 +360,8 @@ mod tests {
 
     #[test]
     fn unquote_reverses_the_app_quoting() {
-        assert_eq!(unquote("'/opt/My Apps/steno-app'"), "/opt/My Apps/steno-app");
-        assert_eq!(unquote(r"'/x/it'\''s/steno-app'"), "/x/it's/steno-app");
-        assert_eq!(unquote("/usr/bin/steno-app"), "/usr/bin/steno-app");
+        assert_eq!(unquote("'/opt/My Apps/khairan-app'"), "/opt/My Apps/khairan-app");
+        assert_eq!(unquote(r"'/x/it'\''s/khairan-app'"), "/x/it's/khairan-app");
+        assert_eq!(unquote("/usr/bin/khairan-app"), "/usr/bin/khairan-app");
     }
 }

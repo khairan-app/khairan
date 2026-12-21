@@ -9,7 +9,7 @@ description = "Khairan — system-independent code of the audio sidecars (protoc
 
 # The pure modules build everywhere, macOS included, so their tests run in `cargo test --workspace`
 # on every system. The heavy parts are features, enabled by the sidecar that uses them
-# (`steno-audio-linux` on Linux): building them on macOS, where the Swift sidecar serves, would
+# (`khairan-audio-linux` on Linux): building them on macOS, where the Swift sidecar serves, would
 # only download and compile libraries nothing uses.
 [features]
 # Speech models (sherpa-onnx: download, checks, loading), the live pipeline and its backlog, and
@@ -21,7 +21,7 @@ speech = ["dep:sherpa-onnx", "dep:crossbeam-channel", "dep:dirs", "dep:ureq", "d
 # Without it, `aec::EchoCanceller3::new` returns `None`. Linux: WebRTC's C++ code
 # (`webrtc-audio-processing`). Windows: `sonora`, a pure Rust port of the same code, because the
 # bundled C++ build does not work with MSVC (tonarino/webrtc-audio-processing#34). Elsewhere
-# (macOS, where the Swift sidecar serves) it builds nothing: `steno-audio-windows` turns it on by
+# (macOS, where the Swift sidecar serves) it builds nothing: `khairan-audio-windows` turns it on by
 # default and is built on every system, which must not need WebRTC's C++ build (meson) there.
 aec = ["dep:webrtc-audio-processing", "dep:sonora"]
 # Helpers for the tests of the sidecars that use this crate (`pipeline::PipelineFeed::for_test`).

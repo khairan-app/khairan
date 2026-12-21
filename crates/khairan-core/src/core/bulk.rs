@@ -24,7 +24,7 @@ pub enum SkipReason {
     Planned,
     /// No such meeting or project: an unknown id, or one deleted in the meantime.
     NotFound,
-    /// Its deletion failed; the cause is in steno.log.
+    /// Its deletion failed; the cause is in khairan.log.
     Failed,
 }
 

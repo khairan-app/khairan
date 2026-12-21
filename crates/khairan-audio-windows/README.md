@@ -1,4 +1,4 @@
-# steno-audio for Windows
+# khairan-audio for Windows
 
 Sténo's audio sidecar on Windows 11 (build 20348 or later, for per-process capture): the same JSON lines protocol as the
 macOS and Linux sidecars (`docs/contracts.md` §2, Windows section). **Preview**: written and
@@ -30,15 +30,15 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
 - **Permissions**: the microphone from the privacy settings in the registry;
   `request_permission` opens Settings › Privacy & security › Microphone.
 - **Echo cancellation**: WebRTC AEC3 on the microphone, with the call apps' sound as reference,
-  as on Linux: on with loudspeakers, off with a headset (`STENO_AEC=0|1` forces it). On Windows
-  `steno-audio-common` runs it through `sonora`, a pure Rust port of WebRTC's audio processing
+  as on Linux: on with loudspeakers, off with a headset (`KHAIRAN_AEC=0|1` forces it). On Windows
+  `khairan-audio-common` runs it through `sonora`, a pure Rust port of WebRTC's audio processing
   (`aec` feature, on by default), because the C++ build of `webrtc-audio-processing` does not
   build with MSVC.
 - **Double-press shortcuts** (`Alt+Alt`, the `hotkeys` command): a low-level keyboard hook
   (`WH_KEYBOARD_LL`), installed only while at least one double-press shortcut is set and removed
   with the last one. It never swallows a key (`CallNextHookEx`) and sends only the shortcut's id,
   never a key. `Fn` bindings are skipped (Windows never sees that key).
-- **Transcription**: the shared pipeline of `steno-audio-common` (Silero VAD, Parakeet v3,
+- **Transcription**: the shared pipeline of `khairan-audio-common` (Silero VAD, Parakeet v3,
   Canary for retranscription, pyannote diarization), with sherpa-onnx linked statically.
 
 ## Not yet
@@ -50,7 +50,7 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
 ## Build
 
 ```sh
-make sidecar      # Git Bash: builds and copies to app/src-tauri/binaries/steno-audio-<triple>.exe
+make sidecar      # Git Bash: builds and copies to app/src-tauri/binaries/khairan-audio-<triple>.exe
 ```
 
 By hand: `RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p khairan-audio-windows
@@ -64,23 +64,23 @@ tested there too.
 ## Checking capture on a real machine
 
 ```sh
-steno-audio --list-devices
-steno-audio --list-audio-processes --apps teams,meet   # root processes, playing sessions and their peak
-steno-audio --list-calls                  # processes recording a microphone, apps in a call, their windows and title
-steno-audio --spike-record 30 C:\Temp\steno --apps teams   # me.wav and them.wav, levels every second
+khairan-audio --list-devices
+khairan-audio --list-audio-processes --apps teams,meet   # root processes, playing sessions and their peak
+khairan-audio --list-calls                  # processes recording a microphone, apps in a call, their windows and title
+khairan-audio --spike-record 30 C:\Temp\steno --apps teams   # me.wav and them.wav, levels every second
 ```
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
-| `STENO_TAP_MODE=global` | captures everything the default output plays, instead of the call apps |
-| `STENO_AEC=0` / `STENO_AEC=1` | echo cancellation off / on whatever the output |
-| `STENO_VAD=energy` | energy VAD instead of Silero |
-| `STENO_MODELS_DIR=<dir>` | models folder |
-| `STENO_PRELOAD_MODELS=1` | loads the transcription model at launch |
-| `STENO_MODELS_OFFLINE=1` | never downloads a model (tests) |
-| `STENO_AUDIO_DEBUG=1` | detailed logs on stderr |
+| `KHAIRAN_TAP_MODE=global` | captures everything the default output plays, instead of the call apps |
+| `KHAIRAN_AEC=0` / `KHAIRAN_AEC=1` | echo cancellation off / on whatever the output |
+| `KHAIRAN_VAD=energy` | energy VAD instead of Silero |
+| `KHAIRAN_MODELS_DIR=<dir>` | models folder |
+| `KHAIRAN_PRELOAD_MODELS=1` | loads the transcription model at launch |
+| `KHAIRAN_MODELS_OFFLINE=1` | never downloads a model (tests) |
+| `KHAIRAN_AUDIO_DEBUG=1` | detailed logs on stderr |
 
 ## Layout
 

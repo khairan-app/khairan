@@ -60,7 +60,7 @@ pub(crate) enum LiveCmd {
     },
     /// Aside on or off. Ignored outside a meeting: it must not carry into the next one.
     Aside(bool),
-    /// Flips the session's own aside flag (`steno-app --aside`); ignored outside a meeting.
+    /// Flips the session's own aside flag (`khairan-app --aside`); ignored outside a meeting.
     ToggleAside,
     /// Coupe (ou rétablit) le micro dans Khairan.
     Mute(bool),

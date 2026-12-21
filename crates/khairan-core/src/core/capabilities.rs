@@ -23,7 +23,7 @@ pub struct AgentCapabilities {
     /// A confidential meeting gets a summary written by the local model (D-001): the setting
     /// `privacy.confidential_local_summary` is on and a local model is ready.
     pub confidential_summary: bool,
-    /// The local model helper (`steno-llm`) and the chosen local model are installed and ready on
+    /// The local model helper (`khairan-llm`) and the chosen local model are installed and ready on
     /// this computer (used by the UI to enable or disable rewriting a confidential note, #1084).
     pub local_ready: bool,
 }
@@ -308,7 +308,7 @@ mod tests {
         // The summary goes to the local AI (here neither its helper nor its model is installed).
         let c = crate::core::AgentCall { local_only: true, agent: Some("local".into()), ..summary() };
         let err = format!("{:#}", core.inner.run_agent(c).await.unwrap_err());
-        assert!(err.contains("steno-llm") || err.contains("modèle local"), "{err}");
+        assert!(err.contains("khairan-llm") || err.contains("modèle local"), "{err}");
         assert!(!core.inner.confidential_local_summary(), "no local model: no confidential summary");
     }
 

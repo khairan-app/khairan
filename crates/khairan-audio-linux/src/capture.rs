@@ -43,9 +43,9 @@ fn app_capture_failed(targets: &TapTargets, e: &anyhow::Error) -> String {
     format!("Capture du son de {} impossible ({e:#}). Nouvel essai en cours.", targets.label())
 }
 
-/// Plan B : tout le son de la sortie par défaut (`STENO_TAP_MODE=global`).
+/// Plan B : tout le son de la sortie par défaut (`KHAIRAN_TAP_MODE=global`).
 pub(crate) fn global_mode() -> bool {
-    std::env::var("STENO_TAP_MODE").as_deref() == Ok("global")
+    khairan_audio_common::env::var("TAP_MODE").as_deref() == Some("global")
 }
 
 // MARK: - Session

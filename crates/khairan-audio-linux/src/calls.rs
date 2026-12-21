@@ -373,7 +373,7 @@ mod tests {
         // Idle, or only Sténo's own streams: no call can start, /proc is not read.
         let idle = snapshot_of(&[], all_procs, &apps, 999);
         assert!(idle.apps.iter().all(|a| a.streams.is_empty() && a.pids.is_empty() && !a.input_active));
-        snapshot_of(&[client(ClientKind::Record, 14, 999, "steno-audio", "Sténo")], all_procs, &apps, 999);
+        snapshot_of(&[client(ClientKind::Record, 14, 999, "khairan-audio", "Sténo")], all_procs, &apps, 999);
         assert_eq!(reads.get(), 0);
         // An app records sound: its processes are read to attribute it and find its windows.
         let snap = snapshot_of(&[client(ClientKind::Record, 11, 100, "", "Chromium")], all_procs, &apps, 999);
@@ -394,7 +394,7 @@ mod tests {
             proc_(300, 1, &["electron", "Web Content"]),
             proc_(301, 1, &["teams-for-linux"]),
             proc_(302, 301, &["electron-helper"]),
-            proc_(999, 1, &["steno-audio"]),
+            proc_(999, 1, &["khairan-audio"]),
         ]
         .into_iter()
         .collect();

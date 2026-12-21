@@ -8,7 +8,7 @@ fn main() {
     // L'exécutable sert aussi de crochet « avant outil » pour les agents (politique lecture seule).
     let args: Vec<OsString> = std::env::args_os().collect();
     if is_version_request(&args) {
-        println!("steno-app {}", env!("CARGO_PKG_VERSION"));
+        println!("khairan-app {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if args.get(1).map(|a| a == "policy-hook").unwrap_or(false) {
@@ -18,7 +18,7 @@ fn main() {
     khairan_app_lib::run();
 }
 
-/// `steno-app --version` (or `-V`) prints the version and exits before any window, tray or
+/// `khairan-app --version` (or `-V`) prints the version and exits before any window, tray or
 /// webview starts, so it needs no display. The process still loads every shared library the
 /// app links: the package smoke tests run it to catch a library the package does not pull in.
 fn is_version_request(args: &[OsString]) -> bool {
@@ -35,15 +35,15 @@ mod tests {
 
     #[test]
     fn version_flag_is_recognised_as_the_first_argument() {
-        assert!(is_version_request(&args(&["steno-app", "--version"])));
-        assert!(is_version_request(&args(&["steno-app", "-V"])));
+        assert!(is_version_request(&args(&["khairan-app", "--version"])));
+        assert!(is_version_request(&args(&["khairan-app", "-V"])));
     }
 
     #[test]
     fn other_arguments_start_the_app() {
-        assert!(!is_version_request(&args(&["steno-app"])));
-        assert!(!is_version_request(&args(&["steno-app", "--toggle"])));
-        assert!(!is_version_request(&args(&["steno-app", "policy-hook", "--version"])));
-        assert!(!is_version_request(&args(&["steno-app", "/home/alice/notes.md", "--version"])));
+        assert!(!is_version_request(&args(&["khairan-app"])));
+        assert!(!is_version_request(&args(&["khairan-app", "--toggle"])));
+        assert!(!is_version_request(&args(&["khairan-app", "policy-hook", "--version"])));
+        assert!(!is_version_request(&args(&["khairan-app", "/home/alice/notes.md", "--version"])));
     }
 }

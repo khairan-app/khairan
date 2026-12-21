@@ -160,7 +160,7 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
     let mut dictating: Option<String> = None;
     let finish_dictation = |id: String| {
         emit(&json!({"type": "dictation", "id": id, "state": "transcribing"}));
-        let text = std::env::var("STENO_REPLAY_DICTATION").unwrap_or_else(|_| "Relire le devis Hublot demain matin.".into());
+        let text = std::env::var("KHAIRAN_REPLAY_DICTATION").unwrap_or_else(|_| "Relire le devis Hublot demain matin.".into());
         emit(&json!({"type": "dictation_done", "id": id, "text": text}));
     };
     let handle_cmd = |c: &Value, aside: &mut bool, capturing: &mut bool, dictating: &mut Option<String>| -> bool {
