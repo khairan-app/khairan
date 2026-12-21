@@ -871,6 +871,7 @@ const en: Record<string, string> = {
   'Aller à ce chapitre et l’écouter': 'Go to this chapter and play it',
   'Étiquette': 'Tag',
   'Toutes les étiquettes': 'All tags',
+  'Étiquettes': 'Tags',
   // A page per participant (#1035)
   'Invité': 'Guest',
   'Intervenant': 'Speaker',
