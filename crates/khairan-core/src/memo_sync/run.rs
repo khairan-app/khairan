@@ -46,6 +46,9 @@ pub(crate) struct PassReport {
     pub state: MemoSyncState,
     /// A pass of some notes saw a file gone: a full pass is to follow.
     pub needs_full: bool,
+    /// Files read and not synced (an error), as the pass's walk saw them: the polls leave them
+    /// until they change.
+    pub unsynced: Vec<DiskStat>,
 }
 
 impl PassReport {
@@ -59,6 +62,7 @@ impl PassReport {
             removed_secret: Vec::new(),
             state,
             needs_full: false,
+            unsynced: Vec::new(),
         }
     }
 
@@ -597,8 +601,18 @@ impl Core {
     /// [`Core::reconcile_link`]; `deletions_confirmed`: the user chose to trash the notes of the
     /// files gone at once, so the mass-deletion guard does not pause this pass.
     pub(crate) fn reconcile(&self, link_id: i64, scope: &Scope, deletions_confirmed: bool) -> Result<PassReport> {
+        let lock = self.inner.memo_sync.pass_lock(link_id);
+        let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
         let before = self.inner.db.sync_link(link_id)?;
-        let report = self.reconcile_pass(link_id, scope, deletions_confirmed)?;
+        let report = self.reconcile_pass(link_id, scope, deletions_confirmed);
+        // Whatever it did, the polls compare the folders with the rows as they are now: the
+        // sync's own writes are never taken for changes made on disk.
+        self.inner.memo_sync.passed(link_id, report.as_ref().map_or(&[][..], |r| r.unsynced.as_slice()));
+        let report = report?;
+        if !deletions_confirmed {
+            // The user's own choice to trash them does not count against the next removals.
+            self.inner.memo_sync.record_trashes(link_id, report.trashed);
+        }
         // The settings' list of links follows: a state that moved, or something synced.
         if let Some(after) = self.inner.db.sync_link(link_id)? {
             let moved = before.as_ref().is_none_or(|b| {
@@ -649,8 +663,16 @@ impl Core {
             // The folder is back (a drive mounted again).
             link.state = MemoSyncState::Active;
         }
-        let mut snapshot =
-            Snapshot { link: link.clone(), notes, rows, folders, elsewhere: HashMap::new(), origins: HashMap::new(), deletions_confirmed };
+        let mut snapshot = Snapshot {
+            link: link.clone(),
+            notes,
+            rows,
+            folders,
+            elsewhere: HashMap::new(),
+            origins: HashMap::new(),
+            deletions_confirmed,
+            recently_trashed: self.inner.memo_sync.recent_trashes(link_id),
+        };
         disk::remove_leftovers(&root, &view.leftovers);
         // Only what the plan needs is kept of each file (not its text): the few applied are read
         // again, so memory stays small whatever the folder holds.
@@ -729,9 +751,11 @@ impl Core {
             }
         }
         pass.restat()?;
+        let unsynced: Vec<DiskStat> = pass.errors.iter().filter_map(|e| pass.stats.get(&e.path).cloned()).collect();
         let mut report = pass.report;
         let errors = pass.errors;
         report.needs_full = planned.needs_full;
+        report.unsynced = unsynced;
         // (5) The link's state.
         let last_error =
             (!errors.is_empty()).then(|| tr(lang, "certains fichiers n'ont pas été synchronisés", "some files were not synced"));

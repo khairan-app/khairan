@@ -1,9 +1,11 @@
 //! The background loop of the links: a saved note is written to its file a little after the last
 //! save (never at each keystroke), every link is checked in full a few seconds after the start,
-//! and once more when something changed many notes at once. Only the heartbeat owner (the app or
-//! `khairan serve`) syncs: a second core or the CLI leaves the folders alone.
+//! and once more when something changed many notes at once; in between, the folders are polled
+//! for the changes made on disk (`poll`). Only the heartbeat owner (the app or `khairan serve`)
+//! syncs: a second core or the CLI leaves the folders alone.
 
 use super::plan::Scope;
+use super::poll::{POLL_COST_FACTOR, POLL_INTERVAL, Polls, poll_links, wall_ns};
 use crate::core::{Core, Inner};
 use crate::events::CoreEvent;
 use std::collections::{HashMap, HashSet};
@@ -37,6 +39,10 @@ pub(crate) struct SyncQueue {
     every_now: AtomicBool,
     /// Changes to many notes the sync made itself, not seen by the loop yet: they start no pass.
     own: Mutex<usize>,
+    /// What the polls know of each link's folder.
+    pub(crate) polls: Mutex<Polls>,
+    /// Per link, the lock its passes hold.
+    pass_locks: Mutex<HashMap<i64, Arc<Mutex<()>>>>,
     /// Full passes run (tests).
     #[cfg(test)]
     pub(crate) full_passes: std::sync::atomic::AtomicUsize,
@@ -132,6 +138,33 @@ impl SyncQueue {
     #[cfg(not(test))]
     fn count_full_pass(&self) {}
 
+    /// A pass of the link `link` ran (`unsynced`: the files it could not sync): the polls read
+    /// what the links' rows hold again before comparing the folders with it.
+    pub(crate) fn passed(&self, link: i64, unsynced: &[super::plan::DiskStat]) {
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).passed(link, unsynced, Instant::now());
+    }
+
+    /// The link's pass trashed `n` notes whose file disappeared.
+    pub(crate) fn record_trashes(&self, link: i64, n: usize) {
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).record_trashes(link, n, Instant::now());
+    }
+
+    /// Notes the link trashed lately because their file disappeared.
+    pub(crate) fn recent_trashes(&self, link: i64) -> usize {
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).recent_trashes(link, Instant::now())
+    }
+
+    /// The user chose what to do with the link's files gone: earlier trashes count no more.
+    pub(crate) fn reset_trashes(&self, link: i64) {
+        self.polls.lock().unwrap_or_else(|e| e.into_inner()).reset_trashes(link);
+    }
+
+    /// The lock a pass of the link `link` holds: two passes of one link never run at once (the
+    /// background loop's and a resume asked by the user, say).
+    pub(crate) fn pass_lock(&self, link: i64) -> Arc<Mutex<()>> {
+        self.pass_locks.lock().unwrap_or_else(|e| e.into_inner()).entry(link).or_default().clone()
+    }
+
     /// Whether a change to many notes is the sync's own (then counted as seen).
     fn take_own(&self) -> bool {
         let mut own = self.own.lock().unwrap_or_else(|e| e.into_inner());
@@ -210,6 +243,19 @@ async fn run_due(inner: &Arc<Inner>, flush: bool) {
     }
 }
 
+/// Polls the linked folders off the async runtime (it walks them, then runs the passes of the
+/// files changed). Returns when the next poll is due.
+async fn poll_now(inner: &Arc<Inner>) -> Instant {
+    let core = Core { inner: inner.clone() };
+    match tokio::task::spawn_blocking(move || poll_links(&core, &|| (Instant::now(), wall_ns()))).await {
+        Ok((walked, _)) => Instant::now() + POLL_INTERVAL.max(walked * POLL_COST_FACTOR),
+        Err(e) => {
+            tracing::error!("notes sync poll interrupted: {e}");
+            Instant::now() + POLL_INTERVAL
+        }
+    }
+}
+
 /// Starts the loop (one tracked task). At the shutdown it writes the notes saved and not written
 /// yet, then ends.
 pub(crate) fn spawn(inner: Arc<Inner>) {
@@ -219,12 +265,10 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
         let start = Instant::now() + STARTUP_DELAY;
         let mut started = false;
         let mut idle_until = start;
+        let mut next_poll = start + POLL_INTERVAL;
         loop {
-            let deadline = if started {
-                inner.memo_sync.next_due().unwrap_or_else(|| Instant::now() + Duration::from_secs(3600)).max(idle_until)
-            } else {
-                start
-            };
+            let deadline =
+                if started { inner.memo_sync.next_due().map_or(next_poll, |due| due.min(next_poll)).max(idle_until) } else { start };
             tokio::select! {
                 biased;
                 () = inner.shutdown.cancelled() => {
@@ -257,6 +301,9 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
                 continue;
             }
             run_due(&inner, false).await;
+            if Instant::now() >= next_poll && !inner.shutdown.is_cancelled() {
+                next_poll = poll_now(&inner).await;
+            }
         }
     });
 }
