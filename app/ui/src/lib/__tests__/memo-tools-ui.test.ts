@@ -106,12 +106,16 @@ describe('MemoEditor find/replace, outline, word count (#1174)', () => {
     return EditorView.findFromDOM(cm)!;
   }
 
-  it('opens Find & Replace with Ctrl+F, replaces all in one undoable step without touching reference addresses, and closes on Escape', async () => {
+  it('opens Find & Replace with ⌘F, replaces all in one undoable step without touching reference addresses, and closes on Escape', async () => {
     component = mount(MemoEditor, { target, props: { id: 31 } });
     await settle();
 
+    // The tests run with a macOS user agent: Ctrl+F is the editor's "cursor right" there.
     const section = target.querySelector<HTMLElement>('section.editor')!;
     section.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    expect(target.querySelector('[data-note-find-bar]')).toBeNull();
+    section.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true }));
     await settle();
 
     const findInput = target.querySelector<HTMLInputElement>('[data-note-find-input]')!;
@@ -145,6 +149,32 @@ describe('MemoEditor find/replace, outline, word count (#1174)', () => {
     findInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await settle();
     expect(target.querySelector('[data-note-find-bar]')).toBeNull();
+  });
+
+  it('replaces the current text right after an edit, not where a match was before it (#1174)', async () => {
+    component = mount(MemoEditor, { target, props: { id: 31 } });
+    await settle();
+    const section = target.querySelector<HTMLElement>('section.editor')!;
+    section.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    const findInput = target.querySelector<HTMLInputElement>('[data-note-find-input]')!;
+    findInput.value = 'phare';
+    findInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle(150);
+    target.querySelector<HTMLButtonElement>('[data-note-replace-toggle]')!.click();
+    await settle();
+    const repInput = target.querySelector<HTMLInputElement>('[data-note-replace-input]')!;
+    repInput.value = 'Fanal';
+    repInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+
+    // Text typed at the start shifts every match; Replace comes before the delayed refresh.
+    bodyView().dispatch({ changes: { from: 0, insert: 'Note : ' } });
+    target.querySelector<HTMLButtonElement>('[data-note-replace-one]')!.click();
+    flushSync();
+    expect(bodyView().state.doc.toString()).toBe(
+      'Note : # Introduction\nPoint Fanal avec [Phare](steno:meeting/phare-7).\n\n## Budget\nSuivi phare.',
+    );
   });
 
   it('opens from Search with initialFind highlighting and jumping to the first match', async () => {

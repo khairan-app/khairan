@@ -35,6 +35,7 @@ import { REFERENCE_SCAN } from './linkMatch';
 import { LONG_BLOCK } from './noteMarkdown';
 import { icon } from './references';
 import { CODE, insideNode } from './syntax';
+import { inFencedCode, scanLineBlocks, updateLineBlocks } from './embedLines';
 
 /** What the attachments editor extension asks of its host page (`MemoEditor`). */
 export type AttachmentHost = {
@@ -151,33 +152,31 @@ type ImageBlock = {
   file: MemoFile;
 };
 
-/** Finds standalone `![alt](steno:file/<id>)` lines whose id belongs to this note and is inline. */
-function findImageBlocks(state: EditorState, files: ReadonlyMap<number, MemoFile>): ImageBlock[] {
-  if (files.size === 0) return [];
-  const doc = state.doc;
+/** A line holding a lone `![alt](steno:file/<id>)`, whoever owns the file. */
+type ImageCandidate = { from: number; to: number; label: string; fileId: number };
+
+const FILE_NEEDLE = 'steno:file/';
+
+/** A line holding a lone embedded file reference (fenced code not checked here), or null. */
+function readImageLine(text: string, from: number, to: number): ImageCandidate | null {
+  const refs = scanFileLine(text, from, true);
+  if (refs.length !== 1) return null;
+  const ref = refs[0];
+  if (!ref.embed) return null;
+  // Must be alone on the line (surrounding whitespace only).
+  if (text.slice(0, ref.from - from).trim() !== '' || text.slice(ref.to - from).trim() !== '') return null;
+  return { from, to, label: ref.label, fileId: ref.fileId };
+}
+
+/** The candidates outside fenced code whose id belongs to this note and is an inline image. */
+function imageBlocks(state: EditorState, candidates: readonly ImageCandidate[], files: ReadonlyMap<number, MemoFile>): ImageBlock[] {
+  if (files.size === 0 || candidates.length === 0) return [];
   const tree = syntaxTree(state);
-  const fences: { from: number; to: number }[] = [];
-  tree.iterate({
-    enter: (n) => {
-      if (n.name !== 'FencedCode') return;
-      fences.push({ from: n.from, to: n.to });
-      return false;
-    },
-  });
   const out: ImageBlock[] = [];
-  for (let i = 1; i <= doc.lines; i++) {
-    const line = doc.line(i);
-    if (!line.text.includes('steno:file/')) continue;
-    if (fences.some((f) => f.from <= line.from && line.from <= f.to)) continue;
-    const refs = scanFileLine(line.text, line.from, true);
-    if (refs.length !== 1) continue;
-    const ref = refs[0];
-    if (!ref.embed) continue;
-    // Must be alone on the line (surrounding whitespace only).
-    if (line.text.slice(0, ref.from - line.from).trim() !== '' || line.text.slice(ref.to - line.from).trim() !== '') continue;
-    const file = files.get(ref.fileId);
-    if (!file || !file.inline) continue;
-    out.push({ from: line.from, to: line.to, label: ref.label, file });
+  for (const c of candidates) {
+    const file = files.get(c.fileId);
+    if (!file || !file.inline || inFencedCode(tree, c.from)) continue;
+    out.push({ from: c.from, to: c.to, label: c.label, file });
   }
   return out;
 }
@@ -513,7 +512,11 @@ export function attachments(host: AttachmentHost): Extension {
     return p;
   };
 
-  type BlocksState = { blocks: ImageBlock[]; focused: boolean; decorations: DecorationSet };
+  /**
+   * `candidates`: lines holding a lone embedded file, kept up to date incrementally
+   * (`embedLines.ts`, a change reads again only the lines it touched); `blocks`: those drawn.
+   */
+  type BlocksState = { candidates: readonly ImageCandidate[]; blocks: ImageBlock[]; focused: boolean; decorations: DecorationSet };
 
   const decorateBlocks = (state: EditorState, blocks: ImageBlock[], focused: boolean): DecorationSet => {
     if (!blocks.length) return Decoration.none;
@@ -533,8 +536,9 @@ export function attachments(host: AttachmentHost): Extension {
 
   const blocksField = StateField.define<BlocksState>({
     create(state) {
-      const blocks = findImageBlocks(state, state.field(attachmentsField));
-      return { blocks, focused: false, decorations: decorateBlocks(state, blocks, false) };
+      const candidates = scanLineBlocks(state.doc, FILE_NEEDLE, readImageLine);
+      const blocks = imageBlocks(state, candidates, state.field(attachmentsField));
+      return { candidates, blocks, focused: false, decorations: decorateBlocks(state, blocks, false) };
     },
     update(value, tr: Transaction) {
       let focused = value.focused;
@@ -543,15 +547,24 @@ export function attachments(host: AttachmentHost): Extension {
         if (e.is(setFocus)) focused = e.value;
         if (e.is(setAttachments)) filesChanged = true;
       }
-      const treeChanged = syntaxTree(tr.startState) !== syntaxTree(tr.state);
-      const found =
-        tr.docChanged || treeChanged || filesChanged
-          ? findImageBlocks(tr.state, tr.state.field(attachmentsField))
-          : value.blocks;
-      const blocks = sameBlocks(found, value.blocks) ? value.blocks : found;
-      if (blocks === value.blocks && focused === value.focused && !tr.selection && !tr.docChanged && !filesChanged)
+      const candidates = updateLineBlocks(value.candidates, tr, FILE_NEEDLE, readImageLine);
+      let blocks = value.blocks;
+      if (
+        candidates !== value.candidates ||
+        filesChanged ||
+        (candidates.length > 0 && syntaxTree(tr.startState) !== syntaxTree(tr.state))
+      ) {
+        const found = imageBlocks(tr.state, candidates, tr.state.field(attachmentsField));
+        if (!sameBlocks(found, value.blocks)) blocks = found;
+      }
+      if (
+        candidates === value.candidates &&
+        blocks === value.blocks &&
+        focused === value.focused &&
+        ((!tr.selection && !tr.docChanged && !filesChanged) || blocks.length === 0)
+      )
         return value;
-      return { blocks, focused, decorations: decorateBlocks(tr.state, blocks, focused) };
+      return { candidates, blocks, focused, decorations: decorateBlocks(tr.state, blocks, focused) };
     },
     provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
   });

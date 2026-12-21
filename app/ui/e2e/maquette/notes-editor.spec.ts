@@ -291,7 +291,8 @@ test('find & replace, outline, word count, and axe on open tools (#1174)', async
   await outline.locator('[data-note-outline-item="1"]').click();
 
   // Open Find & Replace bar with Ctrl/Cmd+F, search "phare", check axe while both tools are open.
-  await page.keyboard.press('ControlOrMeta+f');
+  // The pages run with a macOS user agent: ⌘F (Ctrl+F is the editor's "cursor right" there).
+  await page.keyboard.press('Meta+f');
   const findInput = page.locator('[data-note-find-input]');
   await expect(findInput).toBeFocused();
   await findInput.fill('phare');
