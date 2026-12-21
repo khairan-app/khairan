@@ -46,6 +46,7 @@ pub const COMMANDS: &[&str] = &[
     "create_memo",
     "update_memo",
     "delete_memo",
+    "delete_memos",
     "list_trashed_memos",
     "restore_memo",
     "permanently_delete_memo",
@@ -54,6 +55,7 @@ pub const COMMANDS: &[&str] = &[
     "set_memo_pinned",
     "duplicate_memo",
     "move_memo",
+    "move_memos",
     "list_memo_folders",
     "create_memo_folder",
     "rename_memo_folder",
@@ -483,6 +485,11 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "create_memo" => ok(core.create_memo_in(a.memo_input()?, a.opt("folderId")?, a.opt("writeId")?).map_err(e)?),
         "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
+        // Several notes (#1242): ids bounded and checked as they are read, one transaction.
+        "delete_memos" => {
+            let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_memo_ids)?);
+            ok(blocking(move || c.delete_memos(&ids)).await?.map_err(e)?)
+        }
         "list_trashed_memos" => ok(core.list_trashed_memos(a.opt("limit")?, a.opt("offset")?).map_err(e)?),
         "restore_memo" => ok(core.restore_memo(a.get("id")?).map_err(e)?),
         "permanently_delete_memo" => {
@@ -497,6 +504,11 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "set_memo_pinned" => ok(core.set_memo_pinned(a.get("id")?, a.get("pinned")?).map_err(e)?),
         "duplicate_memo" => ok(core.duplicate_memo(a.get("id")?).map_err(e)?),
         "move_memo" => ok(core.move_memo(a.get("id")?, a.opt("folderId")?, a.opt("projectId")?).map_err(e)?),
+        "move_memos" => {
+            let (c, ids, folder, project) =
+                (core.clone(), a.ids("ids", crate::core::checked_memo_ids)?, a.opt("folderId")?, a.opt("projectId")?);
+            ok(blocking(move || c.move_memos(&ids, folder, project)).await?.map_err(e)?)
+        }
         "list_memo_folders" => ok(core.memo_folder_tree().map_err(e)?),
         "create_memo_folder" => ok(core.create_memo_folder(&a.s("name")?, a.opt("parentId")?, a.opt("projectId")?).map_err(e)?),
         "rename_memo_folder" => ok(core.rename_memo_folder(a.get("id")?, &a.s("name")?).map_err(e)?),
@@ -1310,6 +1322,25 @@ mod tests {
         assert!(dispatch(&core, "ask", json!({ "query": "où en est APP-12 ?" })).await.is_ok());
     }
 
+    /// Several notes trashed or moved through the API (#1242): `ids`, `folderId` and `projectId`
+    /// read in camelCase, the outcome in the wire shape.
+    #[tokio::test]
+    async fn several_notes_are_trashed_and_moved_in_one_call() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let note = |title: &str| {
+            let input = MemoInput { title: Some(title.into()), body: Some("x".into()), ..Default::default() };
+            core.create_memo(input).unwrap().id
+        };
+        let (a, b, c) = (note("Plan"), note("Détail"), note("Ailleurs"));
+        let p = core.create_project("Cygne").unwrap().project.id;
+        let moved = dispatch(&core, "move_memos", json!({ "ids": [a, b, 999], "projectId": p })).await.unwrap();
+        assert_eq!(moved, json!({ "moved": [a, b], "not_found": [999] }));
+        assert_eq!(core.memo(b).unwrap().project_id, Some(p));
+        let out = dispatch(&core, "delete_memos", json!({ "ids": [b, a, 999] })).await.unwrap();
+        assert_eq!(out, json!({ "trashed": [b, a], "removed": [], "not_found": [999] }));
+        assert!(core.memo(a).is_err() && core.memo(c).is_ok());
+    }
+
     /// Bulk deletion through the API: the ids are bounded and checked as they are read (an invalid
     /// argument, nothing deleted), the preview deletes nothing, `deleteMeetings` is read.
     #[tokio::test]
@@ -1344,6 +1375,11 @@ mod tests {
             ("tag_meetings", json!({ "ids": too_many, "add": ["Revue"] })),
             ("delete_projects", json!({ "ids": [1, 0] })),
             ("delete_projects", json!({ "ids": ["1"] })),
+            ("delete_memos", json!({ "ids": [1, 0] })),
+            ("delete_memos", json!({ "ids": "1" })),
+            ("delete_memos", json!({ "ids": (1..=crate::core::MAX_BULK_IDS + 1).collect::<Vec<_>>() })),
+            ("move_memos", json!({ "ids": [1, -2], "projectId": 1 })),
+            ("move_memos", json!({ "folderId": 1 })),
             ("list_memo_summaries", json!({ "filter": { "createdFrom": "hier" } })),
         ] {
             let err = dispatch(&core, cmd, args.clone()).await.unwrap_err();

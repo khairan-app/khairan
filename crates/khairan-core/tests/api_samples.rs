@@ -1269,6 +1269,11 @@ fn nested_samples() -> Value {
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
         ),
         "MemoDeletion": pair(MemoDeletion { trashed: true }, MemoDeletion { trashed: false }),
+        "MemosDeletion": pair(
+            MemosDeletion { trashed: vec![1, 2], removed: vec![3], not_found: vec![4] },
+            MemosDeletion { trashed: vec![], removed: vec![], not_found: vec![] },
+        ),
+        "MemosMove": pair(MemosMove { moved: vec![1, 2], not_found: vec![3] }, MemosMove { moved: vec![], not_found: vec![] }),
         "MemoFolder": pair(memo_folder(true), memo_folder(false)),
         "MemoFolderRoot": pair(
             MemoFolderRoot { project_id: Some(1), notes: 2, total: 7 },

@@ -5,7 +5,7 @@ use crate::AppState;
 use khairan_core::core::MemoInput;
 use khairan_core::model::{
     BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
-    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, ResolvedLink,
+    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoTrashPage, MemosDeletion, MemosMove, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -81,6 +81,15 @@ pub(crate) fn delete_memo(window: tauri::WebviewWindow, st: State<'_, AppState>,
     st.core.delete_memo(id).map_err(er)
 }
 
+/// Several notes to the 30-day trash at once, in one transaction (#1242): up to 1,000 notes, off
+/// the main thread.
+#[tauri::command]
+pub(crate) async fn delete_memos(window: tauri::WebviewWindow, st: State<'_, AppState>, ids: Vec<i64>) -> R<MemosDeletion> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.delete_memos(&ids)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
 /// Lists trashed notes, most recently deleted first (#1169).
 #[tauri::command(async)]
 pub(crate) fn list_trashed_memos(
@@ -149,6 +158,21 @@ pub(crate) fn move_memo(
 ) -> R<MemoSummary> {
     main_window_only(&window)?;
     st.core.move_memo(id, folder_id, project_id).map_err(er)
+}
+
+/// Several notes moved to the same folder or project root at once, all or nothing (#1242): up to
+/// 1,000 notes, off the main thread.
+#[tauri::command]
+pub(crate) async fn move_memos(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    ids: Vec<i64>,
+    folder_id: Option<i64>,
+    project_id: Option<i64>,
+) -> R<MemosMove> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.move_memos(&ids, folder_id, project_id)).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
 /// Every note folder with its counts, and the counts of each project's root (#1221).

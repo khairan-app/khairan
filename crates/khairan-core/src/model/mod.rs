@@ -1273,6 +1273,28 @@ pub struct MemoDeletion {
     pub trashed: bool,
 }
 
+/// What [`crate::core::Core::delete_memos`] did with several notes (#1242), each list in the
+/// order given, each id once.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct MemosDeletion {
+    /// Moved to the trash: `restore_memo` gives each back.
+    pub trashed: Vec<i64>,
+    /// Blank notes (no title, no text, no attachment) deleted outright: nothing to restore.
+    pub removed: Vec<i64>,
+    /// Unknown ids and notes already in the trash: left alone.
+    pub not_found: Vec<i64>,
+}
+
+/// What [`crate::core::Core::move_memos`] did with several notes (#1242), each list in the order
+/// given, each id once.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct MemosMove {
+    /// Now at the destination (those already there included).
+    pub moved: Vec<i64>,
+    /// Unknown ids and notes in the trash: left alone.
+    pub not_found: Vec<i64>,
+}
+
 /// A page of trashed notes ([`crate::core::Core::list_trashed_memos`], #1169).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoTrashPage {

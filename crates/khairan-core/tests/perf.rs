@@ -410,6 +410,18 @@ fn ten_thousand_notes_stay_fast() {
     });
     assert_eq!(page.len(), 51);
     timed("reindex_all_memos of the 10,001 notes", 5000, || core.db().reindex_all_memos().unwrap());
+    // Several notes at once (#1242): 1,000 notes (200 untitled, two of 200 KB) moved into a project,
+    // then trashed, each batch one call and one transaction (about 45 ms and 5 ms here).
+    let batch: Vec<i64> = {
+        let raw = rusqlite::Connection::open(dir.path().join("perf.db")).unwrap();
+        let mut st = raw.prepare("SELECT id FROM memos WHERE deleted_at IS NULL ORDER BY id LIMIT 1000 OFFSET 3000").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    };
+    assert_eq!(batch.len(), 1000);
+    let moved = timed("move_memos of 1,000 notes into a project", 400, || core.move_memos(&batch, None, Some(fx.projects[1])).unwrap());
+    assert_eq!(moved.moved.len(), 1000);
+    let trashed = timed("delete_memos of 1,000 notes", 150, || core.delete_memos(&batch).unwrap());
+    assert_eq!(trashed.trashed.len(), 1000);
     // Trash 2,000 notes (the 2,000 most recent): active lists and trash listing keep their
     // budgets thanks to partial `WHERE deleted_at IS NULL` and `memos_deleted` indexes (#1169).
     let raw = rusqlite::Connection::open(dir.path().join("perf.db")).unwrap();

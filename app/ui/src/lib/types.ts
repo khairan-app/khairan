@@ -199,6 +199,24 @@ export type MemoPage = { memos: MemoSummary[]; pinned?: MemoSummary[]; next: Mem
 /** What `delete_memo` did (#1169): `trashed` false for a blank note deleted outright (nothing to restore). */
 export type MemoDeletion = { trashed: boolean };
 
+/** What `delete_memos` did with several notes (#1242), each list in the order given. */
+export type MemosDeletion = {
+  /** Moved to the trash. */
+  trashed: number[];
+  /** Blank notes deleted outright: nothing to restore. */
+  removed: number[];
+  /** Unknown, or already in the trash: left alone. */
+  not_found: number[];
+};
+
+/** What `move_memos` did with several notes (#1242), each list in the order given. */
+export type MemosMove = {
+  /** Now at the destination (those already there included). */
+  moved: number[];
+  /** Unknown or trashed: left alone. */
+  not_found: number[];
+};
+
 /** A page of trashed notes (`list_trashed_memos`, #1169). */
 export type MemoTrashPage = { memos: MemoSummary[]; total: number };
 

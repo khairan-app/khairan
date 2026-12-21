@@ -8,7 +8,7 @@ use crate::db::memos::{MemoChange, NewMemo};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage};
+use crate::model::{Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage, MemosDeletion, MemosMove};
 use anyhow::{Result, anyhow, bail};
 
 /// Days a deleted note stays in the trash before maintenance removes it permanently (#1169, D-018).
@@ -316,6 +316,50 @@ impl Core {
         }
         self.inner.emit(CoreEvent::Memos(MemosChanged::deleted(id)));
         Ok(MemoDeletion { trashed: !hard_deleted })
+    }
+
+    /// [`Core::delete_memo`] for several notes at once (#1242): one transaction, one
+    /// `MemosChanged` (several notes) at the end when something was deleted. Each note follows the
+    /// rules of a single deletion (blank ones removed outright, confidential ones alike); unknown
+    /// and already-trashed ids are left out (`not_found`), never an error.
+    ///
+    /// # Errors
+    ///
+    /// Refused, before anything is deleted, over [`super::MAX_BULK_IDS`] ids or with an id that is
+    /// not positive.
+    pub fn delete_memos(&self, ids: &[i64]) -> Result<MemosDeletion> {
+        let ids = super::checked_memo_ids(ids)?;
+        let out = self.inner.db.trash_memos(&ids)?;
+        self.inner.stop_runs(&out.withdrawn);
+        if !out.removed.is_empty() {
+            crate::maintenance::backups_outdated(&self.inner.db);
+        }
+        if !out.trashed.is_empty() || !out.removed.is_empty() {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        Ok(MemosDeletion { trashed: out.trashed, removed: out.removed, not_found: out.missing })
+    }
+
+    /// [`Core::move_memo`] for several notes at once (#1242), to the same place, all or nothing in
+    /// one transaction, with one `MemosChanged` (several notes) at the end when one of them moved.
+    /// Unknown and trashed ids are left out (`not_found`).
+    ///
+    /// # Errors
+    ///
+    /// Refused, nothing moved, over [`super::MAX_BULK_IDS`] ids or with an id that is not positive,
+    /// and for an unknown folder or project, or an archived project.
+    pub fn move_memos(&self, ids: &[i64], folder: Option<i64>, project: Option<i64>) -> Result<MemosMove> {
+        let ids = super::checked_memo_ids(ids)?;
+        let change = match folder {
+            Some(f) => MemoChange { folder_id: Some(Some(f)), ..Default::default() },
+            None => MemoChange { project_id: Some(project), folder_id: Some(None), ..Default::default() },
+        };
+        let out = self.inner.db.move_memos(&ids, &change)?;
+        self.inner.stop_runs(&out.withdrawn);
+        if out.changed || out.flagged_others {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        Ok(MemosMove { moved: out.moved, not_found: out.missing })
     }
 
     /// Lists trashed notes, most recently deleted first (#1169), capped at 200 per page.
