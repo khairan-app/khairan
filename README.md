@@ -317,8 +317,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   folder.
 - **Today**: Khairan opens on "Today" (first in the sidebar, then Notes, Meetings, Projects,
   Decisions & actions, Live and Settings, ⌘1 to ⌘7). It lists the day's meetings, notes and calendar
-  events in time order, with a "now" line, a field to write a note straight away, the open actions
-  and the recent notes. "New note" (⌘N) sits at the top of the sidebar, and "Recent" there mixes the
+  events in time order, with a "now" line, a field to write a note straight away, five open actions
+  (overdue first, marked as such) and the recent notes. "New note" (⌘N) sits at the top of the sidebar, and "Recent" there mixes the
   latest notes and meetings. What you type in the note field stays there as a draft, on this
   computer only, even when the window closes or Khairan restarts, until Enter turns it into a note;
   Escape clears it, and the toast's "Restore the draft" brings it back. A draft is not a note yet:

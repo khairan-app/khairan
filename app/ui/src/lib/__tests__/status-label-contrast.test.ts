@@ -98,8 +98,7 @@ const labels: Label[] = [
   { file: 'routes/Live.svelte', selector: '.st.paused', what: 'live screen "EN PAUSE"', on: [BG.surface] },
   // The menu bar panel is translucent; --bg is its opaque colour (see the PR for the mock desktop).
   { file: 'routes/Tray.svelte', selector: '.state.listening', what: 'menu bar "Écoute"', on: [BG.bg, BG.surface] },
-  { file: 'routes/Actions.svelte', selector: '.due.late', what: 'overdue date (actions)', on: [BG.surface, BG.surfaceHover] },
-  { file: 'routes/ProjectDetail.svelte', selector: '.due.late', what: 'overdue date (project)', on: [BG.surface, BG.surfaceHover] },
+  { file: 'lib/components/DueDate.svelte', selector: '.due.late', what: 'overdue date', on: [BG.surface, BG.surfaceHover] },
   { file: 'routes/Meetings.svelte', selector: '.pill.err', what: 'meeting list "Erreur"', on: [BG.bg, BG.bgHover, BG.surface] },
   { file: 'routes/meeting/ReportTab.svelte', selector: '.old', what: '"Ancienne version"', on: [BG.surface] },
   { file: 'routes/meeting/ReportTab.svelte', selector: '.quota', what: 'agent quota notice', on: [BG.surface] },

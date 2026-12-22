@@ -7,6 +7,7 @@
   import { href, navigate } from '../lib/router.svelte';
   import type { Action, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
   import { buildDay, msUntilMidnight, sameLocalDay, type DayItem } from '../lib/today';
+  import { isOverdue, overdueFirst } from '../lib/group';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
   import { duration, fullDate, isoDate, relDay, shortDate, time } from '../lib/format';
@@ -15,6 +16,7 @@
   import { live } from '../lib/live.svelte';
   import { clearHomeDraft, discardHomeDraft, homeDraft, homeDraftTyped } from '../lib/homeDraft.svelte';
   import { composing } from '../lib/composition';
+  import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import OldAppNotice from '../lib/components/OldAppNotice.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -72,7 +74,7 @@
       withNotes = new Set(up.value.with_notes);
       events = up.value.events;
     }
-    if (actions.status === 'fulfilled') openActions = actions.value.slice(0, RAIL_ITEMS);
+    if (actions.status === 'fulfilled') openActions = overdueFirst(actions.value).slice(0, RAIL_ITEMS);
     meetingsOk = m.status === 'fulfilled' && up.status === 'fulfilled';
     // The timeline says by itself (alert) that its sources failed: only the actions rail toasts.
     const failure = actions.status === 'rejected' ? actions.reason : undefined;
@@ -335,7 +337,7 @@
                   <span>
                     <span class="txt">{a.text}</span>
                     <span class="m small faint">
-                      {ownerName(a)}{#if a.due}{' · '}{shortDate(a.due)}{/if}
+                      {ownerName(a)}{#if a.due}{' · '}{#if isOverdue(a)}<DueDate action={a} />{:else}{shortDate(a.due)}{/if}{/if}
                       · <a href={href(`/meetings/${a.meeting_id}`)}>{a.meeting_title ?? t('Réunion')}</a>
                     </span>
                   </span>

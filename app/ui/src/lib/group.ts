@@ -89,6 +89,11 @@ export function isOverdue(a: Pick<Action, 'status' | 'due'>, today: Date = new D
   return a.status === 'open' && !!a.due && /^\d{4}-\d{2}-\d{2}/.test(a.due) && a.due.slice(0, 10) < isoDate(today);
 }
 
+/** A copy of `actions` with the overdue ones first; each group keeps its order. */
+export function overdueFirst<T extends Pick<Action, 'status' | 'due'>>(actions: readonly T[], today: Date = new Date()): T[] {
+  return [...actions].sort((a, b) => Number(isOverdue(b, today)) - Number(isOverdue(a, today)));
+}
+
 /**
  * Insère une phrase à sa place chronologique (début `t0`) : les deux canaux arrivent avec un
  * décalage, une longue phrase du micro après les réponses courtes de l'appel. Renvoie l'indice.

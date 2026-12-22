@@ -9,12 +9,13 @@
   import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, MemoCursor, MemoSummary, MemosChanged, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
   import { agentName } from '../lib/agents';
   import { dayLabel, duration, relDay, shortDate, time, upcomingDay } from '../lib/format';
-  import { byStart, groupByDay, isOverdue } from '../lib/group';
+  import { byStart, groupByDay, overdueFirst } from '../lib/group';
   import { isListening } from '../lib/listening';
   import { live } from '../lib/live.svelte';
   import { loadProjects, projects } from '../lib/projects.svelte';
   import { confirmDialog, downloadText, promptDialog, refocusList, slug, toast, toastError } from '../lib/ui.svelte';
   import { initial, ownerName, speakerColor } from '../lib/components/speakers';
+  import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
@@ -405,11 +406,7 @@
       toastError(e);
     }
   }
-  const shownActions = $derived(
-    (actionStatus === 'all' ? actions : actions.filter((a) => a.status === actionStatus))
-      .slice()
-      .sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a))),
-  );
+  const shownActions = $derived(overdueFirst(actionStatus === 'all' ? actions : actions.filter((a) => a.status === actionStatus)));
   const templateName = (tid: string | null) => templates.find((x) => x.id === (tid ?? defaultTemplate))?.name ?? t('Standard');
   const listening = $derived(isListening(live.s) || live.s.state === 'processing');
   const overLimit = $derived(!!project && project.doc_chars > project.doc_limit);
@@ -1129,7 +1126,7 @@
                   {/if}
                 </div>
                 <span class="owner">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(ownerName(a))}</span>{/if}{ownerName(a)}</span>
-                <span class="due" class:late={isOverdue(a)} class:none={!a.due}>{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{a.due ? shortDate(a.due) : ''}</span>
+                <DueDate action={a} />
               </li>
             {/each}
           </ul>
@@ -1424,9 +1421,6 @@
   li.done .txt { color: var(--text-3); text-decoration: line-through; }
   .owner { display: inline-flex; align-items: center; gap: 7px; min-width: 100px; justify-content: flex-end; color: var(--text-2); font-size: 12.5px; }
   .avatar.xs { width: 20px; height: 20px; font-size: 10px; }
-  .due { min-width: 64px; height: 22px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); }
-  .due.none { background: transparent; }
-  .due.late { display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: var(--warn-soft); color: var(--warn-text); font-weight: 600; }
   .bullet { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; margin-top: 1px; }
   .ctx { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
   .lbl { font-weight: 600; font-size: var(--fs-ui); margin-top: 6px; }

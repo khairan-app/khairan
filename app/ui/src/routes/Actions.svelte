@@ -3,12 +3,12 @@
   import { api, onEvent } from '../lib/api';
   import { href } from '../lib/router.svelte';
   import type { Action, ActionFilter, Decision } from '../lib/types';
-  import { dayLabel, shortDate } from '../lib/format';
+  import { dayLabel } from '../lib/format';
   import { refocusList, toastError } from '../lib/ui.svelte';
+  import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
-  import { isOverdue } from '../lib/group';
   import { initial, ownerName, speakerColor, speakerName } from '../lib/components/speakers';
   import { t } from '../lib/i18n.svelte';
   import { pickable, projects } from '../lib/projects.svelte';
@@ -104,7 +104,6 @@
       toastError(e);
     }
   }
-  const overdue = (a: Action) => isOverdue(a);
 </script>
 
 <div class="page scroll">
@@ -160,7 +159,7 @@
                 {#if hasSource(a.source)}<p class="src-row"><SourceLinks mode="link" meetingId={a.meeting_id} source={a.source} label={a.text} /></p>{/if}
               </div>
               <span class="owner">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(ownerName(a))}</span>{/if}{ownerName(a)}</span>
-              <span class="due" class:late={overdue(a)} class:none={!a.due}>{#if overdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{a.due ? shortDate(a.due) : ''}</span>
+              <DueDate action={a} />
             </li>
           {/each}
         </ul>
@@ -223,8 +222,5 @@
   .src-row { margin: 3px 0 0 -6px; }
   .owner { display: inline-flex; align-items: center; gap: 7px; min-width: 110px; justify-content: flex-end; color: var(--text-2); font-size: 12.5px; padding-top: 1px; }
   .avatar.xs { width: 20px; height: 20px; font-size: 10px; }
-  .due { min-width: 64px; height: 22px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-  .due.none { background: transparent; }
-  .due.late { display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: var(--warn-soft); color: var(--warn-text); font-weight: 600; }
   .bullet { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; margin-top: 1px; }
 </style>

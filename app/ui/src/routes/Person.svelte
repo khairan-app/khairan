@@ -7,11 +7,11 @@
   import { api, onEvent } from '../lib/api';
   import { href, navigate } from '../lib/router.svelte';
   import type { Action, Person, PersonSummary } from '../lib/types';
-  import { dayLabel, debounce, longDate, shortDate, time } from '../lib/format';
+  import { dayLabel, debounce, longDate, time } from '../lib/format';
   import { confirmDialog, toast, toastError } from '../lib/ui.svelte';
+  import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import Backlinks from '../lib/components/Backlinks.svelte';
-  import { isOverdue } from '../lib/group';
   import { initial } from '../lib/components/speakers';
   import { PERSON_ROLE } from '../lib/people';
   import { projects, loadProjects } from '../lib/projects.svelte';
@@ -211,7 +211,7 @@
                     {#if a.meeting_started_at}<span class="sep">·</span>{dayLabel(a.meeting_started_at)}{/if}
                   </p>
                 </div>
-                <span class="due" class:late={isOverdue(a)} class:none={!a.due}>{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{a.due ? shortDate(a.due) : ''}</span>
+                <DueDate action={a} />
               </li>
             {/each}
           </ul>
@@ -327,9 +327,6 @@
   .sub :global(.icon) { margin-right: 4px; }
   .sub a { color: var(--text-2); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
   .sub a:hover { color: var(--accent-text); }
-  .due { min-width: 64px; height: 22px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-  .due.none { background: transparent; }
-  .due.late { display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: var(--warn-soft); color: var(--warn-text); font-weight: 600; }
   .bullet { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; margin-top: 1px; }
   .about { margin-top: 4px; }
 </style>
