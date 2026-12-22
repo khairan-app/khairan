@@ -141,3 +141,14 @@ for (const size of [DEFAULT, MINIMUM]) {
     });
   }
 }
+
+test('first launch: a step opens at its top, even after the previous one was scrolled', async ({ page }) => {
+  await page.setViewportSize(MINIMUM);
+  await open(page, '');
+  const area = page.locator('main.pane .scroll-area');
+  await settled(page);
+  expect(await area.evaluate((el) => ((el.scrollTop = el.scrollHeight), el.scrollTop))).toBeGreaterThan(0);
+  await forward(page).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Agent IA' })).toBeFocused();
+  await expect.poll(() => area.evaluate((el) => el.scrollTop)).toBe(0);
+});

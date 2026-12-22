@@ -43,6 +43,7 @@
   let wakeTesting = $state(false);
   let saving = $state(false);
   let pane = $state<HTMLElement>();
+  let scrollArea = $state<HTMLElement>();
 
   /**
    * Shows step `i` and moves the focus to its heading (WCAG 2.4.3): the button pressed may be
@@ -51,6 +52,8 @@
   async function goTo(i: number) {
     step = i;
     await tick();
+    // The steps share one scrolling area: the new one opens at its top.
+    if (scrollArea) scrollArea.scrollTop = 0;
     const h = pane?.querySelector<HTMLElement>('h1');
     h?.setAttribute('tabindex', '-1');
     h?.focus();
@@ -232,7 +235,7 @@
 
   <main class="pane" bind:this={pane}>
     <!-- The steps scroll in their own area: the buttons below it never cover the content (#1282). -->
-    <div class="scroll-area scroll">
+    <div class="scroll-area scroll" bind:this={scrollArea}>
     {#if settings}
       <div class="inner">
         {#key step}<span class="illus" aria-hidden="true"><Icon name={STEPS[step].icon} size={24} stroke={1.6} /></span>{/key}
