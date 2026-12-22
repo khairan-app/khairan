@@ -78,6 +78,20 @@ test('[[ creates a note on the fly and stays', async ({ page }) => {
   expect(await created.getAttribute('href')).not.toMatch(new RegExp(`/notes/${currentId}$`));
 });
 
+// CodeMirror's own rules for the list and its rows are more specific than a plain theme rule, and
+// jsdom does not compute that cascade (issue #1314).
+test('the /, @ and [[ menus have the app font and the theme padding', async ({ page }) => {
+  for (const trigger of ['/', '@', '[[']) {
+    await newNote(page);
+    const appFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+    await page.keyboard.type(trigger);
+    const list = page.locator('.cm-tooltip-autocomplete > ul');
+    await expect(list).toHaveCSS('font-family', appFont);
+    await expect(list).toHaveCSS('padding', '4px');
+    await expect(list.getByRole('option').first()).toHaveCSS('padding', '4px 8px');
+  }
+});
+
 test('filters switch by keyboard', async ({ page }) => {
   await newNote(page);
   await page.keyboard.type('@');
