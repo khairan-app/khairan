@@ -1217,3 +1217,40 @@ fn ten_thousand_linked_files_stay_fast() {
     });
     assert!(!page.memos.is_empty());
 }
+
+/// 1,000 notes written in Khairan, each with a screenshot of the same name, in a linked folder
+/// (#1277): copied there once, then nothing is read again.
+#[test]
+#[ignore]
+fn a_thousand_attachments_copied_to_a_linked_folder_stay_fast() {
+    if run_in_child("a_thousand_attachments_copied_to_a_linked_folder_stay_fast") {
+        return;
+    }
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let vault = std::fs::canonicalize(dir.path()).unwrap().join("Coffre");
+    std::fs::create_dir_all(&vault).unwrap();
+    let shot = dir.path().join("image.png");
+    let mut last = 0;
+    let t = Instant::now();
+    for n in 0..1_000usize {
+        let title = Some(format!("Capture {n}"));
+        last = core.create_memo(MemoInput { title, project_id: Some(Some(cygne)), ..Default::default() }).unwrap().id;
+        std::fs::write(&shot, [b"\x89PNG\r\n\x1a\n".as_slice(), format!("capture {n}").repeat(2_000).as_bytes()].concat()).unwrap();
+        let file = core.add_memo_file_path(last, shot.to_str().unwrap()).unwrap().id;
+        core.update_memo(last, MemoInput { body: Some(format!("![](steno:file/{file})")), ..Default::default() }).unwrap();
+    }
+    eprintln!("fill: {:?} (1,000 notes with an image of about 20 KB)", t.elapsed());
+    let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
+    // About 1 s alone, most of it the copies handed to the drive.
+    timed("1,000 notes and their images written to the folder", 10_000, || core.sync_memo_folder_now(link.id).unwrap());
+    assert_eq!(std::fs::read_dir(vault.join("attachments")).unwrap().count(), 1_000);
+    best_of("full pass of 1,000 notes with an image, nothing changed", 100, 3, || core.sync_memo_folder_now(link.id).unwrap());
+    timed("first poll of 1,000 notes with an image", 100, || assert_eq!(core.poll_memo_sync_now(), 0));
+    best_of("poll of 1,000 notes with an image, nothing changed", 50, 3, || assert_eq!(core.poll_memo_sync_now(), 0));
+    let body = format!("{}\n\nUne retouche.", core.memo(last).unwrap().body);
+    core.update_memo(last, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    timed("a save's pass with 1,000 copies in the folder", 100, || core.sync_memo_notes_now(link.id, &[last]).unwrap());
+}

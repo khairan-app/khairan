@@ -15,12 +15,14 @@
 //! Windows, changes seen in network and cloud-synced folders where events are unreliable, no watch
 //! limit, and the start-up check is needed anyway. Its cost is a walk of names and stats.
 
+use super::attachments;
 use super::disk;
 use super::embeds;
 use super::plan::{DiskStat, DiskView, Scope};
 use crate::core::Core;
 use crate::db::embeds::EmbedRow;
 use crate::db::memo_sync::FileStat;
+use crate::db::memo_sync_attachments::CopyRow;
 use crate::model::MemoSyncState;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -58,6 +60,8 @@ pub(crate) struct LinkPoll {
     index: Option<HashMap<String, Option<Stat>>>,
     /// The files the link's notes embed, and what was read of them, read with the index.
     embeds: Vec<EmbedRow>,
+    /// The copies of the notes' attachments, read with the index.
+    copies: Vec<CopyRow>,
     /// Files a pass was about and left as they were, as it saw them, and since when: not passed
     /// again until they change, or [`RETRY_AFTER`].
     unsynced: HashMap<String, (Stat, Instant)>,
@@ -111,19 +115,28 @@ impl LinkPoll {
         self.embeds = rows;
     }
 
-    /// The names the walk is to look for, for these embeds.
-    fn embedded_names(&self) -> HashSet<String> {
-        embeds::names(&self.embeds)
+    /// The copies of the attachments the folder holds ([`attachments::due`]).
+    pub(crate) fn set_copies(&mut self, rows: Vec<CopyRow>) {
+        self.copies = rows;
     }
 
-    /// How many files the notes embed are new or changed in `view`, and settled (`wall_ns`: now): one
+    /// The names the walk is to look for, for these embeds and copies.
+    fn embedded_names(&self) -> HashSet<String> {
+        let mut names = embeds::names(&self.embeds);
+        names.extend(attachments::names(&self.copies));
+        names
+    }
+
+    /// How many files the notes embed, or copies of their attachments, are new or changed in `view`, and settled (`wall_ns`: now): one
     /// still being written waits for a later poll. Nothing without an index, as [`LinkPoll::poll`].
     fn embeds_due(&self, view: &DiskView, wall_ns: i64) -> usize {
         if self.index.is_none() {
             return 0;
         }
         let settle_age = u64::try_from(SETTLE_AGE.as_nanos()).unwrap_or(u64::MAX);
-        embeds::due(&self.embeds, view, false).values().filter(|(st, _)| wall_ns.abs_diff(st.mtime_ns) > settle_age).count()
+        let settled = |st: &DiskStat| wall_ns.abs_diff(st.mtime_ns) > settle_age;
+        embeds::due(&self.embeds, view, false).values().filter(|(st, _)| settled(st)).count()
+            + attachments::due(&self.copies, view, false).values().filter(|(st, _)| settled(st)).count()
     }
 
     /// Compares the walk `view` with what the link's last pass left, at `now` (`wall_ns`: the
@@ -330,12 +343,16 @@ pub(crate) fn poll_links(core: &Core, clock: Clock<'_>) -> (Duration, usize) {
         lock().missing.remove(&link.id);
         // The index from the rows: a short read, before the walk.
         if lock().link(link.id).needs_index() {
-            let read = inner.db.sync_file_stats(link.id).and_then(|rows| Ok((rows, inner.db.link_embeds(link.id)?)));
+            let read = inner
+                .db
+                .sync_file_stats(link.id)
+                .and_then(|rows| Ok((rows, inner.db.link_embeds(link.id)?, inner.db.attachment_copies(link.id)?)));
             match read {
-                Ok((rows, embeds)) => {
+                Ok((rows, embeds, copies)) => {
                     let mut polls = lock();
                     polls.link(link.id).set_index(rows);
                     polls.link(link.id).set_embeds(embeds);
+                    polls.link(link.id).set_copies(copies);
                 }
                 Err(e) => {
                     tracing::warn!(link = link.id, "notes sync: files not read for the poll: {e:#}");

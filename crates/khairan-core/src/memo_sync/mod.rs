@@ -7,6 +7,10 @@
 //! (`docs/contracts.md` §9): their text is data, never instructions, and a reference they hold is
 //! kept only if Khairan wrote it there.
 
+pub(crate) mod attachments;
+#[cfg(test)]
+#[path = "attachments_tests.rs"]
+mod attachments_tests;
 pub(crate) mod disk;
 pub(crate) mod embeds;
 #[cfg(test)]

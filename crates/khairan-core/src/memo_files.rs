@@ -486,6 +486,20 @@ impl Core {
         Ok((stored.file, path))
     }
 
+    /// The content of the attachment `id`, checked against its SHA-256.
+    ///
+    /// # Errors
+    ///
+    /// « pièce jointe introuvable » for an unknown id, a missing or a damaged file.
+    pub(crate) fn memo_file_bytes(&self, id: i64) -> Result<Vec<u8>> {
+        let (_, path) = self.stored_file(id)?;
+        let bytes = crate::inbound::bytes::read_bounded_file(&path, MAX_BYTES as u64)?;
+        if path.file_name().and_then(|n| n.to_str()) != Some(sha256_hex(&bytes).as_str()) {
+            bail!("pièce jointe introuvable");
+        }
+        Ok(bytes)
+    }
+
     /// The attachment `id` (its name, for the "Save as…" window).
     ///
     /// # Errors
