@@ -257,3 +257,20 @@ fn a_large_text_is_kept_whole_and_compressed() {
     let size: i64 = core.db().with(|c| c.query_row("SELECT length(body) FROM memo_versions", [], |r| r.get(0))).unwrap();
     assert!(size * 4 < i64::try_from(text.len()).unwrap(), "{size} bytes for {}", text.len());
 }
+
+/// A version may cite what turned confidential since: restoring it makes the note confidential, as
+/// typing the reference would, and a confidential note keeps a history like any other.
+#[test]
+fn restoring_a_reference_to_confidential_content_makes_the_note_confidential() {
+    let core = core();
+    let secret = note(&core, "Grille");
+    let cites = format!("Voir [Grille](steno:note/{secret})");
+    let id = note(&core, &cites);
+    write_as(&core, id, "Rien à voir", Ai);
+    core.update_memo(secret, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    assert!(!core.memo(id).unwrap().confidential);
+    write_as(&core, id, &cites, Restore);
+    assert!(core.memo(id).unwrap().confidential);
+    write_as(&core, id, "Autre chose", Ai);
+    assert_eq!(texts(&core, id), [cites.as_str(), "Rien à voir", cites.as_str()]);
+}
