@@ -26,6 +26,10 @@ mod poll_tests;
 pub(crate) mod run;
 #[cfg(test)]
 mod tests;
+pub(crate) mod wikilinks;
+#[cfg(test)]
+#[path = "wikilinks_tests.rs"]
+mod wikilinks_tests;
 pub(crate) mod worker;
 #[cfg(test)]
 #[path = "worker_tests.rs"]

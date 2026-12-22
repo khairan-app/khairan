@@ -35,8 +35,9 @@ mod sources;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod wikilinks;
 
-pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope};
+pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope, WIKILINK};
 pub(crate) use chapters::{NewChapter, NewSuggestion};
 pub(crate) use drain::Drainer;
 pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
@@ -110,6 +111,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/045_memo_trash.sql"),
     include_str!("migrations/046_memo_folders.sql"),
     include_str!("migrations/047_memo_sync.sql"),
+    include_str!("migrations/048_memo_wikilinks.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -211,6 +213,7 @@ impl Db {
         people::track_people(&conn)?;
         let db = Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) };
         db.reindex_memos_once().context("indexation des références des notes")?;
+        db.index_wikilinks_once().context("indexation des liens [[…]] des notes")?;
         Ok(db)
     }
 

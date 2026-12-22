@@ -191,3 +191,31 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([]);
   });
 }
+
+test('a wikilink of a synced note opens the note it names, which lists it (#1276)', async ({ page }) => {
+  await openNotes(page);
+  const create = (title: string, body: string) =>
+    page.evaluate(
+      ([t, b]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.invokeNow('create_memo', { title: t, body: b, projectId: 1 }) as { id: number },
+      [title, body],
+    );
+  const target = await create('Recette du lot 3', 'Trois tests à refaire.');
+  const text = 'Relire [[Recette du lot 3|la recette]] avant [[Une note absente]].';
+  const journal = await create('Journal de mars', text);
+
+  await page.goto(`/#/notes/${journal.id}`);
+  const editor = page.locator('main').getByRole('textbox', { name: 'Texte de la note' });
+  const chip = editor.getByRole('link', { name: 'Note : la recette' });
+  await expect(chip).toBeVisible();
+  await expect(editor.getByRole('link')).toHaveCount(1);
+  await expect(editor).toContainText('avant [[Une note absente]].');
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+
+  await chip.click();
+  await expect(page).toHaveURL(new RegExp(`#/notes/${target.id}$`));
+  const citing = page.locator('[data-backlinks="note"]').getByRole('link', { name: /Journal de mars/ });
+  await expect(citing).toContainText('Relire la recette avant');
+  await citing.click();
+  await expect(page).toHaveURL(new RegExp(`#/notes/${journal.id}$`));
+});

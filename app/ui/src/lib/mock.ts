@@ -2290,6 +2290,30 @@ export function createMockBackend(): Backend {
     return `cette note cite du contenu confidentiel : ${shown.join(', ')}`;
   };
 
+  /** The linked folder that holds a note, as the core (`sync_link_of_memo`). */
+  const linkOfMemo = (m: Memo) => {
+    const above = new Set<number>();
+    for (let f = memoFolders.find((x) => x.id === m.folder_id); f; f = memoFolders.find((x) => x.id === f!.parent_id)) above.add(f.id);
+    return memoSyncLinks.find((l) => (l.project_id !== null && l.project_id === m.project_id) || (l.folder_id !== null && above.has(l.folder_id))) ?? null;
+  };
+  /** The note a wikilink of the note `from` means, as the core (`memo_sync::wikilinks`): files are named after titles here. */
+  const wikilinkMeans = (from: Memo, name: string): number | null => {
+    const link = linkOfMemo(from);
+    const key = (s: string) => s.normalize('NFC').toLowerCase();
+    const target = key(name);
+    if (!link || !target) return null;
+    const files = memos
+      .filter((m) => m.title.trim() && !m.confidential && !projectConfidential(m.project_id) && linkOfMemo(m) === link)
+      .map((m) => {
+        let path = m.title.trim();
+        for (let f = memoFolders.find((x) => x.id === m.folder_id); f && f.id !== link.folder_id; f = memoFolders.find((x) => x.id === f!.parent_id)) path = `${f.name}/${path}`;
+        return { id: m.id, path: key(path) };
+      });
+    const exact = files.filter((f) => f.path === target);
+    const found = exact.length ? exact : files.filter((f) => f.path.endsWith(`/${target}`));
+    return found.length === 1 ? found[0].id : null;
+  };
+
   /** The `kind/target` of every reference a body holds (`memo_links`): a small scan of `[label](steno:…)`, as `mayCiteSecret`. */
   const citedKeys = (body: string) => new Set([...body.matchAll(/\[(?:\\.|[^\]\\])*\]\(steno:([a-z]+)\/([^)\s]+)\)/g)].map((m) => `${m[1]}/${m[2]}`));
   /**
@@ -2964,21 +2988,35 @@ export function createMockBackend(): Backend {
       if (links.length > MAX_RESOLVED_LINKS) throw `trop de références à la fois (${MAX_RESOLVED_LINKS} au plus)`;
       return clone(links.map((r) => resolveLink(r as LinkRef)));
     },
+    resolve_wikilinks: (a): (ResolvedLink | null)[] => {
+      const names = a.names;
+      if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw 'argument « names » invalide';
+      if (names.length > MAX_RESOLVED_LINKS) throw `trop de liens à la fois (${MAX_RESOLVED_LINKS} au plus)`;
+      const from = memos.find((m) => m.id === Number(a.memoId));
+      return clone(names.map((n) => {
+        const id = from ? wikilinkMeans(from, n as string) : null;
+        return id === null ? null : resolveLink({ kind: 'note', target: String(id) });
+      }));
+    },
     list_backlinks: async (a): Promise<BacklinkPage> => {
       // Read here, not at the top: `./references` imports `./extracts`, which imports `./api`, which imports this module.
-      const { formatAddress, parseAddress, scanReferences } = await import('./references');
+      const { formatAddress, parseAddress, scanReferences, scanWikilinks, wikilinksAsText } = await import('./references');
       const ref = { kind: a.kind as LinkKind, target: typeof a.target === 'string' ? a.target : '' };
       const parsed = parseAddress(formatAddress(ref));
       if (!parsed || parsed.kind !== ref.kind || parsed.target !== ref.target) throw 'Référence invalide.';
       const limit = Math.min(Math.max(typeof a.limit === 'number' ? a.limit : 20, 1), 100);
       const cites = backlinkScope(ref);
       // Each citing note with the reference of the scope the core would pick (the least `kind/target`).
-      const found: { m: Memo; r: ScannedReference }[] = [];
+      const found: { m: Memo; r: ScannedReference; wiki?: boolean }[] = [];
       for (const m of memos) {
         let best: ScannedReference | null = null;
         for (const r of scanReferences(m.body)) {
           if (!cites(r.ref, m)) continue;
           if (!best || `${r.ref.kind}\u001f${r.ref.target}` < `${best.ref.kind}\u001f${best.ref.target}`) best = r;
+        }
+        if (!best && ref.kind === 'note' && m.id !== Number(ref.target)) {
+          const w = scanWikilinks(m.body).find((x) => wikilinkMeans(m, x.name) === Number(ref.target));
+          if (w) found.push({ m, r: { from: w.from, to: w.to, labelFrom: w.from + 2, labelTo: w.to - 2, label: w.text, ref, embed: false }, wiki: true });
         }
         if (best) found.push({ m, r: best });
       }
@@ -2989,10 +3027,10 @@ export function createMockBackend(): Backend {
       const page = rest.slice(0, limit);
       const last = page[page.length - 1];
       const en = settings.profile.language === 'en';
-      const backlinks: Backlink[] = page.map(({ m, r }) => {
+      const backlinks: Backlink[] = page.map(({ m, r, wiki }) => {
         const first = summaryOf(m).first_line.trim();
         const title = m.confidential && !m.title.trim() ? (en ? 'Confidential note' : 'Note confidentielle') : m.title.trim() || first || datedNoteTitle(m.created_at, en);
-        return { memo_id: m.id, title, confidential: m.confidential, updated_at: m.updated_at, snippet: m.confidential ? '' : backlinkSnippet(m.body, r) };
+        return { memo_id: m.id, title, confidential: m.confidential, updated_at: m.updated_at, snippet: m.confidential ? '' : backlinkSnippet(m.body, r, wiki ? wikilinksAsText : undefined) };
       });
       return { backlinks, next: rest.length > limit && last ? { updated_at: last.m.updated_at, id: last.m.id } : null, total: found.length };
     },

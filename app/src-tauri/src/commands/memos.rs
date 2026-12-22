@@ -457,6 +457,19 @@ pub(crate) fn resolve_links(window: tauri::WebviewWindow, st: State<'_, AppState
     st.core.resolve_links(&links).map_err(er)
 }
 
+/// The note each `[[Name]]` of the note `memo_id` means in its linked folder, in the same order
+/// (`null`: it stays text).
+#[tauri::command(async)]
+pub(crate) fn resolve_wikilinks(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    memo_id: i64,
+    names: Vec<String>,
+) -> R<Vec<Option<ResolvedLink>>> {
+    main_window_only(&window)?;
+    st.core.resolve_wikilinks(memo_id, &names).map_err(er)
+}
+
 /// The notes that cite `target` (« Cité dans », #1094): a page of them, most recently changed
 /// first. Main window only: confidential notes are listed (by title).
 #[tauri::command(async)]

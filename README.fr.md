@@ -457,7 +457,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   « Délier » (notes et fichiers restent). Chaque fichier reçoit une ligne `khairan_id` dans son
   en-tête, ses autres propriétés gardées telles quelles ; les fichiers cachés et non Markdown ne
   sont jamais touchés, et les pièces jointes restent dans Khairan (elles ne sont pas copiées dans le
-  dossier).
+  dossier). Dans une note synchronisée, un lien Obsidian (`[[Budget]]`, `[[Plans/Budget|le
+  budget]]`) ouvre la note du même dossier qu'il nomme et compte dans « Cité dans » ; il reste tel
+  quel dans le fichier, et reste du texte quand aucune note, ou plusieurs, portent ce nom.
   Sur les notes publiques, le menu **✨ Assistant** demande à votre agent distant (sur toute la
   note ou sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire
   le texte (revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de

@@ -482,6 +482,123 @@ pub(crate) fn file_references(body: &str) -> Vec<Reference<i64>> {
 /// The references `parse` reads in a body, in document order (see [`references`]).
 fn scan_body<T>(body: &str, parse: fn(&str) -> Option<T>) -> Vec<Reference<T>> {
     let mut out = Vec::new();
+    text_lines(body, |line, start| scan_line(line, start, parse, &mut out));
+    out
+}
+
+/// A wikilink of a body, as Obsidian writes it: `[[Name]]`, `[[folder/Name#Heading|label]]`. Text
+/// like any other, but in a note of a linked folder, where it may name another note of that folder
+/// (`memo_sync::wikilinks`, `docs/contracts.md` §9, Linked folder files).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Wikilink {
+    /// The file it names, as typed: without its heading, its label or a `.md`.
+    pub name: String,
+    /// The whole `[[…]]`.
+    pub span: Range<usize>,
+}
+
+/// The wikilinks of a body, in document order: read as [`references`] reads the others (code
+/// skipped, `\[` is text), and never inside one. An embed (`![[…]]`), a link to a heading of the
+/// same note (`[[#Heading]]`) and a bracketed label (`[[1]](https://…)`) are not wikilinks.
+pub(crate) fn wikilinks(body: &str) -> Vec<Wikilink> {
+    let mut out = Vec::new();
+    // Most bodies hold none: no scan for them.
+    if body.contains("[[") {
+        text_lines(body, |line, start| scan_wikilinks(line, start, &mut out));
+    }
+    out
+}
+
+/// What a wikilink shows: its label, else what it names with its heading. `raw`: the text between
+/// its brackets.
+pub(crate) fn wikilink_text(raw: &str) -> &str {
+    match raw.split_once('|') {
+        Some((_, label)) if !label.trim().is_empty() => label.trim(),
+        // `\|`: the bar of a wikilink in a table.
+        Some((target, _)) => target.strip_suffix('\\').unwrap_or(target).trim(),
+        None => raw.trim(),
+    }
+}
+
+/// The file the text between a wikilink's brackets names; `None` when it names none.
+fn wikilink_name(raw: &str) -> Option<&str> {
+    let target = match raw.split_once('|') {
+        Some((target, _)) => target.strip_suffix('\\').unwrap_or(target),
+        None => raw,
+    };
+    let name = target.split_once('#').map_or(target, |(name, _)| name).trim().trim_start_matches('/');
+    let name = strip_markdown_ext(name);
+    (!name.is_empty() && !name.chars().any(char::is_control)).then_some(name)
+}
+
+/// `name` without its `.md` or `.markdown`, whatever their case.
+pub(crate) fn strip_markdown_ext(name: &str) -> &str {
+    let ext = |e: &str| name.len().checked_sub(e.len()).filter(|&at| name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(e));
+    match ext(".md").or_else(|| ext(".markdown")) {
+        Some(at) => &name[..at],
+        None => name,
+    }
+}
+
+fn scan_wikilinks(line: &str, line_start: usize, out: &mut Vec<Wikilink>) {
+    if !line.contains("[[") {
+        return;
+    }
+    let bytes = line.as_bytes();
+    let runs = backtick_runs(line);
+    // A reference, to an attached file too, wins over a wikilink written in its label.
+    let mut refs: Vec<Range<usize>> = Vec::new();
+    if line.contains("](steno:") {
+        let (mut links, mut files) = (Vec::new(), Vec::new());
+        scan_line(line, 0, parse_address, &mut links);
+        scan_line(line, 0, parse_file_address, &mut files);
+        refs.extend(links.into_iter().map(|r| r.span).chain(files.into_iter().map(|r| r.span)));
+        refs.sort_by_key(|r| r.start);
+    }
+    let mut next_ref = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        while refs.get(next_ref).is_some_and(|r| r.end <= i) {
+            next_ref += 1;
+        }
+        if let Some(r) = refs.get(next_ref).filter(|r| r.contains(&i)) {
+            i = r.end;
+            continue;
+        }
+        match bytes[i] {
+            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 2,
+            b'`' => {
+                let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+                let after = i + n;
+                let at = runs.get(&n).map_or(0, |starts| starts.partition_point(|&s| s < after));
+                i = runs.get(&n).and_then(|starts| starts.get(at)).map_or(after, |closer| closer + n);
+            }
+            b'[' if bytes.get(i + 1) == Some(&b'[') => {
+                // Looked for within the length limit only, and up to the first bracket: linear.
+                let window = &bytes[i + 2..bytes.len().min(i + 2 + MAX_LABEL + 1)];
+                let close = window.iter().position(|b| matches!(b, b'[' | b']')).map(|n| i + 2 + n);
+                match close.filter(|&c| bytes[c] == b']' && bytes.get(c + 1) == Some(&b']')) {
+                    Some(close) => {
+                        let end = close + 2;
+                        let embed = i > 0 && bytes[i - 1] == b'!';
+                        if !embed
+                            && bytes.get(end) != Some(&b'(')
+                            && let Some(name) = wikilink_name(&line[i + 2..close])
+                        {
+                            out.push(Wikilink { name: name.to_owned(), span: line_start + i..line_start + end });
+                        }
+                        i = end;
+                    }
+                    None => i += 1,
+                }
+            }
+            _ => i += 1,
+        }
+    }
+}
+
+/// Gives each line of `body` outside fenced code to `read`, with where it starts.
+fn text_lines<'a>(body: &'a str, mut read: impl FnMut(&'a str, usize)) {
     let mut fence: Option<Fence> = None;
     // The containers the last line left open, outside fences.
     let mut stack: Vec<Container> = Vec::new();
@@ -513,11 +630,10 @@ fn scan_body<T>(body: &str, parse: fn(&str) -> Option<T>) -> Vec<Reference<T>> {
         let at = open_containers(bytes, at, &mut stack);
         match fence_open(&line[at..]) {
             Some(f) => fence = Some(Fence { fence: f, containers: stack.clone() }),
-            None => scan_line(line, offset, parse, &mut out),
+            None => read(line, offset),
         }
         offset += raw.len();
     }
-    out
 }
 
 /// Replaces each reference's span by what `f` returns; everything else is unchanged.
@@ -610,6 +726,38 @@ mod tests {
             assert_eq!(got, want, "{:?}", c.body);
             assert_eq!(search_text(&c.body), c.search_text, "{:?}", c.body);
         }
+    }
+
+    #[derive(Deserialize)]
+    struct WikilinkCase {
+        body: String,
+        /// `[name, text shown]`.
+        links: Vec<(String, String)>,
+    }
+
+    #[test]
+    fn wikilinks_match_the_shared_table() {
+        let cases: Vec<WikilinkCase> = serde_json::from_str(include_str!("../../../../fixtures/references/wikilinks.json")).unwrap();
+        assert!(cases.len() >= 30);
+        for c in cases {
+            let got: Vec<(String, String)> = wikilinks(&c.body)
+                .into_iter()
+                .map(|w| (w.name, wikilink_text(&c.body[w.span.start + 2..w.span.end - 2]).to_string()))
+                .collect();
+            assert_eq!(got, c.links, "{:?}", c.body);
+        }
+    }
+
+    #[test]
+    fn long_lines_of_wikilinks_stay_fast() {
+        let started = std::time::Instant::now();
+        for unit in ["[", "[[a", "[[a]", "[[a]](", "![["] {
+            assert!(wikilinks(&unit.repeat((1 << 20) / unit.len())).is_empty(), "{unit}");
+        }
+        assert_eq!(wikilinks(&"`[[a]]".repeat(100_000)).len(), 50_000);
+        assert_eq!(wikilinks(&"[[a]]".repeat(200_000)).len(), 200_000);
+        assert_eq!(wikilinks(&"[a](steno:note/1)[[b]]".repeat(40_000)).len(), 40_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
     }
 
     #[test]

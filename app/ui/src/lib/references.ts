@@ -47,6 +47,17 @@ export type ExternalLink = {
   host: string;
 };
 
+/** A wikilink (`[[Name]]`, `[[folder/Name#Heading|label]]`), as Obsidian writes it. */
+export type ScannedWikilink = {
+  /** The whole `[[…]]`. */
+  from: number;
+  to: number;
+  /** The file it names, as typed: without its heading, its label or a `.md`. */
+  name: string;
+  /** What it shows: its label, else what it names with its heading. */
+  text: string;
+};
+
 const BACKSLASH = 0x5c;
 const BACKTICK = 0x60;
 const OPEN = 0x5b;
@@ -587,6 +598,99 @@ export function scanReferences(text: string): ScannedReference[] {
     for (const r of scanLine(line, start)) out.push(r);
   });
   return out;
+}
+
+const TRIM = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+
+/** What the text between a wikilink's brackets names and shows; `null` when it names no file. */
+function readWikilink(raw: string): { name: string; text: string } | null {
+  const bar = raw.indexOf('|');
+  // `\|`: the bar of a wikilink in a table.
+  const target = bar < 0 ? raw : raw.slice(0, bar).replace(/\\$/, '');
+  const label = bar < 0 ? '' : raw.slice(bar + 1).replace(TRIM, '');
+  const heading = target.indexOf('#');
+  const name = (heading < 0 ? target : target.slice(0, heading)).replace(TRIM, '').replace(/^\/+/, '').replace(/\.(?:md|markdown)$/i, '');
+  if (!name || CONTROL.test(name)) return null;
+  return { name, text: label || target.replace(TRIM, '') };
+}
+
+/**
+ * The wikilinks of one line of text (no fence handling), as the core's `wikilinks` reads them:
+ * never in inline code (with `codeSpans`) nor inside a reference; an embed (`![[…]]`), a link to a
+ * heading of the same note and a bracketed label (`[[1]](https://…)`) are not wikilinks.
+ */
+export function scanWikilinkLine(text: string, start = 0, codeSpans = true): ScannedWikilink[] {
+  const out: ScannedWikilink[] = [];
+  if (!text.includes('[[')) return out;
+  const refs: { from: number; to: number }[] = text.includes('](steno:')
+    ? [...scanLine(text, 0, codeSpans), ...scanFileLine(text, 0, codeSpans)].sort((a, b) => a.from - b.from)
+    : [];
+  // The starts of the maximal backtick runs, by run length: a span's closer is found by bisection.
+  const runs = new Map<number, number[]>();
+  if (codeSpans)
+    for (const m of text.matchAll(/`+/g)) {
+      const starts = runs.get(m[0].length);
+      if (starts) starts.push(m.index);
+      else runs.set(m[0].length, [m.index]);
+    }
+  let next = 0;
+  for (let i = 0; i < text.length; ) {
+    while (next < refs.length && refs[next].to <= i) next++;
+    if (next < refs.length && refs[next].from <= i) {
+      i = refs[next].to;
+      continue;
+    }
+    const c = text.charCodeAt(i);
+    if (c === BACKSLASH && i + 1 < text.length && punct(text.charCodeAt(i + 1))) {
+      i += 2;
+    } else if (c === BACKTICK) {
+      let after = i;
+      while (after < text.length && text.charCodeAt(after) === BACKTICK) after++;
+      const starts = runs.get(after - i);
+      const closer = starts?.[partitionPoint(starts, after)];
+      i = closer !== undefined ? closer + (after - i) : after;
+    } else if (c === OPEN && text.charCodeAt(i + 1) === OPEN) {
+      // Looked for within the length limit only, and up to the first bracket: linear.
+      let close = i + 2;
+      for (let bytes = 0; close < text.length; close++) {
+        const b = text.charCodeAt(close);
+        if (b === OPEN || b === CLOSE) break;
+        bytes += unitBytes(b);
+        if (bytes > MAX_LABEL) break;
+      }
+      if (text.charCodeAt(close) !== CLOSE || text.charCodeAt(close + 1) !== CLOSE) {
+        i++;
+        continue;
+      }
+      const to = close + 2;
+      const embed = i > 0 && text.charCodeAt(i - 1) === BANG;
+      const read = embed || text.charCodeAt(to) === PAREN_OPEN ? null : readWikilink(text.slice(i + 2, close));
+      if (read) out.push({ from: start + i, to: start + to, ...read });
+      i = to;
+    } else i++;
+  }
+  return out;
+}
+
+/** The wikilinks of a text, in document order, outside code blocks and inline code. */
+export function scanWikilinks(text: string): ScannedWikilink[] {
+  const out: ScannedWikilink[] = [];
+  if (!text.includes('[[')) return out;
+  walkNonCodeLines(text, (line, start) => {
+    for (const w of scanWikilinkLine(line, start)) out.push(w);
+  });
+  return out;
+}
+
+/** `line` with each wikilink replaced by what it shows. */
+export function wikilinksAsText(line: string): string {
+  let out = '';
+  let last = 0;
+  for (const w of scanWikilinkLine(line)) {
+    out += line.slice(last, w.from) + w.text;
+    last = w.to;
+  }
+  return out + line.slice(last);
 }
 
 /** Attached-file references (`steno:file/<id>`) of a text, outside code blocks and inline code. */

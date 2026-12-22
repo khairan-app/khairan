@@ -5,8 +5,8 @@
 
 use super::Core;
 use super::people::name_key;
-use crate::db::{AROUND_BYTES, BacklinkRow, BacklinkScope, plain_line};
-use crate::inbound::links::{address, checked_link, references};
+use crate::db::{AROUND_BYTES, BacklinkRow, BacklinkScope, WIKILINK, plain_line};
+use crate::inbound::links::{address, checked_link, references, wikilink_text, wikilinks};
 use crate::model::{Backlink, BacklinkPage, LinkKind, LinkRef, MemoCursor};
 use anyhow::{Result, bail};
 
@@ -28,7 +28,8 @@ impl Core {
     /// there are in all. Confidential notes are listed, as in the user's own lists, under their
     /// title (« Note confidentielle » without one) and without snippet.
     ///
-    /// - a note: the notes citing it, never itself;
+    /// - a note: the notes citing it, never itself; for a note of a linked folder, also the notes of
+    ///   that folder whose `[[Name]]` means it (`memo_sync::wikilinks`);
     /// - a meeting: the notes citing it, one of its actions or decisions, or one of its extracts;
     /// - a person: the notes citing their key or any spelling merged into them (merges as they are
     ///   now, compared as names are);
@@ -49,10 +50,11 @@ impl Core {
         let scope = match link.kind {
             LinkKind::Meeting => BacklinkScope::Meeting(target),
             LinkKind::Person => BacklinkScope::Direct { kind: "person", targets: self.person_targets(&target)?, except: None },
-            LinkKind::Note => {
-                let except = target.parse().ok();
-                BacklinkScope::Direct { kind: "note", targets: vec![target], except }
-            }
+            // A checked target is an id.
+            LinkKind::Note => match target.parse() {
+                Ok(id) => BacklinkScope::Note { id, named_by: self.named_by(id)? },
+                Err(_) => bail!("référence invalide"),
+            },
             kind => BacklinkScope::Direct { kind: kind.as_str(), targets: vec![target], except: None },
         };
         let limit = limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
@@ -97,6 +99,11 @@ impl Core {
         if r.confidential {
             return Ok(String::new());
         }
+        if r.kind == WIKILINK {
+            let needle = format!("[[{}]]", r.target);
+            let Some((text, at)) = self.inner.db.text_around(r.memo_id, &needle)? else { return Ok(String::new()) };
+            return Ok(snippet_with(&text, at, needle.len(), wikilinks_as_text));
+        }
         let Some(kind) = LinkKind::ALL.into_iter().find(|k| k.as_str() == r.kind) else { return Ok(String::new()) };
         let needle = format!("]({})", address(&LinkRef { kind, target: r.target.clone() }));
         let Some((text, at)) = self.inner.db.text_around(r.memo_id, &needle)? else { return Ok(String::new()) };
@@ -117,6 +124,24 @@ fn backlink_title(r: &BacklinkRow, lang: &str) -> String {
 /// at the byte `at`, as plain text (references read as their labels): at most
 /// [`BEFORE_CHARS`] before the reference and [`SNIPPET_CHARS`] in all, `…` where it is cut.
 pub(crate) fn snippet_of(text: &str, at: usize, needle_len: usize) -> String {
+    snippet_with(text, at, needle_len, str::to_string)
+}
+
+/// `line` with each wikilink replaced by what it shows.
+fn wikilinks_as_text(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut last = 0;
+    for w in wikilinks(line) {
+        out.push_str(&line[last..w.span.start]);
+        out.push_str(wikilink_text(&line[w.span.start + 2..w.span.end - 2]));
+        last = w.span.end;
+    }
+    out.push_str(&line[last..]);
+    out
+}
+
+/// [`snippet_of`], both sides of the reference read by `read` first.
+fn snippet_with(text: &str, at: usize, needle_len: usize, read: impl Fn(&str) -> String) -> String {
     let at_byte = if text.is_char_boundary(at) { at } else { text.len() };
     let line_start = text[..at_byte].rfind('\n').map_or(0, |i| i + 1);
     let line_end = text[at_byte..].find('\n').map_or(text.len(), |i| at_byte + i);
@@ -128,7 +153,7 @@ pub(crate) fn snippet_of(text: &str, at: usize, needle_len: usize) -> String {
     // The reference whose destination is the one found; else (in code, or around a reference the
     // scanner reads instead) the line is cut at the destination.
     let start = references(line).into_iter().find(|r| r.span.end == dest + needle_len).map_or(dest, |r| r.span.start);
-    let plain = plain_line(&format!("{}{MARK}{}", &line[..start], &line[start..]));
+    let plain = plain_line(&format!("{}{MARK}{}", read(&line[..start]), read(&line[start..])));
     let Some((before, after)) = plain.split_once(MARK) else {
         return crate::text::truncate(&plain.replace(MARK, ""), SNIPPET_CHARS);
     };

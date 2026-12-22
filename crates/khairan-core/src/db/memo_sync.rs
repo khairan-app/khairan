@@ -135,9 +135,15 @@ fn sync_row(r: &Row<'_>) -> rusqlite::Result<SyncRow> {
 /// The condition "the note `memos` is in the link's scope", with the link's project as `?1` and its
 /// folder as `?2` (one of them `NULL`).
 fn in_scope(alias: &str) -> String {
+    in_scope_args(alias, 1, 2)
+}
+
+/// [`in_scope`] with the project and the folder as the parameters `project` and `folder`.
+pub(super) fn in_scope_args(alias: &str, project: usize, folder: usize) -> String {
     format!(
-        "((?1 IS NOT NULL AND {alias}.project_id = ?1) OR (?2 IS NOT NULL AND {alias}.folder_id IN ({})))",
-        super::memo_folders::subtree_sql(2)
+        "((?{project} IS NOT NULL AND {alias}.project_id = ?{project}) \
+          OR (?{folder} IS NOT NULL AND {alias}.folder_id IN ({})))",
+        super::memo_folders::subtree_sql(folder)
     )
 }
 
@@ -419,6 +425,22 @@ impl Db {
     #[cfg(test)]
     pub(crate) fn connection_free(&self) -> bool {
         self.conn.try_lock().is_ok()
+    }
+
+    /// The link whose scope holds the note `memo_id` (its project's, or that of a folder above it:
+    /// links never nest); `None` when it is in no linked folder.
+    pub(crate) fn sync_link_of_memo(&self, memo_id: i64) -> Result<Option<LinkRow>> {
+        self.with(|c| {
+            c.prepare_cached(&format!(
+                "WITH RECURSIVE up(id) AS ( \
+                   SELECT folder_id FROM memos WHERE id=?1 AND folder_id IS NOT NULL \
+                   UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id WHERE f.parent_id IS NOT NULL) \
+                 SELECT {LINK_COLS} FROM memo_sync_links \
+                 WHERE folder_id IN (SELECT id FROM up) OR project_id = (SELECT project_id FROM memos WHERE id=?1) LIMIT 1"
+            ))?
+            .query_row([memo_id], link_row)
+            .optional()
+        })
     }
 
     /// The links each of the notes `ids` belongs to: the one whose scope holds it (its project's,

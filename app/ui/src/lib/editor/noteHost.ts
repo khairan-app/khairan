@@ -26,6 +26,10 @@ export type NoteHostState = {
 export function noteHost(s: NoteHostState): ReferenceHost {
   return {
     resolve: async (links) => (await api.resolveLinks(links)) ?? [],
+    async resolveWikilinks(names) {
+      const id = s.selfId();
+      return id === null ? null : ((await api.resolveWikilinks(id, names)) ?? []);
+    },
     async find(query, kinds) {
       const projectId = s.projectId();
       // One more than shown: with the note itself left out, fewer than `FIND_LIMIT` still means

@@ -81,6 +81,7 @@ pub const COMMANDS: &[&str] = &[
     "memo_files_usage",
     "find_link_targets",
     "resolve_links",
+    "resolve_wikilinks",
     "list_backlinks",
     "get_person",
     "find_people",
@@ -578,6 +579,12 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let links: Vec<LinkRef> = crate::inbound::list::bounded(v, 500)
                 .map_err(|m: serde_json::Error| ApiError::InvalidArgument(format!("argument « links » invalide : {m}")))?;
             ok(core.resolve_links(&links).map_err(e)?)
+        }
+        "resolve_wikilinks" => {
+            let v = a.0.get("names").unwrap_or(&Value::Null);
+            let names: Vec<String> = crate::inbound::list::bounded(v, 500)
+                .map_err(|m: serde_json::Error| ApiError::InvalidArgument(format!("argument « names » invalide : {m}")))?;
+            ok(core.resolve_wikilinks(a.get("memoId")?, &names).map_err(e)?)
         }
         "list_backlinks" => {
             let link = LinkRef { kind: a.get("kind")?, target: a.s("target")? };

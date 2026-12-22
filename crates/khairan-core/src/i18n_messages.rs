@@ -415,6 +415,7 @@ static TABLE: &[(&str, &str)] = &[
     ("project.json absent", "project.json missing"),
     ("nom du projet vide", "empty project name"),
     ("projet confidentiel : partage impossible", "confidential project: it cannot be shared"),
+    ("trop de liens à la fois (500 au plus)", "too many links at once (500 at most)"),
     ("trop de références à la fois (500 au plus)", "too many references at once (500 at most)"),
     ("référence invalide", "invalid reference"),
     ("trop de réunions pour un seul fichier Khairan (plus de {})", "too many meetings for one Khairan file (over {})"),
@@ -690,6 +691,7 @@ static TABLE: &[(&str, &str)] = &[
     ("impossible d'ouvrir la base {} en lecture", "cannot open database {} for reading"),
     ("sauvegarde avant migration", "backup before migration"),
     ("migration de la base", "database migration"),
+    ("indexation des liens [[…]] des notes", "indexing the notes' [[…]] links"),
     ("indexation des références des notes", "indexing the notes' references"),
     (
         "la base est ouverte par un autre programme : fermez-le puis relancez « Tout supprimer »",

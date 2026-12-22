@@ -15,7 +15,7 @@ import {
 import { ICON_PATHS } from '../components/Icon.svelte';
 import { locale, t } from '../i18n.svelte';
 import { toast, toastError } from '../ui.svelte';
-import { refKey, scanLine, scanReferences, titleLabel, type ScannedReference } from '../references';
+import { refKey, scanLine, scanReferences, scanWikilinkLine, titleLabel, type ScannedReference, type ScannedWikilink } from '../references';
 import { REFERENCE_SCAN } from './linkMatch';
 import { LONG_BLOCK } from './noteMarkdown';
 import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
@@ -23,6 +23,12 @@ import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 /** What the editor asks of the screen that hosts it. */
 export type ReferenceHost = {
   resolve(links: LinkRef[]): Promise<ResolvedLink[]>;
+  /**
+   * The note each `[[Name]]` means in the linked folder of the note being edited, in the order
+   * given (`null`: it stays text); `null` when it cannot be told yet (the note is not created).
+   * Absent where wikilinks mean nothing (a meeting's notes).
+   */
+  resolveWikilinks?(names: string[]): Promise<(ResolvedLink | null)[] | null>;
   /** The core's targets, in its order: at most `FIND_LIMIT`, and fewer only when there is no other match. */
   find(query: string, kinds: LinkKind[]): Promise<LinkTarget[]>;
   createNote(title: string): Promise<number | null>;
@@ -60,9 +66,29 @@ export const resolvedField = StateField.define<ReadonlyMap<string, ResolvedLink>
   },
 });
 
+/** What wikilink names mean, to add to the editor's: a note, or `null` for one that stays text. */
+export const setWikilinks = StateEffect.define<readonly (readonly [string, LinkRef | null])[]>();
+/** Makes the resolver ask again what every visible wikilink means (`refreshWikilinks`). */
+const resetWikilinks = StateEffect.define<null>();
+
+/** The note each wikilink name means, by the name as typed; a name that stays text is absent. */
+export const wikilinksField = StateField.define<ReadonlyMap<string, LinkRef>>({
+  create: () => new Map(),
+  update(value, tr) {
+    let next: Map<string, LinkRef> | null = null;
+    for (const e of tr.effects)
+      if (e.is(setWikilinks))
+        for (const [name, ref] of e.value) {
+          if (ref) (next ??= new Map(value)).set(name, ref);
+          else if ((next ?? value).has(name)) (next ??= new Map(value)).delete(name);
+        }
+    return next ?? value;
+  },
+});
+
 /** Whether the update brought resolutions, so chips must be drawn again. */
 export function referencesChanged(u: ViewUpdate): boolean {
-  return u.transactions.some((tr) => tr.effects.some((e) => e.is(setResolved)));
+  return u.transactions.some((tr) => tr.effects.some((e) => e.is(setResolved) || e.is(setWikilinks)));
 }
 
 /**
@@ -75,14 +101,43 @@ export function referencesChanged(u: ViewUpdate): boolean {
  * as the live preview shows that tail (`LongBlockTail`), since a code span may open before.
  */
 export function referencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedReference[] {
+  return scanAround(state, ranges, scanLine);
+}
+
+/** The wikilinks around `ranges`, read as [`referencesIn`] reads the references. */
+function wikilinksIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedWikilink[] {
+  return scanAround(state, ranges, scanWikilinkLine);
+}
+
+/** What shows as a chip: a reference, or a wikilink that means a note (`typed`: the text it shows). */
+export type Chip = ScannedReference & { typed?: string };
+
+/** The chips around `ranges`, in document order: the references, and the wikilinks that mean a note. */
+export function chipsIn(state: EditorState, ranges: readonly { from: number; to: number }[]): Chip[] {
+  const refs: Chip[] = referencesIn(state, ranges);
+  const known = state.field(wikilinksField, false);
+  // Most notes have none: their lines are not read twice.
+  if (!known?.size) return refs;
+  const wikis = wikilinksIn(state, ranges).flatMap((w): Chip[] => {
+    const ref = known.get(w.name);
+    return ref ? [{ from: w.from, to: w.to, labelFrom: w.from + 2, labelTo: w.to - 2, label: w.text, ref, embed: false, typed: w.text }] : [];
+  });
+  return wikis.length ? [...refs, ...wikis].sort((a, b) => a.from - b.from) : refs;
+}
+
+function scanAround<T>(
+  state: EditorState,
+  ranges: readonly { from: number; to: number }[],
+  scan: (text: string, start: number, codeSpans: boolean) => T[],
+): T[] {
   const doc = state.doc;
   const tree = syntaxTree(state);
-  const out: ScannedReference[] = [];
+  const out: T[] = [];
   // The part of a line still to read: windows of the same line that meet are read once.
   let pending: { line: number; from: number; to: number; whole: boolean } | null = null;
   const flush = () => {
     if (!pending) return;
-    for (const ref of scanLine(state.sliceDoc(pending.from, pending.to), pending.from, pending.whole)) out.push(ref);
+    for (const found of scan(state.sliceDoc(pending.from, pending.to), pending.from, pending.whole)) out.push(found);
     pending = null;
   };
   for (const r of ranges) {
@@ -125,8 +180,8 @@ export function visibleReferences(state: EditorState, ranges: readonly { from: n
 }
 
 /** The reference at `pos` (inside or at an edge); the one starting there when two touch. */
-function referenceAt(state: EditorState, pos: number): ScannedReference | null {
-  const refs = referencesIn(state, [{ from: pos, to: pos }]).filter((r) => r.from <= pos && pos <= r.to);
+function referenceAt(state: EditorState, pos: number): Chip | null {
+  const refs = chipsIn(state, [{ from: pos, to: pos }]).filter((r) => r.from <= pos && pos <= r.to);
   return refs.find((r) => r.from === pos) ?? refs[0] ?? null;
 }
 
@@ -209,6 +264,8 @@ class ChipWidget extends WidgetType {
     readonly ref: LinkRef,
     readonly label: string,
     readonly resolved: ResolvedLink | undefined,
+    /** A wikilink's own text, shown whatever the title: it names a file, and is never rewritten. */
+    readonly typed?: string,
   ) {
     super();
   }
@@ -218,6 +275,7 @@ class ChipWidget extends WidgetType {
       other.ref.kind === this.ref.kind &&
       other.ref.target === this.ref.target &&
       other.label === this.label &&
+      other.typed === this.typed &&
       sameResolution(other.resolved, this.resolved)
     );
   }
@@ -233,7 +291,7 @@ class ChipWidget extends WidgetType {
 
     const title = document.createElement('span');
     title.className = 'cm-ref-title';
-    title.textContent = resolved?.status === 'found' ? (resolved.title ?? label) : label;
+    title.textContent = this.typed ?? (resolved?.status === 'found' ? (resolved.title ?? label) : label);
     span.appendChild(title);
     const parts = [title.textContent];
     const after = (cls: string, text: string) => {
@@ -265,10 +323,10 @@ class ChipWidget extends WidgetType {
   }
 }
 
-/** A chip in place of a reference: its target's current title, or `label` until it is known. */
-export function referenceChip(state: EditorState, ref: LinkRef, label: string): Decoration {
+/** A chip in place of a reference: its target's current title, or `label` until it is known; a wikilink's own text. */
+export function referenceChip(state: EditorState, { ref, label, typed }: Pick<Chip, 'ref' | 'label' | 'typed'>): Decoration {
   const resolved = state.field(resolvedField, false)?.get(refKey(ref));
-  return Decoration.replace({ widget: new ChipWidget(ref, label, resolved) });
+  return Decoration.replace({ widget: new ChipWidget(ref, label, resolved, typed) });
 }
 
 /** The chips' look, in the app's colors. */
@@ -317,6 +375,9 @@ export function references(host: ReferenceHost): Extension {
       /** Asked for, answered or given by `setResolved`: not asked again until a refresh. */
       requested = new Set<string>();
       generation = 0;
+      /** The same for wikilink names, asked apart. */
+      requestedNames = new Set<string>();
+      namesGeneration = 0;
       destroyed = false;
 
       constructor(readonly view: EditorView) {
@@ -331,6 +392,10 @@ export function references(host: ReferenceHost): Extension {
             if (e.is(resetResolved)) {
               this.requested.clear();
               this.generation++;
+            }
+            if (e.is(resetResolved) || e.is(resetWikilinks)) {
+              this.requestedNames.clear();
+              this.namesGeneration++;
               reset = true;
             }
           }
@@ -347,6 +412,7 @@ export function references(host: ReferenceHost): Extension {
 
       collect() {
         if (this.destroyed) return;
+        this.collectWikilinks();
         const todo = visibleReferences(this.view.state, this.view.visibleRanges).filter((r) => !this.requested.has(refKey(r)));
         const generation = this.generation;
         for (let i = 0; i < todo.length; i += RESOLVE_BATCH) {
@@ -362,6 +428,34 @@ export function references(host: ReferenceHost): Extension {
               if (generation === this.generation) for (const r of batch) this.requested.delete(refKey(r));
             },
           );
+        }
+      }
+
+      collectWikilinks() {
+        const ask = host.resolveWikilinks;
+        if (!ask) return;
+        const names = new Set(wikilinksIn(this.view.state, this.view.visibleRanges).map((w) => w.name));
+        const todo = [...names].filter((n) => !this.requestedNames.has(n));
+        const generation = this.namesGeneration;
+        for (let i = 0; i < todo.length; i += RESOLVE_BATCH) {
+          const batch = todo.slice(i, i + RESOLVE_BATCH);
+          for (const n of batch) this.requestedNames.add(n);
+          // Asked again at the next change.
+          const forget = () => {
+            if (generation === this.namesGeneration) for (const n of batch) this.requestedNames.delete(n);
+          };
+          ask(batch).then((found) => {
+            if (this.destroyed || generation !== this.namesGeneration) return;
+            if (!found) return forget();
+            const links = found.filter((r): r is ResolvedLink => r !== null);
+            const known = this.view.state.field(wikilinksField);
+            // Names that stay text and were text change nothing: no redraw.
+            const meant = batch.flatMap((n, k): [string, LinkRef | null][] => {
+              const r = found[k];
+              return r ? [[n, { kind: r.kind, target: r.target }]] : known.has(n) ? [[n, null]] : [];
+            });
+            if (meant.length) this.view.dispatch({ effects: [setResolved.of(links), setWikilinks.of(meant)] });
+          }, forget);
         }
       }
 
@@ -381,6 +475,7 @@ export function references(host: ReferenceHost): Extension {
 
   return [
     resolvedField,
+    wikilinksField,
     resolver,
     // Chips are not tab stops (the editor's content is the only one): this is the keyboard path.
     Prec.high(keymap.of([{ key: 'Mod-Enter', run: openAtCursor }])),
@@ -406,6 +501,11 @@ export function references(host: ReferenceHost): Extension {
  */
 export function refreshReferences(view: EditorView): void {
   view.dispatch({ effects: resetResolved.of(null) });
+}
+
+/** Asks again what the visible wikilinks mean: a file of the linked folder was written, renamed or removed. */
+export function refreshWikilinks(view: EditorView): void {
+  view.dispatch({ effects: resetWikilinks.of(null) });
 }
 
 /**

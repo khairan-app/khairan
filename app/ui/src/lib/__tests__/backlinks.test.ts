@@ -1,7 +1,7 @@
 // « Cité dans » (#1094): what reloads an open list, what is remembered, the snippet rule shared with
 // the core, and the fake backend's `list_backlinks`, which mirrors the core's scopes.
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Backlink, BacklinkPage, Memo, MemoSummary, MemosChanged } from '../types';
+import type { Backlink, BacklinkPage, Memo, MemoSummary, MemosChanged, ResolvedLink } from '../types';
 import { backlinkSnippet, backlinksCollapsed, backlinksEffect, patchBacklinks, setBacklinksCollapsed } from '../backlinks';
 import { scanReferences } from '../references';
 import { createMockBackend } from '../mock';
@@ -95,6 +95,25 @@ describe('mock list_backlinks', () => {
       [secret.id, 'Note confidentielle', ''],
       [a.id, 'Suivi', 'Voir Plan'],
     ]);
+  });
+
+  it('resolves wikilinks inside a linked folder only, and lists the notes naming a note', async () => {
+    const b = fresh();
+    const project = await b.invoke<{ id: number }>('create_project', { name: 'Hublot' });
+    const p = { projectId: project.id };
+    const budget = await create(b, 'Budget', 'x', p);
+    const journal = await create(b, 'Journal', 'Relire [[budget|le budget]] et [[Inconnu]]', p);
+    const outside = await create(b, 'Dehors', '[[Budget]]');
+    const means = (from: Memo, ...names: string[]) =>
+      b.invoke<(ResolvedLink | null)[]>('resolve_wikilinks', { memoId: from.id, names }).then((r) => r.map((x) => x?.target ?? null));
+    expect(await means(journal, 'Budget')).toEqual([null]);
+    await b.invoke('link_memo_folder', { dir: '/home/demo/Depots/Hublot', projectId: project.id });
+    expect(await means(journal, 'Budget', 'Inconnu', 'BUDGET')).toEqual([String(budget.id), null, String(budget.id)]);
+    expect(await means(outside, 'Budget')).toEqual([null]);
+    const page = await list(b, 'note', String(budget.id));
+    expect(page.backlinks.map((x) => [x.memo_id, x.snippet])).toEqual([[journal.id, 'Relire le budget et Inconnu']]);
+    await b.invoke('update_memo', { id: budget.id, confidential: true });
+    expect(await means(journal, 'Budget')).toEqual([null]);
   });
 
   it('gathers a meeting’s actions, decisions and extracts, and a person’s merged spellings', async () => {

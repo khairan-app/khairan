@@ -657,6 +657,7 @@ pub fn run() {
             commands::save_memo_archive,
             commands::memo_files_usage,
             commands::resolve_links,
+            commands::resolve_wikilinks,
             commands::list_backlinks,
             commands::tag_meetings,
             commands::list_tags,
