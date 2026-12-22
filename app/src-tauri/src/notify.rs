@@ -48,6 +48,8 @@ pub(crate) fn show_call_end(app: &AppHandle, notice: u64, title: &str, body: &st
         }
         return;
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = notice;
     show(app, title, body, Some("/live"));
 }
 
