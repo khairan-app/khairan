@@ -9,8 +9,9 @@ workflow cannot publish anything by itself. Installed apps detect the new releas
 public API, every 6 hours) and offer to install it:
 
 - **prebuilt install** (`scripts/install.sh` or the `.deb`): the app downloads the new
-  package, checks it against the signed `SHA256SUMS`, then installs it (signed again on the
-  Mac, `apt` on Linux);
+  package, checks it against the signed `SHA256SUMS`, then installs it (on the Mac, a release
+  signed with Apple Developer ID, from 2.0.0, keeps its signature and an older one is signed with
+  the local identity; `apt` on Linux);
 - **build from source** (`make install`): the app moves the clone to the tag, checks its
   signature, then runs `make install`. If the build is blocked (missing tools), it offers the
   prebuilt package instead, after the user confirms (`khairan update --install --prebuilt`).
