@@ -7,6 +7,10 @@
   import { resumeStopped, stopDialog } from '../stop.svelte';
   import { t } from '../i18n.svelte';
   import { secondsDuration } from '../format';
+  import { agentName } from '../agents';
+  import { capabilities } from '../capabilities.svelte';
+  import { navigate } from '../router.svelte';
+  import { missingSummaryAgent, type MissingSummaryAgent } from '../summaryAgent';
   import type { ReportSettings } from '../types';
 
   let { meetingId, mode, open = $bindable(false) }: { meetingId: string; mode: 'ended' | 'edit'; open?: boolean } = $props();
@@ -18,6 +22,8 @@
   let report = $state<ReportSettings | null>(null);
   // The core says whether the meeting may still be resumed.
   let resumable = $state(false);
+  // The summary's agent is not installed (#1310): « Rédiger maintenant » cannot work.
+  let missing = $state<MissingSummaryAgent | null>(null);
 
   $effect(() => {
     if (open && el && !el.open) el.showModal();
@@ -26,12 +32,21 @@
   $effect(() => {
     if (open && mode === 'ended') {
       api.getSettings().then((s) => (report = s.report)).catch(() => {});
+      missing = null;
+      api.getMeeting(meetingId).then((d) => missingSummaryAgent(d.meeting)).then((found) => (missing = found)).catch(() => {});
       api.getMeetingContext(meetingId).then((c) => (resumable = !!c.resumable_until)).catch(() => {});
     }
   });
 
   const intro = $derived.by(() => {
     if (mode === 'edit') return t('Pris en compte à la rédaction du compte rendu, après la réunion.');
+    if (missing) {
+      const why =
+        missing.others.length || capabilities.local_ready
+          ? t('{agent} n’est pas installé : il ne peut pas rédiger le compte rendu.', { agent: agentName(missing.agent.id, [missing.agent]) })
+          : t('{agent} n’est pas installé. Aucun agent IA n’est disponible pour rédiger le compte rendu.', { agent: agentName(missing.agent.id, [missing.agent]) });
+      return `${t('L’écoute est arrêtée.')} ${why} ${t('La transcription est conservée : vous pourrez rédiger le compte rendu plus tard.')}`;
+    }
     if (!report?.auto_summary)
       return t('L’écoute est arrêtée. Rien n’est obligatoire : précisez au besoin le contexte, joignez des documents ou choisissez le format, puis rédigez le compte rendu maintenant ou plus tard.');
     if (report.context_delay_s > 0)
@@ -77,7 +92,11 @@
         <!-- The window may come forward while the user types elsewhere: a stray Enter writes nothing. -->
         <!-- svelte-ignore a11y_autofocus (initial focus of a modal dialog, as the WAI-ARIA dialog pattern asks) -->
         <button class="btn" onclick={() => close()} disabled={busy} autofocus>{t('Plus tard')}</button>
-        <button class="btn primary" onclick={() => close('write')} disabled={busy}>{t('Rédiger maintenant')}</button>
+        {#if missing}
+          <button class="btn primary" onclick={async () => { await close(); if (!open) navigate('/settings?section=agent'); }} disabled={busy}>{t('Ouvrir Réglages → Agent IA')}</button>
+        {:else}
+          <button class="btn primary" onclick={() => close('write')} disabled={busy}>{t('Rédiger maintenant')}</button>
+        {/if}
       {:else}
         <span class="grow"></span>
         <button class="btn primary" onclick={() => close()}>{t('Terminé')}</button>

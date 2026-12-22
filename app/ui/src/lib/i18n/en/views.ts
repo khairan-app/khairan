@@ -477,6 +477,10 @@ const en: Record<string, string> = {
     'The transcript is kept; you can also pick another agent in Settings.',
   'Réessayer maintenant': 'Try again now',
   'Utiliser {agent} pour ce compte rendu': 'Use {agent} for this summary',
+  '{agent} n’est pas installé. La transcription est conservée : vous pourrez rédiger le compte rendu plus tard.':
+    '{agent} is not installed. The transcript is kept: you can write the summary later.',
+  'Rédiger avec l’IA locale': 'Write with the local AI',
+  'Choisir un modèle d’IA locale': 'Choose a local AI model',
   'Utiliser {agent} pour cette corrélation': 'Use {agent} for this correlation',
   'La dernière corrélation a échoué.': 'The last correlation failed.',
   'La dernière régénération du compte rendu a échoué.': 'The last regeneration of the summary failed.',

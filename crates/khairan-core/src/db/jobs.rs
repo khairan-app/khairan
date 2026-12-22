@@ -304,6 +304,26 @@ impl Db {
         })
     }
 
+    /// Queues the failed summary again for `agent` (payload `agent`, this once), in one statement:
+    /// only while the meeting's last summary or correlation is that failed summary, so a second
+    /// call adds nothing, and never for a confidential meeting nor one listened to again.
+    pub(crate) fn queue_summary_for(&self, meeting_id: &str, agent: &str) -> Result<bool> {
+        let kinds = kind_list([JobKind::Report, JobKind::Correlate]);
+        self.with(|c| {
+            let n = c.execute(
+                &format!(
+                    "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
+                     SELECT ?1, m.id, json_object('agent', ?3), 'pending', 0, ?4 FROM meetings m \
+                     WHERE m.id=?2 AND m.confidential=0 AND m.status NOT IN ('live','planned') \
+                     AND (SELECT type=?1 AND status='error' FROM jobs WHERE meeting_id=m.id AND type IN ({kinds}) \
+                          ORDER BY id DESC LIMIT 1)"
+                ),
+                params![JobKind::Report, meeting_id, agent, now_iso()],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
     /// The meeting's summary or correlation waiting for its agent's quota, until a time still to come.
     pub(crate) fn quota_wait(&self, meeting_id: &str) -> Result<Option<crate::quota::QuotaWait>> {
         let kinds = kind_list([JobKind::Report, JobKind::Correlate]);

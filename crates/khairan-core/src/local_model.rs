@@ -197,6 +197,10 @@ pub(crate) fn catalog_overridden() -> bool {
 /// found elsewhere.
 pub(crate) fn helper() -> Option<PathBuf> {
     let dev = cfg!(debug_assertions);
+    #[cfg(test)]
+    if pretend::HELPER.get() {
+        return Some(PathBuf::from("khairan-llm"));
+    }
     if dev && let Some(p) = crate::paths::env_var_os("LLM") {
         return Some(PathBuf::from(p));
     }
@@ -222,6 +226,17 @@ pub(crate) fn helper() -> Option<PathBuf> {
     candidates.push(PathBuf::from("/Applications/Khairan.app/Contents/MacOS/khairan-llm"));
     candidates.push(PathBuf::from("/Applications/Steno.app/Contents/MacOS/steno-llm"));
     candidates.into_iter().find(|p| p.is_file()).or_else(|| if dev { crate::paths::resolve_program("khairan-llm").ok() } else { None })
+}
+
+#[cfg(test)]
+mod pretend {
+    thread_local!(pub(super) static HELPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+}
+
+/// Unit tests: the helper counts as installed on this test's thread. It is never started.
+#[cfg(test)]
+pub(crate) fn pretend_helper() {
+    pretend::HELPER.set(true);
 }
 
 /// This machine.

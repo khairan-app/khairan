@@ -801,6 +801,9 @@ export function createMockBackend(): Backend {
     runningJobs.set(id, set);
   }
 
+  /** Meetings whose summary failed because the summary's agent is not installed (#1310). */
+  const lacksAgent = new Set<string>();
+
   /** Comptes rendus en attente du quota de l'agent : nouvel essai automatique à `until`. */
   const quotaWaits = new Map<string, { agent: string; until: number; timer: ReturnType<typeof setTimeout> }>();
 
@@ -4916,16 +4919,20 @@ export function createMockBackend(): Backend {
         series_project_id: seriesLinks.get(meetingSeries.get(String(a.id))?.series ?? '')?.project ?? null,
         quota: q ? { kind: 'report', agent: q.agent, until: new Date(q.until).toISOString() } : null,
         in_progress: [...(runningJobs.get(String(a.id)) ?? [])],
-        failure: null,
+        failure: lacksAgent.has(String(a.id)) ? { kind: 'report', error: 'Claude Code (« claude ») introuvable' } : null,
       };
     },
     retry_with_agent: (a) => {
       const store = find(String(a.id));
       if (store.meeting.confidential) throw 'Réunion confidentielle : aucun appel IA.';
       const q = quotaWaits.get(store.meeting.id);
-      if (!q) throw 'Rien n’attend le quota de l’agent.';
-      if (!agents.some((x) => x.id === a.agent && x.installed && x.id !== 'custom' && x.name !== q.agent)) throw `Agent indisponible : ${a.agent}`;
-      retryAfterQuota(store, Date.now() + 800);
+      // As the core: a failed summary takes another agent only while its own is not installed.
+      const missing = lacksAgent.has(store.meeting.id) && !agents.find((x) => x.id === tierAgent('summary'))?.installed;
+      if (!q && !missing) throw 'Rien n’attend le quota de l’agent.';
+      if (!agents.some((x) => x.id === a.agent && x.installed && x.id !== 'custom' && x.name !== q?.agent)) throw `Agent indisponible : ${a.agent}`;
+      lacksAgent.delete(store.meeting.id);
+      if (q) retryAfterQuota(store, Date.now() + 800);
+      else scheduleReport(store, Date.now() + 800);
       return null;
     },
     report_now: (a) => {
@@ -5116,6 +5123,16 @@ export function createMockBackend(): Backend {
     /** Simule un quota d'agent épuisé : le compte rendu de la réunion attend `minutes` avant un nouvel essai. */
     quota(id: string, minutes = 15, agent = 'Claude Code'): void {
       waitForQuota(find(id), agent, minutes);
+    },
+    /** Simulates a summary that failed because `agent` is not installed: the meeting has no report. */
+    agentMissing(id: string, agent = 'claude-code'): void {
+      const found = agents.find((x) => x.id === agent);
+      if (found) Object.assign(found, { installed: false, error: 'Introuvable dans le PATH' });
+      const store = find(id);
+      store.reports = [];
+      store.meeting.status = 'error';
+      lacksAgent.add(id);
+      emit('steno://meetings', null);
     },
     /** Starts listening as the desktop shortcut or the menu bar would (no window involved). */
     startListening(): boolean {

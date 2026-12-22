@@ -227,6 +227,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
   « Agent de secours si le quota est épuisé » (désactivé par défaut) confie ces tâches à l'agent
   choisi. Jamais pour une réunion ou un projet confidentiel, et toujours avec la même politique en
   lecture seule.
+- **Agent IA absent** : quand l'agent choisi pour les comptes rendus n'est pas installé, la
+  transcription est conservée et la page de la réunion propose Réglages → Agent IA, vos autres
+  agents installés pour ce compte rendu, ou l'IA locale. Rien n'est envoyé à un autre agent sans
+  votre clic.
 - **Exports** : copie mise en forme pour Teams/Slack/mail, Markdown, PDF, transcription
   `.txt`, sous-titres `.srt` / `.vtt`, et un fichier `.khairan` pour un autre utilisateur de Khairan
   (ci-dessous).

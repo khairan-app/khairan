@@ -23,6 +23,8 @@
   import type { Action, AgentInfo, JobFailure, MeetingContext, QuotaWait } from '../../lib/types';
   import { t, tk, tn } from '../../lib/i18n.svelte';
   import { capabilities } from '../../lib/capabilities.svelte';
+  import { missingSummaryAgent, type MissingSummaryAgent } from '../../lib/summaryAgent';
+  import { navigate } from '../../lib/router.svelte';
 
   let { detail, reload }: { detail: MeetingDetail; reload: () => Promise<void> } = $props();
 
@@ -287,15 +289,30 @@
       ? agents.filter((a) => a.installed && !a.error && a.id !== 'custom' && a.name !== quota?.agent && !(a.id === 'local' && quota?.kind !== 'report'))
       : [],
   );
-  async function useAgent(a: AgentInfo) {
+  async function useAgent(a: Pick<AgentInfo, 'id'>) {
     try {
       await api.retryWithAgent(m.id, a.id);
       quota = null;
+      failure = null;
       toast(t('{agent} rédige le compte rendu.', { agent: agentName(a.id, agents) }));
+      await refreshSchedule();
     } catch (e) {
       toastError(e);
     }
   }
+  // The summary failed and its agent is not installed (#1310): « Réessayer » alone cannot work.
+  let missing = $state<MissingSummaryAgent | null>(null);
+  $effect(() => {
+    missing = null;
+    if (failure?.kind !== 'report') return;
+    let stale = false;
+    missingSummaryAgent(m)
+      .then((found) => {
+        if (!stale) missing = found;
+      })
+      .catch(() => {});
+    return () => (stale = true);
+  });
   $effect(() => {
     if (!reportAt) return;
     const timer = setInterval(() => {
@@ -356,6 +373,23 @@
 
   const KIND: Record<string, string> = { code: tk('Code'), jira: 'Jira', confluence: 'Confluence', datadog: 'Datadog', gitlab: 'GitLab' };
 </script>
+
+{#snippet waysForward(found: MissingSummaryAgent)}
+  <p class="small">{t('{agent} n’est pas installé. La transcription est conservée : vous pourrez rédiger le compte rendu plus tard.', { agent: agentName(found.agent.id, [found.agent]) })}</p>
+  <div class="row alts">
+    <button class="btn primary" onclick={() => navigate('/settings?section=agent')}>{t('Ouvrir Réglages → Agent IA')}</button>
+    {#each found.others as a (a.id)}
+      <button class="btn" onclick={() => useAgent(a)}>{t('Utiliser {agent} pour ce compte rendu', { agent: agentName(a.id, found.others) })}</button>
+    {/each}
+    {#if capabilities.local_ready && !found.confidential}
+      <button class="btn" onclick={() => useAgent({ id: 'local' })}>{t('Rédiger avec l’IA locale')}</button>
+    {/if}
+    <button class="btn ghost" onclick={regenerate}>{t('Réessayer')}</button>
+  </div>
+  {#if !capabilities.local_ready}
+    <p class="small"><a href="#/settings?section=agent">{t('Choisir un modèle d’IA locale')}</a></p>
+  {/if}
+{/snippet}
 
 <div class="wrap">
   {#if report}
@@ -439,6 +473,7 @@
         <div class="grow">
           <p class="small"><strong>{failure.kind === 'correlate' ? t('La dernière corrélation a échoué.') : t('La dernière régénération du compte rendu a échoué.')}</strong></p>
           {#if failure.error}<p class="small why">{failure.error}</p>{/if}
+          {#if missing && failure.kind === 'report'}{@render waysForward(missing)}{/if}
         </div>
       </div>
     {/if}
@@ -610,7 +645,11 @@
       {:else if failure?.kind === 'report'}
         <h3>{t('Le compte rendu n’a pas pu être rédigé')}</h3>
         {#if failure.error}<p class="why">{failure.error}</p>{/if}
-        <button class="btn primary" onclick={regenerate}>{t('Réessayer')}</button>
+        {#if missing}
+          {@render waysForward(missing)}
+        {:else}
+          <button class="btn primary" onclick={regenerate}>{t('Réessayer')}</button>
+        {/if}
       {:else}
         <h3>{t('Pas encore de compte rendu')}</h3>
         <p>{t('Rédigez-le quand vous voulez, après avoir ajouté au besoin du contexte ou des documents ci-dessous.')}</p>
@@ -651,6 +690,9 @@
   .why { white-space: pre-wrap; overflow-wrap: anywhere; }
   .alt { margin: 14px 0 6px; }
   .alts { gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .failed .alts { justify-content: flex-start; }
+  /* « Utiliser … pour ce compte rendu » is long: its text wraps in a narrow window. */
+  .alts .btn { max-width: 100%; height: auto; min-height: 30px; padding-block: 4px; white-space: normal; }
   .vsep { width: 1px; height: 18px; background: var(--line-strong); margin: 0 2px; }
   .preparing { gap: 8px; align-items: center; padding: 10px 12px; margin: -6px 0 18px; border-radius: var(--radius); background: var(--accent-soft); color: var(--text); }
   .report :global(.md > h1:first-child) { display: none; }

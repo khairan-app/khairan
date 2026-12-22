@@ -209,6 +209,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   other installed agents (this time only), and Settings → AI agent → "Backup agent when the quota
   is used up" (off by default) hands such jobs to the agent you pick. Never for a confidential
   meeting or project, and always under the same read-only policy.
+- **AI agent missing**: when the agent chosen for summaries is not installed, the transcript is
+  kept and the meeting page offers Settings → AI agent, your other installed agents for this
+  summary, or the local AI. Nothing is sent to another agent without your click.
 - **Exports**: formatted copy for Teams/Slack/email, Markdown, PDF, `.txt` transcript,
   `.srt` / `.vtt` subtitles, and a `.khairan` file for another Khairan user (below).
 - **Extracts**: keep just the important moment of a meeting. In the transcript, "Choose a

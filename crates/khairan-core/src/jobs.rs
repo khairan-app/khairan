@@ -2111,6 +2111,142 @@ mod tests {
         assert!(core.db().quota_wait("m3").unwrap().is_some(), "still waiting for its own agent");
     }
 
+    /// A summary that failed because its agent is not installed (#1310): the job, its agent set to
+    /// report as missing, and another agent nobody chose yet.
+    fn summary_without_its_agent(core: &Core) -> (crate::agents::fake::FakeAgent, crate::agents::fake::FakeAgent) {
+        use crate::agents::fake::{Behaviour, FakeAgent};
+        let main = FakeAgent::install(core);
+        main.set_detection(crate::agents::Detection { installed: false, ..Default::default() });
+        let other = FakeAgent::new(Behaviour { deaf: false, resume: true });
+        meeting_with_note(core, "m1");
+        failed_job(core, JobKind::Report, "m1");
+        (main, other)
+    }
+
+    fn failed_job(core: &Core, kind: JobKind, meeting: &str) {
+        core.db().enqueue_job(kind, Some(meeting), &serde_json::json!({})).unwrap();
+        let claimed = core.db().claim_job(&[kind]).unwrap().unwrap();
+        core.db().finish_job(&claimed, "error", Some("échec")).unwrap();
+    }
+
+    fn report_jobs(core: &Core) -> usize {
+        core.db().pending_jobs().unwrap().iter().filter(|j| j.kind == JobKind::Report).count()
+    }
+
+    #[tokio::test]
+    async fn user_has_another_agent_write_a_summary_whose_agent_is_not_installed() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (mut main, mut other) = summary_without_its_agent(&core);
+        let before = serde_json::to_value(core.settings()).unwrap();
+        core.retry_with_agent("m1", &other.id).await.unwrap();
+        let jobs = run_jobs(&core);
+        let run = other.run().await;
+        assert!(run.req.prompt.contains("Valider le planning Nova"));
+        run.answer(SUMMARY);
+        ended(jobs).await;
+        assert_eq!(core.db().get_report("m1").unwrap().unwrap().provider.as_deref(), Some(other.id.as_str()));
+        assert_eq!(main.pending(), 0, "the configured agent is never called");
+        assert_eq!(serde_json::to_value(core.settings()).unwrap(), before, "this once only");
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_alone_hands_nothing_over_even_with_a_backup_agent() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, mut other) = summary_without_its_agent(&core);
+        let mut s = core.settings();
+        s.agent.quota_backup = other.id.clone();
+        core.save_settings(s).unwrap();
+        ended(run_jobs(&core)).await;
+        assert_eq!((other.pending(), report_jobs(&core)), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn two_calls_queue_one_summary() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, other) = summary_without_its_agent(&core);
+        let (a, b) = tokio::join!(core.retry_with_agent("m1", &other.id), core.retry_with_agent("m1", &other.id));
+        assert_eq!((a.is_ok() as u8 + b.is_ok() as u8, report_jobs(&core)), (1, 1));
+        assert!(core.retry_with_agent("m1", &other.id).await.is_err(), "one already pending");
+        core.db().claim_job(&[JobKind::Report]).unwrap().unwrap();
+        assert!(core.retry_with_agent("m1", &other.id).await.is_err(), "one already running");
+        assert_eq!(report_jobs(&core), 1);
+    }
+
+    #[tokio::test]
+    async fn only_a_failed_summary_without_its_agent_takes_another_one() {
+        const REFUSED: &str = "rien n'attend le quota de l'agent";
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (main, other) = summary_without_its_agent(&core);
+        let refusal = |id: &'static str| {
+            let (core, agent) = (core.clone(), other.id.clone());
+            async move { core.retry_with_agent(id, &agent).await.unwrap_err().to_string() }
+        };
+        // No summary ever asked, and a correlation that failed.
+        meeting_with_note(&core, "never");
+        assert_eq!(refusal("never").await, REFUSED);
+        meeting_with_note(&core, "correlation");
+        failed_job(&core, JobKind::Correlate, "correlation");
+        assert_eq!(refusal("correlation").await, REFUSED);
+        // The agent is installed: the failure is something else.
+        main.set_detection(crate::agents::Detection { installed: true, ..Default::default() });
+        assert_eq!(refusal("m1").await, REFUSED);
+        assert_eq!(report_jobs(&core), 0);
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_never_opens_a_confidential_meeting_or_project() {
+        const CONFIDENTIAL: &str = "réunion confidentielle : aucun appel IA";
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, other) = summary_without_its_agent(&core);
+        insert_meeting(&core, "secret", "error", true);
+        failed_job(&core, JobKind::Report, "secret");
+        assert_eq!(core.retry_with_agent("secret", &other.id).await.unwrap_err().to_string(), CONFIDENTIAL);
+        let p = core.create_project("Nova").unwrap().project.id;
+        core.set_meeting_project("m1", Some(p)).unwrap();
+        core.set_project_settings(p, &crate::model::ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+        assert_eq!(core.retry_with_agent("m1", &other.id).await.unwrap_err().to_string(), CONFIDENTIAL);
+        assert_eq!(report_jobs(&core), 0);
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_is_not_replaced_by_one_that_cannot_write() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (main, other) = summary_without_its_agent(&core);
+        other.set_detection(crate::agents::Detection { installed: false, ..Default::default() });
+        for refused in ["inconnu", "custom", other.id.as_str(), main.id.as_str(), "local"] {
+            let err = core.retry_with_agent("m1", refused).await.unwrap_err().to_string();
+            assert!(err.starts_with("agent indisponible"), "{refused}: {err}");
+        }
+        assert_eq!(report_jobs(&core), 0);
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_can_be_replaced_by_the_local_ai_once_its_model_is_there() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, _other) = summary_without_its_agent(&core);
+        crate::local_model::pretend_helper();
+        assert!(core.retry_with_agent("m1", "local").await.is_err(), "no model downloaded");
+        let catalogue = crate::paths::home().join("agent").join("local-models.json");
+        std::fs::create_dir_all(catalogue.parent().unwrap()).unwrap();
+        std::fs::write(
+            &catalogue,
+            serde_json::json!({ "version": 1, "default": "a", "models": [{
+                "id": "a", "name": "a", "size_class": "fast", "file": "a.gguf", "url": "https://example.test/a.gguf",
+                "sha256": "f84c5e79871e45fe275ee4afda10b07fc30fb4aa30206f1ceab85197d7e01ff4", "size": 5,
+                "license": "MIT", "author": "Khairan", "languages": ["fr"], "params_b": 1.0, "min_ram_gb": 1,
+                "n_ctx": 8192, "quality": null
+            }] })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(crate::local_model::models_dir()).unwrap();
+        std::fs::write(crate::local_model::models_dir().join("a.gguf"), b"GGUF.").unwrap();
+        assert!(crate::local_model::verify_installed("a").unwrap());
+        core.retry_with_agent("m1", "local").await.unwrap();
+        let queued = core.db().pending_jobs().unwrap();
+        assert_eq!(queued.iter().map(|j| j.payload["agent"].as_str()).collect::<Vec<_>>(), [Some("local")]);
+    }
+
     /// A job still out of quota after 8 days fails as any other: the quota is not what blocks it.
     #[tokio::test]
     async fn job_waiting_too_long_for_the_quota_fails() {
