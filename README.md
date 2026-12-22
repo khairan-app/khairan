@@ -123,8 +123,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   notes. Asides never appear in it.
 - **Notepad during the meeting**: type notes on the Live screen while Khairan listens (or in the
   island on macOS). Each line is placed on the transcript's timeline and saved as you type;
-  "Mark this moment" (⌘⇧M on the Live screen, ⌃⌥M anywhere) adds a line without typing. The
-  summary follows your headings and lists, gives your notes more weight and quotes the passage
+  "Mark this moment" (⌘⇧M on the Live screen, ⌃⌥M anywhere) adds a line without typing; on the
+  Live screen the cursor goes to it, so what you type next is its label (unless you are typing in
+  another field). The summary follows your headings and lists, gives your notes more weight and quotes the passage
   each one relates to under "My notes". Notes typed during an aside stay out of it. They are
   in the Markdown and PDF exports, `.khairan` files (with the transcript) and search.
 - **Local AI for summaries and note rewrites** (optional, supported in 1.0; the measurements are in

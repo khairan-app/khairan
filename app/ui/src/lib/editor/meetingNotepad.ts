@@ -1096,12 +1096,17 @@ export class NotepadSync {
     }
   }
 
-  /** Inserts a newly created marked moment right away (before `steno://notes` reloads) and focuses it. */
+  /** Inserts a newly created marked moment right away (before `steno://notes` reloads); `focus` puts the cursor on it. */
   insertMark(note: Note, focus = false): void {
     if (this.destroyed) return;
     this.touched.set(note.id, ++this.writeSeq);
     const metas = this.view.state.field(this.opts.field);
-    if (metas.some((m) => m.id === note.id)) return;
+    const read = metas.findIndex((m) => m.id === note.id);
+    if (read >= 0) {
+      // `steno://notes` was read back first.
+      if (focus) this.focusLine(read + 1);
+      return;
+    }
     this.savedText.set(note.id, note.text);
     const { doc } = this.view.state;
     // Insert right before a trailing empty local line, or at the end of the document.
@@ -1127,12 +1132,13 @@ export class NotepadSync {
       markLineNum = metas.length + 1;
     }
     this.view.dispatch({ changes, effects: setLineMetas.of(nextMetas), annotations: remoteSync });
-    if (focus) {
-      const targetLine = this.view.state.doc.line(markLineNum);
-      this.view.dispatch({ selection: { anchor: targetLine.to }, scrollIntoView: true });
-      this.view.focus();
-    }
+    if (focus) this.focusLine(markLineNum);
     this.notifySnapshot();
+  }
+
+  private focusLine(number: number): void {
+    this.view.dispatch({ selection: { anchor: this.view.state.doc.line(number).to }, scrollIntoView: true });
+    this.view.focus();
   }
 
   /**
