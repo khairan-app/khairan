@@ -46,6 +46,7 @@ fn file_row(r: &Row<'_>) -> rusqlite::Result<MemoFile> {
         mime,
         size: r.get(4)?,
         added_at: r.get(5)?,
+        embeds: Vec::new(),
     })
 }
 
@@ -90,7 +91,8 @@ impl Db {
         })
     }
 
-    /// The attachments of note `memo_id`, in the order they were added. Empty for an unknown note,
+    /// The attachments of note `memo_id`, in the order they were added, with the paths by which it
+    /// embeds them ([`MemoFile::embeds`], empty everywhere else). Empty for an unknown note,
     /// and in a database older than the attachments (`steno mcp`).
     pub fn memo_files(&self, memo_id: i64) -> Result<Vec<MemoFile>> {
         self.with(|c| {
@@ -101,8 +103,12 @@ impl Db {
             let mut st = c.prepare_cached(&format!(
                 "SELECT {FILE_COLS} FROM memo_files f JOIN memos m ON m.id = f.memo_id WHERE f.memo_id = ?1{not_deleted} ORDER BY f.id"
             ))?;
-            let rows = st.query_map([memo_id], file_row)?;
-            rows.collect()
+            let mut files = st.query_map([memo_id], file_row)?.collect::<rusqlite::Result<Vec<MemoFile>>>()?;
+            let mut embeds = super::embeds::embedded_as(c, memo_id)?;
+            for f in &mut files {
+                f.embeds = embeds.remove(&f.id).unwrap_or_default();
+            }
+            Ok(files)
         })
     }
 

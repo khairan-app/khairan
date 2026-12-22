@@ -37,6 +37,8 @@ pub(crate) struct DiskView {
     pub complete: bool,
     /// The folder is gone or is not a folder.
     pub root_missing: bool,
+    /// The other files whose name the walk was asked for ([`super::disk::walk_for`]).
+    pub files: Vec<DiskStat>,
     /// Temporary files of writes a crash interrupted (`.<name>.khairan-tmp`), removed at the pass.
     pub leftovers: Vec<String>,
 }

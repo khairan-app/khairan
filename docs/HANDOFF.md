@@ -107,6 +107,10 @@ Key points:
   with every body (`memo_wikilinks`), resolved when shown against the paths in `memo_sync_files`.
   When a pass renames a note's file, the notes naming it are recorded (`memo_wikilink_renames`), and
   the loop writes the new name in them once the title has settled (`renames.rs`; past 10, it asks).
+  Images and files embedded by their path (`![[plan.png]]`, #1277, `embeds.rs`): indexed with every
+  body too (`memo_embeds`), read from the folder at the end of a pass when new or changed, and made
+  attachments; `MemoFile.embeds` tells the editor which one an embed means, the text never changes.
+  Still to do: writing the files attached in Khairan to the folder.
 - **Meeting lifecycle**:
   1. `start_meeting` (manual) → `Start` to the sidecar → segments → echo suppression → wake word (`me` channel only) → requests;
   2. `stop_meeting` (manual or « arrête l'écoute », "stop listening") → `diarize` job (if audio) then `report`;

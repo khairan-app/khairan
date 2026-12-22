@@ -8,6 +8,10 @@
 //! kept only if Khairan wrote it there.
 
 pub(crate) mod disk;
+pub(crate) mod embeds;
+#[cfg(test)]
+#[path = "embeds_tests.rs"]
+mod embeds_tests;
 pub(crate) mod format;
 #[cfg(test)]
 #[path = "format_tests.rs"]

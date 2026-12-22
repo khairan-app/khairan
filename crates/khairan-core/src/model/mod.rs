@@ -1163,6 +1163,10 @@ pub struct MemoFile {
     /// Whether the file is shown in the note (PNG, JPEG, GIF or WebP, read from its content); any
     /// other file is only served as a download.
     pub inline: bool,
+    /// The paths by which the note's body embeds it, as typed (`![[image.png]]`,
+    /// `![](attachments/image.png)`), once the note's linked folder gave it (#1277).
+    #[serde(default)]
+    pub embeds: Vec<String>,
 }
 
 /// Space the files attached to notes take on disk (`files/` in the data folder): each content once.

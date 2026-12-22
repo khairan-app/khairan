@@ -4,6 +4,7 @@ mod backlinks;
 mod chapters;
 mod domain;
 mod drain;
+pub(crate) mod embeds;
 mod extracts;
 mod instant_tests;
 mod item_sources;
@@ -114,6 +115,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/047_memo_sync.sql"),
     include_str!("migrations/048_memo_wikilinks.sql"),
     include_str!("migrations/049_wikilink_renames.sql"),
+    include_str!("migrations/050_memo_embeds.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -216,6 +218,7 @@ impl Db {
         let db = Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) };
         db.reindex_memos_once().context("indexation des références des notes")?;
         db.index_wikilinks_once().context("indexation des liens [[…]] des notes")?;
+        db.index_embeds_once().context("indexation des images des notes")?;
         Ok(db)
     }
 

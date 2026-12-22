@@ -4,6 +4,7 @@
 
 use super::disk;
 use super::disk::{Expect, WriteRefused};
+use super::embeds;
 use super::format::{RenderInput, addresses, conflict_title, insert_uid, keep_known_references, name_key, render_file};
 use super::plan::{Action, DiskStat, DiskView, Elsewhere, Plan, ReadFile, Scope, Snapshot, files_to_read, instant, plan};
 use super::wikilinks::path_key;
@@ -50,6 +51,8 @@ pub(crate) struct PassReport {
     pub imported: usize,
     /// Notes sent to the trash because their file was removed.
     pub trashed: usize,
+    /// Embeds that got an attachment from the folder.
+    pub attached: usize,
     /// Conflicts: the note, and the copy holding the file's version.
     pub conflicts: Vec<(i64, i64)>,
     /// Notes whose file was removed because they became confidential.
@@ -70,6 +73,7 @@ impl PassReport {
             applied: 0,
             imported: 0,
             trashed: 0,
+            attached: 0,
             conflicts: Vec::new(),
             removed_secret: Vec::new(),
             state,
@@ -80,7 +84,7 @@ impl PassReport {
 
     /// Whether the pass changed a note in the database.
     pub(crate) fn changed_notes(&self) -> bool {
-        self.applied > 0 || self.imported > 0 || self.trashed > 0 || !self.conflicts.is_empty()
+        self.applied > 0 || self.imported > 0 || self.trashed > 0 || self.attached > 0 || !self.conflicts.is_empty()
     }
 }
 
@@ -891,7 +895,8 @@ impl Core {
         let project = db.sync_link_project(&link)?;
         // (2) The disk, with no connection held.
         let root = PathBuf::from(&link.dir);
-        let view: DiskView = disk::walk(&root);
+        let embedded = embeds::names(&db.link_embeds(link.id)?);
+        let mut view: DiskView = disk::walk_for(&root, &embedded);
         if view.root_missing {
             if before != MemoSyncState::Missing {
                 db.set_sync_link_state(link.id, MemoSyncState::Missing, 0, None, &[])?;
@@ -1031,10 +1036,25 @@ impl Core {
         }
         let unsynced: Vec<DiskStat> = pass.errors.iter().filter_map(|e| pass.stats.get(&e.path).cloned()).collect();
         let mut report = pass.report;
-        let errors = pass.errors;
+        let mut errors = pass.errors;
         report.needs_full = planned.needs_full;
         report.unsynced = unsynced;
-        // (5) The link's state.
+        // (5) The images and files the notes embed, now that their texts are in.
+        let rows = db.link_embeds(link.id)?;
+        if !rows.is_empty() {
+            let names = embeds::names(&rows);
+            if !names.is_subset(&embedded) {
+                // Texts that came in with this pass embed files the walk was not asked for.
+                view = disk::walk_for(&root, &names);
+            }
+            match self.take_embeds(&root, &view, &rows, matches!(scope, Scope::All)) {
+                Ok(n) => report.attached = n,
+                // The notes are in: the next poll tries the images again.
+                Err(e) => tracing::warn!(link = link.id, "notes sync: embedded files not taken: {e:#}"),
+            }
+            errors.extend(embeds::refusals(&db.link_embeds(link.id)?, lang));
+        }
+        // (6) The link's state.
         let last_error =
             (!errors.is_empty()).then(|| tr(lang, "certains fichiers n'ont pas été synchronisés", "some files were not synced"));
         db.set_sync_link_state(link.id, MemoSyncState::Active, 0, last_error.as_deref(), &errors)?;

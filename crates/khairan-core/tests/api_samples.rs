@@ -1410,8 +1410,8 @@ fn update(full: bool) -> UpdateStatus {
 fn attachment_samples() -> Value {
     json!({
         "MemoFile": json!([
-            MemoFile { id: 7, memo_id: 1, name: "plan.png".into(), mime: "image/png".into(), size: 48_213, added_at: AT.into(), inline: true },
-            MemoFile { id: 8, memo_id: 1, name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, added_at: AT.into(), inline: false },
+            MemoFile { id: 7, memo_id: 1, name: "plan.png".into(), mime: "image/png".into(), size: 48_213, added_at: AT.into(), inline: true, embeds: vec!["Images/plan.png".into()] },
+            MemoFile { id: 8, memo_id: 1, name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, added_at: AT.into(), inline: false, embeds: vec![] },
         ]),
         "MemoFilesUsage": json!([MemoFilesUsage { files: 2, bytes: 48_213 }, MemoFilesUsage::default()]),
     })

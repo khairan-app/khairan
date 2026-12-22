@@ -51,6 +51,7 @@ impl Db {
                 "memo_links",
                 "memo_wikilinks",
                 "memo_wikilink_renames",
+                "memo_embeds",
                 "memo_tags",
                 "memo_files",
                 "memo_origins",

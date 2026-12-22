@@ -8,6 +8,27 @@ use khairan_core::db::NewSegment;
 use khairan_core::model::{Meeting, MeetingFilter};
 use std::time::Instant;
 
+/// Set in the child process started by [`run_in_child`].
+const CHILD_MARKER: &str = "KHAIRAN_PERF_CHILD";
+
+/// Attached files are stored in the data folder, whatever database the core was given: a test that
+/// makes some reruns itself, alone, with a data folder of its own, never the user's. Returns `true`
+/// in the parent, which must then return.
+fn run_in_child(test: &str) -> bool {
+    if std::env::var_os(CHILD_MARKER).is_some() {
+        return false;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD_MARKER, "1")
+        .env("KHAIRAN_HOME", home.path())
+        .status()
+        .unwrap();
+    assert!(status.success(), "{test} failed in its child process ({status})");
+    true
+}
+
 /// 500 meetings of 300 sentences and a summary each. Returns each meeting's id and the ids of its
 /// first two sentences.
 fn fill_500_meetings(db: &Db) -> Vec<(String, [i64; 2])> {
@@ -1051,6 +1072,9 @@ fn polling_ten_thousand_linked_files() {
 #[test]
 #[ignore]
 fn ten_thousand_linked_files_stay_fast() {
+    if run_in_child("ten_thousand_linked_files_stay_fast") {
+        return;
+    }
     use khairan_core::core::{Core, CoreOptions, MemoInput};
     use khairan_core::model::MemoFilter;
     let dir = tempfile::tempdir().unwrap();
@@ -1068,10 +1092,17 @@ fn ten_thousand_linked_files_stay_fast() {
         if n % 2 == 0 {
             text.push_str(&format!("Voir [[Note {}]] et [[Carnet 1/Note 1|la première]].\n", (n + 501) % 10_000));
         }
+        // One in five shows an image of its own, by its name alone (Obsidian) or by its path.
+        if n % 5 == 0 {
+            let image = [b"\x89PNG\r\n\x1a\n".as_slice(), format!("plan {n}").repeat(2_000).as_bytes()].concat();
+            std::fs::create_dir_all(vault.join("Images")).unwrap();
+            std::fs::write(vault.join("Images").join(format!("plan {n}.png")), image).unwrap();
+            text.push_str(&if n % 10 == 0 { format!("![[plan {n}.png]]\n") } else { format!("![Le plan](../Images/plan%20{n}.png)\n") });
+        }
         pad_with_words(&mut text, 4_000, &mut rng);
         std::fs::write(sub.join(format!("Note {n}.md")), text).unwrap();
     }
-    eprintln!("fill: {:?} (10,000 files of 4 KB in 50 folders)", t.elapsed());
+    eprintln!("fill: {:?} (10,000 files of 4 KB in 50 folders, 2,000 images)", t.elapsed());
 
     let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
     // About 5.5 s alone, up to about 15 s when run beside the other perf tests: 30 s still fails
@@ -1083,6 +1114,11 @@ fn ten_thousand_linked_files_stay_fast() {
         assert!(text.starts_with("---\nkhairan_id: "), "Note {n}: {}", &text[..80]);
         assert_eq!(text.contains("aliases: [Point"), n % 3 == 0, "Note {n}: the other tool's keys are kept");
     }
+
+    // The images, 200 a pass, a note saved meanwhile being written between two of them. About 7 ms
+    // each on macOS, nearly all of it the flush of the stored copy to the drive.
+    timed("the other images of 10,000 linked files, taken by the next polls", 60_000, || while core.poll_memo_sync_now() > 0 {});
+    assert_eq!(core.memo_files_usage().unwrap().files, 2_000);
 
     best_of("full pass of 10,000 linked files, nothing changed", 300, 3, || core.sync_memo_folder_now(link.id).unwrap());
     timed("first poll of 10,000 linked files (index read from the database)", 500, || assert_eq!(core.poll_memo_sync_now(), 0));
@@ -1100,6 +1136,14 @@ fn ten_thousand_linked_files_stay_fast() {
     };
     let note = note_titled("Note 4242");
     assert!(core.memo(note).unwrap().body.contains("revu dans l'éditeur"));
+    // An image changed on disk: that file only is read.
+    let shown = note_titled("Note 4245");
+    let had = core.list_memo_files(shown).unwrap();
+    assert_eq!((had.len(), had[0].embeds.len()), (1, 1));
+    std::fs::write(vault.join("Images/plan 4245.png"), b"\x89PNG\r\n\x1a\nautre").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    timed("poll of 10,000 linked files, one image changed", 1_500, || assert_eq!(core.poll_memo_sync_now(), 1));
+    assert_ne!(core.list_memo_files(shown).unwrap()[0].id, had[0].id);
 
     // Its wikilinks: what 500 names mean, asked once per note shown, and « Cité dans » of a note
     // 5,000 others name. The link's paths are read and compared, never a file nor a body.

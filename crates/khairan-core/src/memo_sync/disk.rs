@@ -3,13 +3,14 @@
 //! removal to the vault's `.trash/`, and the checks of a folder given to link. Never a database
 //! call here: the sync calls these with no connection held.
 
-use super::format::parse_file;
+use super::format::{name_key, parse_file};
 use super::plan::{DiskStat, DiskView, ReadFile};
 use super::{MAX_SYNC_FILES, MAX_SYNC_FOLDERS};
 use crate::core::MAX_BODY_BYTES;
 use crate::inbound::text::{Max, checked_block, checked_line};
 use crate::memo_import::{MAX_DEPTH, MAX_RAW_NOTE_BYTES, is_markdown_ext, normalize_confined_path, sha256_hex};
 use anyhow::{Context, Result, bail};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -39,6 +40,12 @@ fn hidden(name: &str) -> bool {
 /// folders, [`MAX_DEPTH`] levels). A cut walk, or a sub-folder that cannot be read, is
 /// `complete: false`; a root gone or not a folder is `root_missing`.
 pub(crate) fn walk(root: &Path) -> DiskView {
+    walk_for(root, &HashSet::new())
+}
+
+/// [`walk`], with the size and modification time of the files the notes embed: those that are not
+/// Markdown and whose name ([`name_key`]) is one of `embedded`. No other file is looked at.
+pub(crate) fn walk_for(root: &Path, embedded: &HashSet<String>) -> DiskView {
     match std::fs::symlink_metadata(root) {
         Ok(m) if m.is_dir() => {}
         _ => return DiskView { root_missing: true, ..DiskView::default() },
@@ -99,6 +106,13 @@ pub(crate) fn walk(root: &Path) -> DiskView {
                     continue;
                 };
                 view.stats.push(DiskStat { rel_path: path, size: meta.len(), mtime_ns: mtime_ns(&meta) });
+            } else if kind.is_file()
+                && !embedded.is_empty()
+                && view.files.len() < MAX_SYNC_FILES
+                && embedded.contains(&name_key(&name))
+                && let Ok(meta) = entry.metadata()
+            {
+                view.files.push(DiskStat { rel_path: path, size: meta.len(), mtime_ns: mtime_ns(&meta) });
             }
         }
         if view.stats.len() >= MAX_SYNC_FILES && !stack.is_empty() {
@@ -107,6 +121,7 @@ pub(crate) fn walk(root: &Path) -> DiskView {
         }
     }
     view.stats.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    view.files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     view
 }
 
@@ -218,6 +233,25 @@ pub(crate) fn read_raw(root: &Path, rel: &str) -> Result<Vec<u8>> {
         probe::read(root);
     }
     crate::inbound::bytes::read_bounded_file(&root.join(confined(rel)?), MAX_RAW_NOTE_BYTES)
+}
+
+/// Reads the file `rel` a note embeds, `max` bytes at most: a regular file reached through no
+/// symbolic link, so nothing outside the linked folder is ever read.
+pub(crate) fn read_embedded(root: &Path, rel: &str, max: u64) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    {
+        probe::read(root);
+    }
+    let mut path = root.to_path_buf();
+    let mut parts = confined(rel)?.split('/').peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let meta = std::fs::symlink_metadata(&path)?;
+        if !(if parts.peek().is_some() { meta.is_dir() } else { meta.is_file() }) {
+            bail!("chemin du fichier invalide");
+        }
+    }
+    crate::inbound::bytes::read_bounded_file(&path, max)
 }
 
 /// What [`write_atomic`] may write over.
@@ -523,7 +557,7 @@ pub(crate) fn remove_file(root: &Path, rel: &str, to_trash: bool) -> Result<()> 
     }
     if to_trash && let Some(trash) = trash_dir(root) {
         let name = path.file_name().and_then(|n| n.to_str()).context("chemin du fichier invalide")?.to_string();
-        let mut taken: std::collections::HashSet<String> = std::fs::read_dir(&trash)
+        let mut taken: HashSet<String> = std::fs::read_dir(&trash)
             .map(|it| it.filter_map(|e| e.ok()?.file_name().to_str().map(str::to_lowercase)).collect())
             .unwrap_or_default();
         let dest = trash.join(crate::inbound::file_name::distinct(&name, &mut taken));

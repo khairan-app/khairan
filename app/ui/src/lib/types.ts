@@ -272,7 +272,11 @@ export type MemoTrashPage = { memos: MemoSummary[]; total: number };
  * `stenofile://localhost/<id>` (app) or `/api/files/<id>` (`steno serve`). `inline`: a PNG, JPEG, GIF or
  * WebP image (read from its content) shown in the note; any other file is served as a download.
  */
-export type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number; added_at: string; inline: boolean };
+export type MemoFile = {
+  id: number; memo_id: number; name: string; mime: string; size: number; added_at: string; inline: boolean;
+  /** The paths by which the note's text embeds it (`![[image.png]]`, `![](Images/image.png)`), as typed (#1277). */
+  embeds: string[];
+};
 
 /** Space the attached files take on disk (`files/` in the data folder), each content once. */
 export type MemoFilesUsage = { files: number; bytes: number };

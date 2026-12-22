@@ -142,9 +142,11 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
 }
 
 /// [`reindex_memo`] but `search_body`, for a caller that has just written it with the body.
-/// The note's wikilinks are indexed with them (`memo_wikilinks`), and are no part of the diff.
+/// The note's wikilinks and embedded files are indexed with them (`memo_wikilinks`,
+/// `memo_embeds`), and are no part of the diff.
 pub(super) fn reindex_links(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<LinkDiff> {
     super::wikilinks::index_wikilinks(t, memo_id, body)?;
+    super::embeds::index_embeds(t, memo_id, body)?;
     let mut seen: HashSet<Key> = HashSet::new();
     let mut want: Vec<(Key, LinkRef)> = Vec::new();
     for r in references(body) {
