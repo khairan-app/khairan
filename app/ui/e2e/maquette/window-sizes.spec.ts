@@ -128,3 +128,38 @@ test('live screen at the minimum size: the transcript keeps its share of the scr
   await live.getByRole('switch', { name: /Conserver l’audio de la réunion/ }).check();
   await expect(reminder).toBeVisible();
 });
+
+// #1255: the settings list of the sidebar is longer than the sidebar at both sizes. The section in
+// use is brought into view when the screen opens, and the list fades where more of it lies beyond.
+// The call card at the top of the sidebar comes once the first state is read; the list is shorter
+// with it, so the tests wait for it.
+const sidebarList = (page: Page) => page.locator('nav#sidebar .nav');
+const fade = (l: Locator) => l.evaluate((el) => getComputedStyle(el).maskImage);
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`settings at ${size.width}×${size.height}: the section in use is in view (#1255)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/settings?section=updates');
+    await expect(page.locator('nav#sidebar .live-card.offer')).toBeVisible();
+    const current = page.locator('nav#sidebar').getByRole('link', { name: 'Mises à jour', exact: true });
+    await expect(current).toHaveAttribute('aria-current', 'page');
+    await expect(current).toBeInViewport({ ratio: 0.99 });
+  });
+
+  test(`settings at ${size.width}×${size.height}: the sidebar list fades where it goes on (#1255)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/settings?section=agent');
+    await expect(page.locator('nav#sidebar .live-card.offer')).toBeVisible();
+    const list = sidebarList(page);
+    await expect(list.getByRole('link', { name: 'Agent IA', exact: true })).toBeVisible();
+    // More below: the bottom edge fades out.
+    const atTop = await fade(list);
+    expect(atTop, 'a fade at the bottom of the list').not.toBe('none');
+    await list.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    // At the end, the bottom no longer fades: the top does.
+    await expect.poll(() => fade(list)).not.toBe(atTop);
+    expect(await fade(list)).not.toBe('none');
+  });
+}
+

@@ -17,6 +17,7 @@
   import { clockDuration, relDay } from '../lib/format';
   import { toastError } from '../lib/ui.svelte';
   import { SidebarController, readCollapsed, writeCollapsed, type SidebarState } from '../lib/sidebar';
+  import { scrollEdges } from '../lib/scrollEdges';
   import Logo from '../lib/Logo.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import CommandPalette from '../lib/components/CommandPalette.svelte';
@@ -100,6 +101,8 @@
   }
 
   let navEl: HTMLElement | undefined = $state();
+  /** The scrolling list of the sidebar (its height is what the call card and the foot leave over). */
+  let listEl: HTMLElement | undefined = $state();
   let sideBtn: HTMLButtonElement | undefined = $state();
 
   // One toggle button for both modes: it keeps the focus when its label changes. A focused element
@@ -146,6 +149,26 @@
     void router.route.path;
     void router.route.query.section;
     ctl.dismiss();
+  });
+
+  // The settings section in use is in view when the screen opens, and again when the sidebar changes
+  // size: the call card above the list comes once the state is read, and the list then gets shorter
+  // (issue #1255).
+  function revealSettingsSection() {
+    if (section !== 'settings') return;
+    // Optional call: jsdom has no `scrollIntoView`.
+    listEl?.querySelector('.sub .subitem.active')?.scrollIntoView?.({ block: 'nearest' });
+  }
+  $effect(() => {
+    void section;
+    void settingsSection;
+    void tick().then(revealSettingsSection);
+  });
+  $effect(() => {
+    if (!listEl) return;
+    const observer = new ResizeObserver(revealSettingsSection);
+    observer.observe(listEl);
+    return () => observer.disconnect();
   });
 
   // ---- Palette de commandes ----
@@ -324,7 +347,7 @@
       </a>
     {/if}
 
-    <div class="nav scroll">
+    <div class="nav scroll" bind:this={listEl} use:scrollEdges>
       <a class="item new-note" href={href('/notes/new')} onclick={newNoteClick} aria-keyshortcuts={`${ariaMod}+N`} title={rail ? `${t('Nouvelle note')} (${modKey}N)` : `${modKey}N`}>
         <Icon name="plus" size={17} />
         <span class="grow ellipsis">{t('Nouvelle note')}</span>
@@ -615,6 +638,15 @@
   .live-card.offer .lc-state { color: color-mix(in srgb, var(--side-accent) 50%, var(--side-accent-text)); }
 
   .nav { flex: 1; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
+  /* Where more of the list lies beyond an edge (`use:scrollEdges` sets the attributes at run time,
+     so they are `:global`: Svelte would drop selectors it does not see in the markup), that edge fades. */
+  .nav:global([data-more-above]) { --fade-top: transparent; }
+  .nav:global([data-more-below]) { --fade-bottom: transparent; }
+  .nav:global([data-more-above]),
+  .nav:global([data-more-below]) {
+    -webkit-mask-image: linear-gradient(to bottom, var(--fade-top, #000), #000 28px, #000 calc(100% - 28px), var(--fade-bottom, #000));
+    mask-image: linear-gradient(to bottom, var(--fade-top, #000), #000 28px, #000 calc(100% - 28px), var(--fade-bottom, #000));
+  }
   .item {
     display: flex;
     align-items: center;
@@ -663,6 +695,8 @@
   }
 
   .sub { list-style: none; margin: 2px 0 6px 19px; padding: 0 0 0 10px; border-left: 1px solid var(--side-line); }
+  /* Brought into view, the section in use stops clear of the faded edges of the list (#1255). */
+  .sub .subitem { scroll-margin-block: 32px; }
   .side-label {
     margin: 20px 10px 6px;
     font-size: 10.5px;
