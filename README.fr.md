@@ -4,6 +4,15 @@
 
 *[English](README.md) · Français*
 
+<!-- until-2.0.0: the 2.0.0 release PR removes this block (RELEASING.md) -->
+> **Khairan 2.0.0 n'est pas encore publié.** Cette page le décrit ; la dernière version publiée est
+> encore **Sténo 1.2.1**. La [commande d'installation](#installation) ci-dessous installe celle-là :
+> l'app s'appelle Sténo (`Steno.app` sur Mac) et sa commande est `steno` ; lancez donc `steno doctor`
+> là où cette page dit `khairan doctor`. Elle n'a pas de `.dmg` et, sur Mac, elle n'est pas
+> notariée : l'installeur la signe sur votre ordinateur. Voir le
+> [README de Sténo 1.2.1](https://github.com/khairan-app/khairan/blob/v1.2.1/README.fr.md).
+<!-- /until-2.0.0 -->
+
 **Vos notes et vos réunions, au même endroit, sur votre ordinateur.**
 
 Khairan garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
@@ -622,6 +631,11 @@ Sténo à la corbeille** (seulement sur votre clic, récupérable dans la corbei
 la connexion retirée aussi), **Plus tard** (redemande au prochain lancement) ou **Ne plus
 demander**. Tant que Sténo est ouvert, il n'est ni déplacé ni quitté : quittez-le d'abord, puis
 cliquez sur **Vérifier à nouveau**.
+
+<!-- until-2.0.0: the 2.0.0 release PR removes this block (RELEASING.md) -->
+> **Le `.dmg` arrive avec la 2.0.0.** Sténo 1.2.1, la dernière version publiée pour l'instant, n'en
+> a pas : utilisez le script d'installation ci-dessus.
+<!-- /until-2.0.0 -->
 
 **macOS, installation manuelle — `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`** depuis
 la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé avec un

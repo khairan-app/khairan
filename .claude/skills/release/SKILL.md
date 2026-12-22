@@ -12,6 +12,7 @@ prepares the PR and stops there, unless the maintainer explicitly asks for more.
 2. `scripts/bump-version.sh X.Y.Z` (Cargo workspace including the Linux sidecar, Tauri, UI, Swift
    sidecar, lockfiles; the script works on macOS and Linux). It stops, naming the file, if one copy
    did not take the new number. Check the diff: only version numbers and lockfiles.
+   For 2.0.0, also remove the READMEs' `until-2.0.0` blocks (`RELEASING.md`, step 1).
 3. Signed commit "Version X.Y.Z", then a PR listing the user-visible changes since the
    previous version (`git log --oneline vPREVIOUS..`). The maintainer merges, then tries the
    signed `.dmg` on their Mac before tagging: `scripts/sign-release.sh --local` (`RELEASING.md`,
