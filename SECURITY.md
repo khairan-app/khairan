@@ -60,7 +60,10 @@ tag or the latest `main`.
   deletion every minute, so permanently deleted data stays in the backups for about a minute; if
   Khairan was closed first, until about 20 seconds after its next start. While a deleted note is
   in the 30-day trash (D-018), it stays in the database and backups so it can be restored, and is
-  hidden from lists, search, exports and MCP. If today's copy cannot be written (full disk,
+  hidden from lists, search, exports and MCP. A passage erased from a note stays in that note's
+  history (D-020: 50 versions, 90 days at most, never read by an agent, the search, an export or
+  MCP), so in the database and the backups; deleting the history (note menu → History) removes it
+  from both, as deleting the note for good does. If today's copy cannot be written (full disk,
   `backups/` not writable), the older backups are kept, with what was deleted, and Khairan tries
   again every minute until one is written.
 

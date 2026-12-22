@@ -34,6 +34,23 @@ export type MeetingSummary = Meeting & {
 export type TagCount = { tag: string; meetings: number; memos: number };
 
 /** A note outside meetings (#1081): typed by the user, filed in a project or not, tagged, confidential or not. */
+/** What replaced the text a version of a note keeps, or what a new text is (`updateMemo`, `replacing`, #1168). */
+export type MemoVersionReason = 'edit' | 'ai' | 'restore' | 'conflict' | 'sync';
+
+/** An earlier text of a note, without the text (#1168). */
+export type MemoVersion = {
+  id: number;
+  /** When the text was replaced. */
+  saved_at: string;
+  /** When the text was last written: the date to show. */
+  written_at: string;
+  reason: MemoVersionReason;
+  chars: number;
+};
+
+/** A version with its text. */
+export type MemoVersionText = MemoVersion & { body: string };
+
 /** A waiting AI rewrite proposal for a note (#1084). */
 export type MemoRewrite = {
   body: string;

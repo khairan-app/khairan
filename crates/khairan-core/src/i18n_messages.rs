@@ -90,6 +90,7 @@ static TABLE: &[(&str, &str)] = &[
     ),
     ("aucune reformulation en attente", "no rewrite waiting"),
     ("la reformulation est vide", "the rewrite is empty"),
+    ("version illisible", "this version cannot be read"),
     ("type de note inconnu", "unknown note kind"),
     ("horodatage invalide", "invalid time"),
     // Extracts (issue #947).

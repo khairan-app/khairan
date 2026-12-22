@@ -4,6 +4,7 @@ use super::Db;
 use super::links::{INDEXED_KEY, MEMO_CONFIDENTIAL, PLAIN_LINES_KEY, Seeds, reindex_links, spread};
 use super::memo_files::shas_of_memo;
 use super::memo_lines::{memo_lines, memo_title_key};
+use super::memo_versions::{body_edit, has_versions, keep_replaced};
 use super::privacy::{Withdrawn, attach_memo, memo_has_text, memos_withdrawn, project_flags, set_memo_confidential};
 use super::search::{extract_snippet, fts_query, leading_snippet, snippet_terms};
 use super::tags::{TAGS_OF_MEMO, memo_has_tag, split};
@@ -444,12 +445,13 @@ pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &Me
     let mut refs_changed = false;
     let mut lines = None;
     if let Some(body) = change.body {
-        body_changed = t
-            .prepare_cached("SELECT body IS NOT ?2 FROM memo_bodies WHERE memo_id=?1")?
-            .query_row(rusqlite::params![id, body], |r| r.get::<_, bool>(0))
-            .optional()?
-            .unwrap_or(true);
+        let edit = body_edit(t, id, body)?;
+        body_changed = edit.changed;
         if body_changed {
+            // A change the user did not make to this note loses nothing they wrote.
+            if !change.keep_date {
+                keep_replaced(t, id, edit, change.replacing, &before.created_at)?;
+            }
             write_body(t, id, body)?;
             links_changed = reindex_links(t, id, body)?.changed;
             refs_changed = links_changed;
@@ -716,6 +718,9 @@ pub(crate) struct MemoChange<'a> {
     /// The note keeps its `updated_at` (its revision is raised all the same): a change the user did
     /// not make to that note, which stays at its place in the lists.
     pub keep_date: bool,
+    /// What replaces the body: decides whether the text replaced is kept as a version (#1168).
+    /// Never with `keep_date`.
+    pub replacing: MemoVersionReason,
 }
 
 /// What [`Db::update_memo`] did.
@@ -1114,7 +1119,12 @@ impl Db {
             if base_revision.is_some_and(|base| base != proposed.base_revision) {
                 return Err(crate::core::MemoConflict.into());
             }
-            let change = MemoChange { body: Some(&proposed.body), base_revision: Some(proposed.base_revision), ..Default::default() };
+            let change = MemoChange {
+                body: Some(&proposed.body),
+                base_revision: Some(proposed.base_revision),
+                replacing: MemoVersionReason::Ai,
+                ..Default::default()
+            };
             let res = update_memo_in(t, memo_id, &change)?;
             t.execute("DELETE FROM memo_rewrites WHERE memo_id=?1", [memo_id])?;
             Ok(res)
@@ -1354,7 +1364,7 @@ impl Db {
     /// unknown id, and with [`crate::core::MemoConflict`], nothing changed, when
     /// `change.base_revision` is not the memo's revision.
     ///
-    /// Does only the work the change needs: the body is compared in SQL (never read), and written,
+    /// Does only the work the change needs: the body is compared in place (never copied), and written,
     /// summarized and reindexed only when it differs; the confidentiality spread runs only when the
     /// references changed or the note became confidential (`links::spread`).
     pub(crate) fn update_memo(&self, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
@@ -1362,7 +1372,7 @@ impl Db {
     }
 
     /// Moves an active memo to the 30-day trash (#1169, D-018), or permanently deletes it at once
-    /// if it is already blank (no title, no body text, no attachments: an empty note left by the
+    /// if it is already blank (no title, no body text, no attachments, no version: an empty note left by the
     /// editor leaves nothing in the trash). Cancels its jobs, drops waiting AI proposals, and
     /// raises `notes_rev` if it was public and non-empty. Returns `None` if `id` does not exist or
     /// is already in the trash.
@@ -1377,7 +1387,9 @@ impl Db {
             let has_files: bool =
                 t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_files WHERE memo_id=?1)")?.query_row([id], |r| r.get(0))?;
             let unread = if public && has_text { Vec::new() } else { vec![id] };
-            let hard_deleted = if !has_text && !has_files {
+            // Emptied, but its earlier texts can still be read again (#1168).
+            let has_history = !has_text && has_versions(t, id)?;
+            let hard_deleted = if !has_text && !has_files && !has_history {
                 t.execute("DELETE FROM memos WHERE id=?1", [id])?;
                 true
             } else {
@@ -1403,7 +1415,7 @@ impl Db {
         let ids_json = serde_json::to_string(ids)?;
         let now = now_iso();
         self.try_tx(|t| {
-            // id → (public, has text, has attachments). `CASE` stops at a title: only an
+            // id → (public, has text, has attachments or earlier versions). `CASE` stops at a title: only an
             // untitled note's body is looked at, as `memo_has_text` does.
             let found: std::collections::HashMap<i64, (bool, bool, bool)> = {
                 let mut st = t.prepare_cached(&format!(
@@ -1411,6 +1423,7 @@ impl Db {
                        CASE WHEN trim(title, char(32, 9, 10, 13)) <> '' THEN 1 \
                          ELSE EXISTS (SELECT 1 FROM memo_bodies b WHERE b.memo_id = memos.id AND trim(b.body, char(32, 9, 10, 13)) <> '') END, \
                        EXISTS (SELECT 1 FROM memo_files f WHERE f.memo_id = memos.id) \
+                         OR EXISTS (SELECT 1 FROM memo_versions v WHERE v.memo_id = memos.id) \
                      FROM memos WHERE id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL"
                 ))?;
                 let rows = st.query_map([&ids_json], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;

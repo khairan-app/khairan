@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -443,10 +443,12 @@ export const api = {
    * `writeId` comes back as `write_id` in the `steno://memos` of this change: the editor's own save, told from others'.
    * With `baseRevision`, a note changed since that revision is left as it is and the call fails with the code
    * `memo_conflict` (`MEMO_CONFLICT`).
+   * `replacing`: the new `body` is not what the user typed (a text of the AI, a restored version…): the text it
+   * replaces is always kept in the note's history (#1168).
    */
   updateMemo: (
     id: number,
-    patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; baseRevision?: number; writeId?: number },
+    patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; baseRevision?: number; writeId?: number; replacing?: MemoVersionReason },
   ) =>
     // The app reads an absent and a null `projectId` alike, so `clearProject` says it apart there.
     call<MemoSummary>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
@@ -514,6 +516,12 @@ export const api = {
   acceptMemoRewrite: (id: number, opts?: { baseRevision?: number; writeId?: number }) =>
     call<Memo>('accept_memo_rewrite', { id, ...opts }),
   /** Dismisses the waiting AI rewrite proposal and cancels any pending rewrite job (#1084). */
+  /** The earlier texts of a note (#1168), newest first, without their text. */
+  listMemoVersions: (id: number) => call<MemoVersion[]>('list_memo_versions', { id }),
+  /** A version of a note, with its text (#1168). */
+  getMemoVersion: (id: number, versionId: number) => call<MemoVersionText>('get_memo_version', { id, versionId }),
+  /** Deletes a note's history, not its text (#1168). Returns how many versions it had. */
+  deleteMemoVersions: (id: number) => call<number>('delete_memo_versions', { id }),
   dismissMemoRewrite: (id: number) => call<Memo>('dismiss_memo_rewrite', { id }),
   /** Queues a remote agent edit, link suggestion or action extraction on a public note (#1101). */
   assistMemo: (id: number, action: MemoAssistAction, opts?: { selection?: string; targetLang?: string }) =>

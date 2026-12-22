@@ -66,6 +66,10 @@ fn memo_rewrite() -> MemoRewrite {
     MemoRewrite { body: "Trois écrans, deux salles.".into(), base_revision: 3, agent: "local".into(), created_at: AT.into() }
 }
 
+fn memo_version(reason: MemoVersionReason) -> MemoVersion {
+    MemoVersion { id: 4, saved_at: AT.into(), written_at: AT.into(), reason, chars: 13 }
+}
+
 fn assist_link_suggestion() -> AssistLinkSuggestion {
     AssistLinkSuggestion { quote: "CYGNE".into(), kind: LinkKind::Project, target: "1".into(), title: "CYGNE".into() }
 }
@@ -1278,6 +1282,9 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoRewrite": json!([memo_rewrite()]),
+        "MemoVersionReason": variants!(MemoVersionReason: Edit, Ai, Restore, Conflict, Sync),
+        "MemoVersion": json!([memo_version(MemoVersionReason::Ai)]),
+        "MemoVersionText": json!([MemoVersionText { version: memo_version(MemoVersionReason::Edit), body: "Trois écrans.".into() }]),
         "MemoAssistAction": variants!(MemoAssistAction: Fix, Clarify, Shorten, Expand, Translate, Structure, Link, ExtractActions),
         "AssistLinkSuggestion": json!([assist_link_suggestion()]),
         "AssistActionItem": pair(assist_action_item(true), assist_action_item(false)),

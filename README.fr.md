@@ -486,6 +486,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   supprimées passent dans une **Corbeille** en bas de Notes (avec toast Annuler — une note vide est
   simplement supprimée, sans rien à annuler —, Restaurer, Supprimer définitivement et
   Vider la corbeille) pendant 30 jours avant d'être définitivement effacées.
+  Chaque note garde un **historique** de son texte (menu `⋯` → **Historique**) : Khairan en garde une
+  version toutes les 10 minutes quand vous écrivez, aussitôt quand vous supprimez un long passage, et
+  toujours avant un remplacement par l'IA ou une restauration. Choisissez une version pour voir ce
+  qui changerait, puis **Restaurer cette version** (texte seul : le titre, les étiquettes et le
+  projet ne bougent pas ; le texte remplacé rejoint l'historique). 50 versions par note, pendant
+  90 jours au plus ; **Supprimer l'historique** les efface.
   Les notes se rangent dans des **dossiers** : sous « Notes » dans la barre latérale, un seul arbre
   réunit vos projets et « Sans projet », chacun avec des dossiers imbriqués que vous créez,
   renommez, déplacez (glisser-déposer ou « Déplacer… ») et supprimez (ses notes vont dans la
@@ -903,7 +909,8 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   remplace toutes dans la minute (au prochain démarrage si Khairan était fermé) par une copie
   neuve qui ne les contient plus. Tant qu'une note supprimée reste dans la corbeille (30 jours),
   elle reste dans la base et les sauvegardes pour pouvoir être restaurée, mais disparaît des
-  listes, de la recherche, des exports et du serveur MCP.
+  listes, de la recherche, des exports et du serveur MCP. De même, un passage effacé d'une note reste
+  dans son historique 90 jours au plus, sauf si vous supprimez cet historique.
   Une sauvegarde qui échoue (disque plein…) n'empêche jamais la rétention ni la suppression des
   anciens fichiers audio, mais tant qu'aucune n'a pu être refaite, les anciennes gardent ce que
   vous avez supprimé ; vous êtes prévenu par une notification (une fois par jour) et

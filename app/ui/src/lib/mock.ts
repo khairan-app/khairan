@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -1596,6 +1596,33 @@ export function createMockBackend(): Backend {
     if (!m) throw 'Note introuvable.';
     return m;
   };
+  // --- The history of notes (#1168), with the core's rules (`db::memo_versions`) ---
+  const memoVersions = new Map<number, MemoVersionText[]>();
+  let nextVersionId = 1;
+  /** Newest first. */
+  const versionsOf = (id: number) => memoVersions.get(id) ?? [];
+  /** Keeps the body of `m`, about to be replaced by `next`, when the rules say so. */
+  function keepMemoVersion(m: Memo, next: string, reason: MemoVersionReason) {
+    const old = m.body;
+    const list = versionsOf(m.id);
+    if (!old.trim() || list[0]?.body === old) return;
+    if (reason === 'edit' || reason === 'sync') {
+      let start = 0;
+      while (start < old.length && old[start] === next[start]) start++;
+      let end = 0;
+      while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end++;
+      const dropped = old.length - start - end;
+      const block = dropped >= 500 || (dropped >= 100 && dropped * 2 >= old.length);
+      const age = (at: string) => (Date.now() - Date.parse(at)) / 1000;
+      const due = list.length
+        ? age(list[0].saved_at) >= (block ? 60 : 600) || (reason === 'sync' && list[0].reason !== 'sync')
+        : block || reason === 'sync' || age(m.created_at) >= 600;
+      if (!due) return;
+    }
+    const version = { id: nextVersionId++, saved_at: iso(new Date()), written_at: m.updated_at, reason, chars: [...old].length, body: old };
+    memoVersions.set(m.id, [version, ...list].slice(0, 50));
+  }
+
   // --- Note folders (#1221), with the core's checks and messages (`db::memo_folders`) ---
   type MockFolder = Omit<MemoFolder, 'notes' | 'total'>;
   let memoFolders: MockFolder[] = [];
@@ -2466,6 +2493,7 @@ export function createMockBackend(): Backend {
       // As the core: what the note cites changed (a reference added or removed).
       const [was, now] = bodyChanged ? [citedKeys(m.body), citedKeys(body)] : [new Set<string>(), new Set<string>()];
       const citesChanged = was.size !== now.size || [...now].some((k) => !was.has(k));
+      if (bodyChanged) keepMemoVersion(m, body, (a.replacing as MemoVersionReason | undefined) ?? 'edit');
       // A note whose project changes leaves its folder (#1221, `attach_memo`).
       Object.assign(m, { title, body, project_id, confidential, folder_id: project_id === before.project_id ? m.folder_id : null });
       memoLinks.set(m.id, { body, rows });
@@ -2487,7 +2515,8 @@ export function createMockBackend(): Backend {
       const m = findMemo(a.id);
       memos = memos.filter((x) => x !== m);
       const hasText = m.title.trim().length > 0 || m.body.trim().length > 0;
-      const hasFiles = memoFiles.some((f) => f.memo_id === m.id);
+      // As the core: an emptied note whose earlier texts can be read again is not blank (#1168).
+      const hasFiles = memoFiles.some((f) => f.memo_id === m.id) || versionsOf(m.id).length > 0;
       if (hasText || hasFiles) {
         trashedMemos = [{ memo: { ...m, revision: m.revision + 1 }, deleted_at: iso(new Date()) }, ...trashedMemos];
       } else {
@@ -2543,6 +2572,7 @@ export function createMockBackend(): Backend {
       const idx = trashedMemos.findIndex((e) => e.memo.id === id);
       if (idx < 0) throw 'Note introuvable.';
       trashedMemos = trashedMemos.filter((_, i) => i !== idx);
+      memoVersions.delete(id);
       memoLinks.delete(id);
       searchIndex.delete(id);
       memoFiles = memoFiles.filter((f) => f.memo_id !== id);
@@ -2554,6 +2584,7 @@ export function createMockBackend(): Backend {
       if (count > 0) {
         const ids = new Set(trashedMemos.map((e) => e.memo.id));
         for (const id of ids) {
+          memoVersions.delete(id);
           memoLinks.delete(id);
           searchIndex.delete(id);
         }
@@ -2849,6 +2880,7 @@ export function createMockBackend(): Backend {
       if (a.baseRevision != null && Number(a.baseRevision) !== m.revision) {
         throw { message: 'Cette note a été modifiée ailleurs.', code: 'memo_conflict' };
       }
+      keepMemoVersion(m, m.rewrite.body, 'ai');
       m.body = m.rewrite.body;
       m.rewrite = null;
       m.rewrite_pending = false;
@@ -2856,6 +2888,18 @@ export function createMockBackend(): Backend {
       m.revision++;
       emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: a.writeId == null ? null : Number(a.writeId), links_changed: false });
       return clone(m);
+    },
+    list_memo_versions: (a): MemoVersion[] => versionsOf(findMemo(a.id).id).map(({ body: _, ...v }) => v),
+    get_memo_version: (a): MemoVersionText => {
+      const v = versionsOf(findMemo(a.id).id).find((x) => x.id === Number(a.versionId));
+      if (!v) throw 'Version introuvable.';
+      return clone(v);
+    },
+    delete_memo_versions: (a): number => {
+      const { id } = findMemo(a.id);
+      const n = versionsOf(id).length;
+      memoVersions.set(id, []);
+      return n;
     },
     dismiss_memo_rewrite: (a) => {
       const m = findMemo(a.id);
@@ -4945,6 +4989,7 @@ export function createMockBackend(): Backend {
       // As the core: the notes outside meetings, their tags, references and attached files go too.
       memos = [];
       trashedMemos = [];
+      memoVersions.clear();
       memoFolders = [];
       memoSyncLinks = [];
       memoLinks.clear();

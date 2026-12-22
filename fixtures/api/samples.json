@@ -2552,6 +2552,32 @@
       "total": 0
     }
   ],
+  "MemoVersion": [
+    {
+      "chars": 13,
+      "id": 4,
+      "reason": "ai",
+      "saved_at": "2026-03-02T09:00:00+01:00",
+      "written_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "MemoVersionReason": [
+    "edit",
+    "ai",
+    "restore",
+    "conflict",
+    "sync"
+  ],
+  "MemoVersionText": [
+    {
+      "body": "Trois écrans.",
+      "chars": 13,
+      "id": 4,
+      "reason": "edit",
+      "saved_at": "2026-03-02T09:00:00+01:00",
+      "written_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
   "MemosChanged": [
     {
       "change": "body",
