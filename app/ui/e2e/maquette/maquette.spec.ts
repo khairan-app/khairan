@@ -331,10 +331,14 @@ test.describe('réunions', () => {
 
     await detail.locator('#notes-title').scrollIntoViewIfNeeded();
     await expect(detail.locator('#notes-title')).toBeInViewport();
+    // The focus stayed on the toggle.
+    await expect(transcript).toBeFocused();
+    // Below the summary, the notes start folded (#1252).
+    await detail.locator('#notes-title').getByRole('button').click();
     await expect(detail.getByRole('textbox', { name: 'Notes de la réunion' })).toBeVisible();
 
     // The Transcription toggle works from the keyboard.
-    await expect(transcript).toBeFocused();
+    await transcript.focus();
     await transcript.press('Enter');
     await expect(transcript).toHaveAttribute('aria-expanded', 'true');
     await expect(detail.locator('#transcript-panel')).toBeVisible();

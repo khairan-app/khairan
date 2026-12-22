@@ -66,7 +66,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   interface language by default): no more French/English mix from the live pass.
 - **Speakers**: identified at the end of the meeting ("Speaker 1, 2…"), and renamable.
 - **A meeting page that is one document**: your notes, the summary, the extracts and the requests
-  follow one another on a single page, and the transcript opens in a side panel (beside the page,
+  follow one another on a single page (once the meeting has a summary, it comes first, with your
+  notes folded right below), and the transcript opens in a side panel (beside the page,
   or over it when narrow) from a note's time or from a summary source, at the right sentence.
 - **Speaking time** (transcript panel): each speaker's share and the total, worked out on your
   computer from the sentences' times. Until the speakers are told apart at the end of the meeting:

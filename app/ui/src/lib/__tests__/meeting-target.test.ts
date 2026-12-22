@@ -16,6 +16,11 @@ describe('meetingTarget', () => {
     expect(meetingTarget({ tab: 'notes' })).toEqual({ panel: false, section: 'notes' });
   });
 
+  it('scrolls to the notes for focus=notes, unless a tab says otherwise', () => {
+    expect(meetingTarget({ focus: 'notes' })).toEqual({ panel: false, section: 'notes' });
+    expect(meetingTarget({ tab: 'transcript', focus: 'notes' })).toEqual({ panel: true, section: null });
+  });
+
   it('opens the transcript panel for tab=transcript, whatever the sentence and sources', () => {
     expect(meetingTarget({ tab: 'transcript', segment: '12', sources: '12,13' })).toEqual({ panel: true, section: null });
   });

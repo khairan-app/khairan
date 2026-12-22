@@ -31,6 +31,17 @@
 
   let detail = $state<MeetingDetail | null>(null);
   let error = $state<string | null>(null);
+  // A meeting with a summary shows it first, with « Mes notes » folded right below (#1252). Decided
+  // when the page first shows the meeting, and kept: a summary arriving while it is open moves
+  // nothing under the user's hands, and the notes editor is never unmounted.
+  let summaryFirst = $state(false);
+  let notesOpen = $state(false);
+  let notesTab: NotesTab | undefined = $state();
+  async function addFirstNote() {
+    notesOpen = true;
+    await tick();
+    notesTab?.focusEnd();
+  }
   // Kept meeting audio (D-004): shared with the transcript and the summary, whose sentences play it.
   let audio = $state<MeetingAudio | null>(null);
   function setAudio(a: MeetingAudio | null) {
@@ -62,6 +73,7 @@
     try {
       const d = await api.getMeeting(id);
       if (mine !== seq) return;
+      if (!detail) summaryFirst = !!d.report;
       detail = d;
       error = null;
       const a = await api.getMeetingAudio(id).catch(() => null);
@@ -128,6 +140,12 @@
     transcriptOpening.opener = null;
   });
 
+  // A route that leads to the notes unfolds them.
+  const notesAsked = $derived(section === 'notes');
+  $effect(() => {
+    if (notesAsked) untrack(() => (notesOpen = true));
+  });
+
   // Scrolls the asked section to the top of the document once the meeting is shown. A request
   // asked for (`?request=`) places its card itself, once « Extraits » has settled too.
   $effect(() => {
@@ -154,7 +172,8 @@
         void tick().then(() => {
           const a = document.activeElement;
           if (a && a !== document.body) return;
-          (opener?.isConnected && doc?.contains(opener) ? opener : toggle)?.focus({ preventScroll: true });
+          // (Not a note's time in notes folded since.)
+          (opener?.isConnected && doc?.contains(opener) && !opener.closest('[hidden]') ? opener : toggle)?.focus({ preventScroll: true });
         });
       }
       wasOpen = open;
@@ -263,6 +282,39 @@
     }
   }
 </script>
+
+{#snippet notes(d: MeetingDetail)}
+  {@const folded = summaryFirst && !notesOpen}
+  <section id="notes" class="sec" class:folded aria-labelledby="notes-label">
+    <div class="sec-head">
+      <h2 id="notes-title" class="sec-h">
+        {#if summaryFirst}
+          <button type="button" class="fold" aria-expanded={notesOpen} aria-controls="notes-body" onclick={() => (notesOpen = !notesOpen)}>
+            <span class="chev" aria-hidden="true"><Icon name="chevron" size={14} /></span>
+            <span id="notes-label">{t('Mes notes')}</span>
+            {#if d.notes.length}<span class="faint small count">{tn(d.notes.length, '{n} note', '{n} notes')}</span>{/if}
+          </button>
+        {:else}
+          <span id="notes-label">{t('Mes notes')}</span>
+        {/if}
+      </h2>
+      {#if folded && !d.notes.length}
+        <button type="button" class="btn sm" onclick={addFirstNote}><Icon name="plus" size={13} />{t('Ajouter une note')}</button>
+      {/if}
+    </div>
+    <!-- Hidden when folded, never unmounted: the editor keeps its text and its pending saves. -->
+    <div id="notes-body" hidden={folded}>
+      <NotesTab bind:this={notesTab} detail={d} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
+    </div>
+  </section>
+{/snippet}
+
+{#snippet report(d: MeetingDetail)}
+  <section id="report" class="sec" aria-labelledby="report-title">
+    <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
+    <ReportTab detail={d} reload={load} />
+  </section>
+{/snippet}
 
 {#if error}
   <div class="empty full">
@@ -394,14 +446,13 @@
           <PlannedPanel {detail} focusNotes={router.route.query.focus === 'notes'} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
         {/key}
       {:else}
-        <section id="notes" class="sec" aria-labelledby="notes-title">
-          <h2 id="notes-title" class="sec-h">{t('Mes notes')}</h2>
-          <NotesTab {detail} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
-        </section>
-        <section id="report" class="sec" aria-labelledby="report-title">
-          <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
-          <ReportTab {detail} reload={load} />
-        </section>
+        {#if summaryFirst}
+          {@render report(detail)}
+          {@render notes(detail)}
+        {:else}
+          {@render notes(detail)}
+          {@render report(detail)}
+        {/if}
         <ExtractsSection {detail} bind:settledFor={extractsFor} />
         <section id="requests" class="sec" aria-labelledby="requests-title">
           <h2 id="requests-title" class="sec-h">{t('Demandes')}</h2>
@@ -455,7 +506,15 @@
   .projlink:hover { color: var(--accent-text); }
   .sep { color: var(--text-3); margin: 0 6px; }
   /* `ExtractsSection` draws its own top border: its section is not styled from this component. */
-  .sec:not(#notes) { border-top: 1px solid var(--line); }
+  .sec:not(:first-of-type) { border-top: 1px solid var(--line); }
   .sec-h { margin: 0; padding: 26px 32px 0; font-size: var(--fs-h2); font-weight: 600; }
+  .sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 26px 32px 0; }
+  .sec-head > .sec-h { padding: 0; }
+  .sec.folded { padding-bottom: 22px; }
+  .fold { display: inline-flex; align-items: center; gap: 8px; margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  .fold:hover { background: var(--hover); }
+  .chev { display: inline-flex; color: var(--text-3); }
+  .fold[aria-expanded='true'] .chev { transform: rotate(90deg); }
+  .count { font-weight: 400; }
   .empty.full { height: 100%; }
 </style>
