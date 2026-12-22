@@ -788,11 +788,7 @@ fn markdown_embed_at(line: &str, at: usize, close: usize) -> Option<(Option<Embe
         return None;
     }
     let (dest, end) = embed_destination(line, close + 2)?;
-    let path = dest.split_once('#').map_or(dest, |(p, _)| p);
-    if has_scheme(path) {
-        return None;
-    }
-    let path = percent_decode(path).unwrap_or_else(|| path.to_string());
+    let path = destination_path(dest)?;
     let target = embed_target(&path)?.to_string();
     Some((Some(Embed { target, label: unescape_label(&embed_label(&line[from..close])) }), end))
 }
@@ -848,6 +844,43 @@ pub(crate) fn rewrite_file_references(body: &str, f: impl FnMut(&Reference<i64>)
         return body.to_string();
     }
     rewrite(body, refs, f)
+}
+
+/// The destination that writes the relative path `path` in a Markdown link: what a destination
+/// cannot hold is percent-encoded, letters of any language kept as they are. `None`: too long.
+pub(crate) fn path_destination(path: &str) -> Option<String> {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        if c.is_alphanumeric() || matches!(c, '-' | '.' | '_' | '~' | '/' | '+' | ',' | '=' | '@' | '&' | '!') {
+            out.push(c);
+        } else {
+            out.push_str(&percent_encode(c.encode_utf8(&mut [0; 4])));
+        }
+    }
+    (out.len() <= MAX_ADDRESS).then_some(out)
+}
+
+/// `body` with the destination of its links and images changed: `f` gives the one to write in
+/// place of a destination, `None` to leave it. Labels stay as they are, code is skipped, and a
+/// destination with spaces, brackets or a title is left out, as for [`references`].
+pub(crate) fn rewrite_destinations(body: &str, f: impl Fn(&str) -> Option<String>) -> String {
+    let refs: Vec<Reference<String>> = scan_body(body, |d| Some(d.to_owned()));
+    rewrite(body, refs, |r| match f(&r.link) {
+        Some(to) => format!("{}]({to})", &body[r.span.start..r.label_span.end]),
+        None => body[r.span.clone()].to_string(),
+    })
+}
+
+/// The destinations of the links and images of `body`, as [`rewrite_destinations`] reads them.
+pub(crate) fn destinations(body: &str) -> Vec<String> {
+    scan_body(body, |d| Some(d.to_owned())).into_iter().map(|r| r.link).collect()
+}
+
+/// The path a destination of a Markdown link means: `%20` decoded, what follows a `#` left out;
+/// `None` for an address with a scheme.
+pub(crate) fn destination_path(dest: &str) -> Option<String> {
+    let path = dest.split_once('#').map_or(dest, |(p, _)| p);
+    if has_scheme(path) { None } else { Some(percent_decode(path).unwrap_or_else(|| path.to_string())) }
 }
 
 /// `body` with the span of each of `refs` (in document order) replaced by what `f` returns.

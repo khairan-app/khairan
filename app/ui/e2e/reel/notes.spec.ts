@@ -288,6 +288,64 @@ test('notes: an image embedded in a file of a linked folder shows in the note, a
   }
 });
 
+test('notes: an image attached to a note of a linked folder is copied there, and follows the disk (#1277)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const changed = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khairan-coffre-'));
+  const file = path.join(dir, 'Croquis du phare.md');
+  const copy = path.join(dir, 'attachments', 'croquis du phare.png');
+  const text = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  let project: number | null = null;
+  let link: number | null = null;
+  let memoId: number | null = null;
+  try {
+    project = (await invoke('create_project', { name: 'Coffre des croquis' })).id;
+    memoId = (await invoke('create_memo', { title: 'Croquis du phare', body: 'Vu du quai.\n', projectId: project })).id;
+    link = (await invoke('link_memo_folder', { dir, projectId: project })).id;
+    await expect.poll(text, { timeout: 30_000 }).toContain('Vu du quai.');
+
+    await go(page, `/notes/${memoId}`);
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    const body = editor.getByRole('textbox', { name: 'Texte de la note' });
+    await body.click();
+    await editor
+      .locator('[data-memo-file-input]')
+      .setInputFiles([{ name: 'croquis du phare.png', mimeType: 'image/png', buffer: PNG_1X1 }]);
+    const block = body.locator('.cm-file-block');
+    await expect(block.locator('img')).toBeVisible();
+
+    // The file names the copy by its path; the note keeps the attachment's address.
+    await expect.poll(text, { timeout: 30_000 }).toContain('](attachments/croquis%20du%20phare.png)');
+    expect(fs.readFileSync(copy).equals(PNG_1X1)).toBe(true);
+    expect((await invoke('get_memo', { id: memoId })).body).toContain('](steno:file/');
+
+    // Changed in another tool: the open note shows the new one, and its file does not move.
+    const before = await block.getAttribute('data-file-id');
+    const synced = text();
+    fs.writeFileSync(copy, changed);
+    await expect.poll(() => block.getAttribute('data-file-id'), { timeout: 45_000 }).not.toBe(before);
+    await expect.poll(() => block.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+    expect(text()).toBe(synced);
+
+    // Confidential: neither the note nor its image stays in the folder.
+    await editor.getByRole('switch', { name: 'Confidentielle' }).check();
+    await expect.poll(() => fs.existsSync(file) || fs.existsSync(copy), { timeout: 30_000 }).toBe(false);
+  } finally {
+    if (link !== null) await page.request.post('/api/invoke/unlink_memo_folder', { data: { id: link } });
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+    if (project !== null) await page.request.post('/api/invoke/delete_project', { data: { id: project } });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('notes: embedded extract renders card from real get_extract and exports as quote block (#1093)', async ({ page }) => {
   const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
     const r = await page.request.post(`/api/invoke/${cmd}`, { data });

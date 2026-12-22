@@ -2,6 +2,7 @@
 //! connection held, plan, then apply: each note's database write in its own short transaction
 //! through the core, the file operations between them, never inside one.
 
+use super::attachments::{self, Copies, with_paths};
 use super::disk;
 use super::disk::{Expect, WriteRefused};
 use super::embeds;
@@ -10,6 +11,7 @@ use super::plan::{Action, DiskStat, DiskView, Elsewhere, Plan, ReadFile, Scope, 
 use super::wikilinks::path_key;
 use crate::core::{Core, MemoConflict};
 use crate::db::memo_sync::{LinkRow, SyncRow};
+use crate::db::memo_sync_attachments::CopyRow;
 use crate::db::memos::{ImportedMemo, NewMemo};
 use crate::events::{CoreEvent, MemosChanged};
 use crate::i18n::tr;
@@ -167,6 +169,8 @@ struct Pass<'a> {
     ids_failed: HashSet<i64>,
     /// The file the action applied last read, and its bytes.
     last_read: Option<(String, Vec<u8>)>,
+    /// The copies of the notes' attachments.
+    copies: Copies,
 }
 
 /// A file to be imported as a new note, read and checked (`Pass::prepare_import`).
@@ -224,7 +228,11 @@ impl Pass<'_> {
 
     fn fail(&mut self, path: &str, e: &anyhow::Error) {
         tracing::warn!(link = self.link.id, "notes sync: {path}: {e:#}");
-        self.errors.push(MemoSyncFileError { path: path.to_string(), error: crate::i18n_messages::localize(self.lang, &format!("{e:#}")) });
+        let error = MemoSyncFileError { path: path.to_string(), error: crate::i18n_messages::localize(self.lang, &format!("{e:#}")) };
+        // An attachment that cannot be copied fails each time its note is written.
+        if !self.errors.contains(&error) {
+            self.errors.push(error);
+        }
     }
 
     /// The note folder of the disk folder `dir`, made with the folders it lacks.
@@ -250,12 +258,21 @@ impl Pass<'_> {
         self.db().memo_folder_for_path(self.project, self.link.folder_id, &names)
     }
 
-    /// Renders the note `id` (`None`: confidential, never written) with what its row keeps of
-    /// its file.
-    fn render(&self, id: i64, row: Option<&SyncRow>) -> Result<Option<(String, crate::model::Memo)>> {
+    /// Renders the note `id` (`None`: confidential, never written) for a file of the folder `dir`,
+    /// with what its row keeps of its file. The attachments it cites are copied first, and cited by
+    /// the path of their copy.
+    fn render(&mut self, id: i64, dir: &str, row: Option<&SyncRow>) -> Result<Option<(String, crate::model::Memo)>> {
         let Some(memo) = self.db().public_memo(id)? else { return Ok(None) };
+        let mut failed = Vec::new();
+        let (dests, wrote) = self.copies.place(self.core, &memo, dir, &mut failed)?;
+        self.report.wrote += wrote;
+        for (name, e) in failed {
+            self.fail(&name, &e);
+        }
         let uid = self.db().ensure_memo_uid(id)?;
         let extras = row.map_or("", |r| r.extra_front_matter.as_str());
+        let body = rendered_body(&memo.body, extras);
+        let cited = if dests.is_empty() { String::new() } else { with_paths(body, &dests) };
         let text = render_file(&RenderInput {
             uid: &uid,
             title: &memo.title,
@@ -264,7 +281,7 @@ impl Pass<'_> {
             updated: &memo.updated_at,
             tags: &memo.tags,
             extras,
-            body: rendered_body(&memo.body, extras),
+            body: if dests.is_empty() { body } else { &cited },
         });
         Ok(Some((text, memo)))
     }
@@ -293,7 +310,7 @@ impl Pass<'_> {
                 disk::remove_file(Path::new(&dir), old, true)?;
             }
         }
-        let Some((text, memo)) = self.render(id, row.as_ref())? else { return Ok(()) };
+        let Some((text, memo)) = self.render(id, dir_of(rel), row.as_ref())? else { return Ok(()) };
         let db = self.db().clone();
         let synced = row.as_ref().filter(|r| r.rel_path.as_deref() == Some(rel)).and_then(|r| r.disk_sha256.clone());
         let mut rel = rel.to_string();
@@ -502,7 +519,8 @@ impl Pass<'_> {
         let origin = self.plan.origins.contains(&id);
         let mut known: HashSet<String> = base.as_ref().map(|b| b.refs.iter().cloned().collect()).unwrap_or_default();
         known.extend(addresses(&memo.body));
-        let body = keep_known_references(&n.body, &known);
+        let db = self.db().clone();
+        let (body, stale_paths) = self.copies.read_back(&db, &keep_known_references(&n.body, &known), &memo, rel, base.as_ref())?;
         let disk_changed = base.as_ref().is_none_or(|b| b.disk_sha256.as_deref() != Some(read.sha256.as_str()));
         if base.is_none() && !origin && body != memo.body {
             return self.conflict(id, rel);
@@ -533,6 +551,10 @@ impl Pass<'_> {
         if write.changed {
             self.report.applied += 1;
         }
+        if stale_paths {
+            // The file moved and still names its attachments as from its former folder.
+            return self.write(id, rel);
+        }
         if n.uid.as_deref() != Some(self.db().ensure_memo_uid(id)?.as_str()) {
             self.write_id(id, rel)?;
         }
@@ -546,6 +568,8 @@ impl Pass<'_> {
         let memo = self.db().memo(id)?.context("note introuvable")?;
         let mut known: HashSet<String> = self.rows.get(&id).map(|b| b.refs.iter().cloned().collect()).unwrap_or_default();
         known.extend(addresses(&memo.body));
+        // The attachments are the note's: the copy keeps the paths its file gives them, as any file
+        // embedded in the folder.
         let body = keep_known_references(&n.body, &known);
         let named = if memo.title.trim().is_empty() { stem_of(rel) } else { memo.title.clone() };
         let title = conflict_title(&named, &local_stamp(), self.lang);
@@ -739,6 +763,10 @@ impl Pass<'_> {
                 }
                 self.stats.insert(to.clone(), stat);
                 self.report.wrote += 1;
+                if dir_of(from) != dir_of(to) && self.copies.has(*memo) {
+                    // Its attachments are named from its new folder.
+                    return self.write(*memo, to);
+                }
                 Ok(())
             }
             Action::Remove { memo, rel_path, to_trash, keep_row } => {
@@ -807,6 +835,25 @@ impl Pass<'_> {
             }
             Action::WriteId { memo, rel_path } => self.write_id(*memo, rel_path),
         }
+    }
+
+    /// Writes again the files of the notes whose attachments have no copy yet: synced before the
+    /// attachments were copied, or not written the last time.
+    fn copy_missing(&mut self, failed: &HashSet<i64>) -> Result<()> {
+        let mut waiting: Vec<(i64, String)> = Vec::new();
+        for row in self.rows.values().filter(|r| !failed.contains(&r.memo_id) && !r.refs.is_empty()) {
+            let Some(rel) = row.rel_path.clone() else { continue };
+            if self.copies.waits(self.db(), row.memo_id, &row.refs)? {
+                waiting.push((row.memo_id, rel));
+            }
+        }
+        waiting.sort_unstable();
+        for (id, rel) in waiting {
+            if let Err(e) = self.write(id, &rel) {
+                self.fail(&rel, &e);
+            }
+        }
+        Ok(())
     }
 
     /// Files touched but not changed (same content, a new modification time): their row takes
@@ -895,7 +942,10 @@ impl Core {
         let project = db.sync_link_project(&link)?;
         // (2) The disk, with no connection held.
         let root = PathBuf::from(&link.dir);
-        let embedded = embeds::names(&db.link_embeds(link.id)?);
+        let embedded_rows = db.link_embeds(link.id)?;
+        let copies = db.attachment_copies(link.id)?;
+        let mut embedded = embeds::names(&embedded_rows);
+        embedded.extend(attachments::names(&copies));
         let mut view: DiskView = disk::walk_for(&root, &embedded);
         if view.root_missing {
             if before != MemoSyncState::Missing {
@@ -978,6 +1028,7 @@ impl Core {
             ids_bytes: 0,
             ids_failed: HashSet::new(),
             last_read: None,
+            copies: Copies::new(link.id, &root, &copies, &embedded_rows),
         };
         // A note whose action failed gets none of the others of this pass (its file is never
         // removed after its text could not be applied, say).
@@ -1029,6 +1080,10 @@ impl Core {
             }
         }
         pass.flush_ids();
+        failed.extend(pass.ids_failed.drain());
+        if matches!(scope, Scope::All) {
+            pass.copy_missing(&failed)?;
+        }
         pass.restat()?;
         if let Some(r) = &renamed {
             // A link typed on disk before the rename may only have come in with this pass.
@@ -1042,9 +1097,10 @@ impl Core {
         // (5) The images and files the notes embed, now that their texts are in.
         let rows = db.link_embeds(link.id)?;
         if !rows.is_empty() {
-            let names = embeds::names(&rows);
+            let mut names = embeds::names(&rows);
             if !names.is_subset(&embedded) {
                 // Texts that came in with this pass embed files the walk was not asked for.
+                names.extend(attachments::names(&copies));
                 view = disk::walk_for(&root, &names);
             }
             match self.take_embeds(&root, &view, &rows, matches!(scope, Scope::All)) {
@@ -1053,6 +1109,18 @@ impl Core {
                 Err(e) => tracing::warn!(link = link.id, "notes sync: embedded files not taken: {e:#}"),
             }
             errors.extend(embeds::refusals(&db.link_embeds(link.id)?, lang));
+        }
+        // The copies of the attachments: those changed on disk, then those to remove.
+        let copies = db.attachment_copies(link.id)?;
+        if !copies.is_empty() {
+            match self.sync_copies(&link, &root, &view, &copies, matches!(scope, Scope::All)) {
+                Ok((taken, removed)) => {
+                    report.attached += taken;
+                    report.wrote += removed;
+                }
+                Err(e) => tracing::warn!(link = link.id, "notes sync: copies of attachments not synced: {e:#}"),
+            }
+            errors.extend(attachments::refusals(&db.attachment_copies(link.id)?, lang));
         }
         // (6) The link's state.
         let last_error =
@@ -1066,6 +1134,14 @@ impl Core {
         }
         self.notify_report(&link, &report, lang);
         Ok(report)
+    }
+
+    /// Takes the copies changed on disk, then removes those that are not to be there any more.
+    /// Returns how many notes changed, and how many files were removed.
+    fn sync_copies(&self, link: &LinkRow, root: &Path, view: &DiskView, copies: &[CopyRow], retry: bool) -> Result<(usize, usize)> {
+        let taken = self.take_copies(link.id, root, view, copies, retry, attachments::QUIET)?;
+        let removed = self.drop_copies(link.id, root, &self.inner.db.attachment_copies(link.id)?, &self.inner.db.link_embeds(link.id)?)?;
+        Ok((taken, removed))
     }
 
     /// Tells the user a link paused, or went on again.

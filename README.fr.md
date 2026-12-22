@@ -455,11 +455,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
   la synchronisation se met aussi en pause et reprend d'elle-même à son retour. L'arbre signale les
   lignes synchronisées et leur état, et Réglages → Dossiers synchronisés liste chaque lien avec
   « Délier » (notes et fichiers restent). Chaque fichier reçoit une ligne `khairan_id` dans son
-  en-tête, ses autres propriétés gardées telles quelles ; les fichiers cachés et non Markdown ne
-  sont jamais modifiés. Une image ou un fichier du dossier qu'une note intègre (`![[plan.png]]`,
+  en-tête, ses autres propriétés gardées telles quelles ; les fichiers cachés, et ceux d'un autre
+  type que Khairan n'a pas écrits, ne sont jamais modifiés. Une image ou un fichier du dossier qu'une note intègre (`![[plan.png]]`,
   `![](Images/plan.png)`) s'affiche dans la note et devient une de ses pièces jointes, 20 Mo au plus,
-  mise à jour quand le fichier change ; les fichiers joints dans Khairan y restent (ils ne sont pas
-  copiés dans le dossier). Dans une note synchronisée, un lien Obsidian (`[[Budget]]`, `[[Plans/Budget|le
+  mise à jour quand le fichier change. Dans l'autre sens, un fichier que vous joignez dans Khairan
+  est copié dans le dossier (avec les autres images du coffre, sinon dans `attachments/`) et le
+  fichier de la note pointe vers lui : Obsidian l'affiche aussi. La copie part quand vous supprimez
+  la pièce jointe ou rendez la note confidentielle. Dans une note synchronisée, un lien Obsidian (`[[Budget]]`, `[[Plans/Budget|le
   budget]]`) ouvre la note du même dossier qu'il nomme et compte dans « Cité dans » ; il reste tel
   quel dans le fichier, et reste du texte quand aucune note, ou plusieurs, portent ce nom. Le menu
   `[[` en écrit un quand vous choisissez une note du même dossier : Obsidian le suit aussi. Renommez

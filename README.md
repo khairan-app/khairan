@@ -408,10 +408,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   drive not mounted), syncing pauses too and resumes by itself once it is back. The tree marks
   synced rows with their state, and Settings → Synced folders lists every link with "Unlink" (notes
   and files both stay). Each file gets a `khairan_id` line in its front matter, its other properties
-  kept as written; hidden and non-Markdown files are never changed. An image or a file of the folder
+  kept as written; hidden files, and files of other kinds that Khairan did not write, are never changed. An image or a file of the folder
   that a note embeds (`![[plan.png]]`, `![](Images/plan.png)`) shows in the note and becomes one of
-  its attachments, 20 MB at most, updated when the file changes; files you attach in Khairan stay
-  there (they are not copied to the folder). In a synced note, an Obsidian link (`[[Budget]]`,
+  its attachments, 20 MB at most, updated when the file changes. The other way round, a file you
+  attach in Khairan is copied to the folder (next to the vault's other images, else in
+  `attachments/`), and the note's file points to it, so Obsidian shows it too; the copy goes when
+  you delete the attachment or make the note confidential. In a synced note, an Obsidian link (`[[Budget]]`,
   `[[Plans/Budget|the budget]]`) opens the note of the same folder it names and counts under "Cited
   in"; it stays as typed in the file, and stays plain text when no note, or several, have that name.
   The `[[` menu writes one when you pick a note of the same folder, so Obsidian follows it too.

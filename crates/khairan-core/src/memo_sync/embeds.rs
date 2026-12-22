@@ -22,10 +22,10 @@ use std::path::Path;
 
 /// Files one pass reads at most, and their bytes: a first link of a folder full of images leaves
 /// the others to the next polls, so a note saved meanwhile reaches its file.
-const MAX_FILES: usize = if cfg!(test) { 3 } else { 200 };
-const MAX_PASS_BYTES: u64 = 256 << 20;
+pub(super) const MAX_FILES: usize = if cfg!(test) { 3 } else { 200 };
+pub(super) const MAX_PASS_BYTES: u64 = 256 << 20;
 
-fn name_of(path: &str) -> &str {
+pub(super) fn name_of(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 

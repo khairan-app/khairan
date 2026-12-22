@@ -235,13 +235,9 @@ pub(crate) fn read_raw(root: &Path, rel: &str) -> Result<Vec<u8>> {
     crate::inbound::bytes::read_bounded_file(&root.join(confined(rel)?), MAX_RAW_NOTE_BYTES)
 }
 
-/// Reads the file `rel` a note embeds, `max` bytes at most: a regular file reached through no
-/// symbolic link, so nothing outside the linked folder is ever read.
-pub(crate) fn read_embedded(root: &Path, rel: &str, max: u64) -> Result<Vec<u8>> {
-    #[cfg(test)]
-    {
-        probe::read(root);
-    }
+/// The path of the file `rel` of `root`: a regular file reached through no symbolic link, so nothing
+/// outside the linked folder is ever read.
+fn plain_file(root: &Path, rel: &str) -> Result<PathBuf> {
     let mut path = root.to_path_buf();
     let mut parts = confined(rel)?.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -251,7 +247,21 @@ pub(crate) fn read_embedded(root: &Path, rel: &str, max: u64) -> Result<Vec<u8>>
             bail!("chemin du fichier invalide");
         }
     }
-    crate::inbound::bytes::read_bounded_file(&path, max)
+    Ok(path)
+}
+
+/// Reads the file `rel` a note embeds, `max` bytes at most ([`plain_file`]).
+pub(crate) fn read_embedded(root: &Path, rel: &str, max: u64) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    {
+        probe::read(root);
+    }
+    crate::inbound::bytes::read_bounded_file(&plain_file(root, rel)?, max)
+}
+
+/// The size and modification time of the file `rel` of `root`; `None`: not there ([`plain_file`]).
+pub(crate) fn stat_embedded(root: &Path, rel: &str) -> Option<DiskStat> {
+    stat_of(rel, &plain_file(root, rel).ok()?).ok()
 }
 
 /// What [`write_atomic`] may write over.
@@ -323,7 +333,7 @@ fn put_new(tmp: &Path, path: &Path) -> Result<()> {
 /// A path outside the folder, a parent that is a symbolic link, an I/O error, a note that became
 /// confidential, and [`WriteRefused`].
 pub(crate) fn write_atomic(root: &Path, rel: &str, text: &str, expect: Expect<'_>, still_public: impl Fn() -> bool) -> Result<DiskStat> {
-    let (staged, file) = stage_file(root, rel, text, &still_public)?;
+    let (staged, file) = stage_file(root, rel, text.as_bytes(), &still_public)?;
     if matches!(expect, Expect::Sha(_))
         && std::fs::symlink_metadata(&staged.path).is_ok()
         && let Err(e) = file.sync_all()
@@ -333,6 +343,28 @@ pub(crate) fn write_atomic(root: &Path, rel: &str, text: &str, expect: Expect<'_
     }
     drop(file);
     put_staged(&staged, expect, false, still_public)
+}
+
+/// Writes the new file `rel` of `root` (the copy of an attachment), never over one already there
+/// ([`WriteRefused::Taken`]). Handed to the drive first: cut short by a crash, it would be read back
+/// as a new content of the attachment. The drive's own cache is not flushed on macOS (10 ms and more
+/// for each file): the attachment itself is safe in Khairan's data folder.
+///
+/// # Errors
+///
+/// [`write_atomic`]'s.
+pub(crate) fn write_copy(root: &Path, rel: &str, bytes: &[u8], still_public: impl Fn() -> bool) -> Result<DiskStat> {
+    let (staged, file) = stage_file(root, rel, bytes, &still_public)?;
+    #[cfg(target_vendor = "apple")]
+    let handed = fsync_to_device(&file);
+    #[cfg(not(target_vendor = "apple"))]
+    let handed = file.sync_all();
+    if let Err(e) = handed {
+        let _ = std::fs::remove_file(&staged.tmp);
+        return Err(e).with_context(|| format!("impossible d'écrire {}", staged.tmp.display()));
+    }
+    drop(file);
+    put_staged(&staged, Expect::New, false, still_public)
 }
 
 /// A file's new text written to its temporary name, not put in place yet: [`stage`], then
@@ -346,7 +378,7 @@ pub(crate) struct Staged {
 
 /// Writes `text` to the hidden temporary file of `rel` (asking `still_public()` first), nothing
 /// flushed. Returns it with its handle, still open for writing (Windows flushes only such a one).
-fn stage_file(root: &Path, rel: &str, text: &str, still_public: &impl Fn() -> bool) -> Result<(Staged, std::fs::File)> {
+fn stage_file(root: &Path, rel: &str, bytes: &[u8], still_public: &impl Fn() -> bool) -> Result<(Staged, std::fs::File)> {
     if !still_public() {
         bail!("note confidentielle : fichier non écrit");
     }
@@ -356,7 +388,7 @@ fn stage_file(root: &Path, rel: &str, text: &str, still_public: &impl Fn() -> bo
     let written = (|| -> std::io::Result<std::fs::File> {
         use std::io::Write;
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
+        f.write_all(bytes)?;
         Ok(f)
     })();
     match written {
@@ -376,7 +408,7 @@ fn stage_file(root: &Path, rel: &str, text: &str, still_public: &impl Fn() -> bo
 ///
 /// [`write_atomic`]'s, but [`WriteRefused`].
 pub(crate) fn stage(root: &Path, rel: &str, text: &str, still_public: impl Fn() -> bool) -> Result<Staged> {
-    let (staged, file) = stage_file(root, rel, text, &still_public)?;
+    let (staged, file) = stage_file(root, rel, text.as_bytes(), &still_public)?;
     #[cfg(target_vendor = "apple")]
     {
         // To the drive here, then its cache flushed once for the batch (`flush_staged`).

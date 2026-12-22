@@ -431,6 +431,7 @@ Migrations after `001_init.sql` (the schema above):
 | `048_memo_wikilinks.sql` | The wikilinks (`[[Name]]`) of each note's body (#1276): `memo_wikilinks(memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, stem TEXT NOT NULL, typed TEXT NOT NULL, PRIMARY KEY (memo_id, target)) WITHOUT ROWID` and the index `memo_wikilinks_stem(stem, target)`: one row per distinct name, `target` as names are compared (NFC, lowercase, without `.md`), `stem` its last part, `typed` the text between the brackets of the first one. Derived from the body and written with it, for every note; no note id is stored: which note a name means is looked up in the linked folder when it is asked for ([§9 Linked note folders](#linked-note-folders)). Never read for confidentiality. Filled once for existing notes at the first opening (`runtime` key `memo_wikilinks_indexed`) |
 | `049_wikilink_renames.sql` | The wikilinks a rename in Khairan left behind (#1279): `memo_wikilink_renames(citer_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, link_id INTEGER REFERENCES memo_sync_links(id) ON DELETE CASCADE, renamed_at TEXT NOT NULL, asked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (citer_id, target)) WITHOUT ROWID` and the indexes `memo_wikilink_renames_link(link_id, asked)` and `memo_wikilink_renames_memo(memo_id)`: the note `citer_id` names the note `memo_id` by `target`, the name its file had (as `memo_wikilinks.target`). A name in a note stays the note's it meant first, whoever takes that name afterwards. A row lives until the new name is written, the name leaves the citing note, or the user chooses to leave it; `asked`: it waits for that choice. `memo_sync_files.named_at INTEGER`: when Khairan gave the file its present name (Unix seconds), `NULL` for a name that came from the disk or from before |
 | `050_memo_embeds.sql` | The files each note's body embeds by their path (#1277): `memo_embeds(memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, file_id INTEGER REFERENCES memo_files(id) ON DELETE SET NULL, made INTEGER NOT NULL DEFAULT 0, path TEXT, size INTEGER, mtime_ns INTEGER, error TEXT, PRIMARY KEY (memo_id, target)) WITHOUT ROWID` and the partial index `memo_embeds_file(file_id)`. Derived from the body and kept with every body write, one row per path as typed (`target`); filled once for the notes already there (`runtime` key `memo_embeds_indexed`). `file_id`: the note's attachment it means; `made`: the sync made that attachment; `path`, `size`, `mtime_ns`: the file of the linked folder last read for it, not read again while they stay the same; `error`: why it was refused |
+| `051_memo_sync_attachments.sql` | The copies a linked folder holds of the files attached in Khairan (#1277): `memo_sync_attachments(link_id INTEGER NOT NULL REFERENCES memo_sync_links(id) ON DELETE CASCADE, memo_id INTEGER NOT NULL, file_id INTEGER NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, written INTEGER NOT NULL, made INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (link_id, memo_id, file_id)) WITHOUT ROWID`. `memo_id` and `file_id` have no foreign key: the row outlives them until the copy is removed. `path`: relative to the folder; `sha256`, `size`, `mtime_ns`: the copy as last written or read; `written`: Khairan wrote it (`0`: the folder held it already, it is never removed); `made`: the sync made the attachment, from a change of the copy; `error`: why its new content was refused |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`.
 
@@ -2532,8 +2533,11 @@ Trois postes à revoir, voir [Recette](steno:note/42).
   stores them with the link: they are not shown, searched, nor sent to an AI.
 - **Body**: the note's Markdown as stored, after the front matter. References to other notes,
   meetings, projects or people are `steno:` links (#1092), kept when the file comes back only if
-  Khairan wrote them there; a file attached in Khairan is a `steno:file/<id>` link, not copied to the
-  folder. Line ends are `\n`.
+  Khairan wrote them there. Line ends are `\n`.
+- **Files attached in Khairan** (#1277): copied to the folder, with the other images of the vault or
+  in `attachments/`, and written in the note's file as an ordinary Markdown link or image to that
+  copy, relative to the note (`![Plan](../attachments/plan.png)`). In Khairan the note keeps its
+  `steno:file/<id>`. Its rules are in [§9 Linked note folders](#linked-note-folders).
 - **Wikilinks** (`[[Name]]`, `[[Folder/Name]]`, `[[Name#Heading]]`, `[[Name|label]]`, #1276) open
   the note of the same link they name, by its file's name. They stay as typed in the note and in the
   file, and Khairan never turns them into `steno:` links. The `[[` menu writes one for a public note
@@ -3011,7 +3015,7 @@ running git (no commit, pull, push, nor history read):
   folder or a folder inside or around it, already linked or inside or around a linked one. Walked
   up to 12 levels, 10,000 folders and 20,000 Markdown files (`.md`, `.markdown`); hidden entries
   (`.git`, `.obsidian`, `.trash`…) and symbolic links are never read, written nor followed, and other
-  files only read when a note embeds them (below). A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
+  files only read when a note embeds them or when they are copies of its attachments (below). A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
   it did not see is never taken as deleted;
 - **decoding:** as [Note imports](#note-imports) (UTF-8 with or without BOM, UTF-16 with BOM, else
   Windows-1252; line ends normalized), each file bounded to 2 MiB raw and 1 MiB of body;
@@ -3028,8 +3032,30 @@ running git (no commit, pull, push, nor history read):
   linked folder (a copy), becomes a new note with a new id;
 - **references:** a `steno:` reference in a file stays only when Khairan wrote that address in
   that file; any other (nested ones included) becomes its label, so a file can never forge a
-  reference. Files attached in Khairan are not copied to the folder (their `steno:file/<id>` links are
-  written as stored);
+  reference;
+- **attached files** (#1277, `memo_sync/attachments.rs`): each attachment a note cites by
+  `steno:file/<id>`, and owns, is copied to the folder when the note's file is written, and cited there
+  by the copy's path relative to the note, percent-encoded where Markdown needs it (letters of any
+  language kept, 512 bytes at most, else the address stays). Read back, a link or an image whose
+  path is that of a copy becomes `steno:file/<id>` again; any other path is an embedded file (below).
+  - *Where*: the folder the link's copies are in, else the one most files embedded by the notes are
+    in (not the root), else `attachments/`; under the attachment's name made safe for a disk. A name
+    taken is never written over: a file already there with the same content is used as it is (two
+    notes may share one), else the next free name is taken (`plan (2).png`), as is one a note of the
+    folder embeds. A Markdown attachment is not copied (it would come back as a note).
+  - *Moves*: a note moved, on either side, has its paths written again from its new folder. A copy
+    moved on disk keeps its attachment when the note's file names it at its new place.
+  - *Changed on disk* (size or modification time, then SHA-256; 20 MB at most, else told in
+    `file_errors`): the new content becomes an attachment the note cites instead; the one added in
+    Khairan stays in the note's list, one the sync had made is deleted. A note saved less than 10 s
+    ago waits. *Removed on disk*: not written again, and the attachment stays.
+  - *Removed*: the copy goes to the vault's `.trash/` (else deleted) when its attachment or its note
+    is deleted for good, or when the note leaves the link; it is deleted outright when the note
+    becomes confidential, and nothing of a confidential note is ever copied. Only a file Khairan
+    wrote, unchanged since, that no other note uses. A note in the trash keeps its copies. After a
+    folder is unlinked and linked again, the files found there count as not written by Khairan.
+  - A note synced before attachments were copied, or whose copy failed (told in `file_errors`), is
+    written again at the next full pass;
 - **embedded files** (#1277, `memo_sync/embeds.rs`): the path of an embed (`![[path#…|label]]`,
   `![label](path "title")`, `<path>` with spaces, `%20` decoded) is read outside code, 1,000 bytes at
   most, with an extension that is not `.md` nor `.markdown` and no scheme (`https:`, `data:`,
