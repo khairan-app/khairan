@@ -703,8 +703,8 @@ Linux specifics:
   `make install` again, at low priority (`nice`, and the idle disk class on Linux) so that a
   meeting starting during the build is not slowed down;
 - if you installed the prebuilt release, it downloads the new one, verifies its signature
-  and installs it. On a Mac the app is signed again with your local
-  identity; on Linux, `pkexec` asks for your password.
+  and installs it. On a Mac the app keeps its Apple Developer ID signature and notarization, so
+  its permissions too; on Linux, `pkexec` asks for your password.
 
 Installation can be automatic (outside meetings). By hand: `git pull && make install`,
 `sh install.sh`, or `khairan update --install`.
@@ -713,8 +713,8 @@ Installation can be automatic (outside meetings). By hand: `git pull && make ins
 updated (local changes, another branch, a missing build tool), Settings → Updates offers to
 install the prebuilt version instead, after you confirm (`khairan update --install --prebuilt`
 from the command line). You can also run the install command above at any time. Later updates
-then use the prebuilt release. Your meetings and settings are kept; on a Mac the app keeps the
-same signing identity, so its permissions too. On Linux, the install script removes the old
+then use the prebuilt release. Your meetings and settings are kept; on a Mac the signature changes
+from your local certificate to Apple's Developer ID, so macOS may ask for the permissions again. On Linux, the install script removes the old
 build from `~/.local` (`lib/khairan`, `bin/khairan`, `bin/steno`, `bin/khairan-app`, the desktop entry), so the
 menu does not show Khairan twice.
 
@@ -978,14 +978,16 @@ protocol, the database schema): [`docs/contracts.md`, Compatibility](docs/contra
 
 ## FAQ
 
-**Why does the installer sign the app on my Mac?** Khairan has no Apple developer account, so the
-app is not notarized and macOS would block a downloaded copy. The installer first checks the
-package (its SHA-256 must be in the release's `SHA256SUMS`, signed with the release key once the
-maintainer checked the package's GitHub artifact attestation), then signs it on your Mac with a
-certificate created once in your keychain ("Khairan Local Signing"), so macOS keeps the
-microphone and system audio permissions across updates (if that certificate cannot be used, it
-signs ad hoc and macOS asks for the permissions again after each update). See [Installation](#installation) and
-[`SECURITY.md`](SECURITY.md).
+**Is the app signed and notarized by Apple?** The published app is, from 2.0.0: it is signed with
+an Apple Developer ID and notarized, and the install script keeps that signature. The script also
+checks the package before installing it (its SHA-256 must be in the release's `SHA256SUMS`, signed
+with the release key once the maintainer checked the package's GitHub artifact attestation).
+
+An app you build from source (`make install`) is not notarized: it is signed on your Mac with a
+certificate created once in your keychain ("Khairan Local Signing"), so macOS keeps the microphone
+and system audio permissions from one build to the next (if that certificate cannot be used, it is
+signed ad hoc and macOS asks for the permissions again after each install). See
+[Installation](#installation) and [`SECURITY.md`](SECURITY.md#signing).
 
 **Does it join the call as a bot?** No. It listens to your computer: your microphone and the
 call app's audio. Nobody in the call sees it, which is why Khairan offers a message to tell the

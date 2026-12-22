@@ -770,8 +770,8 @@ façons, et il ne reste qu'à redémarrer :
   relance `make install`, en basse priorité (`nice`, et la classe disque « idle » sous Linux)
   pour qu'une réunion qui commence pendant la compilation ne soit pas ralentie ;
 - si vous avez installé la version précompilée, il télécharge la nouvelle, vérifie sa
-  signature et l'installe. Sur Mac, l'app est signée à nouveau
-  avec votre identité locale ; sous Linux, `pkexec` demande votre mot de passe.
+  signature et l'installe. Sur Mac, l'app garde sa signature Apple Developer ID et sa
+  notarisation, donc ses autorisations aussi ; sous Linux, `pkexec` demande votre mot de passe.
 
 L'installation peut être automatique (hors réunion). À la main : `git pull && make install`,
 `sh install.sh`, ou `khairan update --install`.
@@ -781,8 +781,8 @@ mises à jour (modifications locales, autre branche, outil de compilation manqua
 Mises à jour propose d'installer la version précompilée à la place, après confirmation
 (`khairan update --install --prebuilt` en ligne de commande). Vous pouvez aussi lancer à tout
 moment la commande d'installation ci-dessus. Les mises à jour suivantes passent ensuite par la
-version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, l'app garde la même
-identité de signature, donc ses autorisations aussi. Sous Linux, le script d'installation retire
+version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, la signature passe de
+votre certificat local à l'Apple Developer ID : macOS peut redemander les autorisations. Sous Linux, le script d'installation retire
 l'ancienne version de `~/.local` (`lib/khairan`, `bin/khairan`, `bin/steno`, `bin/khairan-app`, l'entrée du menu),
 pour que le menu n'affiche pas Khairan en double.
 
@@ -1068,15 +1068,17 @@ protocole du sidecar, schéma de la base) : [`docs/contracts.md`, Compatibility]
 
 ## FAQ
 
-**Pourquoi l'installeur signe-t-il l'app sur mon Mac ?** Khairan n'a pas de compte développeur
-Apple : l'app n'est pas notariée et macOS bloquerait une copie téléchargée. L'installeur vérifie
-d'abord le paquet (son SHA-256 doit figurer dans le `SHA256SUMS` de la release, signé avec la clé
-de publication une fois que le mainteneur a vérifié l'attestation GitHub du paquet), puis le signe
+**L'app est-elle signée et notarisée par Apple ?** L'app publiée l'est, à partir de la 2.0.0 :
+elle est signée avec un Apple Developer ID et notarisée, et le script d'installation garde cette
+signature. Le script vérifie aussi le paquet avant de l'installer (son SHA-256 doit figurer dans le
+`SHA256SUMS` de la release, signé avec la clé de publication une fois que le mainteneur a vérifié
+l'attestation GitHub du paquet).
+
+Une app que vous compilez depuis les sources (`make install`) n'est pas notarisée : elle est signée
 sur votre Mac avec un certificat créé une fois dans votre trousseau (« Khairan Local Signing »),
-pour que macOS garde les autorisations micro et audio système d'une mise à jour à l'autre (si ce
-certificat est inutilisable, il signe « ad hoc » et macOS redemande les autorisations après
-chaque mise à jour). Voir
-[Installation](#installation) et [`SECURITY.md`](SECURITY.md).
+pour que macOS garde les autorisations micro et audio système d'une compilation à l'autre (si ce
+certificat est inutilisable, elle est signée « ad hoc » et macOS redemande les autorisations après
+chaque installation). Voir [Installation](#installation) et [`SECURITY.md`](SECURITY.md#signing).
 
 **Est-ce qu'il rejoint l'appel comme un robot ?** Non. Il écoute votre ordinateur : votre micro
 et le son de l'application d'appel. Personne dans l'appel ne le voit, c'est pourquoi Khairan
