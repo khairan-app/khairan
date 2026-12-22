@@ -50,6 +50,7 @@ impl Session {
                 self.send(if on { SidecarCommand::Pause } else { SidecarCommand::Resume });
                 self.inner.set_live_state(|s| s.state = if on { "paused".into() } else { "listening".into() });
                 self.update_call_end(Instant::now());
+                self.publish_call_end();
             }
             LiveCmd::Mute(on) => {
                 self.mic_muted = on;
@@ -81,6 +82,7 @@ impl Session {
                 self.calls.retain(|(app, _)| s.audio.call_app(app).map(|a| a.enabled).unwrap_or(false));
                 self.publish_call_state();
                 self.update_call_end(Instant::now());
+                self.call_end_setting_changed();
             }
             LiveCmd::RefreshPermissions => {
                 self.send(SidecarCommand::Permissions);

@@ -201,7 +201,8 @@ impl Core {
 
     /// The « Arrêter l’écoute » button of the call-end notice `notice` (#1291): stops listening
     /// only while that notice is the one of the meeting listened to. A stale notice does nothing.
-    pub async fn stop_after_call_end(&self, notice: u64) -> Result<()> {
+    /// Whether listening was stopped: `false` when `notice` is not the current call-end notice.
+    pub async fn stop_after_call_end(&self, notice: u64) -> Result<bool> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         if !self.inner.send_live(LiveCmd::StopCallEnd { notice, reply: tx }) {
             bail!("la session en direct n'est pas démarrée");

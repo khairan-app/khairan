@@ -133,19 +133,31 @@ impl Session {
     }
 
     /// The notification's button: stops listening only while `notice` is the notice of the meeting
-    /// listened to. An older notice, or one for a meeting already ended, does nothing.
-    pub(super) async fn stop_call_end(&mut self, notice: u64) -> Result<()> {
+    /// listened to. An older notice, or one for a meeting already ended, stops nothing and gives
+    /// `false`.
+    pub(super) async fn stop_call_end(&mut self, notice: u64) -> Result<bool> {
         let current =
             self.call_end_notice.as_ref().is_some_and(|n| n.id == notice && self.meeting.as_ref().is_some_and(|m| m.id == n.meeting_id));
         if !current {
             tracing::debug!("notice {notice} is not the current call-end notice: nothing to stop");
-            return Ok(());
+            return Ok(false);
         }
-        self.stop_by_user().await
+        self.stop_by_user().await?;
+        Ok(true)
     }
 
-    fn publish_call_end(&self) {
-        let shown = self.call_end_notice.as_ref().is_some_and(|n| n.shown);
+    /// The setting turned off removes the message. The watch keeps the notice it gave for this call,
+    /// so turned on again it gives no new one.
+    pub(super) fn call_end_setting_changed(&mut self) {
+        if !self.inner.settings().audio.call_end_notice {
+            self.withdraw_call_end_notice();
+        }
+    }
+
+    /// The message shows while the notice stands, the user did not close it, and listening is not
+    /// paused: a paused meeting is not one whose call is over, as far as the screen says.
+    pub(super) fn publish_call_end(&self) {
+        let shown = self.call_end_notice.as_ref().is_some_and(|n| n.shown) && !self.paused;
         self.inner.set_live_state(|s| s.call_ended = shown);
     }
 }

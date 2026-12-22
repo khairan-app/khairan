@@ -62,10 +62,10 @@ pub(crate) enum LiveCmd {
         reply: oneshot::Sender<Result<()>>,
     },
     /// The « Arrêter l’écoute » button of the call-end notice (#1291): stops listening only when
-    /// `notice` is still the notice of the meeting listened to.
+    /// `notice` is still the notice of the meeting listened to. The reply says whether it did.
     StopCallEnd {
         notice: u64,
-        reply: oneshot::Sender<Result<()>>,
+        reply: oneshot::Sender<Result<bool>>,
     },
     /// The user closed the call-end message (#1291): hidden, but its notification still stops.
     DismissCallEnd {

@@ -342,13 +342,13 @@ async fn a_late_click_on_an_old_notice_does_not_stop_another_meeting() {
 
     let (reply, answer) = oneshot::channel();
     session.on_cmd(LiveCmd::StopCallEnd { notice: first, reply }).await;
-    answer.await.unwrap().unwrap();
+    assert!(!answer.await.unwrap().unwrap(), "an old notice stops nothing");
     assert!(core.live_state().meeting.is_some(), "the meeting listened to goes on");
 
     let (reply, answer) = oneshot::channel();
     session.on_cmd(LiveCmd::StopCallEnd { notice: second, reply }).await;
-    answer.await.unwrap().unwrap();
-    assert!(core.live_state().meeting.is_none(), "its own notice stops it");
+    assert!(answer.await.unwrap().unwrap(), "its own notice stops it");
+    assert!(core.live_state().meeting.is_none());
 }
 
 /// Closing the message hides it on the Live screen and the island, but the notification's button
@@ -372,6 +372,62 @@ async fn closing_the_message_keeps_the_notice_for_its_button() {
     session.on_cmd(LiveCmd::StopCallEnd { notice, reply }).await;
     answer.await.unwrap().unwrap();
     assert!(core.live_state().meeting.is_none());
+}
+
+/// Paused after the notice: the message is hidden, shown again on resume since the user did not
+/// close it, and no second notice is given. Its button still stops listening while paused.
+#[tokio::test]
+async fn the_message_is_hidden_while_paused_and_back_on_resume_with_no_second_notice() {
+    let core = core_with(true);
+    let mut events = core.subscribe();
+    let mut session = listening_from_a_call(&core).await;
+    session.on_event(SidecarEvent::Call { active: false, app: "zoom".into(), title: None }).await;
+    session.update_call_end(well_after_the_delay());
+    let notice = one_notice(&mut events);
+    assert!(core.live_state().call_ended);
+
+    session.on_cmd(LiveCmd::Pause(true)).await;
+    assert!(!core.live_state().call_ended, "paused: the message says the call is over, which is not what listening does");
+    assert!(core.live_state().meeting.is_some(), "paused listening goes on");
+
+    session.on_cmd(LiveCmd::Pause(false)).await;
+    assert!(core.live_state().call_ended, "the message is back on resume");
+    session.update_call_end(well_after_the_delay() + CALL_END_DELAY);
+    assert!(notice_ids(&mut events).is_empty(), "no second notice");
+
+    let (reply, answer) = oneshot::channel();
+    session.on_cmd(LiveCmd::Pause(true)).await;
+    session.on_cmd(LiveCmd::StopCallEnd { notice, reply }).await;
+    answer.await.unwrap().unwrap();
+    assert!(core.live_state().meeting.is_none(), "the button stops listening while paused");
+}
+
+/// The setting turned off removes the message; turned on again for the same call, it gives no new
+/// notice.
+#[tokio::test]
+async fn turning_the_setting_off_removes_the_message_and_on_again_gives_no_new_notice() {
+    let core = core_with(true);
+    let mut events = core.subscribe();
+    let mut session = listening_from_a_call(&core).await;
+    session.on_event(SidecarEvent::Call { active: false, app: "zoom".into(), title: None }).await;
+    session.update_call_end(well_after_the_delay());
+    one_notice(&mut events);
+    assert!(core.live_state().call_ended);
+
+    let mut s = core.settings();
+    s.audio.call_end_notice = false;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    assert!(!core.live_state().call_ended, "the message goes with the setting");
+    assert!(core.live_state().meeting.is_some(), "listening goes on");
+
+    let mut s = core.settings();
+    s.audio.call_end_notice = true;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    session.update_call_end(well_after_the_delay() + CALL_END_DELAY);
+    assert!(notice_ids(&mut events).is_empty(), "no new notice for the same call");
+    assert!(!core.live_state().call_ended);
 }
 
 // --- The setting --------------------------------------------------------------------------------
