@@ -8,6 +8,7 @@
   import { insertLink, insertTable, setBlock, toggleMark, type StateCommand } from '../editor/format';
   import type { MemoAssistAction } from '../types';
   import Icon from './Icon.svelte';
+  import Menu, { type MenuItem } from './Menu.svelte';
 
   type DictateControl = {
     state: 'idle' | 'recording' | 'transcribing';
@@ -135,20 +136,29 @@
     }
   }
 
-  type Button = { label: string; key?: string; glyph?: string; icon?: string; command: StateCommand };
+  /** `spill`: in a narrow panel, it waits in the « … » menu (see the overflow menu below). */
+  type Button = { label: string; key?: string; glyph?: string; icon?: string; command: StateCommand; spill?: boolean };
 
   // Labels are read at render: the UI language can change while the app runs.
   const buttons = $derived<Button[]>([
     { label: t('Gras'), key: 'B', glyph: 'B', command: toggleMark('bold') },
     { label: t('Italique'), key: 'I', glyph: 'I', command: toggleMark('italic') },
-    { label: t('Barré'), glyph: 'S', command: toggleMark('strike') },
-    { label: t('Code'), key: 'E', glyph: '<>', command: toggleMark('code') },
+    { label: t('Barré'), glyph: 'S', command: toggleMark('strike'), spill: true },
+    { label: t('Code'), key: 'E', glyph: '<>', command: toggleMark('code'), spill: true },
     { label: t('Lien'), key: 'K', icon: 'link', command: insertLink },
-    { label: t('Liste à puces'), glyph: '•', command: setBlock('bullet') },
-    { label: t('Liste numérotée'), glyph: '', command: setBlock('ordered') },
-    { label: t('Liste de cases'), glyph: '☐', command: setBlock('task') },
-    { label: t('Citation'), glyph: '❝', command: setBlock('quote') },
-    { label: t('Tableau'), glyph: '⊞', command: insertTable },
+    { label: t('Liste à puces'), glyph: '•', command: setBlock('bullet'), spill: true },
+    { label: t('Liste numérotée'), glyph: '', command: setBlock('ordered'), spill: true },
+    { label: t('Liste de cases'), glyph: '☐', command: setBlock('task'), spill: true },
+    { label: t('Citation'), glyph: '❝', command: setBlock('quote'), spill: true },
+    { label: t('Tableau'), glyph: '⊞', command: insertTable, spill: true },
+  ]);
+
+  // The « … » menu of a narrow panel: the commands that do not fit in the line, and the attachment and
+  // the outline, as menu items that run the same commands.
+  const overflow = $derived<MenuItem[]>([
+    ...buttons.filter((b) => b.spill).map((b) => ({ label: b.label, action: () => run(b.command) })),
+    ...(onattach ? [{ label: t('Joindre un fichier'), action: () => onattach?.(), separatorBefore: true }] : []),
+    ...(outline && outline.count > 0 ? [{ label: t('Plan de la note'), action: () => outline?.toggle() }] : []),
   ]);
 
   function run(command: StateCommand) {
@@ -163,6 +173,7 @@
     <button
       type="button"
       class="fbtn"
+      class:spill={b.spill}
       class:bold={b.glyph === 'B'}
       class:italic={b.glyph === 'I'}
       class:strike={b.glyph === 'S'}
@@ -179,7 +190,7 @@
     <span class="fsep" aria-hidden="true"></span>
     <button
       type="button"
-      class="fbtn"
+      class="fbtn spill"
       aria-label={t('Joindre un fichier')}
       title={t('Joindre un fichier')}
       onmousedown={(e) => e.preventDefault()}
@@ -202,7 +213,7 @@
       onclick={dictate.toggle}
     >
       <Icon name={dictate.state === 'recording' ? 'stop' : 'mic'} size={14} />
-      <span>{dictate.state === 'recording' ? t('Arrêter la dictée') : dictate.state === 'transcribing' ? t('Transcription…') : t('Dicter ici')}</span>
+      <span class="flabel">{dictate.state === 'recording' ? t('Arrêter la dictée') : dictate.state === 'transcribing' ? t('Transcription…') : t('Dicter ici')}</span>
     </button>
     {#if dictate.state === 'recording' || dictate.state === 'transcribing'}
       <button
@@ -213,7 +224,7 @@
         title={t('Annuler la dictée')}
         onmousedown={(e) => e.preventDefault()}
         onclick={dictate.cancel}
-      >{t('Annuler')}</button>
+      ><span class="flabel">{t('Annuler')}</span><span class="ficon" aria-hidden="true"><Icon name="x" size={13} /></span></button>
     {/if}
   {/if}
   {#if rewrite}
@@ -230,7 +241,7 @@
       onclick={rewrite.run}
     >
       <Icon name="ask" size={14} />
-      <span>{rewrite.pending ? t('Reformulation…') : t('Reformuler')}</span>
+      <span class="flabel">{rewrite.pending ? t('Reformulation…') : t('Reformuler')}</span>
     </button>
   {/if}
   {#if assist}
@@ -251,7 +262,7 @@
         onclick={() => void toggleAssistMenu()}
       >
         <span aria-hidden="true">✨</span>
-        <span>{assist.pending ? t('Assistant…') : t('Assistant')}</span>
+        <span class="flabel">{assist.pending ? t('Assistant…') : t('Assistant')}</span>
       </button>
       {#if assistOpen}
         <div
@@ -299,7 +310,7 @@
   {#if outline && outline.count > 0}
     <button
       type="button"
-      class="fbtn fdictate"
+      class="fbtn fdictate spill"
       class:active={outline.open}
       aria-expanded={outline.open}
       aria-label={t('Plan de la note')}
@@ -309,9 +320,12 @@
       onclick={outline.toggle}
     >
       <Icon name="sidebar" size={14} />
-      <span>{t('Plan')}</span>
+      <span class="flabel">{t('Plan')}</span>
     </button>
   {/if}
+  <span class="overflow">
+    <Menu icon="dots" items={overflow} title={t('Autres options de mise en forme')} />
+  </span>
 </div>
 
 <svelte:window onclick={onAssistWindowClick} />
@@ -389,4 +403,15 @@
   }
   .assist-item:hover,
   .assist-item:focus-visible { background: var(--hover); outline: none; }
+  .ficon, .overflow { display: none; }
+  /* A narrow panel (the note's, `container: note` in MemoEditor; elsewhere the bar stays as it is): one
+     line. The commands marked `spill` and the attachment and the outline wait in the « … » menu, the
+     labels go, and the icons keep the line (issue #1254). */
+  @container note (max-width: 480px) {
+    .fbar { gap: 1px; padding: 4px 8px; }
+    .fsep, .spill, .flabel { display: none; }
+    .ficon, .overflow { display: inline-flex; }
+    .fbtn { min-width: 26px; padding: 0 5px; }
+    .fdictate { gap: 0; padding: 0 5px; }
+  }
 </style>

@@ -38,7 +38,8 @@ const theme = EditorView.theme({
   },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.6', overflow: 'auto' },
-  '.cm-content': { padding: '16px 28px 32px', caretColor: 'var(--text)' },
+  // The side margin is a variable, so that a narrow panel can narrow it (`--note-pad-x`, MemoEditor).
+  '.cm-content': { padding: '16px var(--note-pad-x, 28px) 32px', caretColor: 'var(--text)' },
   '.cm-line': { padding: '0' },
   '.cm-placeholder': { color: 'var(--text-3)' },
   '.cm-placeholder::before': { content: 'attr(data-placeholder)' },

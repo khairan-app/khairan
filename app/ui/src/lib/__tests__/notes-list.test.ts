@@ -214,7 +214,7 @@ describe('Notes list', () => {
     await open('/notes/2');
     expect(target.querySelector('a.mitem.sel')?.getAttribute('href')).toBe('#/notes/2');
     expect(target.querySelector('.detailpane .empty')).toBeNull();
-    expect(target.querySelector<HTMLInputElement>('input[data-memo-title]')?.value).toBe('Atelier du jeudi');
+    expect(target.querySelector<HTMLTextAreaElement>('textarea[data-memo-title]')?.value).toBe('Atelier du jeudi');
   });
 
   it('reloads once for a burst of steno://memos events', async () => {

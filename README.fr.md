@@ -362,7 +362,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après
   « Aujourd’hui ») garde ce qui n'est pas une réunion : un titre, un texte Markdown enregistré au
   fil de la frappe (et quand vous quittez ou redémarrez Khairan) et mis en forme sur place (aperçu en
-  direct), avec une barre de mise en forme, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des
+  direct), avec une barre de mise en forme (dans un panneau étroit, ses boutons les moins utilisés sont dans un menu « … »), ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des
   listes qui continuent avec Entrée et s'imbriquent avec Tab (un élément numéroté sous celui du
   dessus aussi ; Maj-Tab le ramène), ⌘↵ (Ctrl+Entrée) pour cocher ou décocher la tâche de la ligne
   courante, et un menu `/` (pas dans le code ; son séparateur laisse une ligne vide sous une ligne

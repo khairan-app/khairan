@@ -202,3 +202,42 @@ for (const size of [DEFAULT, MINIMUM]) {
   });
 }
 
+// #1254: the note beside the list is narrow at the minimum size. The title is read whole, the
+// toolbar keeps one line (its less used commands go in a « … » menu, reachable by mouse and keyboard),
+// and the text gets most of the height.
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`note at ${size.width}×${size.height}: the title is read whole and the text gets most of the height (#1254)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/notes/1');
+    const note = page.getByRole('region', { name: 'Détail de la note' });
+    const title = note.getByRole('textbox', { name: 'Titre de la note' });
+    await expect(title).toHaveValue('Pistes pour la réservation de salles');
+    // Not cut: the whole text fits the field, which does not scroll.
+    expect(await title.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    const panel = await box(note);
+    const text = await box(note.getByRole('textbox', { name: 'Texte de la note' }));
+    expect((text.y - panel.y) / panel.height, 'the text starts in the upper part').toBeLessThan(0.4);
+    expect(text.height / panel.height, 'the text takes most of the height').toBeGreaterThan(0.5);
+
+    const bar = note.getByRole('toolbar', { name: 'Mise en forme' });
+    const barBox = await box(bar);
+    for (const b of await bar.getByRole('button').all()) {
+      const bb = await box(b);
+      expect(bb.x >= barBox.x - 1 && bb.x + bb.width <= barBox.x + barBox.width + 1, 'a button inside the toolbar').toBe(true);
+    }
+    if (size === MINIMUM) {
+      expect(barBox.height, 'the toolbar on one line').toBeLessThan(40);
+      expect((await box(title)).height, 'the title wraps onto two lines').toBeGreaterThan(40);
+      const more = bar.getByRole('button', { name: 'Autres options de mise en forme' });
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Liste de cases' }).click();
+      await expect(note.getByRole('textbox', { name: 'Texte de la note' })).toContainText('[ ]');
+      // Keyboard: the menu opens on its first item, and Escape gives the focus back to its button.
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('menuitem', { name: 'Barré' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+    }
+  });
+}
