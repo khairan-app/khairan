@@ -65,9 +65,11 @@
     <h2 id="ctxdlg-title">{mode === 'ended' ? t('Réunion terminée') : t('Contexte du compte rendu')}</h2>
     <p id="ctxdlg-intro" class="muted small intro">{intro}</p>
     <ContextEditor bind:this={editor} {meetingId} compact />
+    {#if mode === 'ended'}
+      <label class="check small dont"><input type="checkbox" bind:checked={dontAsk} /> {t('Ne plus proposer')}</label>
+    {/if}
     <div class="row actions">
       {#if mode === 'ended'}
-        <label class="check small dont"><input type="checkbox" bind:checked={dontAsk} /> {t('Ne plus proposer')}</label>
         <span class="grow"></span>
         {#if resumable}
           <button class="btn ghost" onclick={() => close('resume')} disabled={busy} title={t('Arrêt par erreur ? La même réunion continue.')}>{t('Reprendre l’écoute')}</button>
@@ -101,6 +103,7 @@
   @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
   h2 { font-size: var(--fs-h3); margin-bottom: 6px; }
   .intro { line-height: 1.5; margin-bottom: 14px; }
-  .actions { margin-top: 18px; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .dont { color: var(--text-2); gap: 6px; }
+  .actions { margin-top: 18px; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+  .dont { margin-top: 18px; color: var(--text-2); gap: 6px; }
+  .dont + .actions { margin-top: 12px; }
 </style>
