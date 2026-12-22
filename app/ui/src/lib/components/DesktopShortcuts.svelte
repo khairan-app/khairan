@@ -23,7 +23,7 @@
   const ACTIONS = [
     { flag: '--toggle', label: tk('Démarrer / arrêter l’écoute'), key: 'toggle' },
     { flag: '--aside', label: tk('Aparté (activer / désactiver)'), key: 'aside' },
-    { flag: '--note', label: tk('Note rapide'), key: 'quick_note' },
+    { flag: '--note', label: tk('Demande rapide'), key: 'quick_note' },
     { flag: '--mark', label: tk('Marquer ce moment'), key: 'mark' },
     { flag: '--dictate', label: tk('Dicter une note (démarrer / arrêter)'), key: 'dictate' },
     { flag: '--new-note', label: tk('Nouvelle note'), key: 'new_note' },

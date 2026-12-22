@@ -4728,7 +4728,7 @@ export function createMockBackend(): Backend {
               name: 'Session',
               status: 'warn',
               message: 'Wayland : les raccourcis globaux de Khairan sont indisponibles',
-              fix: 'Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l’écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (note rapide).',
+              fix: 'Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l’écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (demande rapide).',
             },
           ]
         : isWindows

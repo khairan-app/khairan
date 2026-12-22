@@ -81,12 +81,12 @@
   }
 </script>
 
-<SettingsRow label={t('Audio')} hint={t('L’audio n’est jamais en base ; tampon temporaire seulement.')} for="audio-ret">
-    <label class="row small">{t('Conserver l’audio')} <NumberInput id="audio-ret" aria-describedby="audio-ret-desc" class="input num" min={0} max={30} bind:value={settings.privacy.audio_retention_days} /> {t('jours')} <span class="faint">{t('(0 = supprimé après traitement)')}</span></label>
-</SettingsRow>
 <SettingsRow label={t('Réécoute des réunions')} hint={t('Pour réécouter une phrase depuis la transcription. Une seule piste compacte, sans les apartés, qui reste sur cet ordinateur : jamais exportée, partagée ni envoyée à une IA, et jamais pour une réunion confidentielle.')}>
     <label class="check toggle"><span>{t('Conserver l’audio des nouvelles réunions')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.privacy.keep_meeting_audio} /></label>
     <p class="small faint">{t('Modifiable pour chaque réunion. Informez les participants que la réunion est enregistrée et obtenez leur accord. Supprimé avec la réunion et par la durée de conservation des transcriptions.')}</p>
+</SettingsRow>
+<SettingsRow label={t('Fichiers audio temporaires')} hint={t('Fichiers de travail de chaque réunion, lus pour identifier les intervenants et pour la retranscription de fin de réunion. Supprimés une fois le traitement terminé, après le délai réglé. Ils ne se réécoutent pas : pour réécouter une réunion, voir « Conserver l’audio des nouvelles réunions ».')} for="audio-ret">
+    <label class="row small">{t('Supprimer après')} <NumberInput id="audio-ret" aria-describedby="audio-ret-desc" class="input num" min={0} max={30} bind:value={settings.privacy.audio_retention_days} /> {t('jours')} <span class="faint">{t('(0 = dès la fin du traitement)')}</span></label>
 </SettingsRow>
 <SettingsRow label={t('Transcriptions')} hint={t('Les comptes rendus sont conservés.')}>
     <label class="check toggle"><span>{t('Conserver indéfiniment')}</span><input class="switch" type="checkbox" role="switch" checked={keepForever} onchange={(e) => setKeepForever(e.currentTarget.checked)} /></label>

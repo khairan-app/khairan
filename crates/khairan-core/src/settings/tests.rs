@@ -1525,6 +1525,18 @@ fn import_keeps_an_invalid_shortcut() {
 }
 
 #[test]
+fn quick_request_shortcut_is_named_as_a_request() {
+    // #1296: the shortcut that opens the request field of the menu bar panel.
+    let core = core_with(Db::open_in_memory().unwrap());
+    let mut s = core.settings();
+    s.audio.shortcuts.quick_note = "Ctrl+Alt+K".into();
+    s.audio.shortcuts.mark = "Ctrl+Alt+K".into();
+    let err = core.save_settings(s).unwrap_err().to_string();
+    assert_eq!(err, "Ce raccourci est déjà utilisé par « Demande rapide »");
+    assert_eq!(crate::i18n_messages::localize("en", &err), "This shortcut is already used by “Quick request”");
+}
+
+#[test]
 fn duplicate_message_is_translated_with_the_label() {
     let fr = "Ce raccourci est déjà utilisé par « Marquer ce moment »";
     assert_eq!(crate::i18n_messages::localize("en", fr), "This shortcut is already used by “Mark this moment”");
