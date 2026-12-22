@@ -256,6 +256,57 @@ impl Db {
         })
     }
 
+    /// Adds a line to the notepad of a planned meeting right before the line `next` (#1173): an
+    /// outline prepared in advance is not typed from top to bottom, and the notepad's order is its
+    /// lines' times. The new line takes the time of the line above it; when that leaves no room
+    /// (times are stored to the second), it and the lines above move back a second, never forward:
+    /// none may end up after the meeting starts. `None`, and nothing written, when the meeting is no
+    /// longer planned or `next` is not one of its lines.
+    pub(crate) fn insert_note_before(&self, meeting_id: &str, text: &str, next: i64) -> Result<Option<Note>> {
+        let id = self.try_tx(|t| {
+            let status: Option<String> = t.query_row("SELECT status FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?;
+            let Some(status) = status else { anyhow::bail!("réunion introuvable") };
+            if status != "planned" {
+                return Ok(None);
+            }
+            let lines: Vec<(i64, String)> = {
+                let mut st = t.prepare("SELECT id, COALESCE(ts, '') FROM notes WHERE meeting_id=?1 ORDER BY ts, id")?;
+                st.query_map([meeting_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+            };
+            let Some(at) = lines.iter().position(|l| l.0 == next) else { return Ok(None) };
+            let Some(next_at) = khairan_protocol::parse_rfc3339(&lines[at].1) else { return Ok(None) };
+            let instant = |s: &str| khairan_protocol::parse_rfc3339(s).map(|z| z.timestamp());
+            let second = jiff::SignedDuration::from_secs(1);
+            let above = at.checked_sub(1).and_then(|i| lines.get(i));
+            let shared = above.filter(|l| instant(&l.1).is_some_and(|a| a < next_at.timestamp()));
+            let ts = match shared {
+                Some(l) => l.1.clone(),
+                None => khairan_protocol::iso8601(&next_at.checked_sub(second)?),
+            };
+            t.execute(
+                "INSERT INTO notes (meeting_id, ts, text, source, at_s, kind, private) VALUES (?1,?2,?3,'user',NULL,?4,0)",
+                params![meeting_id, ts, text, NOTE_TEXT],
+            )?;
+            let id = t.last_insert_rowid();
+            // The lines above, from the nearest one, until one is already in order.
+            let mut below = (ts, id);
+            for (line, line_ts) in lines[..at].iter().rev() {
+                let Some(low) = khairan_protocol::parse_rfc3339(&below.0) else { break };
+                if instant(line_ts).is_none_or(|a| (a, *line) < (low.timestamp(), below.1)) {
+                    break;
+                }
+                let moved = if *line < below.1 { below.0.clone() } else { khairan_protocol::iso8601(&low.checked_sub(second)?) };
+                t.execute("UPDATE notes SET ts=?2 WHERE id=?1", params![line, moved])?;
+                below = (moved, *line);
+            }
+            Ok(Some(id))
+        })?;
+        match id {
+            Some(id) => Ok(self.notes(meeting_id)?.into_iter().find(|n| n.id == id)),
+            None => Ok(None),
+        }
+    }
+
     pub fn update_note(&self, id: i64, text: &str) -> Result<()> {
         self.with(|c| c.execute("UPDATE notes SET text=?2 WHERE id=?1", params![id, text]))?;
         Ok(())

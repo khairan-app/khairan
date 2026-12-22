@@ -149,6 +149,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   accounts, or `.ics` files and URLs), invited participants to name the speakers, and
   AI-guided preparation (a few questions, then a written context). Starting to listen at the
   planned time picks up the prepared meeting.
+- **Notes before a meeting**: write what you want to say, ask or check on the page of a planned
+  meeting ("Prepare" on Today or in Meetings opens straight on them). When listening starts, they
+  are the first lines of its notepad, marked "before", and the summary says what came of each one.
+  A meeting you never listen to keeps them. "Attach to a planned meeting…", in the menu of a note,
+  cites that note at the top. Writing notes never starts listening.
 - **Projects**: group meetings by hand (a weekly committee, a client follow-up…) and find their
   meetings, summaries, pending actions and decisions in one place. Each project has a base
   context (text and reference documents) and a summary format used for each of its meetings;

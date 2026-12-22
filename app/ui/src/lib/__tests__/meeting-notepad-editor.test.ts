@@ -12,6 +12,7 @@ import {
   buildNotepadDoc,
   createNotepadLinesField,
   hasCreatableText,
+  isBeforeMeeting,
   notepadDecorations,
   notepadUndoExtension,
 } from '../editor/meetingNotepad';
@@ -29,13 +30,18 @@ const note = (id: number, text: string, extra: Partial<Note> = {}): Note => ({
   ...extra,
 });
 
-function setup(initial: Note[], mode: 'live' | 'meeting' = 'meeting', onNotesMutated?: (notes: Note[]) => void) {
+function setup(
+  initial: Note[],
+  mode: 'live' | 'meeting' = 'meeting',
+  onNotesMutated?: (notes: Note[]) => void,
+  when: { planned?: boolean; startedAt?: string } = {},
+) {
   const parent = document.createElement('div');
   document.body.appendChild(parent);
   const { doc, metas } = buildNotepadDoc(initial, initial.length > 0);
   const field = createNotepadLinesField(metas);
   const calls = {
-    addNote: vi.fn(async (_m: string, text: string) => note(100, text)),
+    addNote: vi.fn(async (_m: string, text: string, _before?: number) => note(100, text)),
     updateNote: vi.fn(async (_id: number, _text: string) => null),
     deleteNote: vi.fn(async (_id: number) => null),
     restoreNote: vi.fn(async (_m: string, n: Pick<Note, 'text' | 'ts' | 'at_s' | 'kind' | 'private' | 'source'>) => ({
@@ -61,6 +67,8 @@ function setup(initial: Note[], mode: 'live' | 'meeting' = 'meeting', onNotesMut
       notepadUndoExtension(field),
       notepadDecorations({
         mode,
+        planned: when.planned,
+        startedAt: () => when.startedAt ?? null,
         field,
         placeholder: 'Ajouter une note…',
         isConfidential: () => false,
@@ -75,6 +83,7 @@ function setup(initial: Note[], mode: 'live' | 'meeting' = 'meeting', onNotesMut
     api: calls,
     onError: () => {},
     onNotesMutated,
+    planned: () => when.planned ?? false,
     saveDelayMs: 50,
   });
   return {
@@ -90,6 +99,62 @@ function setup(initial: Note[], mode: 'live' | 'meeting' = 'meeting', onNotesMut
     },
   };
 }
+
+describe('notes written before the meeting (#1173)', () => {
+  const START = '2026-11-24T10:00:00+01:00';
+  const prepared = (id: number, text: string, ts = '2026-11-23T18:30:00+01:00') => note(id, text, { ts, at_s: null });
+  const gutter = (root: HTMLElement) => [...root.querySelectorAll('.cm-np-gutter')].map((e) => e.textContent);
+
+  for (const mode of ['live', 'meeting'] as const) {
+    it(`say « avant » instead of a time, and lead nowhere (${mode})`, () => {
+      const ctx = setup([prepared(1, 'Demander le devis'), note(2, 'Devis vendredi')], mode, undefined, { startedAt: START });
+      try {
+        expect(gutter(ctx.parent)[0]).toBe('avant');
+        expect(gutter(ctx.parent)[1]).toMatch(/^10:05/);
+        const [first] = ctx.parent.querySelectorAll('.cm-np-gutter');
+        expect(first.querySelector('button, time')).toBeNull();
+        expect(first.querySelector<HTMLElement>('.cm-np-before')?.title).toBe('Écrite avant la réunion');
+      } finally {
+        ctx.cleanup();
+      }
+    });
+  }
+
+  it('is decided by the real start, whatever the offset; a note added afterwards keeps its time', () => {
+    expect(isBeforeMeeting({ ts: '2026-11-24T08:59:59Z', at_s: null }, START)).toBe(true);
+    expect(isBeforeMeeting({ ts: START, at_s: null }, START)).toBe(true);
+    expect(isBeforeMeeting({ ts: START, at_s: 0 }, START)).toBe(false);
+    expect(isBeforeMeeting({ ts: '2026-11-24T09:00:01Z', at_s: null }, START)).toBe(false);
+    expect(isBeforeMeeting({ ts: null, at_s: null }, START)).toBe(false);
+    expect(isBeforeMeeting({ ts: START, at_s: null }, null)).toBe(false);
+  });
+
+  it('a planned meeting shows no time, and a line typed between two others names the one below', async () => {
+    const ctx = setup([prepared(1, '# Budget'), prepared(2, '# Équipe')], 'meeting', undefined, { planned: true, startedAt: START });
+    try {
+      expect(ctx.parent.querySelector('.cm-np-gutters')).toBeNull();
+      const end = ctx.view.state.doc.line(1).to;
+      ctx.view.dispatch({ changes: { from: end, insert: '\n- devis' } });
+      await vi.waitFor(() => expect(ctx.calls.addNote).toHaveBeenCalledWith(ID, '- devis', 2));
+      // At the end: no line below.
+      ctx.calls.addNote.mockImplementationOnce(async (_m, text) => prepared(101, text));
+      ctx.view.dispatch({ changes: { from: ctx.view.state.doc.length, insert: '- arrivée' } });
+      await vi.waitFor(() => expect(ctx.calls.addNote).toHaveBeenLastCalledWith(ID, '- arrivée'));
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it('once the meeting has started, a line’s place is its time', async () => {
+    const ctx = setup([note(1, '# Budget'), note(2, '# Équipe')], 'live', undefined, { startedAt: START });
+    try {
+      ctx.view.dispatch({ changes: { from: ctx.view.state.doc.line(1).to, insert: '\n- devis' } });
+      await vi.waitFor(() => expect(ctx.calls.addNote).toHaveBeenCalledWith(ID, '- devis'));
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
 
 describe('meeting notepad editor (#1100)', () => {
   it('treats --- under a line as a horizontal rule, never a setext heading', () => {

@@ -916,8 +916,12 @@ fn system_samples() -> Value {
     let draft = TemplateDraft { name: "Démo".into(), instructions: "Trois points".into() };
     let participant =
         |full: bool| Participant { name: "Sacha".into(), email: full.then(|| "sacha@example.com".into()), source: "manual".into() };
-    let upcoming =
-        |full: bool| Upcoming { planned: list(full, meeting(true)), events: list(full, upcoming_event(true)), calendar: "granted".into() };
+    let upcoming = |full: bool| Upcoming {
+        planned: list(full, meeting(true)),
+        with_notes: list(full, "m1".to_string()),
+        events: list(full, upcoming_event(true)),
+        calendar: "granted".into(),
+    };
     let capabilities =
         AgentCapabilities { local_only: false, agent_features: true, local_summary: false, confidential_summary: true, local_ready: true };
     json!({

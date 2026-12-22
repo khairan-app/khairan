@@ -31,6 +31,8 @@
     confidential = false,
     aside = false,
     mode,
+    planned = false,
+    startedAt = null,
     notes,
     reloadOnMount = false,
     label,
@@ -44,6 +46,10 @@
     confidential?: boolean;
     aside?: boolean;
     mode: 'live' | 'meeting';
+    /** The meeting is planned (#1173): its lines show no time and keep the place they are typed at. */
+    planned?: boolean;
+    /** The meeting's start: the lines written before it say so instead of a time. */
+    startedAt?: string | null;
     /** The notes the editor starts from (when shown, or for another meeting). Later changes of this prop are not read: the editor reads the core again on `steno://notes` (or `reload()`). */
     notes: Note[];
     /** Reads the notes again right after showing them (the copy given may be older than the core's). */
@@ -107,6 +113,8 @@
         notepadUndoExtension(linesField),
         notepadDecorations({
           mode,
+          planned: untrack(() => planned),
+          startedAt: () => startedAt,
           field: linesField,
           placeholder: untrack(() => placeholder),
           isConfidential: () => confidential,
@@ -125,11 +133,12 @@
       meetingId: () => meetingId,
       field: linesField,
       api: {
-        addNote: (mId, text) => api.addNote(mId, text),
+        addNote: (...args) => api.addNote(...args),
         updateNote: (nId, text) => api.updateNote(nId, text),
         deleteNote: (nId) => api.deleteNote(nId),
         restoreNote: (mId, n) => api.restoreNote(mId, n),
       },
+      planned: () => planned,
       loadNotes: async (mId) => (await api.getMeeting(mId))?.notes ?? null,
       onError: toastError,
       onOrphaned: () => toast(t('La note que vous modifiiez a été supprimée ailleurs. Votre texte a été conservé dans l’éditeur.')),

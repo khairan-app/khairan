@@ -54,6 +54,14 @@ export type LineMeta = {
   emptiedSnapshot?: NoteSnapshot;
 };
 
+/**
+ * A line written before its meeting was listened to (#1173): it has no place on the transcript and
+ * is older than the start. As the core's `Note::is_before`. A planned meeting shows no time at all.
+ */
+export function isBeforeMeeting(line: Pick<LineMeta, 'ts' | 'at_s'>, startedAt: string | null): boolean {
+  return line.at_s === null && !!line.ts && !!startedAt && Date.parse(line.ts) <= Date.parse(startedAt);
+}
+
 let nextKey = 1;
 export function blankMeta(): LineMeta {
   return { key: nextKey++, id: null, ts: null, at_s: null, kind: 'text', private: false, source: 'user' };
@@ -411,6 +419,7 @@ class NotepadGutterMarker extends GutterMarker {
     readonly kind: 'text' | 'mark',
     readonly priv: boolean,
     readonly source: string,
+    readonly before: boolean,
     readonly onOpenTranscript?: (ts: string, el: HTMLElement) => void,
   ) {
     super();
@@ -422,14 +431,22 @@ class NotepadGutterMarker extends GutterMarker {
       this.ts === other.ts &&
       this.kind === other.kind &&
       this.priv === other.priv &&
-      this.source === other.source
+      this.source === other.source &&
+      this.before === other.before
     );
   }
 
   toDOM(): HTMLElement {
     const wrap = document.createElement('span');
     wrap.className = 'cm-np-gutter';
-    if (this.ts) {
+    if (this.before) {
+      // Nothing was said yet: neither a time nor a way to the transcript.
+      const el = document.createElement('span');
+      el.className = 'cm-np-before';
+      el.textContent = t('avant');
+      el.title = t('Écrite avant la réunion');
+      wrap.appendChild(el);
+    } else if (this.ts) {
       if (this.mode === 'meeting' && this.onOpenTranscript) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -534,6 +551,10 @@ class ExtractButtonWidget extends WidgetType {
 
 export type NotepadDecorationOptions = {
   mode: 'live' | 'meeting';
+  /** The meeting is planned: no line has a time to show yet. */
+  planned?: boolean;
+  /** When the meeting started: a line older than that says « avant ». */
+  startedAt?: () => string | null;
   field: StateField<LineMeta[]>;
   placeholder: string;
   isConfidential: () => boolean;
@@ -553,7 +574,8 @@ export function notepadDecorations(opts: NotepadDecorationOptions): Extension {
       const meta = metas[ln - 1];
       if (!meta || meta.continuation) return null;
       if (!meta.ts && meta.kind !== 'mark' && !meta.private) return null;
-      return new NotepadGutterMarker(opts.mode, meta.ts, meta.kind, meta.private, meta.source, opts.onOpenTranscript);
+      const before = isBeforeMeeting(meta, opts.startedAt?.() ?? null);
+      return new NotepadGutterMarker(opts.mode, meta.ts, meta.kind, meta.private, meta.source, before, opts.onOpenTranscript);
     },
     lineMarkerChange: (u) => u.docChanged || u.startState.field(opts.field) !== u.state.field(opts.field),
   });
@@ -664,7 +686,7 @@ export function notepadDecorations(opts: NotepadDecorationOptions): Extension {
   });
 
   return [
-    lineGutter,
+    ...(opts.planned ? [] : [lineGutter]),
     plugin,
     theme,
     ...(opts.placeholder ? [EditorView.contentAttributes.of({ 'aria-placeholder': opts.placeholder })] : []),
@@ -683,7 +705,8 @@ export function hasCreatableText(text: string): boolean {
 }
 
 export type NotepadApi = {
-  addNote(meetingId: string, text: string): Promise<Note>;
+  /** `before`: the stored line the new one goes right above, in a planned meeting's notepad. */
+  addNote(meetingId: string, text: string, before?: number): Promise<Note>;
   updateNote(id: number, text: string): Promise<null>;
   deleteNote(id: number): Promise<null>;
   restoreNote(meetingId: string, n: Pick<Note, 'text' | 'ts' | 'at_s' | 'kind' | 'private' | 'source'>): Promise<Note>;
@@ -696,6 +719,11 @@ export type NotepadSyncOptions = {
   onError: (err: unknown) => void;
   onOrphaned?: () => void;
   onNotesMutated?: (notes: Note[]) => void;
+  /**
+   * The meeting is planned (#1173): a line typed between two others keeps its place there. While
+   * listening and after, a line's place is its time.
+   */
+  planned?: () => boolean;
   /** Reads the meeting's notes from the core; needed by `requestReload` (`steno://notes`). */
   loadNotes?: (meetingId: string) => Promise<Note[] | null>;
   saveDelayMs?: number;
@@ -874,7 +902,7 @@ export class NotepadSync {
       try {
         const created = snap
           ? await this.opts.api.restoreNote(meetingId, { text, ...snap, private: snap.private || meta.private })
-          : await this.opts.api.addNote(meetingId, text);
+          : await this.addLine(meetingId, text, metas, idx);
         this.touched.set(created.id, ++this.writeSeq);
         if (this.destroyed || this.opts.meetingId() !== meetingId) {
           this.inFlightKeys.delete(key);
@@ -887,6 +915,12 @@ export class NotepadSync {
         this.opts.onError(err);
       }
     });
+  }
+
+  /** `add_note`, above the next stored line when the meeting is planned (see `planned`). */
+  private addLine(meetingId: string, text: string, metas: readonly LineMeta[], idx: number): Promise<Note> {
+    const next = this.opts.planned?.() ? metas.slice(idx + 1).find((m) => m.id !== null && !this.pendingDeletes.has(m.id)) : undefined;
+    return next?.id == null ? this.opts.api.addNote(meetingId, text) : this.opts.api.addNote(meetingId, text, next.id);
   }
 
   /** Binds the notes the core created to their lines, in one transaction. */

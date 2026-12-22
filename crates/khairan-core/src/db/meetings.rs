@@ -453,6 +453,18 @@ impl Db {
         })
     }
 
+    /// Ids of the planned meetings whose notepad holds something (#1173).
+    pub(crate) fn planned_with_notes(&self) -> Result<Vec<String>> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT m.id FROM meetings m WHERE m.status='planned' \
+                 AND EXISTS (SELECT 1 FROM notes n WHERE n.meeting_id = m.id AND trim(COALESCE(n.text, '')) <> '') ORDER BY m.id",
+            )?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            rows.collect()
+        })
+    }
+
     /// Réunion prévue à reprendre maintenant : heure prévue entre `before` avant et `after`
     /// après `now`, la plus proche.
     ///

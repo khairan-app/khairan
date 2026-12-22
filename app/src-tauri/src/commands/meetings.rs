@@ -171,16 +171,34 @@ pub(crate) fn rename_speaker(
     st.core.db().rename_speaker(&meeting_id, &label, &display_name).map_err(er)
 }
 
-/// The island's quick-add line (macOS) adds to the live meeting only.
+/// The island's quick-add line (macOS) adds to the live meeting only. `before`: a line of a planned
+/// meeting's notepad, see [`khairan_core::Core::add_note_before`].
 #[tauri::command(async)]
-pub(crate) fn add_note(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, text: String) -> R<Note> {
+pub(crate) fn add_note(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    text: String,
+    before: Option<i64>,
+) -> R<Note> {
     if window.label() != "main" {
         let live = st.core.db().live_meeting().map_err(er)?.map(|m| m.id);
         if live.as_deref() != Some(meeting_id.as_str()) {
             return Err(e("commande réservée à la fenêtre principale de Khairan"));
         }
     }
-    st.core.add_note(&meeting_id, &text).map_err(er)
+    match before {
+        Some(next) => st.core.add_note_before(&meeting_id, &text, next),
+        None => st.core.add_note(&meeting_id, &text),
+    }
+    .map_err(er)
+}
+
+/// « Associer à une réunion prévue… » (#1173).
+#[tauri::command(async)]
+pub(crate) fn attach_memo_to_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, meeting_id: String) -> R<Note> {
+    main_window_only(&window)?;
+    st.core.attach_memo_to_meeting(id, &meeting_id).map_err(er)
 }
 
 /// "Mark this moment": from the main window (Live screen) or the island, always the meeting being

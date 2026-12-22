@@ -26,6 +26,8 @@
   let now = $state(new Date());
   let meetings = $state<MeetingSummary[]>([]);
   let planned = $state<Meeting[]>([]);
+  /** The planned meetings that have notes (#1173). */
+  let withNotes = $state.raw<Set<string>>(new Set());
   let events = $state<UpcomingEvent[]>([]);
   // Summaries (no body), replaced whole, never mutated.
   let dayMemos = $state.raw<MemoSummary[]>([]);
@@ -67,6 +69,7 @@
     if (m.status === 'fulfilled') meetings = m.value;
     if (up.status === 'fulfilled') {
       planned = up.value.planned;
+      withNotes = new Set(up.value.with_notes);
       events = up.value.events;
     }
     if (actions.status === 'fulfilled') openActions = actions.value.slice(0, RAIL_ITEMS);
@@ -194,7 +197,7 @@
   async function prepareEvent(e: UpcomingEvent) {
     try {
       const m = await api.planMeeting(e.title, e.start, e.id);
-      navigate(`/meetings/${m.id}`);
+      navigate(`/meetings/${m.id}?focus=notes`);
     } catch (err) {
       toastError(err);
     }
@@ -247,6 +250,7 @@
     {:else if i.kind === 'planned'}
       <span class="ti ellipsis">{i.meeting.title ?? t('Réunion sans titre')}</span>
       <span class="sub"><span class="pill acc"><Icon name="calendar" size={11} /> {Date.parse(i.meeting.started_at) < now.getTime() ? t('Prévue, non démarrée') : t('Prévue')}</span>
+        {#if withNotes.has(i.meeting.id)}<span class="pill"><Icon name="notes" size={11} /> {t('Notes')}</span>{/if}
         {#if i.meeting.confidential}<span class="pill"><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}</span>
     {:else if i.kind === 'event'}
       <span class="ti ellipsis">{i.event.title}</span>
@@ -304,7 +308,7 @@
               </li>
             {:else}
               <li class="ev" class:note={i.kind === 'memo'}>
-                <a class="evlink" href={href(i.kind === 'memo' ? `/notes/${i.memo.id}` : i.kind === 'meeting' ? meetingHref(i.meeting) : `/meetings/${i.meeting.id}`)}>
+                <a class="evlink" href={href(i.kind === 'memo' ? `/notes/${i.memo.id}` : i.kind === 'meeting' ? meetingHref(i.meeting) : `/meetings/${i.meeting.id}?focus=notes`)}>
                   {@render itemBody(i)}
                 </a>
               </li>

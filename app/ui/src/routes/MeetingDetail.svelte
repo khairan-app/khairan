@@ -390,7 +390,9 @@
       </header>
 
       {#if m.status === 'planned'}
-        <PlannedPanel {detail} />
+        {#key m.id}
+          <PlannedPanel {detail} focusNotes={router.route.query.focus === 'notes'} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
+        {/key}
       {:else}
         <section id="notes" class="sec" aria-labelledby="notes-title">
           <h2 id="notes-title" class="sec-h">{t('Mes notes')}</h2>

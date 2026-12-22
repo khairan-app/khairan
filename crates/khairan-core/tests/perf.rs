@@ -1337,3 +1337,24 @@ fn a_note_typed_for_an_hour_keeps_its_history() {
     let text = best_of("the text of a version of 500 KB", 50, 3, || core.memo_version(id, versions[49].id).unwrap().body);
     assert!(text.len() > 500_000);
 }
+
+/// 2,000 lines prepared for one planned meeting, all within a few seconds (a long paste), then lines
+/// typed in the middle and on top (#1173): the worst case, every line above may have to move.
+#[test]
+#[ignore]
+fn a_line_typed_in_the_middle_of_two_thousand_prepared_ones() {
+    use khairan_core::core::{Core, CoreOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let id = core.plan_meeting("Comité Cygne", "2030-01-08T10:00:00+01:00", None).unwrap().id;
+    let ids: Vec<i64> = (0..2_000).map(|n| core.add_note(&id, &format!("- point {n}")).unwrap().id).collect();
+    best_of("line typed in the middle of 2,000 prepared ones", 60, 5, || {
+        core.add_note_before(&id, "- ajout", ids[1_000]).unwrap();
+    });
+    best_of("line typed above 2,000 prepared ones", 60, 5, || {
+        core.add_note_before(&id, "- ajout", ids[0]).unwrap();
+    });
+    let notes = core.db().notes(&id).unwrap();
+    assert_eq!(notes.len(), 2_010);
+    assert_eq!(notes.iter().filter(|n| n.text != "- ajout").map(|n| n.id).collect::<Vec<_>>(), ids);
+}

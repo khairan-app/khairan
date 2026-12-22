@@ -539,6 +539,25 @@ export function createMockBackend(): Backend {
   setInterval(levelTimer, 250);
 
   /** Like the core (`add_live_note`): placed on the transcript and private during an aside when the meeting is being listened to. */
+  /** As the core's `insert_note_before`: right above `next`, the lines above moving back a second when needed. */
+  function noteBefore(store: MeetingStore, text: string, next: number): Note | null {
+    const at = store.notes.findIndex((x) => x.id === next);
+    if (store.meeting.status !== 'planned' || at < 0) return null;
+    const n: Note = { id: nextIds.note(), meeting_id: store.meeting.id, ts: '', text, source: 'user', at_s: null, kind: 'text', private: false };
+    const ms = (x: Note) => Date.parse(x.ts);
+    const above = store.notes[at - 1];
+    n.ts = above && ms(above) < ms(store.notes[at]) ? above.ts : iso(new Date(ms(store.notes[at]) - 1000));
+    let below = n;
+    for (let i = at - 1; i >= 0; i--) {
+      const x = store.notes[i];
+      if (ms(x) < ms(below) || (ms(x) === ms(below) && x.id < below.id)) break;
+      x.ts = x.id < below.id ? below.ts : iso(new Date(ms(below) - 1000));
+      below = x;
+    }
+    store.notes.splice(at, 0, n);
+    emit('steno://notes', { meeting_id: store.meeting.id });
+    return n;
+  }
   function liveNote(store: MeetingStore, text: string, kind: Note['kind']): Note {
     const listening = store.meeting.status === 'live';
     const at = listening ? Math.round((Date.now() - new Date(store.meeting.started_at).getTime()) / 100) / 10 : null;
@@ -2615,6 +2634,17 @@ export function createMockBackend(): Backend {
       }
       return clone(m);
     },
+    attach_memo_to_meeting: (a) => {
+      const memo = findMemo(a.id);
+      const s = find(String(a.meetingId));
+      if (s.meeting.status !== 'planned') throw 'Cette réunion n’est pas une réunion prévue.';
+      const address = `(steno:note/${memo.id})`;
+      const cited = s.notes.find((x) => x.text.includes(address));
+      if (cited) return clone(cited);
+      const title = memo.title.trim() || memoTextLines(memo.body)[0] || 'Note sans titre';
+      const text = `[${title.slice(0, 200).replace(/[\\[\]]/g, '\\$&')}]${address}`;
+      return clone((s.notes.length ? noteBefore(s, text, s.notes[0].id) : null) ?? liveNote(s, text, 'text'));
+    },
     duplicate_memo: (a) => {
       const src = findMemo(a.id);
       // As the core: a note of an archived project is not copied into it.
@@ -3535,8 +3565,7 @@ export function createMockBackend(): Backend {
       const s = find(a.meetingId as string);
       const text = String(a.text).trim();
       if (!text) throw 'La note est vide.';
-      const n = liveNote(s, text, 'text');
-      return clone(n);
+      return clone((typeof a.before === 'number' ? noteBefore(s, text, a.before) : null) ?? liveNote(s, text, 'text'));
     },
     mark_moment: (a) => {
       const s = a.meetingId ? find(a.meetingId as string) : liveStore();
@@ -4793,6 +4822,7 @@ export function createMockBackend(): Backend {
     },
     upcoming: () => ({
       planned: planned(),
+      with_notes: meetings.filter((x) => x.meeting.status === 'planned' && x.notes.some((n) => n.text.trim())).map((x) => x.meeting.id),
       // Like the core (`planning.rs`): the events that overlap the coming hours, under way included.
       events: permissions.calendar === 'granted' ? calendarEvents().filter((e) => Date.parse(e.end) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
       calendar: permissions.calendar,

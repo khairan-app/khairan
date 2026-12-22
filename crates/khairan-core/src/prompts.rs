@@ -124,12 +124,17 @@ fn title_of(m: &Meeting, default: &str) -> String {
 
 /// The user's notepad, as typed: headings and list items keep the user's outline, each line ends
 /// with its time on the transcript (`(mm:ss)`, the transcript's format) when it was written while
-/// listening, and a marked moment reads `⏱ (mm:ss) moment marqué`. Notes typed during an aside are
-/// left out whoever the caller is.
-fn notes_block(notes: &[Note]) -> String {
+/// listening or with `(avant la réunion)` when it was prepared for `meeting` (#1173), and a marked
+/// moment reads `⏱ (mm:ss) moment marqué`. Notes typed during an aside are left out whoever the
+/// caller is.
+fn notes_block(notes: &[Note], meeting: Option<&Meeting>) -> String {
     let mut lines = vec![];
     for n in notes.iter().filter(|n| !n.private) {
-        let at = n.at_s.map(|t| format!(" ({})", clock(Some(t)))).unwrap_or_default();
+        let at = match n.at_s {
+            Some(t) => format!(" ({})", clock(Some(t))),
+            None if meeting.is_some_and(|m| n.is_before(m)) => " (avant la réunion)".into(),
+            None => String::new(),
+        };
         let text = sanitize_block(n.text.trim(), 5_000);
         if n.is_mark() {
             let label = if text.is_empty() { String::new() } else { format!(" : {}", text.replace('\n', " ")) };
@@ -265,7 +270,7 @@ pub(crate) fn live_request(
         procedure = crate::instructions::marker("recherche-croisee"),
         sources = sources.describe(),
         context = fenced(if context.trim().is_empty() { "(rien)" } else { context }),
-        notes = notes_block(notes),
+        notes = notes_block(notes, meeting),
     )
 }
 
@@ -316,7 +321,7 @@ pub(crate) fn recap(meeting: &Meeting, transcript: &str, notes: &[Note]) -> Stri
         title_of(meeting, "sans titre"),
         crate::instructions::marker("note"),
         fenced(if transcript.trim().is_empty() { "(vide)" } else { transcript }),
-        notes_block(notes)
+        notes_block(notes, Some(meeting))
     )
 }
 
@@ -549,6 +554,13 @@ pub(crate) fn report(meeting: &Meeting, date: &str, transcript: &str, notes: &[N
              les phrases dites juste avant, en une ligne `> [mm:ss] Intervenant : …`. Une note sans heure a été ajoutée \
              après la réunion : rattache-la au passage qui en parle, s'il y en a un.",
         );
+        if notes.iter().any(|n| !n.private && n.is_before(meeting)) {
+            guidance.push_str(
+                " Une note suivie de `(avant la réunion)` a été préparée avant : elle dit ce que l'utilisateur voulait \
+                 aborder, pas ce qui a été dit. Dans « Mes notes », fais-la suivre du passage qui y répond, ou de \
+                 « — pas abordé » si la réunion n'en a pas parlé ; n'en tire ni décision ni action à elle seule.",
+            );
+        }
     }
     let carried = ctx.carried.as_ref().filter(|c| !c.is_empty());
     if carried.is_some_and(Carried::has_open_items) {
@@ -594,7 +606,7 @@ pub(crate) fn report(meeting: &Meeting, date: &str, transcript: &str, notes: &[N
         procedure = crate::instructions::marker("compte-rendu"),
         title = title_of(meeting, "Réunion"),
         transcript = fenced(if transcript.trim().is_empty() { "(vide)" } else { transcript }),
-        notes = notes_block(notes),
+        notes = notes_block(notes, Some(meeting)),
         reqs = if reqs.is_empty() { "(aucune)\n".into() } else { format!("{}\n", fenced(reqs.trim_end())) },
     )
 }

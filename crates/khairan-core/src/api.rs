@@ -54,6 +54,7 @@ pub const COMMANDS: &[&str] = &[
     "set_memo_tags",
     "set_memo_pinned",
     "duplicate_memo",
+    "attach_memo_to_meeting",
     "move_memo",
     "move_memos",
     "list_memo_folders",
@@ -628,7 +629,15 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(blocking(move || c.delete_meetings(&ids)).await?.map_err(e)?)
         }
         "rename_speaker" => ok(db.rename_speaker(&a.s("meetingId")?, &a.s("label")?, &a.s("displayName")?).map_err(e)?),
-        "add_note" => ok(core.add_note(&a.s("meetingId")?, &a.s("text")?).map_err(e)?),
+        "add_note" => {
+            let (meeting_id, text) = (a.s("meetingId")?, a.s("text")?);
+            ok(match a.opt::<i64>("before")? {
+                Some(next) => core.add_note_before(&meeting_id, &text, next),
+                None => core.add_note(&meeting_id, &text),
+            }
+            .map_err(e)?)
+        }
+        "attach_memo_to_meeting" => ok(core.attach_memo_to_meeting(a.get("id")?, &a.s("meetingId")?).map_err(e)?),
         "update_note" => ok(core.update_note(a.get("id")?, &a.s("text")?).map_err(e)?),
         "delete_note" => ok(core.delete_note(a.get("id")?).map_err(e)?),
         "restore_note" => ok(core

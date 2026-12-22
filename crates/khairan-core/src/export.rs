@@ -480,7 +480,7 @@ fn markdown_with(
         }
     }
     let names = export_names(&d.speakers, segs, lang);
-    out.push_str(&notes_markdown(&db.public_notes(&d.meeting.id, lang)?, segs, &names, lang));
+    out.push_str(&notes_markdown(&db.public_notes(&d.meeting.id, lang)?, &d.meeting, segs, &names, lang));
     if !segs.is_empty() {
         out.push_str(&transcript_markdown(segs, &db.chapters(&d.meeting.id)?, &names, lang));
     }
@@ -526,14 +526,25 @@ const PASSAGE_BEFORE_S: f64 = 30.0;
 const PASSAGE_SENTENCES: usize = 2;
 
 /// The user's notes as typed (asides left out by the caller), each followed by the passage of the
-/// transcript it relates to. Their headings go two levels down, under the section's.
-fn notes_markdown(notes: &[crate::model::Note], segs: &[Segment], names: &HashMap<String, String>, lang: &str) -> String {
+/// transcript it relates to; those written before `meeting` say so (#1173). Their headings go two
+/// levels down, under the section's.
+fn notes_markdown(
+    notes: &[crate::model::Note],
+    meeting: &crate::model::Meeting,
+    segs: &[Segment],
+    names: &HashMap<String, String>,
+    lang: &str,
+) -> String {
     if notes.is_empty() {
         return String::new();
     }
     let mut out = format!("\n## {}\n\n", crate::i18n::tr(lang, "Notes prises pendant la réunion", "Notes taken during the meeting"));
     for n in notes {
-        let at = n.at_s.map(|t| format!(" ({})", crate::prompts::clock(Some(t)))).unwrap_or_default();
+        let at = match n.at_s {
+            Some(t) => format!(" ({})", crate::prompts::clock(Some(t))),
+            None if n.is_before(meeting) => format!(" ({})", crate::i18n::tr(lang, "avant la réunion", "before the meeting")),
+            None => String::new(),
+        };
         if n.is_mark() {
             let label = n.text.trim().replace('\n', " ");
             let mark = crate::i18n::tr(lang, "Moment marqué", "Marked moment");

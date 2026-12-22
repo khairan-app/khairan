@@ -626,6 +626,7 @@ pub fn run() {
             commands::set_memo_tags,
             commands::set_memo_pinned,
             commands::duplicate_memo,
+            commands::attach_memo_to_meeting,
             commands::move_memo,
             commands::move_memos,
             commands::list_memo_folders,
