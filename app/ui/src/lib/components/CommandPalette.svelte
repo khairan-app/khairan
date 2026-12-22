@@ -128,7 +128,7 @@
     }
   }
 
-  /** Nouvelle demande : pendant l'écoute, champ « Demander à Khairan » ; sinon, recherche dans l'historique. */
+  /** Nouvelle demande : pendant l'écoute, champ « Demander à Khairan » ; sinon, « Recherche », question prête à poser (#1312). */
   async function newRequest(q: string) {
     if (isListening(live.s) && live.s.meeting) {
       navigate('/live');
@@ -142,7 +142,7 @@
         }
         field.focus();
       }
-    } else navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+    } else navigate(q ? `/search?q=${encodeURIComponent(q)}&ask=1` : '/search');
   }
 
   const listening = $derived(isListening(live.s));
@@ -253,26 +253,27 @@
     ]);
   });
 
-  /** Replis proposés pour toute requête : la poser à Khairan, ou la chercher partout. */
+  /** Replis proposés pour toute requête : la chercher partout, ou la poser à Khairan. */
   const fallback = $derived.by((): Item[] => {
     const q = query.trim();
     if (!q) return [];
-    return [
-      {
-        id: 'ask-q',
-        title: t('Demander à Khairan : « {q} »', { q }),
-        subtitle: listening ? t('Demande pendant la réunion en cours') : t('Question sur l’historique des réunions'),
-        icon: 'ask',
-        run: () => newRequest(q),
-      },
-      {
-        id: 'search-all',
-        title: t('Rechercher « {q} » dans les réunions et les notes', { q }),
-        subtitle: t('Transcriptions, comptes rendus et notes'),
-        icon: 'search',
-        run: () => navigate(`/search?q=${encodeURIComponent(q)}`, { transition: true }),
-      },
-    ];
+    const ask: Item = {
+      id: 'ask-q',
+      title: t('Demander à Khairan : « {q} »', { q }),
+      subtitle: listening ? t('Demande pendant la réunion en cours') : t('Question sur l’historique des réunions'),
+      icon: 'ask',
+      run: () => newRequest(q),
+    };
+    const search: Item = {
+      id: 'search-all',
+      title: t('Rechercher « {q} » dans les réunions et les notes', { q }),
+      subtitle: t('Transcriptions, comptes rendus et notes'),
+      icon: 'search',
+      run: () => navigate(`/search?q=${encodeURIComponent(q)}`, { transition: true }),
+    };
+    // The first one is what a plain Enter runs when nothing else matches: outside a meeting the
+    // search, which sends nothing (#1312).
+    return listening ? [ask, search] : [search, ask];
   });
 
   const groups = $derived(buildGroups({ query, recent: recentItems, meetings: meetingItems, notes: noteItems, actions: [...actions, ...projectItems], fallback }));

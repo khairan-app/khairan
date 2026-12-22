@@ -1,6 +1,6 @@
 <script lang="ts">
   import AgentGate from '../lib/components/AgentGate.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../lib/api';
   import { router, href, setQuery } from '../lib/router.svelte';
   import type { PersonSummary, Request, SearchHit, TagCount } from '../lib/types';
@@ -30,6 +30,7 @@
   /** Read out by screen readers when the AI answers or fails (#289). */
   let aiAnnouncement = $state('');
   let input: HTMLInputElement | undefined = $state();
+  let askButton: HTMLButtonElement | undefined = $state();
 
   // Each call to `run` takes a number: an answer (hits or error) is only shown if no newer
   // search, other query or other project, started meanwhile. An older, slower one is dropped.
@@ -80,6 +81,25 @@
   $effect(() => {
     const id = router.route.query.request;
     if (id) untrack(() => showRequest(id));
+  });
+
+  // `/search?q=…&ask=1` (⌘K, « Demander à Khairan »): the question is ready and « Demander à
+  // l’IA » has the focus, one Enter from being asked. Nothing is sent from here: it uses the
+  // user's quota. Followed even when the page is already open.
+  async function readyToAsk(q: string) {
+    if (q !== query || projectId || tag) {
+      query = q;
+      projectId = '';
+      tag = '';
+      void run();
+    }
+    setQuery({ ask: null });
+    await tick();
+    askButton?.focus();
+  }
+  $effect(() => {
+    const { path, query: params } = router.route;
+    if (path === '/search' && params.ask) untrack(() => void readyToAsk(params.q ?? ''));
   });
 
   onMount(() => {
@@ -199,7 +219,8 @@
       {/if}
       <AgentGate align="end">
         {#snippet children(off)}
-          <button type="button" class="btn aibtn" onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan')}>
+          <!-- A held Enter (the one that chose the ⌘K entry) must not ask. -->
+          <button type="button" class="btn aibtn" bind:this={askButton} onkeydown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }} onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan')}>
             <Icon name="ask" size={15} />{t('Demander à l’IA')}
           </button>
         {/snippet}
