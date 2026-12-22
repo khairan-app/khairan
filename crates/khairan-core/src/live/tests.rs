@@ -577,6 +577,8 @@ async fn planned_meeting_started_elsewhere_stops_the_runs_that_read_it() {
     let mut session = Session::new(core.inner.clone(), false);
     session.next_confidential = true;
     let started = session.create_meeting(None, "user", None, Some(to)).await.unwrap();
+    let prepared = core.db().notes("planned").unwrap();
+    assert!(prepared.len() == 1 && prepared[0].is_before(&started), "the prepared note is the meeting's first one (#1173)");
     assert_eq!((started.id.as_str(), started.project_id, started.confidential), ("planned", Some(to), true));
     assert!(cancel.is_cancelled() && run.withdrawn());
     assert!(!session.next_confidential);

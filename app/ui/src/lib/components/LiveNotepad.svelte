@@ -23,12 +23,15 @@
     aside = false,
     projectId = null,
     confidential = false,
+    startedAt = null,
   }: {
     meetingId: string;
     loaded: Note[];
     aside?: boolean;
     projectId?: number | null;
     confidential?: boolean;
+    /** The meeting's start: the lines prepared before it say so. */
+    startedAt?: string | null;
   } = $props();
 
   let pad: MeetingNotepad | undefined = $state();
@@ -84,6 +87,7 @@
     {meetingId}
     {projectId}
     {confidential}
+    {startedAt}
     {aside}
     notes={loaded}
     reloadOnMount

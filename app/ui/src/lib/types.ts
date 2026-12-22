@@ -1174,7 +1174,13 @@ export type UpcomingEvent = {
 };
 
 /** Réunions à venir : prévues dans Khairan, et événements du calendrier (selon la permission). */
-export type Upcoming = { planned: Meeting[]; events: UpcomingEvent[]; calendar: 'granted' | 'denied' | 'unknown' | 'unavailable' | string };
+export type Upcoming = {
+  planned: Meeting[];
+  /** Ids of the planned meetings that have notes (#1173). */
+  with_notes: string[];
+  events: UpcomingEvent[];
+  calendar: 'granted' | 'denied' | 'unknown' | 'unavailable' | string;
+};
 
 export type PrepAnswer = { question: string; answer: string };
 

@@ -561,7 +561,7 @@
       </section>
 
       <aside class="side" aria-label={t('Demandes à Khairan')}>
-        {#if s.state !== 'processing'}<LiveNotepad meetingId={meeting.id} projectId={meeting.project_id} confidential={meeting.confidential} loaded={notes} aside={s.aside} />{/if}
+        {#if s.state !== 'processing'}<LiveNotepad meetingId={meeting.id} projectId={meeting.project_id} confidential={meeting.confidential} startedAt={meeting.started_at} loaded={notes} aside={s.aside} />{/if}
         <form class="ask" onsubmit={ask}>
           <label class="label" for="live-ask">{t('Demander à Khairan')}</label>
           <AgentGate block align="start">

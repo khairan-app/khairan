@@ -66,6 +66,7 @@ beforeEach(() => {
   mocks.upcoming.mockImplementation(
     async (): Promise<Upcoming> => ({
       planned: list.filter((m) => m.status === 'planned' && Date.parse(m.started_at) >= Date.now() - 24 * HOUR),
+      with_notes: [],
       events: [],
       calendar: 'granted',
     }),

@@ -162,12 +162,23 @@
       loadUpcoming();
       loadTags();
     });
+    // The first note written for a planned meeting (often in the panel beside): its pill shows.
+    let notesTimer: ReturnType<typeof setTimeout> | undefined;
+    const offNotes = onEvent('steno://notes', ({ meeting_id }) => {
+      if (!upcoming?.planned.some((p) => p.id === meeting_id)) return;
+      clearTimeout(notesTimer);
+      notesTimer = setTimeout(loadUpcoming, 500);
+    });
     return () => {
       off();
+      offNotes();
+      clearTimeout(notesTimer);
       window.removeEventListener('focus', loadUpcoming);
       stopCalendarWatch();
     };
   });
+  /** The planned meetings that have notes (#1173). */
+  const withNotes = $derived(new Set(upcoming?.with_notes ?? []));
   const showUpcoming = $derived(!query.trim() && activeFilters === 0);
   const freeEvents = $derived((upcoming?.events ?? []).filter((e) => !e.meeting_id).slice(0, 8));
   // Planned meetings and calendar events in one list by start time; only the first few are shown
@@ -208,7 +219,7 @@
   async function prepareEvent(e: { id: string; title: string; start: string }) {
     try {
       const m = await api.planMeeting(e.title, e.start, e.id);
-      navigate(`/meetings/${m.id}`);
+      navigate(`/meetings/${m.id}?focus=notes`);
     } catch (err) {
       toastError(err);
     }
@@ -428,6 +439,7 @@
                   <a class="mitem up planned" class:sel={selected === u.id} href={href(`/meetings/${u.id}`)}>
                     <span class="title grow ellipsis">{u.title}</span>
                     <span class="when">{upcomingDay(u.at)} {time(u.at)}</span>
+                    {#if withNotes.has(u.id)}<span class="faint" title={t('Notes')}><Icon name="notes" size={12} /><span class="sr-only">{t('Notes')}</span></span>{/if}
                     <span class="pill acc"><Icon name="calendar" size={11} /> {t('Prévue')}</span>
                   </a>
                 {:else}

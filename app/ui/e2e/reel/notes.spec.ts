@@ -714,3 +714,45 @@ test('notes: a text replaced is restored from the history, and survives a reload
     await page.request.post('/api/invoke/delete_memo', { data: { id: note.id } });
   }
 });
+
+test('notes: written on a planned meeting, kept in the order given, with a note attached on top (#1173)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  // Far enough not to be taken up by a spec that starts listening.
+  const planned = await invoke('plan_meeting', { title: 'Comité des lanternes', scheduledAt: new Date(Date.now() + 3 * 86_400_000).toISOString() });
+  const memo = await invoke('create_memo', { title: 'Chiffres du phare', body: '120 lanternes' });
+  const texts = async () => (await invoke('get_meeting', { id: planned.id })).notes.map((n: { text: string }) => n.text);
+  try {
+    await go(page, `/meetings/${planned.id}?focus=notes`);
+    const pad = main(page).getByRole('textbox', { name: 'Notes de la réunion' });
+    await expect(pad).toBeFocused();
+    await page.keyboard.type('Budget');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Équipe');
+    await expect.poll(texts).toEqual(['Budget', 'Équipe']);
+    // Typed in between, within the same second or so.
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Devis');
+    await expect.poll(texts).toEqual(['Budget', 'Devis', 'Équipe']);
+    expect((await invoke('upcoming', { days: 7 })).with_notes).toContain(planned.id);
+
+    await go(page, `/notes/${memo.id}`);
+    await main(page).getByRole('region', { name: 'Détail de la note' }).getByRole('button', { name: 'Actions sur la note' }).click();
+    await page.getByRole('menuitem', { name: 'Associer à une réunion prévue…' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Associer à une réunion prévue' });
+    await dlg.getByLabel('Réunion', { exact: true }).selectOption(`m:${planned.id}`);
+    await dlg.getByRole('button', { name: 'Associer' }).click();
+    await expect.poll(texts).toEqual([`[Chiffres du phare](steno:note/${memo.id})`, 'Budget', 'Devis', 'Équipe']);
+    const m = (await invoke('get_meeting', { id: planned.id })).meeting;
+    expect(m.status, 'writing notes starts nothing').toBe('planned');
+  } finally {
+    await page.request.post('/api/invoke/delete_meeting', { data: { id: planned.id } });
+    await page.request.post('/api/invoke/delete_memo', { data: { id: memo.id } });
+  }
+});

@@ -306,7 +306,8 @@ pub struct Note {
     /// `user` (typed), `voice` (dictated to Khairan), `shared` (from a `.steno` file).
     pub source: String,
     /// Seconds on the transcript's timeline (the base of `Segment::t0`) when the note was started
-    /// while listening; `None` for a note added after the meeting. With `meeting_id`, it addresses
+    /// while listening; `None` for a note written before the meeting ([`Note::is_before`]) or added
+    /// after it. With `meeting_id`, it addresses
     /// the moment: the sentences around it are read again from the transcript at that time, so the
     /// link survives re-transcription.
     #[serde(default)]
@@ -416,6 +417,14 @@ impl Note {
     /// A "mark this moment" line.
     pub fn is_mark(&self) -> bool {
         self.kind == NOTE_MARK
+    }
+
+    /// Written before `m`, its meeting, was listened to (#1173): it has no place on the transcript
+    /// and is older than the start (`started_at`, which becomes the real one when listening starts).
+    /// `<=`: times are stored to the second, and a line typed while listening has its `at_s`.
+    pub fn is_before(&self, m: &Meeting) -> bool {
+        let instant = |s: &str| khairan_protocol::parse_rfc3339(s).map(|z| z.timestamp());
+        self.at_s.is_none() && (m.status == "planned" || instant(&self.ts).zip(instant(&m.started_at)).is_some_and(|(n, s)| n <= s))
     }
 
     /// Its time on the transcript as the transcript shows it (`12:34`, `1:02:03`), if it has one.

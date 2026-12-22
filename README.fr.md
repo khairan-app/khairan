@@ -159,6 +159,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Google ou Microsoft 365, ou fichiers et adresses `.ics`), participants invités pour nommer les intervenants, et préparation
   guidée par l'IA (quelques questions, puis un contexte rédigé). Démarrer l'écoute à l'heure
   prévue reprend la réunion préparée.
+- **Notes avant une réunion** : écrivez ce que vous voulez dire, demander ou vérifier sur la page
+  d'une réunion prévue (« Préparer », dans Aujourd'hui ou Réunions, s'ouvre directement dessus).
+  Quand l'écoute démarre, elles sont les premières lignes du bloc-notes, marquées « avant », et le
+  compte rendu dit ce que chacune est devenue. Une réunion jamais écoutée les garde. « Associer à
+  une réunion prévue… », dans le menu d'une note, cite cette note en tête. Écrire des notes ne
+  démarre jamais l'écoute.
 - **Projets** : regroupez les réunions à la main (comité hebdomadaire, suivi d'un client…) et
   retrouvez au même endroit leurs réunions, comptes rendus, actions en attente et décisions.
   Chaque projet a un contexte de base (texte et documents de référence) et un format de compte

@@ -4609,12 +4609,16 @@
           "title": "Point Nova",
           "title_source": "calendar"
         }
+      ],
+      "with_notes": [
+        "m1"
       ]
     },
     {
       "calendar": "granted",
       "events": [],
-      "planned": []
+      "planned": [],
+      "with_notes": []
     }
   ],
   "UpcomingEvent": [

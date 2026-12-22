@@ -5,6 +5,7 @@
   // first character, never written empty, deleted when left emptied, never written over a change
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { attachToPlannedMeeting } from '../../lib/attachToMeeting';
   import { api, isHttp, isTauri, MAX_DOCUMENT_BYTES, onEvent } from '../../lib/api';
   import { ApiError } from '../../lib/errors';
   import type {
@@ -1496,9 +1497,16 @@
     }
   }
 
+  async function attach() {
+    await saver.save();
+    if (destroyed || saver.id === null || !memo) return;
+    await attachToPlannedMeeting({ id: saver.id, confidential: memo.confidential });
+  }
+
   const menuItems = $derived([
     { label: memo?.pinned_at ? t('Désépingler') : t('Épingler'), icon: 'pin', action: togglePin },
     { label: t('Dupliquer'), icon: 'copy', action: duplicate },
+    { label: t('Associer à une réunion prévue…'), icon: 'calendar', action: attach },
     {
       label: t('Exporter en Markdown'),
       icon: 'download',

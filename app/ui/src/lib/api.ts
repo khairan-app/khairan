@@ -470,6 +470,8 @@ export const api = {
   setMemoPinned: (id: number, pinned: boolean) => call<Memo>('set_memo_pinned', { id, pinned }),
   /** Duplicates a note (#1171): body, tags, project, folder and confidentiality, unpinned. */
   duplicateMemo: (id: number) => call<Memo>('duplicate_memo', { id }),
+  /** Cites the note at the top of a planned meeting's notes (#1173). */
+  attachMemoToMeeting: (id: number, meetingId: string) => call<Note>('attach_memo_to_meeting', { id, meetingId }),
   /**
    * Moves a note into a folder and its project, or, without `folderId`, to the root of `projectId`
    * (absent: « No project ») (#1221). A confidential project makes the note confidential; leaving
@@ -592,7 +594,9 @@ export const api = {
   deleteMeetings: (ids: string[]) => call<BulkOutcome<string>>('delete_meetings', { ids }),
   renameSpeaker: (meetingId: string, label: string, displayName: string) =>
     call<null>('rename_speaker', { meetingId, label, displayName }),
-  addNote: (meetingId: string, text: string) => call<Note>('add_note', { meetingId, text }),
+  /** `before`: a line of a planned meeting's notepad, the new one goes right above it. */
+  addNote: (meetingId: string, text: string, before?: number) =>
+    call<Note>('add_note', before === undefined ? { meetingId, text } : { meetingId, text, before }),
   updateNote: (id: number, text: string) => call<null>('update_note', { id, text }),
   deleteNote: (id: number) => call<null>('delete_note', { id }),
   /** Puts back a notepad line removed then brought back by Undo, with its time, kind and source. */

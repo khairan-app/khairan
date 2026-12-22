@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { attachToPlannedMeeting } from '../lib/attachToMeeting';
   import { api, onEvent } from '../lib/api';
   import { router, href, navigate } from '../lib/router.svelte';
   import type { MemoCursor, MemoFilter, MemosChanged, MemoSort, MemoSummary, TagCount } from '../lib/types';
@@ -245,7 +246,7 @@
 
   function openRowContext(e: MouseEvent, memo: MemoSummary) {
     e.preventDefault();
-    ctxMenu = { memo, x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 124) };
+    ctxMenu = { memo, x: Math.min(e.clientX, window.innerWidth - 236), y: Math.min(e.clientY, window.innerHeight - 156) };
   }
 
   async function toggleRowPin(m: MemoSummary) {
@@ -265,6 +266,11 @@
     } catch (e) {
       toastError(e);
     }
+  }
+
+  async function attachRow(m: MemoSummary) {
+    ctxMenu = null;
+    await attachToPlannedMeeting(m);
   }
 
   /** « Déplacer vers… » (#1221): a folder, or a project's root. */
@@ -707,6 +713,10 @@
     <button type="button" role="menuitem" class="ctx-item" onclick={() => void moveRow(ctxMenu!.memo)} data-note-move>
       <Icon name="folder" size={13} />
       <span>{t('Déplacer vers…')}</span>
+    </button>
+    <button type="button" role="menuitem" class="ctx-item" onclick={() => void attachRow(ctxMenu!.memo)}>
+      <Icon name="calendar" size={13} />
+      <span>{t('Associer à une réunion prévue…')}</span>
     </button>
     <button type="button" role="menuitem" class="ctx-item danger-item" onclick={() => void trashRow(ctxMenu!.memo)}>
       <Icon name="trash" size={13} />

@@ -389,6 +389,54 @@ impl Core {
         Ok(n)
     }
 
+    /// [`Core::add_note`], right before the line `next` in the notepad of a planned meeting
+    /// (#1173). Once listening has started, or when that line is gone, the line is added at the end
+    /// like any other.
+    pub fn add_note_before(&self, meeting_id: &str, text: &str, next: i64) -> Result<Note> {
+        if text.trim().is_empty() {
+            bail!("la note est vide");
+        }
+        match self.inner.db.insert_note_before(meeting_id, text.trim(), next)? {
+            Some(n) => {
+                self.inner.emit(CoreEvent::Notes { meeting_id: meeting_id.into() });
+                Ok(n)
+            }
+            None => self.add_note(meeting_id, text),
+        }
+    }
+
+    /// « Associer à une réunion prévue… » (#1173): cites the note `memo_id` in the first line of the
+    /// notepad of a planned meeting, as a reference (#1092): the note stays where it is, and a
+    /// confidential one leaves the computer only as « (élément confidentiel) ». A note the notepad
+    /// already cites is not cited twice: the line that does is returned.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note, an unknown meeting and one that is not planned.
+    pub fn attach_memo_to_meeting(&self, memo_id: i64, meeting_id: &str) -> Result<Note> {
+        use crate::inbound::links;
+        let memo = self.memo(memo_id)?;
+        let m = self.inner.db.get_meeting(meeting_id)?.context("réunion introuvable")?;
+        if m.status != "planned" {
+            bail!("cette réunion n'est pas une réunion prévue");
+        }
+        let link = LinkRef { kind: LinkKind::Note, target: memo_id.to_string() };
+        let lines = self.inner.db.notes(meeting_id)?;
+        if let Some(cited) = lines.iter().find(|n| links::references(&n.text).iter().any(|r| r.link == link)) {
+            return Ok(cited.clone());
+        }
+        let title = match memo.title.trim() {
+            "" => self.inner.db.memo_summary(memo_id)?.map(|s| s.first_line).unwrap_or_default(),
+            t => t.to_string(),
+        };
+        let title = if title.trim().is_empty() { self.inner.tr("Note sans titre", "Untitled note") } else { title };
+        let text = format!("[{}]({})", links::escape_label(&crate::text::truncate(title.trim(), 200)), links::address(&link));
+        match lines.first() {
+            Some(first) => self.add_note_before(meeting_id, &text, first.id),
+            None => self.add_note(meeting_id, &text),
+        }
+    }
+
     /// Puts back a notepad line the user removed in the notepad and brought back with Undo: its
     /// text, time, place on the transcript, kind and source as they were, so it keeps its place in
     /// the notepad and in the summary. Never less private than asked: a line restored while an

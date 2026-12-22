@@ -943,5 +943,20 @@ const en: Record<string, string> = {
   'Cette note deviendra confidentielle : elle cite un contenu confidentiel.': 'This note will become confidential: it cites confidential content.',
   'Cette référence confidentielle sera masquée dans le compte rendu, les exports et les partages.':
     'This confidential reference will be hidden in the summary, exports and shares.',
+  // Notes written before a planned meeting (#1173)
+  'avant': 'before',
+  'Écrite avant la réunion': 'Written before the meeting',
+  'Ce que vous voulez dire, demander ou vérifier. Ces notes seront les premières de la réunion quand l’écoute démarrera, et le compte rendu en tiendra compte. Les écrire ne démarre jamais l’écoute.':
+    'What you want to say, ask or check. These notes will be the meeting’s first ones when listening starts, and the summary will take them into account. Writing them never starts listening.',
+  'Associer à une réunion prévue…': 'Attach to a planned meeting…',
+  'Associer à une réunion prévue': 'Attach to a planned meeting',
+  'Associer': 'Attach',
+  'La note sera citée en tête des notes de la réunion. Elle n’est ni déplacée ni copiée.':
+    'The note will be cited at the top of the meeting’s notes. It is neither moved nor copied.',
+  'La note sera citée en tête des notes de la réunion. Confidentielle, elle sera masquée dans le compte rendu, les exports et les partages.':
+    'The note will be cited at the top of the meeting’s notes. As it is confidential, it will be hidden in the summary, exports and shares.',
+  'Note associée à la réunion.': 'Note attached to the meeting.',
+  'Aucune réunion à venir : prévoyez-en une dans Réunions, puis associez-lui cette note.':
+    'No upcoming meeting: plan one in Meetings, then attach this note to it.',
 };
 export default en;
