@@ -122,3 +122,55 @@ describe('⌘K outside a meeting: asking is not searching (#1312)', () => {
     expect(pressed.defaultPrevented).toBe(false);
   });
 });
+
+const writeIn = async (text: string, ms: number) => {
+  field().value = text;
+  field().dispatchEvent(new Event('input', { bubbles: true }));
+  await settle(ms);
+};
+
+describe('« Recherche » follows its address when already open', () => {
+  it('« Rechercher » in ⌘K fills the field and searches everywhere, filters cleared', async () => {
+    navigate('/search?q=ancien&project=3&tag=phare');
+    await showSearch();
+    await palette('budget');
+    mocks.search.mockClear();
+    option('Rechercher « budget »').click();
+    await settle(50);
+    expect(field().value).toBe('budget');
+    expect(mocks.search.mock.calls).toEqual([['budget', undefined, undefined]]);
+    expect(router.route.query).toEqual({ q: 'budget' });
+  });
+
+  it('typing quickly: its own writes to the address neither search again nor replace the field', async () => {
+    navigate('/search');
+    await showSearch();
+    mocks.search.mockClear();
+    await writeIn('bud', 50);
+    await writeIn('budget ', 300);
+    // `q` is written trimmed in the address: the field keeps what was typed.
+    expect(router.route.query).toEqual({ q: 'budget' });
+    expect(field().value).toBe('budget ');
+    await writeIn('budget du', 50);
+    expect(field().value).toBe('budget du');
+    await settle(300);
+    expect(field().value).toBe('budget du');
+    expect(mocks.search.mock.calls.map((c) => c[0])).toEqual(['budget', 'budget du']);
+  });
+
+  it('Back and Forward show each search again, without adding entries', async () => {
+    navigate('/search?q=ancien');
+    await showSearch();
+    await palette('budget');
+    option('Rechercher « budget »').click();
+    await settle(50);
+    const entries = history.length;
+    history.back();
+    await settle(50);
+    expect(field().value).toBe('ancien');
+    history.forward();
+    await settle(50);
+    expect(field().value).toBe('budget');
+    expect(history.length).toBe(entries);
+  });
+});
