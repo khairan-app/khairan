@@ -1085,6 +1085,40 @@ test.describe('apps de visio', () => {
     await expect(page.locator('.callended')).toHaveCount(0);
   });
 
+  test('fin d’appel pendant une pause : le message est masqué, puis revient à la reprise (#1291)', async ({ page }) => {
+    await open(page, '/live');
+    const live = main(page);
+    const banner = page.locator('.callended');
+    await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(banner).toBeVisible();
+
+    // Paused, the message would say the call is over: it is hidden, and back on resume.
+    await live.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await live.getByRole('button', { name: 'Reprendre', exact: true }).click();
+    await expect(banner).toBeVisible();
+  });
+
+  test('réglage « Signaler la fin d’un appel pendant l’écoute » désactivé : le message disparaît, l’écoute continue (#1291)', async ({ page }) => {
+    await open(page, '/live');
+    const live = main(page);
+    await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(page.locator('.callended')).toBeVisible();
+
+    await open(page, '/settings?section=audio');
+    await page.getByLabel('Signaler la fin d’un appel pendant l’écoute').uncheck();
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+
+    await open(page, '/live');
+    await expect(page.locator('.callended')).toHaveCount(0);
+    await expect(main(page).getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+  });
+
   test('réglage « Signaler la fin d’un appel pendant l’écoute » : activé par défaut', async ({ page }) => {
     await open(page, '/settings?section=audio');
     await expect(page.getByLabel('Signaler la fin d’un appel pendant l’écoute')).toBeChecked();

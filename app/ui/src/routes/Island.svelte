@@ -224,7 +224,7 @@
           </div>
         {/if}
         <!-- The text opens the live transcript in the main window (which then hides the island). -->
-        <button class="open" type="button" title={t('Ouvrir la transcription en direct')} onclick={() => openMain('/live')}>
+        <button class="open" class:short={s.call_ended} type="button" title={t('Ouvrir la transcription en direct')} onclick={() => openMain('/live')}>
           {#if hidden}
             <span class="note">{s.aside ? t('Aparté : rien de ce qui est dit n’est affiché.') : t('Réunion confidentielle : rien de ce qui est dit n’est affiché.')}</span>
           {:else if lines.length}
@@ -383,6 +383,12 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  /* With the call-ended message, each sentence takes one line: the panel and its buttons still fit
+     the window (236 points, #1291). */
+  .open.short .line {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
   }
   .who {
     color: #8f99ff;

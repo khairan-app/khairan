@@ -802,9 +802,9 @@ export type LiveState = {
   pending_requests: number;
   /** Appel en cours dans une app de visio surveillée. N'entraîne jamais de démarrage automatique. */
   call: LiveCall;
-  /** The meeting being listened to keeps its audio once it ends (D-004): shown while on. */
   /** The call the meeting started from has ended and listening goes on (#1291). */
   call_ended: boolean;
+  /** The meeting being listened to keeps its audio once it ends (D-004): shown while on. */
   keep_audio: boolean;
 };
 

@@ -834,6 +834,8 @@ export function createMockBackend(): Backend {
 
   /** Meeting whose window after a stop waits to be shown (`take_stop_prompt`). */
   let stopPrompt: string | null = null;
+  /** The call-end message held back by a pause (#1291): back on resume, unless it was closed. */
+  let callEndHeldByPause = false;
   /** The only meeting that may be resumed: the last one stopped, until another starts. */
   let lastStopped: string | null = null;
   let draining: ReturnType<typeof setTimeout> | undefined;
@@ -852,6 +854,7 @@ export function createMockBackend(): Backend {
     lastStopped = store.meeting.id;
     live.state = 'processing';
     live.call_ended = false;
+    callEndHeldByPause = false;
     live.meeting = clone(store.meeting);
     emitLive();
     emit('steno://meetings', null);
@@ -869,6 +872,7 @@ export function createMockBackend(): Backend {
     draining = setTimeout(() => {
       live.state = 'idle';
       live.call_ended = false;
+      callEndHeldByPause = false;
       live.meeting = null;
       live.aside = false;
       live.mic_muted = false;
@@ -3215,6 +3219,7 @@ export function createMockBackend(): Backend {
     },
     dismiss_call_end_notice: () => {
       live.call_ended = false;
+      callEndHeldByPause = false;
       emitLive();
       return null;
     },
@@ -4137,12 +4142,16 @@ export function createMockBackend(): Backend {
     pause_meeting: () => {
       if (live.state !== 'listening') throw 'Aucune écoute en cours.';
       live.state = 'paused';
+      if (live.call_ended) callEndHeldByPause = true;
+      live.call_ended = false;
       emitLive();
       return null;
     },
     resume_meeting: () => {
       if (live.state !== 'paused') throw 'L’écoute n’est pas en pause.';
       live.state = 'listening';
+      if (callEndHeldByPause) live.call_ended = true;
+      callEndHeldByPause = false;
       emitLive();
       return null;
     },
@@ -4596,6 +4605,12 @@ export function createMockBackend(): Backend {
     save_settings: (a) => {
       refuseShortcuts(settings, a.settings as Settings);
       settings = clone(a.settings as Settings);
+      // As the core (#1291): the setting off removes the call-end message.
+      if (!settings.audio.call_end_notice && live.call_ended) {
+        live.call_ended = false;
+        callEndHeldByPause = false;
+        emitLive();
+      }
       // Comme le cœur : formats perso nommés, identifiant unique dérivé du nom.
       if (settings.report) {
         const ids = new Set(MOCK_BUILTIN_TEMPLATES.map((t) => t.id));
@@ -5117,7 +5132,10 @@ export function createMockBackend(): Backend {
       // As the core does (#1291): the end of the call a meeting listened to started from says that
       // listening goes on. The core waits 30 s before saying it; the fake backend says it at once.
       const callOfMeeting = liveStore()?.meeting.call_app;
-      if (app && app === callOfMeeting) live.call_ended = false;
+      if (app && app === callOfMeeting) {
+        live.call_ended = false;
+        callEndHeldByPause = false;
+      }
       else if (!app && ended && ended === callOfMeeting && live.state === 'listening' && settings.audio.call_end_notice) live.call_ended = true;
       emitLive();
       return true;
