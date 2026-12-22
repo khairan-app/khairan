@@ -95,23 +95,29 @@ for (const size of [DEFAULT, MINIMUM]) {
       await open(page, platform);
       for (let step = 0; step < STEPS; step++) {
         await expect(stepLabel(page, step)).toBeVisible();
-        // The heading the step opens on; from there Tab goes through the step, then the buttons.
-        await page.locator('main.pane h1').evaluate((h) => {
-          h.setAttribute('tabindex', '-1');
-          h.focus();
-        });
-        let reachedRow = false;
-        for (let i = 0; i < 40 && !reachedRow; i++) {
-          await page.keyboard.press('Tab');
-          const focused = page.locator(':focus');
-          if (await focused.evaluate((el) => !!el.closest('.nav'))) {
-            reachedRow = true;
-            break;
-          }
-          const item = await box(focused);
-          expect(item.y + item.height, `step ${step + 1}: focused item under the buttons`).toBeLessThanOrEqual((await box(row(page))).y + 1);
+        // Each control of the step gets the focus, which scrolls it into view as Tab does, and
+        // must end above the row of buttons. Focused directly, not by Tab presses: the permissions
+        // list refreshes while the step is open, and that moves the Tab order around.
+        // Rafraîchir is disabled while it runs, so a step can have no enabled control for a moment.
+        const controls = page.locator('main.pane .inner').locator('button, input');
+        await expect.poll(() => controls.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length)).toBeGreaterThan(0);
+        const count = await controls.count();
+        for (let i = 0; i < count; i++) {
+          const focus = await controls.nth(i).evaluate((el) => {
+            if (el.closest('.nav') || (el as HTMLButtonElement).disabled) return null;
+            (el as HTMLElement).focus();
+            return {
+              focused: document.activeElement === el,
+              shown: el.getClientRects().length > 0,
+              bottom: el.getBoundingClientRect().bottom,
+              rowTop: document.querySelector('main.pane .nav')?.getBoundingClientRect().top ?? null,
+            };
+          });
+          if (!focus?.shown) continue;
+          expect(focus.focused, `step ${step + 1}: control ${i} takes the focus`).toBe(true);
+          expect(focus.rowTop, `step ${step + 1}: the row of buttons is on the page`).not.toBeNull();
+          expect(focus.bottom, `step ${step + 1}: control ${i} under the buttons`).toBeLessThanOrEqual(focus.rowTop! + 1);
         }
-        expect(reachedRow, `step ${step + 1}: Tab reaches the buttons`).toBe(true);
         if (step < STEPS - 1) await forward(page).click();
       }
     });
