@@ -356,8 +356,8 @@
           aria-controls="cmdk-list"
           aria-autocomplete="list"
           aria-activedescendant={activeItem ? optId(activeItem) : undefined}
-          aria-label={t('Rechercher une réunion ou une commande')}
-          placeholder={t('Rechercher une réunion, une commande…')}
+          aria-label={t('Rechercher une réunion, une note ou une commande')}
+          placeholder={t('Rechercher une réunion, une note, une commande…')}
           autocomplete="off"
           spellcheck="false"
         />
