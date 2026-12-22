@@ -1055,6 +1055,41 @@ test.describe('apps de visio', () => {
     await expect(live.getByText('Appel Slack détecté : Huddle dans #equipe-flotte')).toBeVisible({ timeout: 8000 });
   });
 
+  test('fin d’appel pendant l’écoute : le message reste jusqu’à l’arrêt ou sa fermeture (#1291)', async ({ page }) => {
+    await open(page, '/live');
+    const live = main(page);
+    const banner = page.locator('.callended');
+    await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+    await expect(banner).toHaveCount(0);
+
+    // The call the meeting started from is over: listening goes on, and the message says so.
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(banner.getByText('L’appel est terminé. Khairan écoute toujours.')).toBeVisible();
+
+    // Closing the message does not stop listening.
+    await banner.getByRole('button', { name: 'Fermer le message' }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+
+    // The call comes back, then ends again: a second message.
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null, t?: string): boolean } }).__stenoMock.call('teams', 'Point d’équipe'));
+    await expect(banner).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(banner).toBeVisible();
+
+    // Its button stops listening, as the header's does.
+    await banner.getByRole('button', { name: 'Arrêter l’écoute' }).click();
+    await expect(page).toHaveURL(/#\/meetings\/./);
+    await open(page, '/live');
+    await expect(page.locator('.callended')).toHaveCount(0);
+  });
+
+  test('réglage « Signaler la fin d’un appel pendant l’écoute » : activé par défaut', async ({ page }) => {
+    await open(page, '/settings?section=audio');
+    await expect(page.getByLabel('Signaler la fin d’un appel pendant l’écoute')).toBeChecked();
+  });
+
   test('navigateur : libellé et avertissement', async ({ page }) => {
     await open(page, '/settings?section=audio');
     await page.getByLabel('Surveiller Navigateur (Google Meet…)').check();

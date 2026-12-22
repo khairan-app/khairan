@@ -803,6 +803,8 @@ export type LiveState = {
   /** Appel en cours dans une app de visio surveillée. N'entraîne jamais de démarrage automatique. */
   call: LiveCall;
   /** The meeting being listened to keeps its audio once it ends (D-004): shown while on. */
+  /** The call the meeting started from has ended and listening goes on (#1291). */
+  call_ended: boolean;
   keep_audio: boolean;
 };
 
@@ -1004,6 +1006,8 @@ export type Settings = {
   audio: {
     /** Proposer de démarrer l'écoute quand un appel commence dans une app surveillée (notification seulement). */
     auto_detect_calls: boolean;
+    /** Signaler la fin de l'appel d'une réunion écoutée : l'écoute continue jusqu'à l'arrêt (#1291). */
+    call_end_notice: boolean;
     /** UID du micro choisi ; `null` = micro par défaut du système. */
     input_device: string | null;
     /** Nom du micro au moment du choix (affiché s'il est débranché). */

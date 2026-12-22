@@ -436,6 +436,7 @@ export function createMockBackend(): Backend {
     last_error: null,
     pending_requests: 0,
     call: { active: true, app: 'teams', app_name: 'Microsoft Teams', title: TEAMS_TITLE },
+    call_ended: false,
     keep_audio: false,
   };
   let dictation: DictationStatus = {
@@ -850,6 +851,7 @@ export function createMockBackend(): Backend {
     store.meeting.ended_at = iso(new Date());
     lastStopped = store.meeting.id;
     live.state = 'processing';
+    live.call_ended = false;
     live.meeting = clone(store.meeting);
     emitLive();
     emit('steno://meetings', null);
@@ -866,6 +868,7 @@ export function createMockBackend(): Backend {
     }
     draining = setTimeout(() => {
       live.state = 'idle';
+      live.call_ended = false;
       live.meeting = null;
       live.aside = false;
       live.mic_muted = false;
@@ -3210,6 +3213,11 @@ export function createMockBackend(): Backend {
       stopPrompt = null;
       return id;
     },
+    dismiss_call_end_notice: () => {
+      live.call_ended = false;
+      emitLive();
+      return null;
+    },
     stop_meeting: () => {
       const s = liveStore();
       if (!s) throw 'Aucune réunion en cours.';
@@ -5104,7 +5112,13 @@ export function createMockBackend(): Backend {
      */
     call(app: string | null, title: string | null = null): boolean {
       if (app && !settings.audio.call_apps.some((a) => a.id === app && a.enabled)) return false;
+      const ended = live.call.active ? live.call.app : null;
       live.call = app ? { active: true, app, app_name: appName(app), title } : { active: false, app: null, app_name: null, title: null };
+      // As the core does (#1291): the end of the call a meeting listened to started from says that
+      // listening goes on. The core waits 30 s before saying it; the fake backend says it at once.
+      const callOfMeeting = liveStore()?.meeting.call_app;
+      if (app && app === callOfMeeting) live.call_ended = false;
+      else if (!app && ended && ended === callOfMeeting && live.state === 'listening' && settings.audio.call_end_notice) live.call_ended = true;
       emitLive();
       return true;
     },

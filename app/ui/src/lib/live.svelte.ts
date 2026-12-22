@@ -17,6 +17,7 @@ export const live = $state<{ s: LiveState; ready: boolean }>({
     last_error: null,
     pending_requests: 0,
     call: { active: false, app: null, app_name: null, title: null },
+    call_ended: false,
     keep_audio: false,
   },
   ready: false,

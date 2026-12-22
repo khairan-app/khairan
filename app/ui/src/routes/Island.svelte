@@ -160,6 +160,16 @@
     }
   }
 
+  /** Closes the « L’appel est terminé » message: listening goes on (#1291). */
+  async function closeCallEnd() {
+    error = '';
+    try {
+      await api.dismissCallEndNotice();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   // Outside the app (mock UI, tests), the hover comes from the page itself.
   const hover = (on: boolean) => {
     if (!isTauri) expanded = on;
@@ -195,7 +205,7 @@
         {#if dictating}
           {dictation.state === 'recording' ? t('Dictée…') : t('Transcription…')}
         {:else}
-          {paused ? t(STATE_LABEL.paused) : elapsed}
+          {s.call_ended ? t('Appel terminé') : paused ? t(STATE_LABEL.paused) : elapsed}
         {/if}
       </span>
     </span>
@@ -207,6 +217,12 @@
         <span class="note">{dictation.state === 'recording' ? t('Dictée vocale en cours…') : t('Transcription de la dictée…')}</span>
       {/if}
       {#if m}
+        {#if s.call_ended}
+          <div class="ended">
+            <span class="note">{t('L’appel est terminé. Khairan écoute toujours.')}</span>
+            <button class="close" type="button" onclick={closeCallEnd} title={t('Fermer le message')} aria-label={t('Fermer le message')}><Icon name="x" size={11} /></button>
+          </div>
+        {/if}
         <!-- The text opens the live transcript in the main window (which then hides the island). -->
         <button class="open" type="button" title={t('Ouvrir la transcription en direct')} onclick={() => openMain('/live')}>
           {#if hidden}
@@ -447,6 +463,35 @@
     cursor: pointer;
   }
   .stop:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .ended {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ended .note {
+    flex: 1;
+    min-width: 0;
+    color: #e6e8f0;
+  }
+  .ended .close {
+    all: unset;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    color: #a9adb8;
+    cursor: pointer;
+  }
+  .ended .close:hover {
+    background: #1b1d24;
+    color: #f1f2f7;
+  }
+  .ended .close:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }

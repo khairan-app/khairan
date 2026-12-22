@@ -86,6 +86,8 @@ const en: Record<string, string> = {
   'Apps de visio': 'Video call apps',
   'Proposer de démarrer l’écoute quand un appel commence': 'Offer to start listening when a call begins',
   'Une notification seulement : l’appel reste aussi signalé dans Khairan.': 'Just a notification: the call is also shown in Khairan.',
+  'Signaler la fin d’un appel pendant l’écoute': 'Tell me when a call ends during listening',
+  'Une notification, et le même message dans Khairan : l’écoute continue jusqu’à votre arrêt.': 'A notification, and the same message in Khairan: listening goes on until you stop it.',
   'Ajoutée': 'Added',
   'Attention : capte tout le son du navigateur, y compris les autres onglets.': 'Warning: captures all browser audio, including other tabs.',
   'Supprimer {name}': 'Delete {name}',

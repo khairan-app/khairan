@@ -562,6 +562,7 @@ export function defaultSettings(): Settings {
     },
     audio: {
       auto_detect_calls: true,
+      call_end_notice: true,
       input_device: null,
       input_device_name: null,
       call_apps: defaultCallApps(),
