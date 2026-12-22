@@ -230,7 +230,9 @@
     <p class="tiny note">{t('Tout reste sur cet ordinateur. Vous pourrez tout modifier dans les Réglages.')}</p>
   </aside>
 
-  <main class="pane scroll" bind:this={pane}>
+  <main class="pane" bind:this={pane}>
+    <!-- The steps scroll in their own area: the buttons below it never cover the content (#1282). -->
+    <div class="scroll-area scroll">
     {#if settings}
       <div class="inner">
         {#key step}<span class="illus" aria-hidden="true"><Icon name={STEPS[step].icon} size={24} stroke={1.6} /></span>{/key}
@@ -336,13 +338,6 @@
             <input class="switch" type="checkbox" role="switch" bind:checked={settings.profile.launch_at_login} />
           </label>
         {/if}
-
-        <div class="nav row">
-          {#if step > 0}<button class="btn" onclick={() => goTo(step - 1)}>{t('Précédent')}</button>{/if}
-          <span class="grow"></span>
-          <button class="btn ghost" onclick={skip}>{t('Passer')}</button>
-          <button class="btn primary nextbtn" onclick={next} disabled={saving}>{step === STEPS.length - 1 ? t('Terminer') : t('Suivant')}{#if step < STEPS.length - 1}<Icon name="chevron" size={14} stroke={2} />{/if}</button>
-        </div>
       </div>
     {:else if loadError}
       <div class="empty full" role="alert">
@@ -353,6 +348,18 @@
         <div class="row">
           <button class="btn primary" onclick={loadSettings} disabled={loading}>{t('Réessayer')}</button>
           <button class="btn ghost" onclick={skip}>{t('Passer l’assistant')}</button>
+        </div>
+      </div>
+    {/if}
+    </div>
+    {#if settings}
+      <!-- « Passer l’assistant » leaves the whole assistant, so it stays apart from « Précédent » and « Suivant » (#1281). -->
+      <div class="nav-bar">
+        <div class="nav row">
+          <button class="btn ghost" onclick={skip}>{t('Passer l’assistant')}</button>
+          <span class="grow"></span>
+          {#if step > 0}<button class="btn" onclick={() => goTo(step - 1)}>{t('Précédent')}</button>{/if}
+          <button class="btn primary nextbtn" onclick={next} disabled={saving}>{step === STEPS.length - 1 ? t('Terminer') : t('Suivant')}{#if step < STEPS.length - 1}<Icon name="chevron" size={14} stroke={2} />{/if}</button>
         </div>
       </div>
     {/if}
@@ -395,7 +402,8 @@
   .cur .num { background: var(--side-accent-strong); color: var(--side-3); box-shadow: 0 0 0 4px color-mix(in srgb, var(--side-accent-strong) 20%, transparent); }
   .done .num { background: color-mix(in srgb, var(--side-accent-strong) 22%, transparent); color: color-mix(in srgb, var(--side-accent) 40%, var(--side-accent-text)); box-shadow: none; }
   .note { color: var(--side-text-2); padding: 0 6px; line-height: 1.5; }
-  .pane { background: var(--surface); margin: 8px 8px 8px 0; border-radius: 12px; box-shadow: var(--content-ring); }
+  .pane { background: var(--surface); margin: 8px 8px 8px 0; border-radius: 12px; box-shadow: var(--content-ring); display: flex; flex-direction: column; overflow: hidden; }
+  .scroll-area { flex: 1; min-height: 0; }
   .inner { max-width: 640px; padding: 64px 56px 48px; display: flex; flex-direction: column; gap: 16px; }
   .illus {
     width: 52px;
@@ -435,7 +443,9 @@
   .later :global(.icon) { margin-top: 3px; flex: none; }
   .later a { color: var(--accent-text); font-weight: 500; }
   .inner > :global(.btn) { align-self: flex-start; }
-  .nav { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); gap: 8px; }
+  .nav-bar { flex: none; border-top: 1px solid var(--line); }
+  /* Same width and inset as the step's content (.inner), so the buttons line up with it. */
+  .nav { max-width: 640px; padding: 14px 56px; gap: 8px; }
   .nextbtn { min-width: 112px; gap: 4px; }
   .empty.full { height: 100%; }
   .empty .row { gap: 8px; margin-top: 8px; }

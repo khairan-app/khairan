@@ -339,7 +339,6 @@ const en: Record<string, string> = {
   'Automatique': 'Automatic',
   'Après chaque réunion. Consomme davantage de quota.': 'After every meeting. Uses more quota.',
   'Précédent': 'Back',
-  'Passer': 'Skip',
   'Suivant': 'Next',
   'Impossible de lire les réglages': 'Couldn’t read the settings',
   'Réessayez, ou passez l’assistant : il ne se rouvrira pas et rien ne sera enregistré. Tout se règle ensuite dans les Réglages.':
