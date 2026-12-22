@@ -670,9 +670,14 @@ it. How the core reads the sidecar's lines and log
   a notification « L’appel est terminé. Khairan écoute toujours. » (title; the meeting's title as
   body) with a « Arrêter l’écoute » button on macOS, and `LiveState.call_ended` until the user
   stops listening, closes the message (`dismiss_call_end_notice`), the call comes back or the
-  meeting ends. The notification's button stops listening only while its notice is the current
-  one (`CoreEvent::CallEndNotify` carries its number): a late click never stops another meeting.
-  The decision is pure (`live/call_end.rs`), tested on a controlled clock. #1291.
+  meeting ends. While listening is paused the message is hidden (`call_ended` false) and is shown
+  again on resume if the user did not close it, with no second notice. Turning the setting off
+  removes the message; turned on again for the same call, it gives no new notice. The
+  notification's button stops listening only while its notice is the current one
+  (`CoreEvent::CallEndNotify` carries its number): when it does not stop (a late click, or a
+  failure), Khairan opens on the Live screen instead. A click on the body opens the Live screen;
+  a click on the button of an ordinary notification opens its route. The decision is pure
+  (`live/call_end.rs`), tested on a controlled clock. #1291.
 
 #### Recording import (`transcribe_file`)
 

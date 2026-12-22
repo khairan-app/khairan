@@ -54,7 +54,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   When the call a meeting started from ends, Khairan says so once, if the call does not come
   back within 30 seconds: a notification and the Live screen (and the island) say that the call
   has ended and that listening goes on, with a "Stop listening" button. Nothing stops by itself.
-  Settings → Audio turns this notice off.
+  While listening is paused, the message is hidden. Settings → Audio turns this notice off.
 - **Live transcription** on your computer, with your voice ("Me", microphone) kept apart from
   the others' (audio of the call app). Pause, mute the mic in Khairan, delete a sentence, filter
   out sentences hallucinated from noise. Your vocabulary fixes the spelling of service, team and
