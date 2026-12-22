@@ -22,6 +22,20 @@ const forward = (page: Page) => page.getByRole('button', { name: /^(Suivant|Term
 const row = (page: Page) => page.locator('main.pane .nav');
 const stepLabel = (page: Page, step: number) => page.getByText(`Étape ${step + 1} sur ${STEPS}`, { exact: true });
 
+/** The agents and the connectors load after their step opens: wait until the step stops growing. */
+async function settled(page: Page) {
+  let previous = -1;
+  let same = 0;
+  await expect
+    .poll(async () => {
+      const height = await page.locator('main.pane .inner').evaluate((el) => el.scrollHeight);
+      same = height === previous ? same + 1 : 0;
+      previous = height;
+      return same >= 3;
+    })
+    .toBe(true);
+}
+
 for (const size of [DEFAULT, MINIMUM]) {
   test(`first launch at ${size.width}×${size.height}: « Passer l’assistant » is set apart from « Précédent » and « Suivant » (#1281)`, async ({ page }) => {
     await page.setViewportSize(size);
@@ -79,13 +93,16 @@ for (const size of [DEFAULT, MINIMUM]) {
       await open(page, platform);
       for (let step = 0; step < STEPS; step++) {
         await expect(stepLabel(page, step)).toBeVisible();
+        await settled(page);
         // Scrolled as far as the step goes: its last item must end above the row of buttons.
         const last = page.locator('main.pane .inner > *:not(.nav)').last();
-        await last.evaluate((el) => el.scrollIntoView({ block: 'end' }));
-        const item = await box(last);
-        const buttons = await box(row(page));
-        expect(item.y + item.height, `step ${step + 1}: last item under the buttons`).toBeLessThanOrEqual(buttons.y + 1);
-        expect(item.y + item.height, `step ${step + 1}: last item below the window`).toBeLessThanOrEqual(size.height);
+        await expect
+          .poll(async () => {
+            await last.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+            const item = await box(last);
+            return item.y + item.height <= Math.min((await box(row(page))).y, size.height) + 1;
+          }, { message: `step ${step + 1}: last item above the buttons` })
+          .toBe(true);
         if (step < STEPS - 1) await forward(page).click();
       }
     });
@@ -95,6 +112,7 @@ for (const size of [DEFAULT, MINIMUM]) {
       await open(page, platform);
       for (let step = 0; step < STEPS; step++) {
         await expect(stepLabel(page, step)).toBeVisible();
+        await settled(page);
         // Each control of the step gets the focus, which scrolls it into view as Tab does, and
         // must end above the row of buttons. Focused directly, not by Tab presses: the permissions
         // list refreshes while the step is open, and that moves the Tab order around.
