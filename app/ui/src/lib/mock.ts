@@ -1603,7 +1603,7 @@ export function createMockBackend(): Backend {
   let memoSyncLinks: MemoSyncLink[] = [
     {
       id: 1, project_id: 1, folder_id: null, dir: '/home/demo/Coffre', state: 'active', last_sync_at: seedDay(0),
-      last_error: null, files: 4, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: true,
+      last_error: null, files: 4, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: true, pending_wikilinks: null,
     },
   ];
   let nextSyncLinkId = 2;
@@ -2762,7 +2762,7 @@ export function createMockBackend(): Backend {
       const dir = syncDirFree(a.dir);
       const link: MemoSyncLink = {
         id: nextSyncLinkId++, project_id: project, folder_id: folder, dir, state: 'syncing', last_sync_at: null,
-        last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: dir.startsWith('/home/demo/Depots/'),
+        last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: dir.startsWith('/home/demo/Depots/'), pending_wikilinks: null,
       };
       memoSyncLinks.push(link);
       emit('steno://memo-sync', clone(link));
@@ -2788,6 +2788,13 @@ export function createMockBackend(): Backend {
         throw 'Le projet est confidentiel : rien n’est écrit dans ce dossier.';
       }
       Object.assign(l, { state: 'active', pending_deletions: 0, last_sync_at: iso(new Date()) });
+      emit('steno://memo-sync', clone(l));
+      return clone(l);
+    },
+    // The mock renames no file: a test sets what waits (`setMemoSync`).
+    update_renamed_wikilinks: (a) => {
+      const l = findSyncLink(a.id);
+      l.pending_wikilinks = null;
       emit('steno://memo-sync', clone(l));
       return clone(l);
     },

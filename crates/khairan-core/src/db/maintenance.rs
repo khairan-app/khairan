@@ -50,6 +50,7 @@ impl Db {
                 "meeting_tags",
                 "memo_links",
                 "memo_wikilinks",
+                "memo_wikilink_renames",
                 "memo_tags",
                 "memo_files",
                 "memo_origins",

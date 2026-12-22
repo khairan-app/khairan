@@ -142,6 +142,7 @@ fn memo_sync_link(full: bool) -> MemoSyncLink {
             vec![]
         },
         git: full,
+        pending_wikilinks: full.then(|| PendingWikilinks { notes: 34, renamed: 1, title: "Budget 2027".into() }),
     }
 }
 
@@ -1311,6 +1312,7 @@ fn nested_samples() -> Value {
         "MemoSyncState": variants!(MemoSyncState: Syncing, Active, PausedConfidential, PausedDeletions, Missing),
         "MemoSyncFileError": json!([MemoSyncFileError { path: "Hublot/Recette.md".into(), error: "impossible de supprimer Recette.md".into() }]),
         "MemoSyncLink": pair(memo_sync_link(true), memo_sync_link(false)),
+        "PendingWikilinks": json!([PendingWikilinks { notes: 12, renamed: 2, title: "Recette du lot 2".into() }]),
         "MemoSyncPreview": pair(
             MemoSyncPreview { dir: "/home/demo/Coffre".into(), name: "Coffre".into(), git: true, notes: 120, truncated: true },
             MemoSyncPreview { dir: "/home/demo/Vide".into(), name: "Vide".into(), git: false, notes: 0, truncated: false },

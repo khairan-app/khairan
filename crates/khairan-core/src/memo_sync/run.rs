@@ -5,7 +5,8 @@
 use super::disk;
 use super::disk::{Expect, WriteRefused};
 use super::format::{RenderInput, addresses, conflict_title, insert_uid, keep_known_references, name_key, render_file};
-use super::plan::{Action, DiskStat, DiskView, Elsewhere, Plan, ReadFile, Scope, Snapshot, files_to_read, plan};
+use super::plan::{Action, DiskStat, DiskView, Elsewhere, Plan, ReadFile, Scope, Snapshot, files_to_read, instant, plan};
+use super::wikilinks::path_key;
 use crate::core::{Core, MemoConflict};
 use crate::db::memo_sync::{LinkRow, SyncRow};
 use crate::db::memos::{ImportedMemo, NewMemo};
@@ -86,6 +87,17 @@ impl PassReport {
 /// A local date for a conflict copy's title (« 2026-03-12 10-00 »).
 fn local_stamp() -> String {
     jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H-%M").to_string()
+}
+
+/// Now, in Unix seconds.
+pub(super) fn now_secs() -> i64 {
+    jiff::Timestamp::now().as_second()
+}
+
+/// When a file Khairan takes from `old` to `new` got its name (`SyncRow::named_at`), given when it
+/// got the old one: a change of case or Unicode form is the same name.
+fn named_at(old: &str, new: &str, since: Option<i64>) -> Option<i64> {
+    if path_key(old) == path_key(new) { since } else { Some(now_secs()) }
 }
 
 fn dir_of(rel: &str) -> &str {
@@ -319,6 +331,12 @@ impl Pass<'_> {
             synced_revision: memo.revision,
             synced_title: memo.title.clone(),
             refs: addresses(&memo.body),
+            named_at: match base.rel_path.as_deref() {
+                Some(old) => named_at(old, rel, base.named_at),
+                // Its first file: a note made just now may still be getting its title.
+                None if base.memo_id == 0 => instant(&memo.created_at).map(|t| t.as_second()),
+                None => Some(now_secs()),
+            },
             ..base
         };
         self.db().upsert_sync_row(&new)?;
@@ -462,6 +480,8 @@ impl Pass<'_> {
             extra_front_matter: n.extras.join("\n"),
             refs: Vec::new(),
             conflict_at: base.and_then(|b| b.conflict_at.clone()),
+            // A name changed on disk is the user's, whole at once.
+            named_at: base.filter(|b| b.rel_path.as_deref() == Some(rel)).and_then(|b| b.named_at),
         }
     }
 
@@ -707,6 +727,7 @@ impl Pass<'_> {
                 let stat = disk::move_file(&self.root, from, to)?;
                 if let Some(row) = self.rows.get_mut(memo) {
                     row.rel_path = Some(to.clone());
+                    row.named_at = named_at(from, to, row.named_at);
                     row.disk_size = i64::try_from(stat.size).ok();
                     row.disk_mtime_ns = Some(stat.mtime_ns);
                     let row = row.clone();
@@ -926,6 +947,11 @@ impl Core {
             }
             return Ok(PassReport::new(state));
         }
+        // Who names the notes whose file is about to be renamed: their wikilinks follow (#1279).
+        let renamed = self.renamed_files(&link, &planned.actions, &snapshot.rows)?;
+        if let Some(r) = &renamed {
+            self.record_renames(&link, r)?;
+        }
         // (4) Apply, one note at a time.
         let mut pass = Pass {
             core: self,
@@ -999,6 +1025,10 @@ impl Core {
         }
         pass.flush_ids();
         pass.restat()?;
+        if let Some(r) = &renamed {
+            // A link typed on disk before the rename may only have come in with this pass.
+            self.record_renames(&link, r)?;
+        }
         let unsynced: Vec<DiskStat> = pass.errors.iter().filter_map(|e| pass.stats.get(&e.path).cloned()).collect();
         let mut report = pass.report;
         let errors = pass.errors;

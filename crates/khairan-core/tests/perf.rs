@@ -1111,6 +1111,18 @@ fn ten_thousand_linked_files_stay_fast() {
     let page = best_of("« Cité dans » of a note 5,000 linked files name", 100, 3, || core.list_backlinks(&first, None, None).unwrap());
     assert_eq!((page.total, page.backlinks.len()), (5_000, 20));
 
+    // Renaming that note: its pass finds the 5,000 notes that name it (`memo_sync::renames`), then
+    // the user is asked, and their 5,000 texts are written.
+    let named: i64 = first.target.parse().unwrap();
+    core.update_memo(named, MemoInput { title: Some("Point renommé".into()), ..Default::default() }).unwrap();
+    timed("the pass of a rename, 5,000 notes naming the note", 500, || core.sync_memo_notes_now(link.id, &[named]).unwrap());
+    timed("renamed note settled: the user is asked about 5,000 notes", 500, || core.settle_renames_now());
+    assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_wikilinks.as_ref().map(|p| p.notes), Some(5_000));
+    timed("5,000 notes changed to the new name", 8_000, || core.update_renamed_wikilinks(link.id, true).unwrap());
+    let page = core.list_backlinks(&first, None, None).unwrap();
+    assert_eq!(page.total, 5_000, "they still name it");
+    best_of("nothing renamed to settle", 5, 3, || core.settle_renames_now());
+
     // A save made in Khairan: its pass rewrites that note's file only.
     let mtimes = || -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
         let mut out = Vec::new();

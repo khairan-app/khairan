@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   linkMemoFolder: vi.fn(),
   unlinkMemoFolder: vi.fn(),
   resumeMemoSync: vi.fn(),
+  updateRenamedWikilinks: vi.fn(),
 }));
 vi.mock('../api', () => ({
   get isTauri() {
@@ -26,7 +27,7 @@ vi.mock('../api', () => ({
 }));
 
 import { canLink, coveringLink, freeFolderName, insideLink, linkBlocker, linkForRow, linkTargetLabel, syncStatus } from '../memoSync';
-import { closeMemoSync, memoSync, openMemoSync, resumeLink, unlinkMemoSync, useMemoSync } from '../memoSync.svelte';
+import { closeMemoSync, memoSync, openMemoSync, resumeLink, unlinkMemoSync, updateRenamedWikilinks, useMemoSync } from '../memoSync.svelte';
 import { treeRows } from '../memoFolders';
 import { memoFolders } from '../memoFolders.svelte';
 import { projects } from '../projects.svelte';
@@ -42,7 +43,7 @@ const project = (id: number, name: string, confidential = false): ProjectSummary
 });
 const link = (id: number, at: { project?: number; folder?: number }, patch: Partial<MemoSyncLink> = {}): MemoSyncLink => ({
   id, project_id: at.project ?? null, folder_id: at.folder ?? null, dir: `/home/demo/Coffre${id}`, state: 'active',
-  last_sync_at: null, last_error: null, files: 3, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false, ...patch,
+  last_sync_at: null, last_error: null, files: 3, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false, pending_wikilinks: null, ...patch,
 });
 
 // « Cygne » (1) holds « Plans › 2027 »; « Hublot » (2) holds « Idées »; « Phare » (3) is confidential; « Vrac » is in no project.
@@ -181,6 +182,24 @@ describe('the links store', () => {
     expect(mocks.resumeMemoSync).toHaveBeenCalledWith(2, 'trash');
     expect(memoSync.links[0].state).toBe('active');
     expect(toasts.list.map((x) => x.text)).toContain('Les notes des fichiers disparus sont dans la corbeille.');
+  });
+
+  it('sends the user’s choice about the links to renamed notes, and says what waits', async () => {
+    const waiting = link(1, { project: 1 }, { pending_wikilinks: { notes: 34, renamed: 1, title: 'Budget 2027' } });
+    expect(syncStatus(waiting)).toMatchObject({ tone: 'warn', text: expect.stringContaining('34 notes citent un ancien nom') });
+    memoSync.links = [waiting];
+    mocks.updateRenamedWikilinks.mockResolvedValue(link(1, { project: 1 }));
+    await updateRenamedWikilinks(waiting, false);
+    expect(mocks.updateRenamedWikilinks).toHaveBeenCalledWith(1, false);
+    expect(memoSync.links[0].pending_wikilinks).toBeNull();
+    expect(toasts.list.map((x) => x.text)).toContain('Liens laissés tels quels.');
+
+    // Some notes could not be written: they still wait, and nothing says it is done.
+    mocks.updateRenamedWikilinks.mockResolvedValue(link(1, { project: 1 }, { pending_wikilinks: { notes: 2, renamed: 1, title: 'Budget 2027' } }));
+    await updateRenamedWikilinks(waiting, true);
+    expect(memoSync.links[0].pending_wikilinks?.notes).toBe(2);
+    expect(toasts.list.at(-1)).toMatchObject({ kind: 'err', text: 'Certaines notes n’ont pas pu être modifiées. Réessayez dans un instant.' });
+    expect(toasts.list.map((x) => x.text)).not.toContain('Liens mis à jour.');
   });
 });
 

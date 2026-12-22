@@ -75,7 +75,7 @@ fn checked_title(title: &str) -> Result<String> {
     checked_line("titre de la note", title, MAX_TITLE_CHARS)
 }
 
-fn checked_body(body: &str) -> Result<String> {
+pub(crate) fn checked_body(body: &str) -> Result<String> {
     checked_block("texte de la note", body, Max::Bytes(MAX_BODY_BYTES))
 }
 
@@ -257,6 +257,7 @@ impl Core {
             folder_id: None,
             confidential: input.confidential,
             base_revision,
+            keep_date: false,
         };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         // The runs about the notes it made confidential stop now (their jobs went with the change).

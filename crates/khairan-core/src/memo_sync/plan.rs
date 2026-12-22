@@ -194,7 +194,7 @@ fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") }
 }
 
-fn instant(s: &str) -> Option<jiff::Timestamp> {
+pub(super) fn instant(s: &str) -> Option<jiff::Timestamp> {
     khairan_protocol::parse_rfc3339(s).map(|z| z.timestamp())
 }
 

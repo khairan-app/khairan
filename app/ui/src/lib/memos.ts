@@ -463,7 +463,8 @@ export class MemoAutosave {
    * The note read again from the core, or the fields an event carries (a `meta` event: the title):
    * the fields it may change now, with their new value. Only the fields given are looked at. A
    * field with an unsaved change keeps it (its next write then meets the conflict, #1152); a
-   * focused one keeps its text until it is left or the window comes back ([`parked`]).
+   * `focused` one, whose text must not move now, keeps it until it is left or the window comes back
+   * ([`parked`]).
    *
    * `revision`: the note's revision these values are at. A field not given must be as this editor
    * knows it at that revision (a whole read, or a change that [`follows`]). Once every field shows

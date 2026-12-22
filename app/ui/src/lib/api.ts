@@ -507,6 +507,7 @@ export const api = {
   listMemoSyncLinks: () => call<MemoSyncLink[]>('list_memo_sync_links'),
   /** Resumes a paused link; after many files disappeared, `deletions` says what to do with their notes (#1245). */
   resumeMemoSync: (id: number, deletions?: MemoSyncDeletions) => call<MemoSyncLink>('resume_memo_sync', { id, deletions }),
+  updateRenamedWikilinks: (id: number, update: boolean) => call<MemoSyncLink>('update_renamed_wikilinks', { id, update }),
   /** Queues an AI rewrite of a note on request (#1084). */
   rewriteMemo: (id: number) => call<Memo>('rewrite_memo', { id }),
   /** Applies the waiting AI rewrite proposal of a note (#1084), checking `baseRevision` (#1152). */

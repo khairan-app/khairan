@@ -283,6 +283,19 @@ pub(crate) async fn resume_memo_sync(
     tauri::async_runtime::spawn_blocking(move || core.resume_memo_sync(id, deletions)).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
+/// Writes the new name of renamed notes in the wikilinks that still hold the old one, or leaves them (#1279).
+#[tauri::command]
+pub(crate) async fn update_renamed_wikilinks(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    update: bool,
+) -> R<MemoSyncLink> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.update_renamed_wikilinks(id, update)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
 /// Queues an AI rewrite of a note on request (#1084).
 #[tauri::command(async)]
 pub(crate) fn rewrite_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {

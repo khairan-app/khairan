@@ -6,6 +6,7 @@
 
 use super::plan::Scope;
 use super::poll::{POLL_COST_FACTOR, POLL_INTERVAL, Polls, poll_links, wall_ns};
+use super::renames::RENAME_SETTLED;
 use crate::core::{Core, Inner};
 use crate::events::CoreEvent;
 use std::collections::{HashMap, HashSet};
@@ -244,10 +245,15 @@ async fn run_due(inner: &Arc<Inner>, flush: bool) {
 }
 
 /// Polls the linked folders off the async runtime (it walks them, then runs the passes of the
-/// files changed). Returns when the next poll is due.
+/// files changed), then has the wikilinks of the notes renamed follow. Returns when the next poll is due.
 async fn poll_now(inner: &Arc<Inner>) -> Instant {
     let core = Core { inner: inner.clone() };
-    match tokio::task::spawn_blocking(move || poll_links(&core, &|| (Instant::now(), wall_ns()))).await {
+    let round = move || {
+        let polled = poll_links(&core, &|| (Instant::now(), wall_ns()));
+        core.settle_renames(RENAME_SETTLED);
+        polled
+    };
+    match tokio::task::spawn_blocking(round).await {
         Ok((walked, _)) => Instant::now() + POLL_INTERVAL.max(walked * POLL_COST_FACTOR),
         Err(e) => {
             tracing::error!("notes sync poll interrupted: {e}");

@@ -66,6 +66,7 @@ pub const COMMANDS: &[&str] = &[
     "unlink_memo_folder",
     "list_memo_sync_links",
     "resume_memo_sync",
+    "update_renamed_wikilinks",
     "rewrite_memo",
     "accept_memo_rewrite",
     "dismiss_memo_rewrite",
@@ -547,6 +548,11 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             // Runs a pass of the folder: blocking work.
             let (c, id, deletions) = (core.clone(), a.get("id")?, a.opt("deletions")?);
             ok(blocking(move || c.resume_memo_sync(id, deletions)).await?.map_err(e)?)
+        }
+        "update_renamed_wikilinks" => {
+            // Changes every note that holds one: blocking work.
+            let (c, id, update) = (core.clone(), a.get("id")?, a.get("update")?);
+            ok(blocking(move || c.update_renamed_wikilinks(id, update)).await?.map_err(e)?)
         }
         "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
         "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
@@ -1055,6 +1061,7 @@ mod tests {
         "link_memo_folder",
         "unlink_memo_folder",
         "resume_memo_sync",
+        "update_renamed_wikilinks",
     ];
 
     /// Every command the contract test skips is still a command: a renamed one is not silently

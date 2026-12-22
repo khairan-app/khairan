@@ -638,6 +638,7 @@ pub fn run() {
             commands::unlink_memo_folder,
             commands::list_memo_sync_links,
             commands::resume_memo_sync,
+            commands::update_renamed_wikilinks,
             commands::rewrite_memo,
             commands::accept_memo_rewrite,
             commands::dismiss_memo_rewrite,

@@ -221,7 +221,15 @@ export type MemoSyncLink = {
   file_errors: MemoSyncFileError[];
   /** The folder is in a git repository: its history may keep what Khairan removes. */
   git: boolean;
+  /** Wikilinks waiting for the user's choice after notes were renamed (#1279). */
+  pending_wikilinks: PendingWikilinks | null;
 };
+
+/**
+ * `notes` notes still name `renamed` renamed notes by their old name (`[[Name]]`), too many to be changed without
+ * asking (`updateRenamedWikilinks`); `title`: the note renamed last.
+ */
+export type PendingWikilinks = { notes: number; renamed: number; title: string };
 
 /** A folder about to be linked (`inspect_memo_sync_folder`): read without opening a file. */
 export type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number; truncated: boolean };

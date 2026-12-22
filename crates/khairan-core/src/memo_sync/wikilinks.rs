@@ -1,6 +1,6 @@
 //! Obsidian's `[[Name]]` in the notes of a linked folder (#1276): which note a name means, and
-//! which notes name one. The text stays as typed on both sides: nothing here writes a note or a
-//! file.
+//! which notes name one. Nothing here writes a note or a file (`super::renames` updates the names of
+//! the notes Khairan renames).
 //!
 //! A name means a note of the same link by its file: the one at that path from the linked folder,
 //! else the only one whose path ends with it (`[[Budget]]`, `[[Cygne/Budget]]`), case and Unicode
@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 const MAX_NAMES: usize = 500; // also written in the error message
 
 /// The path of a file as wikilink names are compared with it: without its `.md`.
-fn path_key(path: &str) -> String {
+pub(super) fn path_key(path: &str) -> String {
     name_key(strip_markdown_ext(path))
 }
 
@@ -30,7 +30,7 @@ pub(crate) fn stem_of(key: &str) -> &str {
 
 /// Files a wikilink may mean, by what may name them. `None`: several files, so none is meant.
 #[derive(Debug, Default)]
-struct Files {
+pub(super) struct Files {
     by_path: HashMap<String, Option<i64>>,
     /// By each end of a path after a `/` (a path is a few folders deep).
     by_end: HashMap<String, Option<i64>>,
@@ -45,7 +45,7 @@ impl Files {
     }
 
     /// The note the name `target` means: the file at that path, else the only one that ends with it.
-    fn meant(&self, target: &str) -> Option<i64> {
+    pub(super) fn meant(&self, target: &str) -> Option<i64> {
         self.by_path.get(target).or_else(|| self.by_end.get(target)).copied().flatten()
     }
 }
@@ -63,7 +63,7 @@ pub(crate) struct NamedBy {
 
 impl Core {
     /// The files of `link` named as one of `stems`: only notes a wikilink may mean now.
-    fn files_named(&self, link: &LinkRow, stems: &HashSet<&str>) -> Result<Files> {
+    pub(super) fn files_named(&self, link: &LinkRow, stems: &HashSet<&str>) -> Result<Files> {
         let db = &self.inner.db;
         let mut named: Vec<(i64, String)> = Vec::new();
         for (id, path) in db.synced_paths(link.id)? {

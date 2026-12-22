@@ -98,8 +98,9 @@ export function syncStatus(link: MemoSyncLink): { tone: SyncTone; text: string }
   if (link.last_error) parts.push(link.last_error);
   if (link.conflicts) parts.push(tn(link.conflicts, '{n} conflit', '{n} conflits'));
   if (link.file_errors.length) parts.push(tn(link.file_errors.length, '{n} fichier en erreur', '{n} fichiers en erreur'));
+  if (link.pending_wikilinks) parts.push(tn(link.pending_wikilinks.notes, '{n} note cite un ancien nom', '{n} notes citent un ancien nom'));
   if (link.withheld) parts.push(tn(link.withheld, '{n} note confidentielle non écrite', '{n} notes confidentielles non écrites'));
-  const tone: SyncTone = link.last_error ? 'error' : link.conflicts || link.file_errors.length ? 'warn' : 'ok';
+  const tone: SyncTone = link.last_error ? 'error' : link.conflicts || link.file_errors.length || link.pending_wikilinks ? 'warn' : 'ok';
   return { tone, text: parts.join(' · ') };
 }
 
