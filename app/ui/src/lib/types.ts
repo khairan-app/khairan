@@ -318,6 +318,8 @@ export type LinkTarget = {
   project: string | null;
   /** Always false for a person. */
   confidential: boolean;
+  /** What a `[[Name]]` names this note by in the citing note (`memoId`): both are in one linked folder. */
+  wikilink?: string | null;
 };
 /** `deleted`: the target is gone (or the address is not valid); `not_in_report`: an action or a decision a new summary replaced. */
 export type LinkStatus = 'found' | 'deleted' | 'not_in_report';

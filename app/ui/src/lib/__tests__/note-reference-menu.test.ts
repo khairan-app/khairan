@@ -155,6 +155,14 @@ describe('reference menu', () => {
     expect(h.picked).not.toHaveBeenCalled();
   });
 
+  it('inserts [[Name]] for a note of the same linked folder (#1279)', async () => {
+    const view = editor('Voir [[bud', host({ find: vi.fn(async () => [target({ kind: 'note', target: '7', title: 'Budget', wikilink: 'Plans/Budget' })]) }));
+    await open(view);
+    key(view, 'Enter');
+    expect(view.state.doc.toString()).toBe('Voir [[Plans/Budget]]');
+    expect(view.state.selection.main.head).toBe(view.state.doc.length);
+  });
+
   it('inserts a title with a newline as one line', async () => {
     const h = host({ find: vi.fn(async () => [target({ kind: 'note', target: '7', title: 'Budget\n  Cygne ' })]) });
     const view = editor('[[bud', h);

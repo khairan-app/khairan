@@ -1967,7 +1967,14 @@ export function createMockBackend(): Backend {
   };
   /** Rust's `str` order (code points; the same as UTF-16 units outside the astral planes). */
   const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  /** `t` as the note `from` cites it: by its file's name between notes of one linked folder (`wikilink_names`). */
+  const citedFrom = (from: Memo | undefined, t: LinkTarget): LinkTarget => {
+    const name = t.kind === 'note' ? memos.find((m) => m.id === Number(t.target))?.title.trim() : undefined;
+    const held = !!from && !from.confidential && !projectConfidential(from.project_id) && !!name && !t.confidential && !/[[\]|#\\/]/.test(name) && wikilinkMeans(from, name) === Number(t.target);
+    return { ...t, wikilink: held ? name : null };
+  };
   const findLinkTargets = (a: Args): LinkTarget[] => {
+    const from = memos.find((m) => m.id === Number(a.memoId));
     const query = String(a.query ?? '');
     if ([...query].length > 200) throw 'query trop long (plus de 200 caractères)';
     const kinds = a.kinds === undefined || a.kinds === null ? LINK_KINDS : (a.kinds as LinkKind[]);
@@ -1990,7 +1997,8 @@ export function createMockBackend(): Backend {
         (y.t.date ? Date.parse(y.t.date) : -Infinity) - (x.t.date ? Date.parse(x.t.date) : -Infinity) ||
         cmp(x.key, y.key) || cmp(x.t.kind, y.t.kind) || cmp(x.t.target, y.t.target))
       .map((x) => x.t)
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((t) => citedFrom(from, t));
   };
   const validLink = (r: LinkRef) => {
     if (!LINK_KINDS.includes(r.kind) || typeof r.target !== 'string') return false;

@@ -1379,7 +1379,8 @@
       "project": "CYGNE",
       "project_id": 1,
       "target": "4",
-      "title": "Verrou de créneau"
+      "title": "Verrou de créneau",
+      "wikilink": "Points/Budget"
     },
     {
       "confidential": false,
@@ -1389,7 +1390,8 @@
       "project": null,
       "project_id": null,
       "target": "4",
-      "title": "Verrou de créneau"
+      "title": "Verrou de créneau",
+      "wikilink": null
     }
   ],
   "LiveCall": [

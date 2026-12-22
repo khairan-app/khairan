@@ -521,7 +521,7 @@ export const api = {
   /** Dismisses the waiting agent assist proposal and cancels any pending assist job (#1101). */
   dismissMemoAssist: (id: number) => call<Memo>('dismiss_memo_assist', { id }),
   /** What a note can cite whose title matches `query` (#1092); every kind when `kinds` is absent, none for an empty list. */
-  findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number }) => call<LinkTarget[]>('find_link_targets', q),
+  findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number; memoId?: number }) => call<LinkTarget[]>('find_link_targets', q),
   /** What each chip shows of these references (500 at most), in the same order. */
   resolveLinks: (links: LinkRef[]) => call<ResolvedLink[]>('resolve_links', { links }),
   /**

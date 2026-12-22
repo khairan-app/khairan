@@ -8,9 +8,10 @@
 //! anything outside the link are never meant.
 
 use super::format::name_key;
+use super::renames::name_for;
 use crate::core::Core;
 use crate::db::memo_sync::LinkRow;
-use crate::inbound::links::{MAX_LABEL, strip_markdown_ext};
+use crate::inbound::links::{MAX_LABEL, strip_markdown_ext, wikilink_to};
 use crate::model::{LinkKind, LinkRef, LinkStatus, ResolvedLink};
 use anyhow::{Result, bail};
 use std::collections::{HashMap, HashSet};
@@ -110,6 +111,22 @@ impl Core {
             .filter(|(_, r)| r.status == LinkStatus::Found && !r.confidential)
             .collect();
         Ok(ids.into_iter().map(|id| shown.get(&id?).cloned()).collect())
+    }
+
+    /// What to type between `[[` and `]]` in the note `from` to name each of the notes `ids`: the
+    /// shortest end of its file's path that means it alone. Nothing for a note with no file in the
+    /// linked folder of `from` (yet), one a wikilink may not mean, or a path it cannot hold; nothing
+    /// at all when `from` is in no linked folder, or has no file there (confidential).
+    pub(crate) fn wikilink_names(&self, from: i64, ids: &[i64]) -> Result<HashMap<i64, String>> {
+        let db = &self.inner.db;
+        if ids.is_empty() || !db.memo_writable(from)? {
+            return Ok(HashMap::new());
+        }
+        let Some(link) = db.sync_link_of_memo(from)? else { return Ok(HashMap::new()) };
+        let paths: Vec<(i64, String)> = db.synced_paths(link.id)?.into_iter().filter(|(id, _)| ids.contains(id)).collect();
+        let stems: HashSet<String> = paths.iter().map(|(_, p)| path_key(stem_of(p))).collect();
+        let files = self.files_named(&link, &stems.iter().map(String::as_str).collect())?;
+        Ok(paths.iter().filter_map(|(id, p)| Some((*id, wikilink_to(&name_for(&files, p, *id, 1)?)?))).collect())
     }
 
     /// How the notes of its linked folder name the note `memo_id`; `None` when none can.

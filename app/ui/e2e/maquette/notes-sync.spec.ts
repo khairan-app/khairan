@@ -6,7 +6,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-type Mock = { setMemoSync(id: number, patch: Record<string, unknown>): void; invokeNow(cmd: string, args: Record<string, unknown>): unknown };
+type Mock = { setMemoSync(id: number, patch: Record<string, unknown>): void; invokeNow(cmd: string, args: Record<string, unknown>): unknown; memoBody(id: number): string };
 const mock = (page: Page) => ({
   setMemoSync: (id: number, patch: Record<string, unknown>) =>
     page.evaluate(([i, p]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.setMemoSync(i as number, p as Record<string, unknown>), [id, patch] as const),
@@ -216,6 +216,34 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([]);
   });
 }
+
+test('the [[ menu of a synced note writes [[Name]] for a note of the same folder (#1279)', async ({ page }) => {
+  await openNotes(page);
+  const create = (title: string, projectId?: number) =>
+    page.evaluate(
+      ([t, p]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.invokeNow('create_memo', { title: t, body: 'Texte.', projectId: p }) as { id: number },
+      [title, projectId] as const,
+    );
+  await create('Recette du lot 3', 1);
+  await create('Recette de famille');
+  const journal = await create('Journal de mars', 1);
+  await page.goto(`/#/notes/${journal.id}`);
+  const editor = page.locator('main').getByRole('textbox', { name: 'Texte de la note' });
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  const pick = async (query: string, title: string) => {
+    await page.keyboard.type(` [[${query}`);
+    const option = page.getByRole('option', { name: new RegExp(title) });
+    await expect(option).toBeVisible();
+    await option.click();
+    await expect(editor.getByRole('link', { name: `Note : ${title}` })).toBeVisible();
+  };
+  await pick('Recette du', 'Recette du lot 3');
+  await pick('Recette de fam', 'Recette de famille');
+  await expect
+    .poll(() => page.evaluate((i) => (window as unknown as { __stenoMock: Mock }).__stenoMock.memoBody(i), journal.id))
+    .toMatch(/^Texte\. \[\[Recette du lot 3\]\] \[Recette de famille\]\(steno:note\/\d+\)$/);
+});
 
 test('a wikilink of a synced note opens the note it names, which lists it (#1276)', async ({ page }) => {
   await openNotes(page);

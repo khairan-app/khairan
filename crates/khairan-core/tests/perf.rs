@@ -1106,6 +1106,11 @@ fn ten_thousand_linked_files_stay_fast() {
     let names: Vec<String> = (0..500).map(|n| format!("Note {}", n * 20)).collect();
     let meant = best_of("resolve_wikilinks, 500 names among 10,000 linked files", 40, 3, || core.resolve_wikilinks(note, &names).unwrap());
     assert!(meant.iter().all(Option::is_some));
+    // The `[[` menu, asked while a name is typed: the notes found, and the name each is linked by.
+    let menu = best_of("[[ menu among 10,000 linked files", 100, 3, || {
+        core.find_link_targets_for(Some(note), "note 42", Some(&[khairan_core::model::LinkKind::Note]), None, Some(21)).unwrap()
+    });
+    assert!(menu.len() == 21 && menu.iter().all(|t| t.wikilink.is_some()), "{menu:?}");
     let first = core.resolve_wikilinks(note, &["Carnet 1/Note 1".into()]).unwrap().remove(0).unwrap();
     let first = khairan_core::model::LinkRef { kind: first.kind, target: first.target };
     let page = best_of("« Cité dans » of a note 5,000 linked files name", 100, 3, || core.list_backlinks(&first, None, None).unwrap());

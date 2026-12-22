@@ -459,7 +459,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   sont jamais touchés, et les pièces jointes restent dans Khairan (elles ne sont pas copiées dans le
   dossier). Dans une note synchronisée, un lien Obsidian (`[[Budget]]`, `[[Plans/Budget|le
   budget]]`) ouvre la note du même dossier qu'il nomme et compte dans « Cité dans » ; il reste tel
-  quel dans le fichier, et reste du texte quand aucune note, ou plusieurs, portent ce nom. Renommez
+  quel dans le fichier, et reste du texte quand aucune note, ou plusieurs, portent ce nom. Le menu
+  `[[` en écrit un quand vous choisissez une note du même dossier : Obsidian le suit aussi. Renommez
   ou déplacez une note dans Khairan : les liens des autres notes du dossier prennent son nouveau nom
   quelques secondes plus tard ; au-delà de 10 notes à modifier, Khairan demande d'abord.
   Sur les notes publiques, le menu **✨ Assistant** demande à votre agent distant (sur toute la

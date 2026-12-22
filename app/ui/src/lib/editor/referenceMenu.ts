@@ -1,6 +1,6 @@
 // The reference menu (issue #1092): `[[` lists notes, `@` meetings, extracts, people, projects,
-// actions and decisions. Picking one inserts `[title](steno:kind/id)`; `[[` also offers to
-// create a note with the typed title. A bar of kind filters sits above the trigger while the
+// actions and decisions. Picking one inserts `[title](steno:kind/id)`, or `[[Name]]` for a note of
+// the same linked folder; `[[` also offers to create a note with the typed title. A bar of kind filters sits above the trigger while the
 // menu is open (a click or Alt-←/→). The source lives in the editor's only `autocompletion()`
 // (`completion.ts`), next to the `/` menu's.
 import {
@@ -269,7 +269,8 @@ function detail(target: LinkTarget): string {
 
 function targetOption(host: ReferenceHost, target: LinkTarget, embed = false): ReferenceCompletion {
   const isEmbed = embed && target.kind === 'extract';
-  const refText = `${isEmbed ? '!' : ''}[${titleLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
+  // Between two notes of one linked folder, the link its other tools read too (#1279).
+  const refText = target.wikilink ? `[[${target.wikilink}]]` : `${isEmbed ? '!' : ''}[${titleLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
   return {
     label: target.title,
     type: target.kind,
