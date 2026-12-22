@@ -1,4 +1,4 @@
-//! Raccourcis globaux (réglables) : démarrer/arrêter, aparté (maintenir), note rapide, marquer ce
+//! Raccourcis globaux (réglables) : démarrer/arrêter, aparté (maintenir), demande rapide, marquer ce
 //! moment.
 //!
 //! Sous Wayland, les raccourcis globaux d'une app ne fonctionnent pas (le greffon passe par
@@ -261,7 +261,7 @@ impl Which {
         match self {
             Which::Toggle => tr(lang, "Démarrer / arrêter l’écoute", "Start / stop listening"),
             Which::Aside => tr(lang, "Aparté (maintenir)", "Aside (hold)"),
-            Which::QuickNote => tr(lang, "Note rapide", "Quick note"),
+            Which::QuickNote => tr(lang, "Demande rapide", "Quick request"),
             Which::Mark => tr(lang, "Marquer ce moment", "Mark this moment"),
             Which::Dictate => tr(lang, "Dicter une note (maintenir)", "Dictate a note (hold)"),
             Which::NewNote => tr(lang, "Nouvelle note", "New note"),
@@ -657,6 +657,16 @@ mod tests {
     }
 
     #[test]
+    fn desktop_note_action_has_the_settings_name() {
+        // #1296: the desktop action that runs `--note` carries the name of the settings field.
+        for entry in
+            [include_str!("../../../packaging/linux/khairan.desktop"), include_str!("../../../packaging/linux/khairan-deb.desktop")]
+        {
+            assert!(entry.contains("[Desktop Action Note]\nName=Quick request\nName[fr]=Demande rapide\n"), "the --note action");
+        }
+    }
+
+    #[test]
     fn a_value_the_rules_refuse_gets_its_own_notice() {
         // The keys as this system names them (#1121).
         let (rule_fr, rule_en) = match std::env::consts::OS {
@@ -676,9 +686,9 @@ mod tests {
         let legacy = Refused { which: Which::QuickNote, text: "F5".into() };
         let (title, body) = refusal_notice("en", std::slice::from_ref(&legacy)).unwrap();
         assert_eq!(title, "Shortcut unavailable");
-        assert_eq!(body, format!("“Quick note” (F5): {rule_en}. Pick another one in Settings › Audio & transcription."));
+        assert_eq!(body, format!("“Quick request” (F5): {rule_en}. Pick another one in Settings › Audio & transcription."));
         let (_, body) = refusal_notice("fr", std::slice::from_ref(&legacy)).unwrap();
-        assert_eq!(body, format!("« Note rapide » (F5) : {rule_fr}. Choisissez-en un autre dans Réglages › Audio & transcription."));
+        assert_eq!(body, format!("« Demande rapide » (F5) : {rule_fr}. Choisissez-en un autre dans Réglages › Audio & transcription."));
         assert!(!body.contains("déjà pris"));
         // Mixed with a plugin refusal: both explanations, plural title.
         let taken = Refused { which: Which::Toggle, text: "Cmd+Shift+L".into() };

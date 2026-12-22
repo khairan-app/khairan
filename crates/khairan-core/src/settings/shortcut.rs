@@ -114,7 +114,7 @@ pub fn shortcut_label(id: &str) -> &'static str {
     match id {
         "toggle" => "Démarrer / arrêter l’écoute",
         "aside" => "Aparté (maintenir)",
-        "quick_note" => "Note rapide",
+        "quick_note" => "Demande rapide",
         "mark" => "Marquer ce moment",
         "dictate" => "Dicter une note (maintenir)",
         "new_note" => "Nouvelle note",

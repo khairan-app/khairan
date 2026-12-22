@@ -2696,7 +2696,7 @@ exactly the dispatcher's commands, no more, no less.
 ## 8. Desktop app: command-line actions
 
 `khairan-app --toggle` (start / stop listening), `--aside` (aside, as a toggle; toggles during a
-meeting only, no effect otherwise), `--note` (quick note), `--mark` ("mark this moment" in the meeting
+meeting only, no effect otherwise), `--note` (quick request), `--mark` ("mark this moment" in the meeting
 being listened to, with a short notification), `--dictate` (voice dictation as a toggle: first call starts
 dictation without hold guard, second call stops it; no-op while transcribing), `--new-note` (open the main
 window on a new empty note), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if

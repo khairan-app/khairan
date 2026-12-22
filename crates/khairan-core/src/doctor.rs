@@ -259,7 +259,7 @@ fn linux_checks(core: &Core, v: &mut Vec<DoctorItem>) {
 
     let cmd = app_command(&core.inner.db);
     let bind_fix = format!(
-        "Paramètres → Clavier → Raccourcis personnalisés : « {cmd} --toggle » (démarrer/arrêter l'écoute), « {cmd} --aside » (aparté), « {cmd} --note » (note rapide)."
+        "Paramètres → Clavier → Raccourcis personnalisés : « {cmd} --toggle » (démarrer/arrêter l'écoute), « {cmd} --aside » (aparté), « {cmd} --note » (demande rapide)."
     );
     let shortcuts = crate::permissions::app_shortcuts(&core.inner.db);
     v.push(match crate::permissions::session_type().as_deref() {

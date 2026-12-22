@@ -58,7 +58,6 @@ const en: Record<string, string> = {
   'Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans le CLI. Une clé API peut entraîner une facturation.': 'Off by default: Khairan only uses the subscription signed in to the CLI. An API key may incur charges.',
   'Démarrer / arrêter l’écoute': 'Start / stop listening',
   'Aparté (maintenir)': 'Aside (hold)',
-  'Note rapide': 'Quick note',
   'Automatique (langue de l’interface)': 'Automatic (interface language)',
   'Désactivée (garder le direct)': 'Off (keep live transcript)',
   'Français': 'French',

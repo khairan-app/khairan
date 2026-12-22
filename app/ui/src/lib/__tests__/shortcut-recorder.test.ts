@@ -242,11 +242,11 @@ describe('ShortcutRecorder', () => {
     const a = vi.fn();
     const b = vi.fn();
     const first = mount(ShortcutRecorder, { target, props: { label: 'Aparté (maintenir)', value: '', onchange: a } });
-    const second = mount(ShortcutRecorder, { target, props: { label: 'Note rapide', value: '', onchange: b } });
+    const second = mount(ShortcutRecorder, { target, props: { label: 'Demande rapide', value: '', onchange: b } });
     await settle();
     edit('Aparté').click();
     await tick();
-    edit('Note rapide').click();
+    edit('Demande rapide').click();
     await tick();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', code: 'ControlLeft' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD' }));
