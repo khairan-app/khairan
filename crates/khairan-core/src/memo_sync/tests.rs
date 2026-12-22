@@ -229,6 +229,7 @@ fn a_confidential_note_is_never_written() {
         body: Some("Grille confidentielle.\n".into()),
         project_id: Some(Some(v.project)),
         confidential: Some(true),
+        ..Default::default()
     };
     v.core.create_memo(input).unwrap();
     v.pass();
@@ -691,4 +692,23 @@ fn an_id_written_back_and_lost_to_a_power_cut_is_written_again() {
         assert_eq!(memo.body, format!("Point {} sur la recette.\n", stem.trim_start_matches("Point ")));
     }
     assert_eq!(v.pass().wrote, 0);
+}
+
+/// What a file replaces is kept in the note's history (#1168): once when the text was typed here,
+/// then as typing is, or an application that saves every few seconds would push the rest out.
+#[test]
+fn a_text_replaced_by_its_file_is_kept_once() {
+    let v = vault();
+    v.pass();
+    let id = v.core.list_memos(&Default::default()).unwrap().iter().find(|m| m.title == "Budget").unwrap().id;
+    let file = v.read("Budget.md");
+    for n in ["Quatre", "Cinq", "Six"] {
+        v.put("Budget.md", &file.replace("Trois", n));
+        v.pass();
+    }
+    assert_eq!(v.core.memo(id).unwrap().body, "Six postes à revoir.\n");
+    let versions = v.core.memo_versions(id).unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].reason, MemoVersionReason::Sync);
+    assert_eq!(v.core.memo_version(id, versions[0].id).unwrap().body, "Trois postes à revoir.\n");
 }

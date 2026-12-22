@@ -1090,7 +1090,7 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
     await settle(400);
     button('Garder ma version')!.click();
     await settle();
-    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { title: 'Atelier du jeudi', body: 'Écrit ici' });
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { title: 'Atelier du jeudi', body: 'Écrit ici', replacing: 'conflict' });
     expect(mocks.baseRevisions.at(-1)).toBe(2);
     expect([stored.body, stored.revision]).toEqual(['Écrit ici', 3]);
     expect(conflictBanner()).toBeNull();

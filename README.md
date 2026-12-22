@@ -435,6 +435,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   remembered on this computer), and **duplicated** (keeping text, tags, project,
   confidentiality and attachments). Deleted notes move to a **30-day Trash** at the bottom of Notes
   (with an Undo toast — an empty note is simply deleted, with nothing to undo —, Restore, Delete permanently and Empty trash) before being permanently erased automatically.
+  Each note keeps a **history** of its text (`⋯` menu → **History**): Khairan keeps a version every
+  10 minutes while you write, at once when you delete a long passage, and always before the AI or a
+  restoration replaces the text. Pick a version to see what would change, then **Restore this
+  version** (the text only: the title, tags and project stay as they are; the text it replaces joins
+  the history). 50 versions a note, for 90 days at most; **Delete the history** erases them.
   Notes are filed in **folders**: under "Notes" in the sidebar, one tree holds your projects and
   "No project", each with nested folders you create, rename, move (drag and drop, or "Move…") and
   delete (its notes go to the Trash). A note is in one place: move it from the list (drag it onto
@@ -823,7 +828,8 @@ The interface language and the consent message are shared when the file has them
   transcripts, Khairan replaces them all within a minute (at the next start if Khairan was closed
   first) with a fresh copy that no longer holds them. While a deleted note waits in the 30-day
   Trash, it remains in the database and backups so it can be restored, and is hidden from lists,
-  search, exports and MCP.
+  search, exports and MCP. Likewise, a passage erased from a note stays in its history for 90 days at
+  most, unless you delete that history.
   A backup that fails (full disk…) never stops the retention or the deletion of old audio, but
   until one is written again the older backups keep what you deleted; you get a notification
   (once a day) and `khairan doctor` shows the cause.

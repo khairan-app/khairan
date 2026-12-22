@@ -895,3 +895,41 @@ refuse the archive's content.
 ### Related
 
 D-015, #1194, #1202, #1213. Decided by the maintainer.
+
+---
+
+## D-020 — A note keeps its earlier texts for 90 days
+
+- **Date**: 2026-12-22
+- **Status**: accepted (#1168)
+- **Replaces**: nothing; completes D-018 (the trash gives back a deleted note, the history an
+  overwritten text).
+
+### Context
+
+A note had one text, the last one saved. A passage deleted by mistake, a paste over a selection, a
+bad rewrite by the AI or a change made in a linked folder could not be undone once the note was
+closed.
+
+### Decision
+
+1. Khairan keeps earlier texts of each note: **50 versions and 90 days at most**, the oldest removed
+   first, with **no setting**.
+2. A version holds the **text only**: restoring one changes neither the title, the tags nor the
+   project.
+3. Restoring first keeps the text it replaces, so that it can be undone the same way.
+4. A version follows its note: as confidential, in the trash with it, deleted with it. It is never
+   read by an agent, `khairan mcp`, the search, an export or the folder sync.
+5. The user can delete the history of a note without deleting the note.
+
+### Consequences
+
+- A text the user erases from a note stays in the database (and its backups) for up to 90 days,
+  unless its history or the note is deleted. `README.md`, `README.fr.md` and `SECURITY.md` say so.
+- A note emptied by mistake goes to the trash when it has earlier versions, instead of being removed
+  outright.
+- Migration `052_memo_versions.sql`; when a version is written is in `docs/contracts.md` §1.
+
+### Related
+
+#1080, #1168, #1084, #1101, D-016, D-017, D-018. Decided by the maintainer.

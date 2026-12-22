@@ -1003,6 +1003,72 @@ pub struct MemoRewrite {
     pub created_at: String,
 }
 
+/// What replaced the text a version of a note keeps (`memo_versions`, #1168), and what a client
+/// says replaces a note's text (`update_memo`, `replacing`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoVersionReason {
+    /// The user typing: the replaced text is kept now and then.
+    #[default]
+    Edit,
+    /// A text the AI proposed, accepted by the user: always kept, as the next two.
+    Ai,
+    /// An earlier version, restored.
+    Restore,
+    /// The user's text, written over the one saved elsewhere.
+    Conflict,
+    /// The note's file in its linked folder, changed there.
+    Sync,
+}
+
+impl MemoVersionReason {
+    /// Stable SQL / payload name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Edit => "edit",
+            Self::Ai => "ai",
+            Self::Restore => "restore",
+            Self::Conflict => "conflict",
+            Self::Sync => "sync",
+        }
+    }
+
+    /// Parses a stored reason.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "edit" => Some(Self::Edit),
+            "ai" => Some(Self::Ai),
+            "restore" => Some(Self::Restore),
+            "conflict" => Some(Self::Conflict),
+            "sync" => Some(Self::Sync),
+            _ => None,
+        }
+    }
+}
+
+/// An earlier text of a note, without the text (#1168).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoVersion {
+    pub id: i64,
+    /// When the text was replaced (RFC 3339).
+    pub saved_at: String,
+    /// When the text was last written (RFC 3339): the date to show.
+    pub written_at: String,
+    /// What replaced it.
+    pub reason: MemoVersionReason,
+    pub chars: i64,
+}
+
+/// [`MemoVersion`] with its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoVersionText {
+    #[serde(flatten)]
+    pub version: MemoVersion,
+    pub body: String,
+}
+
 /// An action offered by the note's ✨ agent menu (#1101, D-017).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

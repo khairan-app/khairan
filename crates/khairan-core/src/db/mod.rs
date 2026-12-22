@@ -18,6 +18,7 @@ pub(crate) mod memo_folders;
 mod memo_lines;
 pub(crate) mod memo_sync;
 pub(crate) mod memo_sync_attachments;
+pub(crate) mod memo_versions;
 mod plain_line;
 pub(crate) use plain_line::plain_line;
 pub(crate) mod memos;
@@ -118,6 +119,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/049_wikilink_renames.sql"),
     include_str!("migrations/050_memo_embeds.sql"),
     include_str!("migrations/051_memo_sync_attachments.sql"),
+    include_str!("migrations/052_memo_versions.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

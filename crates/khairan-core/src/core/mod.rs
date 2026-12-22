@@ -18,6 +18,8 @@ mod links;
 mod links_tests;
 mod meetings;
 mod memo_folders;
+#[cfg(test)]
+mod memo_versions_tests;
 pub(crate) use memo_folders::imported_folder_name;
 #[cfg(test)]
 mod memo_folders_tests;

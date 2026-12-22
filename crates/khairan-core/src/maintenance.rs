@@ -306,6 +306,10 @@ pub(crate) fn run_once(inner: &Inner) -> Vec<(String, anyhow::Error)> {
         Ok(n) => purged += n,
         Err(e) => failures.push(("memo trash expiry".to_string(), e)),
     }
+    // The history of a note (#1168): not counted as a purge, the backups keep theirs their own time.
+    if let Err(e) = inner.db.purge_expired_memo_versions() {
+        failures.push(("note history expiry".to_string(), e));
+    }
     // Projects with a shorter transcript retention (never longer than the settings'), each on
     // its own.
     match inner.db.project_retentions() {

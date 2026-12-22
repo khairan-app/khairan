@@ -70,6 +70,9 @@ pub const COMMANDS: &[&str] = &[
     "rewrite_memo",
     "accept_memo_rewrite",
     "dismiss_memo_rewrite",
+    "list_memo_versions",
+    "get_memo_version",
+    "delete_memo_versions",
     "assist_memo",
     "dismiss_memo_assist",
     "list_memo_files",
@@ -357,7 +360,13 @@ impl Args {
                 Some(_) => Some(self.opt::<i64>("projectId")?),
             }
         };
-        Ok(MemoInput { title: self.opt("title")?, body: self.opt("body")?, project_id, confidential: self.opt("confidential")? })
+        Ok(MemoInput {
+            title: self.opt("title")?,
+            body: self.opt("body")?,
+            project_id,
+            confidential: self.opt("confidential")?,
+            replacing: self.opt("replacing")?.unwrap_or_default(),
+        })
     }
     fn s(&self, k: &str) -> Result<String, ApiError> {
         self.get::<String>(k)
@@ -557,6 +566,9 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
         "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "dismiss_memo_rewrite" => ok(core.dismiss_memo_rewrite(a.get("id")?).map_err(e)?),
+        "list_memo_versions" => ok(core.memo_versions(a.get("id")?).map_err(e)?),
+        "get_memo_version" => ok(core.memo_version(a.get("id")?, a.get("versionId")?).map_err(e)?),
+        "delete_memo_versions" => ok(core.delete_memo_versions(a.get("id")?).map_err(e)?),
         "assist_memo" => ok(core
             .assist_memo(a.get("id")?, a.get::<MemoAssistAction>("action")?, a.opt("selection")?, a.opt("targetLang")?)
             .map_err(e)?),

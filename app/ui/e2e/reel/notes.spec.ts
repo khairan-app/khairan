@@ -686,3 +686,31 @@ test('remote agent assist on a public note: edit tracked changes, verified links
     await page.request.post('/api/invoke/delete_project', { data: { id: proj.id } });
   }
 });
+
+test('notes: a text replaced is restored from the history, and survives a reload', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const note = (await invoke('create_memo', { title: 'Carnet du phare', body: 'Relever les marées.\nHuiler la lampe.' })) as { id: number };
+  try {
+    await invoke('update_memo', { id: note.id, body: 'Relever les marées.', replacing: 'ai' });
+    await go(page, `/notes/${note.id}`);
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    await editor.getByRole('button', { name: 'Actions sur la note' }).click();
+    await page.getByRole('menuitem', { name: 'Historique', exact: true }).click();
+    const history = editor.locator('[data-memo-history]');
+    await history.getByRole('button', { name: /Avant une modification par l’IA/ }).click();
+    await expect(history.locator('[data-memo-version-preview]')).toContainText('+ Huiler la lampe.');
+    await history.getByRole('button', { name: 'Restaurer cette version' }).click();
+    await expect.poll(async () => (await invoke('get_memo', { id: note.id })).body).toBe('Relever les marées.\nHuiler la lampe.');
+    await page.reload();
+    await expect(editor.getByRole('textbox', { name: 'Texte de la note' })).toContainText('Huiler la lampe.');
+    const versions = (await invoke('list_memo_versions', { id: note.id })) as { reason: string }[];
+    expect(versions.map((v) => v.reason)).toEqual(['restore', 'ai']);
+  } finally {
+    await page.request.post('/api/invoke/delete_memo', { data: { id: note.id } });
+  }
+});

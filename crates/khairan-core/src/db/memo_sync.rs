@@ -620,7 +620,13 @@ impl Db {
         row: &SyncRow,
     ) -> Result<(MemoSummary, MemoWrite)> {
         self.try_tx(|t| {
-            let change = MemoChange { title, body, base_revision: Some(base_revision), ..Default::default() };
+            let change = MemoChange {
+                title,
+                body,
+                base_revision: Some(base_revision),
+                replacing: crate::model::MemoVersionReason::Sync,
+                ..Default::default()
+            };
             let (_, mut write) = update_memo_in(t, id, &change)?;
             if let Some(tags) = tags {
                 let keys = |list: &[String]| {

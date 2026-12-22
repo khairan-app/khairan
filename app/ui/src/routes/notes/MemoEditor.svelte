@@ -18,6 +18,7 @@
     MemoFile,
     MemoRewrite,
     MemosChanged,
+    MemoVersionReason,
   } from '../../lib/types';
   import { appendExtractedActions, applySelectedLinks, replaceAnchored } from '../../lib/assistDiff';
   import { capabilities } from '../../lib/capabilities.svelte';
@@ -45,6 +46,7 @@
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
   import FormatBar from '../../lib/components/FormatBar.svelte';
   import MemoAssistPanel from './MemoAssistPanel.svelte';
+  import MemoHistory from './MemoHistory.svelte';
   import NoteFindBar from './NoteFindBar.svelte';
   import NoteOutline from './NoteOutline.svelte';
   import {
@@ -157,6 +159,8 @@
   let findCapped = $state(false);
   let findActive = $state(-1);
   let outlineOpen = $state(false);
+  /** The note's earlier texts (#1168). */
+  let historyOpen = $state(false);
   let headings = $state.raw<NoteHeading[]>([]);
   let docStats = $state<TextStats>({ words: 0, chars: 0 });
   let selStats = $state<TextStats | null>(null);
@@ -180,6 +184,30 @@
     return id;
   }
 
+  /**
+   * What the next body saved is, when the user did not type it: the text it replaces is then always
+   * kept in the note's history (#1168). Until a save carries it.
+   */
+  let replacing: MemoVersionReason | undefined;
+  async function update(memoId: number, patch: { title?: string; body?: string }, baseRevision?: number) {
+    const why = patch.body === undefined ? undefined : replacing;
+    const m = await api.updateMemo(memoId, { ...patch, baseRevision, writeId: ownWrite(), ...(why ? { replacing: why } : {}) });
+    if (why) replacing = undefined;
+    return m;
+  }
+
+  /**
+   * Replaces the whole text by `text`, as one undoable edit, then saves it. What was typed must be
+   * saved before `text` is made from it ([`MemoAutosave.save`]): the history gets it whole.
+   */
+  async function replaceText(text: string, why: MemoVersionReason) {
+    replacing = why;
+    bodyEditor?.applyRewrite(text);
+    await saver.save();
+    // Written, or nothing to write (the same text): what is typed next is typed.
+    if (!saver.failing) replacing = undefined;
+  }
+
   const saver = new MemoAutosave(
     {
       read: () => ({ title, body: bodyText() }),
@@ -192,7 +220,7 @@
           confidential: draftConfidential,
           writeId: ownWrite(),
         }),
-      update: (memoId, patch, baseRevision) => api.updateMemo(memoId, { ...patch, baseRevision, writeId: ownWrite() }),
+      update,
       get: (memoId) => api.getMemo(memoId),
       remove: (memoId) => api.deleteMemo(memoId),
       stored: (m, created, fields) => {
@@ -537,6 +565,7 @@
     const selection = rawSelection.trim().length > 0 ? rawSelection : undefined;
     const from = selection ? (bodyEditor?.getSelectionStart() ?? null) : null;
     startingAssist = true;
+    historyOpen = false;
     try {
       await saver.save();
       if (destroyed || saver.id === null) return;
@@ -558,6 +587,8 @@
 
   async function applyAssistEdit(edited: string) {
     if (!assist || saver.id === null || !bodyEditor) return;
+    await saver.save();
+    if (destroyed || !assist || !bodyEditor) return;
     const isSel = !!assist.selection;
     const current = bodyText();
     const { next, found, ambiguous } = replaceAnchored(current, assist.original, edited, isSel, assistAt(assist));
@@ -577,10 +608,9 @@
       });
       if (!ok || destroyed || !assist) return;
     }
-    bodyEditor.applyRewrite(next);
     assist = null;
     assistPending = false;
-    await saver.save();
+    await replaceText(next, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoAssist(saver.id);
@@ -591,6 +621,8 @@
 
   async function applyAssistLinks(selected: AssistLinkSuggestion[]) {
     if (!assist || saver.id === null || !bodyEditor || selected.length === 0) return;
+    await saver.save();
+    if (destroyed || !assist || !bodyEditor) return;
     const at = assistAt(assist);
     const { next, applied, found, ambiguous } = applySelectedLinks(bodyText(), assist.original, !!assist.selection, selected, at);
     if (!found) {
@@ -605,10 +637,9 @@
       toast(t('Ces passages sont déjà liés ou introuvables dans la note.'));
       return;
     }
-    bodyEditor.applyRewrite(next);
     assist = null;
     assistPending = false;
-    await saver.save();
+    await replaceText(next, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoAssist(saver.id);
@@ -619,11 +650,12 @@
 
   async function applyAssistActions(selected: AssistActionItem[]) {
     if (!assist || saver.id === null || !bodyEditor || selected.length === 0) return;
+    await saver.save();
+    if (destroyed || !assist || !bodyEditor) return;
     const next = appendExtractedActions(bodyText(), selected);
-    bodyEditor.applyRewrite(next);
     assist = null;
     assistPending = false;
-    await saver.save();
+    await replaceText(next, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoAssist(saver.id);
@@ -651,6 +683,7 @@
   async function requestRewrite() {
     if (rewriteDisabled || startingRewrite) return;
     startingRewrite = true;
+    historyOpen = false;
     try {
       await saver.save();
       if (destroyed || saver.id === null) return;
@@ -677,17 +710,26 @@
       if (!ok || destroyed || !rewrite) return;
     }
     const proposal = rewrite.body;
-    // Apply through CodeMirror as one undoable edit (#1084), save, and dismiss the waiting row.
-    bodyEditor.applyRewrite(proposal);
     rewrite = null;
     rewritePending = false;
+    // Apply through CodeMirror as one undoable edit (#1084), save, and dismiss the waiting row.
     await saver.save();
+    if (destroyed) return;
+    await replaceText(proposal, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoRewrite(saver.id);
     } catch {
       // Already dismissed or saved; harmless.
     }
+  }
+
+  /** « Restaurer cette version » (#1168): an undoable edit; the text it replaces becomes a version. */
+  async function restoreVersion(body: string) {
+    await saver.save();
+    if (destroyed || !bodyEditor || conflict) return;
+    await replaceText(body, 'restore');
+    if (!destroyed && !saver.failing && !conflict) toast(t('Version restaurée.'));
   }
 
   async function dismissRewrite() {
@@ -1129,7 +1171,10 @@
 
   /** « Garder ma version »: what is shown here is written over the version saved elsewhere. */
   async function keepMine() {
-    if (await saver.keepMine()) void explainConfidential();
+    replacing = 'conflict';
+    const kept = await saver.keepMine();
+    replacing = undefined;
+    if (kept) void explainConfidential();
   }
 
   /** « Prendre l'autre version »: once confirmed, the version saved elsewhere replaces what was typed here. */
@@ -1475,6 +1520,7 @@
       },
     },
     { label: t('Mettre à jour les titres'), icon: 'refresh', action: retitle },
+    { label: t('Historique'), icon: 'clock', action: () => void (historyOpen = true) },
     { label: t('Supprimer'), icon: 'trash', separatorBefore: true, action: remove },
   ]);
 
@@ -1616,8 +1662,11 @@
       }}
       outline={{
         count: headings.length,
-        open: outlineOpen,
-        toggle: () => (outlineOpen = !outlineOpen),
+        open: outlineOpen && !historyOpen,
+        toggle: () => {
+          outlineOpen = historyOpen || !outlineOpen;
+          historyOpen = false;
+        },
       }}
     />
     {#if findOpen}
@@ -1665,7 +1714,7 @@
         <span>{t('Déposez vos fichiers pour les joindre à cette note')}</span>
       </div>
     {/if}
-    <div class="body-split" class:with-rewrite={!!rewrite || !!assist} class:with-outline={!rewrite && !assist && outlineOpen && headings.length > 0}>
+    <div class="body-split" class:with-rewrite={historyOpen || !!rewrite || !!assist} class:with-outline={!historyOpen && !rewrite && !assist && outlineOpen && headings.length > 0}>
       <NoteEditor
         bind:this={bodyEditor}
         value={initialBody}
@@ -1681,7 +1730,16 @@
         {files}
         onAttachFile={pickAttachFile}
       />
-      {#if assist}
+      {#if historyOpen && memo}
+        <MemoHistory
+          memoId={memo.id}
+          revision={memo.revision}
+          current={bodyText}
+          blocked={conflict}
+          onRestore={restoreVersion}
+          onClose={() => (historyOpen = false)}
+        />
+      {:else if assist}
         <MemoAssistPanel
           {assist}
           stale={assistStale}

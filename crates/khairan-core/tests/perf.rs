@@ -1254,3 +1254,86 @@ fn a_thousand_attachments_copied_to_a_linked_folder_stay_fast() {
     core.update_memo(last, MemoInput { body: Some(body), ..Default::default() }).unwrap();
     timed("a save's pass with 1,000 copies in the folder", 100, || core.sync_memo_notes_now(link.id, &[last]).unwrap());
 }
+
+/// A 500,000-character note typed in for an hour, saved every 5 s, with its history (#1168): a save
+/// that keeps a version is not felt, the others cost what they did, the list never reads a text,
+/// and a full history takes less room than a few copies of the note.
+#[test]
+#[ignore]
+fn a_note_typed_for_an_hour_keeps_its_history() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("perf.db");
+    let core = Core::new(Db::open(&path).unwrap(), CoreOptions::default()).unwrap();
+    // Made-up words, not repeated from a list: repeated ones would compress far better than a text.
+    let mut seed = 11u64;
+    let mut word = || {
+        let mut w = String::new();
+        for _ in 0..2 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let r = (seed >> 33) as usize;
+            w.push_str(["ba", "lan", "te", "ri", "no", "quai", "mou", "sel", "vi", "phare", "du", "ché"][r % 12]);
+        }
+        w
+    };
+    let mut body = String::new();
+    while body.len() < 500_000 {
+        for _ in 0..11 {
+            body.push_str(&word());
+            body.push(' ');
+        }
+        body.push('\n');
+    }
+    let id = core.create_memo(MemoInput { title: Some("Journal".into()), body: Some(body.clone()), ..Default::default() }).unwrap().id;
+    // The clock: a second connection moves the note and its versions back by the time gone by.
+    let clock = rusqlite::Connection::open(&path).unwrap();
+    clock.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let pass = |secs: i64| {
+        for (table, col, key) in [("memos", "created_at", "id"), ("memo_versions", "saved_at", "memo_id")] {
+            let sql =
+                format!("UPDATE {table} SET {col} = strftime('%Y-%m-%dT%H:%M:%SZ', unixepoch({col}) - ?2, 'unixepoch') WHERE {key}=?1");
+            clock.execute(&sql, [id, secs]).unwrap();
+        }
+    };
+    let (mut plain, mut keeping) = (Vec::new(), Vec::new());
+    let mut kept = 0;
+    let at = body.len() / 2;
+    let at = (at..).find(|&i| body.is_char_boundary(i)).unwrap();
+    for _ in 0..720 {
+        pass(5);
+        body.insert_str(at, "encore un mot ");
+        let input = MemoInput { body: Some(body.clone()), ..Default::default() };
+        let t = Instant::now();
+        core.update_memo(id, input).unwrap();
+        let took = t.elapsed();
+        let now = core.memo_versions(id).unwrap().len();
+        if now > kept {
+            keeping.push(took);
+        } else {
+            plain.push(took);
+        }
+        kept = now;
+    }
+    plain.sort();
+    let slowest = keeping.iter().max().unwrap();
+    eprintln!(
+        "a save: {:?} (median of {}), {slowest:?} at most when it keeps a version ({kept} in an hour)",
+        plain[plain.len() / 2],
+        plain.len()
+    );
+    assert_eq!(kept, 6, "one every ten minutes");
+    assert!(slowest.as_millis() < 250, "{slowest:?}");
+
+    for n in 0..60 {
+        body.insert_str(at, &format!("version {n} "));
+        core.update_memo(id, MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+        pass(601);
+    }
+    let size: i64 = clock.query_row("SELECT SUM(length(body)) FROM memo_versions", [], |r| r.get(0)).unwrap();
+    eprintln!("50 versions of a {} KB note: {} KB", body.len() / 1000, size / 1000);
+    assert!(size < 20_000_000, "{size}");
+    let versions = best_of("the list of 50 versions of 500 KB", 5, 3, || core.memo_versions(id).unwrap());
+    assert_eq!(versions.len(), 50);
+    let text = best_of("the text of a version of 500 KB", 50, 3, || core.memo_version(id, versions[49].id).unwrap().body);
+    assert!(text.len() > 500_000);
+}

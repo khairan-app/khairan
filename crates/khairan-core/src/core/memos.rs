@@ -8,7 +8,10 @@ use crate::db::memos::{MemoChange, NewMemo};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage, MemosDeletion, MemosMove};
+use crate::model::{
+    Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage, MemoVersion, MemoVersionReason,
+    MemoVersionText, MemosDeletion, MemosMove,
+};
 use anyhow::{Result, anyhow, bail};
 
 /// Days a deleted note stays in the trash before maintenance removes it permanently (#1169, D-018).
@@ -32,6 +35,8 @@ pub struct MemoInput {
     /// `Some(None)`: no project.
     pub project_id: Option<Option<i64>>,
     pub confidential: Option<bool>,
+    /// What the new `body` is, when it is not the user typing (#1168); nothing when creating.
+    pub replacing: MemoVersionReason,
 }
 
 /// A change made on an older revision of a note than the stored one (`baseRevision`, #1152): another
@@ -258,6 +263,7 @@ impl Core {
             confidential: input.confidential,
             base_revision,
             keep_date: false,
+            replacing: input.replacing,
         };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         // The runs about the notes it made confidential stop now (their jobs went with the change).
@@ -299,7 +305,7 @@ impl Core {
     }
 
     /// Moves a note to the 30-day trash (#1169, D-018), cancels its jobs, drops waiting AI
-    /// proposals and stops its runs. A blank note (no title, no body text, no attachments: an
+    /// proposals and stops its runs. A blank note (no title, no body text, no attachments, no version: an
     /// empty note left by the editor) is removed at once instead of cluttering the trash, and its
     /// earlier text leaves backups within a minute.
     ///
@@ -548,6 +554,38 @@ impl Core {
             self.emit_memo(id, MemoChangeKind::Meta, None, false);
         }
         self.memo(id)
+    }
+
+    /// The earlier texts of note `id` (#1168), newest first, without their text.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note.
+    pub fn memo_versions(&self, id: i64) -> Result<Vec<MemoVersion>> {
+        self.inner.db.memo_versions(id)
+    }
+
+    /// The version `version` of note `id`, with its text.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note and a version it does not have (any more).
+    pub fn memo_version(&self, id: i64, version: i64) -> Result<MemoVersionText> {
+        self.inner.db.memo_version(id, version)
+    }
+
+    /// Deletes the history of note `id`, whose text stays; the backups that hold it are replaced
+    /// within a minute (#1162). Returns how many versions it had.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note.
+    pub fn delete_memo_versions(&self, id: i64) -> Result<u64> {
+        let n = self.inner.db.delete_memo_versions(id)?;
+        if n > 0 {
+            crate::maintenance::backups_outdated(&self.inner.db);
+        }
+        Ok(u64::try_from(n)?)
     }
 
     /// Queues a ✨ agent assist job on public note `id` (#1101, D-017): edit (fix, clarify,

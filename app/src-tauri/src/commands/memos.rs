@@ -5,8 +5,8 @@ use crate::AppState;
 use khairan_core::core::MemoInput;
 use khairan_core::model::{
     BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
-    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoTrashPage, MemosDeletion,
-    MemosMove, ResolvedLink,
+    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoTrashPage, MemoVersion,
+    MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -48,7 +48,7 @@ pub(crate) fn create_memo(
     write_id: Option<i64>,
 ) -> R<Memo> {
     main_window_only(&window)?;
-    let input = MemoInput { title, body, project_id: project_id.map(Some), confidential };
+    let input = MemoInput { title, body, project_id: project_id.map(Some), confidential, ..Default::default() };
     st.core.create_memo_in(input, folder_id, write_id).map_err(er)
 }
 
@@ -70,10 +70,12 @@ pub(crate) fn update_memo(
     confidential: Option<bool>,
     base_revision: Option<i64>,
     write_id: Option<i64>,
+    replacing: Option<MemoVersionReason>,
 ) -> Result<MemoSummary, CodedError> {
     main_window_only(&window)?;
     let project_id = project_patch(project_id, clear_project);
-    st.core.update_memo_as(id, MemoInput { title, body, project_id, confidential }, base_revision, write_id).map_err(coded)
+    let input = MemoInput { title, body, project_id, confidential, replacing: replacing.unwrap_or_default() };
+    st.core.update_memo_as(id, input, base_revision, write_id).map_err(coded)
 }
 
 #[tauri::command(async)]
@@ -321,6 +323,27 @@ pub(crate) fn accept_memo_rewrite(
 pub(crate) fn dismiss_memo_rewrite(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
     main_window_only(&window)?;
     st.core.dismiss_memo_rewrite(id).map_err(er)
+}
+
+/// The earlier texts of a note (#1168), newest first, without their text.
+#[tauri::command(async)]
+pub(crate) fn list_memo_versions(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Vec<MemoVersion>> {
+    main_window_only(&window)?;
+    st.core.memo_versions(id).map_err(er)
+}
+
+/// A version of a note, with its text (#1168).
+#[tauri::command(async)]
+pub(crate) fn get_memo_version(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, version_id: i64) -> R<MemoVersionText> {
+    main_window_only(&window)?;
+    st.core.memo_version(id, version_id).map_err(er)
+}
+
+/// Deletes the history of a note, whose text stays (#1168).
+#[tauri::command(async)]
+pub(crate) fn delete_memo_versions(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<u64> {
+    main_window_only(&window)?;
+    st.core.delete_memo_versions(id).map_err(er)
 }
 
 /// Queues a remote agent edit, link suggestion or action extraction on a public note (#1101).
