@@ -632,6 +632,171 @@ fn scan_wikilinks(line: &str, line_start: usize, out: &mut Vec<Wikilink>) {
     }
 }
 
+/// A file a body embeds by its path: `![[image.png|label]]` (Obsidian) or `![label](image.png)`.
+/// Text like any other, but in a note of a linked folder, where it may name a file of that folder
+/// (`memo_sync::embeds`, `docs/contracts.md` §9, Linked folder files).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Embed {
+    /// The path, as typed (`%20` decoded in a Markdown image), without what follows a `#`.
+    pub target: String,
+    /// What to show with it: its label without Obsidian's image size (`|300`, `|300x200`).
+    pub label: String,
+}
+
+/// The files a body embeds by their path, in document order: read as [`references`] reads the others
+/// (code skipped, `\!` is text). An address with a scheme (`https:`, `steno:`, `data:`), a note
+/// (`![[Name]]`, `![[Name.md]]`) and a path of more than 1,000 bytes are not among them.
+pub(crate) fn embeds(body: &str) -> Vec<Embed> {
+    let mut out = Vec::new();
+    // Most bodies hold none: no scan for them.
+    if body.contains("![") {
+        text_lines(body, |line, _| scan_embeds(line, &mut out));
+    }
+    out
+}
+
+/// The path of an embedded file; `None` when it names none (no extension, a note, a control
+/// character, too long).
+fn embed_target(path: &str) -> Option<&str> {
+    let path = path.trim();
+    let name = path.rsplit_once('/').map_or(path, |(_, n)| n);
+    let (stem, ext) = name.rsplit_once('.')?;
+    let file = !stem.is_empty() && !ext.is_empty() && strip_markdown_ext(name) == name;
+    (file && path.len() <= MAX_LABEL && !path.chars().any(char::is_control)).then_some(path)
+}
+
+/// What an embed's label says, `raw` being cut by `|`: its first part that is not an image size.
+fn embed_label(raw: &str) -> String {
+    let size = |p: &str| {
+        let (w, h) = p.split_once('x').unwrap_or((p, "0"));
+        [w, h].iter().all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    raw.split('|').map(|p| p.strip_suffix('\\').unwrap_or(p).trim()).find(|p| !p.is_empty() && !size(p)).unwrap_or_default().to_string()
+}
+
+/// Whether `dest` starts with a scheme (`https:`).
+fn has_scheme(dest: &str) -> bool {
+    dest.split_once(':').is_some_and(|(s, _)| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    })
+}
+
+/// Reads the destination of a Markdown image from `at`, just after its `(`: the path and where the
+/// image ends. `<…>` holds a path with spaces; a title may follow. Each part is looked for within
+/// [`MAX_LABEL`] bytes, so a long line stays linear.
+fn embed_destination(line: &str, at: usize) -> Option<(&str, usize)> {
+    let bytes = line.as_bytes();
+    let blank = |mut i: usize| {
+        while matches!(bytes.get(i), Some(b' ' | b'\t')) {
+            i += 1;
+        }
+        i
+    };
+    let from = blank(at);
+    let window = |from: usize| &bytes[from.min(bytes.len())..bytes.len().min(from + MAX_LABEL + 1)];
+    let (dest, mut i) = if bytes.get(from) == Some(&b'<') {
+        let end = from + 1 + window(from + 1).iter().position(|b| matches!(b, b'<' | b'>'))?;
+        if bytes[end] == b'<' {
+            return None;
+        }
+        (&line[from + 1..end], end + 1)
+    } else {
+        let mut depth = 0usize;
+        let end = window(from).iter().position(|b| match b {
+            b' ' | b'\t' => true,
+            b'(' => {
+                depth += 1;
+                false
+            }
+            b')' if depth == 0 => true,
+            b')' => {
+                depth -= 1;
+                false
+            }
+            _ => false,
+        })?;
+        (&line[from..from + end], from + end)
+    };
+    let after = blank(i);
+    if after > i
+        && let Some(&quote @ (b'"' | b'\'')) = bytes.get(after)
+    {
+        let end = after + 1 + window(after + 1).iter().position(|&b| b == quote)?;
+        i = end + 1;
+    }
+    let close = blank(i);
+    (bytes.get(close) == Some(&b')')).then_some((dest, close + 1))
+}
+
+fn scan_embeds(line: &str, out: &mut Vec<Embed>) {
+    if !line.contains("![") {
+        return;
+    }
+    let bytes = line.as_bytes();
+    let runs = backtick_runs(line);
+    let matches = bracket_matches(line);
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 2,
+            b'`' => {
+                let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+                let after = i + n;
+                let at = runs.get(&n).map_or(0, |starts| starts.partition_point(|&s| s < after));
+                i = runs.get(&n).and_then(|starts| starts.get(at)).map_or(after, |closer| closer + n);
+            }
+            b'!' if bytes.get(i + 1) == Some(&b'[') => {
+                match wiki_embed_at(line, i).or_else(|| markdown_embed_at(line, i, matches[i + 1])) {
+                    Some((embed, end)) => {
+                        out.extend(embed);
+                        i = end;
+                    }
+                    None => i += 1,
+                }
+            }
+            _ => i += 1,
+        }
+    }
+}
+
+/// The `![[…]]` at `at` and where it ends (`None` in it: it names no file).
+fn wiki_embed_at(line: &str, at: usize) -> Option<(Option<Embed>, usize)> {
+    let bytes = line.as_bytes();
+    if bytes.get(at + 2) != Some(&b'[') {
+        return None;
+    }
+    let from = at + 3;
+    let window = &bytes[from..bytes.len().min(from + MAX_LABEL + 1)];
+    let close = from + window.iter().position(|b| matches!(b, b'[' | b']'))?;
+    if bytes[close] != b']' || bytes.get(close + 1) != Some(&b']') || bytes.get(close + 2) == Some(&b'(') {
+        return None;
+    }
+    let raw = &line[from..close];
+    let (target, label) = match raw.split_once('|') {
+        Some((t, l)) => (t.strip_suffix('\\').unwrap_or(t), l),
+        None => (raw, ""),
+    };
+    let path = target.split_once('#').map_or(target, |(p, _)| p).trim().trim_start_matches('/');
+    let embed = embed_target(path).filter(|p| !has_scheme(p)).map(|p| Embed { target: p.to_string(), label: embed_label(label) });
+    Some((embed, close + 2))
+}
+
+/// The `![label](path)` at `at`, whose label ends at `close`, and where it ends.
+fn markdown_embed_at(line: &str, at: usize, close: usize) -> Option<(Option<Embed>, usize)> {
+    let from = at + 2;
+    if close == NO_MATCH || line.as_bytes().get(close + 1) != Some(&b'(') || close - from > MAX_LABEL {
+        return None;
+    }
+    let (dest, end) = embed_destination(line, close + 2)?;
+    let path = dest.split_once('#').map_or(dest, |(p, _)| p);
+    if has_scheme(path) {
+        return None;
+    }
+    let path = percent_decode(path).unwrap_or_else(|| path.to_string());
+    let target = embed_target(&path)?.to_string();
+    Some((Some(Embed { target, label: unescape_label(&embed_label(&line[from..close])) }), end))
+}
+
 /// Gives each line of `body` outside fenced code to `read`, with where it starts.
 fn text_lines<'a>(body: &'a str, mut read: impl FnMut(&'a str, usize)) {
     let mut fence: Option<Fence> = None;
@@ -780,6 +945,38 @@ mod tests {
                 .map(|w| (w.name, wikilink_text(&c.body[w.span.start + 2..w.span.end - 2]).to_string()))
                 .collect();
             assert_eq!(got, c.links, "{:?}", c.body);
+        }
+    }
+
+    #[derive(Deserialize)]
+    struct EmbedCase {
+        body: String,
+        /// `[path, label]`.
+        embeds: Vec<(String, String)>,
+    }
+
+    #[test]
+    fn embeds_match_the_shared_table() {
+        let cases: Vec<EmbedCase> = serde_json::from_str(include_str!("../../../../fixtures/references/embeds.json")).unwrap();
+        assert!(cases.len() >= 25);
+        for c in cases {
+            let got: Vec<(String, String)> = embeds(&c.body).into_iter().map(|e| (e.target, e.label)).collect();
+            assert_eq!(got, c.embeds, "{:?}", c.body);
+        }
+    }
+
+    #[test]
+    fn embeds_have_a_bounded_length_and_long_lines_stay_fast() {
+        let path = |n: usize| format!("{}.png", "a".repeat(n - 4));
+        for (n, held) in [(1_000, 1), (1_001, 0)] {
+            assert_eq!(embeds(&format!("![[{}]]", path(n))).len(), held, "{n}");
+            assert_eq!(embeds(&format!("![]({})", path(n))).len(), held, "{n}");
+        }
+        for unit in ["![", "![[", "![[a.png", "![](", "![](<", "![](a \"", "![a](b.png", "![](((", "`![[a.png]]"] {
+            let line = unit.repeat(400_000 / unit.len());
+            let started = std::time::Instant::now();
+            embeds(&line);
+            assert!(started.elapsed() < std::time::Duration::from_secs(5), "{unit}: {:?}", started.elapsed());
         }
     }
 

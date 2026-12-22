@@ -231,6 +231,63 @@ test('notes: attachments load through /api/files, survive reload, appear in Sear
   }
 });
 
+test('notes: an image embedded in a file of a linked folder shows in the note, and follows the disk (#1277)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  // Two valid images of one pixel.
+  const [first, second] = [
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  ].map((b64) => Buffer.from(b64, 'base64'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khairan-coffre-'));
+  const image = path.join(dir, 'Images', 'plan du phare.png');
+  const text = 'Repérage du phare.\n\n![[plan du phare.png|300]]\n\nPas encore là : ![[coupe.png]]\n';
+  fs.mkdirSync(path.dirname(image));
+  fs.writeFileSync(image, first);
+  fs.writeFileSync(path.join(dir, 'Visite du phare.md'), text);
+  let project: number | null = null;
+  let link: number | null = null;
+  let memoId: number | null = null;
+  try {
+    project = (await invoke('create_project', { name: 'Coffre du phare' })).id;
+    link = (await invoke('link_memo_folder', { dir, projectId: project })).id;
+    await expect
+      .poll(async () => {
+        const { memos } = await invoke('list_memo_summaries', { filter: { projectId: project } });
+        memoId = memos[0]?.id ?? null;
+        return memoId === null ? 0 : (await invoke('list_memo_files', { memoId })).length;
+      }, { timeout: 30_000 })
+      .toBe(1);
+
+    await go(page, `/notes/${memoId}`);
+    const body = main(page).getByRole('textbox', { name: 'Texte de la note' });
+    const block = body.locator('.cm-file-block');
+    await expect(block.locator('.cm-file-name')).toHaveText('plan du phare.png');
+    await expect.poll(() => block.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+    await expect(body).toContainText('![[coupe.png]]');
+
+    // Changed in another tool: the open note shows the new one.
+    const before = await block.getAttribute('data-file-id');
+    fs.writeFileSync(image, second);
+    await expect.poll(() => block.getAttribute('data-file-id'), { timeout: 30_000 }).not.toBe(before);
+    await expect.poll(() => block.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+
+    // The text is as typed on both sides, the image as it was.
+    expect((await invoke('get_memo', { id: memoId })).body).toBe(text);
+    expect(fs.readFileSync(path.join(dir, 'Visite du phare.md'), 'utf8').endsWith(text)).toBe(true);
+    expect(fs.readFileSync(image).equals(second)).toBe(true);
+  } finally {
+    if (link !== null) await page.request.post('/api/invoke/unlink_memo_folder', { data: { id: link } });
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+    if (project !== null) await page.request.post('/api/invoke/delete_project', { data: { id: project } });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('notes: embedded extract renders card from real get_extract and exports as quote block (#1093)', async ({ page }) => {
   const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
     const r = await page.request.post(`/api/invoke/${cmd}`, { data });

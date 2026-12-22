@@ -2957,7 +2957,7 @@ export function createMockBackend(): Backend {
       }
       const f: MockMemoFile = {
         id: nextMemoFileId++, memo_id: m.id, name, mime: image ?? (ext === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
-        size, added_at: iso(new Date()), inline: image !== null, data, text,
+        size, added_at: iso(new Date()), inline: image !== null, embeds: [], data, text,
       };
       memoFiles.push(f);
       memoFileTouched(m);

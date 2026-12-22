@@ -2103,6 +2103,9 @@
   "MemoFile": [
     {
       "added_at": "2026-03-02T09:00:00+01:00",
+      "embeds": [
+        "Images/plan.png"
+      ],
       "id": 7,
       "inline": true,
       "memo_id": 1,
@@ -2112,6 +2115,7 @@
     },
     {
       "added_at": "2026-03-02T09:00:00+01:00",
+      "embeds": [],
       "id": 8,
       "inline": false,
       "memo_id": 1,

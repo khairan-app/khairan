@@ -17,6 +17,7 @@ import {
   referenceRoute,
   referenceText,
   scanReferences,
+  scanEmbeds,
   scanWikilinks,
   titleLabel,
 } from '../references';
@@ -139,6 +140,27 @@ describe('references grammar', () => {
       expect(got.map((w) => [w.name, w.text]), c.body).toEqual(c.links);
       for (const w of got) expect(c.body.slice(w.from, w.to)).toMatch(/^\[\[[^[\]]+\]\]$/);
     }
+  });
+
+  it('reads every embedded file of the shared table like the core', () => {
+    const cases = table<{ body: string; embeds: [string, string][] }[]>('embeds.json');
+    expect(cases.length).toBeGreaterThanOrEqual(25);
+    for (const c of cases) {
+      const got = scanEmbeds(c.body);
+      expect(got.map((e) => [e.target, e.label]), c.body).toEqual(c.embeds);
+      for (const e of got) expect(c.body.slice(e.from, e.to), c.body).toMatch(/^!\[.*[\])]$/);
+    }
+  });
+
+  it('bounds an embedded path as the core does, and reads long lines in linear time', () => {
+    for (const [n, held] of [[1_000, 1], [1_001, 0]]) {
+      const path = `${'a'.repeat(n - 4)}.png`;
+      expect(scanEmbeds(`![[${path}]]`)).toHaveLength(held);
+      expect(scanEmbeds(`![](${path})`)).toHaveLength(held);
+    }
+    const started = performance.now();
+    for (const unit of ['![', '![[', '![[a.png', '![](', '![](<', '![](a "', '![a](b.png', '![](((']) scanEmbeds(unit.repeat(400_000 / unit.length));
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   it('reads a 1 MiB line of brackets or wikilinks in linear time', () => {

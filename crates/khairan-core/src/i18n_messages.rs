@@ -692,6 +692,7 @@ static TABLE: &[(&str, &str)] = &[
     ("sauvegarde avant migration", "backup before migration"),
     ("migration de la base", "database migration"),
     ("indexation des liens [[…]] des notes", "indexing the notes' [[…]] links"),
+    ("indexation des images des notes", "indexing the notes' images"),
     ("indexation des références des notes", "indexing the notes' references"),
     (
         "la base est ouverte par un autre programme : fermez-le puis relancez « Tout supprimer »",

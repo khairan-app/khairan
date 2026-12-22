@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 /// The `runtime` key that says the notes written before migration 048 have their rows.
 const INDEXED_KEY: &str = "memo_wikilinks_indexed";
 
-/// Most notes one transaction of [`Db::index_wikilinks_once`] goes through; it also stops after
+/// Most notes one transaction of [`Db::index_bodies_once`] goes through; it also stops after
 /// [`REINDEX_BATCH_TIME`].
 const INDEX_BATCH: usize = 200;
 
@@ -48,17 +48,27 @@ pub(super) fn index_wikilinks(t: &Transaction<'_>, memo_id: i64, body: &str) -> 
 }
 
 impl Db {
-    /// Indexes the wikilinks of the notes written before migration 048, unless the marker says it
-    /// was done. Only [`Db::open`] runs it, in short write transactions; the bodies without `[[`
+    /// Indexes the wikilinks of the notes written before migration 048 ([`Db::index_bodies_once`]).
+    pub(crate) fn index_wikilinks_once(&self) -> Result<()> {
+        self.index_bodies_once(INDEXED_KEY, "[[", index_wikilinks)
+    }
+
+    /// Runs `index` over the notes whose body holds `needle`, unless the `runtime` marker `key`
+    /// says it was done. Only [`Db::open`] runs it, in short write transactions; the other bodies
     /// are left out by the database. Each body is read again in its transaction, so a note saved
     /// meanwhile keeps its own rows. Stopped halfway, it starts again at the next opening.
-    pub(crate) fn index_wikilinks_once(&self) -> Result<()> {
-        if self.get_runtime(INDEXED_KEY)?.is_some() {
+    pub(super) fn index_bodies_once(
+        &self,
+        key: &str,
+        needle: &str,
+        index: fn(&Transaction<'_>, i64, &str) -> rusqlite::Result<()>,
+    ) -> Result<()> {
+        if self.get_runtime(key)?.is_some() {
             return Ok(());
         }
         let ids: Vec<i64> = self.with(|c| {
-            c.prepare("SELECT memo_id FROM memo_bodies WHERE instr(body, '[[') > 0 ORDER BY memo_id")?
-                .query_map([], |r| r.get(0))?
+            c.prepare("SELECT memo_id FROM memo_bodies WHERE instr(body, ?1) > 0 ORDER BY memo_id")?
+                .query_map([needle], |r| r.get(0))?
                 .collect()
         })?;
         let mut rest = ids.as_slice();
@@ -70,7 +80,7 @@ impl Db {
                 for &id in rest.iter().take(INDEX_BATCH) {
                     let body: Option<String> = read.query_map([id], |r| r.get(0))?.next().transpose()?;
                     if let Some(body) = body {
-                        index_wikilinks(t, id, &body)?;
+                        index(t, id, &body)?;
                     }
                     done += 1;
                     if started.elapsed() >= REINDEX_BATCH_TIME {
@@ -85,7 +95,7 @@ impl Db {
                 std::thread::sleep(REINDEX_PAUSE);
             }
         }
-        self.set_runtime(INDEXED_KEY, "1")
+        self.set_runtime(key, "1")
     }
 
     /// The files of the link `link_id`: the note of each, and its path in the folder. Notes that

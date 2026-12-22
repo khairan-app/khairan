@@ -1,6 +1,9 @@
 // Note attachments in the editor (`[name](steno:file/<id>)` and `![alt](steno:file/<id>)`, #1095):
 // - An embedded image (`![…](steno:file/<id>)`) alone on its line renders as a block widget
 //   (`StateField`, like `tablePreview.ts`), loading its URL lazily through the host.
+// - In a note of a linked folder, a file embedded by its path (`![[image.png]]`,
+//   `![](Images/image.png)`, #1277) is drawn the same way once it is one of the note's attachments
+//   (`MemoFile.embeds`); the text stays as typed, and so does a path that means none.
 // - Non-image attachments and inline references render as chips (`ViewPlugin`, like `references.ts`).
 // - Owner check: ONLY ids present in `attachmentsField` (this note's `listMemoFiles`) resolve or
 //   load an image URL. Unknown or other-note ids render as struck-through deleted chips and never
@@ -29,7 +32,7 @@ import {
 } from '@codemirror/view';
 import { formatBytes } from '../format';
 import { t } from '../i18n.svelte';
-import { pastedUrlMarkdown, scanFileLine, type ScannedFileRef } from '../references';
+import { pastedUrlMarkdown, scanEmbedLine, scanFileLine, type ScannedFileRef } from '../references';
 import type { MemoFile } from '../types';
 import { REFERENCE_SCAN } from './linkMatch';
 import { LONG_BLOCK } from './noteMarkdown';
@@ -70,6 +73,15 @@ export const attachmentsField = StateField.define<ReadonlyMap<number, MemoFile>>
   },
 });
 
+/** This note's attachments by the paths its text embeds them with (`![[image.png]]`, #1277). */
+const embeddedField = StateField.define<ReadonlyMap<string, MemoFile>>({
+  create: () => new Map(),
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setAttachments)) return new Map(e.value.flatMap((f) => f.embeds.map((path) => [path, f] as const)));
+    return value;
+  },
+});
+
 const MIME_EXT: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -99,11 +111,13 @@ export function clipboardFileName(file: Blob, now = new Date()): string {
 
 /**
  * Scans `steno:file/<id>` references around `ranges`, outside `FencedCode` nodes, matching the
- * exact line/window rules of `referencesIn` in `references.ts`.
+ * exact line/window rules of `referencesIn` in `references.ts`, and the files embedded by their
+ * path that are this note's attachments (the others stay text).
  */
 export function fileReferencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedFileRef[] {
   const doc = state.doc;
   const tree = syntaxTree(state);
+  const embedded = state.field(embeddedField, false);
   const out: ScannedFileRef[] = [];
   let pending: { line: number; from: number; to: number; whole: boolean } | null = null;
   const flush = () => {
@@ -111,6 +125,12 @@ export function fileReferencesIn(state: EditorState, ranges: readonly { from: nu
     const text = state.sliceDoc(pending.from, pending.to);
     if (text.includes('steno:file/')) {
       for (const ref of scanFileLine(text, pending.from, pending.whole)) out.push(ref);
+    }
+    if (embedded?.size) {
+      for (const e of scanEmbedLine(text, pending.from, pending.whole)) {
+        const file = embedded.get(e.target);
+        if (file) out.push({ from: e.from, to: e.to, labelFrom: e.from, labelTo: e.from, label: e.label, fileId: file.id, embed: true });
+      }
     }
     pending = null;
   };
@@ -152,29 +172,31 @@ type ImageBlock = {
   file: MemoFile;
 };
 
-/** A line holding a lone `![alt](steno:file/<id>)`, whoever owns the file. */
-type ImageCandidate = { from: number; to: number; label: string; fileId: number };
+/** A line holding a lone embedded file, whoever owns it: `![alt](steno:file/<id>)`, or a path. */
+type ImageCandidate = { from: number; to: number; label: string; file: number | string };
 
-const FILE_NEEDLE = 'steno:file/';
+const FILE_NEEDLE = '![';
 
 /** A line holding a lone embedded file reference (fenced code not checked here), or null. */
 function readImageLine(text: string, from: number, to: number): ImageCandidate | null {
   const refs = scanFileLine(text, from, true);
-  if (refs.length !== 1) return null;
-  const ref = refs[0];
-  if (!ref.embed) return null;
+  const embeds = refs.length ? [] : scanEmbedLine(text, from, true);
+  if (refs.length + embeds.length !== 1 || refs[0]?.embed === false) return null;
+  const ref = refs[0] ?? embeds[0];
   // Must be alone on the line (surrounding whitespace only).
   if (text.slice(0, ref.from - from).trim() !== '' || text.slice(ref.to - from).trim() !== '') return null;
-  return { from, to, label: ref.label, fileId: ref.fileId };
+  return { from, to, label: ref.label, file: refs.length ? refs[0].fileId : embeds[0].target };
 }
 
 /** The candidates outside fenced code whose id belongs to this note and is an inline image. */
-function imageBlocks(state: EditorState, candidates: readonly ImageCandidate[], files: ReadonlyMap<number, MemoFile>): ImageBlock[] {
+function imageBlocks(state: EditorState, candidates: readonly ImageCandidate[]): ImageBlock[] {
+  const files = state.field(attachmentsField);
+  const embedded = state.field(embeddedField);
   if (files.size === 0 || candidates.length === 0) return [];
   const tree = syntaxTree(state);
   const out: ImageBlock[] = [];
   for (const c of candidates) {
-    const file = files.get(c.fileId);
+    const file = typeof c.file === 'number' ? files.get(c.file) : embedded.get(c.file);
     if (!file || !file.inline || inFencedCode(tree, c.from)) continue;
     out.push({ from: c.from, to: c.to, label: c.label, file });
   }
@@ -537,7 +559,7 @@ export function attachments(host: AttachmentHost): Extension {
   const blocksField = StateField.define<BlocksState>({
     create(state) {
       const candidates = scanLineBlocks(state.doc, FILE_NEEDLE, readImageLine);
-      const blocks = imageBlocks(state, candidates, state.field(attachmentsField));
+      const blocks = imageBlocks(state, candidates);
       return { candidates, blocks, focused: false, decorations: decorateBlocks(state, blocks, false) };
     },
     update(value, tr: Transaction) {
@@ -554,7 +576,7 @@ export function attachments(host: AttachmentHost): Extension {
         filesChanged ||
         (candidates.length > 0 && syntaxTree(tr.startState) !== syntaxTree(tr.state))
       ) {
-        const found = imageBlocks(tr.state, candidates, tr.state.field(attachmentsField));
+        const found = imageBlocks(tr.state, candidates);
         if (!sameBlocks(found, value.blocks)) blocks = found;
       }
       if (
@@ -712,6 +734,7 @@ export function attachments(host: AttachmentHost): Extension {
 
   return [
     attachmentsField,
+    embeddedField,
     blocksField,
     chipsPlugin,
     EditorView.focusChangeEffect.of((_state, focusing) => setFocus.of(focusing)),

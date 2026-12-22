@@ -456,8 +456,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
   lignes synchronisées et leur état, et Réglages → Dossiers synchronisés liste chaque lien avec
   « Délier » (notes et fichiers restent). Chaque fichier reçoit une ligne `khairan_id` dans son
   en-tête, ses autres propriétés gardées telles quelles ; les fichiers cachés et non Markdown ne
-  sont jamais touchés, et les pièces jointes restent dans Khairan (elles ne sont pas copiées dans le
-  dossier). Dans une note synchronisée, un lien Obsidian (`[[Budget]]`, `[[Plans/Budget|le
+  sont jamais modifiés. Une image ou un fichier du dossier qu'une note intègre (`![[plan.png]]`,
+  `![](Images/plan.png)`) s'affiche dans la note et devient une de ses pièces jointes, 20 Mo au plus,
+  mise à jour quand le fichier change ; les fichiers joints dans Khairan y restent (ils ne sont pas
+  copiés dans le dossier). Dans une note synchronisée, un lien Obsidian (`[[Budget]]`, `[[Plans/Budget|le
   budget]]`) ouvre la note du même dossier qu'il nomme et compte dans « Cité dans » ; il reste tel
   quel dans le fichier, et reste du texte quand aucune note, ou plusieurs, portent ce nom. Le menu
   `[[` en écrit un quand vous choisissez une note du même dossier : Obsidian le suit aussi. Renommez

@@ -16,8 +16,10 @@
 //! limit, and the start-up check is needed anyway. Its cost is a walk of names and stats.
 
 use super::disk;
+use super::embeds;
 use super::plan::{DiskStat, DiskView, Scope};
 use crate::core::Core;
+use crate::db::embeds::EmbedRow;
 use crate::db::memo_sync::FileStat;
 use crate::model::MemoSyncState;
 use std::collections::{HashMap, HashSet};
@@ -54,6 +56,8 @@ pub(crate) struct LinkPoll {
     /// The files the link's rows hold, with their size and modification time at the last sync
     /// (`None`: unknown, read at the next change). `None`: to read again from the rows.
     index: Option<HashMap<String, Option<Stat>>>,
+    /// The files the link's notes embed, and what was read of them, read with the index.
+    embeds: Vec<EmbedRow>,
     /// Files a pass was about and left as they were, as it saw them, and since when: not passed
     /// again until they change, or [`RETRY_AFTER`].
     unsynced: HashMap<String, (Stat, Instant)>,
@@ -100,6 +104,26 @@ impl LinkPoll {
             .collect();
         self.gone.retain(|p, _| index.contains_key(p));
         self.index = Some(index);
+    }
+
+    /// The files the link's notes embed ([`embeds::due`]).
+    pub(crate) fn set_embeds(&mut self, rows: Vec<EmbedRow>) {
+        self.embeds = rows;
+    }
+
+    /// The names the walk is to look for, for these embeds.
+    fn embedded_names(&self) -> HashSet<String> {
+        embeds::names(&self.embeds)
+    }
+
+    /// How many files the notes embed are new or changed in `view`, and settled (`wall_ns`: now): one
+    /// still being written waits for a later poll. Nothing without an index, as [`LinkPoll::poll`].
+    fn embeds_due(&self, view: &DiskView, wall_ns: i64) -> usize {
+        if self.index.is_none() {
+            return 0;
+        }
+        let settle_age = u64::try_from(SETTLE_AGE.as_nanos()).unwrap_or(u64::MAX);
+        embeds::due(&self.embeds, view, false).values().filter(|(st, _)| wall_ns.abs_diff(st.mtime_ns) > settle_age).count()
     }
 
     /// Compares the walk `view` with what the link's last pass left, at `now` (`wall_ns`: the
@@ -306,8 +330,13 @@ pub(crate) fn poll_links(core: &Core, clock: Clock<'_>) -> (Duration, usize) {
         lock().missing.remove(&link.id);
         // The index from the rows: a short read, before the walk.
         if lock().link(link.id).needs_index() {
-            match inner.db.sync_file_stats(link.id) {
-                Ok(rows) => lock().link(link.id).set_index(rows),
+            let read = inner.db.sync_file_stats(link.id).and_then(|rows| Ok((rows, inner.db.link_embeds(link.id)?)));
+            match read {
+                Ok((rows, embeds)) => {
+                    let mut polls = lock();
+                    polls.link(link.id).set_index(rows);
+                    polls.link(link.id).set_embeds(embeds);
+                }
                 Err(e) => {
                     tracing::warn!(link = link.id, "notes sync: files not read for the poll: {e:#}");
                     continue;
@@ -315,9 +344,10 @@ pub(crate) fn poll_links(core: &Core, clock: Clock<'_>) -> (Duration, usize) {
             }
         }
         // The folder: names and stats only, no connection held.
+        let embedded = lock().link(link.id).embedded_names();
         let (now, wall) = clock();
         let started = std::time::Instant::now();
-        let view = disk::walk(Path::new(&link.dir));
+        let view = disk::walk_for(Path::new(&link.dir), &embedded);
         walked += started.elapsed();
         let polled = lock().link(link.id).poll(&view, now, wall);
         if polled.root_missing {
@@ -325,10 +355,11 @@ pub(crate) fn poll_links(core: &Core, clock: Clock<'_>) -> (Duration, usize) {
             inner.memo_sync.link_dirty(link.id);
             continue;
         }
-        if polled.ready.is_empty() {
+        let embeds = lock().link(link.id).embeds_due(&view, wall);
+        if polled.ready.is_empty() && embeds == 0 {
             continue;
         }
-        files += polled.ready.len();
+        files += polled.ready.len() + embeds;
         let ready = polled.ready.clone();
         let scope = Scope::Paths { paths: polled.ready, gone_later: polled.gone_later };
         if let Err(e) = core.reconcile_link(link.id, &scope) {

@@ -990,6 +990,7 @@ impl Db {
                 super::tags::add_memo_tags(t, id, tags, false)?;
             }
             let links = reindex_links(t, id, &body)?;
+            super::embeds::copy_embeds(t, src, id, &ids)?;
             let flagged = if links.any_confidential || confidential { spread(t, &Seeds::memo(id))? } else { Vec::new() };
             let others: Vec<i64> = flagged.into_iter().filter(|&f| f != id).collect();
             let raised = memos_withdrawn(t, &others, &[], &[])?;

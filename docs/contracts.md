@@ -430,6 +430,7 @@ Migrations after `001_init.sql` (the schema above):
 | `047_memo_sync.sql` | Notes kept in step with a folder on disk (two-way sync, #1245). `memos.uid TEXT` with the unique partial index `memos_uid(uid) WHERE uid IS NOT NULL`: a random UUID v4 given to a note when it first enters a link, or adopted from a file's `khairan_id`, never the integer id (two computers syncing the same folder never mistake one note for another). `memo_sync_links(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, folder_id INTEGER REFERENCES memo_folders(id) ON DELETE CASCADE, dir TEXT NOT NULL UNIQUE, state TEXT NOT NULL DEFAULT 'syncing', pending_deletions INTEGER NOT NULL DEFAULT 0, last_sync_at TEXT, last_error TEXT, file_errors TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, CHECK ((project_id IS NULL) <> (folder_id IS NULL)))` with the unique partial indexes `memo_sync_links_project(project_id)` and `memo_sync_links_folder(folder_id)`: a project root or a note folder linked to the canonical absolute path `dir` (exactly one of them; each, and each `dir`, linked once); `state`: `syncing`, `active`, `paused_confidential`, `paused_deletions` or `missing`; `pending_deletions`: files gone that wait for the user; `file_errors`: JSON `[{path, error}]` of the last pass, at most 20. `memo_sync_files(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, link_id INTEGER NOT NULL REFERENCES memo_sync_links(id) ON DELETE CASCADE, rel_path TEXT, disk_sha256 TEXT, disk_size INTEGER, disk_mtime_ns INTEGER, note_sha256 TEXT, synced_revision INTEGER NOT NULL, synced_title TEXT NOT NULL, title_key INTEGER NOT NULL DEFAULT 0, extra_front_matter TEXT NOT NULL DEFAULT '', refs TEXT NOT NULL DEFAULT '[]', conflict_at TEXT, synced_at TEXT NOT NULL)` with the unique partial index `memo_sync_files_path(link_id, rel_path) WHERE rel_path IS NOT NULL` and `memo_sync_files_link(link_id)`: one row per synced note, what its file (`rel_path`, POSIX, relative to `dir`; `NULL`: no file, a confidential note withheld) and the note held at the last sync: the file's SHA-256, size and modification time, the SHA-256 of the file Khairan rendered for the note, the note's revision and title, whether the file had a `title:` key, its front-matter lines Khairan does not own (verbatim, never searched nor sent to an AI), the `steno:` addresses of the body last written (a reference coming back from disk is kept only if it is one of them), and when a conflict copy was made. Written by the core only; read by the app only (never by `khairan mcp`). Deleting a project, a linked folder or a note drops its link or its row and leaves the files on disk. "Delete everything" empties both tables. |
 | `048_memo_wikilinks.sql` | The wikilinks (`[[Name]]`) of each note's body (#1276): `memo_wikilinks(memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, stem TEXT NOT NULL, typed TEXT NOT NULL, PRIMARY KEY (memo_id, target)) WITHOUT ROWID` and the index `memo_wikilinks_stem(stem, target)`: one row per distinct name, `target` as names are compared (NFC, lowercase, without `.md`), `stem` its last part, `typed` the text between the brackets of the first one. Derived from the body and written with it, for every note; no note id is stored: which note a name means is looked up in the linked folder when it is asked for ([§9 Linked note folders](#linked-note-folders)). Never read for confidentiality. Filled once for existing notes at the first opening (`runtime` key `memo_wikilinks_indexed`) |
 | `049_wikilink_renames.sql` | The wikilinks a rename in Khairan left behind (#1279): `memo_wikilink_renames(citer_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, link_id INTEGER REFERENCES memo_sync_links(id) ON DELETE CASCADE, renamed_at TEXT NOT NULL, asked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (citer_id, target)) WITHOUT ROWID` and the indexes `memo_wikilink_renames_link(link_id, asked)` and `memo_wikilink_renames_memo(memo_id)`: the note `citer_id` names the note `memo_id` by `target`, the name its file had (as `memo_wikilinks.target`). A name in a note stays the note's it meant first, whoever takes that name afterwards. A row lives until the new name is written, the name leaves the citing note, or the user chooses to leave it; `asked`: it waits for that choice. `memo_sync_files.named_at INTEGER`: when Khairan gave the file its present name (Unix seconds), `NULL` for a name that came from the disk or from before |
+| `050_memo_embeds.sql` | The files each note's body embeds by their path (#1277): `memo_embeds(memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, file_id INTEGER REFERENCES memo_files(id) ON DELETE SET NULL, made INTEGER NOT NULL DEFAULT 0, path TEXT, size INTEGER, mtime_ns INTEGER, error TEXT, PRIMARY KEY (memo_id, target)) WITHOUT ROWID` and the partial index `memo_embeds_file(file_id)`. Derived from the body and kept with every body write, one row per path as typed (`target`); filled once for the notes already there (`runtime` key `memo_embeds_indexed`). `file_id`: the note's attachment it means; `made`: the sync made that attachment; `path`, `size`, `mtime_ns`: the file of the linked folder last read for it, not read again while they stay the same; `error`: why it was refused |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`.
 
@@ -1434,8 +1435,10 @@ type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number;
 type MemoSyncDeletions = "trash" | "restore";
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
 // main window) and `GET /api/files/<id>` (`khairan serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
-// shown in the note; any other file is served as a download.
-type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number /* bytes */; added_at: string; inline: boolean };
+// shown in the note; any other file is served as a download. `embeds`: the paths by which the note's body embeds it, as
+// typed (`![[image.png]]`, `![](Images/image.png)`), once its linked folder gave it (#1277).
+type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number /* bytes */; added_at: string; inline: boolean;
+  embeds: string[] };
 // Space the attached files take in `files/` (each content once): what the folder holds, read from it.
 type MemoFilesUsage = { files: number; bytes: number };
 // What a write did to a note (`steno://memos`): `body`, it was created or its body changed; `meta`, something else
@@ -2529,7 +2532,7 @@ Trois postes à revoir, voir [Recette](steno:note/42).
   stores them with the link: they are not shown, searched, nor sent to an AI.
 - **Body**: the note's Markdown as stored, after the front matter. References to other notes,
   meetings, projects or people are `steno:` links (#1092), kept when the file comes back only if
-  Khairan wrote them there; an attachment is a `steno:file/<id>` link, its file not copied to the
+  Khairan wrote them there; a file attached in Khairan is a `steno:file/<id>` link, not copied to the
   folder. Line ends are `\n`.
 - **Wikilinks** (`[[Name]]`, `[[Folder/Name]]`, `[[Name#Heading]]`, `[[Name|label]]`, #1276) open
   the note of the same link they name, by its file's name. They stay as typed in the note and in the
@@ -2539,6 +2542,10 @@ Trois postes à revoir, voir [Recette](steno:note/42).
   the name alone, heading and label kept, with as many folders as were typed, more when several
   files share the name. Past 10 notes to change, it asks first. A file renamed on disk changes no
   other file: that is left to the tool that renamed it.
+- **Embedded images and files** (`![[image.png]]`, `![[Images/plan.png|300]]`, `![label](Images/plan.png)`,
+  #1277): the file of the folder they name becomes an attachment of the note, shown in it. The embed
+  stays as typed in the note and in the file, and the image's own file is never changed, moved nor
+  removed. Its rules are in [§9 Linked note folders](#linked-note-folders).
 - **A file Khairan did not write** (found in the folder when it is linked, or added there later)
   becomes a note, and only its `khairan_id` line is added, first in its front matter (a front
   matter holding only that line is added on top when it has none): its text, other keys and line
@@ -3003,8 +3010,8 @@ running git (no commit, pull, push, nor history read):
 - **folder:** an absolute path, canonicalized; refused when missing or not a folder, Khairan's data
   folder or a folder inside or around it, already linked or inside or around a linked one. Walked
   up to 12 levels, 10,000 folders and 20,000 Markdown files (`.md`, `.markdown`); hidden entries
-  (`.git`, `.obsidian`, `.trash`…), other files and symbolic links are never read, written nor
-  followed. A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
+  (`.git`, `.obsidian`, `.trash`…) and symbolic links are never read, written nor followed, and other
+  files only read when a note embeds them (below). A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
   it did not see is never taken as deleted;
 - **decoding:** as [Note imports](#note-imports) (UTF-8 with or without BOM, UTF-16 with BOM, else
   Windows-1252; line ends normalized), each file bounded to 2 MiB raw and 1 MiB of body;
@@ -3021,8 +3028,23 @@ running git (no commit, pull, push, nor history read):
   linked folder (a copy), becomes a new note with a new id;
 - **references:** a `steno:` reference in a file stays only when Khairan wrote that address in
   that file; any other (nested ones included) becomes its label, so a file can never forge a
-  reference. Attached files are not copied to the folder (their `steno:file/<id>` links are written
-  as stored);
+  reference. Files attached in Khairan are not copied to the folder (their `steno:file/<id>` links are
+  written as stored);
+- **embedded files** (#1277, `memo_sync/embeds.rs`): the path of an embed (`![[path#…|label]]`,
+  `![label](path "title")`, `<path>` with spaces, `%20` decoded) is read outside code, 1,000 bytes at
+  most, with an extension that is not `.md` nor `.markdown` and no scheme (`https:`, `data:`,
+  `steno:`); the shared table is `fixtures/references/embeds.json`. It means the file at that path
+  next to the note, else from the linked folder, else the only file of that name in the folder (case
+  and Unicode form aside); several files of that name: none. Never a file outside the folder (an
+  absolute path, a `..` that leaves it), hidden, or reached through a symbolic link (checked again
+  before the read). The file becomes an attachment of the note with the limits and types of
+  [Note attachments](#note-attachments), or means the one the note has already with that content.
+  Only the files a note embeds are looked at, and one is read only if its size or modification time
+  is not what it was when last read for that note; 200 files and 256 MB a pass, the others at the
+  next ones. A file changed on disk replaces the attachment the sync had made, unless the note
+  cites it by `steno:file/<id>`; one removed from the disk leaves it; an attachment deleted in Khairan
+  is not made again until its file changes. A file refused (over 20 MB, unreadable) is left as it is
+  and told in the link's `file_errors`. Nothing is read for a confidential note;
 - **wikilinks** (#1276, `memo_sync/wikilinks.rs`): `[[Name]]` in a note of a link is text that may
   mean a note of that link, looked up when shown (`resolve_wikilinks`, « Cité dans »), never stored
   as a reference. Read like references (not in code, `\[` is text, 1,000 bytes at most, never inside
@@ -3047,7 +3069,7 @@ running git (no commit, pull, push, nor history read):
   not be written then still wait. Nothing is written for a name that means the note again, a note that
   became confidential (read again just before each write), was deleted or left the link, or a new name
   a wikilink cannot hold (`[ ] | # \` in a folder's name). Not followed: a note renamed while it was
-  confidential or in the trash (it had no file then), and embeds (`![[Name]]`);
+  confidential or in the trash (it had no file then), and embeds of notes (`![[Name]]`);
 - **what Khairan touches:** only the files it wrote or linked (`memo_sync_files`) and new files it
   creates under a name not taken: names are compared as macOS and Windows compare them (case and
   Unicode form aside), and a new file is put in place only if nothing is at that name then (a hard

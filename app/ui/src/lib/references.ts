@@ -382,6 +382,97 @@ class Line<T> {
     }
   }
 
+  /**
+   * Reads the files embedded by their path (`![[image.png|label]]`, `![label](image.png)`), as the
+   * core's `embeds`: an address with a scheme, a note and a path of more than 1,000 bytes are not.
+   */
+  embeds(found: (e: ScannedEmbed) => void): void {
+    const text = this.text;
+    for (let i = 0; i < text.length; ) {
+      const c = text.charCodeAt(i);
+      if (c === BACKSLASH && i + 1 < text.length && punct(text.charCodeAt(i + 1))) i += 2;
+      else if (c === BACKTICK) {
+        const n = this.runAt(i);
+        const starts = this.runs.get(n);
+        const closer = starts?.[partitionPoint(starts, i + n)];
+        i = closer !== undefined ? closer + n : i + n;
+      } else if (c === BANG && text.charCodeAt(i + 1) === OPEN) {
+        const read = this.wikiEmbedAt(i) ?? this.markdownEmbedAt(i);
+        if (read && read.target !== null)
+          found({ from: this.start + i, to: this.start + read.to, label: read.label, target: read.target });
+        i = read ? read.to : i + 1;
+      } else i++;
+    }
+  }
+
+  /** First index from `from`, within the length limit, whose code unit `stop` accepts; -1 when none. */
+  private within(from: number, stop: (c: number) => boolean): number {
+    for (let i = from; i < this.text.length && this.bytes[i] - this.bytes[from] <= MAX_LABEL; i++)
+      if (stop(this.text.charCodeAt(i))) return i;
+    return -1;
+  }
+
+  /** The `![[…]]` at `at` (`target: null`: it names no file). */
+  private wikiEmbedAt(at: number): { target: string | null; label: string; to: number } | null {
+    const text = this.text;
+    if (text.charCodeAt(at + 2) !== OPEN) return null;
+    const close = this.within(at + 3, (c) => c === OPEN || c === CLOSE);
+    if (close < 0 || text.charCodeAt(close) !== CLOSE || text.charCodeAt(close + 1) !== CLOSE) return null;
+    if (text.charCodeAt(close + 2) === PAREN_OPEN) return null;
+    const raw = text.slice(at + 3, close);
+    const bar = raw.indexOf('|');
+    const typed = bar < 0 ? raw : raw.slice(0, bar).replace(/\\$/, '');
+    const target = embedTarget(typed.split('#', 1)[0].replace(TRIM, '').replace(/^\/+/, ''));
+    return { target: target !== null && SCHEME.test(target) ? null : target, label: bar < 0 ? '' : embedLabel(raw.slice(bar + 1)), to: close + 2 };
+  }
+
+  /** The `![label](path)` at `at`; `<…>` holds a path with spaces, a title may follow. */
+  private markdownEmbedAt(at: number): { target: string; label: string; to: number } | null {
+    const text = this.text;
+    const close = this.matches[at + 1];
+    if (close < 0 || text.charCodeAt(close + 1) !== PAREN_OPEN || this.bytes[close] - this.bytes[at + 2] > MAX_LABEL) return null;
+    const blank = (i: number) => {
+      while (text.charCodeAt(i) === 0x20 || text.charCodeAt(i) === 0x09) i++;
+      return i;
+    };
+    const from = blank(close + 2);
+    let dest: string;
+    let i: number;
+    if (text.charCodeAt(from) === 0x3c) {
+      const end = this.within(from + 1, (c) => c === 0x3c || c === 0x3e);
+      if (end < 0 || text.charCodeAt(end) === 0x3c) return null;
+      dest = text.slice(from + 1, end);
+      i = end + 1;
+    } else {
+      let depth = 0;
+      i = this.within(from, (c) => {
+        if (c === 0x20 || c === 0x09) return true;
+        if (c === PAREN_OPEN) depth++;
+        else if (c === PAREN_CLOSE) return depth-- === 0;
+        return false;
+      });
+      if (i < 0) return null;
+      dest = text.slice(from, i);
+    }
+    const quote = blank(i);
+    if (quote > i && (text.charCodeAt(quote) === 0x22 || text.charCodeAt(quote) === 0x27)) {
+      const end = this.within(quote + 1, (c) => c === text.charCodeAt(quote));
+      if (end < 0) return null;
+      i = end + 1;
+    }
+    const to = blank(i);
+    if (text.charCodeAt(to) !== PAREN_CLOSE) return null;
+    let path = dest.split('#', 1)[0];
+    if (SCHEME.test(path)) return null;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // Not an encoded path: as typed.
+    }
+    const target = embedTarget(path);
+    return target === null ? null : { target, label: unescapeLabel(embedLabel(text.slice(at + 2, close))), to: to + 1 };
+  }
+
   /** Whether `text[from, to)` holds a reference. */
   private holdsReference(from: number, to: number): boolean {
     let any = false;
@@ -413,6 +504,42 @@ export function scanFileLine(text: string, start = 0, codeSpans = true): Scanned
     out.push({ from: r.from, to: r.to, labelFrom: r.labelFrom, labelTo: r.labelTo, label: r.label, fileId: r.value, embed: r.embed });
     return true;
   });
+  return out;
+}
+
+/** A file embedded by its path: `target`, as the core's `MemoFile.embeds` holds it. */
+export type ScannedEmbed = { from: number; to: number; label: string; target: string };
+
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/** The path of an embedded file; `null` when it names none (no extension, a note, too long). */
+function embedTarget(typed: string): string | null {
+  const path = typed.replace(TRIM, '');
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1 || /\.(?:md|markdown)$/i.test(name) || CONTROL.test(path)) return null;
+  let bytes = 0;
+  for (let i = 0; i < path.length; i++) bytes += unitBytes(path.charCodeAt(i));
+  return bytes <= MAX_LABEL ? path : null;
+}
+
+/** What an embed's label says: its first part, cut by `|`, that is not an image size (`300x200`). */
+function embedLabel(raw: string): string {
+  const parts = raw.split('|').map((p) => p.replace(/\\$/, '').replace(TRIM, ''));
+  return parts.find((p) => p && !/^\d+(?:x\d+)?$/.test(p)) ?? '';
+}
+
+/** The files embedded by their path in one line of text (no fence handling), as the core's `embeds`. */
+export function scanEmbedLine(text: string, start = 0, codeSpans = true): ScannedEmbed[] {
+  const out: ScannedEmbed[] = [];
+  if (text.includes('![')) new Line(text, start, () => null, codeSpans).embeds((e) => out.push(e));
+  return out;
+}
+
+/** The files a text embeds by their path, in document order, outside code. */
+export function scanEmbeds(text: string): ScannedEmbed[] {
+  const out: ScannedEmbed[] = [];
+  if (text.includes('![')) walkNonCodeLines(text, (line, start) => out.push(...scanEmbedLine(line, start)));
   return out;
 }
 
