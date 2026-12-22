@@ -70,6 +70,7 @@ const TEAM_FIELDS: &[&str] = &[
     "agent.use_skills",
     "audio.auto_detect_calls",
     "audio.call_apps",
+    "audio.call_end_notice",
     "audio.final_transcription",
     "audio.silence_ms",
     "audio.vocabulary",

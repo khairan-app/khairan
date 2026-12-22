@@ -792,6 +792,7 @@
         "app_name": null,
         "title": null
       },
+      "call_ended": false,
       "keep_audio": false,
       "last_error": null,
       "levels": {
@@ -1044,6 +1045,7 @@
             "name": "Teams"
           }
         ],
+        "call_end_notice": true,
         "final_transcription": "auto",
         "input_device": "device-2",
         "input_device_name": "Micro USB",
@@ -1417,6 +1419,7 @@
         "app_name": "Teams",
         "title": "Point Nova"
       },
+      "call_ended": true,
       "keep_audio": true,
       "last_error": "micro débranché",
       "levels": {
@@ -1450,6 +1453,7 @@
         "app_name": null,
         "title": null
       },
+      "call_ended": false,
       "keep_audio": false,
       "last_error": null,
       "levels": {
@@ -3934,6 +3938,7 @@
             "name": "Teams"
           }
         ],
+        "call_end_notice": true,
         "final_transcription": "auto",
         "input_device": "device-2",
         "input_device_name": "Micro USB",
@@ -4107,6 +4112,7 @@
             "name": "Teams"
           }
         ],
+        "call_end_notice": true,
         "final_transcription": "auto",
         "input_device": null,
         "input_device_name": null,

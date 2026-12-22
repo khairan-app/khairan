@@ -411,6 +411,8 @@ impl Session {
             st.aside = false;
             st.keep_audio = keep_audio;
         });
+        // The call the meeting started from is active from now on: the call-end watch learns it now.
+        self.update_call_end(Instant::now());
         self.inner.emit(CoreEvent::MeetingsChanged);
         if matches!(how, Begin::New { .. })
             && let Some(pid) = m.project_id
@@ -482,9 +484,11 @@ impl Session {
             st.state = "idle".into();
             st.meeting = None;
             st.aside = false;
+            st.call_ended = false;
             st.keep_audio = false;
             st.levels = Levels { me: -90.0, them: -90.0 };
         });
+        self.call_end_notice = None;
         ended?;
         self.aside = false;
         self.paused = false;

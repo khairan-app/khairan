@@ -199,6 +199,25 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
+    /// The « Arrêter l’écoute » button of the call-end notice `notice` (#1291): stops listening
+    /// only while that notice is the one of the meeting listened to. A stale notice does nothing.
+    pub async fn stop_after_call_end(&self, notice: u64) -> Result<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::StopCallEnd { notice, reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
+    /// Closes the call-end message on the Live screen and the island (#1291). Listening goes on.
+    pub async fn dismiss_call_end_notice(&self) -> Result<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::DismissCallEnd { reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
     /// The meeting whose stop window is to be shown, once: `None` when the user did not just stop
     /// one, or it is gone or confidential by now.
     pub fn take_stop_prompt(&self) -> Result<Option<String>> {

@@ -2,6 +2,9 @@
 //! des segments, l'anti-écho, le mot d'appel et l'aparté (PLAN §5.1, §6, §7.1).
 
 mod calendar;
+mod call_end;
+#[cfg(test)]
+mod call_end_tests;
 mod commands;
 mod dictation;
 #[cfg(test)]
@@ -56,6 +59,16 @@ pub(crate) enum LiveCmd {
         reply: oneshot::Sender<Result<Meeting>>,
     },
     Stop {
+        reply: oneshot::Sender<Result<()>>,
+    },
+    /// The « Arrêter l’écoute » button of the call-end notice (#1291): stops listening only when
+    /// `notice` is still the notice of the meeting listened to.
+    StopCallEnd {
+        notice: u64,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    /// The user closed the call-end message (#1291): hidden, but its notification still stops.
+    DismissCallEnd {
         reply: oneshot::Sender<Result<()>>,
     },
     /// Aside on or off. Ignored outside a meeting: it must not carry into the next one.
@@ -204,6 +217,27 @@ struct Session {
     next_dictation_id: u64,
     /// Text last delivered to a note editor, kept until a `hand_over_dictation` or the next dictation.
     dictation_undelivered: Option<dictation::UndeliveredDictation>,
+    /// Follows the call of the meeting listened to, for the call-end notice (#1291).
+    call_end: call_end::CallEndWatch,
+    /// The call-end notice given for the meeting listened to, if it has not been withdrawn.
+    call_end_notice: Option<CallEndNotice>,
+    /// Number of the next call-end notice (the notification names it, so a late click is told apart).
+    next_call_end_notice: u64,
+}
+
+/// First number of the call-end notices: the time in nanoseconds, so that a notice given by an
+/// earlier launch never has the number of one given now.
+fn call_end_first_number() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().and_then(|d| u64::try_from(d.as_nanos()).ok()).unwrap_or(1)
+}
+
+/// The call-end notice given for the meeting listened to (#1291).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CallEndNotice {
+    id: u64,
+    meeting_id: String,
+    /// Shown on the Live screen and the island: false once the user closed the message.
+    shown: bool,
 }
 
 /// `close_stale`: close a meeting left live by a crash. False when another process (the app)
@@ -261,6 +295,9 @@ impl Session {
             dictation: None,
             next_dictation_id: 0,
             dictation_undelivered: None,
+            call_end: Default::default(),
+            call_end_notice: None,
+            next_call_end_notice: call_end_first_number(),
         }
     }
 }

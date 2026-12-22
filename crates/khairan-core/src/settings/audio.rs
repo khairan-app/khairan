@@ -235,6 +235,9 @@ pub struct AudioSettings {
     /// (notification seulement : l'écoute ne démarre jamais toute seule).
     #[serde(alias = "auto_detect_teams")]
     pub auto_detect_calls: bool,
+    /// Signaler la fin de l'appel d'une réunion écoutée : une notification et un message dans
+    /// Khairan, l'écoute continue jusqu'à l'arrêt de l'utilisateur (#1291).
+    pub call_end_notice: bool,
     /// UID du micro choisi (`None` = micro par défaut du système).
     pub input_device: Option<String>,
     /// Nom du micro au moment du choix (affiché s'il est débranché).
@@ -264,6 +267,7 @@ impl Default for AudioSettings {
     fn default() -> Self {
         AudioSettings {
             auto_detect_calls: true,
+            call_end_notice: true,
             input_device: None,
             input_device_name: None,
             call_apps: default_call_apps(),

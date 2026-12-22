@@ -1650,7 +1650,7 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         CoreEvent::Report { meeting_id, version } => {
             outln!("» {} v{version}{} {meeting_id}", tr("compte rendu", "summary"), tr(" :", ":"))
         }
-        CoreEvent::Notify { title, body, .. } => outln!("🔔 {title} — {body}"),
+        CoreEvent::Notify { title, body, .. } | CoreEvent::CallEndNotify { title, body, .. } => outln!("🔔 {title} — {body}"),
         CoreEvent::CommandDetected { .. } => outln!("🔔 {}", tr("commande vocale détectée", "voice command detected")),
         CoreEvent::Update(u) => {
             outln!("⬆ {}{} {} {}", tr("mise à jour", "update"), tr(" :", ":"), u.state, u.message.clone().unwrap_or_default())
