@@ -170,6 +170,31 @@ test('a folder imported and kept in sync becomes a linked note folder (#1245)', 
   await expect(page.locator('main [data-notes-folder]')).toHaveText('Carnet');
 });
 
+test('many notes citing a renamed note wait for « Mettre à jour » or « Laisser » (#1279)', async ({ page }) => {
+  const { tree, list } = await openNotes(page);
+  await mock(page).setMemoSync(1, { pending_wikilinks: { notes: 34, renamed: 1, title: 'Budget 2027' } });
+  const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
+  await expect(cygne).toHaveAccessibleName(/34 notes citent un ancien nom/);
+  await cygne.click();
+  const banner = list.locator('[data-memo-sync-banner="wikilinks"]');
+  await expect(banner).toContainText('« Budget 2027 » a été renommée.');
+  await expect(banner).toContainText('34 notes citent encore un ancien nom.');
+  const r = await new AxeBuilder({ page }).include('[data-memo-sync-banner]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([]);
+  await banner.getByRole('button', { name: 'Mettre à jour', exact: true }).click();
+  await expect(page.getByText('Liens mis à jour.', { exact: true })).toBeVisible();
+  await expect(banner).toBeHidden();
+
+  // From Settings, left as they are.
+  await mock(page).setMemoSync(1, { pending_wikilinks: { notes: 12, renamed: 3, title: 'Budget 2027' } });
+  await page.goto('/#/settings?section=notes-sync');
+  const card = page.getByRole('region', { name: 'CYGNE' });
+  await expect(card).toContainText('3 notes ont été renommées.');
+  await card.getByRole('button', { name: 'Laisser', exact: true }).click();
+  await expect(page.getByText('Liens laissés tels quels.', { exact: true })).toBeVisible();
+  await expect(card.locator('[data-memo-sync-banner]')).toBeHidden();
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`a paused link and its banners pass axe in the ${scheme} theme (#1245)`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });

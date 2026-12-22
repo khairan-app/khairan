@@ -94,6 +94,19 @@ export async function unlinkMemoSync(link: MemoSyncLink): Promise<boolean> {
   }
 }
 
+/** Writes the new name of renamed notes in the wikilinks that still hold the old one (`update`), or leaves them. */
+export async function updateRenamedWikilinks(link: MemoSyncLink, update: boolean): Promise<void> {
+  try {
+    const now = await api.updateRenamedWikilinks(link.id, update);
+    putLink(now);
+    // The notes that could not be written still wait.
+    if (now.pending_wikilinks) toast(t('Certaines notes n’ont pas pu être modifiées. Réessayez dans un instant.'), 'err');
+    else toast(update ? t('Liens mis à jour.') : t('Liens laissés tels quels.'));
+  } catch (e) {
+    toastError(e);
+  }
+}
+
 /** Resumes a paused link; after many files disappeared, `deletions` says what becomes of their notes. */
 export async function resumeLink(link: MemoSyncLink, deletions?: MemoSyncDeletions): Promise<void> {
   try {

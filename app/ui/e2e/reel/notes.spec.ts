@@ -131,32 +131,47 @@ test('notes: two pages on one note, a change made in one is never written over b
     await bodyOf(page).click();
     await page.keyboard.press('ControlOrMeta+End');
 
-    // Page 2 changes the body and saves it.
+    // Page 2 changes the body and saves it: page 1, where nothing was typed, shows it (#1279).
     await bodyOf(other).click();
     await other.keyboard.press('ControlOrMeta+End');
     await other.keyboard.type(' Puis les balises.');
     await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises.');
+    await expect(bodyOf(page)).toHaveText('Compter les lanternes. Puis les balises.');
+
+    // Page 1 types, and page 2's next change is saved before page 1's own: page 1's save is
+    // refused, its text kept, the other version stays.
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    let holding = false;
+    await page.route('**/api/invoke/update_memo', async (route) => {
+      holding = true;
+      await held;
+      await route.continue();
+    });
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' Et le chenal.');
+    await expect.poll(() => holding).toBe(true);
+    await other.keyboard.type(' Vendredi.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises. Vendredi.');
     const theirs = (await invoke('get_memo', { id })).revision as number;
     expect(theirs).toBeGreaterThan(created.revision as number);
-
-    // Page 1 types on the text it had: its save is refused, its text kept, the other version stays.
-    await page.keyboard.type(' Et le chenal.');
+    release();
     const banner = main(page).locator('[data-memo-conflict]');
     await expect(banner).toContainText('Modifiée ailleurs · ce que vous avez écrit n’est pas enregistré');
-    await expect(bodyOf(page)).toHaveText('Compter les lanternes. Et le chenal.');
+    await expect(bodyOf(page)).toHaveText('Compter les lanternes. Puis les balises. Et le chenal.');
     await page.waitForTimeout(1_000);
     const stored = await invoke('get_memo', { id });
-    expect([stored.body, stored.revision]).toEqual(['Compter les lanternes. Puis les balises.', theirs]);
+    expect([stored.body, stored.revision]).toEqual(['Compter les lanternes. Puis les balises. Vendredi.', theirs]);
 
     // « Garder ma version »: page 1's text is written over the other version, deliberately.
     await banner.getByRole('button', { name: 'Garder ma version' }).click();
     await expect(banner).toHaveCount(0);
-    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Et le chenal.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises. Et le chenal.');
     // And saving goes on from there.
     await bodyOf(page).click();
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type(' Mardi.');
-    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Et le chenal. Mardi.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises. Et le chenal. Mardi.');
     await expect(banner).toHaveCount(0);
   } finally {
     await other.close();

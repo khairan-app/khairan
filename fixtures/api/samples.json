@@ -834,6 +834,11 @@
       "last_error": "certains fichiers n'ont pas été synchronisés",
       "last_sync_at": "2026-03-02T09:00:00+01:00",
       "pending_deletions": 23,
+      "pending_wikilinks": {
+        "notes": 34,
+        "renamed": 1,
+        "title": "Budget 2027"
+      },
       "project_id": 1,
       "state": "paused_deletions",
       "withheld": 1
@@ -2463,6 +2468,11 @@
       "last_error": "certains fichiers n'ont pas été synchronisés",
       "last_sync_at": "2026-03-02T09:00:00+01:00",
       "pending_deletions": 23,
+      "pending_wikilinks": {
+        "notes": 34,
+        "renamed": 1,
+        "title": "Budget 2027"
+      },
       "project_id": 1,
       "state": "paused_deletions",
       "withheld": 1
@@ -2478,6 +2488,7 @@
       "last_error": null,
       "last_sync_at": null,
       "pending_deletions": 0,
+      "pending_wikilinks": null,
       "project_id": null,
       "state": "syncing",
       "withheld": 0
@@ -2752,6 +2763,13 @@
       "email": null,
       "name": "Sacha",
       "source": "manual"
+    }
+  ],
+  "PendingWikilinks": [
+    {
+      "notes": 12,
+      "renamed": 2,
+      "title": "Recette du lot 2"
     }
   ],
   "PermissionKind": [

@@ -23,6 +23,10 @@ pub(crate) mod poll;
 #[cfg(test)]
 #[path = "poll_tests.rs"]
 mod poll_tests;
+pub(crate) mod renames;
+#[cfg(test)]
+#[path = "renames_tests.rs"]
+mod renames_tests;
 pub(crate) mod run;
 #[cfg(test)]
 mod tests;
@@ -71,6 +75,7 @@ impl Core {
             pending_deletions: link.pending_deletions,
             file_errors: link.file_errors.clone(),
             git: disk::in_git(Path::new(&link.dir)),
+            pending_wikilinks: self.pending_wikilinks(link)?,
         })
     }
 

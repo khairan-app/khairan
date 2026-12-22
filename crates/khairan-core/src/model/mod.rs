@@ -1450,6 +1450,20 @@ pub struct MemoSyncLink {
     pub file_errors: Vec<MemoSyncFileError>,
     /// The folder is in a git repository (its history may keep what Khairan removes).
     pub git: bool,
+    /// Wikilinks waiting for the user's choice after notes were renamed (#1279).
+    pub pending_wikilinks: Option<PendingWikilinks>,
+}
+
+/// Wikilinks (`[[Name]]`) that still name renamed notes by their old name: too many notes hold one
+/// to be changed without asking (`update_renamed_wikilinks`, #1279).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PendingWikilinks {
+    /// Notes holding one.
+    pub notes: i64,
+    /// Notes renamed.
+    pub renamed: i64,
+    /// The title of the one renamed last.
+    pub title: String,
 }
 
 /// What to do with the notes of the files gone at once from a linked folder

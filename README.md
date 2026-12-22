@@ -412,6 +412,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   (they are not copied to the folder). In a synced note, an Obsidian link (`[[Budget]]`,
   `[[Plans/Budget|the budget]]`) opens the note of the same folder it names and counts under "Cited
   in"; it stays as typed in the file, and stays plain text when no note, or several, have that name.
+  Rename or move a note in Khairan, and the links of the folder's other notes take its new name a few
+  seconds later; when more than 10 notes would change, Khairan asks first.
   On public notes, the **✨ Assistant** menu asks your remote agent (on the whole note or on a
   selection) to fix, clarify, shorten, expand, structure or translate the text (reviewed as raw
   Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your

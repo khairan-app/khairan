@@ -55,6 +55,9 @@ pub(crate) struct SyncRow {
     pub refs: Vec<String>,
     /// Set on a conflict copy.
     pub conflict_at: Option<String>,
+    /// When Khairan gave the file its present name (Unix seconds); `None` for one that came from
+    /// the disk (`memo_sync::renames`).
+    pub named_at: Option<i64>,
 }
 
 /// A synced file as its row knows it: its path, size and modification time at the last sync.
@@ -111,7 +114,7 @@ fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
 }
 
 const ROW_COLS: &str = "memo_id, link_id, rel_path, disk_sha256, disk_size, disk_mtime_ns, note_sha256, synced_revision, \
-     synced_title, title_key, extra_front_matter, refs, conflict_at";
+     synced_title, title_key, extra_front_matter, refs, conflict_at, named_at";
 
 fn sync_row(r: &Row<'_>) -> rusqlite::Result<SyncRow> {
     let refs: String = r.get(11)?;
@@ -129,6 +132,7 @@ fn sync_row(r: &Row<'_>) -> rusqlite::Result<SyncRow> {
         extra_front_matter: r.get(10)?,
         refs: serde_json::from_str(&refs).unwrap_or_default(),
         conflict_at: r.get(12)?,
+        named_at: r.get(13)?,
     })
 }
 
@@ -159,7 +163,7 @@ fn insert_synced_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>, uid: &s
 
 fn upsert(c: &Connection, row: &SyncRow) -> rusqlite::Result<()> {
     c.prepare_cached(&format!(
-        "INSERT OR REPLACE INTO memo_sync_files ({ROW_COLS}, synced_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"
+        "INSERT OR REPLACE INTO memo_sync_files ({ROW_COLS}, synced_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)"
     ))?
     .execute(params![
         row.memo_id,
@@ -175,6 +179,7 @@ fn upsert(c: &Connection, row: &SyncRow) -> rusqlite::Result<()> {
         row.extra_front_matter,
         serde_json::to_string(&row.refs).unwrap_or_else(|_| "[]".into()),
         row.conflict_at,
+        row.named_at,
         now_iso(),
     ])?;
     Ok(())
@@ -334,7 +339,7 @@ impl Db {
                 "SELECT {}, l.dir FROM memo_sync_files s JOIN memo_sync_links l ON l.id = s.link_id WHERE s.memo_id=?1",
                 ROW_COLS.split(", ").map(|col| format!("s.{}", col.trim())).collect::<Vec<_>>().join(", ")
             ))?
-            .query_row([memo_id], |r| Ok((sync_row(r)?, r.get(13)?)))
+            .query_row([memo_id], |r| Ok((sync_row(r)?, r.get("dir")?)))
             .optional()
         })
     }

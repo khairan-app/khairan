@@ -975,14 +975,16 @@
     }
   }
 
-  const focusedFields = () => ({ title: document.activeElement === titleField, body: bodyEditor?.hasFocus() ?? false });
-
   /**
-   * Shows what the core gave for the text, at `revision`: only fields the user is not editing
-   * change.
+   * The fields whose text must not change now. The title, a plain field, while it has the focus: its
+   * caret would move. The body only while a character is composed: its caret stays where it is in the
+   * text (`setValue`), and a change kept waiting would make the next word typed a conflict (#1279).
    */
+  const heldFields = () => ({ title: document.activeElement === titleField, body: bodyEditor?.composing() ?? false });
+
+  /** Shows what the core gave for the text, at `revision`: a field held or with an unsaved change keeps its own. */
   function show(text: Partial<Pick<Memo, 'title' | 'body'>>, revision: number) {
-    apply(saver.merge(text, focusedFields(), revision));
+    apply(saver.merge(text, heldFields(), revision));
   }
 
   function apply(set: Partial<Pick<Memo, 'title' | 'body'>>) {
@@ -1244,7 +1246,7 @@
   function metaWritten(m: MemoMeta) {
     if (stale(m)) return;
     memo = m;
-    if (saver.follows(m.revision)) saver.merge({}, focusedFields(), m.revision);
+    if (saver.follows(m.revision)) saver.merge({}, heldFields(), m.revision);
     else if (!saver.knows(m.revision)) reload();
   }
 

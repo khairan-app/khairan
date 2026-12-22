@@ -35,6 +35,7 @@ mod sources;
 mod tags;
 #[cfg(test)]
 mod tests;
+pub(crate) mod wikilink_renames;
 mod wikilinks;
 
 pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope, WIKILINK};
@@ -112,6 +113,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/046_memo_folders.sql"),
     include_str!("migrations/047_memo_sync.sql"),
     include_str!("migrations/048_memo_wikilinks.sql"),
+    include_str!("migrations/049_wikilink_renames.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

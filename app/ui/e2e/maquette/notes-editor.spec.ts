@@ -241,7 +241,7 @@ test('note page passes axe', async ({ page }) => {
   expect(violations.map((v) => `${v.id}: ${v.help} ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([]);
 });
 
-test('a change made elsewhere while the body has the focus shows when the window comes back (#1152)', async ({ page }) => {
+test('a change made elsewhere shows in the body being read, its caret left where it was (#1152, #1279)', async ({ page }) => {
   await page.goto('/#/notes');
   await expect(page.locator('main').getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
   const id = await page.evaluate(() =>
@@ -250,24 +250,21 @@ test('a change made elsewhere while the body has the focus shows when the window
   await page.goto(`/#/notes/${id}`);
   const body = page.locator('main').getByRole('textbox', { name: 'Texte de la note' });
   await body.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
   await expect(body).toBeFocused();
-  // Another window saves the note while the caret is in this one's body: the change waits, the
-  // text under the caret does not move.
+  // Another window saves the note while the caret is in this one's body, after « Relever ».
   await page.evaluate(
     (i) => (window as unknown as { __stenoMock: Mock }).__stenoMock.editMemo(i, { body: 'Relever les balises du port et du chenal.' }),
     id,
   );
-  await page.waitForTimeout(300);
-  await expect(body).toHaveText('Relever les balises du port.');
-  // The window comes back: the change shows, and typing goes on from it without a conflict.
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  // The change shows, and typing goes on from it without a conflict.
   await expect(body).toHaveText('Relever les balises du port et du chenal.');
   await expect(body).toBeFocused();
-  await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.type(' Mardi.');
+  await page.keyboard.type('vite ');
   await expect
     .poll(() => page.evaluate((i) => (window as unknown as { __stenoMock: Mock }).__stenoMock.memoBody(i), id))
-    .toBe('Relever les balises du port et du chenal. Mardi.');
+    .toBe('Relever vite les balises du port et du chenal.');
   await expect(page.locator('[data-memo-conflict]')).toHaveCount(0);
 });
 

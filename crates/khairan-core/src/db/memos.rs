@@ -509,11 +509,8 @@ pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &Me
         // One step for the whole call, whatever the project move, the confidential switch or
         // the spread raised on the way: a client that knows `before.revision` and gets this
         // one back knows no other write came in between.
-        t.prepare_cached("UPDATE memos SET updated_at=?2, revision=?3 WHERE id=?1")?.execute(rusqlite::params![
-            id,
-            now_iso(),
-            before.revision + 1
-        ])?;
+        t.prepare_cached("UPDATE memos SET updated_at=CASE WHEN ?4 THEN updated_at ELSE ?2 END, revision=?3 WHERE id=?1")?
+            .execute(rusqlite::params![id, now_iso(), before.revision + 1, change.keep_date])?;
     }
     let summary = t.prepare_cached(&summary)?.query_row([id], summary_row(MemoStore::Current))?;
     // What turned confidential: the notes the spread flagged, and this one when its switch or
@@ -716,6 +713,9 @@ pub(crate) struct MemoChange<'a> {
     /// The revision the change was made on: refused, nothing changed, when the note's is another
     /// ([`crate::core::MemoConflict`]). `None` changes the note whatever its revision.
     pub base_revision: Option<i64>,
+    /// The note keeps its `updated_at` (its revision is raised all the same): a change the user did
+    /// not make to that note, which stays at its place in the lists.
+    pub keep_date: bool,
 }
 
 /// What [`Db::update_memo`] did.

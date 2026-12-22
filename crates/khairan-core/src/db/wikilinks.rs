@@ -35,6 +35,8 @@ pub(super) fn index_wikilinks(t: &Transaction<'_>, memo_id: i64, body: &str) -> 
         .collect::<rusqlite::Result<_>>()?;
     for target in have.keys().filter(|k| !want.contains_key(*k)) {
         t.prepare_cached("DELETE FROM memo_wikilinks WHERE memo_id=?1 AND target=?2")?.execute(params![memo_id, target])?;
+        // A rename has nothing to write any more for a name that is gone, even if it is typed again.
+        t.prepare_cached("DELETE FROM memo_wikilink_renames WHERE citer_id=?1 AND target=?2")?.execute(params![memo_id, target])?;
     }
     for (target, typed) in want {
         if have.get(&target).map(String::as_str) != Some(typed) {

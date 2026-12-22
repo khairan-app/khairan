@@ -216,17 +216,38 @@ export function minimalChange(from: string, to: string): { from: number; to: num
 }
 
 /**
+ * The changes that turn `from` into `to`, in the order of the text: [`minimalChange`], split by line
+ * when it covers as many lines on both sides (a name replaced in several places), so the lines in
+ * between, and a caret in them, are left alone. Linear in their length.
+ */
+export function minimalChanges(from: string, to: string): { from: number; to: number; insert: string }[] {
+  const whole = minimalChange(from, to);
+  if (!whole) return [];
+  const old = from.slice(whole.from, whole.to).split('\n');
+  const now = whole.insert.split('\n');
+  if (old.length !== now.length) return [whole];
+  const changes: { from: number; to: number; insert: string }[] = [];
+  let at = whole.from;
+  old.forEach((line, i) => {
+    const c = minimalChange(line, now[i]);
+    if (c) changes.push({ from: at + c.from, to: at + c.to, insert: c.insert });
+    at += line.length + 1;
+  });
+  return changes;
+}
+
+/**
  * Shows `text` (a version saved elsewhere) without reporting it as typed and without an undo step
- * of its own: only what differs is changed ([`minimalChange`]), so the caret and the selection stay
+ * of its own: only what differs is changed ([`minimalChanges`]), so the caret and the selection stay
  * where they were in the text around them, and the user's own edits before it can still be undone
  * (each mapped through it, as CodeMirror does for a change made by someone else).
  */
 export function replaceDoc(view: EditorView, text: string): void {
-  const change = minimalChange(view.state.doc.toString(), text);
-  if (!change) return;
+  const changes = minimalChanges(view.state.doc.toString(), text);
+  if (changes.length === 0) return;
   silent.add(view);
   try {
-    view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
+    view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
   } finally {
     silent.delete(view);
   }

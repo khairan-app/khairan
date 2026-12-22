@@ -531,6 +531,36 @@ fn wikilink_name(raw: &str) -> Option<&str> {
     (!name.is_empty() && !name.chars().any(char::is_control)).then_some(name)
 }
 
+/// `body` with the names of its wikilinks changed: `new_name` gives the one to write in place of a
+/// name ([`Wikilink::name`]), `None` to leave it. Headings and labels stay as typed, and so does a
+/// wikilink that could not hold its new name (a bracket or a bar in it, more than 1,000 bytes).
+pub(crate) fn rename_wikilinks(body: &str, new_name: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut done = 0;
+    for w in wikilinks(body) {
+        let Some(mut to) = new_name(&w.name) else { continue };
+        if strip_markdown_ext(&to) != to {
+            // A name that itself ends in `.md` is only read whole with another one after it.
+            to.push_str(".md");
+        }
+        let raw = &body[w.span.start + 2..w.span.end - 2];
+        // The name ends at its label or its heading, whichever comes first.
+        let end = raw.find('|').map_or(raw.len(), |bar| if raw[..bar].ends_with('\\') { bar - 1 } else { bar });
+        let end = raw[..end].find('#').unwrap_or(end);
+        let typed = raw[..end].trim();
+        let at = raw[..end].len() - raw[..end].trim_start().len();
+        let new = format!("{}{to}{}", &raw[..at], &raw[at + typed.len()..]);
+        if to.contains(['[', ']', '|', '#', '\\']) || new.len() > MAX_LABEL || wikilink_name(&new) != Some(strip_markdown_ext(&to)) {
+            continue;
+        }
+        out.push_str(&body[done..w.span.start + 2]);
+        out.push_str(&new);
+        done = w.span.end - 2;
+    }
+    out.push_str(&body[done..]);
+    out
+}
+
 /// `name` without its `.md` or `.markdown`, whatever their case.
 pub(crate) fn strip_markdown_ext(name: &str) -> &str {
     let ext = |e: &str| name.len().checked_sub(e.len()).filter(|&at| name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(e));
@@ -745,6 +775,27 @@ mod tests {
                 .map(|w| (w.name, wikilink_text(&c.body[w.span.start + 2..w.span.end - 2]).to_string()))
                 .collect();
             assert_eq!(got, c.links, "{:?}", c.body);
+        }
+    }
+
+    #[test]
+    fn a_wikilink_takes_a_new_name_and_keeps_the_rest() {
+        let to = |body: &str, new: &str| rename_wikilinks(body, |n| (n == "a").then(|| new.to_string()));
+        for (body, want) in [
+            ("[[a]]", "[[b]]"),
+            ("[[ a ]] [[a#H]] [[a#^x|l]] [[a|l#m]] [[/a]]", "[[ b ]] [[b#H]] [[b#^x|l]] [[b|l#m]] [[b]]"),
+            ("[[a.md]] [[a.MARKDOWN#H]]", "[[b]] [[b#H]]"),
+            ("| [[a\\|l]] |", "| [[b\\|l]] |"),
+            ("[[c]] `[[a]]` \\[[a]] ![[a]] [[a]](x)", "[[c]] `[[a]]` \\[[a]] ![[a]] [[a]](x)"),
+            ("é [[a]] é [[a]] é", "é [[b]] é [[b]] é"),
+            ("rien", "rien"),
+        ] {
+            assert_eq!(to(body, "b"), want, "{body}");
+        }
+        // Read back as the new name, or left alone.
+        assert_eq!(to("[[a]]", "b.md"), "[[b.md.md]]");
+        for impossible in ["x]y", "x[y", "x|y", "x#y", "x\\", "", " ", &"x".repeat(MAX_LABEL + 1)] {
+            assert_eq!(to("[[a]]", impossible), "[[a]]", "{impossible:?}");
         }
     }
 

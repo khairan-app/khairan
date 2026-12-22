@@ -2,23 +2,29 @@
   // What waits for the user on a link with a folder on disk (#1245), in the Notes list (the place
   // shown is synced) and in Settings: many files gone at once (« Reprendre » writes them again from
   // the notes, « Mettre à la corbeille » trashes their notes), the folder missing, the project made
-  // confidential, conflict copies. Nothing is shown while the link is fine.
+  // confidential, conflict copies, and wikilinks still naming renamed notes by their old name when
+  // too many notes hold one to be changed without asking (#1279). Nothing is shown while the link is
+  // fine.
   import { t, tn } from '../i18n.svelte';
-  import { resumeLink } from '../memoSync.svelte';
+  import { resumeLink, updateRenamedWikilinks } from '../memoSync.svelte';
   import type { MemoSyncLink } from '../types';
   import Icon from './Icon.svelte';
 
   let { link }: { link: MemoSyncLink } = $props();
   let busy = $state(false);
 
-  async function resume(deletions?: 'trash' | 'restore') {
+  async function act(work: () => Promise<void>) {
     busy = true;
     try {
-      await resumeLink(link, deletions);
+      await work();
     } finally {
       busy = false;
     }
   }
+  const resume = (deletions?: 'trash' | 'restore') => act(() => resumeLink(link, deletions));
+  const rename = (update: boolean) => act(() => updateRenamedWikilinks(link, update));
+
+  const wikilinks = $derived(link.state === 'active' || link.state === 'syncing' ? link.pending_wikilinks : null);
 </script>
 
 {#if link.state === 'paused_deletions'}
@@ -57,6 +63,24 @@
   <div class="banner warn" role="status" data-memo-sync-banner="conflicts">
     <Icon name="warn" size={14} />
     <p class="grow">{tn(link.conflicts, '{n} note a été modifiée des deux côtés : la version du dossier est dans une note « (conflit …) ».', '{n} notes ont été modifiées des deux côtés : les versions du dossier sont dans des notes « (conflit …) ».')}</p>
+  </div>
+{/if}
+{#if wikilinks}
+  <div class="banner warn" role="status" data-memo-sync-banner="wikilinks">
+    <Icon name="link2" size={14} />
+    <div class="grow col">
+      <p>
+        <strong>{wikilinks.renamed === 1
+          ? t('« {title} » a été renommée.', { title: wikilinks.title })
+          : tn(wikilinks.renamed, '{n} note a été renommée.', '{n} notes ont été renommées.')}</strong>
+        {tn(wikilinks.notes, '{n} note la cite encore par son ancien nom.', '{n} notes citent encore un ancien nom.')}
+      </p>
+      <p class="small muted">{t('« Mettre à jour » écrit le nouveau nom dans ces notes et dans leurs fichiers ; « Laisser » garde ces liens tels quels.')}</p>
+      <div class="row acts">
+        <button type="button" class="btn sm" disabled={busy} onclick={() => rename(true)}>{t('Mettre à jour')}</button>
+        <button type="button" class="btn sm" disabled={busy} onclick={() => rename(false)}>{t('Laisser')}</button>
+      </div>
+    </div>
   </div>
 {/if}
 

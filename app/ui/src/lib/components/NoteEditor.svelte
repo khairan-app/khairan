@@ -143,9 +143,9 @@
     view.focus();
   }
 
-  /** The body is the focused element, also while the window itself is in the background. */
-  export function hasFocus(): boolean {
-    return !!view && view.root.activeElement === view.contentDOM;
+  /** A character is being composed (an accent, an input method): the text must not change under it. */
+  export function composing(): boolean {
+    return view?.compositionStarted ?? false;
   }
 
   /** Writes the current title of each reference as its label; returns how many changed (`null`: the text moved meanwhile). */
