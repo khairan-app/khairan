@@ -458,9 +458,10 @@ pub(crate) fn find_link_targets(
     kinds: Option<Vec<LinkKind>>,
     project_id: Option<i64>,
     limit: Option<usize>,
+    memo_id: Option<i64>,
 ) -> R<Vec<LinkTarget>> {
     main_window_only(&window)?;
-    st.core.find_link_targets(&query, kinds.as_deref(), project_id, limit).map_err(er)
+    st.core.find_link_targets_for(memo_id, &query, kinds.as_deref(), project_id, limit).map_err(er)
 }
 
 /// What each chip shows of the references it is given, in the same order.

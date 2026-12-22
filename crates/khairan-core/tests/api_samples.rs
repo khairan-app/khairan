@@ -191,6 +191,7 @@ fn link_target(full: bool) -> LinkTarget {
         project_id: full.then_some(1),
         project: full.then(|| "CYGNE".into()),
         confidential: full,
+        wikilink: full.then(|| "Points/Budget".into()),
     }
 }
 

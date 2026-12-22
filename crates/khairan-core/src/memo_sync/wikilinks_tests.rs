@@ -311,3 +311,44 @@ fn a_name_that_ends_with_md_is_not_another_file() {
     assert_eq!(v.cited_by(v.id("README.md")).len(), 1);
     assert_eq!(v.cited_by(v.id("README.md.md")).len(), 1);
 }
+
+#[test]
+fn the_menu_gives_the_name_that_means_a_note_of_the_same_folder() {
+    let v = vault(&[
+        ("Budget.md", "a\n"),
+        ("Points/Bilan.md", "b\n"),
+        ("Archives/Bilan.md", "c\n"),
+        ("Note [v2].md", "d\n"),
+        ("Journal.md", "e\n"),
+    ]);
+    let journal = v.id("Journal.md");
+    let create = |title: &str, project: Option<i64>, confidential: bool| {
+        let input =
+            MemoInput { title: Some(title.into()), project_id: Some(project), confidential: Some(confidential), ..Default::default() };
+        v.core.create_memo(input).unwrap().id
+    };
+    let secret = create("Bilan secret", Some(v.project), true);
+    let away = create("Bilan ailleurs", None, false);
+    v.pass();
+    let fresh = create("Bilan tout neuf", Some(v.project), false);
+    let names = |from: Option<i64>| -> HashMap<i64, Option<String>> {
+        let found = v.core.find_link_targets_for(from, "", Some(&[LinkKind::Note]), None, None).unwrap();
+        found.into_iter().map(|t| (t.target.parse().unwrap(), t.wikilink)).collect()
+    };
+    let got = names(Some(journal));
+    let of = |id: i64| got[&id].as_deref();
+    assert_eq!(of(v.id("Budget.md")), Some("Budget"));
+    assert_eq!(of(v.id("Points/Bilan.md")), Some("Points/Bilan"), "two files share the name");
+    assert_eq!(of(v.id("Archives/Bilan.md")), Some("Archives/Bilan"));
+    // Its `steno:` address: a name a wikilink cannot hold, a confidential note, another place, no file yet.
+    for id in [v.id("Note [v2].md"), secret, away, fresh] {
+        assert_eq!(of(id), None);
+    }
+    for (id, name) in got.iter().filter_map(|(id, n)| Some((*id, n.as_deref()?))) {
+        assert_eq!(v.means(journal, name), Some(id), "{name}");
+    }
+    // From a note with no file in the folder, or none at all.
+    for from in [Some(secret), Some(away), Some(999), None] {
+        assert!(names(from).values().all(Option::is_none), "{from:?}");
+    }
+}

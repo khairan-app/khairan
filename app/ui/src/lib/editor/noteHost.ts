@@ -34,8 +34,8 @@ export function noteHost(s: NoteHostState): ReferenceHost {
       const projectId = s.projectId();
       // One more than shown: with the note itself left out, fewer than `FIND_LIMIT` still means
       // the core had no other match, which lets the menu narrow its list as the user types.
-      const found = await api.findLinkTargets({ query, kinds, projectId: projectId ?? undefined, limit: FIND_LIMIT + 1 });
       const self = s.selfId();
+      const found = await api.findLinkTargets({ query, kinds, projectId: projectId ?? undefined, limit: FIND_LIMIT + 1, memoId: self ?? undefined });
       // A note cannot cite itself from the menu.
       return (found ?? []).filter((x) => !(self !== null && x.kind === 'note' && x.target === String(self))).slice(0, FIND_LIMIT);
     },

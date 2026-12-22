@@ -30,6 +30,18 @@ describe('mock find_link_targets', () => {
     expect(await b.invoke<LinkTarget[]>('find_link_targets', { query: 'ygn', kinds: ['meeting'] })).toEqual([]);
   });
 
+  it('gives the wikilink name of a note only to a note of the same linked folder (#1279)', async () => {
+    const b = fresh();
+    await b.invoke('link_memo_folder', { dir: '/home/demo/Carnets/Zinc', projectId: 2 });
+    const make = async (title: string, projectId?: number, confidential = false) =>
+      (await b.invoke<Memo>('create_memo', { title, body: 'x', projectId, confidential })).id;
+    const [journal, budget, shut, away] = [await make('Journal zinc', 2), await make('Plan zinc', 2), await make('Secret zinc', 2, true), await make('Ailleurs zinc')];
+    const names = async (memoId?: number) =>
+      Object.fromEntries((await b.invoke<LinkTarget[]>('find_link_targets', { query: 'zinc', kinds: ['note'], memoId })).map((x) => [x.target, x.wikilink]));
+    expect(await names(journal)).toEqual({ [journal]: 'Journal zinc', [budget]: 'Plan zinc', [shut]: null, [away]: null });
+    for (const from of [away, shut, undefined]) expect(Object.values(await names(from))).toEqual([null, null, null, null]);
+  });
+
   it('matches as the core does: one typo in a word of 4 characters or more, hyphenated words kept whole', async () => {
     const b = fresh();
     const titles = async (query: string) =>

@@ -577,7 +577,9 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "find_link_targets" => {
             let kinds = a.opt::<Vec<LinkKind>>("kinds")?;
-            ok(core.find_link_targets(&a.s("query")?, kinds.as_deref(), a.opt("projectId")?, a.opt("limit")?).map_err(e)?)
+            let found =
+                core.find_link_targets_for(a.opt("memoId")?, &a.s("query")?, kinds.as_deref(), a.opt("projectId")?, a.opt("limit")?);
+            ok(found.map_err(e)?)
         }
         "resolve_links" => {
             // At most 500 are resolved, and one more is read for `resolve_links` to refuse the list.

@@ -83,7 +83,7 @@ struct Written {
 
 /// The shortest end of `path` (no `.md`) that means the note `memo` among `files`, of `parts`
 /// folders and name at least: a name typed with its folder keeps one.
-fn name_for(files: &Files, path: &str, memo: i64, parts: usize) -> Option<String> {
+pub(super) fn name_for(files: &Files, path: &str, memo: i64, parts: usize) -> Option<String> {
     let path = strip_markdown_ext(path);
     // Its ends, the shortest first: the name, then with one folder more each time.
     let mut ends: Vec<&str> = path.rmatch_indices('/').map(|(at, _)| &path[at + 1..]).collect();

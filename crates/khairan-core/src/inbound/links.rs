@@ -531,6 +531,15 @@ fn wikilink_name(raw: &str) -> Option<&str> {
     (!name.is_empty() && !name.chars().any(char::is_control)).then_some(name)
 }
 
+/// What to type between `[[` and `]]` to name the file `name` (no `.md`); `None` when a wikilink
+/// cannot hold it (a bracket, a bar, `#` or `\` in it, more than 1,000 bytes).
+pub(crate) fn wikilink_to(name: &str) -> Option<String> {
+    // A name that itself ends in `.md` is only read whole with another one after it.
+    let to = if strip_markdown_ext(name) == name { name.to_string() } else { format!("{name}.md") };
+    let held = !to.contains(['[', ']', '|', '#', '\\']) && to.len() <= MAX_LABEL && wikilink_name(&to) == Some(name);
+    held.then_some(to)
+}
+
 /// `body` with the names of its wikilinks changed: `new_name` gives the one to write in place of a
 /// name ([`Wikilink::name`]), `None` to leave it. Headings and labels stay as typed, and so does a
 /// wikilink that could not hold its new name (a bracket or a bar in it, more than 1,000 bytes).
@@ -538,11 +547,7 @@ pub(crate) fn rename_wikilinks(body: &str, new_name: impl Fn(&str) -> Option<Str
     let mut out = String::with_capacity(body.len());
     let mut done = 0;
     for w in wikilinks(body) {
-        let Some(mut to) = new_name(&w.name) else { continue };
-        if strip_markdown_ext(&to) != to {
-            // A name that itself ends in `.md` is only read whole with another one after it.
-            to.push_str(".md");
-        }
+        let Some(to) = new_name(&w.name).and_then(|n| wikilink_to(&n)) else { continue };
         let raw = &body[w.span.start + 2..w.span.end - 2];
         // The name ends at its label or its heading, whichever comes first.
         let end = raw.find('|').map_or(raw.len(), |bar| if raw[..bar].ends_with('\\') { bar - 1 } else { bar });
@@ -550,7 +555,7 @@ pub(crate) fn rename_wikilinks(body: &str, new_name: impl Fn(&str) -> Option<Str
         let typed = raw[..end].trim();
         let at = raw[..end].len() - raw[..end].trim_start().len();
         let new = format!("{}{to}{}", &raw[..at], &raw[at + typed.len()..]);
-        if to.contains(['[', ']', '|', '#', '\\']) || new.len() > MAX_LABEL || wikilink_name(&new) != Some(strip_markdown_ext(&to)) {
+        if new.len() > MAX_LABEL {
             continue;
         }
         out.push_str(&body[done..w.span.start + 2]);

@@ -1575,6 +1575,10 @@ pub struct LinkTarget {
     pub project: Option<String>,
     /// Always `false` for a person.
     pub confidential: bool,
+    /// The name a `[[Name]]` in the citing note means this note by: both are in one linked folder
+    /// (`Core::find_link_targets_for`). `None` for anything else, cited by its `steno:` address.
+    #[serde(default)]
+    pub wikilink: Option<String>,
 }
 
 /// Whether the target of a reference still exists (`resolve_links`).
