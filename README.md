@@ -546,8 +546,13 @@ No Rust, Node or Xcode needed:
 curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
 ```
 
-`https://khairan.app/install` redirects to the `install.sh` attached to the latest release
-(<https://github.com/khairan-app/khairan/releases/latest/download/install.sh>, which you can use directly).
+If `khairan.app` is refused (some company web filters block it), get the same script from GitHub:
+
+```bash
+curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh
+```
+
+`https://khairan.app/install` redirects to that file, the `install.sh` attached to the latest release.
 It is [`scripts/install.sh`](scripts/install.sh) as in the release's signed tag, listed in its
 signed `SHA256SUMS`: read it before running it if you like. A given version:
 `sh install.sh 2.0.0`.
@@ -624,6 +629,7 @@ and says how to install any that are missing.
 
 | Message | Fix |
 |---|---|
+| `curl: (22) … 403` for `khairan.app` | a web filter refuses the site: `curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh` |
 | `ssh-keygen is needed` | `sudo apt install openssh-client`, then run again |
 | `predates signed releases` | a version released before signed checksums: install a recent one, or `brew install gh` / `sudo apt install gh` |
 | `verification failed` | nothing was installed; try again later, report it if it persists |
