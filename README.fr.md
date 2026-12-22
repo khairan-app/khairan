@@ -349,8 +349,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Aujourd’hui** : Khairan s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
   Réunions, Projets, Décisions & actions, En direct et Réglages, ⌘1 à ⌘7). Il liste dans l'ordre
   du temps les réunions, les notes et les événements du calendrier du jour, avec une ligne
-  « maintenant », un champ pour écrire une note tout de suite, les actions ouvertes et les notes
-  récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et « Récents » y mélange les
+  « maintenant », un champ pour écrire une note tout de suite, cinq actions ouvertes (celles en retard
+  d'abord, signalées comme telles) et les notes récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et « Récents » y mélange les
   dernières notes et réunions. Ce que vous tapez dans le champ de note y reste en brouillon, sur cet
   ordinateur seulement, même si la fenêtre se ferme ou si Khairan redémarre, jusqu'à ce qu'Entrée en
   fasse une note ; Échap l'efface, et « Rétablir le brouillon » dans le message qui s'affiche le

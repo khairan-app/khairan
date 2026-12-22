@@ -6,7 +6,7 @@
   import type { ActionCheck, ProjectBrief } from '../types';
   import { href } from '../router.svelte';
   import { dayLabel, shortDate } from '../format';
-  import { isOverdue } from '../group';
+  import { isOverdue, overdueFirst } from '../group';
   import { t, tk, tn } from '../i18n.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
@@ -35,7 +35,7 @@
   });
 
   const actions = $derived(
-    (brief?.actions ?? []).slice().sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a))),
+    overdueFirst(brief?.actions ?? []),
   );
   const overdue = $derived(actions.filter((a) => isOverdue(a)).length);
   const dueLabel = (due: string) => (/^\d{4}-\d{2}-\d{2}/.test(due) ? shortDate(due) : due);
