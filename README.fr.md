@@ -52,7 +52,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
   d'ailleurs (barre de menu, îlot, raccourci, voix). Elle peut être désactivée, et une réunion
   confidentielle ne l'affiche pas. Arrêt par erreur ? « Reprendre l'écoute », dans cette fenêtre
   ou sur la page de la réunion, continue la même réunion, pendant 15 minutes après l'arrêt et tant
-  qu'aucune autre n'a commencé.
+  qu'aucune autre n'a commencé. Quand l'appel d'où part une réunion se termine, Khairan le signale
+  une fois, si l'appel ne revient pas dans les 30 secondes : une notification et l'écran En direct
+  (et l'îlot) disent que l'appel est terminé et que l'écoute continue, avec un bouton « Arrêter
+  l'écoute ». Rien ne s'arrête tout seul. Réglages → Audio désactive ce signalement.
 - **Transcription en direct** sur votre ordinateur, avec votre voix (« Moi », micro) séparée de celle des
   autres (son de l'app de l'appel). Pause, micro coupé dans Khairan, suppression d'une phrase,
   filtre des phrases inventées sur du bruit. Votre vocabulaire (noms de services, d'équipe, de produits)
