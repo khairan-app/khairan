@@ -163,3 +163,42 @@ for (const size of [DEFAULT, MINIMUM]) {
   });
 }
 
+// #1251: the project title is never drawn under its buttons, with a long name too. What is checked
+// is where the title's text is drawn (its line boxes), which can run past the title's own box.
+const LONG_PROJECT = 'Refonte du moteur de réservation et des créneaux partagés';
+const drawnLines = (title: Locator) =>
+  title.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return Array.from(range.getClientRects(), (r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
+  });
+async function expectTitleClear(page: Page, title: Locator) {
+  const tools = [
+    main(page).getByRole('button', { name: 'Démarrer l’écoute', exact: true }),
+    main(page).getByRole('button', { name: 'Actions du projet', exact: true }),
+  ];
+  const toolBoxes = await Promise.all(tools.map(box));
+  for (const line of await drawnLines(title)) {
+    for (const [i, tb] of toolBoxes.entries()) expect(overlap(line, tb), `the title's text under the button ${i}`).toBe(false);
+  }
+}
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`project at ${size.width}×${size.height}: the title is not covered by its buttons (#1251)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/projects/1');
+    await expect(main(page).getByRole('heading', { level: 1, name: 'CYGNE', exact: true })).toBeVisible();
+    await expectTitleClear(page, main(page).getByRole('heading', { level: 1, name: 'CYGNE', exact: true }));
+  });
+
+  test(`project with a long name at ${size.width}×${size.height}: the title is not covered by its buttons (#1251)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/projects');
+    await page.getByRole('button', { name: 'Nouveau projet' }).first().click();
+    await page.getByRole('dialog').getByLabel('Nom du projet').fill(LONG_PROJECT);
+    await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+    const title = main(page).getByRole('heading', { level: 1, name: LONG_PROJECT, exact: true });
+    await expect(title).toBeVisible();
+    await expectTitleClear(page, title);
+  });
+}
+

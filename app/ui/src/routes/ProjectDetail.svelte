@@ -1367,8 +1367,11 @@
   .cited { margin-top: 18px; }
   .detail { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .dhead { padding: 24px 32px 0; border-bottom: 1px solid var(--line); flex: none; }
-  .titlerow { align-items: flex-start; gap: 12px; }
-  .tools { gap: 4px; color: var(--text-2); }
+  /* A narrow panel: the buttons go on their own line under the title, which wraps rather than being
+     covered by them (issue #1251). The title takes its own width, not the 0 of `.grow`. */
+  .titlerow { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .titlerow h1 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .tools { gap: 4px; color: var(--text-2); flex: none; }
   .meta { gap: 6px 14px; margin-top: 8px; color: var(--text-2); font-size: 12.5px; }
   .mi { display: inline-flex; align-items: center; gap: 6px; }
   .mi :global(.icon) { color: var(--text-3); }
