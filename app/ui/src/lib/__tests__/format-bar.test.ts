@@ -66,8 +66,10 @@ describe('Format bar', () => {
     await render('');
     expect(bar().getAttribute('aria-label')).toBe('Mise en forme');
     const buttons = [...bar().querySelectorAll('button')];
+    // The last one opens the « … » menu, which a narrow panel shows (its items are not in the bar until it opens).
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
       'Gras', 'Italique', 'Barré', 'Code', 'Lien', 'Liste à puces', 'Liste numérotée', 'Liste de cases', 'Citation', 'Tableau',
+      'Autres options de mise en forme',
     ]);
     for (const b of buttons) expect(b.getAttribute('title')).toContain(b.getAttribute('aria-label')!);
     expect(button('Gras').title).toMatch(/(⌘|Ctrl\+)B/);

@@ -328,8 +328,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   hiding it.
 - **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what
   is not a meeting: a title, a Markdown text saved as you type (and when you quit or restart Khairan)
-  and shown formatted in place (live preview), with a formatting bar, ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on
-  Linux and Windows), lists that continue on Enter and nest with Tab (a numbered item under the one
+  and shown formatted in place (live preview), with a formatting bar (in a narrow panel, its less used
+  buttons wait in a "…" menu), ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux and Windows), lists that continue on Enter and nest with Tab (a numbered item under the one
   above it too; Shift-Tab brings it back), ⌘↵ (Ctrl+Enter) to tick or untick the task of the
   current line, and a `/` menu (not in code; its divider leaves a blank line under a line of text,
   which would otherwise become a heading), your own tags (the same list as meetings), an optional project and a "Confidential" switch. A note in a confidential project is

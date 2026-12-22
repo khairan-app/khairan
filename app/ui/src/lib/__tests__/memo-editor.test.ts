@@ -95,12 +95,12 @@ async function settle(ms = 0) {
   }
   await tick();
 }
-const titleField = () => target.querySelector<HTMLInputElement>('input[data-memo-title]')!;
+const titleField = () => target.querySelector<HTMLTextAreaElement>('textarea[data-memo-title]')!;
 /** The body's editable element (CodeMirror's content DOM). */
 const bodyField = () => target.querySelector<HTMLElement>('[data-memo-body]')!;
 const bodyView = () => EditorView.findFromDOM(bodyField())!;
 const bodyText = () => bodyView().state.doc.toString();
-function typeIn(el: HTMLInputElement, text: string) {
+function typeIn(el: HTMLInputElement | HTMLTextAreaElement, text: string) {
   el.focus();
   el.value = text;
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -366,6 +366,14 @@ describe('Note editor', () => {
     await leave(c);
     expect(mocks.updateMemo).toHaveBeenCalledExactlyOnceWith(1, { title: 'Atelier du jeudi matin' });
     expect(mocks.deleteMemo).not.toHaveBeenCalled();
+  });
+
+  it('a line break pasted in the title becomes a space: the title stays one line (#1254)', async () => {
+    const c = await edit(1);
+    typeIn(titleField(), 'Atelier\ndu vendredi');
+    expect(titleField().value).toBe('Atelier du vendredi');
+    await leave(c);
+    expect(mocks.updateMemo).toHaveBeenCalledExactlyOnceWith(1, { title: 'Atelier du vendredi' });
   });
 
   it('leaving right after typing in the body still saves the body', async () => {

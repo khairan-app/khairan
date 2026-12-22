@@ -211,7 +211,7 @@ describe('« Nouvelle note » from a project', () => {
     await settle();
     const select = target.querySelector<HTMLSelectElement>('select[data-memo-project]')!;
     const value = select.value;
-    const title = target.querySelector<HTMLInputElement>('input[data-memo-title]')!;
+    const title = target.querySelector<HTMLTextAreaElement>('textarea[data-memo-title]')!;
     title.value = 'Idée';
     title.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();

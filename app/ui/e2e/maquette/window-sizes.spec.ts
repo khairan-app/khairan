@@ -128,3 +128,116 @@ test('live screen at the minimum size: the transcript keeps its share of the scr
   await live.getByRole('switch', { name: /Conserver l’audio de la réunion/ }).check();
   await expect(reminder).toBeVisible();
 });
+
+// #1255: the settings list of the sidebar is longer than the sidebar at both sizes. The section in
+// use is brought into view when the screen opens, and the list fades where more of it lies beyond.
+// The call card at the top of the sidebar comes once the first state is read; the list is shorter
+// with it, so the tests wait for it.
+const sidebarList = (page: Page) => page.locator('nav#sidebar .nav');
+const fade = (l: Locator) => l.evaluate((el) => getComputedStyle(el).maskImage);
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`settings at ${size.width}×${size.height}: the section in use is in view (#1255)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/settings?section=updates');
+    await expect(page.locator('nav#sidebar .live-card.offer')).toBeVisible();
+    const current = page.locator('nav#sidebar').getByRole('link', { name: 'Mises à jour', exact: true });
+    await expect(current).toHaveAttribute('aria-current', 'page');
+    await expect(current).toBeInViewport({ ratio: 0.99 });
+  });
+
+  test(`settings at ${size.width}×${size.height}: the sidebar list fades where it goes on (#1255)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/settings?section=agent');
+    await expect(page.locator('nav#sidebar .live-card.offer')).toBeVisible();
+    const list = sidebarList(page);
+    await expect(list.getByRole('link', { name: 'Agent IA', exact: true })).toBeVisible();
+    // More below: the bottom edge fades out.
+    const atTop = await fade(list);
+    expect(atTop, 'a fade at the bottom of the list').not.toBe('none');
+    await list.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    // At the end, the bottom no longer fades: the top does.
+    await expect.poll(() => fade(list)).not.toBe(atTop);
+    expect(await fade(list)).not.toBe('none');
+  });
+}
+
+// #1251: the project title is never drawn under its buttons, with a long name too. What is checked
+// is where the title's text is drawn (its line boxes), which can run past the title's own box.
+const LONG_PROJECT = 'Refonte du moteur de réservation et des créneaux partagés';
+const drawnLines = (title: Locator) =>
+  title.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return Array.from(range.getClientRects(), (r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
+  });
+async function expectTitleClear(page: Page, title: Locator) {
+  const tools = [
+    main(page).getByRole('button', { name: 'Démarrer l’écoute', exact: true }),
+    main(page).getByRole('button', { name: 'Actions du projet', exact: true }),
+  ];
+  const toolBoxes = await Promise.all(tools.map(box));
+  for (const line of await drawnLines(title)) {
+    for (const [i, tb] of toolBoxes.entries()) expect(overlap(line, tb), `the title's text under the button ${i}`).toBe(false);
+  }
+}
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`project at ${size.width}×${size.height}: the title is not covered by its buttons (#1251)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/projects/1');
+    await expect(main(page).getByRole('heading', { level: 1, name: 'CYGNE', exact: true })).toBeVisible();
+    await expectTitleClear(page, main(page).getByRole('heading', { level: 1, name: 'CYGNE', exact: true }));
+  });
+
+  test(`project with a long name at ${size.width}×${size.height}: the title is not covered by its buttons (#1251)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/projects');
+    await page.getByRole('button', { name: 'Nouveau projet' }).first().click();
+    await page.getByRole('dialog').getByLabel('Nom du projet').fill(LONG_PROJECT);
+    await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+    const title = main(page).getByRole('heading', { level: 1, name: LONG_PROJECT, exact: true });
+    await expect(title).toBeVisible();
+    await expectTitleClear(page, title);
+  });
+}
+
+// #1254: the note beside the list is narrow at the minimum size. The title is read whole, the
+// toolbar keeps one line (its less used commands go in a « … » menu, reachable by mouse and keyboard),
+// and the text gets most of the height.
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`note at ${size.width}×${size.height}: the title is read whole and the text gets most of the height (#1254)`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/notes/1');
+    const note = page.getByRole('region', { name: 'Détail de la note' });
+    const title = note.getByRole('textbox', { name: 'Titre de la note' });
+    await expect(title).toHaveValue('Pistes pour la réservation de salles');
+    // Not cut: the whole text fits the field, which does not scroll.
+    expect(await title.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    const panel = await box(note);
+    const text = await box(note.getByRole('textbox', { name: 'Texte de la note' }));
+    expect((text.y - panel.y) / panel.height, 'the text starts in the upper part').toBeLessThan(0.4);
+    expect(text.height / panel.height, 'the text takes most of the height').toBeGreaterThan(0.5);
+
+    const bar = note.getByRole('toolbar', { name: 'Mise en forme' });
+    const barBox = await box(bar);
+    for (const b of await bar.getByRole('button').all()) {
+      const bb = await box(b);
+      expect(bb.x >= barBox.x - 1 && bb.x + bb.width <= barBox.x + barBox.width + 1, 'a button inside the toolbar').toBe(true);
+    }
+    if (size === MINIMUM) {
+      expect(barBox.height, 'the toolbar on one line').toBeLessThan(40);
+      expect((await box(title)).height, 'the title wraps onto two lines').toBeGreaterThan(40);
+      const more = bar.getByRole('button', { name: 'Autres options de mise en forme' });
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Liste de cases' }).click();
+      await expect(note.getByRole('textbox', { name: 'Texte de la note' })).toContainText('[ ]');
+      // Keyboard: the menu opens on its first item, and Escape gives the focus back to its button.
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('menuitem', { name: 'Barré' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+    }
+  });
+}

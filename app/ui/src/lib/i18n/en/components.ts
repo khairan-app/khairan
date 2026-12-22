@@ -561,6 +561,7 @@ const en: Record<string, string> = {
   // Note attachments (#1095)
   'Joindre un fichier': 'Attach a file',
   'Joindre un fichier…': 'Attach a file…',
+  'Autres options de mise en forme': 'More formatting options',
   'Supprimer cette pièce jointe ?': 'Delete this attachment?',
   '« {name} » sera supprimée de la note. Les liens vers ce fichier dans le texte apparaîtront comme supprimés.': '“{name}” will be removed from the note. Links to this file in the text will show as deleted.',
   'Pièces jointes et liens': 'Attachments and links',

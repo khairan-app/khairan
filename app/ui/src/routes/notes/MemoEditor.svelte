@@ -126,7 +126,7 @@
   const draftProject = $derived(chosenProject !== undefined ? chosenProject : wantedProject);
   const draftFolder = $derived(chosenFolder !== undefined ? chosenFolder : chosenProject !== undefined ? null : (wantedFolder?.id ?? null));
   let draftConfidential = $state(false);
-  let titleField: HTMLInputElement | undefined = $state();
+  let titleField: HTMLTextAreaElement | undefined = $state();
   let bodyEditor: NoteEditor | undefined = $state();
   let bodyView = $state<EditorView | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
@@ -1539,6 +1539,13 @@
       bodyEditor?.focus();
     }
   }
+  function titleInput(e: Event) {
+    const field = e.currentTarget as HTMLTextAreaElement;
+    // A title is one line, as the field was before: a line break pasted into it becomes a space.
+    if (/[\r\n]/.test(field.value)) field.value = field.value.replace(/\s*[\r\n]+\s*/g, ' ');
+    title = field.value;
+    saver.typed();
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape cancels an active in-editor dictation) -->
@@ -1565,18 +1572,22 @@
   {:else if loaded}
     <header class="ehead">
       <div class="row">
-        <input
-          class="mtitle grow"
-          data-memo-title
-          bind:this={titleField}
-          bind:value={title}
-          oninput={() => saver.typed()}
-          onblur={() => left('title')}
-          onkeydown={titleKeydown}
-          maxlength={500}
-          placeholder={t('Titre')}
-          aria-label={t('Titre de la note')}
-        />
+        <!-- A textarea, not an input: a long title wraps in a narrow panel instead of being cut (#1254). -->
+        <div class="mtitle-wrap grow" data-value={title}>
+          <textarea
+            class="mtitle"
+            data-memo-title
+            rows="1"
+            bind:this={titleField}
+            value={title}
+            oninput={titleInput}
+            onblur={() => left('title')}
+            onkeydown={titleKeydown}
+            maxlength={500}
+            placeholder={t('Titre')}
+            aria-label={t('Titre de la note')}
+          ></textarea>
+        </div>
         {#if memo}<Menu icon="dots" items={menuItems} title={t('Actions sur la note')} />{/if}
       </div>
       <div class="row meta">
@@ -1810,7 +1821,8 @@
 </section>
 
 <style>
-  .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
+  /* The panel is a container: its narrow layout (the `@container note` rules below, and the format bar's) follows its width. */
+  .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); container: note / inline-size; }
   .editor.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
   .drop-banner {
     display: flex;
@@ -1823,17 +1835,39 @@
     border-bottom: 1px solid var(--accent-line);
   }
   .ehead { padding: 20px 28px 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
-  .mtitle {
+  /* The title grows with its text, over as many lines as it takes. The grid's second copy of the text
+     (`::after`, hidden) makes the row as tall as the text: no measuring, on each keystroke or not. */
+  .mtitle-wrap {
+    display: grid;
     min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
     font-size: var(--fs-h2);
     font-weight: 650;
     letter-spacing: -0.01em;
+    line-height: 1.25;
+  }
+  .mtitle-wrap::after {
+    content: attr(data-value) ' ';
+    grid-area: 1 / 1;
     padding: 2px 0;
+    visibility: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .mtitle {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 2px 0;
+    border: 0;
+    outline: 0;
+    resize: none;
+    overflow: hidden;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    letter-spacing: inherit;
   }
   .mtitle::placeholder { color: var(--text-3); }
   .meta { gap: 14px; color: var(--text-2); font-size: var(--fs-meta); flex-wrap: wrap; align-items: center; }
@@ -1881,5 +1915,15 @@
     .body-split.with-rewrite,
     .body-split.with-outline { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 1fr) minmax(180px, 45%); }
     .rewrite-pane { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  /* A narrow panel (the note beside the list of notes, 272 px at the minimum window): the header and
+     the toolbar take less of the height, so that the text gets most of it (issue #1254). The body keeps
+     the header's side margin (`--note-pad-x`, read by the editor's theme). */
+  @container note (max-width: 480px) {
+    .ehead { padding: 12px 16px 8px; gap: 6px; }
+    .meta { gap: 6px 12px; }
+    .tags { min-width: 0; }
+    .body-split { --note-pad-x: 16px; }
+    .unsaved, .dictation-notice, .drop-banner, .note-stats, .cited { padding-left: 16px; padding-right: 16px; }
   }
 </style>
