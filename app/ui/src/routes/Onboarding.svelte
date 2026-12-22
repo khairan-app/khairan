@@ -4,7 +4,7 @@
   import { api } from '../lib/api';
   import { prefs, setPrefs } from '../lib/prefs.svelte';
   import { navigate } from '../lib/router.svelte';
-  import type { AgentInfo, Connector, Repo, Settings, TestAgentResult, WakeCheck } from '../lib/types';
+  import type { AgentInfo, AgentTier, Connector, Repo, Settings, TestAgentResult, WakeCheck } from '../lib/types';
   import { debounce, stripLeadingIcon } from '../lib/format';
   import { toast, toastError } from '../lib/ui.svelte';
   import Logo from '../lib/Logo.svelte';
@@ -12,7 +12,9 @@
   import Translated from '../lib/components/Translated.svelte';
   import AgentLogo from '../lib/components/AgentLogo.svelte';
   import DiskReadWarning from '../lib/components/DiskReadWarning.svelte';
-  import { sortAgents } from '../lib/agents';
+  import NoAgentHelp from '../lib/components/NoAgentHelp.svelte';
+  import { resolveTierAgent, sortAgents } from '../lib/agents';
+  import { isDownloading } from '../lib/localModels.svelte';
   import { connectorStatus } from '../lib/connectors';
   import { upsertById } from '../lib/group';
   import WakeTest from './settings/WakeTest.svelte';
@@ -34,6 +36,12 @@
   let step = $state(0);
   let settings = $state<Settings | null>(null);
   let agents = $state<AgentInfo[]>([]);
+  // « No agent » is only said once a detection has answered: not while it runs, nor when it failed.
+  let detection = $state<'running' | 'done' | 'failed'>('running');
+  let redetecting = $state(false);
+  let detected: Promise<boolean> = Promise.resolve(false);
+  /** The choice made before « Télécharger et utiliser », put back on « Annuler ». */
+  let localBefore: { summary: AgentTier; model: string } | null = null;
   let testResult = $state<TestAgentResult | null>(null);
   let testing = $state(false);
   let repos = $state<Repo[]>([]);
@@ -81,9 +89,79 @@
   // repositories nor holds back the steps.
   onMount(() => {
     loadSettings();
-    api.detectAgents().then((a) => (agents = a), toastError);
+    detected = detect();
     api.listRepos().then((r) => (repos = r), toastError);
   });
+
+  /** `false` when the detection failed. */
+  async function detect(): Promise<boolean> {
+    try {
+      agents = await api.detectAgents();
+      detection = 'done';
+      return true;
+    } catch (e) {
+      // A detection that fails after an answer keeps that answer.
+      if (detection === 'running') detection = 'failed';
+      toastError(e);
+      return false;
+    }
+  }
+
+  /** A program on this computer: the local AI, offered on its own, is not one. */
+  const noAgent = $derived(detection === 'done' && !agents.some((a) => a.installed && a.id !== 'local'));
+
+  async function detectAgain() {
+    redetecting = true;
+    detected = detect();
+    const answered = await detected;
+    redetecting = false;
+    // The button pressed is gone with the panel: back to the step's heading.
+    if (!noAgent) await goTo(step);
+    return answered;
+  }
+
+  async function chooseLocal(model: string) {
+    if (!settings) return;
+    const tiers = settings.agent.tiers;
+    if (tiers.summary.agent !== 'local') localBefore = { summary: $state.snapshot(tiers.summary), model: settings.agent.local_model };
+    settings.agent.local_model = model;
+    tiers.summary = { agent: 'local', model: '', effort: '' };
+    await persist().catch(toastError);
+  }
+
+  async function undoLocal() {
+    if (!settings || !localBefore) return;
+    settings.agent.tiers.summary = localBefore.summary;
+    settings.agent.local_model = localBefore.model;
+    localBefore = null;
+    await persist().catch(toastError);
+  }
+
+  /**
+   * The last word of the assistant. A summary needs the agent of « Compte rendu » installed, or
+   * the local AI with its model; without them, say it, with the way to Settings (#1309).
+   */
+  async function announceReady(s: Settings) {
+    await detected;
+    const ready = () => toast(t('Khairan est prêt.'));
+    if (detection !== 'done') return ready();
+    const id = resolveTierAgent(s.agent.tiers.summary, s.agent.provider);
+    if (id !== 'local' && agents.some((a) => a.id === id && a.installed)) return ready();
+    if (id === 'local') {
+      const local = await api.localModelStatus().catch(() => null);
+      if (!local) return ready();
+      const model = local.models.find((m) => m.id === local.active);
+      if (model?.installed && local.helper) return ready();
+      if (model && local.download?.model === model.id && isDownloading(local.download)) {
+        toast(t('Khairan est prêt. L’IA locale rédigera les comptes rendus une fois le modèle téléchargé : Réglages → Agent IA → IA locale.'));
+        return;
+      }
+    }
+    toast(t('Khairan est prêt. Pour les comptes rendus, il faut encore un agent IA ou l’IA locale.'), 'info', {
+      action: { label: t('Ouvrir les Réglages'), run: () => navigate('/settings?section=agent') },
+      duration: 20_000,
+    });
+  }
 
   async function testAgent() {
     if (!settings) return;
@@ -165,8 +243,9 @@
       if (step < STEPS.length - 1) await goTo(step + 1);
       else {
         await api.completeOnboarding();
-        toast(t('Khairan est prêt.'));
         navigate('/today');
+        // Not awaited: a slow detection does not hold the user in the assistant.
+        if (settings) void announceReady($state.snapshot(settings) as Settings);
       }
     } catch (e) {
       toastError(e);
@@ -260,24 +339,32 @@
 
         {:else if STEPS[step].id === 'agent'}
           <h1>{t('Agent IA')}</h1>
-          <p class="lead">{t('Choisissez le CLI d’agent déjà connecté à votre abonnement. Khairan ne l’appelle que sur demande et en fin de réunion.')}</p>
-          <div class="choices" role="radiogroup" aria-label={t('Agent IA')}>
-            {#each obAgents as a (a.id)}
-              <label class="choice" class:sel={settings.agent.provider === a.id} class:off={!a.installed || !!a.error}>
-                <input type="radio" name="ob-agent" value={a.id} bind:group={settings.agent.provider} disabled={!a.installed || !!a.error} />
-                <AgentLogo id={a.id} name={a.name} size={20} />
-                <span class="grow"><strong>{a.name}</strong> <span class="faint small">{a.error ?? (a.installed ? (a.version ?? t('installé')) : t('non installé'))}</span></span>
-                <span class="badge {a.support === 'supported' ? 'ok' : a.support === 'experimental' ? 'warn' : ''}">{a.support === 'supported' ? t('Supporté') : a.support === 'experimental' ? t('Expérimental') : t('Générique')}</span>
-              </label>
-            {/each}
-          </div>
-          <DiskReadWarning agent={settings.agent.provider} {agents} />
-          <div class="row">
-            <button class="btn" onclick={testAgent} disabled={testing}>{testing ? t('Test en cours…') : t('Tester l’agent')}</button>
-            <!-- Always in the page, so that the result arriving in it is announced (issue #299). -->
-            <span class="small res" class:okc={testResult?.ok} class:errc={testResult && !testResult.ok} role="status">{#if testResult}<Icon name={testResult.ok ? 'check' : 'x'} size={13} stroke={2} />{testResult.message}{/if}</span>
-          </div>
-          <p class="small faint later"><Icon name="info" size={13} /><span>{t('Modèle et niveau de réflexion se règlent pour les recherches, le compte rendu et les notes.')} <a href="#/settings?section=agent" onclick={modelsLater}>{t('Choisir les modèles plus tard dans Réglages')}</a></span></p>
+          {#if noAgent}
+            <NoAgentHelp {settings} detecting={redetecting} ondetect={detectAgain} onuselocal={chooseLocal} onundolocal={undoLocal} oncontinue={next} />
+          {:else}
+            <p class="lead">{t('Choisissez le CLI d’agent déjà connecté à votre abonnement. Khairan ne l’appelle que sur demande et en fin de réunion.')}</p>
+            <div class="choices" role="radiogroup" aria-label={t('Agent IA')}>
+              {#each obAgents as a (a.id)}
+                <label class="choice" class:sel={settings.agent.provider === a.id} class:off={!a.installed || !!a.error}>
+                  <input type="radio" name="ob-agent" value={a.id} bind:group={settings.agent.provider} disabled={!a.installed || !!a.error} />
+                  <AgentLogo id={a.id} name={a.name} size={20} />
+                  <span class="grow"><strong>{a.name}</strong> <span class="faint small">{a.error ?? (a.installed ? (a.version ?? t('installé')) : t('non installé'))}</span></span>
+                  <span class="badge {a.support === 'supported' ? 'ok' : a.support === 'experimental' ? 'warn' : ''}">{a.support === 'supported' ? t('Supporté') : a.support === 'experimental' ? t('Expérimental') : t('Générique')}</span>
+                </label>
+              {/each}
+            </div>
+            <DiskReadWarning agent={settings.agent.provider} {agents} />
+            <div class="row">
+              {#if detection !== 'running'}
+                <button class="btn" onclick={testAgent} disabled={testing}>{testing ? t('Test en cours…') : t('Tester l’agent')}</button>
+              {:else}
+                <span class="faint small">{t('Détection des agents installés…')}</span>
+              {/if}
+              <!-- Always in the page, so that the result arriving in it is announced (issue #299). -->
+              <span class="small res" class:okc={testResult?.ok} class:errc={testResult && !testResult.ok} role="status">{#if testResult}<Icon name={testResult.ok ? 'check' : 'x'} size={13} stroke={2} />{testResult.message}{/if}</span>
+            </div>
+            <p class="small faint later"><Icon name="info" size={13} /><span>{t('Modèle et niveau de réflexion se règlent pour les recherches, le compte rendu et les notes.')} <a href="#/settings?section=agent" onclick={modelsLater}>{t('Choisir les modèles plus tard dans Réglages')}</a></span></p>
+          {/if}
 
         {:else if STEPS[step].id === 'repos'}
           <h1>{t('Dépôts lisibles')}</h1>
