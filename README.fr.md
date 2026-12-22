@@ -368,7 +368,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   courante, et un menu `/` (pas dans le code ; son séparateur laisse une ligne vide sous une ligne
   de texte, qui deviendrait sinon un titre), vos étiquettes (la même liste que pour les réunions), un projet facultatif et un interrupteur « Confidentielle ». Une note d'un projet
   confidentiel est confidentielle, et le reste si le projet est supprimé, déplacé ou rendu public.
-  La recherche, le filtre par étiquette et les pages de projet les trouvent, et « Exporter en
+  La recherche, ⌘K (par le titre ou le texte), le filtre par étiquette et les pages de projet les
+  trouvent, et « Exporter en
   Markdown » en enregistre une dans un fichier. La conservation ne supprime jamais les notes ;
   « Tout supprimer » si. Votre agent lit les notes non confidentielles par `khairan mcp`
   (`list_notes`, `get_note`). Enregistrer une note ne refait que ce qui a changé, et le menu `[[` ne

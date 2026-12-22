@@ -333,8 +333,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   above it too; Shift-Tab brings it back), ⌘↵ (Ctrl+Enter) to tick or untick the task of the
   current line, and a `/` menu (not in code; its divider leaves a blank line under a line of text,
   which would otherwise become a heading), your own tags (the same list as meetings), an optional project and a "Confidential" switch. A note in a confidential project is
-  confidential, and stays so if the project is deleted, moved or made public. Search, the tag filter
-  and project pages find them, and "Export as Markdown" saves one as a file. Retention never deletes
+  confidential, and stays so if the project is deleted, moved or made public. Search, ⌘K (by title
+  or text), the tag filter and project pages find them, and "Export as Markdown" saves one as a file. Retention never deletes
   notes; "Delete everything" does. Your agent reads the non-confidential ones through `khairan mcp`
   (`list_notes`, `get_note`). Saving a note only redoes what changed, and the `[[` menu never reads
   note texts; the `@` menu reads the people of your meetings once, then again only after something
