@@ -10,6 +10,7 @@
   import { meetingCallChip } from '../lib/listening';
   import { prefs } from '../lib/prefs.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import { findTrashed } from '../lib/meetingTrash';
   import MeetingGone from './meeting/MeetingGone.svelte';
   import ReportTab, { type OutlinePart } from './meeting/ReportTab.svelte';
   import TranscriptPanel from './meeting/TranscriptPanel.svelte';
@@ -123,8 +124,11 @@
     } catch (e) {
       if (mine !== seq) return;
       // A failed background reload keeps the meeting the user is reading; only the first load
-      // replaces the page with the error.
-      if (detail?.meeting.id === id) toastError(e);
+      // replaces the page with the error, unless the meeting went to the trash from elsewhere.
+      const reload = detail?.meeting.id === id;
+      const trashed = reload && (await findTrashed(id));
+      if (mine !== seq) return;
+      if (reload && !trashed) toastError(e);
       else error = e instanceof Error ? e.message : String(e);
     }
   }

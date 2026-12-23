@@ -108,7 +108,7 @@
     color: var(--text);
     cursor: pointer;
   }
-  .pop button.danger { color: var(--danger); }
+  .pop button.danger { color: var(--err); }
   .pop button:hover, .pop button:focus-visible { background: var(--accent-soft); }
   .pop button:disabled { opacity: 0.5; cursor: default; background: none; }
   /* `all: unset` above also resets the outline; restore the keyboard focus ring (WCAG 2.4.7). */

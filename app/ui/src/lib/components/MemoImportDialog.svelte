@@ -292,7 +292,7 @@
   .tight { gap: 1px; }
   .check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
   .check input { margin-top: 3px; }
-  .warn { color: var(--amber); }
-  .err { color: var(--red); }
+  .warn { color: var(--warn); }
+  .err { color: var(--err); }
   .actions { justify-content: flex-end; margin-top: 4px; }
 </style>

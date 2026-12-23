@@ -168,7 +168,6 @@
       notes = d.notes ?? [];
       // Answers that came while the event stream was down are announced too.
       if (resync) announce(d.requests.map((r) => requestAnnouncement(requests.find((x) => x.id === r.id), r)));
-      else announcement = '';
       requests = d.requests;
       loadedFor = id;
       loadError = null;
@@ -199,6 +198,8 @@
     const id = meetingId;
     if (id && id !== loadedFor && loading?.id !== id) {
       failures = 0;
+      // Before the load, not after: a question may be answered meanwhile.
+      announcement = '';
       loadMeeting(id);
     }
   });
