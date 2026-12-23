@@ -269,6 +269,7 @@ const en: Record<string, string> = {
   'Réponse de l’IA': 'AI answer',
   'Fermer la réponse': 'Close answer',
   'Aucun résultat pour « {q} ».': 'No results for “{q}”.',
+  'Aucune réunion ni note pour « {q} ».': 'No meetings or notes for “{q}”.',
   'Essayez « Demander à l’IA » pour une question formulée.': 'Try “Ask AI” for a full question.',
   'Recherche plein texte dans toutes les transcriptions et tous les comptes rendus.':
     'Full-text search across all transcripts and summaries.',

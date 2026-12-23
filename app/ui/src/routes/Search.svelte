@@ -187,13 +187,19 @@
         : t('dans les notes'),
   );
   const capped = $derived(searchCapped(hits));
+  // With people found, only meetings and notes are missing (#1367).
+  const nothing = $derived(
+    people.length
+      ? t('Aucune réunion ni note pour « {q} ».', { q: searched })
+      : t('Aucun résultat pour « {q} ».', { q: searched }),
+  );
   // Said by screen readers once a search answered (`searched` and `hits` change together).
   const resultsStatus = $derived(
     !searched
       ? ''
       : hits.length
         ? `${tn(hits.length, '{n} résultat', '{n} résultats')} ${inWhat}`
-        : t('Aucun résultat pour « {q} ».', { q: searched }),
+        : nothing,
   );
 
 </script>
@@ -302,7 +308,7 @@
       {#if searched}
         <div class="empty">
           <Icon name="search" size={24} stroke={1.5} />
-          <p>{t('Aucun résultat pour « {q} ».', { q: searched })}</p>
+          <p>{nothing}</p>
           <p class="small">{t('Essayez « Demander à l’IA » pour une question formulée.')}</p>
         </div>
       {:else}

@@ -97,7 +97,10 @@ describe('search with no result (#1267)', () => {
     mocks.findPeople.mockResolvedValue([{ key: 'nova', name: 'Nova Martin', meetings: 2 }]);
     await show([]);
     expect(target.querySelector('.people')?.textContent).toContain('Nova Martin');
-    expect(empty()).toContain('Aucun résultat pour « Nova ».');
+    // People were found: only meetings and notes are missing (#1367), on screen and read out.
+    expect(empty()).toContain('Aucune réunion ni note pour « Nova ».');
+    expect(text()).not.toContain('Aucun résultat');
+    expect([...target.querySelectorAll('[role="status"]')].map((e) => e.textContent)).toContain('Aucune réunion ni note pour « Nova ».');
     expect(count()).toBeNull();
   });
 
