@@ -497,7 +497,8 @@
   .mi :global(.icon) { color: var(--text-3); }
   .projsel { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 2px; margin: 0 -2px; border-radius: 5px; cursor: pointer; max-width: 220px; }
   .projsel:hover { background: var(--hover); }
-  .projlink { display: inline-flex; color: var(--text-3); }
+  .projlink { display: inline-flex; color: var(--text-3); position: relative; }
+  .projlink::after { content: ''; position: absolute; inset: -6px -8px -6px -4px; }
   .projlink:hover { color: var(--accent-text); }
   .sep { color: var(--text-3); margin: 0 6px; }
   /* `ExtractsSection` draws its own top border: its section is not styled from this component. */

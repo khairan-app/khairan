@@ -239,6 +239,21 @@
     shownSection = next;
   });
 
+  // ---- Skip links (#1262): past the sidebar, and on the list screens past the list ----
+  let mainEl: HTMLElement | undefined = $state();
+  const detailOpen = $derived(['meetings', 'notes', 'projects'].includes(section) && !!router.route.parts[1]);
+  /** Moves the focus, not the address (the app routes with the hash). The target is focusable only
+   *  while it has the focus: `main` focusable for good would take it on any click in the content,
+   *  and the keyboard would then no longer scroll the pane clicked. */
+  function skipTo(e: MouseEvent, target: HTMLElement | null | undefined) {
+    e.preventDefault();
+    if (!target) return;
+    ctl.dismiss();
+    target.tabIndex = -1;
+    target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    target.focus({ preventScroll: true });
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (document.querySelector('dialog[open]')) return;
     const mod = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
@@ -290,6 +305,10 @@
     <!-- Next to the rail, above the content: the window can be dragged (and zoomed with a
          double-click) from there, the rail's own drag region being under the window buttons. -->
     <div class="rail-drag" data-tauri-drag-region></div>
+  {/if}
+  <a class="skip" href="#main" onclick={(e) => skipTo(e, mainEl)}>{t('Aller au contenu')}</a>
+  {#if detailOpen}
+    <a class="skip" href="#detail" onclick={(e) => skipTo(e, viewEl?.querySelector<HTMLElement>('.split > section:not(.listpane)'))}>{t('Aller au détail')}</a>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (delegated click of the links inside, which fire it with Enter too) -->
   <nav
@@ -437,7 +456,7 @@
     </div>
   </nav>
 
-  <main class="content" onpointerdown={oncontentpointerdown}>
+  <main class="content" id="main" bind:this={mainEl} onpointerdown={oncontentpointerdown}>
     {#key section}
       <div class="view" bind:this={viewEl}>
         {#if section === 'live'}
@@ -517,6 +536,25 @@
     pointer-events: none;
     z-index: -1;
   }
+
+  /* Skip links: on screen only when focused, above the sidebar (and its narrow-window overlay),
+     under the window buttons on macOS (`--rail-top`). */
+  .skip {
+    position: absolute;
+    z-index: 30;
+    top: var(--rail-top);
+    left: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .skip:not(:focus) { width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
 
   /* ---------- Barre latérale ---------- */
   .side {
@@ -844,6 +882,9 @@
     transition: left var(--slide) var(--ease-out), top var(--slide) var(--ease-out);
   }
   .collapsed .content { left: var(--rail-w); top: var(--rail-top); }
+  /* Focused by a skip link: the ring inside, the shell clips what is outside. */
+  .content:focus-visible { outline-offset: -2px; border-radius: 12px; }
+  .view :global(.split > section:focus-visible) { outline-offset: -2px; border-radius: 0; }
   .view { height: 100%; }
   /* Sans View Transitions : simple fondu au changement de section. */
   :global(html:not(.vt)) .view { animation: view-in 180ms var(--ease-out) both; }

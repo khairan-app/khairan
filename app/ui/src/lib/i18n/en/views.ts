@@ -9,6 +9,8 @@ const en: Record<string, string> = {
   'Réunion sans titre': 'Untitled meeting',
   '{label}. Khairan n’écoute pas encore.': '{label}. Khairan isn’t listening yet.',
   'Navigation principale': 'Main navigation',
+  'Aller au contenu': 'Skip to content',
+  'Aller au détail': 'Skip to details',
   'Replier la barre latérale ({k})': 'Collapse sidebar ({k})',
   'Replier la barre latérale': 'Collapse sidebar',
   'Palette de commandes': 'Command palette',

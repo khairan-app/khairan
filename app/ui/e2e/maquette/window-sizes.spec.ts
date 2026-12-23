@@ -2,6 +2,7 @@
 // other specs run at 1440×900, where a panel too narrow for its content does not show.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { measureLayout, type Measure } from './layout-audit';
+import { measureTargets } from './target-audit';
 
 const main = (page: Page) => page.locator('main.content');
 const DEFAULT = { width: 1200, height: 780 };
@@ -451,6 +452,8 @@ function checkScreens(locale: string, size: typeof DEFAULT) {
       await screen.act?.(page);
       for (const part of [...sidebar(page), ...screen.loaded(page)]) await expect(part).toBeVisible();
       await expectNoDefect(page, screen.root);
+      // #1263: every control can be hit on 24×24 px. It scrolls, so it comes last.
+      expect(await measureTargets(page, screen.root)).toEqual([]);
     });
   }
 
@@ -462,6 +465,7 @@ function checkScreens(locale: string, size: typeof DEFAULT) {
       await expect(page.getByText(new RegExp(`^(Étape ${i + 1} sur 6|Step ${i + 1} of 6)$`))).toBeVisible();
       await expect(loaded(page)).toBeVisible();
       await expectNoDefect(page, 'body', `step ${i + 1}`);
+      expect(await measureTargets(page), `step ${i + 1}`).toEqual([]);
       if (i < STEPS.length - 1) await next.click();
     }
   });

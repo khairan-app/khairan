@@ -1634,6 +1634,18 @@ input[type='radio'] {
   width: 15px;
   height: 15px;
   margin: 0;
+  position: relative;
+}
+/* WCAG 2.5.8 (#1263): the box keeps its look, its clickable area is 24×24 px or more. */
+input[type='checkbox']::after,
+input[type='radio']::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
 }
 
 /* Case à cocher arrondie (actions à faire) */
