@@ -2847,6 +2847,8 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
 | Linked note folders | the Markdown files of a folder on disk linked to a project root or a note folder (`link_memo_folder`), read at each pass of the link | [Linked note folders](#linked-note-folders) below |
 | The user's other devices | the projects, note folders, notes and attachments a device linked by the user sends, whatever carried them (D-023) | [Objects of the user's other devices](#objects-of-the-users-other-devices) below, and [§10](#10-sync-between-the-users-devices) |
+| Connections to the port of the direct sync | whoever reaches it on the network, only while the user has turned the direct sync on | [The direct way](#the-direct-way): no key of the group, no answer but to a code; the lengths, the types and the number of connections are bounded before anything is read |
+| Codes that link two devices | what the user pastes from their other computer | [The direct way](#the-direct-way): 1,000 characters at most, white space ignored, its version checked first |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
@@ -3931,6 +3933,38 @@ that a reading that was cut goes on from the last page. JSON, whatever carries i
   next reading asks for it whole.
 - Something received that cannot be written (`LeftOut`) holds nothing else back: the rest is there, the
   exchange ends with an error the user sees, and the next one asks for it again.
+
+### The direct way
+
+Two devices read each other over a connection of their own, on the local network or through Tailscale
+(`device_sync/direct/`). No account, no server between them, nothing found on the network: each address
+comes from the code that linked the two, or from the `device` objects.
+
+- **Keys.** Each device makes an Ed25519 key once, in `sync/identity.json` of the data folder (readable by
+  the user only, not in the database nor in its backups), with the group's id and key. The file remembers
+  the computer it was made on: a data folder copied to another one needs a new key. A device's id is the
+  first 8 hexadecimal digits of the SHA-256 of its public key.
+- **Connection.** One TCP port, kept from one time to the next when it is free. TLS 1.3 only, ALPN
+  `khairan-sync/1`; each side proves its raw public key (RFC 7250), without certificates. Whoever connects
+  accepts the one key it expects; the listener answers the devices of the group, and hears one `pair` from
+  anyone else.
+- **Frames.** The length of the payload (`u32`, big-endian, 32 MiB at most), a type (1 byte), the payload:
+  1, a message in JSON; 2, the same deflated; 3, the content of an attachment.
+- **An exchange.** The one that opens the connection says `hello` `{"format": 1, "read": place}`, hears the
+  other's, asks `changes`, `values` and `file` until it has read everything, and says `turn`; the other asks
+  the same questions on the same connection, then says `bye`. `refused` `{"why"}` (`unknown`, `code`,
+  `format`, `failed`) ends it. A device that could not save something it received goes on all the same: the
+  other still has its turn.
+- **Joining.** `pair` `{"format", "secret", "name", "type", "port"?, "addresses"?}`, answered with
+  `welcome` `{"id", "key"}`: the group. 4 KB at most are read from a device that is not in it.
+- **The code.** `khairan://link#` and, in base64url: a version (1), the port, up to 8 addresses, the first
+  16 bytes of the SHA-256 of the key of the device that shows it, and 16 random bytes. Good for 10 minutes
+  and one device; it ends after 5 wrong secrets. Without an address, it links two devices that only meet in
+  an online space.
+- **Addresses** given to the others: the private IPv4 addresses of the network interfaces, Tailscale's, and
+  the computer's `.local` name; never those of containers, virtual machines or another VPN. All are tried
+  at once, those of Tailscale a quarter of a second later, and the first that proves the right key is used.
+- **Limits.** 16 connections at once, 10 s to open one, 30 s without a byte.
 
 ### Between versions
 
