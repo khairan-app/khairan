@@ -388,7 +388,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   et serveur MCP `khairan mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
   actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors réunion
   (`list_notes`, `get_note`, avec leur dossier), et filtre chaque outil par projet et les notes par
-  dossier.
+  dossier. Vos demandes à l’IA et leurs réponses sont listées dans la Recherche tant que le champ
+  est vide (les dernières d’abord, par projet), aussi depuis « Tout voir » dans le panneau de la
+  barre de menu.
 - **Aujourd’hui** : Khairan s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
   Réunions, Projets, Décisions & actions, En direct et Réglages, ⌘1 à ⌘7). Il liste dans l'ordre
   du temps les réunions, les notes et les événements du calendrier du jour, avec une ligne

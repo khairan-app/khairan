@@ -10,6 +10,7 @@
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import RequestCard from '../lib/components/RequestCard.svelte';
+  import PastRequests from './search/PastRequests.svelte';
   import { SEARCH_LIMIT, dateRange, groupHits, hitPath, searchCapped } from '../lib/group';
   import { projects, loadProjects } from '../lib/projects.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -204,6 +205,14 @@
 
 </script>
 
+{#snippet intro()}
+  <div class="empty">
+    <Icon name="search" size={24} stroke={1.5} />
+    <p>{t('Recherche plein texte dans toutes les transcriptions et tous les comptes rendus.')}</p>
+    <p class="small">{t('Les phrases privées ne sont jamais indexées dans les résultats.')}</p>
+  </div>
+{/snippet}
+
 <div class="page scroll">
   <div class="inner">
     <header class="head">
@@ -311,12 +320,10 @@
           <p>{nothing}</p>
           <p class="small">{t('Essayez « Demander à l’IA » pour une question formulée.')}</p>
         </div>
+      {:else if query.trim()}
+        {@render intro()}
       {:else}
-        <div class="empty">
-          <Icon name="search" size={24} stroke={1.5} />
-          <p>{t('Recherche plein texte dans toutes les transcriptions et tous les comptes rendus.')}</p>
-          <p class="small">{t('Les phrases privées ne sont jamais indexées dans les résultats.')}</p>
-        </div>
+        <PastRequests projectId={scope} hidden={aiReq?.id} empty={intro} />
       {/if}
     {/each}
     {#if range}<p class="faint tiny tnum">{t('Dates : {from} → {to}', { from: shortDate(range.from), to: shortDate(range.to) })}</p>{/if}

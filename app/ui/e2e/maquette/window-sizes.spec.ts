@@ -390,6 +390,13 @@ const SCREENS: Screen[] = [
     loaded: (p) => inContent(p, 'a.hit', 'select.projsel'),
     act: (p) => content(p).locator('input[data-search]').fill('pagination'),
   },
+  // #1298: the past questions, with an answer open.
+  {
+    name: 'search, past requests',
+    route: '/search',
+    loaded: (p) => [...inContent(p, 'select.projsel', '.where a'), content(p).locator('article.req .answer').first()],
+    act: (p) => content(p).getByRole('button', { name: /(Afficher la réponse|Show answer)/ }).first().click(),
+  },
   ...Object.entries(SETTINGS).map(([section, control]): Screen => ({
     name: `settings, ${section}`,
     route: `/settings?section=${section}`,

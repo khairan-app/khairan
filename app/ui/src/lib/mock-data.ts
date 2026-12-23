@@ -518,6 +518,18 @@ export function seedHistoryRequests(): Request[] {
   }];
 }
 
+/** `?pastRequests` (#1298): questions older than every other, to page through. */
+export function seedOlderRequests(count: number): Request[] {
+  return Array.from({ length: count }, (_, i) => {
+    const at = iso(dayAt(10 + i, 9, 0));
+    return {
+      id: `req-old-${i + 1}`, meeting_id: null, project_id: i % 2 ? null : 1, created_at: at, origin: 'text', intent: 'history',
+      query: `Question de suivi ${i + 1}`, context_seconds: null, tier: 'search', status: 'done',
+      started_at: at, finished_at: at, error: null, summary: 'Rien de nouveau.', answer_md: 'Rien de nouveau.', tools_used: [],
+    };
+  });
+}
+
 // ---------- Réglages, agents, connecteurs, dépôts ----------
 
 export function defaultSettings(): Settings {
