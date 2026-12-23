@@ -43,7 +43,9 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
     if !known.here {
         let Some(key) = values.text("key").filter(|k| !k.is_empty()) else { return Ok(()) };
         let added = values.time("added").flatten().unwrap_or_else(crate::now_iso);
-        t.prepare_cached("INSERT INTO sync_devices (id, key, added_at) VALUES (?1, ?2, ?3)")?.execute([&known.uid, key, &added])?;
+        // It is there already when this device joined by its code (`NewSync::host`).
+        t.prepare_cached("INSERT INTO sync_devices (id, key, added_at) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO NOTHING")?
+            .execute([&known.uid, key, &added])?;
         known.arrived(known.uid.clone());
     }
     let json = |path: &str| values.get(path).map(|v| if v.is_null() { "[]".to_string() } else { v.to_string() });
