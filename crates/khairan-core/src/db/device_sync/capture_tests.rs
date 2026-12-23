@@ -320,7 +320,8 @@ fn a_reading_stops_when_its_time_is_over_and_goes_on_the_next_time() {
 fn while_the_group_is_first_read_only_what_it_knows_already_is_told() {
     let db = Db::open_in_memory().unwrap();
     let n = note(&db, "Budget", "");
-    db.start_device_sync(super::NewSync { group: GROUP, device: device(2), key: "ab", name: "Portable", joining: true }).unwrap();
+    db.start_device_sync(super::NewSync { group: GROUP, device: device(2), key: "ab", name: "Portable", joining: true, host: None })
+        .unwrap();
     capture(&db);
     assert!(known(&db, Kind::Note, n).is_none());
     assert_eq!(dirty(&db), [format!("note {n}")]);
