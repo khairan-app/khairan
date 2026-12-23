@@ -720,4 +720,26 @@
   .cmd:hover { background: var(--accent); color: var(--accent-ink); }
   .foot { margin-top: 24px; display: flex; align-items: center; gap: 6px; }
   .skel { padding: 24px 0 0 100px; }
+
+  /* Narrow page pane (`container: meeting` in MeetingDetail, where the panel covers it): the time and
+     the speaker go on one line above the sentence, which takes the whole width, and the toolbar
+     scrolls away with the text instead of staying over it. CSS only: no per-row measuring. */
+  @container meeting (max-width: 440px) {
+    .toolbar { position: static; }
+    .seg { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; }
+    .bc { display: contents; }
+    .av { display: none; }
+    .ts, .ts.play { grid-area: 1 / 1; justify-content: flex-start; text-align: left; }
+    /* The line is there anyway: a sentence that follows another of the same speaker shows its time. */
+    .seg.cont .ts { opacity: 1; }
+    .who { grid-area: 1 / 2; flex-wrap: wrap; }
+    .who .sp { margin-left: 0; min-width: 0; height: auto; min-height: 20px; white-space: normal; text-align: left; }
+    .acts, .pick, .nopick { grid-area: 1 / 3; }
+    .text, .fix { grid-area: 2 / 1 / auto / -1; }
+    .fix-actions { flex-wrap: wrap; }
+    .chapter, .skel { padding-left: 0; }
+    .pickbar { flex-wrap: wrap; }
+    .pickbar .input { flex-basis: 100%; }
+    .pickbar .primary { margin-left: auto; }
+  }
 </style>

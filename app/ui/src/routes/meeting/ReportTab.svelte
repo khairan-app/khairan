@@ -724,7 +724,7 @@
     border-bottom: 1px solid var(--line);
     font-size: var(--fs-ui);
   }
-  .ver { width: auto; height: 28px; font-size: var(--fs-meta); max-width: 260px; font-weight: 500; }
+  .ver { width: auto; height: 28px; font-size: var(--fs-meta); max-width: min(260px, 100%); font-weight: 500; }
   .gen { display: flex; align-items: center; gap: 6px; margin: -8px 0 18px; }
   .old { display: inline-flex; height: 20px; align-items: center; padding: 0 8px; margin-left: 4px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn-text); font-weight: 500; font-size: var(--fs-micro); }
   .quota { gap: 8px; align-items: center; padding: 10px 12px; margin: -6px 0 18px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn-text); }
@@ -883,11 +883,15 @@
     box-shadow: inset 0 0 0 1px var(--line);
   }
   code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; }
-  .reflink { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; color: var(--accent-text); }
+  .reflink { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; color: var(--accent-text); }
+  /* A long path breaks instead of being cut. */
+  .refs code { min-width: 0; overflow-wrap: anywhere; }
   .reflink:hover code { box-shadow: inset 0 0 0 1px var(--accent-line); }
   .reflink:focus-visible { outline: 2px solid var(--focus); border-radius: 4px; }
   .note { margin-top: 3px; }
   .draft { padding: 12px 14px; margin-top: 10px; }
+  .draft .row { flex-wrap: wrap; }
+  .draft code { min-width: 0; overflow-wrap: anywhere; }
   .draft .body { margin-top: 10px; white-space: pre-wrap; color: var(--text-2); line-height: 1.55; }
   .spin {
     width: 12px;
@@ -899,10 +903,11 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  /* Narrow window (text zoomed in): the toolbar wraps and long code paths break, instead of
-     going out of the window. */
-  @media (max-width: 680px) {
-    .reflink { max-width: 100%; }
-    .reflink code { overflow-wrap: anywhere; }
+  /* Narrow page pane (`container: meeting` in MeetingDetail): the kind and the badge of a link go on
+     one line, the link and its title under them, on the whole width. */
+  @container meeting (max-width: 440px) {
+    .refs li { flex-wrap: wrap; gap: 6px 12px; }
+    .refs li > .grow { order: 1; flex-basis: 100%; min-width: 0; }
+    .refs .badge { margin-left: auto; }
   }
 </style>
