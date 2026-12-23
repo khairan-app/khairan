@@ -2,8 +2,10 @@
 //! rules): what a merge writes, and the meetings a file may be merged into.
 
 use super::Db;
+use super::reports::{removed_actions, removed_match};
 use super::shares::{kept_check, local_text};
 use crate::model::JobKind;
+use crate::model::NewAction;
 use crate::now_iso;
 use crate::share::merge::{self, Clock, Heard, Items, Labels, Sentences};
 use crate::share::{Manifest, MergeCandidate, SharedMeeting};
@@ -87,8 +89,15 @@ pub(super) fn merge_content(
         let rows = st.query_map([meeting_id], |r| r.get(0))?;
         rows.collect()
     };
+    // A row corrected by hand is also known by the words the file may still give, and what the user
+    // removed stays removed (#1290).
+    let summary_texts = |table: &str| -> rusqlite::Result<Vec<String>> {
+        let mut st = t.prepare(&format!("SELECT summary_text FROM {table} WHERE meeting_id=?1 AND summary_text IS NOT NULL"))?;
+        let rows = st.query_map([meeting_id], |r| r.get(0))?;
+        rows.collect()
+    };
     let now = now_iso();
-    let existing = texts("decisions")?;
+    let existing = [texts("decisions")?, summary_texts("decisions")?].concat();
     let mut decisions = Items::new(existing.iter().map(String::as_str));
     for d in &s.decisions {
         if decisions.has(&d.text) {
@@ -101,10 +110,12 @@ pub(super) fn merge_content(
         decisions.add(&d.text);
         counts.decisions_added += 1;
     }
-    let existing = texts("actions")?;
+    let existing = [texts("actions")?, summary_texts("actions")?].concat();
+    let removed = removed_actions(t, meeting_id)?;
     let mut actions = Items::new(existing.iter().map(String::as_str));
     for a in &s.actions {
-        if actions.has(&a.text) {
+        let new = NewAction { owner: a.owner.clone(), text: a.text.clone(), due: None };
+        if actions.has(&a.text) || removed.iter().any(|r| removed_match(r, &new).is_some()) {
             continue;
         }
         let check = kept_check(a.check.as_ref(), None);

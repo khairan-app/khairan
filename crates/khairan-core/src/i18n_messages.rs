@@ -164,6 +164,12 @@ static TABLE: &[(&str, &str)] = &[
     ("c'est déjà la même personne", "this is already the same person"),
     // A summary edited by hand (issue #1026).
     ("le compte rendu est vide", "the summary is empty"),
+    ("le texte est vide", "the text is empty"),
+    ("échéance attendue sous la forme AAAA-MM-JJ", "the due date must be written YYYY-MM-DD"),
+    (
+        "réunion en cours d'écoute : corrigez les actions et les décisions une fois l'écoute arrêtée",
+        "the meeting is being listened to: correct actions and decisions once listening stops",
+    ),
     ("pas encore de compte rendu à modifier", "there is no summary to edit yet"),
     (
         "réunion en cours d'écoute : modifiez le compte rendu une fois l'écoute arrêtée",

@@ -1765,7 +1765,7 @@ async fn simulate_meeting(core: &Core, timeout: u64) -> Result<()> {
                     outln!("  • [{}] {} → {}{} {}", r.intent, r.query, r.status, tr(" :", ":"), r.summary.unwrap_or_default())?;
                 }
                 if let Some(r) = core.db().get_report(id)? {
-                    outln!("\n{}", r.markdown)?;
+                    outln!("\n{}", core.db().public_report(id)?.map_or(r.markdown, |p| p.markdown))?;
                 }
                 break;
             }

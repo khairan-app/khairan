@@ -4,8 +4,10 @@
 use super::Db;
 use super::meetings::new_meeting_id;
 use super::projects::{NewProject, SettingsJson, insert_project};
-use super::reports::{replace_refs, save_report};
-use crate::model::{ActionCheck, CheckStatus, CorrelationMode, MeetingImport, ReportRef};
+use super::reports::{
+    Slot, assign_actions, assign_decisions, held_actions, held_decisions, removed_actions, replace_refs, rewrite_action, save_report,
+};
+use crate::model::{ActionCheck, CheckStatus, CorrelationMode, MeetingImport, NewAction, ReportRef};
 use crate::now_iso;
 use crate::share::{ImportOptions, ImportOutcome, ImportStatus, Manifest, ProjectImportOutcome, SharedCheck, SharedMeeting, SharedProject};
 use anyhow::{Context, Result, bail};
@@ -296,13 +298,38 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    t.execute("DELETE FROM decisions WHERE meeting_id=?1", [meeting_id])?;
-    t.execute("DELETE FROM actions WHERE meeting_id=?1", [meeting_id])?;
+    // What the recipient corrected or removed stays theirs, as when a summary is written again
+    // (#1290): the file takes the corrected rows it matches, and replaces the others.
+    let held = held_actions(t, meeting_id)?;
+    let corrected: Vec<_> = held.iter().filter(|h| h.corrected).collect();
+    let actions: Vec<NewAction> =
+        s.actions.iter().map(|a| NewAction { owner: a.owner.clone(), text: a.text.clone(), due: a.due.clone() }).collect();
+    let slots = assign_actions(&corrected, &removed_actions(t, meeting_id)?, &actions.iter().collect::<Vec<_>>());
+    let held = held_decisions(t, meeting_id)?;
+    let corrected_decisions: Vec<_> = held.iter().filter(|h| h.corrected()).collect();
+    let decisions: Vec<&str> = s.decisions.iter().map(|d| d.text.as_str()).collect();
+    let decision_rows = assign_decisions(&corrected_decisions, &decisions);
+    t.execute("DELETE FROM decisions WHERE meeting_id=?1 AND summary_text IS NULL", [meeting_id])?;
+    t.execute(
+        "DELETE FROM actions WHERE meeting_id=?1 AND summary_text IS NULL AND owner_edited=0 AND due_edited_at IS NULL",
+        [meeting_id],
+    )?;
     let now = now_iso();
-    for d in &s.decisions {
+    for (d, _) in s.decisions.iter().zip(decision_rows).filter(|(_, row)| row.is_none()) {
         t.execute("INSERT INTO decisions (meeting_id, text, created_at) VALUES (?1,?2,?3)", params![meeting_id, d.text, now])?;
     }
-    for a in &s.actions {
+    for ((a, new), slot) in s.actions.iter().zip(&actions).zip(slots) {
+        match slot {
+            Slot::Removed => continue,
+            Slot::Row(id) => {
+                rewrite_action(t, id, new)?;
+                if a.status == "done" {
+                    t.execute("UPDATE actions SET status='done' WHERE id=?1", [id])?;
+                }
+                continue;
+            }
+            Slot::New => {}
+        }
         let status = if a.status == "done" || done.contains(&a.text) { "done" } else { "open" };
         let local = checks.iter().filter(|(text, _, _)| *text == a.text).max_by_key(|(_, c, _)| instant(&c.checked_at));
         let check = kept_check(a.check.as_ref(), local.map(|(_, c, _)| c));

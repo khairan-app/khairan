@@ -9,6 +9,9 @@ mod capabilities;
 mod chapters;
 #[cfg(test)]
 mod chapters_tests;
+mod corrections;
+#[cfg(test)]
+mod corrections_tests;
 mod extracts;
 #[cfg(test)]
 mod extracts_tests;

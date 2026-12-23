@@ -95,8 +95,14 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **Edit the summary by hand** (Summary section, « Modify »): your text is saved as a new version, and the
   agent's versions stay in the history; « Restore this version » makes an earlier one current again, as
   a copy. Exports, the copy for chat and mail, `.khairan` files and `khairan mcp` read the edited text.
-  « Regenerate » asks before it replaces your edits. The decisions and actions tables do not change with
-  an edit yet.
+  « Regenerate » asks before it replaces your edits. Editing this text does not change the decisions and
+  actions tables: they are corrected on their own, see below.
+- **Correct an action or a decision** where it is shown (pencil): an action's text, owner and due date,
+  a decision's text, on the Summary tab, in « Decisions & actions », on a project and on a person.
+  An action that was never agreed can be removed, and brought back from the message that follows. What
+  you correct stays when the summary is written again, and a removed action does not come back. No AI
+  is called, so it works on a confidential meeting; exports, `.khairan` files and `khairan mcp` show
+  the corrected version.
 - **Import a recording**: an audio or video file (WAV, MP3, M4A/AAC, MP4/MOV, OGG/Opus, FLAC…)
   becomes a meeting: "Import a recording…" in the Meetings window, or drop the file on it, or
   `khairan import <file>`. Title, date, project, confidentiality and context are asked first;

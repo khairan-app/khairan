@@ -433,11 +433,9 @@ fn markdown_with(
     let stale_corr = d.report.as_ref().is_some_and(|r| r.correlation_stale);
     match &d.report {
         Some(r) => {
-            let md = if r.correlation_stale {
-                crate::report::remove_section(&r.markdown, crate::correlate::SECTION)
-            } else {
-                r.markdown.clone()
-            };
+            // Its decisions and actions as corrected by hand (#1290).
+            let md = d.corrected_report.as_ref().unwrap_or(&r.markdown);
+            let md = if r.correlation_stale { crate::report::remove_section(md, crate::correlate::SECTION) } else { md.clone() };
             out.push_str(md.trim());
             out.push('\n');
         }
@@ -448,12 +446,12 @@ fn markdown_with(
     }
     if let Some(style) = style {
         if let Some(body) = vault::decisions(db, d, lang)? {
-            out = vault::replace_section_body(&out, "Décisions", &body)
+            out = crate::report::replace_section_body(&out, "Décisions", &body)
                 .unwrap_or_else(|| format!("{out}\n## {}\n{body}", crate::i18n::tr(lang, "Décisions", "Decisions")));
         }
         if !d.actions.is_empty() {
             let body = vault::actions(d, lang, style);
-            out = vault::replace_section_body(&out, "Actions", &body).unwrap_or_else(|| format!("{out}\n## Actions\n{body}"));
+            out = crate::report::replace_section_body(&out, "Actions", &body).unwrap_or_else(|| format!("{out}\n## Actions\n{body}"));
         }
     } else if !d.actions.is_empty() && crate::report::section(&out, "Actions").is_none() {
         // An Actions section in any language (its marker, #230) already lists them.

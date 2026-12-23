@@ -743,6 +743,37 @@ pub(crate) fn set_action_status(window: tauri::WebviewWindow, st: State<'_, AppS
 }
 
 #[tauri::command(async)]
+pub(crate) fn update_action(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    text: Option<String>,
+    owner: Option<String>,
+    due: Option<String>,
+) -> R<()> {
+    main_window_only(&window)?;
+    st.core.update_action(id, text.as_deref(), owner.as_deref(), due.as_deref()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn update_decision(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, text: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.update_decision(id, &text).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn remove_action(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.remove_action(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn restore_action(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.restore_action(id).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn list_decisions(st: State<'_, AppState>, since: Option<String>, project_id: Option<i64>) -> R<Vec<Decision>> {
     st.core.db().list_decisions(since.as_deref(), project_id).map_err(er)
 }

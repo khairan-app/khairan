@@ -2,6 +2,7 @@
 
 mod backlinks;
 mod chapters;
+pub(crate) mod corrections;
 mod domain;
 mod drain;
 pub(crate) mod embeds;
@@ -120,6 +121,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/050_memo_embeds.sql"),
     include_str!("migrations/051_memo_sync_attachments.sql"),
     include_str!("migrations/052_memo_versions.sql"),
+    include_str!("migrations/053_corrections.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

@@ -99,8 +99,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   comme une nouvelle version, et les versions de l'agent restent dans l'historique ; « Restaurer cette
   version » en refait une version courante, sous forme de copie. Les exports, la copie pour Teams, Slack
   ou un mail, les fichiers `.khairan` et `khairan mcp` lisent le texte modifié. « Régénérer » demande avant
-  de remplacer vos modifications. Les tableaux de décisions et d'actions ne changent pas encore avec un
-  texte modifié.
+  de remplacer vos modifications. Modifier ce texte ne change pas les tableaux de décisions et d'actions :
+  ils se corrigent à part, voir ci-dessous.
+- **Corriger une action ou une décision** là où elle s'affiche (crayon) : le texte, le responsable et
+  l'échéance d'une action, le texte d'une décision, dans l'onglet Compte rendu, dans « Décisions &
+  actions », sur un projet et sur une personne. Une action qui n'a jamais été convenue se supprime, et se
+  rétablit depuis le message qui suit. Vos corrections restent quand le compte rendu est réécrit, et une
+  action supprimée ne revient pas. Aucune IA n'est appelée, cela marche donc sur une réunion
+  confidentielle ; les exports, les fichiers `.khairan` et `khairan mcp` montrent la version corrigée.
 - **Import d'un enregistrement** : un fichier audio ou vidéo (WAV, MP3, M4A/AAC, MP4/MOV,
   OGG/Opus, FLAC…) devient une réunion : « Importer un enregistrement… » dans la fenêtre Réunions,
   ou le fichier déposé dessus, ou `khairan import <fichier>`. Titre, date, projet, confidentialité et

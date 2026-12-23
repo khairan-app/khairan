@@ -1,6 +1,7 @@
 //! Projects: meetings grouped by hand, their base context and documents.
 
 use super::Db;
+use super::corrections::corrected_summary;
 use super::rows::b;
 use crate::model::{BriefMeeting, Project, ProjectFile, ProjectReport, ProjectSeries, ProjectSettings, ProjectStatus, ProjectSummary};
 use crate::now_iso;
@@ -392,7 +393,11 @@ impl Db {
                     markdown: r.get(5)?,
                 })
             })?;
-            rows.collect()
+            let mut reports = rows.collect::<rusqlite::Result<Vec<ProjectReport>>>()?;
+            for r in &mut reports {
+                r.markdown = corrected_summary(c, &r.meeting_id, std::mem::take(&mut r.markdown))?;
+            }
+            Ok(reports)
         })
     }
 
@@ -413,18 +418,18 @@ impl Db {
     }
 
     /// Every report of the project's meetings but the confidential ones (the export is made to be
-    /// shared), oldest first. A stale correlation section (#1191) is stripped, as from
-    /// [`Db::public_report`].
+    /// shared), oldest first, each as [`Db::public_report`] gives it: without a stale correlation
+    /// section (#1191), its decisions and actions as corrected by hand (#1290).
     pub(crate) fn project_reports_for_export(&self, id: i64) -> Result<Vec<ExportedReport>> {
         self.with(|c| {
             let rev = super::privacy::notes_rev(c)?;
             let col = super::reports::report_notes_rev_col(c, "reports", "r.")?;
             let mut st = c.prepare(&format!(
-                "SELECT m.title, m.started_at, COALESCE(r.markdown, ''), {col} FROM reports r JOIN meetings m ON m.id = r.meeting_id \
+                "SELECT m.title, m.started_at, COALESCE(r.markdown, ''), {col}, m.id FROM reports r JOIN meetings m ON m.id = r.meeting_id \
                  WHERE m.project_id = ?1 AND m.confidential = 0 ORDER BY unixepoch(m.started_at)"
             ))?;
             let rows = st.query_map([id], |r| {
-                let markdown: String = r.get(2)?;
+                let markdown = corrected_summary(c, &r.get::<_, String>(4)?, r.get(2)?)?;
                 let stale = r.get::<_, Option<i64>>(3)?.is_some_and(|at| at != rev);
                 Ok(ExportedReport {
                     title: r.get(0)?,

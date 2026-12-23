@@ -1,6 +1,7 @@
 //! Full-text search.
 
 use super::Db;
+use super::corrections::corrected_summary;
 use super::privacy::notes_rev;
 use super::reports::report_notes_rev_col;
 use crate::model::*;
@@ -405,14 +406,18 @@ impl Db {
             })?;
             for h in rows {
                 let (mut hit, md, corr_rev) = h?;
-                // For an agent or `steno mcp`: a stale correlation section (#1191) never matches or
-                // supplies a snippet.
+                let md = md.unwrap_or_default();
+                // Words corrected away or removed by hand (#1290) never match or supply a snippet,
+                // nor, for an agent or `steno mcp`, a stale correlation section (#1191).
+                let mut shown = corrected_summary(c, &hit.meeting_id, md.clone())?;
                 if !include_confidential && corr_rev.is_some_and(|v| v != rev) {
-                    let stripped = crate::report::remove_section(md.as_deref().unwrap_or_default(), crate::correlate::SECTION);
-                    if !fts_matches_text(&stripped, q) {
+                    shown = crate::report::remove_section(&shown, crate::correlate::SECTION);
+                }
+                if shown != md {
+                    if !fts_matches_text(&shown, q) {
                         continue;
                     }
-                    hit.snippet = crate::text::truncate(&stripped.split_whitespace().collect::<Vec<_>>().join(" "), 160);
+                    hit.snippet = crate::text::truncate(&shown.split_whitespace().collect::<Vec<_>>().join(" "), 160);
                 }
                 out.push(hit);
             }
