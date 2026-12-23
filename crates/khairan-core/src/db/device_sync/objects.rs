@@ -1,0 +1,239 @@
+//! The rows of `sync_state` and `sync_objects`: the counters of a transaction, and what is known of
+//! each object.
+
+use crate::device_sync::stamp::{DeviceId, Stamp, next_clock};
+use crate::device_sync::state::{Kind, ObjectState};
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+/// What the device is doing with the group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// Nothing special.
+    Steady,
+    /// It reads the group for the first time: its own objects wait, and any deletion is asked.
+    Joining,
+    /// Its database is an older copy: any deletion is asked.
+    Restored,
+}
+
+impl Mode {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Mode::Steady => "",
+            Mode::Joining => "joining",
+            Mode::Restored => "restored",
+        }
+    }
+
+    fn parse(s: &str) -> Mode {
+        [Mode::Joining, Mode::Restored].into_iter().find(|m| m.as_str() == s).unwrap_or(Mode::Steady)
+    }
+}
+
+/// An integer of SQLite as the counter it is.
+fn count(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or(0)
+}
+
+/// A counter as an integer of SQLite (none reaches 2^63).
+pub(super) fn integer(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// The sync's counters, read at the start of a transaction and written back at its end
+/// ([`Counters::save`]).
+#[derive(Debug)]
+pub(super) struct Counters {
+    pub device: DeviceId,
+    pub epoch: String,
+    pub mode: Mode,
+    /// Deletions wait for the user's answer.
+    pub held: bool,
+    /// The last number given to an object.
+    pub seq: u64,
+    /// The greatest clock given or seen.
+    clock: u64,
+    now_ms: i64,
+    before: (u64, u64),
+}
+
+impl Counters {
+    /// `None`: the sync is off.
+    pub(super) fn load(t: &Connection) -> Result<Option<Counters>> {
+        type Columns = (String, String, String, bool, i64, i64);
+        let row: Option<Columns> = t
+            .prepare_cached("SELECT device, epoch, mode, held, seq, clock FROM sync_state")?
+            .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .optional()?;
+        let Some((device, epoch, mode, held, seq, clock)) = row else { return Ok(None) };
+        let (seq, clock) = (count(seq), count(clock));
+        Ok(Some(Counters {
+            device: DeviceId::parse(&device).context("unreadable sync state")?,
+            epoch,
+            mode: Mode::parse(&mode),
+            held,
+            seq,
+            clock,
+            now_ms: jiff::Timestamp::now().as_millisecond(),
+            before: (seq, clock),
+        }))
+    }
+
+    /// The stamp of what is given here now.
+    pub(super) fn stamp(&mut self) -> Stamp {
+        self.clock = next_clock(self.clock, self.now_ms);
+        Stamp { clock: self.clock, device: self.device }
+    }
+
+    /// Another device's clock was seen: what is given here from now on comes after it.
+    pub(super) fn saw(&mut self, clock: u64) {
+        self.clock = self.clock.max(clock);
+    }
+
+    /// Writes back what was given and seen.
+    pub(super) fn save(&mut self, t: &Connection) -> Result<()> {
+        if self.before != (self.seq, self.clock) {
+            t.prepare_cached("UPDATE sync_state SET seq=?1, clock=?2")?.execute([integer(self.seq), integer(self.clock)])?;
+            self.before = (self.seq, self.clock);
+        }
+        Ok(())
+    }
+}
+
+/// What this device knows of an object, and its row here.
+#[derive(Debug, Clone)]
+pub(super) struct Known {
+    /// Its row in `sync_objects`, `None` before it is written.
+    row: Option<i64>,
+    pub kind: Kind,
+    pub uid: String,
+    /// Its id in its own table; kept once it is gone (`here` false).
+    pub local_id: Option<String>,
+    pub here: bool,
+    /// Deleted on this device since it was last read.
+    pub gone: bool,
+    /// Deleted on another device: to go at the end of the exchange.
+    pub dying: bool,
+    pub seq: u64,
+    pub state: ObjectState,
+}
+
+const COLUMNS: &str = "id, kind, uid, local_id, here, gone, dying, seq, state";
+
+fn known_row(r: &Row<'_>) -> rusqlite::Result<Known> {
+    let state = r.get_ref(8)?.as_str()?;
+    let state =
+        serde_json::from_str(state).map_err(|e| rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, Box::new(e)))?;
+    Ok(Known {
+        row: Some(r.get(0)?),
+        kind: Kind::parse(r.get_ref(1)?.as_str()?),
+        uid: r.get(2)?,
+        local_id: r.get(3)?,
+        here: r.get(4)?,
+        gone: r.get(5)?,
+        dying: r.get(6)?,
+        seq: count(r.get(7)?),
+        state,
+    })
+}
+
+impl Known {
+    /// An object nothing is known of yet.
+    pub(super) fn new(kind: Kind, uid: String) -> Known {
+        Known { row: None, kind, uid, local_id: None, here: false, gone: false, dying: false, seq: 0, state: ObjectState::default() }
+    }
+
+    /// Its id as a number (every kind but a meeting's and a device's).
+    pub(super) fn number(&self) -> Option<i64> {
+        self.local_id.as_ref().and_then(|id| id.parse().ok())
+    }
+
+    /// The row of its own table that it means: its id, when it is there.
+    pub(super) fn here_as(&self) -> Option<&str> {
+        self.local_id.as_deref().filter(|_| self.here)
+    }
+
+    /// Its row is `id` from now on.
+    pub(super) fn arrived(&mut self, id: String) {
+        self.local_id = Some(id);
+        self.here = true;
+        self.gone = false;
+    }
+
+    /// Its row is no longer there.
+    pub(super) fn left(&mut self) {
+        self.here = false;
+        self.gone = false;
+        self.dying = false;
+    }
+
+    /// Writes what is known. `changed`: something the other devices should hear of did.
+    pub(super) fn save(&mut self, t: &Connection, counters: &mut Counters, changed: bool) -> Result<()> {
+        if changed {
+            counters.seq += 1;
+            self.seq = counters.seq;
+        }
+        counters.saw(self.state.latest_clock());
+        let pending = self.state.is_pending();
+        let state = serde_json::to_string(&self.state)?;
+        match self.row {
+            Some(row) => {
+                t.prepare_cached(
+                    "UPDATE sync_objects SET local_id=?1, here=?2, gone=?3, dying=?4, pending=?5, seq=?6, state=?7 WHERE id=?8",
+                )?
+                .execute(params![
+                    self.local_id,
+                    self.here,
+                    self.gone,
+                    self.dying,
+                    pending,
+                    integer(self.seq),
+                    state,
+                    row
+                ])?;
+            }
+            None => {
+                t.prepare_cached(
+                    "INSERT INTO sync_objects (local_id, here, gone, dying, pending, seq, state, kind, uid) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                )?
+                .execute(params![
+                    self.local_id,
+                    self.here,
+                    self.gone,
+                    self.dying,
+                    pending,
+                    integer(self.seq),
+                    state,
+                    self.kind.as_str(),
+                    self.uid
+                ])?;
+                self.row = Some(t.last_insert_rowid());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What is known of the object named `uid`. One whose name alone is remembered (a link to it was read
+/// once it was gone) counts, with a blank state.
+pub(super) fn by_uid(t: &Connection, kind: Kind, uid: &str) -> Result<Option<Known>> {
+    Ok(t.prepare_cached(&format!("SELECT {COLUMNS} FROM sync_objects WHERE kind=?1 AND uid=?2"))?
+        .query_row([kind.as_str(), uid], known_row)
+        .optional()?)
+}
+
+/// What is known of the object whose row is `id`.
+pub(super) fn by_local(t: &Connection, kind: Kind, id: &str) -> Result<Option<Known>> {
+    Ok(t.prepare_cached(&format!("SELECT {COLUMNS} FROM sync_objects WHERE kind=?1 AND local_id=?2 AND here=1"))?
+        .query_row([kind.as_str(), id], known_row)
+        .optional()?)
+}
+
+/// The objects `filter` (an SQL condition, with what follows it) selects.
+pub(super) fn select(t: &Connection, filter: &str, params: impl rusqlite::Params) -> Result<Vec<Known>> {
+    let mut st = t.prepare_cached(&format!("SELECT {COLUMNS} FROM sync_objects WHERE {filter}"))?;
+    let rows = st.query_map(params, known_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}

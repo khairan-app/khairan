@@ -9,7 +9,7 @@ use super::value::Digest;
 use super::wire::{Header, Mark, Object, Want};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The path of a note's text.
 pub(crate) const BODY: &str = "body";
@@ -164,6 +164,24 @@ pub(crate) struct Absorbed {
     pub changed: bool,
 }
 
+/// What the tables of a device hold of an object, as it is read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Reading {
+    /// The digest of each value; a path without one is not there.
+    pub values: BTreeMap<String, Digest>,
+    /// The paths whose value may not leave this device (a line that cites something confidential, a
+    /// recording attached to a note).
+    pub apart: BTreeSet<String>,
+    /// The object is confidential.
+    pub locked: bool,
+}
+
+impl Reading {
+    fn of(&self, path: &str) -> Digest {
+        self.values.get(path).cloned().unwrap_or_else(Digest::none)
+    }
+}
+
 /// What a device knows of an object.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ObjectState {
@@ -195,6 +213,62 @@ impl ObjectState {
         self.f.values().map(|f| f.s.clock).fold(dead, u64::max)
     }
 
+    /// Takes in what the tables hold now: what differs from what is known was given here, at the
+    /// instant `stamp` gives for its path. Whether there is something to announce.
+    pub(crate) fn notice(&mut self, k: Kind, read: &Reading, mut stamp: impl FnMut(&str) -> Stamp) -> bool {
+        let mut given = Vec::new();
+        let mut changed = !read.locked && self.unlock();
+        let paths: BTreeSet<String> = self.f.keys().chain(read.values.keys()).cloned().collect();
+        for path in paths {
+            let now = read.of(&path);
+            match self.f.get_mut(&path) {
+                // Never announced: it stays so. Announced once: a value withheld is no deletion.
+                None if read.apart.contains(&path) || now.is_none() => {}
+                None => given.push((path, now)),
+                Some(f) if read.apart.contains(&path) => f.x = true,
+                Some(f) if f.x && now.is_none() => {}
+                Some(f) if f.h == now => {
+                    changed |= std::mem::take(&mut f.x);
+                    f.l = None;
+                    f.v = None;
+                }
+                Some(f) if f.l.as_ref() == Some(&now) => {}
+                Some(_) => given.push((path, now)),
+            }
+        }
+        changed |= given.iter().any(|(path, _)| !stays_private(path, read.locked));
+        // Last what remembers the others: with their stamps of now.
+        given.sort_by_key(|(path, _)| path == TRASHED);
+        for (path, h) in given {
+            let s = stamp(&path);
+            self.set_here(k, [(path, h)], s, read.locked);
+        }
+        changed
+    }
+
+    /// Received values were just written: what the tables hold instead of a value is recorded, so
+    /// that reading it again is no change of the user's. `value` gives the value of a path that may
+    /// not be in the tables: received, or read before the write. Whether the write changed something
+    /// else, which is a change of this device like another (a lock it reached, for one).
+    pub(crate) fn settle(&mut self, read: &Reading, value: impl Fn(&str) -> Option<Value>) -> bool {
+        let mut other = false;
+        for (path, f) in &mut self.f {
+            let now = read.of(path);
+            if f.x || f.h == now {
+                f.l = None;
+                f.v = None;
+            } else if let Some(v) = value(path) {
+                f.l = Some(now);
+                f.v = Some(v).filter(|v| !v.is_null());
+            } else if f.l.is_some() {
+                f.l = Some(now);
+            } else {
+                other |= !read.apart.contains(path);
+            }
+        }
+        other || read.values.keys().any(|path| !self.f.contains_key(path) && !read.apart.contains(path))
+    }
+
     /// The values given here at `s`: each path with the digest of its value, and whether the object was
     /// `locked` then.
     pub(crate) fn set_here(&mut self, k: Kind, values: impl IntoIterator<Item = (String, Digest)>, s: Stamp, locked: bool) {
@@ -206,7 +280,7 @@ impl ObjectState {
                 known
             });
             thrown_away |= path == TRASHED && !h.is_none();
-            let p = locked && path != SECRET && path != TRASHED;
+            let p = stays_private(&path, locked);
             self.f.insert(path, Field { b, p, ..Field::new(s, h) });
         }
         // With the values given at the same time.
@@ -350,6 +424,12 @@ impl ObjectState {
         let p: Vec<String> = if dead { Vec::new() } else { theirs.f.iter().filter(|(p, m)| newer(p, m)).map(|(p, _)| p.clone()).collect() };
         (news || !p.is_empty()).then(|| Want { k: theirs.k, u: theirs.u.clone(), p })
     }
+}
+
+/// Whether what is given at `path` stays on this device while the object is `locked`: all but the lock
+/// itself and the trash.
+fn stays_private(path: &str, locked: bool) -> bool {
+    locked && path != SECRET && path != TRASHED
 }
 
 /// Why the text `goes`, replaced by `stays`, is to be kept some other way; `None` when `stays` was

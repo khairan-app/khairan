@@ -852,7 +852,7 @@ fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
 /// Writes a body that differs from the memo's, and its `search_body` only when that differs too
 /// (an edit of a reference's address only leaves the full-text index alone). A memo without a body
 /// row (never written by the core) gets one.
-fn write_body(t: &Connection, id: i64, body: &str) -> rusqlite::Result<()> {
+pub(super) fn write_body(t: &Connection, id: i64, body: &str) -> rusqlite::Result<()> {
     let search = search_text(body);
     let both = t
         .prepare_cached("UPDATE memo_bodies SET body=?2, search_body=?3 WHERE memo_id=?1 AND search_body <> ?3")?

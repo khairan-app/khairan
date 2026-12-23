@@ -1,0 +1,113 @@
+-- Sync between the user's own devices (docs/decisions.md, D-023; docs/contracts.md §12). Every table
+-- is empty until the user turns it on.
+
+-- The name of a folder on every device, a UUID, as `memos.uid`.
+ALTER TABLE memo_folders ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX memo_folders_uid ON memo_folders(uid) WHERE uid IS NOT NULL;
+
+-- One row while the sync is on.
+CREATE TABLE sync_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  group_id TEXT NOT NULL,
+  -- This device: 8 hexadecimal digits.
+  device TEXT NOT NULL,
+  -- Names the numbering of `sync_objects.seq`: another one makes the other devices read all again.
+  epoch TEXT NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,
+  -- The greatest clock given or seen.
+  clock INTEGER NOT NULL DEFAULT 0,
+  -- The format of the version that last read the other devices: a later one reads them again.
+  level INTEGER NOT NULL,
+  -- '' | joining (the group is read for the first time) | restored (an older copy of the database).
+  mode TEXT NOT NULL DEFAULT '',
+  -- Deletions wait for the user's answer.
+  held INTEGER NOT NULL DEFAULT 0
+);
+
+-- What this device knows of each exchanged object.
+CREATE TABLE sync_objects (
+  id INTEGER PRIMARY KEY,
+  -- device | project | folder | note | meeting
+  kind TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  -- Its id in its own table, kept once it is gone: a link to it still names the same thing.
+  local_id TEXT,
+  -- Its row is there.
+  here INTEGER NOT NULL DEFAULT 0,
+  -- Its row was deleted on this device, and that is not in `state` yet.
+  gone INTEGER NOT NULL DEFAULT 0,
+  -- Deleted on another device: its row goes at the end of the exchange.
+  dying INTEGER NOT NULL DEFAULT 0,
+  -- A value is not what the row holds: tried again when what it waits for arrives.
+  pending INTEGER NOT NULL DEFAULT 0,
+  -- Given anew at each change the other devices should hear of.
+  seq INTEGER NOT NULL,
+  -- JSON (`device_sync::state::ObjectState`).
+  state TEXT NOT NULL DEFAULT '{}',
+  UNIQUE (kind, uid)
+);
+CREATE UNIQUE INDEX sync_objects_here ON sync_objects(kind, local_id) WHERE here = 1;
+CREATE INDEX sync_objects_local ON sync_objects(kind, local_id) WHERE local_id IS NOT NULL;
+CREATE INDEX sync_objects_seq ON sync_objects(seq);
+CREATE INDEX sync_objects_gone ON sync_objects(id) WHERE gone = 1;
+CREATE INDEX sync_objects_dying ON sync_objects(kind) WHERE dying = 1;
+
+-- The names of the parts a link or a value points to, kept once the part is gone.
+CREATE TABLE sync_items (
+  -- action | decision | extract | line | file | project_doc | meeting_doc
+  kind TEXT NOT NULL,
+  local_id INTEGER NOT NULL,
+  -- The uid of the object it is a part of ('': unknown, the part was gone already).
+  owner TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  PRIMARY KEY (kind, local_id)
+) WITHOUT ROWID;
+CREATE INDEX sync_items_uid ON sync_items(kind, uid);
+
+-- Objects written since they were last read, by TEMP triggers (`db::device_sync::tracking`).
+CREATE TABLE sync_dirty (
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  -- 1: it was there when the sync was turned on, and has not been read since.
+  before INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (kind, id)
+) WITHOUT ROWID;
+
+-- What an object waits for: a project or a folder not here yet, the target of a link in its text,
+-- the content of an attachment (`for_kind = 'content'`, its SHA-256).
+CREATE TABLE sync_waits (
+  for_kind TEXT NOT NULL,
+  for_uid TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  PRIMARY KEY (for_kind, for_uid, kind, uid)
+) WITHOUT ROWID;
+CREATE INDEX sync_waits_of ON sync_waits(kind, uid);
+
+-- The devices of the group, this one included.
+CREATE TABLE sync_devices (
+  id TEXT PRIMARY KEY,
+  -- Its public key, in hexadecimal.
+  key TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  -- computer | phone
+  type TEXT NOT NULL DEFAULT 'computer',
+  -- JSON [{kind, value}]
+  addresses TEXT NOT NULL DEFAULT '[]',
+  port INTEGER,
+  added_at TEXT NOT NULL,
+  removed_at TEXT,
+  -- JSON: the uids of the projects and the folders it keeps in a folder of Markdown files.
+  mirrors TEXT NOT NULL DEFAULT '[]'
+) WITHOUT ROWID;
+
+-- How far each other device was read, and how the last exchange with it went.
+CREATE TABLE sync_peers (
+  device TEXT PRIMARY KEY,
+  epoch TEXT NOT NULL DEFAULT '',
+  next INTEGER NOT NULL DEFAULT 0,
+  -- wifi | tailscale | space
+  via TEXT,
+  last_at TEXT,
+  error TEXT
+) WITHOUT ROWID;
