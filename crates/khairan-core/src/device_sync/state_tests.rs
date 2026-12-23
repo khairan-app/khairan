@@ -39,7 +39,7 @@ fn object(d: Option<Tombstone>, f: impl IntoIterator<Item = (&'static str, Field
 /// before.
 fn any_object(dice: &mut Dice, buried: bool) -> Object {
     let mut f = Vec::new();
-    for path in ["title", "place", "tags/x", BODY] {
+    for path in ["title", "place", "tags/x", TRASHED, BODY] {
         if dice.one_in(3) {
             continue;
         }
@@ -60,7 +60,7 @@ fn any_object(dice: &mut Dice, buried: bool) -> Object {
 /// What someone could have seen of it.
 fn any_seen(dice: &mut Dice) -> SeenValues {
     let mut seen = SeenValues::default();
-    for path in ["title", "place", "tags/x", BODY] {
+    for path in ["title", "place", "tags/x", TRASHED, BODY] {
         if dice.one_in(6) {
             continue;
         }
@@ -256,6 +256,39 @@ fn a_change_the_deletion_had_not_seen_brings_the_object_back() {
     let old = object(None, [("title", value(at(5, 1), json!("Cygne")))]);
     assert_eq!(mine.absorb(&old), Absorbed::default());
     assert!(mine.is_dead() && mine.f.is_empty());
+}
+
+#[test]
+fn who_threw_an_object_away_does_not_miss_it() {
+    let mut kept = ObjectState::default();
+    give(&mut kept, "created", json!("2026-03-01"), at(5, 1));
+    give(&mut kept, "title", json!("Cygne"), at(5, 1));
+    let mut gone = kept.clone();
+    gone.bury(at(7, 1));
+    let mut thrown = kept;
+    give(&mut thrown, TRASHED, json!("2026-03-12"), at(8, 2));
+    let all = |trashed: FieldValue| {
+        object(None, [("created", value(at(5, 1), json!("2026-03-01"))), ("title", value(at(5, 1), json!("Cygne"))), (TRASHED, trashed)])
+    };
+
+    // Whichever hears of the other first.
+    let header = thrown.header(Kind::Note, "u", |_| true);
+    let mut here = gone.clone();
+    assert!(here.wants(&header).unwrap().all, "a header does not say which way it went");
+    assert!(here.absorb(&all(value(at(8, 2), json!("2026-03-12")))).changed);
+    assert!(here.is_dead() && here.f.is_empty());
+    assert_eq!(here.wants(&header), None);
+    assert!(thrown.absorb(&grave(&gone)).changed && thrown.is_dead());
+    assert_eq!(thrown.d, here.d);
+
+    // Taken out of the trash without knowing: it comes back.
+    let mut back = gone.clone();
+    back.absorb(&all(value(at(9, 2), Value::Null)));
+    assert!(!back.is_dead());
+    // Then it goes there as anything else does.
+    give(&mut back, TRASHED, json!("2026-03-14"), at(10, 1));
+    back.absorb(&grave(&gone));
+    assert!(!back.is_dead());
 }
 
 #[test]
