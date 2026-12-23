@@ -1,7 +1,8 @@
 <script lang="ts">
   // The home screen (« Aujourd’hui »): a capture field, the day's meetings and notes in time order
-  // with a « now » line, and a rail with the open actions and the recent notes. It only reads:
-  // nothing starts on its own, and it never asks for the calendar permission.
+  // with a « now » line, and a rail with the open actions and the recent notes. Nothing starts on
+  // its own, and it never asks for the calendar permission by itself (on the first day, the start
+  // card offers it: #1317).
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { href, navigate } from '../lib/router.svelte';
@@ -17,6 +18,8 @@
   import { clearHomeDraft, discardHomeDraft, homeDraft, homeDraftTyped } from '../lib/homeDraft.svelte';
   import { composing } from '../lib/composition';
   import DueDate from '../lib/components/DueDate.svelte';
+  import FirstDay from '../lib/components/FirstDay.svelte';
+  import { firstDayHidden, hideFirstDay } from '../lib/firstDay';
   import Icon from '../lib/components/Icon.svelte';
   import OldAppNotice from '../lib/components/OldAppNotice.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -35,6 +38,9 @@
   let dayMemos = $state.raw<MemoSummary[]>([]);
   let recent = $state.raw<MemoSummary[]>([]);
   let openActions = $state<Action[]>([]);
+  let calendar = $state<string | undefined>();
+  /** Whether Khairan holds any meeting at all, planned and old ones included (`null`: not read). */
+  let anyMeeting = $state<boolean | null>(null);
   let announcement = $state('');
   let captureEl: HTMLInputElement | undefined = $state();
 
@@ -50,6 +56,27 @@
   let memosOk = $state<boolean | null>(null);
   const timelineFailed = $derived(meetingsOk === false || memosOk === false);
   const loaded = $derived(meetingsOk === true && memosOk === true);
+  /** The rail's own read of the notes: their latest ones, whatever their date. */
+  let recentOk = $state(false);
+
+  // --- The first day (#1317) ---
+  let startHidden = $state(firstDayHidden());
+  const firstDay = $derived(!startHidden && loaded && recentOk && anyMeeting === false && !recent.length && !dayMemos.length);
+  function hideStart() {
+    hideFirstDay();
+    startHidden = true;
+    captureEl?.focus();
+  }
+
+  // The rail waits for both reads, so that one section never pushes the other down as they land.
+  // With nothing to put in it then, the day takes the whole width for this visit: what appears
+  // later goes below the day rather than narrowing it under the pointer.
+  let layout = $state<'rail' | 'wide' | null>(null);
+  $effect(() => {
+    if (layout === null && meetingsOk !== null && memosOk !== null) {
+      layout = untrack(() => (openActions.length || recent.length ? 'rail' : 'wide'));
+    }
+  });
   let toasted = false;
 
   /** Everything: on opening, on focus and at midnight. */
@@ -62,10 +89,11 @@
     const my = ++meetingsSeq;
     now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    const [m, up, actions] = await Promise.allSettled([
+    const [m, up, actions, any] = await Promise.allSettled([
       api.listMeetings({ from: isoDate(yesterday), planned: false }),
       api.upcoming(1),
       api.listActions({ status: 'open' }),
+      startHidden ? Promise.resolve([]) : api.listMeetings({ limit: 1 }),
     ]);
     if (my !== meetingsSeq) return;
     if (m.status === 'fulfilled') meetings = m.value;
@@ -73,9 +101,11 @@
       planned = up.value.planned;
       withNotes = new Set(up.value.with_notes);
       events = up.value.events;
+      calendar = up.value.calendar;
     }
     if (actions.status === 'fulfilled') openActions = overdueFirst(actions.value).slice(0, RAIL_ITEMS);
     meetingsOk = m.status === 'fulfilled' && up.status === 'fulfilled';
+    anyMeeting = any.status === 'fulfilled' ? any.value.length > 0 : null;
     // The timeline says by itself (alert) that its sources failed: only the actions rail toasts.
     const failure = actions.status === 'rejected' ? actions.reason : undefined;
     if (!failure) toasted = false;
@@ -98,7 +128,7 @@
     // change between the two answers would otherwise reach neither the first list (already merged)
     // nor its rows (replaced by that list when the second answer lands), and the day could keep a
     // note's text after it was made confidential.
-    const [memos] = await Promise.allSettled([
+    const [memos, latest] = await Promise.allSettled([
       reads.read(api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }), { keep: (m) => sameLocalDay(m.created_at, now), limit: DAY_MEMOS }).then((p) => {
         if (my === memosSeq) dayMemos = p.memos;
       }),
@@ -109,6 +139,7 @@
     ]);
     if (my !== memosSeq) return;
     memosOk = memos.status === 'fulfilled';
+    recentOk = latest.status === 'fulfilled';
   }
 
   // Several notes changed at once come in bursts (a project made confidential, an import): one reload.
@@ -231,7 +262,8 @@
     const index = openActions.findIndex((x) => x.id === a.id);
     openActions = openActions.filter((x) => x.id !== a.id);
     void announce(t('Action marquée comme faite.'));
-    await refocusList(actionsList, 'input.tick', index, allActionsLink);
+    // The last one takes the section (and « Tout voir ») with it.
+    await refocusList(actionsList, 'input.tick', index, openActions.length ? allActionsLink : captureEl);
     void loadMeetings();
   }
   const itemKey = (i: DayItem) => (i.kind === 'event' ? `e-${i.event.id}` : i.kind === 'memo' ? `n-${i.memo.id}` : `${i.kind}-${i.meeting.id}`);
@@ -286,7 +318,14 @@
       onkeydown={captureKeydown}
     />
 
-    <div class="cols">
+    {#if firstDay}
+      <FirstDay {calendar} onwrite={() => captureEl?.focus()} onhide={hideStart} onrecheck={loadMeetings} />
+    {/if}
+
+    <!-- Outside the rail, which may not be there: the region exists before it is written to. -->
+    <p class="sr-only" role="status">{announcement}</p>
+
+    <div class="cols" class:wide={layout === 'wide'}>
       <section aria-labelledby="day-h">
         <div class="sec"><h2 id="day-h">{t('La journée')}</h2></div>
         {#if day.allDay.length}
@@ -322,54 +361,55 @@
         </ol>
       </section>
 
-      <aside class="rail">
-        <p class="sr-only" role="status">{announcement}</p>
-        <section aria-labelledby="act-h">
-          <div class="sec">
-            <h2 id="act-h">{t('Actions ouvertes')}</h2>
-            <a href={href('/actions')} bind:this={allActionsLink}>{t('Tout voir')}</a>
-          </div>
+      {#if layout && (openActions.length || recent.length)}
+        <aside class="rail">
           {#if openActions.length}
-            <ul class="card" bind:this={actionsList}>
-              {#each openActions as a (a.id)}
-                <li class="act">
-                  <input class="tick" type="checkbox" onchange={(e) => done(a, e.currentTarget)} aria-label={t('Fait : {text}', { text: a.text })} />
-                  <span>
-                    <span class="txt">{a.text}</span>
-                    <span class="m small faint">
-                      {ownerName(a)}{#if a.due}{' · '}{#if isOverdue(a)}<DueDate action={a} />{:else}{shortDate(a.due)}{/if}{/if}
-                      · <a href={href(`/meetings/${a.meeting_id}`)}>{a.meeting_title ?? t('Réunion')}</a>
+            <section aria-labelledby="act-h">
+              <div class="sec">
+                <h2 id="act-h">{t('Actions ouvertes')}</h2>
+                <a href={href('/actions')} bind:this={allActionsLink}>{t('Tout voir')}</a>
+              </div>
+              <ul class="card" bind:this={actionsList}>
+                {#each openActions as a (a.id)}
+                  <li class="act">
+                    <input class="tick" type="checkbox" onchange={(e) => done(a, e.currentTarget)} aria-label={t('Fait : {text}', { text: a.text })} />
+                    <span>
+                      <span class="txt">{a.text}</span>
+                      <span class="m small faint">
+                        {ownerName(a)}{#if a.due}{' · '}{#if isOverdue(a)}<DueDate action={a} />{:else}{shortDate(a.due)}{/if}{/if}
+                        · <a href={href(`/meetings/${a.meeting_id}`)}>{a.meeting_title ?? t('Réunion')}</a>
+                      </span>
                     </span>
-                  </span>
-                </li>
-              {/each}
-            </ul>
+                  </li>
+                {/each}
+              </ul>
+            </section>
           {/if}
-        </section>
 
-        <section aria-labelledby="rec-h">
-          <div class="sec">
-            <h2 id="rec-h">{t('Notes récentes')}</h2>
-            <a href={href('/notes')}>{t('Toutes les notes')}</a>
-          </div>
           {#if recent.length}
-            <ul class="card">
-              {#each recent as m (m.id)}
-                <li class="nt">
-                  <a href={href(`/notes/${m.id}`)}>
-                    <span class="row">
-                      <span class="ti grow ellipsis">{memoListLabel(m, i18n.lang)}</span>
-                      {#if m.confidential}<span class="lock" title={t('Confidentielle')}><Icon name="lock" size={12} /><span class="sr-only">{t('Confidentielle')}</span></span>{/if}
-                      <span class="small faint">{relDay(m.updated_at)}</span>
-                    </span>
-                    {#if memoExcerpt(m)}<span class="ex small faint ellipsis">{memoExcerpt(m)}</span>{/if}
-                  </a>
-                </li>
-              {/each}
-            </ul>
+            <section aria-labelledby="rec-h">
+              <div class="sec">
+                <h2 id="rec-h">{t('Notes récentes')}</h2>
+                <a href={href('/notes')}>{t('Toutes les notes')}</a>
+              </div>
+              <ul class="card">
+                {#each recent as m (m.id)}
+                  <li class="nt">
+                    <a href={href(`/notes/${m.id}`)}>
+                      <span class="row">
+                        <span class="ti grow ellipsis">{memoListLabel(m, i18n.lang)}</span>
+                        {#if m.confidential}<span class="lock" title={t('Confidentielle')}><Icon name="lock" size={12} /><span class="sr-only">{t('Confidentielle')}</span></span>{/if}
+                        <span class="small faint">{relDay(m.updated_at)}</span>
+                      </span>
+                      {#if memoExcerpt(m)}<span class="ex small faint ellipsis">{memoExcerpt(m)}</span>{/if}
+                    </a>
+                  </li>
+                {/each}
+              </ul>
+            </section>
           {/if}
-        </section>
-      </aside>
+        </aside>
+      {/if}
     </div>
   </div>
 </div>
@@ -392,6 +432,7 @@
   }
   .capture:focus-visible { border-color: var(--focus); box-shadow: var(--field-ring); outline: none; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; align-items: start; }
+  .cols.wide { grid-template-columns: minmax(0, 1fr); }
   @container (max-width: 900px) {
     .cols { grid-template-columns: minmax(0, 1fr); }
   }

@@ -346,8 +346,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   latest notes and meetings. What you type in the note field stays there as a draft, on this
   computer only, even when the window closes or Khairan restarts, until Enter turns it into a note;
   Escape clears it, and the toast's "Restore the draft" brings it back. A draft is not a note yet:
-  it has no "Confidential" switch. Nothing starts by itself: the screen never listens, calls the AI or
-  asks for the calendar permission. Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or
+  it has no "Confidential" switch. While there is no note and no meeting yet, a card says where to
+  start (write a note, listen to a meeting, import one, show your calendar), until you hide it; the
+  open actions and the recent notes only appear once they hold something. Nothing starts by itself:
+  the screen never listens or calls the AI, and asks for the calendar permission only if you click
+  that card's button. Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or
   the button) leaves a narrow icon rail (search, new note, the sections, listening) instead of
   hiding it.
 - **Notes outside meetings**: the "Notes" section (second in the sidebar, after "Today") keeps what
