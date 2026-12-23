@@ -165,16 +165,20 @@ impl Db {
         })
     }
 
-    /// Latest requests shown in the menu bar: neither asides nor requests from a confidential
-    /// meeting.
-    pub(crate) fn recent_requests(&self, limit: i64) -> Result<Vec<Request>> {
+    /// Requests of the list across meetings (menu bar, « Recherche »), latest first: no aside,
+    /// nothing of a confidential meeting or asked from a confidential project. `project_id`: its
+    /// questions and those of its meetings. `before`: only those after that request in the list.
+    pub(crate) fn recent_requests(&self, limit: i64, project_id: Option<i64>, before: Option<&str>) -> Result<Vec<Request>> {
         self.with(|c| {
             let mut st = c.prepare(&format!(
                 "SELECT {REQUEST_COLS} FROM live_requests WHERE origin <> 'hotkey' \
                  AND (meeting_id IS NULL OR meeting_id NOT IN (SELECT id FROM live_meetings WHERE confidential = 1)) \
+                 AND (project_id IS NULL OR project_id NOT IN (SELECT id FROM projects WHERE confidential = 1)) \
+                 AND (?2 IS NULL OR project_id = ?2 OR meeting_id IN (SELECT id FROM live_meetings WHERE project_id = ?2)) \
+                 AND (?3 IS NULL OR (created_at, rowid) < (SELECT created_at, rowid FROM live_requests WHERE id = ?3)) \
                  ORDER BY created_at DESC, rowid DESC LIMIT ?1"
             ))?;
-            let rows = st.query_map([limit], request_row)?;
+            let rows = st.query_map(params![limit, project_id, before], request_row)?;
             rows.collect()
         })
     }

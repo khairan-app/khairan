@@ -20,7 +20,7 @@ import { backlinkSnippet } from './backlinks';
 import type { PersonRole } from './people';
 import {
   LIVE_SCRIPT, TEAMS_TITLE, defaultSettings, iso, nextIds, seedAgents, seedAudioDevices, seedConnectors,
-  seedHistoryRequests, seedLocalModels, seedMeetings, seedMemos, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
+  seedHistoryRequests, seedLocalModels, seedOlderRequests, seedMeetings, seedMemos, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
 } from './mock-data';
 import { detectWake, fold } from './wake';
 import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
@@ -328,7 +328,9 @@ export function createMockBackend(): Backend {
   const seriesName = (title: string) =>
     title.split('|')[0].split(/\s+/).filter((w) => w && !/\d/.test(w)).join(' ').replace(/[\s:,–—-]+$/, '').trim();
   const projectOfMeeting = (meetingId: string) => meetings.find((m) => m.meeting.id === meetingId)?.meeting.project_id ?? null;
-  let historyRequests: Request[] = seedHistoryRequests();
+  // `?pastRequests=<n>` (#1298): n older questions, the odd ones asked from project 1.
+  const extraRequests = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('pastRequests') ?? 0) : 0;
+  let historyRequests: Request[] = [...seedHistoryRequests(), ...seedOlderRequests(extraRequests)];
   let settings: Settings = loadSettings();
   let connectors = seedConnectors();
   let repos = seedRepos();
@@ -3429,8 +3431,18 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
-    recent_requests: (a) =>
-      clone(allRequests().sort((x, y) => y.created_at.localeCompare(x.created_at)).slice(0, (a.limit as number) ?? 5)),
+    // As the core: no aside, nothing of a confidential meeting or project; newest first, and the
+    // next page starts after the request `before`.
+    recent_requests: (a) => {
+      const meetingOf = (r: Request) => meetings.find((m) => m.meeting.id === r.meeting_id)?.meeting;
+      const project = a.projectId ? Number(a.projectId) : null;
+      const list = allRequests()
+        .filter((r) => r.origin !== 'hotkey' && !meetingOf(r)?.confidential && !projectConfidential(r.project_id))
+        .filter((r) => !project || r.project_id === project || meetingOf(r)?.project_id === project)
+        .sort((x, y) => y.created_at.localeCompare(x.created_at));
+      const from = a.before ? list.findIndex((r) => r.id === a.before) + 1 : 0;
+      return clone(a.before && !from ? [] : list.slice(from, from + ((a.limit as number) ?? 5)));
+    },
     list_meetings: (a) => {
       const f = (a.filter ?? {}) as MeetingFilter;
       let list = meetings.slice();

@@ -253,7 +253,10 @@
   </form>
 
   <section class="recent">
-    <h2 class="label">{t('Dernières réponses')}</h2>
+    <div class="row rhead">
+      <h2 class="label grow">{t('Dernières réponses')}</h2>
+      {#if recent.length}<button class="btn ghost sm" onclick={() => openMain('/search')}>{t('Tout voir')}</button>{/if}
+    </div>
     <p class="sr-only" role="status" data-request-status>{announcement}</p>
     <ul>
       {#each recent as r (r.id)}
@@ -397,7 +400,7 @@
   .ask input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
   .ask input::placeholder { color: var(--text-3); }
   .recent { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px 6px; }
-  .recent .label { padding: 2px 4px 8px; }
+  .rhead { padding: 0 0 6px 4px; min-height: 30px; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .ritem {
     all: unset;

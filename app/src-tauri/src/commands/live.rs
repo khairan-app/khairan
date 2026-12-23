@@ -133,6 +133,6 @@ pub(crate) fn cancel_request(st: State<'_, AppState>, id: String) -> R<()> {
 }
 
 #[tauri::command(async)]
-pub(crate) fn recent_requests(st: State<'_, AppState>, limit: i64) -> R<Vec<Request>> {
-    st.core.recent_requests(limit.clamp(1, 200)).map_err(er)
+pub(crate) fn recent_requests(st: State<'_, AppState>, limit: i64, project_id: Option<i64>, before: Option<String>) -> R<Vec<Request>> {
+    st.core.recent_requests_page(limit.clamp(1, 200), project_id, before.as_deref()).map_err(er)
 }

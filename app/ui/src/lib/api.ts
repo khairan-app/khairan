@@ -403,7 +403,9 @@ export const api = {
   /** Question sur l'historique ; `projectId` : sur les réunions de ce projet seulement. */
   askHistory: (query: string, projectId?: number) => call<Request>('ask_history', projectId ? { query, projectId } : { query }),
   cancelRequest: (id: string) => call<null>('cancel_request', { id }),
-  recentRequests: (limit: number) => call<Request[]>('recent_requests', { limit }),
+  /** `projectId`: its questions and those of its meetings. `before`: the page after that request. */
+  recentRequests: (limit: number, projectId?: number, before?: string) =>
+    call<Request[]>('recent_requests', { limit, projectId, before }),
 
   // Réunions
   listMeetings: (filter: MeetingFilter = {}) => call<MeetingSummary[]>('list_meetings', { filter }),

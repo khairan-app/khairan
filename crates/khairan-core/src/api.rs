@@ -488,7 +488,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "ask" => ok(core.ask(&a.s("query")?, a.opt::<String>("meetingId")?.as_deref(), "text").map_err(e)?),
         "ask_history" => ok(core.ask_history_in(&a.s("query")?, "text", RequestScope::asked(a.opt("projectId")?)).map_err(e)?),
         "cancel_request" => ok(core.cancel_request(&a.s("id")?).map_err(e)?),
-        "recent_requests" => ok(core.recent_requests(a.opt::<i64>("limit")?.unwrap_or(5).clamp(1, 200)).map_err(e)?),
+        "recent_requests" => ok(core
+            .recent_requests_page(
+                a.opt::<i64>("limit")?.unwrap_or(5).clamp(1, 200),
+                a.opt("projectId")?,
+                a.opt::<String>("before")?.as_deref(),
+            )
+            .map_err(e)?),
         "list_meetings" => ok(db.list_meetings(&a.opt::<MeetingFilter>("filter")?.unwrap_or_default()).map_err(e)?),
         "get_meeting" => ok(core.meeting_detail(&a.s("id")?).map_err(e)?.ok_or("réunion introuvable")?),
         "get_transcript" => ok(db.segments(&a.s("id")?, a.opt("includePrivate")?.unwrap_or(false), true).map_err(e)?),

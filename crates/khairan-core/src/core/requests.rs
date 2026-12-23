@@ -69,7 +69,14 @@ impl Core {
 
     /// The latest requests, errors and refusals in the language of the settings.
     pub fn recent_requests(&self, limit: i64) -> Result<Vec<Request>> {
-        Ok(self.inner.db.recent_requests(limit)?.into_iter().map(|r| self.inner.localized_request(r)).collect())
+        self.recent_requests_page(limit, None, None)
+    }
+
+    /// [`Core::recent_requests`] for one project, and after the request `before` (the last one of
+    /// the previous page).
+    pub fn recent_requests_page(&self, limit: i64, project_id: Option<i64>, before: Option<&str>) -> Result<Vec<Request>> {
+        let page = self.inner.db.recent_requests(limit, project_id, before)?;
+        Ok(page.into_iter().map(|r| self.inner.localized_request(r)).collect())
     }
 }
 
@@ -293,3 +300,7 @@ pub(crate) fn cancel_request(inner: &Inner, id: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "requests_tests.rs"]
+mod tests;

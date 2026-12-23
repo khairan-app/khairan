@@ -354,7 +354,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   read-only MCP server (`khairan mcp`) for your agents, which also exposes projects (status, open
   actions with their checks, standing decisions), your extracts and your notes outside meetings
   (`list_notes`, `get_note`, with their folder), and filters every tool by project and notes by
-  folder.
+  folder. Your past questions to the AI and their answers are listed on the Search page while
+  its field is empty (latest first, by project), also from "See all" in the menu bar panel.
 - **Today**: Khairan opens on "Today" (first in the sidebar, then Notes, Meetings, Projects,
   Decisions & actions, Live and Settings, ⌘1 to ⌘7). It lists the day's meetings, notes and calendar
   events in time order, with a "now" line, a field to write a note straight away, five open actions

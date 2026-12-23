@@ -10,6 +10,7 @@
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import RequestCard from '../lib/components/RequestCard.svelte';
+  import PastRequests from './search/PastRequests.svelte';
   import { SEARCH_LIMIT, dateRange, groupHits, hitPath, searchCapped } from '../lib/group';
   import { projects, loadProjects } from '../lib/projects.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -187,16 +188,30 @@
         : t('dans les notes'),
   );
   const capped = $derived(searchCapped(hits));
+  // With people found, only meetings and notes are missing (#1367).
+  const nothing = $derived(
+    people.length
+      ? t('Aucune réunion ni note pour « {q} ».', { q: searched })
+      : t('Aucun résultat pour « {q} ».', { q: searched }),
+  );
   // Said by screen readers once a search answered (`searched` and `hits` change together).
   const resultsStatus = $derived(
     !searched
       ? ''
       : hits.length
         ? `${tn(hits.length, '{n} résultat', '{n} résultats')} ${inWhat}`
-        : t('Aucun résultat pour « {q} ».', { q: searched }),
+        : nothing,
   );
 
 </script>
+
+{#snippet intro()}
+  <div class="empty">
+    <Icon name="search" size={24} stroke={1.5} />
+    <p>{t('Recherche plein texte dans toutes les transcriptions et tous les comptes rendus.')}</p>
+    <p class="small">{t('Les phrases privées ne sont jamais indexées dans les résultats.')}</p>
+  </div>
+{/snippet}
 
 <div class="page scroll">
   <div class="inner">
@@ -302,15 +317,13 @@
       {#if searched}
         <div class="empty">
           <Icon name="search" size={24} stroke={1.5} />
-          <p>{t('Aucun résultat pour « {q} ».', { q: searched })}</p>
+          <p>{nothing}</p>
           <p class="small">{t('Essayez « Demander à l’IA » pour une question formulée.')}</p>
         </div>
+      {:else if query.trim()}
+        {@render intro()}
       {:else}
-        <div class="empty">
-          <Icon name="search" size={24} stroke={1.5} />
-          <p>{t('Recherche plein texte dans toutes les transcriptions et tous les comptes rendus.')}</p>
-          <p class="small">{t('Les phrases privées ne sont jamais indexées dans les résultats.')}</p>
-        </div>
+        <PastRequests projectId={scope} hidden={aiReq?.id} empty={intro} />
       {/if}
     {/each}
     {#if range}<p class="faint tiny tnum">{t('Dates : {from} → {to}', { from: shortDate(range.from), to: shortDate(range.to) })}</p>{/if}
