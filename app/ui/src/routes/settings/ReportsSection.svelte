@@ -110,7 +110,7 @@
         </div>
       </div>
     {/if}
-    <div class="row">
+    <div class="row wrap">
       <button class="btn sm" onclick={add}><Icon name="plus" size={14} />{t('Nouveau format')}</button>
       {#if !fromExample}
         <AgentGate>

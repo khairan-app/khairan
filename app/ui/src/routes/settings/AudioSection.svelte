@@ -59,5 +59,5 @@
   .group-title { margin: 28px 0 -12px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
   input[type='range'] { width: 280px; accent-color: var(--accent); }
   .val { min-width: 64px; height: 24px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-weight: 500; }
-  .sc { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 12px; color: var(--text-2); }
+  .sc { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 4px 12px; color: var(--text-2); }
 </style>
