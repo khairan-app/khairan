@@ -167,7 +167,10 @@
     height: 18px;
     border-radius: 5px;
     padding: 0;
+    position: relative;
   }
+  /* 24×24 px clickable (WCAG 2.5.8, #1263): 3 px around, short of the next word's « × ». */
+  .tag button::after { content: ''; position: absolute; inset: -3px; }
   .tag button:hover { color: var(--text); background: var(--hover); }
   input {
     flex: 1;

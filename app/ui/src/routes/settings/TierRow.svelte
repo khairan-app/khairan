@@ -204,7 +204,9 @@
     place-items: center;
     color: var(--text-3);
     cursor: default;
+    position: relative;
   }
+  .refresh::after { content: ''; position: absolute; inset: -3px; }
   .refresh:hover:not(:disabled) { background: var(--hover); color: var(--text); }
   .refresh:focus-visible { outline: 2px solid var(--focus); }
   .refresh:disabled { opacity: 0.5; }
