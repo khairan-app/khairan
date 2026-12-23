@@ -208,8 +208,8 @@ plus d'un cinquième d'entre eux : un disque débranché, un `git checkout`), la
 en pause et ne met rien à la corbeille tant que vous n'avez pas choisi « Reprendre » (fichiers
 réécrits à partir des notes) ou « Mettre à la corbeille » (leurs notes). Quand le dossier est
 introuvable (un disque non monté), la synchronisation se met aussi en pause et reprend d'elle-même à
-son retour. L'arbre signale les lignes synchronisées et leur état, et Réglages → Dossiers
-synchronisés liste chaque lien avec « Délier » (notes et fichiers restent). Chaque fichier reçoit
+son retour. L'arbre signale les lignes synchronisées et leur état, et Réglages →
+Synchronisation liste chaque lien avec « Délier » (notes et fichiers restent). Chaque fichier reçoit
 une ligne `khairan_id` dans son en-tête, ses autres propriétés gardées telles quelles ; les fichiers
 cachés, et ceux d'un autre type que Khairan n'a pas écrits, ne sont jamais modifiés.
 
