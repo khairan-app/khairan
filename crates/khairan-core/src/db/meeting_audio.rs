@@ -63,6 +63,12 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AudioRow> {
 impl Db {
     /// The meeting's kept audio row, if keeping is on for it.
     pub(crate) fn meeting_audio(&self, meeting_id: &str) -> Result<Option<AudioRow>> {
+        self.with(|c| c.query_row(&format!("SELECT {COLUMNS} FROM live_meeting_audio WHERE meeting_id=?1"), [meeting_id], row).optional())
+    }
+
+    /// [`Db::meeting_audio`], a meeting of the trash included: its recording waits for its
+    /// encoding as any other.
+    pub(crate) fn any_meeting_audio(&self, meeting_id: &str) -> Result<Option<AudioRow>> {
         self.with(|c| c.query_row(&format!("SELECT {COLUMNS} FROM meeting_audio WHERE meeting_id=?1"), [meeting_id], row).optional())
     }
 
@@ -72,7 +78,7 @@ impl Db {
         self.try_tx(|t| {
             let confidential: Option<bool> = t
                 .query_row(
-                    "SELECT m.confidential OR COALESCE(p.confidential, 0) FROM meetings m \
+                    "SELECT m.confidential OR COALESCE(p.confidential, 0) FROM live_meetings m \
                      LEFT JOIN projects p ON p.id = m.project_id WHERE m.id=?1",
                     [meeting_id],
                     |r| r.get(0),
@@ -93,7 +99,7 @@ impl Db {
     /// `.steno` file (D-004).
     pub(crate) fn segments_without_audio(&self, meeting_id: &str) -> Result<Vec<i64>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT id FROM segments WHERE meeting_id=?1 AND merged_from IS NOT NULL ORDER BY seq")?;
+            let mut st = c.prepare("SELECT id FROM live_segments WHERE meeting_id=?1 AND merged_from IS NOT NULL ORDER BY seq")?;
             st.query_map([meeting_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()
         })
     }
@@ -101,7 +107,8 @@ impl Db {
     /// Turns keeping off: the row goes. Returns the file it named, for the caller to remove.
     pub(crate) fn forget_meeting_audio(&self, meeting_id: &str) -> Result<Option<AudioRow>> {
         self.tx(|t| {
-            let old = t.query_row(&format!("SELECT {COLUMNS} FROM meeting_audio WHERE meeting_id=?1"), [meeting_id], row).optional()?;
+            let old =
+                t.query_row(&format!("SELECT {COLUMNS} FROM live_meeting_audio WHERE meeting_id=?1"), [meeting_id], row).optional()?;
             t.execute("DELETE FROM meeting_audio WHERE meeting_id=?1", [meeting_id])?;
             Ok(old)
         })

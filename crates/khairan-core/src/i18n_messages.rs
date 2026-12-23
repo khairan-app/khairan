@@ -435,6 +435,7 @@ static TABLE: &[(&str, &str)] = &[
     ("ce fichier est déjà cette réunion", "this file already is this meeting"),
     ("ce fichier est déjà une autre réunion : ouvrez-la", "this file already is another meeting: open it"),
     ("ce fichier a déjà été fusionné dans une autre réunion", "this file was already merged into another meeting"),
+    ("ce fichier est une réunion de la corbeille : restaurez-la d'abord", "this file is a meeting in the trash: restore it first"),
     (
         "ce fichier serait confidentiel (mot exclu dans son titre) : fusionnez-le dans une réunion confidentielle",
         "this file would be confidential (excluded word in its title): merge it into a confidential meeting",

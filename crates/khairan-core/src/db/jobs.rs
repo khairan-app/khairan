@@ -34,7 +34,7 @@ fn queue_asked_summary(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Resul
     t.execute(
         "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
          SELECT ?1, ?2, '{}', 'pending', 0, ?3 \
-         WHERE EXISTS (SELECT 1 FROM meetings WHERE id=?2) \
+         WHERE EXISTS (SELECT 1 FROM live_meetings WHERE id=?2) \
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE type=?1 AND meeting_id=?2 AND status IN ('pending','running'))",
         params![JobKind::Report, meeting_id, now_iso()],
     )?;
@@ -313,7 +313,7 @@ impl Db {
             let n = c.execute(
                 &format!(
                     "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
-                     SELECT ?1, m.id, json_object('agent', ?3), 'pending', 0, ?4 FROM meetings m \
+                     SELECT ?1, m.id, json_object('agent', ?3), 'pending', 0, ?4 FROM live_meetings m \
                      WHERE m.id=?2 AND m.confidential=0 AND m.status NOT IN ('live','planned') \
                      AND (SELECT type=?1 AND status='error' FROM jobs WHERE meeting_id=m.id AND type IN ({kinds}) \
                           ORDER BY id DESC LIMIT 1)"
@@ -537,7 +537,7 @@ impl Db {
     pub(crate) fn queue_report_again(&self, meeting_id: &str, allow_confidential: bool) -> Result<ReportQueueOutcome> {
         self.try_tx(|t| {
             let meeting = t
-                .query_row("SELECT status, confidential FROM meetings WHERE id=?1", [meeting_id], |r| {
+                .query_row("SELECT status, confidential FROM live_meetings WHERE id=?1", [meeting_id], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
                 })
                 .optional()?;
@@ -658,7 +658,7 @@ impl Db {
         let n = self.with(|c| {
             c.execute(
                 "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
-                 SELECT ?1, id, ?3, 'pending', 0, ?4 FROM meetings WHERE id=?2 AND confidential=0",
+                 SELECT ?1, id, ?3, 'pending', 0, ?4 FROM live_meetings WHERE id=?2 AND confidential=0",
                 params![kind, meeting_id, payload.to_string(), now_iso()],
             )
         })?;

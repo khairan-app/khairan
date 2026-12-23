@@ -21,7 +21,7 @@ fn corrected<T: PartialEq>(was: T, summary: Option<T>, new: T) -> (T, Option<T>)
 impl Db {
     /// The meeting of an action (`table`: `actions`, `removed_actions`) or a decision.
     pub(crate) fn item_meeting(&self, table: &'static str, id: i64) -> Result<Option<String>> {
-        self.with(|c| c.query_row(&format!("SELECT meeting_id FROM {table} WHERE id=?1"), [id], |r| r.get(0)).optional())
+        self.with(|c| c.query_row(&format!("SELECT meeting_id FROM live_{table} WHERE id=?1"), [id], |r| r.get(0)).optional())
     }
 
     /// Changes what is given of an action (`Some(None)`: cleared). Only what differs from the row is
@@ -35,7 +35,7 @@ impl Db {
     ) -> Result<bool> {
         self.tx(|t| {
             let (text0, owner0, due0, summary_text, summary_owner, owner_edited, due_edited_at) = t.query_row(
-                "SELECT COALESCE(text, ''), owner, due, summary_text, summary_owner, owner_edited, due_edited_at FROM actions WHERE id=?1",
+                "SELECT COALESCE(text, ''), owner, due, summary_text, summary_owner, owner_edited, due_edited_at FROM live_actions WHERE id=?1",
                 [id],
                 |r| {
                     Ok((
@@ -85,7 +85,7 @@ impl Db {
     pub(crate) fn update_decision(&self, id: i64, text: &str) -> Result<bool> {
         self.tx(|t| {
             let (meeting, text0, summary): (String, String, Option<String>) =
-                t.query_row("SELECT meeting_id, COALESCE(text, ''), summary_text FROM decisions WHERE id=?1", [id], |r| {
+                t.query_row("SELECT meeting_id, COALESCE(text, ''), summary_text FROM live_decisions WHERE id=?1", [id], |r| {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })?;
             if text == text0 {
@@ -108,8 +108,8 @@ impl Db {
             t.execute(
                 &format!(
                     "INSERT INTO removed_actions (id, {KEPT}, segments, removed_at) \
-                     SELECT id, {KEPT}, (SELECT json_group_array(segment_id) FROM action_sources WHERE action_id = actions.id), ?2 \
-                     FROM actions WHERE id=?1"
+                     SELECT id, {KEPT}, (SELECT json_group_array(segment_id) FROM action_sources WHERE action_id = a.id), ?2 \
+                     FROM live_actions a WHERE id=?1"
                 ),
                 params![id, now_iso()],
             )?;
@@ -121,10 +121,10 @@ impl Db {
     /// Puts a removed action back under its id, with its sources (the agent's check is not kept).
     pub(crate) fn restore_action(&self, id: i64) -> Result<()> {
         self.tx(|t| {
-            t.execute(&format!("INSERT INTO actions (id, {KEPT}) SELECT id, {KEPT} FROM removed_actions WHERE id=?1"), [id])?;
+            t.execute(&format!("INSERT INTO actions (id, {KEPT}) SELECT id, {KEPT} FROM live_removed_actions WHERE id=?1"), [id])?;
             t.execute(
-                "INSERT INTO action_sources (action_id, segment_id) SELECT r.id, s.id FROM removed_actions r, json_each(r.segments) j \
-                 JOIN segments s ON s.id = j.value WHERE r.id=?1",
+                "INSERT INTO action_sources (action_id, segment_id) SELECT r.id, s.id FROM live_removed_actions r, json_each(r.segments) j \
+                 JOIN live_segments s ON s.id = j.value WHERE r.id=?1",
                 [id],
             )?;
             t.execute("DELETE FROM removed_actions WHERE id=?1", [id])?;
@@ -149,12 +149,12 @@ pub(super) fn corrected_summary(c: &Connection, meeting_id: &str, mut markdown: 
         return Ok(markdown);
     }
     let any = |sql: &str| c.query_row(sql, [meeting_id], |r| r.get::<_, bool>(0));
-    if any("SELECT EXISTS (SELECT 1 FROM decisions WHERE meeting_id=?1 AND summary_text IS NOT NULL)")? {
+    if any("SELECT EXISTS (SELECT 1 FROM live_decisions WHERE meeting_id=?1 AND summary_text IS NOT NULL)")? {
         markdown = with_section(markdown, "Décisions", &decision_lines(c, meeting_id)?);
     }
-    if any("SELECT EXISTS (SELECT 1 FROM actions WHERE meeting_id=?1 \
+    if any("SELECT EXISTS (SELECT 1 FROM live_actions WHERE meeting_id=?1 \
                         AND (summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL)) \
-             OR EXISTS (SELECT 1 FROM removed_actions WHERE meeting_id=?1)")?
+             OR EXISTS (SELECT 1 FROM live_removed_actions WHERE meeting_id=?1)")?
     {
         markdown = with_section(markdown, "Actions", &action_lines(c, meeting_id)?);
     }
@@ -169,15 +169,15 @@ fn with_section(markdown: String, heading: &str, lines: &str) -> String {
 }
 
 fn decision_lines(c: &Connection, meeting_id: &str) -> rusqlite::Result<String> {
-    let mut st = c.prepare("SELECT text FROM decisions WHERE meeting_id=?1 AND COALESCE(text, '') <> '' ORDER BY id")?;
+    let mut st = c.prepare("SELECT text FROM live_decisions WHERE meeting_id=?1 AND COALESCE(text, '') <> '' ORDER BY id")?;
     let rows = st.query_map([meeting_id], |r| r.get::<_, String>(0))?;
     rows.map(|t| t.map(|t| format!("- {}\n", t.trim()))).collect()
 }
 
 fn action_lines(c: &Connection, meeting_id: &str) -> rusqlite::Result<String> {
     let mut st = c.prepare(
-        "SELECT a.status, COALESCE(NULLIF(s.display_name, ''), a.owner), COALESCE(a.text, ''), a.due FROM actions a \
-         LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner WHERE a.meeting_id=?1 ORDER BY a.id",
+        "SELECT a.status, COALESCE(NULLIF(s.display_name, ''), a.owner), COALESCE(a.text, ''), a.due FROM live_actions a \
+         LEFT JOIN live_speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner WHERE a.meeting_id=?1 ORDER BY a.id",
     )?;
     let rows = st.query_map([meeting_id], |r| {
         let done = r.get::<_, Option<String>>(0)?.as_deref() == Some("done");

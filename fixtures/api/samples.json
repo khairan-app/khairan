@@ -1723,6 +1723,14 @@
       "text": "Préparer la démo"
     }
   ],
+  "MeetingDeletion": [
+    {
+      "trashed": true
+    },
+    {
+      "trashed": false
+    }
+  ],
   "MeetingDetail": [
     {
       "actions": [
@@ -1986,6 +1994,46 @@
       "status": "done",
       "title": null,
       "title_source": null
+    }
+  ],
+  "MeetingTrashPage": [
+    {
+      "meetings": [
+        {
+          "agent_provider": "claude",
+          "agent_session_id": "session-1",
+          "call_app": "teams",
+          "confidential": false,
+          "correlation": "on_demand",
+          "deleted_at": "2026-03-02T09:00:00+01:00",
+          "ended_at": "2026-03-02T09:00:00+01:00",
+          "id": "m1",
+          "project_id": 1,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "status": "done",
+          "title": "Point Nova",
+          "title_source": "calendar"
+        }
+      ],
+      "total": 1
+    },
+    {
+      "meetings": [],
+      "total": 0
+    }
+  ],
+  "MeetingsRestoration": [
+    {
+      "not_found": [
+        "m2"
+      ],
+      "restored": [
+        "m1"
+      ]
+    },
+    {
+      "not_found": [],
+      "restored": []
     }
   ],
   "Memo": [
@@ -4572,6 +4620,38 @@
       "started_at": null,
       "timed": false,
       "title": "point"
+    }
+  ],
+  "TrashedMeeting": [
+    {
+      "agent_provider": "claude",
+      "agent_session_id": "session-1",
+      "call_app": "teams",
+      "confidential": false,
+      "correlation": "on_demand",
+      "deleted_at": "2026-03-02T09:00:00+01:00",
+      "ended_at": "2026-03-02T09:00:00+01:00",
+      "id": "m1",
+      "project_id": 1,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "status": "done",
+      "title": "Point Nova",
+      "title_source": "calendar"
+    },
+    {
+      "agent_provider": null,
+      "agent_session_id": null,
+      "call_app": null,
+      "confidential": false,
+      "correlation": null,
+      "deleted_at": "2026-03-02T09:00:00+01:00",
+      "ended_at": null,
+      "id": "m1",
+      "project_id": null,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "status": "done",
+      "title": null,
+      "title_source": null
     }
   ],
   "Upcoming": [

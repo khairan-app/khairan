@@ -255,6 +255,10 @@ fn meeting(full: bool) -> Meeting {
     }
 }
 
+fn trashed_meeting(full: bool) -> TrashedMeeting {
+    TrashedMeeting { meeting: meeting(full), deleted_at: AT.into() }
+}
+
 fn segment(full: bool) -> Segment {
     Segment {
         id: 1,
@@ -1308,6 +1312,16 @@ fn nested_samples() -> Value {
         "MemosDeletion": pair(
             MemosDeletion { trashed: vec![1, 2], removed: vec![3], not_found: vec![4] },
             MemosDeletion { trashed: vec![], removed: vec![], not_found: vec![] },
+        ),
+        "MeetingDeletion": pair(MeetingDeletion { trashed: true }, MeetingDeletion { trashed: false }),
+        "MeetingsRestoration": pair(
+            MeetingsRestoration { restored: vec!["m1".into()], not_found: vec!["m2".into()] },
+            MeetingsRestoration { restored: vec![], not_found: vec![] },
+        ),
+        "TrashedMeeting": pair(trashed_meeting(true), trashed_meeting(false)),
+        "MeetingTrashPage": pair(
+            MeetingTrashPage { meetings: vec![trashed_meeting(true)], total: 1 },
+            MeetingTrashPage { meetings: vec![], total: 0 },
         ),
         "MemosMove": pair(MemosMove { moved: vec![1, 2], not_found: vec![3] }, MemosMove { moved: vec![], not_found: vec![] }),
         "MemoFolder": pair(memo_folder(true), memo_folder(false)),

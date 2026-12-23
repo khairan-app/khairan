@@ -149,7 +149,7 @@ impl Db {
     /// Where the meeting came from when it was imported from another tool's file.
     pub(crate) fn meeting_origin(&self, meeting_id: &str) -> Result<Option<MeetingOrigin>> {
         self.with(|c| {
-            c.query_row("SELECT kind, name, imported_at FROM meeting_origins WHERE meeting_id=?1", [meeting_id], |r| {
+            c.query_row("SELECT kind, name, imported_at FROM live_meeting_origins WHERE meeting_id=?1", [meeting_id], |r| {
                 Ok(MeetingOrigin { kind: r.get(0)?, name: r.get(1)?, imported_at: r.get(2)? })
             })
             .optional()

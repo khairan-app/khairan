@@ -5,7 +5,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -144,6 +144,8 @@ export function createMockBackend(): Backend {
   };
 
   let meetings: MeetingStore[] = seedMeetings();
+  // The meetings' trash (#1258): out of `meetings`, so nothing else of the mock sees them.
+  let trashedMeetings: { store: MeetingStore; deleted_at: string }[] = [];
   // --- Projets (fictifs) : CYGNE regroupe le daily, Brindille la revue d'architecture ---
   const PROJECT_DOC_LIMIT = 100_000;
   let nextProjectId = 3;
@@ -401,6 +403,29 @@ export function createMockBackend(): Backend {
     }
     return out;
   };
+  const trashMeeting = (id: string): boolean => {
+    const s = find(id);
+    if (s.meeting.status === 'live') throw 'arrêtez l’écoute avant de supprimer cette réunion';
+    const blank = s.meeting.status === 'planned' && !s.notes.length && !(s.tags ?? []).length;
+    withdrawn(s);
+    meetings = meetings.filter((m) => m !== s);
+    if (blank) dropExtracts(id);
+    else trashedMeetings.unshift({ store: s, deleted_at: new Date().toISOString() });
+    return !blank;
+  };
+  const restoreMeetings = (ids: string[]): MeetingsRestoration => {
+    const restored = ids.filter((id) => trashedMeetings.some((t) => t.store.meeting.id === id));
+    meetings.push(...trashedMeetings.filter((t) => restored.includes(t.store.meeting.id)).map((t) => t.store));
+    trashedMeetings = trashedMeetings.filter((t) => !restored.includes(t.store.meeting.id));
+    if (restored.length) emit('steno://meetings', null);
+    return { restored, not_found: ids.filter((id) => !restored.includes(id)) };
+  };
+  const purgeMeetings = (ids: string[]) => {
+    for (const id of ids) dropExtracts(id);
+    trashedMeetings = trashedMeetings.filter((t) => !ids.includes(t.store.meeting.id));
+    if (ids.length) emit('steno://meetings', null);
+    return ids.length;
+  };
   // Tags (#1034), as the core keeps them: cleaned, once per meeting whatever their case, one spelling everywhere.
   const typedTags = (list: unknown): string[] => {
     const out: string[] = [];
@@ -420,7 +445,7 @@ export function createMockBackend(): Backend {
     s.tags = [...own, ...added];
     return added.length > 0;
   };
-  const bulkProjects = (ids: unknown, deleteMeetings: boolean, remove: boolean): BulkOutcome<number> => {
+  const bulkProjects = (ids: unknown, deleteMeetings: boolean, remove: boolean, trash = false): BulkOutcome<number> => {
     const out: BulkOutcome<number> = { deleted: [], skipped: [], meetings: 0 };
     let count = 0;
     for (const id of bulkIds<number>(ids, (x) => Number.isInteger(x) && Number(x) > 0)) {
@@ -436,8 +461,10 @@ export function createMockBackend(): Backend {
     out.meetings = count;
     if (remove && out.deleted.length) {
       const gone = (m: { meeting: Meeting }) => out.deleted.includes(m.meeting.project_id ?? 0);
+      if (deleteMeetings && trash) for (const m of meetings.filter(gone)) trashMeeting(m.meeting.id);
       if (deleteMeetings) meetings = meetings.filter((m) => !gone(m));
       else for (const m of meetings.filter(gone)) m.meeting.project_id = null;
+      for (const t of trashedMeetings) if (out.deleted.includes(t.store.meeting.project_id ?? 0)) t.store.meeting.project_id = null;
       // Their notes stay, without a project.
       // Their notes stay, without a project; their folders too, with their notes (#1221).
       for (const m of [...memos, ...trashedMemos.map((e) => e.memo)]) {
@@ -3595,6 +3622,39 @@ export function createMockBackend(): Backend {
       emitLive();
       return null;
     },
+    trash_meeting: (a): MeetingDeletion => {
+      const trashed = trashMeeting(String(a.id));
+      emit('steno://meetings', null);
+      emitLive();
+      return { trashed };
+    },
+    trash_meetings: (a) => {
+      const out = bulkMeetings(a.ids, false);
+      for (const id of out.deleted) trashMeeting(id);
+      if (out.deleted.length) {
+        emit('steno://meetings', null);
+        emitLive();
+      }
+      return out;
+    },
+    list_trashed_meetings: (a): MeetingTrashPage => {
+      const limit = Math.min(Math.max(Number(a.limit ?? 50), 1), 200);
+      const offset = Math.max(Number(a.offset ?? 0), 0);
+      const page = trashedMeetings.slice(offset, offset + limit);
+      return { meetings: page.map((t) => ({ ...t.store.meeting, deleted_at: t.deleted_at })), total: trashedMeetings.length };
+    },
+    restore_meeting: (a) => {
+      const id = String(a.id);
+      if (!restoreMeetings([id]).restored.length) throw 'réunion introuvable';
+      return { ...find(id).meeting };
+    },
+    restore_meetings: (a) => restoreMeetings(bulkIds<string>(a.ids, (x) => typeof x === 'string')),
+    permanently_delete_meeting: (a) => {
+      if (!trashedMeetings.some((t) => t.store.meeting.id === a.id)) throw 'réunion introuvable';
+      purgeMeetings([String(a.id)]);
+      return null;
+    },
+    empty_meeting_trash: () => purgeMeetings(trashedMeetings.map((t) => t.store.meeting.id)),
     preview_delete_meetings: (a) => bulkMeetings(a.ids, false),
     delete_meetings: (a) => bulkMeetings(a.ids, true),
     rename_speaker: (a) => {
@@ -4559,10 +4619,12 @@ export function createMockBackend(): Backend {
       const ms = meetings.filter((m) => m.meeting.project_id === p.id);
       if (a.deleteMeetings) {
         if (ms.some((m) => m.meeting.status === 'live')) throw 'Une réunion du projet est en cours.';
+        if (a.trashMeetings) for (const m of ms) trashMeeting(m.meeting.id);
         meetings = meetings.filter((m) => m.meeting.project_id !== p.id);
       } else {
         for (const m of ms) m.meeting.project_id = null;
       }
+      for (const t of trashedMeetings) if (t.store.meeting.project_id === p.id) t.store.meeting.project_id = null;
       // Its notes stay, without a project; its folders too, with their notes (#1221).
       for (const m of [...memos, ...trashedMemos.map((e) => e.memo)]) if (m.project_id === p.id) m.project_id = null;
       for (const f of memoFolders) if (f.project_id === p.id) f.project_id = null;
@@ -4573,7 +4635,7 @@ export function createMockBackend(): Backend {
       return null;
     },
     preview_delete_projects: (a) => bulkProjects(a.ids, !!a.deleteMeetings, false),
-    delete_projects: (a) => bulkProjects(a.ids, !!a.deleteMeetings, true),
+    delete_projects: (a) => bulkProjects(a.ids, !!a.deleteMeetings, true, !!a.trashMeetings),
     add_project_file: (a) => {
       const p = findProject(a.id);
       const name = String(a.name);
@@ -5107,6 +5169,7 @@ export function createMockBackend(): Backend {
     delete_all_data: () => {
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       meetings = [];
+      trashedMeetings = [];
       projects = [];
       // As the core: the notes outside meetings, their tags, references and attached files go too.
       memos = [];

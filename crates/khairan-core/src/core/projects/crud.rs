@@ -88,7 +88,12 @@ impl Core {
     /// Deletes a project. Its meetings are detached, or deleted with `delete_meetings`; its notes
     /// stay, without a project. Its queued and running work is cancelled.
     pub fn delete_project(&self, id: i64, delete_meetings: bool) -> Result<()> {
-        self.remove_project(id, delete_meetings)?;
+        self.delete_project_with(id, delete_meetings, false)
+    }
+
+    /// [`Core::delete_project`]; with `trash`, the meetings it would delete go to the trash.
+    pub fn delete_project_with(&self, id: i64, delete_meetings: bool, trash: bool) -> Result<()> {
+        self.remove_project(id, delete_meetings, trash)?;
         self.inner.emit(CoreEvent::MeetingsChanged);
         self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         Ok(())
@@ -97,10 +102,13 @@ impl Core {
     /// Deletes a project as [`Core::delete_project`] does, without telling the windows: the caller
     /// emits `MeetingsChanged` and `Memos`, once for a bulk deletion. Returns how many meetings it had, deleted
     /// with it or detached.
-    pub(in crate::core) fn remove_project(&self, id: i64, delete_meetings: bool) -> Result<usize> {
-        let (ids, withdrawn) = self.inner.db.delete_project(id, delete_meetings)?;
+    pub(in crate::core) fn remove_project(&self, id: i64, delete_meetings: bool, trash: bool) -> Result<usize> {
+        let (ids, withdrawn) = self.inner.db.delete_project_with(id, delete_meetings, trash)?;
         self.inner.settle(&withdrawn);
-        if delete_meetings {
+        if delete_meetings && trash {
+            // The blank planned ones were deleted at once; the others keep their folders.
+            Self::remove_meeting_folders(&withdrawn.deleted);
+        } else if delete_meetings {
             crate::maintenance::backups_outdated(&self.inner.db);
             Self::remove_meeting_folders(&ids);
         } else {

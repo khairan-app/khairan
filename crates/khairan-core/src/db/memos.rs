@@ -1185,7 +1185,7 @@ impl Db {
             // 1. Public meetings with explicit titles.
             let mut st = c.prepare(
                 "SELECT m.id, m.title, m.started_at, m.project_id \
-                 FROM meetings m LEFT JOIN projects p ON p.id = m.project_id \
+                 FROM live_meetings m LEFT JOIN projects p ON p.id = m.project_id \
                  WHERE m.confidential = 0 AND (m.project_id IS NULL OR p.confidential = 0) \
                    AND m.title IS NOT NULL AND TRIM(m.title) <> '' \
                  ORDER BY unixepoch(m.started_at) DESC LIMIT 200",
@@ -1246,15 +1246,15 @@ impl Db {
                  AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential = 0))";
             let mut st = c.prepare(&format!(
                 "SELECT name FROM ( \
-                   SELECT p.name AS name, unixepoch(m.started_at) AS t FROM meeting_participants p \
-                     JOIN meetings m ON m.id = p.meeting_id WHERE {public_meeting} \
+                   SELECT p.name AS name, unixepoch(m.started_at) AS t FROM live_meeting_participants p \
+                     JOIN live_meetings m ON m.id = p.meeting_id WHERE {public_meeting} \
                    UNION ALL \
-                   SELECT s.display_name AS name, unixepoch(m.started_at) AS t FROM speakers s \
-                     JOIN meetings m ON m.id = s.meeting_id WHERE {public_meeting} AND COALESCE(s.display_name, '') <> '' \
+                   SELECT s.display_name AS name, unixepoch(m.started_at) AS t FROM live_speakers s \
+                     JOIN live_meetings m ON m.id = s.meeting_id WHERE {public_meeting} AND COALESCE(s.display_name, '') <> '' \
                    UNION ALL \
-                   SELECT COALESCE(NULLIF(s.display_name, ''), a.owner) AS name, unixepoch(m.started_at) AS t FROM actions a \
-                     JOIN meetings m ON m.id = a.meeting_id \
-                     LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
+                   SELECT COALESCE(NULLIF(s.display_name, ''), a.owner) AS name, unixepoch(m.started_at) AS t FROM live_actions a \
+                     JOIN live_meetings m ON m.id = a.meeting_id \
+                     LEFT JOIN live_speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
                      WHERE {public_meeting} AND COALESCE(a.owner, '') <> '' \
                  ) ORDER BY t DESC LIMIT 400"
             ))?;

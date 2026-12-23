@@ -306,6 +306,9 @@ pub(crate) fn run_once(inner: &Inner) -> Vec<(String, anyhow::Error)> {
         Ok(n) => purged += n,
         Err(e) => failures.push(("memo trash expiry".to_string(), e)),
     }
+    if let Err(e) = purge_expired_trashed_meetings(inner) {
+        failures.push(("meeting trash expiry".to_string(), e));
+    }
     // The history of a note (#1168): not counted as a purge, the backups keep theirs their own time.
     if let Err(e) = inner.db.purge_expired_memo_versions() {
         failures.push(("note history expiry".to_string(), e));
@@ -360,6 +363,15 @@ fn purge_expired_trashed_memos(inner: &Inner) -> Result<usize> {
         tracing::info!("trash: {n} expired notes permanently deleted");
     }
     Ok(n)
+}
+
+/// Permanently deletes the meetings trashed more than 30 days ago (#1258, D-022), without any
+/// notification.
+fn purge_expired_trashed_meetings(inner: &Inner) -> Result<()> {
+    let age = jiff::SignedDuration::try_from_hours(crate::core::MEETING_TRASH_DAYS * 24);
+    let Some(cutoff) = age.and_then(|age| jiff::ZonedDateTime::now().checked_sub(age).ok()) else { return Ok(()) };
+    inner.purge_trashed_meetings(&khairan_protocol::iso8601(&cutoff))?;
+    Ok(())
 }
 
 /// Deletes the transcript sentences older than the settings' retention; returns how many.

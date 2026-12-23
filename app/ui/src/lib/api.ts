@@ -14,7 +14,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -590,6 +590,14 @@ export const api = {
   /** Address of the meeting's kept audio for the player. */
   meetingAudioUrl: async (id: string) => (await backendPromise).audioUrl(id),
   deleteMeeting: (id: string) => call<null>('delete_meeting', { id }),
+  /** To the meetings' trash for 30 days (#1258). */
+  trashMeeting: (id: string) => call<MeetingDeletion>('trash_meeting', { id }),
+  trashMeetings: (ids: string[]) => call<BulkOutcome<string>>('trash_meetings', { ids }),
+  listTrashedMeetings: (opts?: { limit?: number; offset?: number }) => call<MeetingTrashPage>('list_trashed_meetings', opts ?? {}),
+  restoreMeeting: (id: string) => call<Meeting>('restore_meeting', { id }),
+  restoreMeetings: (ids: string[]) => call<MeetingsRestoration>('restore_meetings', { ids }),
+  permanentlyDeleteMeeting: (id: string) => call<null>('permanently_delete_meeting', { id }),
+  emptyMeetingTrash: () => call<number>('empty_meeting_trash'),
   /** What deleting these meetings would delete and leave out (live, planned…); nothing is deleted. */
   previewDeleteMeetings: (ids: string[]) => call<BulkOutcome<string>>('preview_delete_meetings', { ids }),
   /** Deletes these meetings; those that cannot be are left out, with the reason. */
@@ -877,12 +885,14 @@ export const api = {
   unlinkCalendarSeries: (series: string) => call<null>('unlink_calendar_series', { series }),
   projectBrief: (id: number, meetingId?: string) => call<ProjectBrief>('project_brief', meetingId ? { id, meetingId } : { id }),
   setProjectArchived: (id: number, on: boolean) => call<null>('set_project_archived', { id, on }),
-  deleteProject: (id: number, deleteMeetings = false) => call<null>('delete_project', deleteMeetings ? { id, deleteMeetings } : { id }),
+  deleteProject: (id: number, deleteMeetings = false, trashMeetings = false) =>
+    call<null>('delete_project', deleteMeetings ? { id, deleteMeetings, ...(trashMeetings ? { trashMeetings } : {}) } : { id }),
   /** What deleting these projects would delete and leave out, with their meetings' count; nothing is deleted. */
   previewDeleteProjects: (ids: number[], deleteMeetings: boolean) =>
     call<BulkOutcome<number>>('preview_delete_projects', { ids, deleteMeetings }),
   /** Deletes these projects; their meetings are detached, or deleted with `deleteMeetings`. */
-  deleteProjects: (ids: number[], deleteMeetings: boolean) => call<BulkOutcome<number>>('delete_projects', { ids, deleteMeetings }),
+  deleteProjects: (ids: number[], deleteMeetings: boolean, trashMeetings = false) =>
+    call<BulkOutcome<number>>('delete_projects', { ids, deleteMeetings, ...(trashMeetings ? { trashMeetings } : {}) }),
   addProjectFile: async (id: number, file: File) => {
     checkDocumentSize(file);
     return call<ProjectFile>('add_project_file', { id, name: file.name, data: await fileBase64(file) });

@@ -70,7 +70,7 @@ impl BacklinkScope {
                      UNION ALL SELECT memo_id, {REF} FROM memo_links \
                        WHERE kind IN ('action', 'decision') AND target >= ?1 || '/' AND target < ?1 || '0' \
                      UNION ALL SELECT memo_id, {REF} FROM memo_links \
-                       WHERE kind = 'extract' AND target IN (SELECT CAST(id AS TEXT) FROM extracts WHERE meeting_id = ?1)"
+                       WHERE kind = 'extract' AND target IN (SELECT CAST(id AS TEXT) FROM live_extracts WHERE meeting_id = ?1)"
                 ),
                 vec![Value::Text(id.clone())],
             ),

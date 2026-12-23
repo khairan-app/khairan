@@ -43,13 +43,21 @@ pub(crate) fn set_project_archived(window: tauri::WebviewWindow, st: State<'_, A
 
 /// Deleting the meetings too removes their folders: off the main thread.
 #[tauri::command]
-pub(crate) async fn delete_project(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, delete_meetings: Option<bool>) -> R<()> {
+pub(crate) async fn delete_project(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    delete_meetings: Option<bool>,
+    trash_meetings: Option<bool>,
+) -> R<()> {
     main_window_only(&window)?;
     let core = st.core.clone();
-    tauri::async_runtime::spawn_blocking(move || core.delete_project(id, delete_meetings.unwrap_or(false)))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(er)
+    tauri::async_runtime::spawn_blocking(move || {
+        core.delete_project_with(id, delete_meetings.unwrap_or(false), trash_meetings.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(er)
 }
 
 /// What deleting these projects would delete and leave out; nothing is deleted.
@@ -75,13 +83,16 @@ pub(crate) async fn delete_projects(
     st: State<'_, AppState>,
     ids: Vec<i64>,
     delete_meetings: Option<bool>,
+    trash_meetings: Option<bool>,
 ) -> R<khairan_core::core::BulkOutcome<i64>> {
     main_window_only(&window)?;
     let core = st.core.clone();
-    tauri::async_runtime::spawn_blocking(move || core.delete_projects(&ids, delete_meetings.unwrap_or(false)))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(er)
+    tauri::async_runtime::spawn_blocking(move || {
+        core.delete_projects_with(&ids, delete_meetings.unwrap_or(false), trash_meetings.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(er)
 }
 
 /// Extraction du texte (PDF, classeurs) hors du fil principal.
