@@ -240,6 +240,10 @@ where
     Ok((link, key))
 }
 
+/// Windows does not wake a read when its connection is shut down from another thread: another one starts
+/// this often, and is told at once.
+const LOOK: Duration = Duration::from_millis(250);
+
 /// A TCP connection on which no wait lasts for ever.
 #[derive(Debug)]
 pub(super) struct Socket {
@@ -248,8 +252,9 @@ pub(super) struct Socket {
     idle: Duration,
     /// When all must be over, whatever comes until then.
     until: Option<Instant>,
-    /// The limit the system has at the moment for a read and for a write.
-    set: Duration,
+    /// The limits the system has at the moment for a read and for a write.
+    reads: Duration,
+    writes: Duration,
     /// A wait was too long: nothing more is tried.
     over: bool,
 }
@@ -258,9 +263,9 @@ impl Socket {
     fn new(stream: TcpStream, idle: Duration, until: Instant) -> io::Result<Socket> {
         // A question is one small packet the other side waits for.
         stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(idle))?;
+        stream.set_read_timeout(Some(LOOK))?;
         stream.set_write_timeout(Some(idle))?;
-        Ok(Socket { stream, idle, until: Some(until), set: idle, over: false })
+        Ok(Socket { stream, idle, until: Some(until), reads: LOOK, writes: idle, over: false })
     }
 
     /// Moves the end: to `until`, or none but [`Socket::idle`].
@@ -273,44 +278,70 @@ impl Socket {
         self.stream.shutdown(std::net::Shutdown::Write).unwrap();
     }
 
-    /// Runs `io`, a read or a write, for as long as this connection may still wait.
-    fn wait<T>(&mut self, mut io: impl FnMut(&mut TcpStream) -> io::Result<T>) -> io::Result<T> {
+    /// How long this connection may still wait for what it has already waited for during `waited`.
+    fn left(&mut self, waited: Duration) -> io::Result<Duration> {
+        let idle = self.idle.saturating_sub(waited);
+        let left = self.until.map_or(idle, |until| until.saturating_duration_since(Instant::now()).min(idle));
+        if self.over || left.is_zero() {
+            self.over = true;
+            return Err(io::Error::new(ErrorKind::TimedOut, "l'autre appareil a mis trop de temps à répondre"));
+        }
+        Ok(left)
+    }
+
+    fn send(&mut self, mut io: impl FnMut(&mut TcpStream) -> io::Result<usize>) -> io::Result<usize> {
         loop {
-            let left = self.until.map_or(self.idle, |until| until.saturating_duration_since(Instant::now()).min(self.idle));
-            if self.over || left.is_zero() {
-                self.over = true;
-                return Err(io::Error::new(ErrorKind::TimedOut, "l'autre appareil a mis trop de temps à répondre"));
-            }
-            if left != self.set {
-                // Refused by macOS once the other side is gone: the read or the write says so, and the
-                // limit set before is still there.
-                let set = self.stream.set_read_timeout(Some(left)).and_then(|()| self.stream.set_write_timeout(Some(left)));
-                self.set = if set.is_ok() { left } else { Duration::ZERO };
+            let left = self.left(Duration::ZERO)?;
+            if left != self.writes {
+                self.writes = limit(left, self.stream.set_write_timeout(Some(left)));
             }
             match io(&mut self.stream) {
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                // The first is what Unix says of a limit reached. TLS takes it for « try again ».
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => self.over = true,
+                Err(e) if is_limit(&e) => self.over = true,
                 other => return other,
             }
         }
     }
 }
 
+/// The limit the system has once it was asked for `wanted`. macOS refuses once the other side is gone: the
+/// read or the write says so, and the limit set before is still there.
+fn limit(wanted: Duration, set: io::Result<()>) -> Duration {
+    if set.is_ok() { wanted } else { Duration::ZERO }
+}
+
+/// The time given to a read or a write is over. The first is what Unix says, and TLS would take it for
+/// « try again ».
+fn is_limit(e: &io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+}
+
 impl Read for Socket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.wait(|s| s.read(buf))
+        let started = Instant::now();
+        let mut waited = Duration::ZERO;
+        loop {
+            let left = self.left(waited)?.min(LOOK);
+            if left != self.reads {
+                self.reads = limit(left, self.stream.set_read_timeout(Some(left)));
+            }
+            // Looked at before it is taken: Windows may lose what comes just as a read gives up.
+            match self.stream.peek(&mut [0]).and_then(|_| self.stream.read(buf)) {
+                Err(e) if e.kind() == ErrorKind::Interrupted || is_limit(&e) => waited = started.elapsed(),
+                other => return other,
+            }
+        }
     }
 }
 
 impl Write for Socket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.wait(|s| s.write(buf))
+        self.send(|s| s.write(buf))
     }
 
     /// TLS says why it refuses a connection in one last write, behind all it had left to send.
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
-        self.wait(|s| s.write_vectored(bufs))
+        self.send(|s| s.write_vectored(bufs))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -466,6 +497,22 @@ mod tests {
         let e = accept(far, &server_config(&identity()).unwrap(), IDLE, Instant::now() + Duration::from_millis(60)).unwrap_err();
         assert_eq!(kind(&e), Some(ErrorKind::TimedOut), "{e:#}");
         drops.join().unwrap();
+    }
+
+    #[test]
+    fn a_side_that_takes_its_time_is_waited_for() {
+        let (mut slow, far) = sockets();
+        let mut socket = Socket::new(far, IDLE, soon()).unwrap();
+        let answer = std::thread::spawn(move || {
+            std::thread::sleep(LOOK * 3);
+            slow.write_all(b"here").unwrap();
+        });
+        let mut heard = [0; 4];
+        socket.read_exact(&mut heard).unwrap();
+        assert_eq!(&heard, b"here");
+        answer.join().unwrap();
+        // Then it is gone.
+        assert_eq!(socket.read(&mut heard).unwrap(), 0);
     }
 
     #[test]
