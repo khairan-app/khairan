@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getMeeting: vi.fn(),
   getTranscript: vi.fn(),
   getMeetingContext: vi.fn(),
+  listTrashedMeetings: vi.fn(),
   // What the summary section reads.
   getSettings: async () => ({}),
   listReportTemplates: async () => [],
@@ -75,6 +76,7 @@ beforeEach(() => {
   mocks.getMeeting.mockReset().mockImplementation(async () => detail());
   mocks.getTranscript.mockReset().mockImplementation(async () => []);
   mocks.getMeetingContext.mockReset().mockImplementation(async () => ({ meeting_id: ID, text: '', template: null, files: [] }));
+  mocks.listTrashedMeetings.mockReset().mockImplementation(async () => ({ meetings: [], total: 0 }));
   toasts.list = [];
   projects.list = [];
   projects.loaded = true;
@@ -126,6 +128,28 @@ describe('a meetings event while a meeting is open', () => {
     expect(title()).toBe('Point hebdo Atlas');
     expect(target.querySelector('.empty.full')).toBeNull();
     expect(toasts.list.map((x) => [x.text, x.kind])).toEqual([['base occupée', 'err']]);
+  });
+
+  it('says the meeting is in the trash when it goes there while its page is open', async () => {
+    await open('transcript');
+    mocks.getMeeting.mockImplementation(async () => {
+      throw new Error('réunion introuvable');
+    });
+    mocks.listTrashedMeetings.mockImplementation(async () => ({
+      meetings: [{ ...detail().meeting, deleted_at: '2026-11-25T10:00:00Z' }], total: 1,
+    }));
+
+    await emit('steno://meetings');
+    await emit('steno://meetings');
+
+    expect(target.querySelector('.empty.full h2')?.textContent).toBe('Cette réunion est dans la corbeille');
+    expect(toasts.list).toEqual([]);
+
+    // « Annuler », or a restoration from another window.
+    mocks.getMeeting.mockImplementation(async () => detail());
+    await emit('steno://meetings');
+    expect(title()).toBe('Point hebdo Atlas');
+    expect(target.querySelector('.empty.full')).toBeNull();
   });
 
   it('still shows the error page when the first load fails', async () => {

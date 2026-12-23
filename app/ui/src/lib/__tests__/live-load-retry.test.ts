@@ -172,4 +172,20 @@ describe('live meeting load', () => {
 
     expect(target.textContent).not.toContain(earlier.text);
   });
+
+  it('keeps the announcement of a question answered while the load is in flight', async () => {
+    let answer: (v: Segment[]) => void = () => {};
+    bus.getTranscript.mockImplementationOnce(() => new Promise<Segment[]>((r) => (answer = r)));
+    await mountLive();
+    await settle();
+
+    bus.handlers.get('steno://request')!({ ...request, id: 'req-refused', query: 'Synthetic refused question', status: 'refused' });
+    await settle();
+    const said = () => target.querySelector('[data-request-status]')?.textContent;
+    expect(said()).toBe('Demande refusée : Synthetic refused question');
+
+    answer([earlier]);
+    await settle();
+    expect(said()).toBe('Demande refusée : Synthetic refused question');
+  });
 });

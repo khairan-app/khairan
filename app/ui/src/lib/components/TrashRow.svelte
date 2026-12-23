@@ -51,7 +51,7 @@
   .ttitle { font-size: 14px; font-weight: 600; color: var(--text); }
   .tmeta { flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-meta); color: var(--text-3); }
   .tactions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .danger-text { color: var(--danger); }
+  .danger-text { color: var(--err); }
   .tmeta :global(.pill) {
     display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px;
     border-radius: var(--r-pill); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
