@@ -2,17 +2,20 @@
 //! user is then asked first: a device emptied by mistake does not empty the others.
 
 use super::apply::{Applied, Work};
+use super::notes::body_of;
 use super::objects::{Counters, Mode};
 use super::{OFF, files, ids};
 use crate::db::Db;
-use crate::db::links::MEMO_CONFIDENTIAL;
-use crate::db::memo_files::shas_of_memo;
+use crate::db::embeds::copy_embeds;
+use crate::db::links::{MEMO_CONFIDENTIAL, reindex_links};
+use crate::db::memo_files::{copy_files, shas_of_memo, with_copied_files};
 use crate::db::memo_folders::depth;
+use crate::db::memos::write_body;
 use crate::db::privacy::{Withdrawn, conclude, memo_has_text, memos_withdrawn, remove_project};
 use crate::device_sync::exchange::{LeftOut, also_left_out};
 use crate::device_sync::state::Kind;
 use anyhow::{Context, Result};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 /// Deletions that go without a question, however few things there are.
 const FEW: i64 = 20;
@@ -157,12 +160,42 @@ fn delete_note(w: &mut Work<'_>, id: i64) -> Result<()> {
         .optional()?
         .unwrap_or(false);
     let unread = if readable && memo_has_text(t, id)? { Vec::new() } else { vec![id] };
+    keep_recordings(t, id)?;
     w.out.released.extend(shas_of_memo(t, id)?);
     t.prepare_cached("DELETE FROM memos WHERE id=?1")?.execute([id])?;
     let raised = memos_withdrawn(t, &[], &[id], &unread)?;
     w.out.withdrawn.push(Withdrawn::notes(Vec::new(), vec![id], raised));
     w.out.notes.remove(&id);
     w.out.notes_gone.insert(id);
+    Ok(())
+}
+
+/// The note `id` is about to go. A recording attached to it never left this computer, and whoever deleted
+/// the note never heard of it: a copy of the note keeps it in the trash. The links to the note go on naming
+/// the one that is gone.
+fn keep_recordings(t: &Transaction<'_>, id: i64) -> Result<()> {
+    let files: Vec<(String, String)> = t
+        .prepare_cached("SELECT name, sha256 FROM memo_files WHERE memo_id=?1")?
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if !files.iter().any(|(name, sha256)| crate::memo_files::is_recording(name, sha256)) {
+        return Ok(());
+    }
+    let now = crate::now_iso();
+    t.prepare_cached(&format!(
+        "INSERT INTO memos (title, first_line, excerpt, title_key, project_id, folder_id, confidential, source, created_at, updated_at, deleted_at) \
+         SELECT title, first_line, excerpt, title_key, project_id, folder_id, {MEMO_CONFIDENTIAL}, source, created_at, updated_at, \
+         coalesce(deleted_at, ?2) FROM memos WHERE id=?1"
+    ))?
+    .execute(params![id, now])?;
+    let copy = t.last_insert_rowid();
+    let copied = copy_files(t, id, copy, &now)?;
+    let body = with_copied_files(body_of(t, id)?, &copied);
+    write_body(t, copy, &body)?;
+    reindex_links(t, copy, &body)?;
+    copy_embeds(t, id, copy, &copied)?;
+    t.prepare_cached("INSERT INTO memo_tags (memo_id, tag, tag_key) SELECT ?2, tag, tag_key FROM memo_tags WHERE memo_id=?1")?
+        .execute([id, copy])?;
     Ok(())
 }
 

@@ -13,7 +13,7 @@ use super::{devices, folders, links, notes, projects, waits};
 use crate::db::Db;
 use crate::db::privacy::Withdrawn;
 use crate::device_sync::exchange::LeftOut;
-use crate::device_sync::state::{Kind, ObjectState, Side, TRASHED};
+use crate::device_sync::state::{Field, Kind, ObjectState, Side, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
 use crate::model::MemoVersionReason;
@@ -70,6 +70,8 @@ pub(super) struct Values {
     all: BTreeMap<String, Value>,
     /// Something typed here under the lock is about to be kept in the object: it stays locked.
     pub stays_locked: bool,
+    /// The note is in the trash for the group, and stays out of it here.
+    pub stays_out: bool,
 }
 
 impl Values {
@@ -415,6 +417,8 @@ impl Work<'_> {
         let was_here = known.here;
         values.add_waiting(&known.state);
         values.stays_locked = known.state.has_private() || (known.kind == Kind::Project && lost.iter().any(|other| other.private));
+        // Whoever threw it away had not seen what was typed here under a lock, which only this device has.
+        values.stays_out = known.here && known.state.is_missed_here(known.kind);
         if !values.is_empty() {
             match known.kind {
                 Kind::Device => devices::write(self, &mut known, &values)?,
@@ -446,7 +450,7 @@ impl Work<'_> {
         let now = self.read(known)?.unwrap_or_default().reading();
         let other = known.state.settle(&now, |path| values.get(path).cloned());
         // Public again by another device: what little was given under the lock is told.
-        let mut news = !now.locked && known.state.unlock();
+        let mut news = known.state.opened(now.locked);
         if other {
             let mut stamp = None;
             let counters = &mut *self.counters;
@@ -533,7 +537,7 @@ impl Work<'_> {
 
 /// An object that is not here, as it was received: its values wait.
 fn waiting_object(known: &Known) -> Object {
-    let field = |f: &crate::device_sync::state::Field| FieldValue { s: f.s, v: f.v.clone().unwrap_or_default(), b: f.b.clone() };
+    let field = |f: &Field| FieldValue { s: f.s, v: f.v.clone().unwrap_or_default(), b: f.b.clone(), o: f.o.clone() };
     Object {
         k: known.kind,
         u: known.uid.clone(),

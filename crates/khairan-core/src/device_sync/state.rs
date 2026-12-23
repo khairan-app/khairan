@@ -4,7 +4,7 @@
 //! later one stays. Merging does not depend on the order, the way or the number of times things
 //! arrive: devices that have seen the same changes hold the same objects.
 
-use super::stamp::{DeviceId, Seen, Stamp};
+use super::stamp::{DeviceId, Seen, SeenValue, SeenValues, Stamp};
 use super::value::Digest;
 use super::wire::{Header, Mark, Object, Want};
 use serde::{Deserialize, Serialize};
@@ -121,10 +121,13 @@ pub(crate) struct Field {
     /// Given here while the object was locked: not announced until the user unlocks it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub p: bool,
-    /// What whoever gave the value had seen. Of a text ([`Kind::is_text`]): the texts it was written
-    /// from, itself included. Of [`TRASHED`]: the values the object was thrown away with.
+    /// Of a text ([`Kind::is_text`]): the texts it was written from, itself included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub b: Option<Seen>,
+    /// Of [`TRASHED`]: what the user would miss of the object ([`Kind::is_missed`]), as it was when it was
+    /// thrown away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub o: Option<SeenValues>,
     /// The device whose files of the online space hold this value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub c: Option<DeviceId>,
@@ -132,7 +135,7 @@ pub(crate) struct Field {
 
 impl Field {
     fn new(s: Stamp, h: Digest) -> Field {
-        Field { s, h, l: None, v: None, x: false, p: false, b: None, c: None }
+        Field { s, h, l: None, v: None, x: false, p: false, b: None, o: None, c: None }
     }
 
     /// The texts this one was written from, itself included.
@@ -141,13 +144,18 @@ impl Field {
         seen.add(self.s);
         seen
     }
+
+    /// The value, for whoever deletes the object or throws it away with it.
+    fn seen(&self) -> SeenValue {
+        if self.b.is_some() { SeenValue::Text(self.known()) } else { SeenValue::Value(self.s) }
+    }
 }
 
-/// An object deleted for good, and the changes whoever deleted it had seen.
+/// An object deleted for good, and the values whoever deleted it had seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Tombstone {
     pub s: Stamp,
-    pub seen: Seen,
+    pub seen: SeenValues,
 }
 
 /// Why a text that does not stay is not simply an earlier one of the text that does.
@@ -211,6 +219,10 @@ pub(crate) struct ObjectState {
     pub d: Option<Tombstone>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub f: BTreeMap<String, Field>,
+    /// Held back: it was locked when it was last read or told. Another device may have gone past what
+    /// was given before, without reading it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub w: bool,
 }
 
 impl ObjectState {
@@ -219,9 +231,10 @@ impl ObjectState {
         self.d.is_none() && self.f.is_empty()
     }
 
-    /// Deleted, with no change its author had not seen: such a change brings the object back.
+    /// Deleted, with no change its author had not seen: such a change brings the object back. What is
+    /// kept apart does not count: nobody else hears of it.
     pub(crate) fn is_dead(&self) -> bool {
-        self.d.as_ref().is_some_and(|d| self.f.values().all(|f| d.seen.covers(f.s)))
+        self.d.as_ref().is_some_and(|d| self.f.iter().all(|(path, f)| f.x || d.seen.covers(path, f.s)))
     }
 
     /// Whether a value is not what the tables hold: to be tried again when what it waits for changes.
@@ -239,7 +252,7 @@ impl ObjectState {
     /// instant `stamp` gives for its path. Whether there is something to announce.
     pub(crate) fn notice(&mut self, k: Kind, read: &Reading, mut stamp: impl FnMut(&str) -> Stamp) -> bool {
         let mut given = Vec::new();
-        let mut changed = !read.locked && self.unlock();
+        let mut changed = self.opened(read.locked);
         let paths: BTreeSet<String> = self.f.keys().chain(read.values.keys()).cloned().collect();
         for path in paths {
             let now = read.of(&path);
@@ -316,19 +329,25 @@ impl ObjectState {
             let p = stays_private(&path, locked);
             self.f.insert(path, Field { b, p, ..Field::new(s, h) });
         }
-        // The values given at the same time included, but not its own stamp: of what was there before the
-        // sync, every device gives its own under the same name.
+        // The values given at the same time included.
         if thrown_away {
-            let seen = Seen::of(self.f.iter().filter(|(path, _)| *path != TRASHED).map(|(_, f)| f.s));
+            let with = self.missed_values(k);
             if let Some(f) = self.f.get_mut(TRASHED) {
-                f.b = Some(seen);
+                f.o = Some(with);
             }
         }
     }
 
-    /// The user unlocked the object here: what was given under the lock is announced. Whether there was
-    /// anything.
-    pub(crate) fn unlock(&mut self) -> bool {
+    /// The object was read, `locked` or not. Whether that opened it: the user unlocked it here, or
+    /// another device did. What was given under the lock is announced from now on, with what was given
+    /// before it.
+    pub(crate) fn opened(&mut self, locked: bool) -> bool {
+        let held_back = std::mem::replace(&mut self.w, locked);
+        !locked && (self.unlock() | held_back)
+    }
+
+    /// What was given under a lock is no longer private. Whether there was anything.
+    fn unlock(&mut self) -> bool {
         self.f.values_mut().fold(false, |any, f| std::mem::take(&mut f.p) | any)
     }
 
@@ -338,11 +357,28 @@ impl ObjectState {
         self.f.iter().any(|(path, f)| f.p && path != UPDATED)
     }
 
+    /// What the user would miss of the object, as it is.
+    fn missed_values(&self, k: Kind) -> SeenValues {
+        self.f.iter().filter(|(path, f)| k.is_missed(path) && !f.h.is_none()).map(|(path, f)| (path.clone(), f.seen())).collect()
+    }
+
     /// Whether the object is in the trash while whoever put it there had not seen what is written in
     /// it: it is to be taken out.
     pub(crate) fn is_missed(&self, k: Kind) -> bool {
-        let Some(seen) = self.f.get(TRASHED).filter(|f| !f.h.is_none()).and_then(|f| f.b.as_ref()) else { return false };
-        self.f.iter().any(|(path, f)| k.is_missed(path) && !f.h.is_none() && !seen.covers(f.s))
+        self.lost_in_the_trash(k).any(|f| !f.p)
+    }
+
+    /// The same, what was typed here under a lock included: only this device has it, where the object
+    /// stays out of the trash.
+    pub(crate) fn is_missed_here(&self, k: Kind) -> bool {
+        self.lost_in_the_trash(k).next().is_some()
+    }
+
+    /// What the user would miss of the object, that whoever put it in the trash had not seen.
+    fn lost_in_the_trash(&self, k: Kind) -> impl Iterator<Item = &Field> {
+        let with = self.f.get(TRASHED).filter(|f| !f.h.is_none()).and_then(|f| f.o.as_ref());
+        let lost = move |(path, f): &(&String, &Field)| k.is_missed(path) && !f.h.is_none() && with.is_some_and(|w| !w.covers(path, f.s));
+        self.f.iter().filter(lost).map(|(_, f)| f)
     }
 
     /// Every value given again here at `s`: what brings an object deleted elsewhere back.
@@ -354,20 +390,19 @@ impl ObjectState {
                 f.b.get_or_insert_default().add(s);
             }
         }
-        let seen = Seen::of([s]);
-        if let Some(f) = self.f.get_mut(TRASHED).filter(|f| f.b.is_some()) {
-            f.b.get_or_insert_default().join(&seen);
+        let now = self.missed_values(k);
+        if let Some(with) = self.f.get_mut(TRASHED).and_then(|f| f.o.as_mut()) {
+            with.join(&now);
         }
     }
 
     /// The object was deleted for good here at `s`, everything known of it having been seen.
     pub(crate) fn bury(&mut self, s: Stamp) {
         let mut seen = self.d.take().map(|d| d.seen).unwrap_or_default();
-        for f in self.f.values() {
-            seen.add(f.s);
+        for (path, f) in &self.f {
+            seen.add(path, &f.seen());
         }
-        self.d = Some(Tombstone { s, seen });
-        self.f.clear();
+        *self = ObjectState { d: Some(Tombstone { s, seen }), ..Default::default() };
     }
 
     /// Merges what another device knows of the object into this.
@@ -377,9 +412,12 @@ impl ObjectState {
         let mut done = Absorbed { changed: news, ..Default::default() };
         for (path, t) in &theirs.f {
             let text = theirs.k.is_text(path);
-            let mut new = Field { b: t.b.clone(), ..Field::new(t.s, Digest::of(&t.v)) };
+            let mut new = Field::new(t.s, Digest::of(&t.v));
             if text {
+                new.b.clone_from(&t.b);
                 new.b = Some(new.known());
+            } else if path == TRASHED {
+                new.o.clone_from(&t.o);
             }
             let Some(mine) = self.f.get_mut(path) else {
                 self.f.insert(path.clone(), new);
@@ -406,9 +444,7 @@ impl ObjectState {
                 mine.s = new.s;
                 mine.c = None;
                 mine.p = false;
-                if !text {
-                    mine.b = new.b;
-                }
+                mine.o = new.o;
                 continue;
             }
             if mine.x {
@@ -444,18 +480,19 @@ impl ObjectState {
 
     /// Whether `theirs` tells of a deletion this device has not heard of whole.
     pub(crate) fn lacks_deletion(&self, theirs: &Header) -> bool {
-        let mut mine = ObjectState { d: self.d.clone(), f: BTreeMap::new() };
+        let mut mine = ObjectState { d: self.d.clone(), ..Default::default() };
         theirs.d.as_ref().is_some_and(|d| mine.join_tombstone(d))
     }
 
     /// What to ask of the device that announces `theirs`: the paths whose value is later there, none
     /// for a deletion alone; `None` when it holds nothing new.
     pub(crate) fn wants(&self, theirs: &Header) -> Option<Want> {
-        let mut merged = ObjectState { d: self.d.clone(), f: BTreeMap::new() };
+        let mut merged = ObjectState { d: self.d.clone(), ..Default::default() };
         let news = theirs.d.as_ref().is_some_and(|d| merged.join_tombstone(d));
         let dead = merged.d.as_ref().is_some_and(|d| {
-            let mut stamps = self.f.values().map(|f| f.s).chain(theirs.f.values().map(|m| m.s));
-            stamps.all(|s| d.seen.covers(s))
+            let mine = self.f.iter().filter(|(_, f)| !f.x).map(|(path, f)| (path, f.s));
+            let mut all = mine.chain(theirs.f.iter().map(|(path, mark)| (path, mark.s)));
+            all.all(|(path, s)| d.seen.covers(path, s))
         });
         let newer = |path: &str, mark: &Mark| self.f.get(path).is_none_or(|mine| !mine.x && *mark > Mark::of(mine.s, &mine.h));
         let p: Vec<String> = if dead { Vec::new() } else { theirs.f.iter().filter(|(p, m)| newer(p, m)).map(|(p, _)| p.clone()).collect() };

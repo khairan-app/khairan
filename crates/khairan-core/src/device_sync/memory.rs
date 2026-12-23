@@ -197,7 +197,7 @@ impl Engine for Memory {
                 o.d = h.state.d.clone();
                 for p in &w.p {
                     if let (Some(f), Some(v)) = (h.state.f.get(p), h.values.get(p)) {
-                        o.f.insert(p.clone(), FieldValue { s: f.s, v: v.clone(), b: f.b.clone() });
+                        o.f.insert(p.clone(), FieldValue { s: f.s, v: v.clone(), b: f.b.clone(), o: f.o.clone() });
                     }
                 }
             }

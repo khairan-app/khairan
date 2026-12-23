@@ -175,13 +175,13 @@ fn the_trash_and_a_deletion_for_good_are_told() {
     assert_eq!(news(&db, |db| ignore(db.trash_memo(n).unwrap())), 1);
     let trashed = note_state(&db, n);
     // It says what it was thrown away with.
-    let seen = trashed.state.f["trashed"].b.clone().unwrap();
-    assert!(seen.covers(trashed.state.f["body"].s) && !trashed.state.is_missed(Kind::Note));
+    let with = trashed.state.f["trashed"].o.clone().unwrap();
+    assert!(with.covers("body", trashed.state.f["body"].s) && !trashed.state.is_missed(Kind::Note));
     let uid = trashed.uid.clone();
     assert_eq!(news(&db, |db| [n, never].into_iter().for_each(|id| ignore(db.delete_memo(id).unwrap()))), 1);
     let gone = db.with(|c| Ok(objects::by_uid(c, Kind::Note, &uid).unwrap())).unwrap().unwrap();
     assert!(gone.state.is_dead() && gone.state.f.is_empty() && !gone.here && !gone.gone);
-    assert!(gone.state.d.unwrap().seen.covers(trashed.state.f["trashed"].s));
+    assert!(gone.state.d.unwrap().seen.covers("trashed", trashed.state.f["trashed"].s));
     assert_eq!(news(&db, |_| ()), 0);
 }
 
@@ -219,8 +219,9 @@ fn a_project_is_told_with_its_documents_its_status_and_its_folders() {
     assert_eq!(news(&db, |db| db.update_project(p, "Hublot", Some("Autre"), None, Some("fr")).unwrap()), 0);
     assert_eq!(news(&db, |db| ignore(db.rename_memo_folder(top, "Romans").unwrap())), 0);
     assert!(known(&db, Kind::Folder, top).unwrap().state.has_private());
-    // Public again: what changed under the lock is told.
-    assert_eq!(news(&db, |db| ignore(db.set_project_settings(p, &ProjectSettings::default()).unwrap())), 2);
+    // Public again: what changed under the lock is told, and the other folder too, which a device may have
+    // gone past meanwhile.
+    assert_eq!(news(&db, |db| ignore(db.set_project_settings(p, &ProjectSettings::default()).unwrap())), 3);
     let open = known(&db, Kind::Project, p).unwrap();
     assert!(open.state.f["name"].s > locked.state.f["name"].s);
     assert!(!known(&db, Kind::Folder, top).unwrap().state.has_private());
