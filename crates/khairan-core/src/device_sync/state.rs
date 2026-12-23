@@ -158,6 +158,14 @@ pub(crate) struct Tombstone {
     pub seen: SeenValues,
 }
 
+impl Tombstone {
+    /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had seen it, or
+    /// nothing says when it was given.
+    fn covers(&self, path: &str, s: Stamp) -> bool {
+        s.clock == 0 || self.seen.covers(path, s)
+    }
+}
+
 /// Why a text that does not stay is not simply an earlier one of the text that does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {
@@ -234,7 +242,7 @@ impl ObjectState {
     /// Deleted, with no change its author had not seen: such a change brings the object back. What is
     /// kept apart does not count: nobody else hears of it.
     pub(crate) fn is_dead(&self) -> bool {
-        self.d.as_ref().is_some_and(|d| self.f.iter().all(|(path, f)| f.x || d.seen.covers(path, f.s)))
+        self.d.as_ref().is_some_and(|d| self.f.iter().all(|(path, f)| f.x || d.covers(path, f.s)))
     }
 
     /// Whether a value is not what the tables hold: to be tried again when what it waits for changes.
@@ -492,7 +500,7 @@ impl ObjectState {
         let dead = merged.d.as_ref().is_some_and(|d| {
             let mine = self.f.iter().filter(|(_, f)| !f.x).map(|(path, f)| (path, f.s));
             let mut all = mine.chain(theirs.f.iter().map(|(path, mark)| (path, mark.s)));
-            all.all(|(path, s)| d.seen.covers(path, s))
+            all.all(|(path, s)| d.covers(path, s))
         });
         let newer = |path: &str, mark: &Mark| self.f.get(path).is_none_or(|mine| !mine.x && *mark > Mark::of(mine.s, &mine.h));
         let p: Vec<String> = if dead { Vec::new() } else { theirs.f.iter().filter(|(p, m)| newer(p, m)).map(|(p, _)| p.clone()).collect() };

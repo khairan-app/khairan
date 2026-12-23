@@ -70,7 +70,7 @@ pub(super) fn recognize(c: &Connection, path: &Path) -> rusqlite::Result<()> {
 /// is asked about, and what is written from the instant `since` on is another writer's.
 fn put_back(t: &Connection, since: i64) -> rusqlite::Result<()> {
     t.execute(
-        "UPDATE sync_state SET epoch=?1, mode=CASE mode WHEN 'joining' THEN mode ELSE 'restored' END, former=writer, writer=?2, since=?3",
+        "UPDATE sync_state SET epoch=?1, mode=CASE WHEN mode IN ('joining', 'matching') THEN 'joining' ELSE 'restored' END, former=writer, writer=?2, since=?3",
         params![super::new_epoch(), DeviceId::random().to_string(), since],
     )?;
     t.execute("UPDATE sync_peers SET told=0", [])?;
