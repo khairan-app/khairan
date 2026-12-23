@@ -7,7 +7,7 @@
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
   import { confirmDialog, selectDialog, toast, toastError } from '../lib/ui.svelte';
-  import { memoMenu } from '../lib/memoActions';
+  import { memoMenu, openNoteId } from '../lib/memoActions';
   import { openContextMenu } from '../lib/contextMenu.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import Menu from '../lib/components/Menu.svelte';
@@ -320,7 +320,8 @@
       toastError(e);
     }
     endSelection();
-    if (selectedId !== null && ids.includes(selectedId)) navigate('/notes');
+    const open = openNoteId();
+    if (open !== null && ids.includes(open)) navigate('/notes');
     void loadTrashCount();
     if (trashed) toast(tn(trashed, '{n} note déplacée dans la corbeille.', '{n} notes déplacées dans la corbeille.'), 'ok');
     if (removed) toast(tn(removed, '{n} note vide supprimée.', '{n} notes vides supprimées.'));

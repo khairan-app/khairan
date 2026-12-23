@@ -10,7 +10,7 @@ import { folderKey, placeOf, placeOptions, rootKey } from './memoFolders';
 import { memoFolders } from './memoFolders.svelte';
 import { memoListLabel } from './memos';
 import { projects } from './projects.svelte';
-import { navigate, router } from './router.svelte';
+import { navigate, parseHash } from './router.svelte';
 import type { MemoSummary } from './types';
 import { promptDialog, selectDialog, toastError } from './ui.svelte';
 
@@ -72,11 +72,20 @@ async function move(m: MemoSummary) {
   }
 }
 
+/**
+ * The note the address opens. A link just clicked changes it before the route follows (on
+ * `hashchange`): a deletion answered in between must not close what the user has just opened.
+ */
+export function openNoteId(): number | null {
+  const [section, id] = parseHash(location.hash).parts;
+  return section === 'notes' && /^\d+$/.test(id ?? '') ? Number(id) : null;
+}
+
 async function trash(m: MemoSummary, onTrashChange?: () => void) {
   try {
     const outcome = await api.deleteMemo(m.id);
     // The note shown has gone.
-    if (router.route.parts[0] === 'notes' && router.route.parts[1] === String(m.id)) navigate('/notes');
+    if (openNoteId() === m.id) navigate('/notes');
     onTrashChange?.();
     announceMemoDeletion(outcome, () => {
       void api
