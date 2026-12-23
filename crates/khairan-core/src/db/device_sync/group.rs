@@ -67,7 +67,9 @@ impl Db {
             })?
             .collect()
         })?;
-        rows.into_iter().map(|(id, row)| Ok(DeviceRow { id: DeviceId::parse(&id).context("sync_devices.id")?, ..row })).collect()
+        rows.into_iter()
+            .map(|(id, row)| Ok(DeviceRow { id: DeviceId::parse(&id).context("identifiant d'appareil illisible")?, ..row }))
+            .collect()
     }
 
     /// `d` is in the group from now on, or again: the other devices hear of it from this one.

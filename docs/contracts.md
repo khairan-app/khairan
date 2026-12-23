@@ -4054,8 +4054,8 @@ comes from the code that linked the two, or from the `device` objects.
   1, a message in JSON; 2, the same deflated; 3, the content of an attachment.
 - **An exchange.** The one that opens the connection says `hello` `{"format": 1, "read": place}`, hears the
   other's, asks `changes`, `values` and `file` until it has read everything, and says `turn`; the other asks
-  the same questions on the same connection, then says `bye`. `refused` `{"why"}` (`unknown`, `code`,
-  `format`, `failed`) ends it. A device that could not save something it received goes on all the same: the
+  the same questions on the same connection, then says `bye`. `refused` `{"why"}` (`unknown`, `removed`:
+  the user took the device out of the group, `code`, `format`, `failed`) ends it. A device that could not save something it received goes on all the same: the
   other still has its turn.
 - **Joining.** `pair` `{"format", "secret", "name", "type", "port"?, "addresses"?}`, answered with
   `welcome` `{"id", "key"}`: the group. 4 KB at most are read from a device that is not in it.

@@ -22,6 +22,7 @@ impl From<Refused> for DirectError {
     fn from(why: Refused) -> DirectError {
         match why {
             Refused::Unknown => DirectError::NotInGroup,
+            Refused::Removed => DirectError::Removed,
             Refused::Code => DirectError::CodeGone,
             Refused::Format { format } => DirectError::Version { newer: format > FORMAT },
             Refused::Failed => DirectError::OtherFailed,

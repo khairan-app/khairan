@@ -102,8 +102,10 @@ fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Address>, D::Error> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "why", rename_all = "snake_case")]
 pub(super) enum Refused {
-    /// The device is not in the group, or not any more.
+    /// The device is not in the group.
     Unknown,
+    /// It is not any more.
+    Removed,
     /// The secret is not the one of the code on show, if there is one.
     Code,
     /// The messages of the device are not those of this one.
@@ -374,6 +376,7 @@ mod tests {
         assert_eq!(refused(r#"{"why": "format", "format": 2}"#), Refused::Format { format: 2 });
         assert_eq!(refused(r#"{"why": "tired", "until": "Monday"}"#), Refused::Failed);
         assert_eq!(serde_json::to_string(&Refused::Unknown).unwrap(), r#"{"why":"unknown"}"#);
+        assert_eq!(refused(r#"{"why": "removed"}"#), Refused::Removed);
     }
 
     #[test]

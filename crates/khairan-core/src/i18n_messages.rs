@@ -361,10 +361,8 @@ static TABLE: &[(&str, &str)] = &[
         "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale.",
         "The other device does not answer. Check that it is turned on, that Khairan is open on it, and that both are on the same network or on Tailscale.",
     ),
-    (
-        "L'autre appareil ne reconnaît pas celui-ci : il l'a retiré, ou ne le connaît pas encore.",
-        "The other device does not recognize this one: it removed it, or does not know it yet.",
-    ),
+    ("L'autre appareil ne connaît pas encore celui-ci.", "The other device does not know this one yet."),
+    ("Cet ordinateur a été retiré du groupe depuis un autre appareil.", "This computer was taken out of the group from another device."),
     (
         "L'autre appareil a une version plus récente de Khairan. Mettez à jour celui-ci.",
         "The other device has a newer version of Khairan. Update this one.",
@@ -375,6 +373,7 @@ static TABLE: &[(&str, &str)] = &[
     ),
     ("L'autre appareil a rencontré une erreur.", "The other device ran into an error."),
     ("la clé est endommagée", "the key is damaged"),
+    ("identifiant d'appareil illisible", "unreadable device id"),
     ("la clé de cet appareil n'a pas de partie publique", "this device's key has no public part"),
     ("aucun port n'a pu être ouvert pour les autres appareils", "no port could be opened for the other devices"),
     ("aucun QR code ne peut contenir {} octets : {}", "no QR code can hold {} bytes: {}"),
