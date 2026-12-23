@@ -205,7 +205,7 @@
       <p class="muted small">{t('Transcriptions, comptes rendus, notes et extraits de toutes vos réunions.')}</p>
     </header>
     <form class="bar row" onsubmit={(e) => { e.preventDefault(); run(); }}>
-      <label class="searchbox grow">
+      <label class="searchbox">
         <Icon name="search" size={17} />
         <input
           bind:this={input}
@@ -321,10 +321,12 @@
   .page { height: 100%; }
   .inner { max-width: 860px; padding: 32px 40px 56px; }
   .head { display: flex; flex-direction: column; gap: 4px; }
-  /* In a narrow window the filters go under the field, which keeps room for what is typed. */
+  /* The field has its own row, for what is typed; the filters and the button go under it (#1286). */
   .bar { gap: 10px; margin: 18px 0 22px; flex-wrap: wrap; }
+  /* The last one (the button, or what greys it out) stays on the right. */
+  .bar > :global(:last-child) { margin-left: auto; }
   .searchbox {
-    flex-basis: 220px;
+    flex-basis: 100%;
     display: flex;
     align-items: center;
     gap: 10px;
