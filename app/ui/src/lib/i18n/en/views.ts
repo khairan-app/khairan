@@ -982,5 +982,6 @@ const en: Record<string, string> = {
   'Note associée à la réunion.': 'Note attached to the meeting.',
   'Aucune réunion à venir : prévoyez-en une dans Réunions, puis associez-lui cette note.':
     'No upcoming meeting: plan one in Meetings, then attach this note to it.',
+  'L’appel est terminé. Khairan écoute toujours.': 'The call has ended. Khairan is still listening.',
 };
 export default en;

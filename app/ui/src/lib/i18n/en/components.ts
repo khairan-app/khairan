@@ -879,5 +879,6 @@ const en: Record<string, string> = {
   '{n} fichiers en erreur': '{n} files with an error',
   '{n} note confidentielle non écrite': '{n} confidential note not written',
   '{n} notes confidentielles non écrites': '{n} confidential notes not written',
+  'Appel terminé': 'Call ended',
 };
 export default en;

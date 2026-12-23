@@ -270,6 +270,7 @@ impl Session {
             self.calls.retain(|(a, _)| a != app);
         }
         self.publish_call_state();
+        self.update_call_end(Instant::now());
         match &self.meeting {
             Some(m) if active && m.call_app.as_deref() == Some(app) => {
                 // Le titre de la fenêtre d'appel remplace un titre déduit (jamais celui saisi).
@@ -462,6 +463,7 @@ impl Session {
         {
             tracing::error!("fin de réunion : {e:#}");
         }
+        self.update_call_end(now);
         self.expire_calendar_request(now);
         self.check_dictation_cap(now);
         if self.restart_at.map(|t| now >= t).unwrap_or(false) && self.sidecar.is_none() {

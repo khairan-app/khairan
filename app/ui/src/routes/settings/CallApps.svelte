@@ -72,6 +72,13 @@
     </span>
     <input class="switch" type="checkbox" role="switch" bind:checked={settings.audio.auto_detect_calls} />
   </label>
+  <label class="arow">
+    <span class="grow">
+      <span class="an">{t('Signaler la fin d’un appel pendant l’écoute')}</span>
+      <span class="sub small faint">{t('Une notification, et le même message dans Khairan : l’écoute continue jusqu’à votre arrêt.')}</span>
+    </span>
+    <input class="switch" type="checkbox" role="switch" bind:checked={settings.audio.call_end_notice} />
+  </label>
 
   {#each settings.audio.call_apps as app (app.id)}
     <div class="arow app" class:off={!app.enabled} data-app={app.id}>

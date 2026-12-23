@@ -663,7 +663,21 @@ it. How the core reads the sidecar's lines and log
   The core **never** infers a start from it: it updates `LiveState.call` and, if
   `audio.auto_detect_calls`, sends a notification (« Appel Slack détecté… », "Slack call
   detected…").
-- The end of the call (`call` with `active: false`) does not stop listening.
+- The end of the call (`call` with `active: false`) does not stop listening. When the meeting
+  was started from that call (`Meeting.call_app`, not in person), `audio.call_end_notice` is on
+  and listening is not paused, the core gives **one** notice per call, once the call has stayed
+  over for 30 s (a dropped connection or a change of room that comes back within it cancels it):
+  a notification « L’appel est terminé. Khairan écoute toujours. » (title; the meeting's title as
+  body) with a « Arrêter l’écoute » button on macOS, and `LiveState.call_ended` until the user
+  stops listening, closes the message (`dismiss_call_end_notice`), the call comes back or the
+  meeting ends. While listening is paused the message is hidden (`call_ended` false) and is shown
+  again on resume if the user did not close it, with no second notice. Turning the setting off
+  removes the message; turned on again for the same call, it gives no new notice. The
+  notification's button stops listening only while its notice is the current one
+  (`CoreEvent::CallEndNotify` carries its number): when it does not stop (a late click, or a
+  failure), Khairan opens on the Live screen instead. A click on the body opens the Live screen;
+  a click on the button of an ordinary notification opens its route. The decision is pure
+  (`live/call_end.rs`), tested on a controlled clock. #1291.
 
 #### Recording import (`transcribe_file`)
 
@@ -1014,6 +1028,7 @@ Structure (default values):
   },
   "audio": {
     "auto_detect_calls": true,
+    "call_end_notice": true,
     "input_device": null,
     "input_device_name": null,
     "call_apps": [
@@ -1093,6 +1108,9 @@ Structure (default values):
   microphone); `audio.input_device_name`: its name when it was chosen (shown if it is unplugged).
 - `audio.auto_detect_calls` (former name accepted: `auto_detect_teams`): offer (notification)
   to start listening when a call starts in a watched app.
+- `audio.call_end_notice` (default `true`; absent from older files, which then get it on): tell
+  the user, once per call, that the call the meeting started from has ended while listening goes
+  on (§2, `call`). Never for an in-person meeting.
 - `audio.call_apps`: watched video-call apps. The user can add some (free lowercase id, name,
   bundle prefixes). Platform-specific defaults: on Linux, executable names and Flatpak ids
   (`teams-for-linux`, `slack`, `com.slack.Slack`, `zoom`, `us.zoom.Zoom`, `webex`, `discord`,
@@ -1645,6 +1663,9 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   sidecar: "running" | "starting" | "stopped" | "missing" | "error"; last_error: string | null;
   pending_requests: number;
   call: { active: boolean; app: string | null; app_name: string | null; title: string | null };
+  /* the call the meeting started from has ended and listening goes on (#1291): the message is shown
+     on the Live screen and the island until the user stops, closes it, or the call comes back */
+  call_ended: boolean;
   keep_audio: boolean /* the meeting being listened to keeps its audio once it ends (D-004): shown while on */ };
 type AgentInfo = { id: string; name: string; support: "supported" | "experimental" | "generic";
   installed: boolean; version: string | null; error: string | null;
@@ -1776,6 +1797,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `live_state` | — | `LiveState` |
 | `start_meeting` | `title?: string, inPerson?: boolean, projectId?: number` (`projectId`: the meeting goes in that project; refused for an archived project; without a title: the current call's title if there is one; the sound captured is that app's. `inPerson`: in-person meeting, the Mac's microphone only, `call_app = "room"`, sentences labelled « Salle » ("Room"), then speakers identified at the end of the meeting from `me.wav`. A stand-alone dictation still recording is stopped first, its words transcribed into its note as with `stop_dictation`, so the meeting never records them) | `Meeting` |
 | `stop_meeting` | — | `null` (once the meeting is ended: `LiveState.state` goes `processing` while the sidecar drains, then `idle`) |
+| `dismiss_call_end_notice` | — | `null`: closes the « L’appel est terminé » message (`LiveState.call_ended` false) without stopping listening; its notification's button still works. Also allowed from `island` (#1291) |
 | `set_aside` | `on: boolean` (no effect outside a meeting; a meeting always starts out of aside) | `null` |
 | `set_live_confidential` | `on: boolean` | `null` |
 | `dictation_state` | — | `DictationStatus` (#1083): current or last voice dictation state (`idle \| recording \| transcribing \| done \| empty \| error`). Also allowed from `island` (with `text` stripped to `null` for non-main windows) |

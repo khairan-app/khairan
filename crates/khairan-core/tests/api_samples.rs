@@ -1507,6 +1507,7 @@ fn samples() -> Value {
             app_name: full.then(|| "Teams".into()),
             title: full.then(|| "Point Nova".into()),
         },
+        call_ended: full,
         keep_audio: full,
         ..LiveState::default()
     };

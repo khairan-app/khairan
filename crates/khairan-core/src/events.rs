@@ -31,6 +31,10 @@ pub struct LiveState {
     pub pending_requests: i64,
     /// Appel détecté (l'écoute ne démarre jamais toute seule).
     pub call: CallState,
+    /// The call the meeting started from has ended and listening goes on: the message « L’appel est
+    /// terminé. Khairan écoute toujours. » stays on the Live screen and the island until the user
+    /// stops listening or closes it (#1291).
+    pub call_ended: bool,
     /// The meeting being listened to keeps its audio once it ends (D-004): shown while on.
     pub keep_audio: bool,
 }
@@ -47,6 +51,7 @@ impl Default for LiveState {
             last_error: None,
             pending_requests: 0,
             call: CallState::default(),
+            call_ended: false,
             keep_audio: false,
         }
     }
@@ -186,6 +191,13 @@ pub enum CoreEvent {
         body: String,
         route: Option<String>,
     },
+    /// The call the meeting started from ended while listening goes on (#1291): a notification
+    /// with a « Arrêter l’écoute » button, which stops listening only for the notice `notice`.
+    CallEndNotify {
+        notice: u64,
+        title: String,
+        body: String,
+    },
     /// Une commande vocale vient d'être détectée. `played` : le sidecar a déjà joué le signal
     /// (sinon l'app peut le jouer elle-même).
     CommandDetected {
@@ -234,7 +246,9 @@ impl CoreEvent {
             CoreEvent::RecordingImport(r) => ("steno://recording-import", serde_json::to_value(r).ok()?),
             CoreEvent::Notes { meeting_id } => ("steno://notes", serde_json::json!({ "meeting_id": meeting_id })),
             CoreEvent::MemoSync(l) => ("steno://memo-sync", serde_json::to_value(l).ok()?),
-            CoreEvent::Notify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => return None,
+            CoreEvent::Notify { .. } | CoreEvent::CallEndNotify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => {
+                return None;
+            }
         })
     }
 }

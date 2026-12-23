@@ -381,6 +381,8 @@ export const api = {
   startMeeting: (title?: string, inPerson = false, projectId?: number | null) =>
     call<Meeting>('start_meeting', startMeetingArgs(title, inPerson, projectId)),
   stopMeeting: () => call<null>('stop_meeting'),
+  /** Closes the « L’appel est terminé » message: listening goes on (#1291). */
+  dismissCallEndNotice: () => call<null>('dismiss_call_end_notice'),
   /** The meeting whose window after a stop is to be shown, once. */
   takeStopPrompt: () => call<string | null>('take_stop_prompt'),
   /** Listens to a stopped meeting again, while `MeetingContext.resumable_until` allows it. */

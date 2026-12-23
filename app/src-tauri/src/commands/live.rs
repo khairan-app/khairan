@@ -26,6 +26,12 @@ pub(crate) async fn stop_meeting(st: State<'_, AppState>) -> R<()> {
     st.core.stop_meeting().await.map_err(er)
 }
 
+/// Closes the call-end message on the Live screen and the island: listening goes on (#1291).
+#[tauri::command]
+pub(crate) async fn dismiss_call_end_notice(st: State<'_, AppState>) -> R<()> {
+    st.core.dismiss_call_end_notice().await.map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn take_stop_prompt(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<Option<String>> {
     main_window_only(&window)?;

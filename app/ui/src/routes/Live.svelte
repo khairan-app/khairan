@@ -325,6 +325,14 @@
       busy = false;
     }
   }
+  /** Closes the « L’appel est terminé » message: listening goes on (#1291). */
+  async function dismissCallEnd() {
+    try {
+      await api.dismissCallEndNotice();
+    } catch (e) {
+      toastError(e);
+    }
+  }
   function openContext() {
     ctxOpen = true;
   }
@@ -451,6 +459,14 @@
           <p class="grow">{t('Cette réunion fait-elle partie du projet « {name} » ?', { name: offeredProject })}</p>
           <button class="btn sm primary" onclick={() => meetingSuggestion && changeProject(String(meetingSuggestion.projectId))}>{t('Ajouter au projet')}</button>
           <button class="btn sm ghost icon" onclick={dismissSuggestion} title={t('Non')} aria-label={t('Ignorer la suggestion de projet')}><Icon name="x" size={13} /></button>
+        </div>
+      {/if}
+      {#if s.call_ended}
+        <div class="consent callended" role="status">
+          <Icon name="phone" size={15} />
+          <p class="grow">{t('L’appel est terminé. Khairan écoute toujours.')}</p>
+          <button class="btn sm danger" onclick={askStop} disabled={busy}><span class="sq" aria-hidden="true"></span>{t('Arrêter l’écoute')}</button>
+          <button class="btn sm ghost icon" onclick={dismissCallEnd} title={t('Fermer le message')} aria-label={t('Fermer le message')}><Icon name="x" size={13} /></button>
         </div>
       {/if}
       {#if showConsent}
