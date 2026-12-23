@@ -243,6 +243,40 @@ for (const size of [DEFAULT, MINIMUM]) {
   });
 }
 
+// What the checks of every screen below cannot see: text set one or two words per line, and controls
+// squeezed to a few pixels, are neither cut nor covered.
+test('transcript at the minimum size: a sentence takes the whole width, under its time and speaker', async ({ page }) => {
+  await page.setViewportSize(MINIMUM);
+  await page.goto('/#/meetings/daily-cygne');
+  await main(page).getByRole('button', { name: 'Transcription', exact: true }).click();
+  const panel = main(page).locator('#transcript-panel');
+  // The chapters come after the sentences and push them down.
+  await expect(panel.locator('button.toc-item').first()).toBeVisible();
+  const row = panel.locator('li.seg:not(.cont)').first();
+  await expect(row.locator('button.sp')).toBeVisible();
+  // One measure for the whole row, so that nothing moves between its parts.
+  const parts = await row.evaluate((el) => {
+    const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect().toJSON() as Box;
+    return { row: el.getBoundingClientRect().width, sentence: rect('p.text'), above: [rect('.ts'), rect('button.sp')] };
+  });
+  expect(parts.sentence.width, 'the sentence takes the width of its row').toBeGreaterThanOrEqual(parts.row - 1);
+  for (const b of parts.above) expect(b.y + b.height, 'above the sentence').toBeLessThanOrEqual(parts.sentence.y + 1);
+  // The toolbar scrolls away with the text, and comes back to the keyboard.
+  const toggle = panel.getByRole('switch', { name: /Afficher les phrases privées/ });
+  await panel.locator('li.seg').last().scrollIntoViewIfNeeded();
+  await expect(toggle).not.toBeInViewport();
+  await toggle.focus();
+  await expect(toggle).toBeInViewport();
+});
+
+test('project settings at the minimum size: the choices of each model use are readable', async ({ page }) => {
+  await page.setViewportSize(MINIMUM);
+  await page.goto('/#/projects/1?tab=settings');
+  const controls = main(page).locator('.tiers .input');
+  await expect(controls).toHaveCount(9);
+  for (const control of await controls.all()) expect((await box(control)).width).toBeGreaterThanOrEqual(180);
+});
+
 // #1269: every main screen at both sizes, checked for what a user would suffer from (see
 // `layout-audit.ts`). French everywhere; English at the minimum size, where a longer label shows
 // first. Nothing here depends on the height of a screen or on where the fold is.
@@ -258,8 +292,6 @@ type Screen = {
   act?: (page: Page) => Promise<void>;
   /** What to check, when something opened covers the rest. */
   root?: string;
-  /** A known defect at the minimum size, too large for #1269: the case is skipped there until fixed. */
-  brokenAtMinimum?: string;
 };
 const content = (page: Page) => page.locator('main.content');
 const inContent = (page: Page, ...selectors: string[]) => selectors.map((s) => content(page).locator(s).first());
@@ -307,7 +339,6 @@ const SCREENS: Screen[] = [
     name: 'meeting',
     route: '/meetings/daily-cygne',
     loaded: meetingPage,
-    brokenAtMinimum: 'the action rows of the summary (`meeting/ReportTab.svelte`) do not fit the 272 px panel: their text is set one word per line, the due date and the source links are cut, the summary scrolls sideways',
   },
   {
     name: 'meeting with its transcript',
@@ -318,7 +349,16 @@ const SCREENS: Screen[] = [
       await open.click();
       await expect(open).toHaveAttribute('aria-expanded', 'true');
     },
-    brokenAtMinimum: 'the sticky toolbar of the transcript takes a third of the 272 px panel and its sentences are set one or two words per line (`meeting/TranscriptTab.svelte`)',
+  },
+  {
+    name: 'meeting transcript, choosing a passage',
+    route: '/meetings/daily-cygne',
+    loaded: (p) => inContent(p, '.pickbar input', 'input.pick'),
+    act: async (p) => {
+      await content(p).getByRole('button', { name: /^(Transcription|Transcript)$/ }).click();
+      await content(p).getByRole('button', { name: /^(Choisir un passage|Choose a passage|Pick a passage|Select a passage)$/ }).click();
+    },
+    root: '#transcript-panel',
   },
   { name: 'live, before listening', route: '/live', loaded: (p) => [listen(p), ...inContent(p, 'a.past', 'select.input')] },
   {
@@ -334,10 +374,6 @@ const SCREENS: Screen[] = [
     name: `project, ${tab} tab`,
     route: `/projects/1?tab=${tab}`,
     loaded: (p) => [...projectPage(p, tab), ...inContent(p, ...loaded)],
-    brokenAtMinimum: {
-      actions: 'the owner of an action is drawn over its text and the due date is cut (`ProjectDetail.svelte`, `.list li`)',
-      settings: 'the four columns of « Modèles par usage » do not fit: the selects are 40 px wide and the panel scrolls sideways (`ProjectDetail.svelte`, `.tiers`)',
-    }[tab],
   })),
   { name: 'actions', route: '/actions', loaded: (p) => inContent(p, '#apanel input.tick') },
   {
@@ -407,7 +443,6 @@ async function open(page: Page, locale: string, route: string) {
 function checkScreens(locale: string, size: typeof DEFAULT) {
   for (const screen of SCREENS) {
     test(`${screen.name}: nothing cut, covered or scrolling sideways (#1269)`, async ({ page }) => {
-      test.fixme(size === MINIMUM && !!screen.brokenAtMinimum, screen.brokenAtMinimum);
       await page.setViewportSize(size);
       await open(page, locale, screen.route);
       // The language on screen, and not only the one declared.

@@ -1428,7 +1428,7 @@
   .owner { display: inline-flex; align-items: center; gap: 7px; min-width: 100px; justify-content: flex-end; color: var(--text-2); font-size: 12.5px; }
   .avatar.xs { width: 20px; height: 20px; font-size: 10px; }
   .bullet { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; margin-top: 1px; }
-  .ctx { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+  .ctx { display: flex; flex-direction: column; gap: 8px; max-width: 720px; container: ctx / inline-size; }
   .lbl { font-weight: 600; font-size: var(--fs-ui); margin-top: 6px; }
   .ctx > .lbl:first-child { margin-top: 0; }
   textarea { resize: vertical; min-height: 96px; line-height: 1.5; font: inherit; }
@@ -1445,6 +1445,12 @@
   .tiers .input { height: 30px; font-size: 12.5px; min-width: 0; }
   .twarn { grid-column: 1 / -1; }
   .twarn:not(:has(p)) { position: absolute; }
+  /* Narrow panel: each use is a small group, its name then its choices under it. */
+  @container ctx (max-width: 500px) {
+    .tiers { grid-template-columns: minmax(0, 1fr); }
+    .tiers > span { margin-top: 8px; font-weight: 600; }
+    .tiers > span:first-child { margin-top: 0; }
+  }
   .spin { width: 12px; height: 12px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .empty.full { height: 100%; }
