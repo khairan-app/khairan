@@ -23,9 +23,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Longer than anything takes on a busy computer: only what is broken lasts that long.
-const LONG: Duration = Duration::from_secs(20);
+pub(super) const LONG: Duration = Duration::from_secs(20);
 
-const LIMITS: Limits = Limits { connect: LONG, handshake: LONG, idle: LONG, head_start: Duration::from_millis(5), code: LONG };
+const LIMITS: Limits =
+    Limits { connect: LONG, handshake: LONG, idle: LONG, patience: LONG, head_start: Duration::from_millis(5), code: LONG };
 
 /// A new device.
 pub(super) fn identity() -> Identity {
@@ -137,6 +138,11 @@ impl Device {
 
     fn join(&self, code: &Code) -> Result<super::Joined> {
         join_within(LIMITS, &self.identity, code, &phone())
+    }
+
+    /// When it was taken out of the group, as far as it knows.
+    fn said_removed(&self) -> Option<serde_json::Value> {
+        self.memory.read(Kind::Device, &self.id().to_string()).remove("removed")
     }
 
     fn notes(&self, from: usize, to: usize) {
@@ -277,10 +283,18 @@ fn a_device_removed_from_the_group_reads_no_more() {
     a.notes(2, 4);
     b.notes(10, 11);
     assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::NotInGroup));
-    // Taken out by the user: it is told so.
+    assert_eq!(b.said_removed(), None);
+    // Taken out by the user: it is told so, and nothing else.
     *a.known.removed.lock().unwrap() = keys;
+    a.memory.write(Kind::Device, &b.id().to_string(), "removed", json!("2026-12-23T10:00:00Z"));
     assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::Removed));
-    assert_eq!((a.memory.count(), b.memory.count()), (2 + 2, 2 + 1));
+    assert_eq!(b.said_removed(), Some(json!("2026-12-23T10:00:00Z")));
+    // Linked again by a third device, `a` has not heard of it yet: `b` knows better.
+    b.memory.write(Kind::Device, &b.id().to_string(), "removed", json!(null));
+    assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::Removed));
+    assert_eq!(b.said_removed(), None);
+    // Its notes, and `b` itself.
+    assert_eq!((a.memory.count(), b.memory.count()), (2 + 2 + 1, 2 + 1 + 1));
 }
 
 #[test]
@@ -562,6 +576,7 @@ fn what_the_user_is_told_is_a_sentence_in_both_languages() {
         DirectError::Removed,
         version(true),
         version(false),
+        DirectError::Busy,
         DirectError::OtherFailed,
     ] {
         let french = why.to_string();

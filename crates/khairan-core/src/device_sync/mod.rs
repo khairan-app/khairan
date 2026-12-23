@@ -14,14 +14,17 @@
 //! - [`engine`]: what this device's own database answers to it (`db::device_sync`).
 //! - [`identity`]: the key that names this device, and the group it is in.
 //! - [`direct`]: the direct way, over a connection between two devices.
-#![expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)")]
+//! - [`host`]: what both need of the core.
+//! - [`service`]: when each device is gone to, what the settings page shows, and what it asks.
 
 pub(crate) mod direct;
 pub(crate) mod engine;
 pub(crate) mod exchange;
+pub(crate) mod host;
 pub(crate) mod identity;
 #[cfg(test)]
 pub(crate) mod memory;
+pub(crate) mod service;
 pub(crate) mod stamp;
 pub(crate) mod state;
 pub(crate) mod value;

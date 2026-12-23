@@ -34,6 +34,7 @@ impl std::error::Error for LeftOut {}
 /// database: none is called on an async thread.
 pub(crate) trait Engine: Send + Sync {
     /// How far this device's own numbering goes.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the files of the online space say it, which comes next (#1180)"))]
     fn place(&self) -> Result<Place>;
 
     /// `peer` says how far it read this device. Further than it was told, the database here is an older

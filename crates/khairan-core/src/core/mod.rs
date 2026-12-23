@@ -200,6 +200,8 @@ pub(crate) struct Inner {
     pub(crate) tasks: TaskTracker,
     /// Notes saved and links to check, for the background sync of linked folders (`memo_sync`).
     pub(crate) memo_sync: crate::memo_sync::SyncQueue,
+    /// The sync between the user's own devices.
+    pub(crate) device_sync: crate::device_sync::service::Service,
 }
 
 impl Inner {
@@ -310,6 +312,7 @@ impl Inner {
         if owner && !was {
             tracing::info!("this process now owns the heartbeat and runs the job queue");
             self.jobs_notify.notify_one();
+            self.device_sync.group_changed();
         } else if !owner && was {
             tracing::warn!("another Khairan process took the heartbeat over; this one stops claiming jobs");
         }
@@ -566,6 +569,10 @@ impl std::fmt::Debug for Core {
 
 impl Core {
     pub fn new(db: Db, opts: CoreOptions) -> Result<Core> {
+        Self::with_sync(db, opts, crate::device_sync::service::Service::new(crate::paths::home()))
+    }
+
+    pub(crate) fn with_sync(db: Db, opts: CoreOptions, device_sync: crate::device_sync::service::Service) -> Result<Core> {
         if let Err(e) = Settings::upgrade(&db) {
             tracing::warn!("saved settings not upgraded: {e:#}");
         }
@@ -606,6 +613,7 @@ impl Core {
                 stop_jobs: CancellationToken::new(),
                 tasks: TaskTracker::new(),
                 memo_sync: crate::memo_sync::SyncQueue::default(),
+                device_sync,
             }),
         })
     }
@@ -659,6 +667,7 @@ impl Core {
         crate::recording_import::sweep_leftovers();
         crate::maintenance::spawn(self.inner.clone());
         crate::memo_sync::spawn(self.inner.clone());
+        crate::device_sync::service::spawn(self.inner.clone());
         crate::updates::spawn(self.inner.clone());
     }
 
@@ -772,6 +781,10 @@ impl Core {
     pub fn delete_all_data(&self) -> Result<()> {
         let _no_backup = self.inner.backups.lock().unwrap_or_else(|e| e.into_inner());
         let sessions = self.inner.db.agent_sessions()?;
+        // Refused below while a meeting is listened to: nothing is left then.
+        if self.inner.db.live_meeting()?.is_none() {
+            self.device_sync_forget();
+        }
         let deleted = self.inner.db.delete_all()?;
         self.inner.stop_all_runs();
         self.inner.remove_auto_exports(&deleted);

@@ -50,6 +50,16 @@ fn a_device_welcomed_is_heard_of_by_the_others_and_so_is_its_removal() {
     a.sync_welcome(&Described { name: "iPhone", ..phone }).unwrap();
     b.read(&a);
     assert_eq!((one(&b, id).name.as_str(), one(&b, id).removed), ("iPhone", false));
+
+    // A computer that was there and comes again listens where it did, until it says otherwise.
+    b.sync_describe("Ordinateur 2", Some(47_474), HOME).unwrap();
+    a.read(&b);
+    let (key, id) = self::key(2);
+    let again = Described { id, key: &key, name: "Ordinateur 2", kind: "computer", addresses: "[]", port: None };
+    a.sync_welcome(&again).unwrap();
+    assert_eq!((one(&a, id).port, one(&a, id).addresses.as_str()), (Some(47_474), HOME));
+    a.sync_welcome(&Described { port: Some(47_475), ..again }).unwrap();
+    assert_eq!((one(&a, id).port, one(&a, id).addresses.as_str()), (Some(47_475), "[]"));
 }
 
 #[test]

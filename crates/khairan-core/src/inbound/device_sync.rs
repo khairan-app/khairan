@@ -194,7 +194,7 @@ fn media_type(s: &str) -> bool {
 }
 
 /// The 32 bytes `s` writes in 64 lowercase hexadecimal digits.
-fn key_bytes(s: &str) -> Option<[u8; 32]> {
+pub(crate) fn key_bytes(s: &str) -> Option<[u8; 32]> {
     let digits = s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     if !digits {
         return None;

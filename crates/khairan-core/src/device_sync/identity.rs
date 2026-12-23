@@ -39,7 +39,7 @@ impl Group {
     /// A new group, of this device alone.
     pub(crate) fn new() -> Result<Group> {
         let id = random::<{ GROUP_DIGITS / 2 }>()?;
-        Ok(Group { id: id.iter().map(|b| format!("{b:02x}")).collect(), key: random()? })
+        Ok(Group { id: hex(&id), key: random()? })
     }
 }
 
@@ -124,13 +124,26 @@ impl Identity {
     /// Fails for a file that cannot be read, is damaged or comes from a later version of Khairan. It is
     /// left as it is.
     pub(crate) fn load(dir: &Path) -> Result<Option<Identity>> {
-        Self::load_on(dir, machine_id().as_deref())
+        // The system takes a moment to say which computer this is.
+        let machine = file_in(dir).exists().then(machine_id).flatten();
+        Self::load_on(dir, machine.as_deref())
     }
 
     /// A new key for this computer, kept in the data folder `dir` in the place of any other, without a
     /// group.
     pub(crate) fn create(dir: &Path) -> Result<Identity> {
         Self::create_on(dir, machine_id().as_deref())
+    }
+
+    /// Forgets the key kept in the data folder `dir`, if any.
+    pub(crate) fn remove(dir: &Path) -> Result<()> {
+        let path = file_in(dir);
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(e).with_context(|| format!("impossible d'effacer {}", path.display()))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// [`Self::load`] on the computer `machine`.
@@ -242,6 +255,11 @@ pub(super) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
     SystemRandom::new().fill(&mut bytes).map_err(no_random)?;
     Ok(bytes)
+}
+
+/// Bytes as lowercase hexadecimal digits, as the tables hold a public key.
+pub(super) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Bytes as a text: base64url, without padding.

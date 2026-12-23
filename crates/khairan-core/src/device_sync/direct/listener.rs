@@ -10,7 +10,8 @@ use super::{DirectEvent, Events, Limits, MAX_ADDRESSES, Member, Newcomer, Peers,
 use crate::device_sync::exchange::Engine;
 use crate::device_sync::identity::Identity;
 use crate::device_sync::stamp::DeviceId;
-use crate::device_sync::wire::Place;
+use crate::device_sync::state::Kind;
+use crate::device_sync::wire::{Place, Want};
 use anyhow::{Context, Result};
 use rustls::ServerConfig;
 use std::collections::BTreeMap;
@@ -74,6 +75,20 @@ impl Listener {
     ) -> Result<Listener> {
         let socket =
             open(port, Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED).context("aucun port n'a pu être ouvert pour les autres appareils")?;
+        Self::on(socket, identity, engine, peers, events, Limits::default())
+    }
+
+    /// [`Listener::start`], for this computer alone.
+    #[cfg(test)]
+    pub(crate) fn start_here(
+        port: Option<u16>,
+        identity: Arc<Identity>,
+        engine: Arc<dyn Engine>,
+        peers: Arc<dyn Peers>,
+        events: Events,
+    ) -> Result<Listener> {
+        let at = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+        let socket = at(port.unwrap_or(0)).or_else(|_| at(0))?;
         Self::on(socket, identity, engine, peers, events, Limits::default())
     }
 
@@ -298,7 +313,7 @@ impl Shared {
         let peer = match self.peers.known(key) {
             Ok(Member::Here(peer)) => peer,
             Ok(Member::Removed) => {
-                refuse(link, Refused::Removed);
+                refuse(link, self.removed(DeviceId::of_key(key)));
                 return Vec::new();
             }
             Ok(Member::Unknown) => {
@@ -311,10 +326,22 @@ impl Shared {
                 return Vec::new();
             }
         };
-        let mut session = Session { link, me: self.identity.id(), peer, engine: &*self.engine };
+        let mut session = Session { link, me: self.identity.id(), peer, engine: &*self.engine, patience: self.limits.patience };
         match session.run_server(format, read) {
             Ok(()) => vec![DirectEvent::Exchanged { peer, via: Via::of(from.ip()) }],
             Err(error) => vec![DirectEvent::Failed { peer, error }],
+        }
+    }
+
+    /// Why the device `id`, which the user took out of the group, is not answered.
+    fn removed(&self, id: DeviceId) -> Refused {
+        let when = Want { k: Kind::Device, u: id.to_string(), p: vec!["removed".into()] };
+        match self.engine.values(&[when], 1) {
+            Ok(said) => said.into_iter().find(|o| !o.f.is_empty()).map_or(Refused::Unknown, |o| Refused::Removed { last: Box::new(o) }),
+            Err(e) => {
+                tracing::warn!("device sync: when a device was taken out of the group cannot be read: {e:#}");
+                Refused::Failed
+            }
         }
     }
 

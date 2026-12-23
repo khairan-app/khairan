@@ -220,6 +220,9 @@ pub enum CoreEvent {
     /// A link between notes and a folder on disk changed state, or a pass of it synced something
     /// (`steno://memo-sync`, main window only, #1245).
     MemoSync(crate::model::MemoSyncLink),
+    /// The sync between the user's own devices changed: the whole state (`steno://device-sync`, main
+    /// window only: it names the user's devices and their addresses).
+    DeviceSync(Box<crate::model::DeviceSyncStatus>),
 }
 
 impl CoreEvent {
@@ -246,6 +249,7 @@ impl CoreEvent {
             CoreEvent::RecordingImport(r) => ("steno://recording-import", serde_json::to_value(r).ok()?),
             CoreEvent::Notes { meeting_id } => ("steno://notes", serde_json::json!({ "meeting_id": meeting_id })),
             CoreEvent::MemoSync(l) => ("steno://memo-sync", serde_json::to_value(l).ok()?),
+            CoreEvent::DeviceSync(s) => ("steno://device-sync", serde_json::to_value(s).ok()?),
             CoreEvent::Notify { .. } | CoreEvent::CallEndNotify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => {
                 return None;
             }
