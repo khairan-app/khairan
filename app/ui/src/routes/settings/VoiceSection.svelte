@@ -100,7 +100,7 @@
 </script>
 
 <SettingsRow label={t('Mot d’appel')} hint={t('Seul, en début de phrase ou après une pause ; précédé d’un préfixe (« OK Khairan »), n’importe où dans la phrase. Micro uniquement.')} for="wake">
-    <div class="row">
+    <div class="row wrap">
       <input id="wake" aria-describedby="wake-desc" class="input lg wake" maxlength="60" bind:value={settings.voice.wake_word} autocomplete="off" spellcheck="false" />
       <button class="btn" onclick={openTest} disabled={!!check?.errors.length}><Icon name="mic" size={14} />{t('Tester…')}</button>
     </div>
@@ -213,9 +213,8 @@
   .rejected code { min-width: 96px; color: var(--text); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--err) 60%, transparent); }
   .vlabel { display: flex; flex-direction: column; line-height: 1.35; }
   .vlabel strong { font-weight: 600; }
-  .verb { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; }
-  /* Narrow window (text zoomed in): the command above its words. */
-  @media (max-width: 680px) {
-    .verb { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  }
+  /* In a narrow column (small window, zoomed text), the words go under their command. */
+  .verb { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  .vlabel { flex: 0 0 170px; }
+  .verb > :global(:last-child) { flex: 1 1 180px; min-width: 0; }
 </style>

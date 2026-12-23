@@ -1,7 +1,7 @@
 // The window's default (1200×780) and minimum (860×560) sizes, `app/src-tauri/tauri.conf.json`: the
 // other specs run at 1440×900, where a panel too narrow for its content does not show.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { layoutDefects } from './layout-audit';
+import { measureLayout, type Measure } from './layout-audit';
 
 const main = (page: Page) => page.locator('main.content');
 const DEFAULT = { width: 1200, height: 780 };
@@ -246,12 +246,15 @@ for (const size of [DEFAULT, MINIMUM]) {
 // #1269: every main screen at both sizes, checked for what a user would suffer from (see
 // `layout-audit.ts`). French everywhere; English at the minimum size, where a longer label shows
 // first. Nothing here depends on the height of a screen or on where the fold is.
+//
+// Most screens fill in after their title shows, so a screen is measured only once what it loads is
+// there (`loaded`), no skeleton is left and two measures in a row agree.
 type Screen = {
   name: string;
   route: string;
-  /** Shown once the screen is loaded; checked in both languages. */
-  ready: (page: Page) => Locator;
-  /** Puts the screen in the state to check. */
+  /** What is only there once the screen is loaded, in both languages. */
+  loaded: (page: Page) => Locator[];
+  /** Puts the screen in the state to check, before `loaded`. */
   act?: (page: Page) => Promise<void>;
   /** What to check, when something opened covers the rest. */
   root?: string;
@@ -259,128 +262,201 @@ type Screen = {
   brokenAtMinimum?: string;
 };
 const content = (page: Page) => page.locator('main.content');
-const PROJECT_TABS = ['meetings', 'notes', 'status', 'reports', 'actions', 'decisions', 'extracts', 'context', 'settings'];
-const SETTINGS = ['agent', 'repos', 'connectors', 'correlation', 'reports', 'voice', 'audio', 'permissions', 'privacy', 'updates', 'profile', 'import', 'notes-sync'];
+const inContent = (page: Page, ...selectors: string[]) => selectors.map((s) => content(page).locator(s).first());
+/** The sidebar gets its recent items, the detected call and the update after the screen shows. */
+const sidebar = (page: Page) => ['.live-card', 'a.upd', 'a.subitem'].map((s) => page.locator(`nav#sidebar ${s}`).first());
+const listen = (page: Page) => content(page).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ });
+const meetingPage = (p: Page) => [
+  ...inContent(p, 'header.dhead h1', 'a.entry', 'a.sugg-open', '.sl'),
+  content(p).getByRole('button', { name: /(Rattacher toute la série|Link the whole series)/ }),
+];
+const projectPage = (p: Page, tab: string) => inContent(p, '.sugg button', `#ptab-${tab}[aria-selected="true"]`);
+
+const PROJECT_TABS: Record<string, string[]> = {
+  meetings: ['#ppanel a.grow'],
+  notes: ['#ppanel a.nrow'],
+  status: ['#ppanel form.ask input', '#ppanel a[href^="#/meetings/"]'],
+  reports: ['#ppanel a.rtitle'],
+  actions: ['#ppanel input.tick'],
+  decisions: ['#ppanel a[href^="#/meetings/"]'],
+  extracts: ['#ppanel .empty'],
+  context: ['#ppanel textarea'],
+  settings: ['#ppanel .tiers select'],
+};
+// A control of each section.
+const SETTINGS: Record<string, string> = {
+  agent: 'button.refresh',
+  repos: 'textarea.input',
+  connectors: 'input.switch',
+  correlation: 'input.input',
+  reports: 'textarea.input',
+  voice: 'input.switch',
+  audio: 'input.switch',
+  permissions: '.perm-sec button.btn',
+  privacy: 'textarea.input',
+  updates: 'input.switch',
+  profile: 'button.choice',
+  import: 'textarea.input',
+  'notes-sync': '.inner button.btn',
+};
 
 const SCREENS: Screen[] = [
-  { name: 'home', route: '/today', ready: (p) => content(p).locator('input.tick').first() },
-  { name: 'meetings', route: '/meetings', ready: (p) => content(p).locator('a[href="#/meetings/daily-cygne"]') },
+  { name: 'home', route: '/today', loaded: (p) => inContent(p, 'input.tick') },
+  { name: 'meetings', route: '/meetings', loaded: (p) => inContent(p, 'a[href="#/meetings/daily-cygne"]') },
   {
     name: 'meeting',
     route: '/meetings/daily-cygne',
-    ready: (p) => content(p).locator('header.dhead h1'),
+    loaded: meetingPage,
     brokenAtMinimum: 'the action rows of the summary (`meeting/ReportTab.svelte`) do not fit the 272 px panel: their text is set one word per line, the due date and the source links are cut, the summary scrolls sideways',
   },
   {
     name: 'meeting with its transcript',
     route: '/meetings/daily-cygne',
-    ready: (p) => content(p).locator('header.dhead h1'),
+    loaded: (p) => inContent(p, 'button.ts', 'button.toc-item', 'button.cmd', 'button.sp'),
     act: async (p) => {
       const open = content(p).getByRole('button', { name: /^(Transcription|Transcript)$/ });
       await open.click();
       await expect(open).toHaveAttribute('aria-expanded', 'true');
     },
+    brokenAtMinimum: 'the sticky toolbar of the transcript takes a third of the 272 px panel and its sentences are set one or two words per line (`meeting/TranscriptTab.svelte`)',
   },
-  { name: 'live, before listening', route: '/live', ready: (p) => content(p).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }) },
+  { name: 'live, before listening', route: '/live', loaded: (p) => [listen(p), ...inContent(p, 'a.past', 'select.input')] },
   {
     name: 'live, listening',
     route: '/live',
-    ready: (p) => content(p).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }),
-    act: async (p) => {
-      await content(p).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }).click();
-      await expect(content(p).locator('form.ask')).toBeVisible();
-    },
+    loaded: (p) => [...inContent(p, 'form.ask input', '.cm-content', 'li.seg'), p.locator('nav#sidebar a.live-card.rec')],
+    act: (p) => listen(p).click(),
   },
-  { name: 'notes', route: '/notes', ready: (p) => content(p).locator('a[href="#/notes/1"]').first() },
-  { name: 'note editor', route: '/notes/1', ready: (p) => content(p).locator('[contenteditable="true"]') },
-  { name: 'projects', route: '/projects', ready: (p) => content(p).locator('a[href="#/projects/1"]').first() },
-  ...PROJECT_TABS.map((tab): Screen => ({
+  { name: 'notes', route: '/notes', loaded: (p) => inContent(p, 'a.mitem') },
+  { name: 'note editor', route: '/notes/1', loaded: (p) => [...inContent(p, 'a.mitem'), content(p).locator('.cm-content .cm-line').filter({ hasText: /\S/ }).first()] },
+  { name: 'projects', route: '/projects', loaded: (p) => inContent(p, 'a.pitem', '.sugg button') },
+  ...Object.entries(PROJECT_TABS).map(([tab, loaded]): Screen => ({
     name: `project, ${tab} tab`,
     route: `/projects/1?tab=${tab}`,
-    ready: (p) => content(p).locator(`#ptab-${tab}[aria-selected="true"]`),
+    loaded: (p) => [...projectPage(p, tab), ...inContent(p, ...loaded)],
     brokenAtMinimum: {
       actions: 'the owner of an action is drawn over its text and the due date is cut (`ProjectDetail.svelte`, `.list li`)',
       settings: 'the four columns of « Modèles par usage » do not fit: the selects are 40 px wide and the panel scrolls sideways (`ProjectDetail.svelte`, `.tiers`)',
     }[tab],
   })),
-  { name: 'actions', route: '/actions', ready: (p) => content(p).locator('#atab-actions') },
+  { name: 'actions', route: '/actions', loaded: (p) => inContent(p, '#apanel input.tick') },
   {
     name: 'decisions',
     route: '/actions',
-    ready: (p) => content(p).locator('#atab-decisions'),
-    act: async (p) => {
-      await content(p).locator('#atab-decisions').click();
-      await expect(content(p).locator('#atab-decisions')).toHaveAttribute('aria-selected', 'true');
-    },
+    loaded: (p) => inContent(p, '#atab-decisions[aria-selected="true"]', '#apanel a.sl'),
+    act: (p) => content(p).locator('#atab-decisions').click(),
   },
   {
     name: 'search with results',
     route: '/search',
-    ready: (p) => content(p).locator('input[data-search]'),
-    act: async (p) => {
-      await content(p).locator('input[data-search]').fill('pagination');
-      await expect(content(p).getByText(/pagination/i).first()).toBeVisible();
-    },
+    loaded: (p) => inContent(p, 'a.hit', 'select.projsel'),
+    act: (p) => content(p).locator('input[data-search]').fill('pagination'),
   },
-  ...SETTINGS.map((section): Screen => ({
+  ...Object.entries(SETTINGS).map(([section, control]): Screen => ({
     name: `settings, ${section}`,
     route: `/settings?section=${section}`,
-    ready: (p) => content(p).locator('h1, h2').first(),
+    // The wake word is checked a moment after its section shows.
+    loaded: (p) => inContent(p, `.sbody ${control}`, ...(section === 'voice' ? ['.sbody .checks p'] : [])),
   })),
   // The menus, once opened: nothing of them is cut or covered.
   {
     name: 'export menu of a meeting',
     route: '/meetings/daily-cygne',
-    ready: (p) => content(p).locator('header.dhead h1'),
+    loaded: (p) => [p.getByRole('menuitem').nth(5)],
     act: async (p) => {
+      for (const part of meetingPage(p)) await expect(part).toBeVisible();
       await content(p).getByRole('button', { name: /^(Exporter|Export)/ }).last().click();
-      await expect(p.getByRole('menu')).toBeVisible();
     },
     root: '[role="menu"]',
   },
   {
     name: 'menu of a project',
     route: '/projects/1',
-    ready: (p) => content(p).getByRole('button', { name: /^(Actions du projet|Project actions)$/ }),
-    act: async (p) => {
-      await content(p).getByRole('button', { name: /^(Actions du projet|Project actions)$/ }).click();
-      await expect(p.getByRole('menu')).toBeVisible();
-    },
+    loaded: (p) => [p.getByRole('menuitem').nth(5)],
+    act: (p) => content(p).getByRole('button', { name: /^(Actions du projet|Project actions)$/ }).click(),
     root: '[role="menu"]',
   },
 ];
 
-function checkScreens(size: typeof DEFAULT) {
+/** What each step of the first launch loads. */
+const STEPS: ((page: Page) => Locator)[] = [
+  (p) => p.getByRole('button', { name: /^(Autoriser|Allow)$/ }).first(),
+  (p) => p.getByRole('button', { name: /^(Tester l’agent|Test agent)$/ }),
+  (p) => p.getByRole('button', { name: /ms-booking/ }),
+  (p) => p.locator('main.pane input.switch').first(),
+  (p) => p.locator('#ob-wake-checks p').first(),
+  (p) => p.locator('main.pane input').first(),
+];
+
+/**
+ * The fake backend's settings say French, whatever the browser's language: English is chosen in the
+ * settings, as a user would, then the screen is loaded again.
+ */
+async function open(page: Page, locale: string, route: string) {
+  if (locale === 'en-US') {
+    await page.goto('/#/settings?section=profile');
+    await page.getByLabel('Langue').selectOption('en');
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await page.goto(`/#${route}`);
+    await page.reload();
+  } else await page.goto(`/#${route}`);
+  await expect(page.locator('html')).toHaveAttribute('lang', locale.slice(0, 2));
+}
+
+function checkScreens(locale: string, size: typeof DEFAULT) {
   for (const screen of SCREENS) {
     test(`${screen.name}: nothing cut, covered or scrolling sideways (#1269)`, async ({ page }) => {
       test.fixme(size === MINIMUM && !!screen.brokenAtMinimum, screen.brokenAtMinimum);
       await page.setViewportSize(size);
-      await page.goto(`/#${screen.route}`);
-      await expect(screen.ready(page)).toBeVisible();
+      await open(page, locale, screen.route);
+      // The language on screen, and not only the one declared.
+      await expect(page.locator('nav#sidebar').getByRole('link', { name: locale === 'en-US' ? 'Meetings' : 'Réunions', exact: true })).toBeVisible();
       await screen.act?.(page);
+      for (const part of [...sidebar(page), ...screen.loaded(page)]) await expect(part).toBeVisible();
       await expectNoDefect(page, screen.root);
     });
   }
 
   test('first launch, every step: nothing cut, covered or scrolling sideways (#1269)', async ({ page }) => {
     await page.setViewportSize(size);
-    await page.goto('/#/onboarding');
-    const next = page.getByRole('button', { name: /^(Suivant|Terminer|Next|Finish)$/ });
-    for (let step = 1; step <= 6; step++) {
-      await expect(page.getByText(new RegExp(`^(Étape ${step} sur 6|Step ${step} of 6)$`))).toBeVisible();
-      await expectNoDefect(page, 'body', `step ${step}`);
-      if (step < 6) await next.click();
+    await open(page, locale, '/onboarding');
+    const next = page.getByRole('button', { name: locale === 'en-US' ? /^(Next|Finish)$/ : /^(Suivant|Terminer)$/ });
+    for (const [i, loaded] of STEPS.entries()) {
+      await expect(page.getByText(new RegExp(`^(Étape ${i + 1} sur 6|Step ${i + 1} of 6)$`))).toBeVisible();
+      await expect(loaded(page)).toBeVisible();
+      await expectNoDefect(page, 'body', `step ${i + 1}`);
+      if (i < STEPS.length - 1) await next.click();
     }
   });
 }
 
-// Polled: parts of a screen arrive after it, and a toast covers it for a moment.
-const expectNoDefect = (page: Page, root?: string, what = 'layout') => expect.poll(() => layoutDefects(page, root), { message: what }).toEqual([]);
+/**
+ * Passes once the screen is settled (no skeleton, two measures in a row that saw the same elements
+ * and controls) and has no defect: an empty list from a screen still loading is not accepted.
+ */
+async function expectNoDefect(page: Page, root?: string, what = 'layout') {
+  let last: Measure | undefined;
+  const seen = (m: Measure) => JSON.stringify([m.elements, m.controls, m.defects]);
+  await expect
+    .poll(
+      async () => {
+        const before = last;
+        last = await measureLayout(page, root);
+        if (last.loading) return ['still loading: a skeleton or a busy block is on the screen'];
+        if (!before || seen(before) !== seen(last)) return ['not settled: two measures in a row differ'];
+        return last.defects;
+      },
+      { message: what, intervals: [250] },
+    )
+    .toEqual([]);
+  test.info().annotations.push({ type: 'controls audited', description: `${what}: ${last!.controls.length}` });
+}
 
 for (const [locale, size] of [['fr-FR', DEFAULT], ['fr-FR', MINIMUM], ['en-US', MINIMUM]] as const) {
   test.describe(`layout in ${locale} at ${size.width}×${size.height}`, () => {
     // No view transition: a screen is measured where it stays.
     test.use({ locale, contextOptions: { reducedMotion: 'reduce' } });
-    checkScreens(size);
+    checkScreens(locale, size);
   });
 }

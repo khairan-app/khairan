@@ -22,7 +22,7 @@
 <style>
   .meter { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-meta); min-width: 0; }
   .ic { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); flex: none; }
-  .lbl { width: 40px; flex: none; font-weight: 500; }
+  .lbl { min-width: 40px; flex: none; font-weight: 500; }
   .bars { display: flex; align-items: center; gap: 3px; flex: 1; min-width: 60px; height: 18px; }
   .b {
     flex: 1;

@@ -154,7 +154,7 @@
 
 <style>
   .rec { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
-  .line { display: flex; align-items: center; gap: 6px; }
+  .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
   .val { min-width: 120px; padding: 4px 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text); font-size: 12.5px; text-align: center; }
   .val.off { color: var(--text-2); }
   .err { margin: 0; color: var(--err); }

@@ -4,14 +4,25 @@
 // would, so nothing depends on where the fold is. No pixel value but a rounding tolerance.
 import type { Page } from '@playwright/test';
 
+export type Measure = {
+  defects: string[];
+  /** The controls audited, by name. */
+  controls: string[];
+  /** Elements drawn under the root: two measures of a settled screen see as many. */
+  elements: number;
+  /** Loading skeletons and busy blocks still on the screen. */
+  loading: number;
+};
+
 /**
  * Lists the defects found under `root` (a CSS selector): the whole page, or an opened menu or
- * dialog, which covers the rest.
+ * dialog, which covers the rest. Says what it looked at, so that the caller can refuse a measure of
+ * a screen that is not there yet.
  */
-export function layoutDefects(page: Page, root = 'body'): Promise<string[]> {
+export function measureLayout(page: Page, root = 'body'): Promise<Measure> {
   return page.evaluate(async (rootSelector) => {
     const found = document.querySelector(rootSelector);
-    if (!found) return [`nothing matches ${rootSelector}`];
+    if (!found) return { defects: [`nothing matches ${rootSelector}`], controls: [], elements: 0, loading: 0 };
     const problems = new Set<string>();
     const scrolls = (overflow: string) => overflow === 'auto' || overflow === 'scroll';
 
@@ -62,7 +73,7 @@ export function layoutDefects(page: Page, root = 'body'): Promise<string[]> {
         saved.push([box, box.scrollLeft, box.scrollTop]);
         if (scrolls(style.overflowY)) box.scrollTop += e.top + e.height / 2 - (b.top + b.height / 2);
         // A strip that scrolls sideways; a whole pane that does is reported above.
-        if (scrolls(style.overflowX)) {
+        if (scrolls(style.overflowX) && box.clientHeight <= innerHeight / 2) {
           const before = box.scrollLeft;
           box.scrollLeft += e.left + e.width / 2 - (b.left + b.width / 2);
           sideways ||= box.scrollLeft !== before;
@@ -108,10 +119,15 @@ export function layoutDefects(page: Page, root = 'body'): Promise<string[]> {
       if (scrolls(s.overflowY) && el.clientHeight > innerHeight / 2 && el.scrollWidth > el.clientWidth + 1) problems.add(`${name(el)} scrolls sideways`);
     }
 
+    // A request that is running stays busy: it is content, not a screen that loads.
+    const loading = [...document.querySelectorAll('.skeleton, [aria-busy="true"]:not(.req)')].filter((el) => el.checkVisibility() && !el.closest('.req')).length;
+    const audited: string[] = [];
+
     // Controls: whole, and on top at their centre.
     const controls = 'button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="tab"], [role="menuitem"], [role="switch"], [contenteditable="true"]';
     for (const el of all) {
       if (!el.matches(controls) || !shown(el)) continue;
+      audited.push(name(el));
       await scrolledTo(el, () => {
         // A link over two lines has a box per line: the first one is where it is clicked.
         const r = el.getClientRects()[0];
@@ -159,6 +175,6 @@ export function layoutDefects(page: Page, root = 'body'): Promise<string[]> {
       });
     }
 
-    return [...problems].sort();
+    return { defects: [...problems].sort(), controls: audited, elements: all.filter((el) => el.checkVisibility()).length, loading };
   }, root);
 }
