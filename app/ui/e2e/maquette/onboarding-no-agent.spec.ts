@@ -68,3 +68,12 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+test('first launch without an agent: « Connecteurs » asks for nothing and shows no error', async ({ page }) => {
+  await openStep(page);
+  await forward(page).click();
+  await forward(page).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Connecteurs' })).toBeFocused();
+  await expect(page.getByText('Les connecteurs viennent de votre agent IA.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rafraîchir' })).toHaveCount(0);
+});

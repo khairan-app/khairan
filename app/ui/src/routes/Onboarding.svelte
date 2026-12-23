@@ -222,9 +222,10 @@
   });
   // Detected once, when the step is first shown (the agent CLI runs each time); « Rafraîchir »
   // asks again. Not keyed on an empty list: an agent with no MCP server answers [] (issue #451).
+  // Without any agent there is nobody to ask: only once one is found (#1309).
   let connectorsAsked = false;
   $effect(() => {
-    if (STEPS[step].id === 'connectors' && !connectorsAsked) {
+    if (STEPS[step].id === 'connectors' && !noAgent && !connectorsAsked) {
       connectorsAsked = true;
       refreshConnectors();
     }
@@ -381,17 +382,21 @@
         {:else if STEPS[step].id === 'connectors'}
           <h1>{t('Connecteurs')}</h1>
           <p class="lead">{t('Serveurs MCP de votre agent (Jira, Datadog…). Seuls ceux dont l’écriture peut être bloquée sont proposés.')}</p>
-          <ul class="repos">
-            {#each blockable as c (c.id)}
-              <li>
-                <label class="check toggle grow"><span><Icon name="plug" size={14} /> <strong>{c.name}</strong> <span class="faint small">{connectorStatus(c.status).label}</span></span><input class="switch" type="checkbox" role="switch" checked={c.use_live || c.use_correlation} onchange={(e) => setConnector(c, e.currentTarget.checked)} /></label>
-              </li>
-            {:else}
-              <li class="faint">{refreshing ? t('Détection…') : t('Aucun connecteur activable.')}</li>
-            {/each}
-          </ul>
-          {#if hiddenCount}<p class="faint small">{tn(hiddenCount, '{n} connecteur masqué : l’agent ne sait pas bloquer leurs outils d’écriture.', '{n} connecteurs masqués : l’agent ne sait pas bloquer leurs outils d’écriture.')}</p>{/if}
-          <button class="btn" onclick={refreshConnectors} disabled={refreshing}><Icon name="refresh" size={14} />{t('Rafraîchir')}</button>
+          {#if noAgent}
+            <p class="faint">{t('Les connecteurs viennent de votre agent IA. Sans agent, il n’y a rien à régler ici.')}</p>
+          {:else}
+            <ul class="repos">
+              {#each blockable as c (c.id)}
+                <li>
+                  <label class="check toggle grow"><span><Icon name="plug" size={14} /> <strong>{c.name}</strong> <span class="faint small">{connectorStatus(c.status).label}</span></span><input class="switch" type="checkbox" role="switch" checked={c.use_live || c.use_correlation} onchange={(e) => setConnector(c, e.currentTarget.checked)} /></label>
+                </li>
+              {:else}
+                <li class="faint">{refreshing ? t('Détection…') : t('Aucun connecteur activable.')}</li>
+              {/each}
+            </ul>
+            {#if hiddenCount}<p class="faint small">{tn(hiddenCount, '{n} connecteur masqué : l’agent ne sait pas bloquer leurs outils d’écriture.', '{n} connecteurs masqués : l’agent ne sait pas bloquer leurs outils d’écriture.')}</p>{/if}
+            <button class="btn" onclick={refreshConnectors} disabled={refreshing}><Icon name="refresh" size={14} />{t('Rafraîchir')}</button>
+          {/if}
 
         {:else if STEPS[step].id === 'wake'}
           <h1>{t('Mot d’appel')}</h1>

@@ -2,6 +2,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Connector, Settings } from '../types';
 import { createMockBackend } from '../mock';
+import { seedAgents } from '../mock-data';
 import { router } from '../router.svelte';
 import { setLang } from '../i18n.svelte';
 import { connectorStatus } from '../connectors';
@@ -52,7 +53,7 @@ beforeEach(() => {
   document.body.appendChild(target);
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.getSettings.mockImplementation(async () => structuredClone(settings));
-  mocks.detectAgents.mockResolvedValue([] as AgentInfo[]);
+  mocks.detectAgents.mockResolvedValue(seedAgents() as AgentInfo[]);
   mocks.listRepos.mockResolvedValue([]);
   mocks.listConnectors.mockResolvedValue(structuredClone(connectors));
   mocks.refreshConnectors.mockResolvedValue(structuredClone(connectors));

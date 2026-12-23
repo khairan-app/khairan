@@ -296,6 +296,7 @@ const en: Record<string, string> = {
   'Connecteurs': 'Connectors',
   'Mot d’appel': 'Wake word',
   'Khairan est prêt.': 'Khairan is ready.',
+  'Les connecteurs viennent de votre agent IA. Sans agent, il n’y a rien à régler ici.': 'Connectors come from your AI agent. Without an agent, there is nothing to set up here.',
   'Khairan est prêt. L’IA locale rédigera les comptes rendus une fois le modèle téléchargé : Réglages → Agent IA → IA locale.': 'Khairan is ready. Local AI will write the summaries once the model is downloaded: Settings → AI agent → Local AI.',
   'Khairan est prêt. Pour les comptes rendus, il faut encore un agent IA ou l’IA locale.': 'Khairan is ready. Summaries still need an AI agent or local AI.',
   'Ouvrir les Réglages': 'Open Settings',
