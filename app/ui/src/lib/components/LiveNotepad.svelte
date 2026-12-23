@@ -50,13 +50,22 @@
     });
   });
 
+  /** A dialog is open, or the user types in a field that is not the notepad: the focus stays. */
+  function typingElsewhere(): boolean {
+    if (document.querySelector('dialog[open]')) return true;
+    const el = document.activeElement;
+    if (!el || el.closest('[data-notepad-body]')) return false;
+    return el.matches('input:not([type="checkbox"], [type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])');
+  }
+
   let marking = false;
   async function mark() {
     if (marking) return;
     marking = true;
     try {
       const n = await api.markMoment(meetingId);
-      pad?.insertMark(n);
+      // The cursor goes to the mark, ready for its label (#1313).
+      pad?.insertMark(n, !typingElsewhere());
     } catch (e) {
       toastError(e);
     } finally {

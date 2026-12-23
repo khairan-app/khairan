@@ -135,8 +135,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Bloc-notes pendant la réunion** : tapez vos notes sur l'écran En direct pendant que Khairan
   écoute (ou dans l'îlot sur macOS). Chaque ligne est placée sur la chronologie de la
   transcription et enregistrée au fil de la frappe ; « Marquer ce moment » (⌘⇧M sur l'écran En
-  direct, ⌃⌥M partout) ajoute une ligne sans rien taper. Le compte rendu suit vos titres et vos
-  listes, donne plus de poids à vos notes et cite sous « Mes notes » le passage auquel chacune se
+  direct, ⌃⌥M partout) ajoute une ligne sans rien taper ; sur
+  l’écran En direct, le curseur s’y place : ce que vous tapez ensuite est son libellé (sauf si vous
+  écrivez dans un autre champ). Le compte rendu suit vos titres et vos listes, donne plus de poids à vos notes et cite sous « Mes notes » le passage auquel chacune se
   rapporte. Les notes tapées pendant un aparté n'y figurent pas. Elles sont dans les exports
   Markdown et PDF, les fichiers `.khairan` (avec la transcription) et la recherche.
 - **IA locale pour les comptes rendus et la reformulation de notes** (facultative, prise en charge en 1.0 ; les mesures sont dans
