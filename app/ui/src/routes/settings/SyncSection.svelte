@@ -20,7 +20,7 @@
   const status = $derived(deviceSync.status);
   /** Something ties this computer to others, whichever way is on. */
   const linked = $derived(!!status && (status.devices.length > 0 || status.space !== null || status.paused !== null));
-  const canSync = $derived(!!status && !status.paused && (status.space !== null || (status.direct.on && status.devices.length > 0)));
+  const canSync = $derived(!!status && !status.paused && status.devices.length > 0 && (status.direct.on || status.space !== null));
 
   let root: HTMLElement | undefined = $state();
   /** What was focused went away with the question or the group: back to the first control. */
@@ -93,7 +93,7 @@
           {/if}
         </div>
         {#if relinking}
-          <SyncJoin linked={false} onclose={relinked} />
+          <SyncJoin linked={false} dir={status.space?.dir} onclose={relinked} />
         {:else}
           <div class="row"><button type="button" class="btn sm" onclick={() => (relinking = true)}>{t('Relier à nouveau')}</button></div>
         {/if}

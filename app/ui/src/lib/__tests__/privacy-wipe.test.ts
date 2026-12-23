@@ -9,7 +9,8 @@ import PrivacySection from '../../routes/settings/PrivacySection.svelte';
 // (#427), and those hidden from the home screen (#1292): their ids hold the date and the title of
 // meetings that are gone.
 
-const mocks = vi.hoisted(() => ({ deleteAllData: vi.fn(async () => null) }));
+const mocks = vi.hoisted(() => ({ deleteAllData: vi.fn(async () => null), deviceSyncStatus: vi.fn(async () => ({ devices: [] as unknown[] })) }));
+const confirm = vi.hoisted(() => vi.fn(async (_: { message: string }) => true));
 vi.mock('../api', () => ({
   isTauri: false,
   api: new Proxy({}, { get: (_, k: string) => (k in mocks ? mocks[k as keyof typeof mocks] : async () => null) }),
@@ -17,14 +18,22 @@ vi.mock('../api', () => ({
   onResync: () => () => {},
   openExternal: () => {},
 }));
-vi.mock('../ui.svelte', async (orig) => ({ ...(await orig<typeof import('../ui.svelte')>()), confirmDialog: async () => true }));
+vi.mock('../ui.svelte', async (orig) => ({ ...(await orig<typeof import('../ui.svelte')>()), confirmDialog: confirm }));
 
 let component: ReturnType<typeof mount> | undefined;
 afterEach(() => {
   if (component) unmount(component);
   component = undefined;
   document.body.innerHTML = '';
+  mocks.deleteAllData.mockClear();
+  confirm.mockClear();
 });
+function wipe() {
+  component = mount(PrivacySection, { target: document.body, props: { settings: defaultSettings() } });
+  flushSync();
+  [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tout supprimer'))?.click();
+  return vi.waitFor(() => expect(mocks.deleteAllData).toHaveBeenCalled());
+}
 
 describe('Delete all data', () => {
   it('forgets the meetings remembered for the palette', async () => {
@@ -32,15 +41,28 @@ describe('Delete all data', () => {
     hideSummaries(['2026-11-27-1630-entretien-annuel']);
     expect(localStorage.getItem('steno.palette.recent')).toContain('entretien-annuel');
 
-    component = mount(PrivacySection, { target: document.body, props: { settings: defaultSettings() } });
-    flushSync();
-    const wipe = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tout supprimer'));
-    wipe?.click();
-
-    await vi.waitFor(() => expect(mocks.deleteAllData).toHaveBeenCalled());
+    await wipe();
     await vi.waitFor(() => expect(opened.ids).toEqual([]));
     expect(localStorage.getItem('steno.palette.recent')).toBeNull();
     expect([...hiddenSummaries()]).toEqual([]);
     expect(localStorage.getItem('steno.home.summaryMissing.hidden')).toBeNull();
+  });
+
+  it('says that the other devices keep theirs, when there are some', async () => {
+    const theirs = 'Vos autres appareils gardent leurs données';
+    await wipe();
+    expect(confirm.mock.calls[0][0].message).not.toContain(theirs);
+    unmount(component!);
+    component = undefined;
+    mocks.deleteAllData.mockClear();
+    mocks.deviceSyncStatus.mockResolvedValueOnce({ devices: [{}] });
+    await wipe();
+    expect(confirm.mock.calls[2][0].message).toContain(theirs);
+    unmount(component!);
+    component = undefined;
+    mocks.deleteAllData.mockClear();
+    // Its state cannot be read: the data can be deleted all the same.
+    mocks.deviceSyncStatus.mockRejectedValueOnce(new Error('…'));
+    await wipe();
   });
 });

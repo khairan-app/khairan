@@ -2,44 +2,52 @@
   // The code that links another computer to this one: what to do there, the addresses it carries, the
   // time it has left. Shown means valid: a new one is asked for when this opens, when a box changes
   // and when the computer's addresses do, and it is cancelled when this goes away (hidden, page left).
+  // Without an address, the other computer is let in through the online space.
   import { onDestroy, onMount, untrack } from 'svelte';
   import { addressRows, codeWays, onlyWay, PHONE_APP, secondsLeft, type CodeWay } from '../../lib/deviceSync';
   import { cancelCode, newCode } from '../../lib/deviceSync.svelte';
   import { clockDuration } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
-  import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice } from '../../lib/types';
+  import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncCodeState, DeviceSyncDevice } from '../../lib/types';
   import { copyText, toast } from '../../lib/ui.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import QrCode from '../../lib/components/QrCode.svelte';
 
-  let { addresses, devices, onlinked, onclose }: {
+  let { addresses, space, told, devices, onlinked, onclose }: {
     addresses: DeviceSyncAddress[];
+    /** This computer uses an online space: another one can be linked there too. */
+    space: boolean;
+    /** What the core says became of the code made last. */
+    told: DeviceSyncCodeState | null;
     devices: DeviceSyncDevice[];
     /** The code was used: `device` is the one it linked. */
-    onlinked: (device: DeviceSyncDevice) => void;
+    onlinked: (device: DeviceSyncDevice | undefined) => void;
     onclose: () => void;
   } = $props();
 
   let unticked = $state<CodeWay[]>([]);
   const rows = $derived(addressRows(addresses));
   const ways = $derived(codeWays(addresses, unticked));
-  /** What the code must carry. */
-  const carried = $derived(rows.filter((r) => ways[r.kind]).map((r) => `${r.kind} ${r.value}`).join('\n'));
+  /** What the code must carry; `null`: nothing would lead to this computer. */
+  const carried = $derived(rows.length || space ? rows.filter((r) => ways[r.kind]).map((r) => `${r.kind} ${r.value}`).join('\n') : null);
 
   let code = $state<DeviceSyncCode | null>(null);
   let error = $state<string | null>(null);
   /** The code copied is not the one shown any more. */
   let replaced = $state(false);
   let copied = false;
+  /** It ended before its time: tried too many times, or cancelled with the window closed. */
+  let ended = $state(false);
   let now = $state(Date.now());
   const left = $derived(code ? secondsLeft(code.expires_at, now) : 0);
-  const over = $derived(code !== null && left === 0);
+  const over = $derived(code !== null && (ended || left === 0));
 
   let asked = 0;
   async function renew() {
     const my = ++asked;
     code = null;
     error = null;
+    ended = followed = false;
     try {
       const c = await newCode(ways);
       if (my !== asked) return;
@@ -52,7 +60,7 @@
     }
   }
   $effect(() => {
-    if (carried) untrack(() => void renew());
+    if (carried !== null) untrack(() => void renew());
     else {
       // No network any more: the code leads nowhere.
       asked++;
@@ -65,13 +73,20 @@
   });
   onDestroy(cancelCode);
 
-  // The status does not say that the code was used: a device that was not there when it was shown does.
-  const before = untrack(() => new Set(devices.map((d) => d.id)));
+  // The state and the code come by two ways: until the state says that a code is shown, it is about the
+  // one before.
+  let followed = false;
   $effect(() => {
-    const device = devices.find((d) => !before.has(d.id));
-    if (!device) return;
-    before.add(device.id);
-    untrack(() => onlinked(device));
+    const what = told;
+    if (!code) return;
+    if (what?.state === 'shown') followed = true;
+    else if (followed) {
+      followed = false;
+      untrack(() => {
+        if (what?.state === 'used') onlinked(devices.find((d) => d.id === what.device));
+        else ended = true;
+      });
+    }
   });
 
   async function copy() {
@@ -99,26 +114,34 @@
     </div>
   {/if}
   <h3 id="sync-code-title">{t('Relier un autre ordinateur')}</h3>
-  {#if rows.length}
+  {#if carried !== null}
     <ol>
       <li>{t('Copiez le code et envoyez-le à l’autre ordinateur, par exemple dans un message à vous-même.')}</li>
-      <li>{t('Sur l’autre ordinateur, ouvrez Réglages › Synchronisation et activez « En direct entre vos appareils ».')}</li>
-      <li>{t('Choisissez « Relier cet ordinateur à un autre », collez le code, puis « Relier ».')}</li>
+      {#if rows.length}
+        <li>{t('Sur l’autre ordinateur, ouvrez Réglages › Synchronisation et activez « En direct entre vos appareils ».')}</li>
+        <li>{t('Choisissez « Relier cet ordinateur à un autre », collez le code, puis « Relier ».')}</li>
+      {:else}
+        <li>{t('Sur l’autre ordinateur, ouvrez Réglages › Synchronisation. Dans « Par votre espace en ligne », choisissez le même dossier.')}</li>
+        <li>{t('Collez-y le code, puis « Relier ». Gardez cette page ouverte jusque-là : cela peut prendre une minute ou deux.')}</li>
+      {/if}
     </ol>
-    <fieldset>
-      <legend>{t('L’autre ordinateur joindra celui-ci par')}</legend>
-      {#each rows as r (r.kind)}
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={ways[r.kind]}
-            disabled={onlyWay(ways, r.kind)}
-            onchange={(e) => (unticked = e.currentTarget.checked ? unticked.filter((k) => k !== r.kind) : [...unticked, r.kind])}
-          />
-          <span>{r.label} <span class="addr">{r.value}</span></span>
-        </label>
-      {/each}
-    </fieldset>
+    {#if rows.length}
+      <fieldset>
+        <legend>{t('L’autre ordinateur joindra celui-ci par')}</legend>
+        {#each rows as r (r.kind)}
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={ways[r.kind]}
+              disabled={onlyWay(ways, r.kind)}
+              onchange={(e) => (unticked = e.currentTarget.checked ? unticked.filter((k) => k !== r.kind) : [...unticked, r.kind])}
+            />
+            <span>{r.label} <span class="addr">{r.value}</span></span>
+          </label>
+        {/each}
+      </fieldset>
+      {#if space}<p class="note">{t('Jamais sur le même réseau ? Choisissez d’abord le même espace en ligne sur l’autre ordinateur, puis collez-y le code.')}</p>{/if}
+    {/if}
     <div class="row wrap">
       <!-- One button whatever happens to the code, so that the focus stays on it. -->
       <button type="button" class="btn primary" aria-disabled={!code && !error} onclick={() => (error || over ? renew() : copy())}>

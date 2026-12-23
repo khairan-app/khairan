@@ -149,6 +149,7 @@ const en: Record<string, string> = {
   'Liste disponible dans l’app de bureau.': 'List available in the desktop app.',
   'Tout supprimer ?': 'Delete everything?',
   'Toutes les réunions, transcriptions, comptes rendus, demandes, notes et projets, les dépôts et connecteurs enregistrés, ainsi que les sauvegardes et les journaux de Khairan, seront effacés de cet ordinateur. Les réglages sont conservés, comme l’historique que votre agent IA garde de son côté. Cette action est irréversible.': 'All meetings, transcripts, summaries, requests, notes and projects, the saved repositories and connectors, and Khairan’s backups and logs will be erased from this computer. Settings are kept, as is the history your AI agent keeps on its side. This cannot be undone.',
+  'Vos autres appareils gardent leurs données : cet ordinateur cesse d’abord de se synchroniser avec eux.': 'Your other devices keep their data: this computer first stops syncing with them.',
   'Continuer': 'Continue',
   'Confirmation finale': 'Final confirmation',
   'Dernière vérification avant l’effacement définitif.': 'Last check before permanent deletion.',
@@ -575,11 +576,18 @@ const en: Record<string, string> = {
   'Les notes et les réunions déjà sur cet appareil y restent. Il n’en recevra plus de nouvelles.': 'The notes and meetings already on that device stay there. It will not receive new ones.',
   '« {name} » est retiré.': '“{name}” is removed.',
   '« {name} » est relié.': '“{name}” is linked.',
+  'L’autre ordinateur est relié.': 'The other computer is linked.',
   'Relier un autre ordinateur': 'Link another computer',
   'Copiez le code et envoyez-le à l’autre ordinateur, par exemple dans un message à vous-même.': 'Copy the code and send it to the other computer, for example in a message to yourself.',
   'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation et activez « En direct entre vos appareils ».': 'On the other computer, open Settings › Sync and turn on “Directly between your devices”.',
   'Choisissez « Relier cet ordinateur à un autre », collez le code, puis « Relier ».': 'Choose “Link this computer to another one”, paste the code, then “Link”.',
   'L’autre ordinateur joindra celui-ci par': 'The other computer will reach this one over',
+  'Jamais sur le même réseau ? Choisissez d’abord le même espace en ligne sur l’autre ordinateur, puis collez-y le code.':
+    'Never on the same network? First choose the same online storage on the other computer, then paste the code there.',
+  'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation. Dans « Par votre espace en ligne », choisissez le même dossier.':
+    'On the other computer, open Settings › Sync. In “Through your online storage”, choose the same folder.',
+  'Collez-y le code, puis « Relier ». Gardez cette page ouverte jusque-là : cela peut prendre une minute ou deux.':
+    'Paste the code there, then “Link”. Keep this page open until then: it can take a minute or two.',
   'Nouveau code': 'New code',
   'Masquer le code': 'Hide the code',
   'Valable 10 minutes, une seule fois.': 'Valid for 10 minutes, one use only.',
@@ -602,6 +610,8 @@ const en: Record<string, string> = {
   'Cet ordinateur quittera les appareils auxquels il est déjà relié.': 'This computer will leave the devices it is already linked to.',
   'Relier': 'Link',
   'Connexion…': 'Connecting…',
+  'L’autre ordinateur répond par votre espace en ligne : cela peut prendre une minute ou deux. Laissez sa page ouverte.':
+    'The other computer answers through your online storage: it can take a minute or two. Leave its page open.',
   'Cet ordinateur est relié. Vos notes et vos réunions arrivent.': 'This computer is linked. Your notes and meetings are on their way.',
   // Sync, through the user's online storage.
   'Par votre espace en ligne': 'Through your online storage',
@@ -617,11 +627,11 @@ const en: Record<string, string> = {
   'Changer…': 'Change…',
   'Arrêter': 'Stop',
   'Khairan utilise cet espace en ligne.': 'Khairan uses this online storage.',
-  'Khairan n’utilise plus cet espace en ligne.': 'Khairan no longer uses this online storage.',
+  'Khairan n’utilise plus cet espace en ligne. Les fichiers déjà écrits y restent.': 'Khairan no longer uses this online storage. The files already written stay there.',
+  'Vos autres ordinateurs utilisent déjà ce dossier : reliez celui-ci à l’un d’eux.': 'Your other computers already use this folder: link this one to one of them.',
   'Dossier introuvable. La synchronisation reprend quand il revient.': 'Folder not found. Syncing resumes when it is back.',
   'Khairan n’arrive pas à utiliser ce dossier.': 'Khairan cannot use this folder.',
-  'Seuls vos appareils reliés peuvent lire ces fichiers : reliez-les d’abord avec « En direct entre vos appareils ».':
-    'Only your linked devices can read these files: link them first with “Directly between your devices”.',
+  'Seuls vos appareils reliés peuvent lire ces fichiers. Choisissez le même dossier sur chacun d’eux.': 'Only your linked devices can read these files. Choose the same folder on each of them.',
   'Ce n’est pas une sauvegarde : si vous perdez tous vos appareils reliés, la clé est perdue et ces fichiers ne peuvent plus être lus.':
     'This is not a backup: if you lose all your linked devices, the key is lost and these files can no longer be read.',
   // Sync, notes in a folder on disk (#1245).
