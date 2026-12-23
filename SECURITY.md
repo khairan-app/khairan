@@ -334,8 +334,9 @@ tag or the latest `main`.
     `crates/khairan-core/release-signers`, kept identical by a test). Nothing is installed if a
     check fails. On Linux, `apt-get` installs the `.deb` as root (from the app, `pkexec` asks for
     your password; from a terminal, `sudo`). On macOS the app is replaced in the folder it runs
-    from and signed again on your Mac (see [Signing](#signing)), then the speech models are
-    downloaded if they are missing. Versions published before 0.7.1 have no signed
+    from: a release signed with Apple Developer ID (from 2.0.0) keeps its signature, an older one
+    is signed on your Mac with the local identity (see [Signing](#signing)); then the speech models
+    are downloaded if they are missing. Versions published before 0.7.1 have no signed
     `SHA256SUMS`: the script installs one only when you ask for it by hand (`sh install.sh
     0.6.0`; the app never offers an older version), after checking its GitHub artifact
     attestation with the GitHub CLI (`gh attestation verify`: built by `release.yml` from the

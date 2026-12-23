@@ -4,6 +4,15 @@
 
 *[English](README.md) · Français*
 
+<!-- until-2.0.0: the 2.0.0 release PR removes this block (RELEASING.md) -->
+> **Khairan 2.0.0 n'est pas encore publié.** Cette page le décrit ; la dernière version publiée est
+> encore **Sténo 1.2.1**. La [commande d'installation](#installation) ci-dessous installe celle-là :
+> l'app s'appelle Sténo (`Steno.app` sur Mac) et sa commande est `steno` ; lancez donc `steno doctor`
+> là où cette page dit `khairan doctor`. Elle n'a pas de `.dmg` et, sur Mac, elle n'est pas
+> notariée : l'installeur la signe sur votre ordinateur. Voir le
+> [README de Sténo 1.2.1](https://github.com/khairan-app/khairan/blob/v1.2.1/README.fr.md).
+<!-- /until-2.0.0 -->
+
 **Vos notes et vos réunions, au même endroit, sur votre ordinateur.**
 
 Khairan garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
@@ -602,8 +611,14 @@ Ni Rust, ni Node, ni Xcode :
 curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
 ```
 
-`https://khairan.app/install` redirige vers le `install.sh` joint à la dernière version publiée
-(<https://github.com/khairan-app/khairan/releases/latest/download/install.sh>, utilisable directement).
+Si `khairan.app` est refusé (certains filtres web d'entreprise le bloquent), prenez le même script
+sur GitHub :
+
+```bash
+curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh
+```
+
+`https://khairan.app/install` redirige vers ce fichier, le `install.sh` joint à la dernière version publiée.
 C'est [`scripts/install.sh`](scripts/install.sh) tel qu'au tag signé de la version, listé dans
 son `SHA256SUMS` signé : lisez-le avant de le lancer si vous le souhaitez. Une version précise :
 `sh install.sh 2.0.0`.
@@ -629,6 +644,11 @@ Sténo à la corbeille** (seulement sur votre clic, récupérable dans la corbei
 la connexion retirée aussi), **Plus tard** (redemande au prochain lancement) ou **Ne plus
 demander**. Tant que Sténo est ouvert, il n'est ni déplacé ni quitté : quittez-le d'abord, puis
 cliquez sur **Vérifier à nouveau**.
+
+<!-- until-2.0.0: the 2.0.0 release PR removes this block (RELEASING.md) -->
+> **Le `.dmg` arrive avec la 2.0.0.** Sténo 1.2.1, la dernière version publiée pour l'instant, n'en
+> a pas : utilisez le script d'installation ci-dessus.
+<!-- /until-2.0.0 -->
 
 **macOS, installation manuelle — `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`** depuis
 la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé avec un
@@ -680,6 +700,7 @@ prérequis et dit comment installer ceux qui manquent.
 
 | Message | Solution |
 |---|---|
+| `curl: (22) … 403` pour `khairan.app` | un filtre web refuse le site : `curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh` |
 | `ssh-keygen is needed` | `sudo apt install openssh-client`, puis relancer |
 | `predates signed releases` | version publiée avant les sommes de contrôle signées : installer une version récente, ou `brew install gh` / `sudo apt install gh` |
 | `verification failed` | rien n'a été installé ; réessayer plus tard, le signaler si cela persiste |
@@ -779,8 +800,8 @@ façons, et il ne reste qu'à redémarrer :
   relance `make install`, en basse priorité (`nice`, et la classe disque « idle » sous Linux)
   pour qu'une réunion qui commence pendant la compilation ne soit pas ralentie ;
 - si vous avez installé la version précompilée, il télécharge la nouvelle, vérifie sa
-  signature et l'installe. Sur Mac, l'app est signée à nouveau
-  avec votre identité locale ; sous Linux, `pkexec` demande votre mot de passe.
+  signature et l'installe. Sur Mac, l'app garde sa signature Apple Developer ID et sa
+  notarisation, donc ses autorisations aussi ; sous Linux, `pkexec` demande votre mot de passe.
 
 L'installation peut être automatique (hors réunion). À la main : `git pull && make install`,
 `sh install.sh`, ou `khairan update --install`.
@@ -790,8 +811,8 @@ mises à jour (modifications locales, autre branche, outil de compilation manqua
 Mises à jour propose d'installer la version précompilée à la place, après confirmation
 (`khairan update --install --prebuilt` en ligne de commande). Vous pouvez aussi lancer à tout
 moment la commande d'installation ci-dessus. Les mises à jour suivantes passent ensuite par la
-version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, l'app garde la même
-identité de signature, donc ses autorisations aussi. Sous Linux, le script d'installation retire
+version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, la signature passe de
+votre certificat local à l'Apple Developer ID : macOS peut redemander les autorisations. Sous Linux, le script d'installation retire
 l'ancienne version de `~/.local` (`lib/khairan`, `bin/khairan`, `bin/steno`, `bin/khairan-app`, l'entrée du menu),
 pour que le menu n'affiche pas Khairan en double.
 
@@ -1077,15 +1098,17 @@ protocole du sidecar, schéma de la base) : [`docs/contracts.md`, Compatibility]
 
 ## FAQ
 
-**Pourquoi l'installeur signe-t-il l'app sur mon Mac ?** Khairan n'a pas de compte développeur
-Apple : l'app n'est pas notariée et macOS bloquerait une copie téléchargée. L'installeur vérifie
-d'abord le paquet (son SHA-256 doit figurer dans le `SHA256SUMS` de la release, signé avec la clé
-de publication une fois que le mainteneur a vérifié l'attestation GitHub du paquet), puis le signe
+**L'app est-elle signée et notarisée par Apple ?** L'app publiée l'est, à partir de la 2.0.0 :
+elle est signée avec un Apple Developer ID et notarisée, et le script d'installation garde cette
+signature. Le script vérifie aussi le paquet avant de l'installer (son SHA-256 doit figurer dans le
+`SHA256SUMS` de la release, signé avec la clé de publication une fois que le mainteneur a vérifié
+l'attestation GitHub du paquet).
+
+Une app que vous compilez depuis les sources (`make install`) n'est pas notarisée : elle est signée
 sur votre Mac avec un certificat créé une fois dans votre trousseau (« Khairan Local Signing »),
-pour que macOS garde les autorisations micro et audio système d'une mise à jour à l'autre (si ce
-certificat est inutilisable, il signe « ad hoc » et macOS redemande les autorisations après
-chaque mise à jour). Voir
-[Installation](#installation) et [`SECURITY.md`](SECURITY.md).
+pour que macOS garde les autorisations micro et audio système d'une compilation à l'autre (si ce
+certificat est inutilisable, elle est signée « ad hoc » et macOS redemande les autorisations après
+chaque installation). Voir [Installation](#installation) et [`SECURITY.md`](SECURITY.md#signing).
 
 **Est-ce qu'il rejoint l'appel comme un robot ?** Non. Il écoute votre ordinateur : votre micro
 et le son de l'application d'appel. Personne dans l'appel ne le voit, c'est pourquoi Khairan
