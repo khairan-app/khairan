@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { attachToPlannedMeeting } from '../lib/attachToMeeting';
   import { api, onEvent } from '../lib/api';
   import { router, href, navigate } from '../lib/router.svelte';
   import type { MemoCursor, MemoFilter, MemosChanged, MemoSort, MemoSummary, TagCount } from '../lib/types';
@@ -8,7 +7,8 @@
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
   import { confirmDialog, selectDialog, toast, toastError } from '../lib/ui.svelte';
-  import { announceMemoDeletion } from '../lib/memoDeletion';
+  import { memoMenu } from '../lib/memoActions';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import Menu from '../lib/components/Menu.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -21,7 +21,7 @@
   import { coveringLink } from '../lib/memoSync';
   import { memoSync, useMemoSync } from '../lib/memoSync.svelte';
   import MemoSyncBanner from '../lib/components/MemoSyncBanner.svelte';
-  import { folderKey, folderPath, placeOf, placeOptions, rootKey } from '../lib/memoFolders';
+  import { folderPath, placeOf, placeOptions } from '../lib/memoFolders';
   import { memoFolders, notesPlace, shownFolders, useFolders } from '../lib/memoFolders.svelte';
   import { endNoteDrag, startNoteDrag } from '../lib/noteDrag';
   import { createRowSelection, escapeClears } from '../lib/selection.svelte';
@@ -78,8 +78,6 @@
   let list = $state.raw<MemoSummary[]>([]);
   /** Pinned notes matching the current filter (in the order they were pinned, #1171). */
   let pinnedList = $state.raw<MemoSummary[]>([]);
-  /** Context menu opened on a list row (#1171). */
-  let ctxMenu = $state<{ memo: MemoSummary; x: number; y: number } | null>(null);
   /** Where the next page starts; `null` once every note is loaded, and for a search (one page). */
   let next = $state.raw<MemoCursor | null>(null);
   let loading = $state(true);
@@ -244,77 +242,19 @@
     untrack(() => load(true));
   });
 
-  function openRowContext(e: MouseEvent, memo: MemoSummary) {
-    e.preventDefault();
-    ctxMenu = { memo, x: Math.min(e.clientX, window.innerWidth - 236), y: Math.min(e.clientY, window.innerHeight - 156) };
-  }
-
-  async function toggleRowPin(m: MemoSummary) {
-    ctxMenu = null;
-    try {
-      await api.setMemoPinned(m.id, !m.pinned_at);
-    } catch (e) {
-      toastError(e);
+  /** Right-click on a row: the note's actions, or those of the whole selection when it is one of several checked. */
+  function openRowContext(e: MouseEvent, m: MemoSummary) {
+    const n = selection.size;
+    if (n > 1 && selection.has(m.id)) {
+      openContextMenu(e, tn(n, '{n} note sélectionnée', '{n} notes sélectionnées'), [
+        { label: t('Déplacer…'), icon: 'folder', action: moveSelected },
+        { label: tn(n, 'Mettre {n} note à la corbeille', 'Mettre {n} notes à la corbeille'), icon: 'trash', action: trashSelected, danger: true },
+        { label: t('Annuler la sélection'), icon: 'x', action: endSelection, separatorBefore: true },
+      ]);
+      return;
     }
-  }
-
-  async function duplicateRow(m: MemoSummary) {
-    ctxMenu = null;
-    try {
-      const copy = await api.duplicateMemo(m.id);
-      navigate(`/notes/${copy.id}`);
-    } catch (e) {
-      toastError(e);
-    }
-  }
-
-  async function attachRow(m: MemoSummary) {
-    ctxMenu = null;
-    await attachToPlannedMeeting(m);
-  }
-
-  /** « Déplacer vers… » (#1221): a folder, or a project's root. */
-  async function moveRow(m: MemoSummary) {
-    ctxMenu = null;
-    const options = placeOptions(memoFolders.tree, projects.list, null, m.project_id).map((o) => ({
-      value: o.value,
-      label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
-    }));
-    const value = await selectDialog({
-      title: t('Déplacer la note'),
-      message: m.confidential ? undefined : t('Dans un projet confidentiel, la note devient confidentielle et le reste.'),
-      label: t('Destination'),
-      options,
-      value: m.folder_id != null ? folderKey(m.folder_id) : rootKey(m.project_id),
-      confirm: t('Déplacer'),
-    });
-    const to = value ? placeOf(value, memoFolders.tree) : null;
-    if (!to) return;
-    try {
-      await api.moveMemo(m.id, to.folderId !== null ? { folderId: to.folderId } : { projectId: to.projectId });
-    } catch (e) {
-      toastError(e);
-    }
-  }
-
-  async function trashRow(m: MemoSummary) {
-    ctxMenu = null;
-    try {
-      const outcome = await api.deleteMemo(m.id);
-      if (selectedId === m.id) navigate('/notes');
-      void loadTrashCount();
-      announceMemoDeletion(outcome, () => {
-        void api
-          .restoreMemo(m.id)
-          .then(() => {
-            void loadTrashCount();
-            navigate(`/notes/${m.id}`);
-          })
-          .catch(toastError);
-      });
-    } catch (e) {
-      toastError(e);
-    }
+    const select = { selected: selection.has(m.id), toggle: () => selection.toggle(m.id, !selection.has(m.id)) };
+    openContextMenu(e, t('Actions sur « {name} »', { name: memoListLabel(m, i18n.lang) }), memoMenu(m, { select, onTrashChange: () => void loadTrashCount() }));
   }
 
   // ---- Several notes at once (#1242): ⌘/Ctrl-click, ⇧-click, ⌘/Ctrl+A, « Sélectionner » ----
@@ -693,43 +633,9 @@
   {/if}
 </div>
 
-{#if ctxMenu}
-  <div
-    class="ctx-menu"
-    role="menu"
-    aria-label={t('Actions sur cette note')}
-    style:left={`${ctxMenu.x}px`}
-    style:top={`${ctxMenu.y}px`}
-    data-note-context-menu
-  >
-    <button type="button" role="menuitem" class="ctx-item" onclick={() => void toggleRowPin(ctxMenu!.memo)}>
-      <Icon name="pin" size={13} />
-      <span>{ctxMenu.memo.pinned_at ? t('Désépingler') : t('Épingler')}</span>
-    </button>
-    <button type="button" role="menuitem" class="ctx-item" onclick={() => void duplicateRow(ctxMenu!.memo)}>
-      <Icon name="copy" size={13} />
-      <span>{t('Dupliquer')}</span>
-    </button>
-    <button type="button" role="menuitem" class="ctx-item" onclick={() => void moveRow(ctxMenu!.memo)} data-note-move>
-      <Icon name="folder" size={13} />
-      <span>{t('Déplacer vers…')}</span>
-    </button>
-    <button type="button" role="menuitem" class="ctx-item" onclick={() => void attachRow(ctxMenu!.memo)}>
-      <Icon name="calendar" size={13} />
-      <span>{t('Associer à une réunion prévue…')}</span>
-    </button>
-    <button type="button" role="menuitem" class="ctx-item danger-item" onclick={() => void trashRow(ctxMenu!.memo)}>
-      <Icon name="trash" size={13} />
-      <span>{t('Supprimer')}</span>
-    </button>
-  </div>
-{/if}
-
 <svelte:window
-  onclick={() => (ctxMenu = null)}
   onkeydown={(e) => {
-    if (e.key === 'Escape' && ctxMenu) ctxMenu = null;
-    else if (escapeClears(e, selection) || (e.key === 'Escape' && selectMode && !document.querySelector('dialog[open]'))) selectMode = false;
+    if (escapeClears(e, selection) || (e.key === 'Escape' && selectMode && !document.querySelector('dialog[open]'))) selectMode = false;
   }}
 />
 
@@ -782,38 +688,6 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
   }
-  .ctx-menu {
-    position: fixed;
-    z-index: 60;
-    min-width: 170px;
-    padding: 4px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.16));
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-  .ctx-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 6px 8px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--fs-meta);
-    text-align: left;
-    cursor: pointer;
-  }
-  .ctx-item:hover,
-  .ctx-item:focus-visible { background: var(--hover); outline: none; }
-  .ctx-item.danger-item { color: var(--danger); }
-
   .lfoot { border-top: 1px solid var(--line); padding: 8px 10px; }
   .trash-link {
     display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;

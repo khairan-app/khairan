@@ -740,7 +740,9 @@ const en: Record<string, string> = {
   'Trier les notes': 'Sort notes',
   'Modifiées récemment': 'Last edited',
   'Date de création': 'Date created',
-  'Actions sur cette note': 'Actions on this note',
+  'Sélectionner': 'Select',
+  'Désélectionner': 'Deselect',
+  'Renommer la note': 'Rename the note',
   // Note trash (#1169)
   'Corbeille': 'Trash',
   'Note déplacée dans la corbeille.': 'Note moved to Trash.',
