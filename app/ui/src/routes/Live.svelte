@@ -441,7 +441,6 @@
             {/if}
             {#if s.keep_audio}<span class="chip keepaudio" title={t('L’audio de cette réunion est conservé sur cet ordinateur à la fin de l’écoute.')}><Icon name="speaker" size={11} />{t('Audio conservé')}</span>{/if}
             {#if micGone}<span class="chip micgone" title={missingInputLabel(prefs.inputDeviceName, prefs.inputDevice)}><Icon name="mic" size={11} />{t('micro par défaut')}</span>{/if}
-            {#if s.pending_requests}<span class="pend"><span class="spin" aria-hidden="true"></span>{tn(s.pending_requests, '{n} demande en cours', '{n} demandes en cours')}</span>{/if}
             {#if s.sidecar !== 'running'}<span class="warn">{sidecarLabel(s.sidecar)}</span>{/if}
           </p>
           <h1 class="ellipsis">{meeting.title ?? t('Réunion sans titre')}</h1>
@@ -489,8 +488,13 @@
           <button class="btn sm ghost icon" onclick={() => meeting && dismissConsent(meeting.id)} title={t('Masquer pour cette réunion')} aria-label={t('Masquer le rappel')}><Icon name="x" size={13} /></button>
         </div>
       {/if}
-      {#if !meeting.confidential && s.state !== 'processing'}
-        <div class="keepaudio-row"><KeepAudioSwitch on={s.keep_audio} change={setKeepAudio} /></div>
+      <!-- The requests running show here, not beside the status: a second line there would move
+           the whole screen down, the notes with it (#1316). -->
+      {#if (!meeting.confidential && s.state !== 'processing') || s.pending_requests}
+        <div class="row keepaudio-row">
+          {#if !meeting.confidential && s.state !== 'processing'}<KeepAudioSwitch on={s.keep_audio} change={setKeepAudio} />{/if}
+          {#if s.pending_requests}<span class="pend"><span class="spin" aria-hidden="true"></span>{tn(s.pending_requests, '{n} demande en cours', '{n} demandes en cours')}</span>{/if}
+        </div>
       {/if}
       {#if s.state === 'paused'}<p class="paused-note small"><Icon name="pause" size={13} />{t('Écoute en pause : rien n’est transcrit jusqu’à la reprise.')}</p>{/if}
 
@@ -590,6 +594,14 @@
 
       <aside class="side" aria-label={t('Demandes à Khairan')}>
         {#if s.state !== 'processing'}<LiveNotepad meetingId={meeting.id} projectId={meeting.project_id} confidential={meeting.confidential} startedAt={meeting.started_at} loaded={notes} aside={s.aside} />{/if}
+        <p class="sr-only" role="status" data-request-status>{announcement}</p>
+        <div class="feed scroll" class:empty={!feed.length}>
+          {#each feed as r (r.id)}
+            <RequestCard req={r} compact />
+          {:else}
+            <p class="faint small none">{t('Aucune demande pour l’instant.')}</p>
+          {/each}
+        </div>
         <form class="ask" onsubmit={ask}>
           <label class="label" for="live-ask">{t('Demander à Khairan')}</label>
           <AgentGate block align="start">
@@ -603,17 +615,6 @@
           </AgentGate>
           <p class="faint tiny">{t('Ou à voix haute : « {search}… », « {note}… »', { search: searchVoice(), note: noteVoice() })}</p>
         </form>
-        <p class="sr-only" role="status" data-request-status>{announcement}</p>
-        <div class="feed scroll">
-          {#each feed as r (r.id)}
-            <RequestCard req={r} compact />
-          {:else}
-            <div class="none">
-              <span class="none-ic"><Icon name="ask" size={18} /></span>
-              <p class="faint small">{t('Aucune demande pour l’instant.')}</p>
-            </div>
-          {/each}
-        </div>
       </aside>
     </div>
   </div>
@@ -727,10 +728,11 @@
   .chip.keepaudio { color: var(--accent-text); }
   .chip.keepaudio :global(.icon) { color: currentColor; }
   .keepaudio-row { color: var(--text-2); }
+  .keepaudio-row :global(.keep) { flex: 1; min-width: 0; }
   /* One line until it is on: then the reminder to tell the participants comes with it (#1283). */
   .keepaudio-row :global(.keep:not(:has(input:checked)) .consent) { display: none; }
   .chip.micgone :global(.icon) { color: var(--warn); }
-  .pend { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 500; }
+  .pend { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--accent-text); font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; }
   .warn { color: var(--warn); }
   .err { color: var(--err); display: flex; align-items: center; gap: 6px; }
   .loaderr { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 8px 10px 8px 12px; border-radius: 10px; background: var(--err-soft); color: var(--err); }
@@ -766,7 +768,7 @@
   .stopwrap:not(.hushed):has(:focus-visible) .stoptip { display: block; }
 
   /* A short window scrolls the screen rather than crush the transcript and the side panel. */
-  .body { flex: 1 0 340px; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); grid-template-rows: minmax(0, 1fr); }
+  .body { flex: 1 0 400px; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); grid-template-rows: minmax(0, 1fr); }
   .tx { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
   .txs { flex: 1; min-height: 0; padding: 6px 28px 40px; }
   .segs { list-style: none; margin: 0; padding: 0; max-width: 860px; }
@@ -834,7 +836,8 @@
   .new { margin-left: 2px; padding: 1px 7px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-ink); font-size: var(--fs-micro); font-weight: 600; }
 
   .side { border-left: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
-  .ask { padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
+  /* The notes take the free height; the requests sit above the question, at the bottom (#1316). */
+  .ask { margin-top: auto; flex: none; padding: 8px 16px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); }
   .askbox {
     display: flex;
     align-items: center;
@@ -850,13 +853,19 @@
   .askbox:focus-within { border-color: var(--focus); box-shadow: var(--field-ring); color: var(--accent-text); }
   .askbox input { flex: 1; min-width: 0; height: 28px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
   .askbox input::placeholder { color: var(--text-3); }
-  .feed { flex: 1; min-height: 0; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
+  .feed { flex: 0 1 auto; min-height: 0; max-height: 45%; padding: 10px 16px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); }
+  .feed.empty { flex: none; padding-block: 6px; }
+  /* The last answer stays in view under the notes, even with a tall header: the screen then
+     scrolls a little. */
+  .feed:not(.empty) { min-height: 120px; }
+  .body:has(.feed:not(.empty)) { min-height: 496px; }
+  /* Cards keep their height: the list scrolls. */
+  .feed :global(article.req) { flex: none; }
   /* Les demandes arrivent en douceur ; celles en cours respirent à peine. */
   .feed :global(article.req) { animation: req-in 320ms var(--ease-out) both; }
   .feed :global(article.req.pending) { box-shadow: 0 0 0 1px var(--accent-line), 0 6px 20px -10px color-mix(in srgb, var(--accent) 60%, transparent); }
   @keyframes req-in { from { opacity: 0; transform: translateY(-8px) scale(0.98); } }
-  .none { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 0; }
-  .none-ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); color: var(--text-3); }
+  .none { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .spin { width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -915,6 +924,8 @@
   @container live (max-width: 900px) {
     .ttl, .ctl { flex-wrap: wrap; }
     .ttl > .grow { flex-basis: calc(100% - 52px); }
+    /* No room left for the waveform on the meters' line: a few bars would read as a glitch. */
+    .wavebar :global(.wave) { display: none; }
   }
 
   /* Narrow screen (small window next to the call, text zoomed in): the side panel goes under the
@@ -926,12 +937,13 @@
     /* The clock moves next to the title; the level meters already show that sound comes in. */
     .ttl > .grow { padding-right: 96px; }
     .wavebar { position: absolute; top: 18px; right: 16px; }
-    .wavebar :global(.wave) { display: none; }
     .ctl { gap: 10px 12px; }
     .meters { order: 1; flex-basis: 100%; grid-template-columns: 1fr 1fr; gap: 28px; }
     .body { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: max(280px, 60vh) auto; }
     .txs { padding: 6px 16px 40px; }
     .side { border-left: 0; border-top: 1px solid var(--line); }
     .feed { max-height: 50vh; }
+    .feed:not(.empty) { min-height: 0; }
+    .side :global(.pad) { flex: none; min-height: 0; }
   }
 </style>
