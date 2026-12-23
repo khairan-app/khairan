@@ -1,6 +1,7 @@
 // Where a decision or an action of a summary comes from (#1099): the transcript sentences its
 // summary names. The summary plays them or opens the transcript panel at them, highlighted.
 
+import { EXAMPLE_ID, EXAMPLE_PATH } from './example/id';
 import type { Decision, ItemSource } from './types';
 
 /** Whether a decision or an action has source sentences left (an empty list is no source). */
@@ -10,7 +11,8 @@ export function hasSource(s: ItemSource | undefined | null): s is ItemSource {
 
 /** Route of the meeting's transcript at the sources, all of them highlighted. */
 export function sourceRoute(meetingId: string, s: ItemSource): string {
-  return `/meetings/${meetingId}?tab=transcript&segment=${s.segment_ids[0]}&sources=${s.segment_ids.join(',')}`;
+  const page = meetingId === EXAMPLE_ID ? EXAMPLE_PATH : `/meetings/${meetingId}`;
+  return `${page}?tab=transcript&segment=${s.segment_ids[0]}&sources=${s.segment_ids.join(',')}`;
 }
 
 /**

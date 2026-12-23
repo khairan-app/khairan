@@ -11,6 +11,7 @@
   import { prefs } from '../lib/prefs.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import { findTrashed } from '../lib/meetingTrash';
+  import { isReadOnly } from '../lib/readOnly';
   import MeetingGone from './meeting/MeetingGone.svelte';
   import ReportTab, { type OutlinePart } from './meeting/ReportTab.svelte';
   import TranscriptPanel from './meeting/TranscriptPanel.svelte';
@@ -31,6 +32,7 @@
   import { mergedMessage, stenoFiles } from '../lib/stenoFiles.svelte';
 
   let { id }: { id: string } = $props();
+  const readOnly = isReadOnly();
 
   let detail = $state<MeetingDetail | null>(null);
   let error = $state<string | null>(null);
@@ -183,7 +185,7 @@
     return [
       ...(summaryFirst ? [...report, notes] : [notes, ...report]),
       ...(hasExtracts ? [{ key: 'extracts', label: t('Extraits'), find: byId('extracts') }] : []),
-      { key: 'requests', label: t('Demandes'), find: byId('requests') },
+      ...(readOnly ? [] : [{ key: 'requests', label: t('Demandes'), find: byId('requests') }]),
     ] satisfies Part[];
   });
 
@@ -526,6 +528,7 @@
                 onclick={() => (panelOpen ? closePanel() : openTranscript({}, toggle ?? null))}
               ><Icon name="wave" size={14} />{t('Transcription')}</button>
             {/if}
+            {#if !readOnly}
             {#if resumable}
               <button class="btn sm" onclick={resume} disabled={resuming} title={t('La même réunion continue : possible pendant 15 minutes après l’arrêt, tant qu’aucune autre n’a commencé.')}><Icon name="mic" size={14} />{t('Reprendre l’écoute')}</button>
             {/if}
@@ -533,6 +536,7 @@
             <button class="btn ghost icon" class:on={m.confidential} onclick={toggleConfidential} title={m.confidential ? t('Confidentielle (cliquer pour lever)') : t('Marquer confidentielle')} aria-label={t('Réunion confidentielle')} aria-pressed={m.confidential}><Icon name="lock" /></button>
             <!-- The meeting being listened to cannot be deleted: listening never stops on its own. -->
             <button class="btn ghost icon" onclick={remove} disabled={m.status === 'live'} title={m.status === 'live' ? t('Arrêtez l’écoute pour supprimer cette réunion') : t('Supprimer')} aria-label={t('Supprimer la réunion')}><Icon name="trash" /></button>
+            {/if}
           </div>
         </div>
         {#if detail.import}
@@ -559,14 +563,14 @@
           <span class="mi"><Icon name="calendar" size={13} />{fullDate(m.started_at)}</span>
           <span class="mi tnum"><Icon name="clock" size={13} />{time(m.started_at)}{#if m.ended_at}{' – '}{time(m.ended_at)}{/if}{#if m.status !== 'planned'}<span class="sep">·</span>{duration(m.started_at, m.ended_at)}{/if}</span>
           {#if callApp}<span class="mi app" title={t('Appel {app}', { app: callApp })}><Icon name="phone" size={13} />{callApp}</span>{/if}
-          <span class="mi proj">
+          {#if !readOnly}<span class="mi proj">
             <Icon name="project" size={13} />
             <select class="projsel" value={m.project_id ? String(m.project_id) : ''} onchange={(e) => changeProject(e.currentTarget.value)} aria-label={t('Projet de la réunion')}>
               <option value="">{t('Sans projet')}</option>
               {#each pickable(projects.list, m.project_id) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
             </select>
             {#if m.project_id}<a class="projlink" href={href(`/projects/${m.project_id}`)} title={t('Ouvrir le projet')} aria-label={t('Ouvrir le projet')}><Icon name="arrowright" size={12} /></a>{/if}
-          </span>
+          </span>{/if}
           {#if series && m.project_id}
             {#if series.projectId === m.project_id}
               <span class="mi series" title={t('Toutes les réunions « {title} » du calendrier rejoignent ce projet.', { title: series.title })}>
@@ -585,7 +589,7 @@
           {#if m.confidential}<span class="badge warn"><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
           {#if detail.report?.correlated}<span class="badge accent"><Icon name="link2" size={11} /> {t('Corrélée')}</span>{/if}
         </div>
-        {#if m.status !== 'planned'}
+        {#if m.status !== 'planned' && !readOnly}
           <div class="row labels">
             <div class="row tagsrow"><Icon name="tag" size={13} /><MeetingTags meetingId={m.id} tags={detail.tags ?? []} /></div>
             {#if detail.people?.length}
@@ -656,11 +660,11 @@
           {@render report(detail)}
         {/if}
         <ExtractsSection {detail} bind:settledFor={extractsFor} />
-        <section id="requests" class="sec" aria-labelledby="requests-title">
+        {#if !readOnly}<section id="requests" class="sec" aria-labelledby="requests-title">
           <h2 id="requests-title" class="sec-h">{t('Demandes')}</h2>
           <!-- The card scrolls itself into view once focused: only after « Extraits » has settled. -->
           <RequestsTab {detail} focusId={extractsFor === loadedId ? router.route.query.request : undefined} />
-        </section>
+        </section>{/if}
         <div class="end" aria-hidden="true"></div>
       {/if}
     </div>

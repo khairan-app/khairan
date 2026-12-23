@@ -60,7 +60,7 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
 
     test('the keyboard goes through the entries in order', async ({ page }) => {
       await capture(page).focus();
-      for (const name of ['Masquer', 'Écrire une note', 'Écouter une réunion', 'Importer un enregistrement…', 'Importer une transcription…', 'Afficher les réunions de mon calendrier']) {
+      for (const name of ['Masquer', 'Voir un exemple de réunion', 'Écrire une note', 'Écouter une réunion', 'Importer un enregistrement…', 'Importer une transcription…', 'Afficher les réunions de mon calendrier']) {
         await page.keyboard.press('Tab');
         await expect(card(page).getByRole('button', { name, exact: true })).toBeFocused();
       }

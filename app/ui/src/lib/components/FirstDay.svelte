@@ -4,6 +4,7 @@
   import { onDestroy, tick } from 'svelte';
   import { api } from '../api';
   import { navigate } from '../router.svelte';
+  import { EXAMPLE_PATH } from '../example/id';
   import { pickRecording } from '../recordingImport.svelte';
   import { pickTranscript } from '../transcriptImport.svelte';
   import { toastError } from '../ui.svelte';
@@ -26,6 +27,10 @@
 
   const canConnect = $derived(calendar === 'unknown' || calendar === 'denied');
   let writeButton: HTMLButtonElement | undefined = $state();
+  let exampleButton: HTMLButtonElement | undefined = $state();
+  export function focusExample() {
+    exampleButton?.focus();
+  }
 
   // The permission request only reaches the audio sidecar: macOS shows its prompt afterwards and
   // the user may take a while to answer. Read again every second, for up to a minute (as on the
@@ -76,6 +81,10 @@
   </div>
   <p class="lead">{t('Quand vous le lui demandez, Khairan écoute votre réunion et en écrit la transcription sur votre ordinateur.')}</p>
   <ul>
+    <li>
+      <button class="btn" bind:this={exampleButton} onclick={() => navigate(EXAMPLE_PATH)} aria-describedby="start-example"><Icon name="meetings" size={14} />{t('Voir un exemple de réunion')}</button>
+      <p id="start-example">{t('Une réunion inventée, avec son compte rendu et ce qui s’est dit. Rien n’est enregistré.')}</p>
+    </li>
     <li>
       <button class="btn" bind:this={writeButton} onclick={onwrite} aria-describedby="start-write"><Icon name="note" size={14} />{t('Écrire une note')}</button>
       <p id="start-write">{t('Une idée ou une chose à retenir, à taper dans le champ ci-dessus.')}</p>

@@ -12,6 +12,7 @@
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
   import { segmentAt } from '../../lib/segmentAt';
   import Icon from '../../lib/components/Icon.svelte';
+  import { isReadOnly } from '../../lib/readOnly';
   import { t, tn } from '../../lib/i18n.svelte';
   import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
   import { transcriptLang } from '../../lib/contentLang.svelte';
@@ -28,6 +29,7 @@
   let { detail, focusId, sourceIds, at }: { detail: MeetingDetail; focusId?: string; sourceIds?: string; at?: string } = $props();
   const sources = $derived(new Set((sourceIds ?? '').split(',').map((x) => x.trim()).filter(Boolean)));
   const m = $derived(detail.meeting);
+  const readOnly = isReadOnly();
   // The id string, not `m.id`: the page replaces `detail` on every reload, and an effect reading
   // `m.id` would refetch the whole transcript each time.
   const meetingId = $derived(detail.meeting.id);
@@ -242,7 +244,7 @@
   let fixing = $state<number | null>(null);
   let fixValue = $state('');
   let fixSaving = $state(false);
-  const canFix = $derived(m.status !== 'live');
+  const canFix = $derived(!readOnly && m.status !== 'live');
 
   async function startFix(s: Segment) {
     fixing = s.id;
@@ -422,7 +424,12 @@
 </script>
 
 {#snippet speakerTag(label: string, key: string)}
-  {#if editing?.key === key}
+  {#if readOnly}
+    <span class="sp fixed" style="--c: {speakerColor(label)}">
+      {#if key.startsWith('bar-')}<span class="avatar mini" aria-hidden="true">{initial(speakerName(label, detail.speakers))}</span>{/if}
+      {speakerName(label, detail.speakers)}
+    </span>
+  {:else if editing?.key === key}
     <input
       id="sp-edit"
       class="sp-input"
@@ -456,6 +463,7 @@
       {@render speakerTag(l, `bar-${l}`)}
     {/each}
     <span class="grow"></span>
+    {#if !readOnly}
     <label class="check small priv-toggle" title={t('Les phrases dites en aparté ne sont jamais envoyées à l’IA')}>
       <input class="switch" type="checkbox" role="switch" bind:this={privateSwitch} bind:checked={showPrivate} /> {t('Afficher les phrases privées')}{#if showPrivate && privateCount} ({privateCount}){/if}
     </label>
@@ -468,6 +476,7 @@
       title={m.confidential ? t('Réunion confidentielle : pas d’extrait.') : t('Cocher des phrases pour les garder comme extrait (jamais les apartés)')}
     ><Icon name="flag" size={13} />{t('Choisir un passage')}</button>
     <Menu icon="share" items={exportItems} title={t('Exporter la transcription (apartés exclus)')} />
+    {/if}
   </div>
 
   <SpeakingTime segments={kept} speakers={detail.speakers} pending={status === 'live' || status === 'ended' || status === 'processing'} />
@@ -563,7 +572,7 @@
           {:else}
             <span class="nopick" title={t('Aparté : jamais dans un extrait')}><Icon name="lock" size={12} /></span>
           {/if}
-        {:else}
+        {:else if !readOnly}
           <span class="acts">
             {#if canFix && fixing !== s.id}
               <button class="del fixbtn" data-fix={s.id} onclick={() => startFix(s)} title={t('Corriger le texte de cette phrase')} aria-label={t('Corriger cette phrase')}><Icon name="pencil" size={13} /></button>
@@ -585,7 +594,7 @@
     </form>
   {/if}
 
-  {#if echoCount || (!showPrivate && loaded)}
+  {#if echoCount || (!showPrivate && loaded && !readOnly)}
     <p class="foot faint small"><Icon name="info" size={13} />
       {#if echoCount}{tn(echoCount, '{n} écho masqué (votre micro a capté le son de l’appel).', '{n} échos masqués (votre micro a capté le son de l’appel).')}{/if}
       {#if !showPrivate}{' '}{t('Les phrases privées sont masquées.')}{/if}
@@ -625,6 +634,8 @@
     transition: background var(--t-fast) var(--ease);
   }
   .toolbar .sp { background: color-mix(in srgb, var(--c) 10%, transparent); padding-left: 3px; }
+  .sp.fixed:hover { background: color-mix(in srgb, var(--c) 10%, transparent); }
+  .who .sp.fixed:hover { background: transparent; }
   .sp:hover { background: color-mix(in srgb, var(--c) 16%, transparent); }
   .who .sp { margin-left: -8px; height: 20px; }
   .avatar.mini { width: 18px; height: 18px; font-size: 9.5px; --c: inherit; }

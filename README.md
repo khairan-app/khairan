@@ -365,7 +365,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   computer only, even when the window closes or Khairan restarts, until Enter turns it into a note;
   Escape clears it, and the toast's "Restore the draft" brings it back. A draft is not a note yet:
   it has no "Confidential" switch. While there is no note and no meeting yet, a card says where to
-  start (write a note, listen to a meeting, import one, show your calendar), until you hide it; the
+  start (see an example meeting, write a note, listen to a meeting, import one, show your calendar),
+  until you hide it. The example is an invented meeting shown on the meeting page, read only, where
+  each decision and action leads to what was said; nothing of it is saved nor sent. The
   open actions and the recent notes only appear once they hold something. Nothing starts by itself:
   the screen never listens or calls the AI, and asks for the calendar permission only if you click
   that card's button. Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or

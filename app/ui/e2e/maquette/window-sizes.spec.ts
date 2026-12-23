@@ -336,6 +336,8 @@ const SETTINGS: Record<string, string> = {
 
 const SCREENS: Screen[] = [
   { name: 'home', route: '/today', loaded: (p) => inContent(p, 'input.tick') },
+  { name: 'example meeting', route: '/today/example', loaded: (p) => inContent(p, '.banner button', 'header.dhead h1', '.sl') },
+  { name: 'example meeting with its transcript', route: '/today/example?tab=transcript', loaded: (p) => inContent(p, '.banner button', 'button.ts, time.ts', '#transcript-panel li.seg') },
   { name: 'meetings', route: '/meetings', loaded: (p) => inContent(p, 'a[href="#/meetings/daily-cygne"]') },
   {
     name: 'meeting',
