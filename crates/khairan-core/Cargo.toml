@@ -45,6 +45,9 @@ zeroize = "1"
 # Release signatures (SSHSIG, Ed25519) checked in Rust instead of `ssh-keygen -Y verify` (issue
 # #969, `updates/sshsig.rs` parses the format itself). No default features: verification only.
 ed25519-dalek = { version = "3.0.0", default-features = false }
+# Sync between the user's own devices (`device_sync/identity`): the key of this device, and random
+# bytes.
+ring = "0.17"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
