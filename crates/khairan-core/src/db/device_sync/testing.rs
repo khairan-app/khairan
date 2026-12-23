@@ -113,7 +113,7 @@ impl Host for Here {
         &self.db
     }
 
-    fn lang(&self) -> &str {
+    fn lang(&self) -> &'static str {
         "fr"
     }
 
@@ -127,7 +127,7 @@ impl std::ops::Deref for Device {
     type Target = Db;
 
     fn deref(&self) -> &Db {
-        &self.engine.0.db
+        &self.engine.host.db
     }
 }
 
@@ -146,7 +146,7 @@ impl Device {
     /// A device whose sync is on already.
     pub(super) fn on(db: Db) -> Device {
         let id = db.device_sync_state().unwrap().unwrap().device;
-        Device { id, engine: Stored(Here { db, told: Mutex::default() }) }
+        Device { id, engine: Stored::new(Here { db, told: Mutex::default() }) }
     }
 
     pub(super) fn first(n: u32) -> Device {
@@ -171,7 +171,7 @@ impl Device {
 
     /// What the transactions told since the last time.
     pub(super) fn told(&self) -> Vec<Applied> {
-        std::mem::take(&mut *self.engine.0.told.lock().unwrap())
+        std::mem::take(&mut *self.engine.host.told.lock().unwrap())
     }
 
     /// The name of the object `id` on every device.

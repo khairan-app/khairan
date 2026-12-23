@@ -1691,6 +1691,7 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         | CoreEvent::RecordingImport(_)
         | CoreEvent::Notes { .. }
         | CoreEvent::MemoSync(_)
+        | CoreEvent::DeviceSync(_)
         // No window here.
         | CoreEvent::Hotkey { .. }
         | CoreEvent::StopPrompt => Ok(()),

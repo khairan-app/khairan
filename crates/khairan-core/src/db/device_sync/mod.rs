@@ -13,7 +13,6 @@
 //! - [`joining`]: the first time the group is read;
 //! - [`copies`]: a database put back to an older copy.
 //! - [`group`]: the devices of the group, for what connects them.
-#![cfg_attr(not(test), expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)"))]
 
 mod apply;
 mod capture;
@@ -72,12 +71,13 @@ mod world;
 
 pub(crate) use apply::{Applied, SLICE};
 pub(super) use copies::mark_copy;
+pub(crate) use objects::Mode;
 
 use super::Db;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use anyhow::Result;
-use objects::{Counters, Mode};
+use objects::Counters;
 use rusqlite::{Connection, Transaction, params};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -92,7 +92,7 @@ const LONG: Duration = Duration::from_millis(10);
 const BREATH: Duration = Duration::from_millis(2);
 
 /// The sync was turned off while something was exchanged.
-const OFF: &str = "la synchronisation est arrêtée";
+pub(crate) const OFF: &str = "la synchronisation est arrêtée";
 
 /// The sync as it is turned on.
 #[derive(Debug, Clone, Copy)]

@@ -233,6 +233,7 @@ impl Engine for Memory {
             for p in done.taken {
                 held.values.insert(p.clone(), o.f[&p].v.clone());
             }
+            let latest = held.state.latest_clock();
             if held.state.is_dead() {
                 held.state.f.clear();
                 held.values.clear();
@@ -241,6 +242,8 @@ impl Engine for Memory {
                 held.seq = seq;
                 i.seq = seq;
             }
+            // What is written here from now on comes after it.
+            i.clock = i.clock.max(latest);
         }
         if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
     }

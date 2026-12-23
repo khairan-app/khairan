@@ -4047,9 +4047,12 @@ comes from the code that linked the two, or from the `device` objects.
   1, a message in JSON; 2, the same deflated; 3, the content of an attachment.
 - **An exchange.** The one that opens the connection says `hello` `{"format": 1, "read": place}`, hears the
   other's, asks `changes`, `values` and `file` until it has read everything, and says `turn`; the other asks
-  the same questions on the same connection, then says `bye`. `refused` `{"why"}` (`unknown`, `removed`:
-  the user took the device out of the group, `code`, `format`, `failed`) ends it. A device that could not save something it received goes on all the same: the
-  other still has its turn.
+  the same questions on the same connection, then says `bye`. `refused` `{"why"}` (`unknown`, `removed`,
+  `code`, `format`, `busy`, `failed`) ends it. `removed` comes with `last`, the `removed` value of the
+  `device` object of the one that asks: it merges it like any other, so a device linked again since stays in
+  the group. A device reads another one on one connection at a time: a second one waits, then says `busy` in
+  place of `bye` when it was not read. A device that could not save something it received goes on all the
+  same: the other still has its turn.
 - **Joining.** `pair` `{"format", "secret", "name", "type", "port"?, "addresses"?}`, answered with
   `welcome` `{"id", "key"}`: the group. 4 KB at most are read from a device that is not in it.
 - **The code.** `khairan://link#` and, in base64url: a version (1), the port, up to 8 addresses, the first
