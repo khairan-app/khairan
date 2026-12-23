@@ -124,17 +124,24 @@
   // Only the version and the platform go into the address: never a log, a path or a line of the
   // check. The system version is not known to the interface, so it is left to the user.
   let fromSources = $state<boolean | null>(null);
+  // An Intel Mac runs a build from source, and the form's only Mac option is Apple Silicon.
+  let appleSilicon = $state(false);
   onMount(() => {
-    if (!isLinux) return;
-    api
-      .getUpdateStatus()
-      .then((s) => (fromSources = !!s.source_dir))
-      .catch(() => {});
+    if (isLinux)
+      api
+        .getUpdateStatus()
+        .then((s) => (fromSources = !!s.source_dir))
+        .catch(() => {});
+    if (platform === 'macos')
+      api
+        .localModelStatus()
+        .then((s) => (appleSilicon = s.machine.apple_silicon))
+        .catch(() => {});
   });
 
   /** The bug form's `platform` option for this computer (`.github/ISSUE_TEMPLATE/bug_report.yml`). */
   function formPlatform(): string | null {
-    if (platform === 'macos') return 'macOS (Apple Silicon)';
+    if (platform === 'macos') return appleSilicon ? 'macOS (Apple Silicon)' : null;
     if (isWindows) return 'Other';
     if (!isLinux || fromSources === null) return null;
     return fromSources ? 'Linux (built from source)' : 'Linux (Debian or Ubuntu, .deb package)';
@@ -152,27 +159,6 @@
 <div class="card box links">
   <a href={links.readme} onclick={(e) => follow(e, links.readme)}>{t('Documentation')}</a>
   <a href={links.faq} onclick={(e) => follow(e, links.faq)}>{t('Questions fréquentes')}</a>
-</div>
-
-<h2 class="group-title">{t('Raccourcis clavier')}</h2>
-<div class="card box">
-  <h3>{t('Raccourcis globaux')}</h3>
-  <dl>
-    {#each SHORTCUT_IDS as s (s.id)}
-      {@const keys = formatShortcut(settings.audio.shortcuts[s.id])}
-      <div class="sc" data-shortcut><dt>{t(s.label)}</dt><dd>{#if keys}<kbd>{keys}</kbd>{:else}<span class="faint">{t('Désactivé')}</span>{/if}</dd></div>
-    {/each}
-  </dl>
-  <p class="small"><a href={href('/settings?section=audio')}>{t('Modifier les raccourcis')}</a></p>
-  <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
-  {#each groups as g (g.title)}
-    <h3>{g.title}</h3>
-    <dl>
-      {#each g.rows as [label, keys] (label)}
-        <div class="sc" data-shortcut><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>
-      {/each}
-    </dl>
-  {/each}
 </div>
 
 <h2 class="group-title">{t('Installation')}</h2>
@@ -204,6 +190,27 @@
 <div class="card box">
   <p class="muted">{t('Le formulaire s’ouvre dans votre navigateur, sur une page publique. Khairan n’envoie rien de lui-même : n’y mettez aucun contenu d’une vraie réunion.')}</p>
   <div><button class="btn" onclick={report}><Icon name="flag" size={14} />{t('Signaler un problème')}</button></div>
+</div>
+
+<h2 class="group-title">{t('Raccourcis clavier')}</h2>
+<div class="card box">
+  <h3>{t('Raccourcis globaux')}</h3>
+  <dl>
+    {#each SHORTCUT_IDS as s (s.id)}
+      {@const keys = formatShortcut(settings.audio.shortcuts[s.id])}
+      <div class="sc" data-shortcut><dt>{t(s.label)}</dt><dd>{#if keys}<kbd>{keys}</kbd>{:else}<span class="faint">{t('Désactivé')}</span>{/if}</dd></div>
+    {/each}
+  </dl>
+  <p class="small"><a href={href('/settings?section=audio')}>{t('Modifier les raccourcis')}</a></p>
+  <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
+  {#each groups as g (g.title)}
+    <h3>{g.title}</h3>
+    <dl>
+      {#each g.rows as [label, keys] (label)}
+        <div class="sc" data-shortcut><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>
+      {/each}
+    </dl>
+  {/each}
 </div>
 
 <style>

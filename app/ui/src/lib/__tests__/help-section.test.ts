@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getPermissions: vi.fn(),
   getUpdateStatus: vi.fn(),
+  localModelStatus: vi.fn(),
   doctor: vi.fn(),
   openExternal: vi.fn(),
 }));
@@ -85,6 +86,7 @@ beforeEach(() => {
   mocks.getSettings.mockReset().mockImplementation(async () => structuredClone(settings));
   mocks.getPermissions.mockReset().mockResolvedValue({ session: 'x11', global_shortcuts: true, app_command: '/usr/bin/khairan-app' });
   mocks.getUpdateStatus.mockReset().mockResolvedValue({ current: version, source_dir: null });
+  mocks.localModelStatus.mockReset().mockResolvedValue({ machine: { apple_silicon: true } });
   mocks.doctor.mockReset();
   mocks.openExternal.mockReset();
 });
@@ -251,6 +253,16 @@ describe('report a problem', () => {
     await click(button('Vérifier l’installation'));
     await click(button('Signaler un problème'));
     expect(mocks.openExternal.mock.calls).toEqual([[`${form}&version=${version}&platform=macOS+%28Apple+Silicon%29`]]);
+  });
+
+  it('leaves the platform empty on an Intel Mac', async () => {
+    mocks.localModelStatus.mockResolvedValue({ machine: { apple_silicon: false } });
+    expect(await report()).toBe(`${form}&version=${version}`);
+  });
+
+  it('leaves the platform empty when the processor is not known', async () => {
+    mocks.localModelStatus.mockRejectedValue(new Error('no'));
+    expect(await report()).toBe(`${form}&version=${version}`);
   });
 
   it('tells the Linux package from a build from source', async () => {
