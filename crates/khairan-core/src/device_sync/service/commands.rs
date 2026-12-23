@@ -241,10 +241,9 @@ impl Service {
     }
 
     fn answer(&self, inner: &Inner, delete: bool) -> Result<()> {
+        let held = inner.db.sync_held()?;
         let host = self.now().open.as_ref().map(|o| o.engine.host.clone());
-        let Some(host) = host.filter(|_| inner.db.sync_held().is_ok_and(|held| held.is_some())) else {
-            bail!("Aucune suppression n'attend votre réponse.");
-        };
+        let Some(host) = host.filter(|_| held.is_some()) else { bail!("Aucune suppression n'attend votre réponse.") };
         let answered = inner.db.sync_answer(delete, inner.lang(), &mut |what| host.tell(what));
         host.tell_the_rest();
         answered
