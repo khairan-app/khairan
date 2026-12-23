@@ -315,6 +315,13 @@
     }
   }
   let ctxOpen = $state(false);
+  /** Escape hides « Pour arrêter… » over the stop button until the pointer or the focus comes back. */
+  let stopTipHidden = $state(false);
+  function stopTipKeys(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || stopTipHidden) return;
+    e.preventDefault();
+    stopTipHidden = true;
+  }
   async function askStop() {
     busy = true;
     try {
@@ -450,7 +457,12 @@
           {#if !meeting.confidential}
             <button class="btn ctxbtn" onclick={openContext} title={t('Contexte, documents et format du compte rendu')}><Icon name="paperclip" size={14} />{t('Contexte')}</button>
           {/if}
-          <button class="btn danger stopbtn" onclick={askStop} disabled={busy}><span class="sq" aria-hidden="true"></span>{t('Arrêter l’écoute')}</button>
+          <span class="stopwrap" class:hushed={stopTipHidden}>
+            <button class="btn danger stopbtn" onclick={askStop} disabled={busy} aria-describedby={active ? 'live-stop-hint' : undefined}
+              onkeydown={stopTipKeys} onfocus={() => (stopTipHidden = false)} onmouseenter={() => (stopTipHidden = false)}
+            ><span class="sq" aria-hidden="true"></span>{t('Arrêter l’écoute')}</button>
+            {#if active}<span class="stoptip" role="tooltip" id="live-stop-hint">{stopHint()}</span>{/if}
+          </span>
         {/if}
       </div>
       {#if offeredProject && meetingSuggestion}
@@ -482,13 +494,8 @@
       {/if}
       {#if s.state === 'paused'}<p class="paused-note small"><Icon name="pause" size={13} />{t('Écoute en pause : rien n’est transcrit jusqu’à la reprise.')}</p>{/if}
 
-      <div class="row wavebar">
-        <Waveform me={s.levels.me} them={s.levels.them} active={s.state === 'listening'} />
-        <time class="clock tnum" aria-label={t('Durée {d}', { d: elapsed })}>{elapsed}</time>
-      </div>
-
-      {#if active}
-        <div class="row ctl">
+      <div class="row ctl">
+        {#if active}
           <button
             class="btn mute"
             class:on={s.mic_muted}
@@ -503,6 +510,12 @@
             <Meter db={s.mic_muted ? -90 : s.levels.me} label={s.mic_muted ? t('Micro coupé') : t('Micro')} icon={s.mic_muted ? 'micoff' : 'mic'} />
             {#if !inPerson}<Meter db={s.levels.them} label={themLabel} icon="speaker" />{/if}
           </div>
+        {/if}
+        <div class="row wavebar">
+          <Waveform me={s.levels.me} them={s.levels.them} active={s.state === 'listening'} height={30} />
+          <time class="clock tnum" aria-label={t('Durée {d}', { d: elapsed })}>{elapsed}</time>
+        </div>
+        {#if active}
           <button
             class="btn aside"
             class:on={s.aside}
@@ -520,9 +533,8 @@
             <Icon name="hand" size={15} />
             {s.aside ? t('Aparté en cours…') : t('Maintenir pour un aparté')}
           </button>
-        </div>
-      {/if}
-      {#if active}<p class="stophint"><Icon name="info" size={13} />{stopHint()}</p>{/if}
+        {/if}
+      </div>
       {#if s.last_error}<p class="err small"><Icon name="warn" size={13} />{s.last_error}</p>{/if}
     </header>
     <ContextDialog meetingId={meeting.id} mode="edit" bind:open={ctxOpen} />
@@ -668,7 +680,7 @@
   .live { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .lbar {
     position: relative;
-    padding: 20px 28px 14px;
+    padding: 14px 28px 12px;
     border-bottom: 1px solid var(--line);
     background:
       radial-gradient(70% 140% at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
@@ -677,7 +689,7 @@
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
   .lbar.rec {
     background:
@@ -714,7 +726,9 @@
   .chip.micgone { color: var(--warn); }
   .chip.keepaudio { color: var(--accent-text); }
   .chip.keepaudio :global(.icon) { color: currentColor; }
-  .keepaudio-row { margin-top: 10px; color: var(--text-2); }
+  .keepaudio-row { color: var(--text-2); }
+  /* One line until it is on: then the reminder to tell the participants comes with it (#1283). */
+  .keepaudio-row :global(.keep:not(:has(input:checked)) .consent) { display: none; }
   .chip.micgone :global(.icon) { color: var(--warn); }
   .pend { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 500; }
   .warn { color: var(--warn); }
@@ -725,25 +739,31 @@
   .stopbtn { gap: 8px; }
   .pausebtn { gap: 6px; }
   .btn.room { gap: 7px; margin-top: 10px; }
-  .consent { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 10px 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }
+  .consent { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }
   .consent p { color: var(--text); font-size: var(--fs-ui); }
-  .paused-note { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--warn); }
+  .paused-note { display: flex; align-items: center; gap: 6px; color: var(--warn); }
   .sq { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
-  .wavebar { gap: 22px; align-items: center; padding: 2px 0 0 52px; }
+  .wavebar { flex: 1; min-width: 0; gap: 14px; justify-content: flex-end; }
   .clock {
-    font: 300 30px/1 var(--font-display);
+    font: 300 26px/1 var(--font-display);
     letter-spacing: -0.02em;
     color: var(--text);
-    min-width: 92px;
+    min-width: 72px;
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
-  .ctl { gap: 20px; padding-left: 52px; }
-  .meters { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; flex: 1; max-width: 520px; }
+  .ctl { gap: 16px; }
+  /* Stacked, so the waveform and the clock fit on their line at 1200 px (#1283). */
+  .meters { display: grid; grid-template-columns: 1fr; gap: 4px; flex: 0 1 240px; }
   .aside { touch-action: none; user-select: none; margin-left: auto; }
   .mute.on { background: var(--err-soft); color: var(--err); border-color: transparent; }
   .aside.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; box-shadow: 0 0 0 4px var(--accent-soft-2); }
-  .stophint { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: -2px; padding-left: 52px; }
+  /* How to stop: the stop button's description, shown over it on hover and keyboard focus. */
+  .stopwrap { position: relative; display: inline-flex; }
+  .stoptip { display: none; position: absolute; top: 100%; right: 0; z-index: 50; width: max-content; max-width: 260px; margin-top: 4px; padding: 7px 10px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: var(--fs-micro); line-height: 1.45; box-shadow: var(--shadow-sm); }
+  .stoptip::before { content: ''; position: absolute; inset: -5px 0 100%; }
+  .stopwrap:not(.hushed):hover .stoptip,
+  .stopwrap:not(.hushed):has(:focus-visible) .stoptip { display: block; }
 
   /* A short window scrolls the screen rather than crush the transcript and the side panel. */
   .body { flex: 1 0 340px; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); grid-template-rows: minmax(0, 1fr); }
@@ -895,7 +915,6 @@
   @container live (max-width: 900px) {
     .ttl, .ctl { flex-wrap: wrap; }
     .ttl > .grow { flex-basis: calc(100% - 52px); }
-    .wavebar, .ctl, .stophint { padding-left: 0; }
   }
 
   /* Narrow screen (small window next to the call, text zoomed in): the side panel goes under the
@@ -906,14 +925,10 @@
     .ttl { gap: 10px 12px; }
     /* The clock moves next to the title; the level meters already show that sound comes in. */
     .ttl > .grow { padding-right: 96px; }
-    .wavebar { position: absolute; top: 18px; right: 16px; padding: 0; }
-    .wavebar :global(.wave), .stophint { display: none; }
-    .clock { font-size: 26px; }
-    .consent, .keepaudio-row { margin-top: 0; }
-    /* The audio reminder comes with the switch turned on. */
-    .keepaudio-row :global(.keep:not(:has(input:checked)) .consent) { display: none; }
+    .wavebar { position: absolute; top: 18px; right: 16px; }
+    .wavebar :global(.wave) { display: none; }
     .ctl { gap: 10px 12px; }
-    .meters { order: 1; flex-basis: 100%; max-width: none; }
+    .meters { order: 1; flex-basis: 100%; grid-template-columns: 1fr 1fr; gap: 28px; }
     .body { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: max(280px, 60vh) auto; }
     .txs { padding: 6px 16px 40px; }
     .side { border-left: 0; border-top: 1px solid var(--line); }

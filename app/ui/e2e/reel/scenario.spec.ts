@@ -29,7 +29,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
   await expect(live.getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
-  await expect(live.getByText(/Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »/)).toBeVisible();
+  await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveAccessibleDescription(/Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »/);
 
   // La transcription défile.
   const tx = live.getByRole('region', { name: 'Transcription en direct' });
