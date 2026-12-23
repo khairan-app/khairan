@@ -2,13 +2,13 @@
 //! a code.
 
 use super::addresses::{Address, Via};
-use super::code::{Code, NewCode, Offer, Shown};
+use super::code::{Code, NewCode, Offer, SECRET_BYTES, Shown};
 use super::frame::{self, Frame, Message, Pair, Refused};
 use super::session::{Session, check_format};
 use super::tls::{self, Accepted};
 use super::{DirectEvent, Events, Limits, MAX_ADDRESSES, MAX_NAME, Newcomer, Peers};
 use crate::device_sync::exchange::Engine;
-use crate::device_sync::identity::{Identity, random};
+use crate::device_sync::identity::Identity;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::wire::Place;
 use crate::inbound::text::single_line;
@@ -102,14 +102,14 @@ impl Listener {
         self.here.port()
     }
 
-    /// Shows a new code, that sends another device to `addresses`. The former one is not good any more.
+    /// Shows a new code, that sends another device to `addresses` with `secret`, a new one
+    /// ([`super::new_secret`]). The former code is not good any more.
     ///
     /// # Errors
     ///
-    /// [`super::DirectError::NoAddress`] when no IP address is in `addresses`.
-    pub(crate) fn new_code(&self, addresses: &[Address]) -> Result<NewCode> {
-        let secret = random()?;
-        let code = Code::new(self.port(), addresses, &self.shared.identity.public_key(), secret)?.to_string();
+    /// Fails when the system gives no random bytes.
+    pub(crate) fn new_code(&self, addresses: &[Address], secret: [u8; SECRET_BYTES]) -> Result<NewCode> {
+        let code = Code::new(self.port(), addresses, &self.shared.identity.public_key(), secret).to_string();
         let offer = Offer::new(&secret, self.shared.limits.code)?;
         let expires_at = offer.expires_at;
         *self.shared.offer() = Some(offer);

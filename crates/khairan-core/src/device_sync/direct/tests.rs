@@ -1,6 +1,6 @@
 //! Whole conversations between devices, over real connections on this computer's own loopback.
 
-use super::code::Code;
+use super::code::{Code, hash_of, new_secret};
 use super::dialer::{exchange_within, join_within};
 use super::frame::{self, Frame, MAX_FRAME, Message, Pair, Refused};
 use super::listener::Listener;
@@ -144,7 +144,7 @@ impl Open {
     }
 
     fn code(&self) -> Code {
-        Code::parse(&self.listener.new_code(&[loopback()]).unwrap().code).unwrap()
+        Code::parse(&self.listener.new_code(&[loopback()], new_secret().unwrap()).unwrap().code).unwrap()
     }
 }
 
@@ -240,7 +240,7 @@ fn a_device_that_is_not_in_the_group_gets_nothing() {
         assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none(), "{said:?}");
     }
     // More than 4 KB is not even read, whatever it says.
-    let pair = json!({"pair": {"format": FORMAT, "secret": encode(&open.code().secret), "name": "", "type": "phone"}}).to_string();
+    let pair = json!({"pair": {"format": FORMAT, "secret": encode(open.code().secret()), "name": "", "type": "phone"}}).to_string();
     let mut link = stranger.call(&to);
     link.write_all(&[&[0, 0, 0x10, 1, 1], format!("{pair:4097}").as_bytes()].concat()).unwrap();
     assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
@@ -475,13 +475,25 @@ fn a_code_is_good_once_for_a_time_and_until_the_next_one() {
 }
 
 #[test]
+fn a_code_without_an_address_leads_to_no_connection() {
+    let (host, newcomer) = (Device::new(), Device::new());
+    let open = host.listen(LIMITS);
+    let secret = new_secret().unwrap();
+    let nowhere = Code::parse(&open.listener.new_code(&[], secret).unwrap().code).unwrap();
+    assert_eq!((nowhere.secret(), nowhere.host()), (&secret, &hash_of(&host.identity.public_key())));
+    assert_eq!(why(newcomer.join(&nowhere)), Some(DirectError::NoAddress));
+    // The same secret, by a way that leads here.
+    let code = Code::new(open.port(), &[loopback()], &host.identity.public_key(), secret);
+    newcomer.join(&code).unwrap();
+}
+
+#[test]
 fn the_fifth_wrong_secret_ends_the_code() {
     let (host, stranger) = (Device::new(), Device::new());
     let open = host.listen(LIMITS);
     for tries in [4, 5] {
         let right = open.code();
-        let mut wrong = right.clone();
-        wrong.secret = [0; 16];
+        let wrong = Code::new(right.port(), right.addresses(), &host.identity.public_key(), [0; 16]);
         for _ in 0..tries {
             assert_eq!(why(stranger.join(&wrong)), Some(DirectError::CodeGone));
         }
@@ -504,11 +516,11 @@ fn a_newcomer_tries_once_by_connection() {
     let mut link = stranger.call(&host.at(open.port()));
     frame::send(&mut link, &pair([0; 16], FORMAT)).unwrap();
     assert_eq!(why(receive(&mut link)), Some(DirectError::CodeGone));
-    let _ = frame::send(&mut link, &pair(code.secret, FORMAT));
+    let _ = frame::send(&mut link, &pair(*code.secret(), FORMAT));
     assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
     // A device of another version does not use the code up.
     let mut link = stranger.call(&host.at(open.port()));
-    frame::send(&mut link, &pair(code.secret, FORMAT + 1)).unwrap();
+    frame::send(&mut link, &pair(*code.secret(), FORMAT + 1)).unwrap();
     assert_eq!(why(receive(&mut link)), Some(DirectError::Version { newer: false }));
     assert!(host.known.welcomed.lock().unwrap().is_empty());
     stranger.join(&code).unwrap();

@@ -54,13 +54,16 @@ pub(crate) fn join(identity: &Identity, code: &Code, me: &Newcomer) -> Result<Jo
 }
 
 pub(super) fn join_within(limits: Limits, identity: &Identity, code: &Code, me: &Newcomer) -> Result<Joined> {
-    if code.host == hash_of(&identity.public_key()) {
+    if *code.host() == hash_of(&identity.public_key()) {
         return Err(DirectError::CodeOwn.into());
     }
-    let (mut link, key, via) = dial(limits, identity, Expected::Hash(code.host), code.port(), code.addresses())?;
+    if code.addresses().is_empty() {
+        return Err(DirectError::NoAddress.into());
+    }
+    let (mut link, key, via) = dial(limits, identity, Expected::Hash(*code.host()), code.port(), code.addresses())?;
     let pair = Pair {
         format: FORMAT,
-        secret: code.secret,
+        secret: *code.secret(),
         name: single_line(&me.name, MAX_NAME),
         kind: me.kind.clone(),
         port: me.port,
