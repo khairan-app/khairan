@@ -208,8 +208,7 @@ mod tests {
     /// The paths kept of an object given `values`.
     fn kept(kind: Kind, uid: &str, values: &[(&str, Value)]) -> Vec<String> {
         let s = Stamp { clock: 1, device: DeviceId::of_key(b"another") };
-        let f: BTreeMap<String, FieldValue> =
-            values.iter().map(|(path, v)| ((*path).to_string(), FieldValue { s, v: v.clone(), b: None })).collect();
+        let f: BTreeMap<String, FieldValue> = values.iter().map(|(path, v)| ((*path).to_string(), FieldValue::new(s, v.clone()))).collect();
         let checked = objects(&[Object { k: kind, u: uid.into(), d: None, f }]);
         checked.into_iter().flat_map(|o| o.f.into_keys()).collect()
     }

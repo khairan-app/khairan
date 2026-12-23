@@ -71,8 +71,8 @@ impl Db {
             let left: i64 =
                 t.prepare_cached("SELECT count(*) FROM sync_objects WHERE seq > ?1")?.query_row([integer(next)], |r| r.get(0))?;
             let mut headers = Vec::with_capacity(changed.len());
-            for known in &changed {
-                let locked = is_locked(t, known)?;
+            for mut known in changed {
+                let locked = holds_back(t, counters, &mut known)?;
                 let header = known.state.header(known.kind, &known.uid, |path| may_leave(known.kind, path, locked));
                 if header.d.is_some() || !header.f.is_empty() {
                     headers.push(header);
@@ -126,13 +126,19 @@ impl Db {
     }
 }
 
-/// Whether the object is confidential now, whatever was last read of it.
-fn is_locked(t: &Connection, known: &Known) -> Result<bool> {
-    match known.here_as() {
-        Some(id) => Ok(snapshot::is_locked(t, known.kind, id)?),
+/// Whether the object is confidential now, whatever was last read of it. It is remembered: whoever reads
+/// this device goes on without what is held back, which is to be told again once the object is open.
+fn holds_back(t: &Connection, counters: &mut Counters, known: &mut Known) -> Result<bool> {
+    let locked = match known.here_as() {
+        Some(id) => snapshot::is_locked(t, known.kind, id)?,
         // Not here: what the others say of it.
-        None => Ok(known.state.f.get(SECRET).is_some_and(|f| !f.h.is_none())),
+        None => known.state.f.get(SECRET).is_some_and(|f| !f.h.is_none()),
+    };
+    if locked && known.here && !known.state.w {
+        known.state.w = true;
+        known.save(t, counters, false)?;
     }
+    Ok(locked)
 }
 
 /// Whether the value at `path` may be told: of what is locked, only its lock and that it went to the
@@ -159,9 +165,9 @@ fn object(t: &Connection, counters: &mut Counters, want: &Want) -> Result<Object
     if let Some((id, before)) = marked {
         capture::capture(t, counters, want.k, &id, before)?;
     }
-    let Some(known) = objects::by_uid(t, want.k, &want.u)? else { return Ok(object) };
-    object.d = known.state.d.clone();
-    let locked = is_locked(t, &known)?;
+    let Some(mut known) = objects::by_uid(t, want.k, &want.u)? else { return Ok(object) };
+    object.d.clone_from(&known.state.d);
+    let locked = holds_back(t, counters, &mut known)?;
     let held = match known.here_as() {
         Some(id) => snapshot::read(t, known.kind, id, &known.uid)?.map(|s| s.values).unwrap_or_default(),
         None => BTreeMap::new(),
@@ -170,7 +176,7 @@ fn object(t: &Connection, counters: &mut Counters, want: &Want) -> Result<Object
         let Some(f) = known.state.f.get(path).filter(|f| !f.x && !f.p) else { continue };
         let value = if f.l.is_some() { f.v.clone() } else { held.get(path).cloned() }.unwrap_or(Value::Null);
         if Digest::of(&value) == f.h {
-            object.f.insert(path.clone(), FieldValue { s: f.s, v: value, b: f.b.clone() });
+            object.f.insert(path.clone(), FieldValue { s: f.s, v: value, b: f.b.clone(), o: f.o.clone() });
         } else {
             tracing::warn!("sync: a {} does not hold the value it is known by ({})", want.k.as_str(), path.split('/').next().unwrap_or(""));
         }

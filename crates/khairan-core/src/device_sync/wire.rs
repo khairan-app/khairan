@@ -1,7 +1,7 @@
 //! What devices send each other about their objects, whatever carries it (a direct connection, the
 //! files of an online space): `docs/contracts.md` §10.
 
-use super::stamp::{DeviceId, Seen, Stamp};
+use super::stamp::{DeviceId, Seen, SeenValues, Stamp};
 use super::state::{Kind, ObjectState, Tombstone};
 use super::value::Digest;
 use serde::de::Error as _;
@@ -75,9 +75,19 @@ pub(crate) struct FieldValue {
     pub s: Stamp,
     #[serde(default)]
     pub v: Value,
-    /// What whoever gave it had seen (see `Field::b`).
+    /// Of a text: those it was written from (see `Field::b`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub b: Option<Seen>,
+    /// Of `trashed`: what the object was thrown away with (see `Field::o`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub o: Option<SeenValues>,
+}
+
+impl FieldValue {
+    /// The value `v` given at `s`, with nothing else to say of it.
+    pub(crate) fn new(s: Stamp, v: Value) -> FieldValue {
+        FieldValue { s, v, b: None, o: None }
+    }
 }
 
 /// An object with some of its values.
@@ -177,7 +187,7 @@ mod tests {
 
     #[test]
     fn a_removed_value_is_null() {
-        let v = FieldValue { s: Stamp { clock: 1, device: DeviceId::BEFORE }, v: Value::Null, b: None };
+        let v = FieldValue::new(Stamp { clock: 1, device: DeviceId::BEFORE }, Value::Null);
         assert_eq!(serde_json::from_str::<FieldValue>(&serde_json::to_string(&v).unwrap()).unwrap(), v);
     }
 }

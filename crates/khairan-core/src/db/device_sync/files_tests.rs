@@ -5,6 +5,7 @@ use crate::db::Db;
 use crate::db::memo_files::NewMemoFile;
 use crate::device_sync::exchange::{Engine, LeftOut};
 use crate::device_sync::memory::sha256;
+use crate::device_sync::state::Kind;
 use std::path::PathBuf;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nun plan";
@@ -168,6 +169,48 @@ fn neither_a_sound_nor_what_only_confidential_notes_hold_is_given() {
         assert!(b.engine.store_file(&sha256(content), content).is_err());
     }
     assert!(b.engine.store_file(&plan, b"autre chose").is_err());
+}
+
+#[test]
+fn a_note_deleted_elsewhere_leaves_its_recording_in_the_trash() {
+    let (a, b) = pair();
+    let n = note(&a, "Entretien", "Une ligne");
+    sync(&a, &b);
+    let m = b.same(&a, Kind::Note, n);
+    let (file, sha) = attach(&b, m, "entretien.m4a", b"\0\0\0\x20ftypM4A \0\0\0\0un son");
+    ignore(b.set_memo_tags(m, &["cygne".to_string()]).unwrap());
+    write(&b, m, &format!("Écouter [l'entretien](steno:file/{file})"));
+    let other = note(&b, "Suite", &format!("Voir [l'entretien](steno:note/{m})"));
+    sync(&a, &b);
+    erase(&a, n);
+    sync(&a, &b);
+    assert_eq!((titles(&a), titles(&b)), (vec!["Suite".to_string()], vec!["Suite".to_string()]));
+    // It is the only copy there is: what goes with it stays until the trash is emptied.
+    let kept: i64 = column(&b, "SELECT id FROM memos WHERE title='Entretien' AND deleted_at IS NOT NULL")[0].parse().unwrap();
+    assert_ne!(kept, m);
+    let new = column(&b, "SELECT id FROM memo_files").remove(0);
+    assert_eq!(text_of(&b, kept).1, format!("Écouter [l'entretien](steno:file/{new})"));
+    assert_eq!(column(&b, "SELECT tag FROM memo_tags"), ["cygne"]);
+    assert!(stored(&sha).exists());
+    // The note it was linked from still names the one that is gone.
+    assert_eq!(text_of(&b, other).1, format!("Voir [l'entretien](steno:note/{m})"));
+
+    // Nobody hears of it, until the user takes it out of the trash.
+    let seq = b.seq();
+    sync(&a, &b);
+    assert_eq!((b.seq(), count(&a, "memos")), (seq, 1));
+    ignore(b.restore_memo(kept).unwrap());
+    sync(&a, &b);
+    assert_eq!((titles(&a), count(&a, "memo_files")), (vec!["Entretien".to_string(), "Suite".to_string()], 0));
+
+    // A note with no recording goes as before.
+    let plain = note(&a, "Plans", "Une ligne");
+    sync(&a, &b);
+    attach(&b, b.same(&a, Kind::Note, plain), "plan.png", PNG);
+    sync(&a, &b);
+    erase(&a, plain);
+    sync(&a, &b);
+    assert_eq!(column(&b, "SELECT count(*) FROM memos WHERE title='Plans'"), ["0"]);
 }
 
 #[test]

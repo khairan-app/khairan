@@ -42,6 +42,8 @@ mod joining_tests;
 #[cfg(test)]
 mod links_tests;
 #[cfg(test)]
+mod locks_tests;
+#[cfg(test)]
 mod perf_tests;
 #[cfg(test)]
 mod random_tests;

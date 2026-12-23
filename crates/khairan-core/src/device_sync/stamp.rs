@@ -115,8 +115,8 @@ pub(crate) fn next_clock(last: u64, now_ms: i64) -> u64 {
     clock_at(now_ms).max(last.saturating_add(1)).min(CLOCK_END - 1)
 }
 
-/// The changes a device had seen: for each device, its latest clock. A device's later change is made on
-/// top of its earlier ones, so it stands for them.
+/// The texts one was written from, at one path: for each device, its latest clock. A device's later text
+/// is written on top of its earlier ones, so it stands for them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Seen(BTreeMap<DeviceId, u64>);
 
@@ -159,6 +159,89 @@ impl Seen {
 
     pub(crate) fn len(&self) -> usize {
         self.0.len()
+    }
+}
+
+/// What had been seen at a path of an object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum SeenValue {
+    /// A value: it stands for all those a later one replaces.
+    Value(Stamp),
+    /// A text, with those it was written from: an earlier one it does not know was not seen.
+    Text(Seen),
+}
+
+impl SeenValue {
+    fn covers(&self, s: Stamp) -> bool {
+        match self {
+            SeenValue::Value(at) => s <= *at,
+            SeenValue::Text(seen) => seen.covers(s),
+        }
+    }
+
+    /// Adds what someone else had seen there. Whether that was more.
+    fn join(&mut self, other: &SeenValue) -> bool {
+        match (&mut *self, other) {
+            (SeenValue::Value(mine), SeenValue::Value(theirs)) => {
+                let later = theirs > mine;
+                *mine = (*mine).max(*theirs);
+                later
+            }
+            (SeenValue::Text(mine), SeenValue::Text(theirs)) => mine.join(theirs),
+            // One version of Khairan makes a text of it, another does not.
+            (SeenValue::Text(mine), SeenValue::Value(at)) => mine.join(&Seen::of([*at])),
+            (SeenValue::Value(at), SeenValue::Text(theirs)) => {
+                let mut all = theirs.clone();
+                all.add(*at);
+                *self = SeenValue::Text(all);
+                true
+            }
+        }
+    }
+
+    fn latest(&self) -> u64 {
+        match self {
+            SeenValue::Value(at) => at.clock,
+            SeenValue::Text(seen) => seen.latest(),
+        }
+    }
+}
+
+/// What someone had seen of an object when they deleted it or threw it away, path by path. What a device
+/// told last does not stand for what it told before: some of that may have been held back by a lock.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct SeenValues(BTreeMap<String, SeenValue>);
+
+impl SeenValues {
+    /// Whether the value given at `s` at `path` had been seen, or one that replaces it.
+    pub(crate) fn covers(&self, path: &str, s: Stamp) -> bool {
+        self.0.get(path).is_some_and(|seen| seen.covers(s))
+    }
+
+    /// Adds what was seen at `path`. Whether that was more.
+    pub(crate) fn add(&mut self, path: &str, value: &SeenValue) -> bool {
+        match self.0.get_mut(path) {
+            Some(mine) => mine.join(value),
+            None => self.0.insert(path.to_string(), value.clone()).is_none(),
+        }
+    }
+
+    /// Adds everything `other` had seen. Whether that was more.
+    pub(crate) fn join(&mut self, other: &SeenValues) -> bool {
+        other.0.iter().fold(false, |more, (path, value)| self.add(path, value) | more)
+    }
+
+    /// The greatest clock of all.
+    pub(crate) fn latest(&self) -> u64 {
+        self.0.values().map(SeenValue::latest).max().unwrap_or(0)
+    }
+}
+
+impl FromIterator<(String, SeenValue)> for SeenValues {
+    fn from_iter<I: IntoIterator<Item = (String, SeenValue)>>(values: I) -> SeenValues {
+        SeenValues(values.into_iter().collect())
     }
 }
 
@@ -242,6 +325,38 @@ mod tests {
         assert!(!seen.join(&Seen::of([stamp(4, 2), stamp(1, 1)])));
         assert_eq!(seen, Seen::of([stamp(10, 1), stamp(4, 2)]));
         assert_eq!(seen.latest(), 10);
+    }
+
+    #[test]
+    fn what_was_seen_at_a_path_says_nothing_of_another_one() {
+        let of = |values: &[(&str, SeenValue)]| values.iter().map(|(path, v)| ((*path).to_string(), v.clone())).collect::<SeenValues>();
+        let text = |stamps: &[Stamp]| SeenValue::Text(Seen::of(stamps.iter().copied()));
+        let mut seen = of(&[("secret", SeenValue::Value(stamp(11, 2))), ("body", text(&[stamp(5, 1)]))]);
+        assert!(seen.covers("secret", stamp(11, 2)) && seen.covers("secret", stamp(9, 3)));
+        assert!(!seen.covers("body", stamp(10, 2)) && !seen.covers("title", stamp(1, 1)));
+        // An earlier text it was not written from was not seen either.
+        assert!(!seen.covers("body", stamp(3, 2)));
+        assert_eq!(seen.latest(), 11);
+
+        let more =
+            of(&[("secret", SeenValue::Value(stamp(4, 1))), ("body", text(&[stamp(10, 2)])), ("title", SeenValue::Value(stamp(1, 1)))]);
+        assert!(seen.join(&more) && !seen.join(&more));
+        assert!(seen.covers("body", stamp(10, 2)) && seen.covers("body", stamp(5, 1)) && seen.covers("title", stamp(1, 1)));
+        assert!(!seen.covers("secret", stamp(12, 1)));
+
+        let json = serde_json::to_string(&seen).unwrap();
+        assert_eq!(serde_json::from_str::<SeenValues>(&json).unwrap(), seen);
+        assert!(serde_json::from_str::<SeenValues>(r#"{"title":"8000000000000000deadbeef"}"#).is_err());
+    }
+
+    #[test]
+    fn a_value_a_version_makes_a_text_of_is_joined_the_same_both_ways() {
+        let (value, text) = (SeenValue::Value(stamp(9, 1)), SeenValue::Text(Seen::of([stamp(4, 2)])));
+        let (mut a, mut b) = (value.clone(), text.clone());
+        assert!(a.join(&text) && b.join(&value));
+        assert_eq!(a, b);
+        assert!(a.covers(stamp(9, 1)) && a.covers(stamp(4, 2)) && !a.covers(stamp(5, 2)));
+        assert!(!a.join(&value));
     }
 
     #[test]

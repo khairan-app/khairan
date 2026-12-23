@@ -13,7 +13,12 @@ fn at(clock: u64, dev: u64) -> Stamp {
 }
 
 fn value(s: Stamp, v: Value) -> FieldValue {
-    FieldValue { s, v, b: None }
+    FieldValue::new(s, v)
+}
+
+/// A text given at `s`, written from those of `known`.
+fn text(s: Stamp, v: &str, known: &[Stamp]) -> FieldValue {
+    FieldValue { b: Some(Seen::of(known.iter().copied())), ..value(s, json!(v)) }
 }
 
 /// A value given here at `s`.
@@ -46,11 +51,24 @@ fn any_object(dice: &mut Dice, buried: bool) -> Object {
         };
         let v = if path == BODY { json!(format!("text {s}")) } else { v };
         let b = (path == BODY).then(|| Seen::of((0..dice.below(3)).map(|_| at(1 + dice.below(8), dice.below(4)))));
-        f.push((path, FieldValue { s, v, b }));
+        f.push((path, FieldValue { b, ..value(s, v) }));
     }
-    let d = (buried && dice.one_in(2))
-        .then(|| Tombstone { s: at(1 + dice.below(8), 1 + dice.below(3)), seen: Seen::of((0..4).map(|n| at(dice.below(9), n))) });
+    let d = (buried && dice.one_in(2)).then(|| Tombstone { s: at(1 + dice.below(8), 1 + dice.below(3)), seen: any_seen(dice) });
     object(d, f)
+}
+
+/// What someone could have seen of it.
+fn any_seen(dice: &mut Dice) -> SeenValues {
+    let mut seen = SeenValues::default();
+    for path in ["title", "place", "tags/x", BODY] {
+        if dice.one_in(6) {
+            continue;
+        }
+        let mut stamp = || at(dice.below(9), dice.below(4));
+        let value = if path == BODY { SeenValue::Text(Seen::of([stamp(), stamp(), stamp()])) } else { SeenValue::Value(stamp()) };
+        seen.add(path, &value);
+    }
+    seen
 }
 
 /// What the state is made of, whatever is only this device's business.
@@ -58,6 +76,7 @@ fn shared(s: &ObjectState) -> ObjectState {
     ObjectState {
         d: s.d.clone(),
         f: s.f.iter().map(|(p, f)| (p.clone(), Field { b: f.b.clone(), ..Field::new(f.s, f.h.clone()) })).collect(),
+        w: false,
     }
 }
 
@@ -122,7 +141,7 @@ fn asking_for_what_is_announced_is_enough_to_end_the_same() {
             quiet = 0;
             let f = want.p.iter().map(|p| {
                 let f = &states[from].f[p];
-                (p.clone(), FieldValue { s: f.s, v: values[&f.h].clone(), b: f.b.clone() })
+                (p.clone(), FieldValue { b: f.b.clone(), ..value(f.s, values[&f.h].clone()) })
             });
             let answer = Object { k: Kind::Note, u: "u".into(), d: header.d.clone(), f: f.collect() };
             let done = states[to].absorb(&answer);
@@ -159,13 +178,13 @@ fn the_later_value_stays_and_equal_stamps_are_told_apart_by_the_value() {
 fn two_texts_neither_of_which_knew_the_other_are_a_conflict_once() {
     let mut mine = ObjectState::default();
     give(&mut mine, BODY, json!("written on 1"), at(10, 1));
-    let theirs = object(None, [(BODY, FieldValue { s: at(12, 2), v: json!("written on 2"), b: Some(Seen::of([at(12, 2)])) })]);
+    let theirs = object(None, [(BODY, text(at(12, 2), "written on 2", &[at(12, 2)]))]);
     let done = mine.absorb(&theirs);
     assert_eq!(done.lost, lost_body(Side::Mine, Why::Conflict));
     assert_eq!(done.taken, [BODY]);
     // Settled: neither the same text nor the one that did not stay makes it again.
     assert_eq!(mine.absorb(&theirs).lost, []);
-    let earlier = object(None, [(BODY, FieldValue { s: at(10, 1), v: json!("written on 1"), b: None })]);
+    let earlier = object(None, [(BODY, value(at(10, 1), json!("written on 1")))]);
     assert_eq!(mine.absorb(&earlier).lost, []);
     // What is typed next here knows both.
     give(&mut mine, BODY, json!("both"), at(13, 1));
@@ -173,7 +192,7 @@ fn two_texts_neither_of_which_knew_the_other_are_a_conflict_once() {
     assert!(known.covers(at(10, 1)) && known.covers(at(12, 2)) && known.covers(at(13, 1)));
 
     // Theirs loses: it is a conflict all the same, for a device whose file is all that is left.
-    let late = object(None, [(BODY, FieldValue { s: at(11, 3), v: json!("written on 3"), b: None })]);
+    let late = object(None, [(BODY, value(at(11, 3), json!("written on 3")))]);
     assert_eq!(mine.absorb(&late).lost, lost_body(Side::Theirs, Why::Conflict));
 }
 
@@ -181,17 +200,17 @@ fn two_texts_neither_of_which_knew_the_other_are_a_conflict_once() {
 fn a_text_written_from_the_other_replaces_it() {
     let mut mine = ObjectState::default();
     give(&mut mine, BODY, json!("first"), at(10, 1));
-    let next = FieldValue { s: at(12, 2), v: json!("first, then more"), b: Some(Seen::of([at(10, 1), at(12, 2)])) };
+    let next = text(at(12, 2), "first, then more", &[at(10, 1), at(12, 2)]);
     let done = mine.absorb(&object(None, [(BODY, next)]));
     assert_eq!((done.lost, done.taken), (vec![], vec![BODY.to_string()]));
     // Two texts of the same device follow each other.
-    let later = FieldValue { s: at(15, 2), v: json!("rewritten"), b: Some(Seen::of([at(15, 2)])) };
+    let later = text(at(15, 2), "rewritten", &[at(15, 2)]);
     assert_eq!(mine.absorb(&object(None, [(BODY, later)])).lost, []);
 }
 
 #[test]
 fn two_texts_from_before_the_link_are_versions_of_one_note() {
-    let text = |clock, v: &str| object(None, [(BODY, FieldValue { s: at(clock, 0), v: json!(v), b: None })]);
+    let text = |clock, v: &str| object(None, [(BODY, value(at(clock, 0), json!(v)))]);
     let mut mine = absorbing(&[&text(10, "copied, then edited here")]);
     assert_eq!(mine.absorb(&text(12, "edited there")).lost, lost_body(Side::Mine, Why::Before));
     assert_eq!(mine.absorb(&text(12, "edited there")).lost, []);
@@ -207,6 +226,11 @@ fn two_texts_from_before_the_link_are_versions_of_one_note() {
     assert_eq!(mine.clone().absorb(&text(15, "edited there before")).lost, lost_body(Side::Theirs, Why::Conflict));
 }
 
+/// The deletion of an object, as it is told.
+fn grave(s: &ObjectState) -> Object {
+    object(s.d.clone(), [])
+}
+
 #[test]
 fn a_change_the_deletion_had_not_seen_brings_the_object_back() {
     let mut mine = ObjectState::default();
@@ -218,7 +242,7 @@ fn a_change_the_deletion_had_not_seen_brings_the_object_back() {
 
     // The device that had seen nothing more loses it, and announces the deletion in turn.
     let mut other = kept.clone();
-    let grave = Object { k: Kind::Note, u: "u".into(), d: mine.d.clone(), f: BTreeMap::new() };
+    let grave = grave(&mine);
     assert!(other.absorb(&grave).changed && other.is_dead());
 
     // One that had changed the title keeps it, and gives all of it back.
@@ -257,7 +281,7 @@ fn a_state_is_read_back_as_it_was_written() {
     title.l = Some(Digest::none());
     title.v = Some(json!("Cygne"));
     title.c = Some(device(2));
-    s.d = Some(Tombstone { s: at(3, 1), seen: Seen::of([at(2, 1)]) });
+    s.d = Some(Tombstone { s: at(3, 1), seen: [("title".to_string(), SeenValue::Value(at(2, 1)))].into_iter().collect() });
     let text = serde_json::to_string(&s).unwrap();
     assert_eq!(serde_json::from_str::<ObjectState>(&text).unwrap(), s);
     assert!(!text.contains("null") && !text.contains("\"x\""), "{text}");
@@ -295,13 +319,72 @@ fn what_is_given_under_a_lock_is_not_announced_until_it_is_unlocked_here() {
     assert!(mine.has_private());
     let all = |s: &ObjectState| s.header(Kind::Note, "u", |_| true).f.into_keys().collect::<Vec<_>>();
     assert_eq!(all(&mine), [SECRET]);
-    assert!(mine.unlock() && !mine.unlock() && !mine.has_private());
+    assert!(!mine.opened(true) && mine.has_private());
+    assert!(mine.opened(false) && !mine.opened(false) && !mine.has_private());
     assert_eq!(all(&mine), [BODY, SECRET, "tags/x"]);
 
     // A later value from elsewhere is not a private one.
     mine.set_here(Kind::Note, [(BODY.to_string(), Digest::of(&json!("private again")))], at(8, 1), true);
     mine.absorb(&object(None, [(BODY, value(at(9, 2), json!("public there")))]));
     assert!(!mine.has_private());
+}
+
+/// Here, a text typed under a lock, then the lock told; there, the same note before the text.
+fn typed_under_a_lock() -> (ObjectState, ObjectState) {
+    let mut here = ObjectState::default();
+    give(&mut here, "title", json!("Cygne"), at(4, 1));
+    give(&mut here, BODY, json!("public"), at(5, 1));
+    let mut there = here.clone();
+    here.set_here(Kind::Note, [(BODY.to_string(), Digest::of(&json!("private")))], at(10, 2), true);
+    here.set_here(Kind::Note, [(SECRET.to_string(), Digest::of(&json!(true)))], at(11, 2), true);
+    there.absorb(&object(None, [(SECRET, value(at(11, 2), json!(true)))]));
+    (here, there)
+}
+
+#[test]
+fn what_a_device_told_does_not_stand_for_what_it_held_back() {
+    // Deleted there: the lock that was told is later than the text that was not.
+    let (mut here, mut there) = typed_under_a_lock();
+    there.bury(at(12, 1));
+    assert!(here.absorb(&grave(&there)).changed && !here.is_dead());
+    // Told once it is unlocked here, it brings the note back there.
+    assert!(here.opened(false));
+    let want = there.wants(&here.header(Kind::Note, "u", |_| true)).unwrap();
+    assert_eq!(want.p, [BODY, SECRET, "title"]);
+
+    // Thrown away there: it stays out of the trash here only, until it is unlocked.
+    let (mut here, mut there) = typed_under_a_lock();
+    give(&mut there, TRASHED, json!("2026-01-05T10:00:00Z"), at(12, 1));
+    let trashed = FieldValue { o: there.f[TRASHED].o.clone(), ..value(at(12, 1), json!("2026-01-05T10:00:00Z")) };
+    here.absorb(&object(None, [(TRASHED, trashed)]));
+    assert!(here.is_missed_here(Kind::Note) && !here.is_missed(Kind::Note));
+    assert!(here.opened(false) && here.is_missed(Kind::Note));
+}
+
+#[test]
+fn a_deletion_counts_the_values_it_had_seen_one_by_one() {
+    let mut mine = ObjectState::default();
+    give(&mut mine, "title", json!("Cygne"), at(5, 1));
+    give(&mut mine, BODY, json!("text"), at(6, 1));
+    let mut gone = mine.clone();
+    gone.bury(at(9, 2));
+    // An earlier text it was not written from, and a tag it had not heard of, are changes; an earlier
+    // title is none.
+    let dead_with = |path: &'static str, v: FieldValue| {
+        let mut s = mine.clone();
+        s.f.remove(path);
+        s.absorb(&object(gone.d.clone(), [(path, v)]));
+        s.is_dead()
+    };
+    assert!(dead_with("title", value(at(3, 3), json!("Hublot"))));
+    assert!(!dead_with(BODY, text(at(3, 3), "written there", &[at(3, 3)])));
+    assert!(!dead_with("tags/x", value(at(3, 3), json!("x"))));
+    // What is kept apart here is nobody else's business.
+    mine.absorb(&grave(&gone));
+    give(&mut mine, "files/a", json!({"name": "a"}), at(8, 1));
+    assert!(!mine.is_dead());
+    mine.f.get_mut("files/a").unwrap().x = true;
+    assert!(mine.is_dead());
 }
 
 #[test]
@@ -334,8 +417,7 @@ fn an_object_given_again_survives_its_deletion() {
     give(&mut mine, BODY, json!("text"), at(5, 1));
     let mut gone = mine.clone();
     gone.bury(at(6, 2));
-    let grave = Object { k: Kind::Note, u: "u".into(), d: gone.d.clone(), f: BTreeMap::new() };
-    mine.absorb(&grave);
+    mine.absorb(&grave(&gone));
     assert!(mine.is_dead());
     mine.give_again(Kind::Note, at(7, 1));
     assert!(!mine.is_dead());
@@ -390,6 +472,20 @@ fn what_may_not_leave_is_never_told_and_its_absence_is_no_deletion() {
     assert!(!mine.header(Kind::Note, "u", |_| true).f.contains_key("files/a"));
     assert!(mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("files/a", json!({"name": "a"}))]), |_| at(8, 1)));
     assert_eq!((mine.f["files/a"].x, mine.f["files/a"].s), (false, at(6, 1)));
+}
+
+#[test]
+fn what_a_lock_held_back_is_told_again_once_it_is_off() {
+    let mut mine = ObjectState::default();
+    let open = reading(&[("name", json!("Ateliers"))]);
+    let locked = Reading { locked: true, ..open.clone() };
+    assert!(mine.notice(Kind::Folder, &open, |_| at(5, 1)));
+    // Nothing of it changed: another device that read this one meanwhile was told nothing of it.
+    assert!(!mine.notice(Kind::Folder, &locked, |_| at(6, 1)));
+    assert!(!mine.notice(Kind::Folder, &locked, |_| at(7, 1)));
+    assert!(mine.notice(Kind::Folder, &open, |_| at(8, 1)));
+    assert!(!mine.notice(Kind::Folder, &open, |_| at(9, 1)));
+    assert_eq!(mine.f["name"].s, at(5, 1));
 }
 
 #[test]

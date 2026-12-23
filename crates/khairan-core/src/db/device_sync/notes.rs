@@ -125,7 +125,7 @@ fn before(t: &Connection, id: i64) -> rusqlite::Result<Before> {
     })
 }
 
-fn body_of(t: &Connection, id: i64) -> rusqlite::Result<String> {
+pub(super) fn body_of(t: &Connection, id: i64) -> rusqlite::Result<String> {
     Ok(t.prepare_cached("SELECT body FROM memo_bodies WHERE memo_id=?1")?.query_row([id], |r| r.get(0)).optional()?.unwrap_or_default())
 }
 
@@ -198,7 +198,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, replac
         let body = body.map_or_else(|| body_of(t, id), Ok)?;
         write_summary(t, id, title, &body, &created)?;
     }
-    let trashed = values.time(TRASHED).unwrap_or_else(|| was.trashed.clone());
+    let trashed = values.time(TRASHED).filter(|_| !values.stays_out).unwrap_or_else(|| was.trashed.clone());
     let (thrown_away, restored) = (trashed.is_some() && was.trashed.is_none(), trashed.is_none() && was.trashed.is_some());
     // As the user's own changes do (a pin raises none).
     let revised = edited || retagged || title != was.title || project != was.project || secret != was.flag || thrown_away || restored;
