@@ -6,7 +6,7 @@ import { capabilities } from './capabilities.svelte';
 import type { BulkTagRequest } from './components/BulkTagDialog.svelte';
 import type { MenuItem } from './components/Menu.svelte';
 import { t, tn } from './i18n.svelte';
-import { selectItem, type RowSelect } from './memoActions';
+import { selectItem, type RowSelect } from './contextMenu.svelte';
 import { pickable, projects } from './projects.svelte';
 import { navigate, router } from './router.svelte';
 import type { Meeting } from './types';
