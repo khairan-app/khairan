@@ -332,6 +332,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   existantes (seul un fichier de réunion l'est). En ligne de commande :
   `khairan export-project <id> [--transcript] [--password-file <fichier>] [--out <dossier>]`, et
   `khairan import` pour les deux sortes de fichiers.
+- **Mettre plusieurs réunions dans un projet d'un coup** : cochez-les dans la liste Réunions, puis
+  « Projet… », ou utilisez « Rattacher des réunions… » sur la page d'un projet pour chercher, par
+  titre ou par date, celles qui n'en ont pas. Un projet confidentiel est d'abord confirmé, avec le
+  nombre de réunions qu'il rend confidentielles. Les comptes rendus déjà rédigés ne sont pas
+  refaits : le message le dit.
 - **Sélectionner plusieurs réunions ou projets pour les partager ou les supprimer d'un coup** :
   une case à cocher sur chaque ligne des listes Réunions et Projets, « Tout sélectionner » pour
   les lignes affichées (après recherche et filtres), Échap pour tout désélectionner. « Partager… »

@@ -78,7 +78,8 @@ async function settle() {
 
 const bar = () => target.querySelector<HTMLElement>('[role="toolbar"]');
 const box = (label: string) => target.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
-const button = (text: string, root: ParentNode = target) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
+// The label when there is one: in the meetings list, « Partager… » is drawn as its icon (#1293).
+const button = (text: string, root: ParentNode = target) => [...root.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === text);
 const shareDialog = () => target.querySelector<HTMLDialogElement>('dialog[aria-labelledby="share-title"]')!;
 const archiveDialog = () => target.querySelector<HTMLDialogElement>('dialog[aria-labelledby="archive-import-title"]')!;
 const checkbox = (label: string, root: ParentNode = target) =>

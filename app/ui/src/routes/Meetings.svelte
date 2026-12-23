@@ -288,6 +288,10 @@
   function askShare() {
     askShareSelection({ meetingIds: [...selection.ids] }, selectedNames());
   }
+  const selectedMeetings = () => list.filter((m) => selection.has(m.id));
+  function askProject() {
+    void changeMeetingsProject(selectedMeetings());
+  }
   function askTags() {
     const tags: string[] = [];
     for (const m of list) {
@@ -301,7 +305,7 @@
     const n = selection.size;
     if (n > 1 && selection.has(m.id)) {
       openContextMenu(e, tn(n, '{n} réunion sélectionnée', '{n} réunions sélectionnées'), [
-        { label: t('Changer de projet…'), icon: 'project', action: () => void changeMeetingsProject(list.filter((x) => selection.has(x.id))) },
+        { label: t('Changer de projet…'), icon: 'project', action: askProject },
         { label: t('Étiquettes…'), icon: 'tag', action: askTags },
         { label: t('Partager…'), icon: 'share', action: askShare },
         { label: tn(n, 'Supprimer {n} réunion…', 'Supprimer {n} réunions…'), icon: 'trash', action: askDelete, separatorBefore: true, danger: true },
@@ -425,6 +429,7 @@
         onclear={selection.clear}
         onshare={askShare}
         ontag={askTags}
+        onproject={askProject}
         ondelete={askDelete}
       />
     {/if}

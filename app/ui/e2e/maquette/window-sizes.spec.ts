@@ -398,6 +398,21 @@ const SCREENS: Screen[] = [
   })),
   // The menus, once opened: nothing of them is cut or covered.
   {
+    name: 'meetings with two selected',
+    route: '/meetings',
+    loaded: (p) => inContent(p, '[role="toolbar"] button.danger'),
+    act: async (p) => {
+      for (const i of [0, 1]) await content(p).locator('.mlist input[type="checkbox"]').nth(i).check();
+    },
+  },
+  {
+    name: 'meetings to add to a project',
+    route: '/projects/1',
+    loaded: (p) => [p.locator('dialog[open] .choices label').first()],
+    act: (p) => content(p).getByRole('button', { name: /^(Rattacher des réunions…|Add meetings…)$/ }).click(),
+    root: 'dialog[open]',
+  },
+  {
     name: 'export menu of a meeting',
     route: '/meetings/daily-cygne',
     loaded: (p) => [p.getByRole('menuitem').nth(5)],
