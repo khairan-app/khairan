@@ -15,6 +15,9 @@
   import Backlinks from '../../lib/components/Backlinks.svelte';
   import AgentLogo from '../../lib/components/AgentLogo.svelte';
   import SourceLinks from '../../lib/components/SourceLinks.svelte';
+  import EditButton from '../../lib/components/EditButton.svelte';
+  import ItemEditor from '../../lib/components/ItemEditor.svelte';
+  import { Corrections } from '../../lib/corrections.svelte';
   import { decisionItems, hasSource, matchDecisions } from '../../lib/sources';
   import { agentName } from '../../lib/agents';
   import ContextEditor from '../../lib/components/ContextEditor.svelte';
@@ -40,6 +43,12 @@
 
   const current = $derived(detail.report);
   const report = $derived(version && shown && shown.version === version ? shown : current);
+  // The summary as read and shared: the current one with its decisions and actions as corrected
+  // (#1290). The editor and the older versions show the text as written.
+  const text = $derived((!version && detail.corrected_report) || report?.markdown || '');
+  const corrections = new Corrections(() => reload());
+  // Listening to the meeting again: nothing to correct until it stops.
+  const canCorrect = $derived(!version && m.status !== 'live');
 
   async function pickVersion(v: number) {
     if (!current || v === current.version) {
@@ -169,12 +178,12 @@
   /** Copie mise en forme : se colle telle quelle dans Teams, Slack, Outlook ou Gmail. */
   async function copy() {
     if (!report) return;
-    const ok = await copyRich(reportHtml(docTitle, docDate, report.markdown), `${docTitle} — ${docDate}\n\n${plainText(report.markdown)}`);
+    const ok = await copyRich(reportHtml(docTitle, docDate, text), `${docTitle} — ${docDate}\n\n${plainText(text)}`);
     if (ok) toast(t('Compte rendu copié : collez-le dans Teams, Slack ou un mail.'));
     else toastError(t('Copie impossible.'));
   }
   async function copyMarkdown() {
-    if (report && (await copyText(report.markdown))) toast(t('Markdown copié.'));
+    if (report && (await copyText(text))) toast(t('Markdown copié.'));
   }
   async function save(format: ExportFormat) {
     try {
@@ -189,7 +198,7 @@
     try {
       // The notes as typed follow the summary, as in the Markdown export.
       const notes = notesMarkdown(detail.notes, t('Notes prises pendant la réunion'), t('Moment marqué'));
-      await printDocument(reportHtml(docTitle, docDate, report.markdown + notes));
+      await printDocument(reportHtml(docTitle, docDate, text + notes));
     } catch (e) {
       toastError(e);
     }
@@ -231,7 +240,7 @@
   }
 
   // Mise en page : « En bref » en tête, Décisions et Actions en cartes, le reste en document.
-  const parts = $derived(report ? splitReport(report.markdown) : null);
+  const parts = $derived(report ? splitReport(text) : null);
   const brief = $derived(parts?.brief && !isEmptyBody(parts.brief.body) ? parts.brief : null);
   const changes = $derived(parts?.changes && !isEmptyBody(parts.changes.body) ? parts.changes : null);
 
@@ -354,17 +363,22 @@
     }).catch(() => {});
   });
   const decisions = $derived(parts?.decisions && !isEmptyBody(parts.decisions.body) ? parts.decisions : null);
-  // The decisions as a list of items, each with the controls of its row's source: only for the
-  // current version, when every item is a plain list item and at least one matches a sourced row
+  // The decisions as a list of items, each with the controls of its row (source, correction): only
+  // for the current version, when every item is a plain list item and at least one matches a row
   // (same text). Otherwise the body is shown as written.
-  const sourcedDecisions = $derived.by(() => {
+  const decisionRows = $derived.by(() => {
     if (version || !decisions) return null;
     const items = decisionItems(decisions.body);
     if (!items) return null;
     const rows = matchDecisions(items, detail.decisions);
-    if (!rows.some((r) => hasSource(r?.source))) return null;
+    if (!rows.some((r) => r)) return null;
     return items.map((text, i) => ({ text, row: rows[i] }));
   });
+  // A decision the text words differently has no pencil beside it: the card then offers the list of
+  // decisions as they are kept, each to correct.
+  const unmatched = $derived(canCorrect && detail.decisions.some((d) => !d.replaced_in && !decisionRows?.some((r) => r.row?.id === d.id)));
+  let correcting = $state(false);
+  const ownerNames = $derived([...new Set([...detail.speakers.map((s) => speakerName(s.label, detail.speakers)), ...detail.actions.flatMap((a) => (a.owner ? [speakerName(a.owner, detail.speakers)] : []))])]);
   const mdActions = $derived(parts?.actions && !isEmptyBody(parts.actions.body) ? parts.actions : null);
   /** Actions extraites (cases à cocher) : seulement pour la version courante du compte rendu. */
   const liveActions = $derived(!version && detail.actions.length ? detail.actions : null);
@@ -492,7 +506,7 @@
         <h3 class="bh" id="rp-edit-h"><Icon name="pencil" size={15} />{t('Modifier le compte rendu')}</h3>
         <label class="lbl-p" for="rp-edit">{t('Texte (Markdown)')}</label>
         <textarea id="rp-edit" class="input" bind:value={draft} rows="24" spellcheck="true"></textarea>
-        <p class="faint small hint">{t('Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .khairan et khairan mcp. Les cases des actions et la page Décisions & actions ne changent pas : elles gardent ce que le compte rendu avait écrit.')}</p>
+        <p class="faint small hint">{t('Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .khairan et khairan mcp.')} {t('Les actions et les décisions se corrigent avec le crayon à côté de chacune, pas dans ce texte.')}</p>
       </section>
     {:else}
     <article class="report" aria-busy={busy ? 'true' : undefined} lang={reportLang(m.project_id)}>
@@ -517,12 +531,35 @@
             {#if countItems(decisions.body)}<span class="bc">{countItems(decisions.body)}</span>{/if}
           </h3>
           <div class="rc-body">
-            {#if sourcedDecisions}
+            {#if unmatched}
+              <button class="btn ghost sm correct" type="button" aria-pressed={correcting} onclick={() => (correcting = !correcting)}>{correcting ? t('Revenir au texte') : t('Corriger les décisions')}</button>
+            {/if}
+            {#if correcting && unmatched}
               <ul class="dec-items">
-                {#each sourcedDecisions as item, i (i)}
+                {#each detail.decisions as d (d.id)}
                   <li>
-                    <Markdown source={item.text} />
-                    {#if item.row && hasSource(item.row.source)}<SourceLinks meetingId={m.id} source={item.row.source} label={item.row.text} mode="here" />{/if}
+                    {#if corrections.editing === `decision-${d.id}`}
+                      <ItemEditor kind="decision" text={d.text} onsave={(change) => corrections.saveDecision(d.id, change)} oncancel={() => corrections.close()} />
+                    {:else}
+                      <div class="dec-row"><span class="grow">{d.text}</span><EditButton key="decision-{d.id}" text={d.text} onclick={() => corrections.open(`decision-${d.id}`)} /></div>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {:else if decisionRows}
+              <ul class="dec-items">
+                {#each decisionRows as item, i (i)}
+                  {@const row = item.row}
+                  <li>
+                    {#if row && corrections.editing === `decision-${row.id}`}
+                      <ItemEditor kind="decision" text={row.text} onsave={(change) => corrections.saveDecision(row.id, change)} oncancel={() => corrections.close()} />
+                    {:else}
+                      <div class="dec-row">
+                        <div class="grow"><Markdown source={item.text} />
+                          {#if row && hasSource(row.source)}<SourceLinks meetingId={m.id} source={row.source} label={row.text} mode="here" />{/if}</div>
+                        {#if row && canCorrect}<EditButton key="decision-{row.id}" text={row.text} onclick={() => corrections.open(`decision-${row.id}`)} />{/if}
+                      </div>
+                    {/if}
                   </li>
                 {/each}
               </ul>
@@ -543,12 +580,20 @@
           <ul class="actions">
             {#each liveActions as a (a.id)}
               <li class:done={statusOf(a) === 'done'}>
+                {#if corrections.editing === `action-${a.id}`}
+                  <ItemEditor kind="action" text={a.text} owner={a.owner ? speakerName(a.owner, detail.speakers) : ''} due={a.due} owners={ownerNames}
+                    onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
+                {:else}
                 <label class="check">
                   <input class="tick" type="checkbox" checked={statusOf(a) === 'done'} onchange={(e) => toggleAction(a.id, e.currentTarget.checked)} />
                   <span class="grow">{a.text}</span>
                 </label>
+                <div class="act-meta">
                 {#if hasSource(a.source)}<SourceLinks meetingId={m.id} source={a.source} label={a.text} mode="here" />{/if}
                 <span class="who small">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(speakerName(a.owner, detail.speakers))}</span>{/if}{a.owner ? speakerName(a.owner, detail.speakers) : '—'}{#if a.due}<span class="due tnum">{shortDate(a.due)}</span>{/if}</span>
+                {#if canCorrect}<EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />{/if}
+                </div>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -771,6 +816,10 @@
   }
   /* A decision item shown with its source controls (#1099): the text, then the controls below it. */
   .dec-items :global(.md p:last-child) { margin: 0; }
+  .rc-body .dec-items :global(.md > p) { padding: 0; }
+  .dec-row { display: flex; align-items: flex-start; gap: 8px; }
+  .dec-row .grow { flex: 1; min-width: 0; }
+  .correct { margin: 6px 0 0 8px; }
   .dec-items > li :global(.src) { margin: 2px 0 0 -6px; }
   .md-actions :global(.md > ul > li::before) {
     content: '';
@@ -810,7 +859,10 @@
   .actions li { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); transition: background var(--t-fast) var(--ease); }
   .actions li:first-child, .refs li:first-child { border-top: 0; }
   .actions li:hover { background: var(--hover); }
-  .actions li .check { flex: 1; gap: 12px; align-items: center; }
+  .actions li .check { flex: 1 1 260px; min-width: 0; gap: 12px; align-items: center; }
+  /* In a narrow panel the source, owner and pencil go under the text, together (#1290). */
+  .actions li { flex-wrap: wrap; }
+  .act-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; min-width: 0; margin-left: auto; }
   .actions li.done .check span { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
   .who { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); flex: none; }
   .avatar.xs { width: 20px; height: 20px; font-size: 10px; }

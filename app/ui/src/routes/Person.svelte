@@ -5,6 +5,10 @@
   // elsewhere. Confidential meetings are listed (the page stays here).
   import { onMount, tick } from 'svelte';
   import { api, onEvent } from '../lib/api';
+  import EditButton from '../lib/components/EditButton.svelte';
+  import ItemEditor from '../lib/components/ItemEditor.svelte';
+  import { Corrections } from '../lib/corrections.svelte';
+  import { ownerName } from '../lib/components/speakers';
   import { href, navigate } from '../lib/router.svelte';
   import type { Action, Person, PersonSummary } from '../lib/types';
   import { dayLabel, debounce, longDate, time } from '../lib/format';
@@ -46,6 +50,7 @@
     void personKey;
     load();
   });
+  const corrections = new Corrections(load);
   onMount(() => {
     if (!projects.loaded) loadProjects();
     return onEvent('steno://meetings', () => load());
@@ -203,6 +208,10 @@
           <ul class="list">
             {#each person.open_actions as a (a.id)}
               <li class:done={a.status === 'done'}>
+                {#if corrections.editing === `action-${a.id}`}
+                  <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due}
+                    onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
+                {:else}
                 <input class="tick" type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
                 <div class="grow">
                   <p class="txt">{a.text}</p>
@@ -212,6 +221,8 @@
                   </p>
                 </div>
                 <DueDate action={a} />
+                <EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />
+                {/if}
               </li>
             {/each}
           </ul>
@@ -248,12 +259,17 @@
           <ul class="list">
             {#each person.decisions as d (d.id)}
               <li class:replaced={!!d.replaced_in}>
+                {#if corrections.editing === `decision-${d.id}`}
+                  <ItemEditor kind="decision" text={d.text} onsave={(change) => corrections.saveDecision(d.id, change)} oncancel={() => corrections.close()} />
+                {:else}
                 <span class="bullet" aria-hidden="true"><Icon name={d.replaced_in ? 'swap' : 'check'} size={11} stroke={2.2} /></span>
                 <div class="grow">
                   <p class="txt">{d.text}</p>
                   <p class="sub small"><a href={href(`/meetings/${d.meeting_id}`)}><Icon name="meetings" size={12} />{d.meeting_title ?? t('Réunion sans titre')}</a><span class="sep">·</span>{dayLabel(d.created_at)}</p>
                   {#if d.replaced_in}<p class="sub small">{t('Remplacée par : {text}', { text: d.replaced_by ?? '' })}</p>{/if}
                 </div>
+                <EditButton key="decision-{d.id}" text={d.text} onclick={() => corrections.open(`decision-${d.id}`)} />
+                {/if}
               </li>
             {/each}
           </ul>

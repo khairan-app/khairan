@@ -152,6 +152,10 @@ pub const COMMANDS: &[&str] = &[
     "search",
     "list_actions",
     "set_action_status",
+    "update_action",
+    "update_decision",
+    "remove_action",
+    "restore_action",
     "list_decisions",
     "get_settings",
     "save_settings",
@@ -901,6 +905,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             }
             ok(db.set_action_status(a.get("id")?, &st).map_err(e)?)
         }
+        "update_action" => {
+            let (text, owner, due): (Option<String>, Option<String>, Option<String>) = (a.opt("text")?, a.opt("owner")?, a.opt("due")?);
+            ok(core.update_action(a.get("id")?, text.as_deref(), owner.as_deref(), due.as_deref()).map_err(e)?)
+        }
+        "update_decision" => ok(core.update_decision(a.get("id")?, &a.s("text")?).map_err(e)?),
+        "remove_action" => ok(core.remove_action(a.get("id")?).map_err(e)?),
+        "restore_action" => ok(core.restore_action(a.get("id")?).map_err(e)?),
         "list_decisions" => ok(db.list_decisions(a.opt::<String>("since")?.as_deref(), a.opt("projectId")?).map_err(e)?),
         "list_projects" => ok(core.list_projects(a.opt("includeArchived")?.unwrap_or(false)).map_err(e)?),
         "get_project" => ok(core.project_detail(a.get("id")?).map_err(e)?),

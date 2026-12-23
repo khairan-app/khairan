@@ -581,6 +581,8 @@ export type MeetingDetail = {
   notes: Note[];
   requests: Request[];
   report: Report | null;
+  /** The current summary with its decisions and actions as corrected, when that differs from `report.markdown`. */
+  corrected_report?: string;
   report_versions: ReportVersion[];
   refs: ReportRef[];
   decisions: Decision[];

@@ -808,6 +808,11 @@ export const api = {
     call<SearchHit[]>('search', { query, ...(projectId ? { projectId } : {}), ...(tag ? { tag } : {}) }),
   listActions: (filter: ActionFilter = {}) => call<Action[]>('list_actions', { filter }),
   setActionStatus: (id: number, status: 'open' | 'done') => call<null>('set_action_status', { id, status }),
+  /** Corrects what is given of an action; an empty owner or due date clears it. */
+  updateAction: (id: number, change: { text?: string; owner?: string; due?: string }) => call<null>('update_action', { id, ...change }),
+  updateDecision: (id: number, text: string) => call<null>('update_decision', { id, text }),
+  removeAction: (id: number) => call<null>('remove_action', { id }),
+  restoreAction: (id: number) => call<null>('restore_action', { id }),
   listDecisions: (since?: string, projectId?: number) =>
     call<Decision[]>('list_decisions', { ...(since ? { since } : {}), ...(projectId ? { projectId } : {}) }),
 

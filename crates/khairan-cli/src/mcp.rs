@@ -365,6 +365,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             }
             if let Some(o) = d.as_object_mut() {
                 o.remove("report");
+                o.remove("corrected_report");
             }
             d
         }

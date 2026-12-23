@@ -140,7 +140,8 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
     let budget = inner.settings().correlation.budget;
     let mut src = sources.clone();
     src.budget = budget;
-    let base_md = crate::report::remove_section(&report.markdown, SECTION);
+    // Its decisions and actions as corrected by hand (#1290).
+    let base_md = crate::report::remove_section(&inner.db.corrected_summary(meeting_id, report.markdown.clone())?, SECTION);
     let prompt = crate::prompts::correlate(&meeting, &base_md, &src) + crate::i18n::answer_language(inner.lang());
     inner.emit(CoreEvent::Notify {
         title: inner.tr("🔗 Corrélation en cours", "🔗 Correlating"),

@@ -349,6 +349,30 @@ export function createMockBackend(): Backend {
     return m;
   };
 
+  // Actions and decisions corrected by hand (#1290). The summary read elsewhere then has its two
+  // lists written from the rows, as in the core.
+  const correctedMeetings = new Set<string>();
+  const removedActions = new Map<number, { meeting: MeetingStore; action: Action; index: number }>();
+  const findItem = <K extends 'actions' | 'decisions'>(kind: K, id: number): [MeetingStore, MeetingStore[K][number]] => {
+    for (const s of meetings) {
+      const x = (s[kind] as MeetingStore[K][number][]).find((y) => y.id === id);
+      if (x) return [s, x];
+    }
+    throw kind === 'actions' ? 'Action introuvable.' : 'Décision introuvable.';
+  };
+  function corrected(s: MeetingStore) {
+    correctedMeetings.add(s.meeting.id);
+    emit('steno://meetings', null);
+  }
+  function correctedReport(s: MeetingStore): string | undefined {
+    const markdown = s.reports.at(-1)?.markdown;
+    if (!markdown || !correctedMeetings.has(s.meeting.id)) return undefined;
+    const section = (md: string, heading: string, lines: string[]) =>
+      md.replace(new RegExp(`(^## ${heading}[^\\n]*\\n)[\\s\\S]*?(?=^## |(?![\\s\\S]))`, 'm'), (_, h: string) => `${h}${lines.join('\n') || '—'}\n\n`);
+    const decisions = section(markdown, 'Décisions', s.decisions.map((d) => `- ${d.text}`));
+    return section(decisions, 'Actions', s.actions.map((a) => `- [${a.status === 'done' ? 'x' : ' '}] ${a.owner ? `**${a.owner}** — ` : ''}${a.text}`));
+  }
+
   // Bulk deletion, like the core: at most 1,000 ids, each one valid, repeats kept once; what
   // cannot be deleted is left out with the reason; one `steno://meetings` at the end.
   const bulkIds = <Id>(ids: unknown, valid: (id: unknown) => boolean): Id[] => {
@@ -3397,6 +3421,7 @@ export function createMockBackend(): Backend {
       const detail: MeetingDetail = {
         meeting: s.meeting, speakers: s.speakers, notes: s.notes, requests: s.requests,
         report: s.reports.at(-1) ?? null,
+        ...(correctedReport(s) ? { corrected_report: correctedReport(s) } : {}),
         report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
@@ -4231,6 +4256,40 @@ export function createMockBackend(): Backend {
         if (x) x.status = a.status as Action['status'];
       }
       emit('steno://meetings', null);
+      return null;
+    },
+    update_action: (a) => {
+      const [s, x] = findItem('actions', a.id as number);
+      const owner = a.owner as string | null | undefined;
+      const due = a.due as string | null | undefined;
+      if (a.text != null) x.text = String(a.text);
+      if (owner != null) {
+        x.owner = owner || null;
+        x.owner_display_name = undefined;
+      }
+      if (due != null) x.due = due || null;
+      corrected(s);
+      return null;
+    },
+    update_decision: (a) => {
+      const [s, x] = findItem('decisions', a.id as number);
+      x.text = String(a.text);
+      corrected(s);
+      return null;
+    },
+    remove_action: (a) => {
+      const [s, x] = findItem('actions', a.id as number);
+      removedActions.set(x.id, { meeting: s, action: x, index: s.actions.indexOf(x) });
+      s.actions.splice(s.actions.indexOf(x), 1);
+      corrected(s);
+      return null;
+    },
+    restore_action: (a) => {
+      const gone = removedActions.get(a.id as number);
+      if (!gone) throw 'Action introuvable.';
+      removedActions.delete(a.id as number);
+      gone.meeting.actions.splice(gone.index, 0, gone.action);
+      corrected(gone.meeting);
       return null;
     },
     list_decisions: (a) =>

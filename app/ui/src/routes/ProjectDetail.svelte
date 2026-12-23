@@ -16,6 +16,9 @@
   import { confirmDialog, downloadText, promptDialog, refocusList, slug, toast, toastError } from '../lib/ui.svelte';
   import { initial, ownerName, speakerColor } from '../lib/components/speakers';
   import DueDate from '../lib/components/DueDate.svelte';
+  import EditButton from '../lib/components/EditButton.svelte';
+  import ItemEditor from '../lib/components/ItemEditor.svelte';
+  import { Corrections } from '../lib/corrections.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
@@ -802,6 +805,9 @@
     }
   }
 
+  const corrections = new Corrections(() => load());
+  const ownerNames = $derived([...new Set(actions.filter((a) => a.owner).map((a) => ownerName(a)))]);
+
   let actionList: HTMLUListElement | undefined = $state();
   let actionFilter: HTMLSelectElement | undefined = $state();
   let actionAnnouncement = $state('');
@@ -1088,6 +1094,10 @@
           <ul class="list" bind:this={actionList}>
             {#each shownActions as a (a.id)}
               <li class:done={a.status === 'done'}>
+                {#if corrections.editing === `action-${a.id}`}
+                  <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due} owners={ownerNames}
+                    onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
+                {:else}
                 <input class="tick" type="checkbox" checked={a.status === 'done'} onchange={(e) => toggleAction(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
                 <div class="grow">
                   <p class="txt">{a.text}</p>
@@ -1108,8 +1118,12 @@
                     </div>
                   {/if}
                 </div>
-                <span class="owner">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(ownerName(a))}</span>{/if}{ownerName(a)}</span>
-                <DueDate action={a} />
+                <div class="row-meta">
+                  <span class="owner">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(ownerName(a))}</span>{/if}{ownerName(a)}</span>
+                  <DueDate action={a} />
+                  <EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />
+                </div>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -1121,6 +1135,9 @@
           <ul class="list">
             {#each sortedDecisions as d (d.id)}
               <li class:replaced={!!d.replaced_in}>
+                {#if corrections.editing === `decision-${d.id}`}
+                  <ItemEditor kind="decision" text={d.text} onsave={(change) => corrections.saveDecision(d.id, change)} oncancel={() => corrections.close()} />
+                {:else}
                 <span class="bullet" aria-hidden="true"><Icon name={d.replaced_in ? 'swap' : 'check'} size={11} stroke={2.2} /></span>
                 <div class="grow">
                   <p class="txt">{d.text}</p>
@@ -1134,6 +1151,8 @@
                     </p>
                   {/if}
                 </div>
+                <EditButton key="decision-{d.id}" text={d.text} onclick={() => corrections.open(`decision-${d.id}`)} />
+                {/if}
               </li>
             {/each}
           </ul>
@@ -1400,6 +1419,10 @@
   .list { list-style: none; margin: 0; padding: 4px 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
   .list li { display: flex; align-items: flex-start; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line); }
   .list li:first-child { border-top: 0; }
+  /* In a narrow panel the owner, date and pencil go under the text, together (#1290). */
+  .list li { flex-wrap: wrap; }
+  .list li > .grow { flex: 1 1 130px; min-width: 0; }
+  .row-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; min-width: 0; margin-left: auto; }
   .txt { font-size: var(--fs-body); line-height: 1.45; }
   li.done .txt { color: var(--text-3); text-decoration: line-through; }
   .owner { display: inline-flex; align-items: center; gap: 7px; min-width: 100px; justify-content: flex-end; color: var(--text-2); font-size: 12.5px; }

@@ -601,6 +601,11 @@ pub struct MeetingDetail {
     pub notes: Vec<Note>,
     pub requests: Vec<Request>,
     pub report: Option<Report>,
+    /// The current summary as it is read elsewhere (exports, copies, `.khairan` files, `khairan mcp`,
+    /// prompts) when corrections to the decisions or actions make it differ from `report.markdown`:
+    /// their sections are then written from the rows (#1290).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrected_report: Option<String>,
     pub report_versions: Vec<ReportVersion>,
     pub refs: Vec<ReportRef>,
     pub decisions: Vec<Decision>,

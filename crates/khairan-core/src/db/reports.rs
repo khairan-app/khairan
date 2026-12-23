@@ -204,7 +204,11 @@ fn current_report(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Opt
 /// Texts of the rows of `table` (`decisions` or `actions`) that a merged `.steno` file added to the
 /// meeting (`merged_from`): they stay when its summary is written again.
 fn merged_items(t: &Transaction<'_>, table: &str, meeting_id: &str) -> rusqlite::Result<crate::share::merge::Items> {
-    let mut st = t.prepare(&format!("SELECT COALESCE(text, '') FROM {table} WHERE meeting_id=?1 AND merged_from IS NOT NULL"))?;
+    // A corrected one is also known by the summary's own words (#1290).
+    let mut st = t.prepare(&format!(
+        "SELECT COALESCE(text, '') FROM {table} WHERE meeting_id=?1 AND merged_from IS NOT NULL \
+         UNION ALL SELECT summary_text FROM {table} WHERE meeting_id=?1 AND merged_from IS NOT NULL AND summary_text IS NOT NULL"
+    ))?;
     let texts = st.query_map([meeting_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(crate::share::merge::Items::new(texts.iter().map(String::as_str)))
 }
@@ -227,13 +231,52 @@ pub(super) fn replace_refs(t: &Transaction<'_>, meeting_id: &str, refs: &[Report
     Ok(())
 }
 
+/// How a row of the meeting is known to a summary written again: its owner and text as they are
+/// now and, once corrected by hand (#1290), the summary's own.
+pub(super) struct Known {
+    owners: Vec<Option<String>>,
+    texts: Vec<String>,
+}
+
 /// An action of the meeting a summary written again may take (`merged_from IS NULL`).
-struct HeldAction {
-    id: i64,
-    owner: Option<String>,
-    text: String,
+pub(super) struct HeldAction {
+    pub id: i64,
+    known: Known,
     /// Added by the user (`source = 'user'`): kept even when the summary leaves it out.
     by_user: bool,
+    /// Corrected by hand: kept even when the summary leaves it out.
+    pub corrected: bool,
+}
+
+/// The columns [`known_action`] reads, in order.
+const KNOWN_ACTION: &str = "owner, COALESCE(text, ''), owner_edited, summary_owner, summary_text";
+
+fn known_action(r: &Row<'_>, from: usize) -> rusqlite::Result<Known> {
+    let mut known = Known { owners: vec![r.get(from)?], texts: vec![r.get(from + 1)?] };
+    if r.get::<_, bool>(from + 2)? {
+        known.owners.push(r.get(from + 3)?);
+    }
+    known.texts.extend(r.get::<_, Option<String>>(from + 4)?);
+    Ok(known)
+}
+
+/// The meeting's actions written by a summary, or by a shared file (those a merged one added aside).
+pub(super) fn held_actions(t: &Connection, meeting_id: &str) -> rusqlite::Result<Vec<HeldAction>> {
+    let mut st = t.prepare(&format!(
+        "SELECT id, source, summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL, {KNOWN_ACTION} \
+         FROM actions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id"
+    ))?;
+    let rows = st.query_map([meeting_id], |r| {
+        Ok(HeldAction { id: r.get(0)?, by_user: r.get::<_, String>(1)? == "user", corrected: r.get(2)?, known: known_action(r, 3)? })
+    })?;
+    rows.collect()
+}
+
+/// The actions the user removed from the meeting (`removed_actions`).
+pub(super) fn removed_actions(t: &Connection, meeting_id: &str) -> rusqlite::Result<Vec<Known>> {
+    let mut st = t.prepare(&format!("SELECT {KNOWN_ACTION} FROM removed_actions WHERE meeting_id=?1 ORDER BY id"))?;
+    let rows = st.query_map([meeting_id], |r| known_action(r, 0))?;
+    rows.collect()
 }
 
 /// The significant words of an action's text: normalized (`crate::text::normalize`), of at least 3
@@ -253,81 +296,132 @@ fn same_owner(a: Option<&str>, b: Option<&str>) -> bool {
     a.is_empty() || b.is_empty() || a == b || a.starts_with(&format!("{b} ")) || b.starts_with(&format!("{a} "))
 }
 
-/// How close an action written by a summary is to one the meeting holds, or `None` if they are two
-/// actions. Their owners may be the same person, and either their texts are the same once normalized
-/// (2.0), or they share at least 70 % of their significant words ([`action_words`], Jaccard index)
-/// with the same words holding a digit (a ticket, a date): « Publier l'export CSV » and « Publier
-/// export CSV » are one action, « Corriger APP-1234 » and « Corriger APP-1235 » two.
-fn action_match(held: &HeldAction, new: &NewAction) -> Option<f64> {
-    if !same_owner(held.owner.as_deref(), new.owner.as_deref()) {
-        return None;
-    }
-    if crate::text::normalize(&held.text) == crate::text::normalize(&new.text) {
+/// How close two texts are, or `None` if they say two things: the same once normalized (2.0), or
+/// at least 70 % of their significant words in common ([`action_words`], Jaccard index) with the
+/// same words holding a digit (a ticket, a date): « Publier l'export CSV » and « Publier export
+/// CSV » are one item, « Corriger APP-1234 » and « Corriger APP-1235 » two.
+pub(super) fn text_match(held: &str, new: &str) -> Option<f64> {
+    if crate::text::normalize(held) == crate::text::normalize(new) {
         return Some(2.0);
     }
-    let (a, b) = (action_words(&held.text), action_words(&new.text));
+    let (a, b) = (action_words(held), action_words(new));
     let numbered =
         |w: &std::collections::BTreeSet<String>| w.iter().filter(|x| x.chars().any(|c| c.is_ascii_digit())).cloned().collect::<Vec<_>>();
     if a.is_empty() || b.is_empty() || numbered(&a) != numbered(&b) {
         return None;
     }
-    #[expect(clippy::cast_precision_loss, reason = "word counts of one action")]
+    #[expect(clippy::cast_precision_loss, reason = "word counts of one item")]
     let score = a.intersection(&b).count() as f64 / a.union(&b).count() as f64;
     (score >= 0.7).then_some(score)
 }
 
-/// The meeting's actions written by a summary become `actions` (those a merged file added aside),
-/// keeping the user's progress (issue #188). Each new action takes the row it matches best
-/// ([`action_match`], each row taken once): the row keeps its id and status ("done"), takes the new
-/// wording, owner (when one is given) and due date, except a due date a later meeting moved
-/// (`due_restated`), and loses the agent's check, as a new row would. The other new actions are
-/// inserted; the rows left over are deleted, except those the user added (`source = 'user'`).
-/// Returns the row of each action, in the order given.
-fn replace_actions<'a>(t: &Transaction<'_>, meeting_id: &str, actions: impl Iterator<Item = &'a NewAction>) -> rusqlite::Result<Vec<i64>> {
-    let held: Vec<HeldAction> = {
-        let mut st =
-            t.prepare("SELECT id, owner, COALESCE(text, ''), source FROM actions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id")?;
-        let rows = st.query_map([meeting_id], |r| {
-            Ok(HeldAction { id: r.get(0)?, owner: r.get(1)?, text: r.get(2)?, by_user: r.get::<_, String>(3)? == "user" })
-        })?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    let actions: Vec<&NewAction> = actions.collect();
-    // Best pairs first; on a tie, the earlier action and row.
+/// How close an action written by a summary is to one the meeting knows, or `None` if they are two
+/// actions: their owners may be the same person and their texts match ([`text_match`]), by any of
+/// the owners and texts the row is known by.
+fn action_match(held: &Known, new: &NewAction) -> Option<f64> {
+    if !held.owners.iter().any(|o| same_owner(o.as_deref(), new.owner.as_deref())) {
+        return None;
+    }
+    held.texts.iter().filter_map(|t| text_match(t, &new.text)).max_by(f64::total_cmp)
+}
+
+/// Like [`action_match`], for an action the user removed: the very same words are that action
+/// whoever the summary now gives it to.
+pub(super) fn removed_match(removed: &Known, new: &NewAction) -> Option<f64> {
+    let key = crate::text::normalize(&new.text);
+    if removed.texts.iter().any(|t| crate::text::normalize(t) == key) {
+        return Some(2.0);
+    }
+    action_match(removed, new)
+}
+
+/// What becomes of an action a summary (or a newer shared file) gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Slot {
+    /// It takes this row.
+    Row(i64),
+    /// The user removed it: it stays removed.
+    Removed,
+    New,
+}
+
+/// Each new action takes the row it matches best ([`action_match`], each row taken once), or is
+/// left out when it matches a removed action better.
+pub(super) fn assign_actions(held: &[&HeldAction], removed: &[Known], actions: &[&NewAction]) -> Vec<Slot> {
+    // Best pairs first; on a tie, the earlier action, then a row before a removed one.
     let mut pairs: Vec<(f64, usize, usize)> = actions
         .iter()
         .enumerate()
-        .flat_map(|(i, a)| held.iter().enumerate().filter_map(move |(j, h)| action_match(h, a).map(|s| (s, i, j))))
+        .flat_map(|(i, a)| {
+            let rows = held.iter().enumerate().filter_map(move |(j, h)| action_match(&h.known, a).map(|s| (s, i, j)));
+            let gone = removed.iter().enumerate().filter_map(move |(j, r)| removed_match(r, a).map(|s| (s, i, held.len() + j)));
+            rows.chain(gone)
+        })
         .collect();
     pairs.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
-    let (mut row_of, mut taken) = (vec![None; actions.len()], vec![false; held.len()]);
+    let (mut slots, mut taken) = (vec![Slot::New; actions.len()], vec![false; held.len()]);
     for (_, i, j) in pairs {
-        if row_of[i].is_none() && !taken[j] {
-            row_of[i] = Some(held[j].id);
-            taken[j] = true;
+        if slots[i] != Slot::New {
+            continue;
+        }
+        match held.get(j) {
+            Some(h) if !taken[j] => {
+                slots[i] = Slot::Row(h.id);
+                taken[j] = true;
+            }
+            Some(_) => {}
+            None => slots[i] = Slot::Removed,
         }
     }
-    for (h, _) in held.iter().zip(&taken).filter(|(h, taken)| !**taken && !h.by_user) {
+    slots
+}
+
+/// Writes what a summary says of an action into the row it takes: what the user corrected stays,
+/// as does a due date a later meeting moved (`due_restated`), and the agent's check goes, as for a
+/// new row.
+pub(super) fn rewrite_action(t: &Connection, id: i64, a: &NewAction) -> rusqlite::Result<()> {
+    t.execute(
+        "UPDATE actions SET owner=CASE WHEN owner_edited=0 THEN COALESCE(?2, owner) ELSE owner END, \
+         text=CASE WHEN summary_text IS NULL THEN ?3 ELSE text END, \
+         due=CASE WHEN due_restated=0 AND due_edited_at IS NULL THEN ?4 ELSE due END, \
+         check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL, check_notes_rev=NULL WHERE id=?1",
+        params![id, a.owner, a.text, a.due],
+    )?;
+    Ok(())
+}
+
+/// The meeting's actions written by a summary become `actions` (those a merged file added aside),
+/// keeping the user's progress (issue #188) and corrections (#1290). A row taken
+/// ([`assign_actions`]) keeps its id and status ("done") and takes what the summary now says
+/// ([`rewrite_action`]). The other new actions are inserted, except those the user removed; the
+/// rows left over are deleted, except those the user added (`source = 'user'`) or corrected.
+/// Returns the row of each action, in the order given (`None`: removed by the user).
+fn replace_actions<'a>(
+    t: &Transaction<'_>,
+    meeting_id: &str,
+    actions: impl Iterator<Item = &'a NewAction>,
+) -> rusqlite::Result<Vec<Option<i64>>> {
+    let held = held_actions(t, meeting_id)?;
+    let actions: Vec<&NewAction> = actions.collect();
+    let slots = assign_actions(&held.iter().collect::<Vec<_>>(), &removed_actions(t, meeting_id)?, &actions);
+    for h in held.iter().filter(|h| !h.by_user && !h.corrected && !slots.contains(&Slot::Row(h.id))) {
         t.execute("DELETE FROM actions WHERE id=?1", [h.id])?;
     }
     let mut rows = Vec::with_capacity(actions.len());
-    for (NewAction { owner, text, due }, row) in actions.iter().zip(row_of) {
-        rows.push(match row {
-            Some(id) => {
-                t.execute(
-                    "UPDATE actions SET owner=COALESCE(?2, owner), text=?3, due=CASE WHEN due_restated=0 THEN ?4 ELSE due END, \
-                     check_status=NULL, check_evidence=NULL, check_url=NULL, checked_at=NULL, check_notes_rev=NULL WHERE id=?1",
-                    params![id, owner, text, due],
-                )?;
-                id
+    for (a, slot) in actions.iter().zip(slots) {
+        rows.push(match slot {
+            Slot::Row(id) => {
+                rewrite_action(t, id, a)?;
+                Some(id)
             }
-            None => {
+            Slot::New => {
                 t.execute(
                     "INSERT INTO actions (meeting_id, owner, text, due, status) VALUES (?1,?2,?3,?4,'open')",
-                    params![meeting_id, owner, text, due],
+                    params![meeting_id, a.owner, a.text, a.due],
                 )?;
-                t.last_insert_rowid()
+                Some(t.last_insert_rowid())
             }
+            Slot::Removed => None,
         });
     }
     Ok(rows)
@@ -354,6 +448,7 @@ fn replace_decisions_actions(
     let kept_actions: Vec<bool> = actions.iter().map(|a| !merged_actions.has(&a.text)).collect();
     let decision_rows = replace_decisions(t, meeting_id, kept_items(decisions, &kept_decisions), &now)?;
     let action_rows = replace_actions(t, meeting_id, kept_items(actions, &kept_actions))?;
+    let decision_rows = decision_rows.into_iter().map(Some).collect();
     Ok((aligned(&kept_decisions, decision_rows), aligned(&kept_actions, action_rows)))
 }
 
@@ -364,9 +459,9 @@ fn kept_items<'a, T>(items: &'a [T], keep: &'a [bool]) -> impl Iterator<Item = &
 
 /// The rows of the kept items (`rows`, in order) back at their items' positions; `None` for an item
 /// left out.
-fn aligned(keep: &[bool], rows: Vec<i64>) -> Vec<Option<i64>> {
+fn aligned(keep: &[bool], rows: Vec<Option<i64>>) -> Vec<Option<i64>> {
     let mut rows = rows.into_iter();
-    keep.iter().map(|k| if *k { rows.next() } else { None }).collect()
+    keep.iter().map(|k| if *k { rows.next().flatten() } else { None }).collect()
 }
 
 /// The sentences at position `i` of a summary's sources; none when the list is shorter.
@@ -395,10 +490,61 @@ fn save_item_sources(t: &Transaction<'_>, s: &NewSummary<'_>, (decision_rows, ac
     Ok(())
 }
 
-/// The meeting's decisions become `decisions` (those a merged file added aside). Each one takes the
-/// first row left whose text is the same once normalized (`crate::text::normalize`): the row keeps
-/// its id, date and the mark of a later meeting that replaced it (`replaced_in`), and takes the new
-/// wording. The others are inserted, and the rows left over are deleted. Returns the row of each
+/// A decision of the meeting a summary written again may take (`merged_from IS NULL`).
+pub(super) struct HeldDecision {
+    pub id: i64,
+    /// Its text now, then the summary's own when corrected by hand.
+    texts: Vec<String>,
+}
+
+impl HeldDecision {
+    pub(super) fn corrected(&self) -> bool {
+        self.texts.len() > 1
+    }
+}
+
+/// The meeting's decisions written by a summary, or by a shared file (those a merged one added
+/// aside).
+pub(super) fn held_decisions(t: &Connection, meeting_id: &str) -> rusqlite::Result<Vec<HeldDecision>> {
+    let mut st =
+        t.prepare("SELECT id, COALESCE(text, ''), summary_text FROM decisions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id")?;
+    let rows = st.query_map([meeting_id], |r| {
+        let mut texts = vec![r.get(1)?];
+        texts.extend(r.get::<_, Option<String>>(2)?);
+        Ok(HeldDecision { id: r.get(0)?, texts })
+    })?;
+    rows.collect()
+}
+
+/// The row each new decision takes, each row once: the first whose text, or the summary's own, is
+/// the same once normalized (`crate::text::normalize`); then, for a row corrected by hand only, a
+/// close wording of one of them ([`text_match`]).
+pub(super) fn assign_decisions(held: &[&HeldDecision], decisions: &[&str]) -> Vec<Option<i64>> {
+    let mut taken = vec![false; held.len()];
+    let keys: Vec<Vec<String>> = held.iter().map(|h| h.texts.iter().map(|t| crate::text::normalize(t)).collect()).collect();
+    let mut rows: Vec<Option<i64>> = decisions
+        .iter()
+        .map(|d| {
+            let key = crate::text::normalize(d);
+            let at = (0..held.len()).find(|&j| !taken[j] && keys[j].contains(&key))?;
+            taken[at] = true;
+            Some(held[at].id)
+        })
+        .collect();
+    for (row, d) in rows.iter_mut().zip(decisions).filter(|(row, _)| row.is_none()) {
+        let close = |h: &HeldDecision| h.corrected() && h.texts.iter().any(|t| text_match(t, d).is_some());
+        if let Some(at) = (0..held.len()).find(|&j| !taken[j] && close(held[j])) {
+            taken[at] = true;
+            *row = Some(held[at].id);
+        }
+    }
+    rows
+}
+
+/// The meeting's decisions become `decisions` (those a merged file added aside). A row taken
+/// ([`assign_decisions`]) keeps its id, date and the mark of a later meeting that replaced it
+/// (`replaced_in`), and takes the new wording unless the user corrected it (#1290). The others are
+/// inserted, and the rows left over are deleted, except the corrected ones. Returns the row of each
 /// decision, in the order given.
 fn replace_decisions<'a>(
     t: &Transaction<'_>,
@@ -406,25 +552,17 @@ fn replace_decisions<'a>(
     decisions: impl Iterator<Item = &'a String>,
     now: &str,
 ) -> rusqlite::Result<Vec<i64>> {
-    let mut left: Vec<(i64, String)> = {
-        let mut st = t.prepare("SELECT id, COALESCE(text, '') FROM decisions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id")?;
-        let rows = st.query_map([meeting_id], |r| Ok((r.get::<_, i64>(0)?, crate::text::normalize(&r.get::<_, String>(1)?))))?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    let kept: Vec<(&String, Option<i64>)> = decisions
-        .map(|d| {
-            let key = crate::text::normalize(d);
-            (d, left.iter().position(|(_, k)| *k == key).map(|i| left.remove(i).0))
-        })
-        .collect();
-    for (id, _) in left {
-        t.execute("DELETE FROM decisions WHERE id=?1", [id])?;
+    let held = held_decisions(t, meeting_id)?;
+    let decisions: Vec<&str> = decisions.map(String::as_str).collect();
+    let taken = assign_decisions(&held.iter().collect::<Vec<_>>(), &decisions);
+    for h in held.iter().filter(|h| !h.corrected() && !taken.contains(&Some(h.id))) {
+        t.execute("DELETE FROM decisions WHERE id=?1", [h.id])?;
     }
-    let mut rows = Vec::with_capacity(kept.len());
-    for (d, id) in kept {
+    let mut rows = Vec::with_capacity(taken.len());
+    for (d, id) in decisions.iter().zip(taken) {
         rows.push(match id {
             Some(id) => {
-                t.execute("UPDATE decisions SET text=?2 WHERE id=?1", params![id, d])?;
+                t.execute("UPDATE decisions SET text=CASE WHEN summary_text IS NULL THEN ?2 ELSE text END WHERE id=?1", params![id, d])?;
                 id
             }
             None => {
@@ -439,7 +577,10 @@ fn replace_decisions<'a>(
 fn set_replaced_decisions(t: &Transaction<'_>, meeting_id: &str, replaced: &[ReplacedDecision]) -> rusqlite::Result<()> {
     let now = now_iso();
     t.execute("UPDATE decisions SET replaced_in=NULL, replaced_by=NULL, replaced_at=NULL WHERE replaced_in=?1", [meeting_id])?;
+    // A new decision the user corrected is quoted as corrected (#1290).
+    let corrected: Vec<HeldDecision> = held_decisions(t, meeting_id)?.into_iter().filter(HeldDecision::corrected).collect();
     for ReplacedDecision { id, by } in replaced {
+        let by = corrected.iter().find(|d| d.texts.iter().any(|x| text_match(x, by).is_some())).map_or(by, |d| &d.texts[0]);
         t.execute(
             "UPDATE decisions SET replaced_in=?2, replaced_by=?3, replaced_at=?4 WHERE id=?1 AND meeting_id<>?2",
             params![id, meeting_id, by, now],
@@ -471,9 +612,12 @@ impl Db {
             super::privacy::require_readable(t, s.scope)?;
             let version = save_report(t, s.meeting_id, s.markdown, s.provider, s.model, false)?;
             for ContinuedAction { id, text, due } in s.continued {
+                // A date set by hand is only moved by a meeting that started after it was set (#1290).
                 t.execute(
-                    "UPDATE actions SET due=?3, due_restated=1 WHERE id=?1 AND COALESCE(text, '')=?2 AND status='open'",
-                    params![id, text, due],
+                    "UPDATE actions SET due=?3, due_restated=1 WHERE id=?1 AND COALESCE(text, '')=?2 AND status='open' \
+                     AND (due_edited_at IS NULL \
+                          OR unixepoch((SELECT started_at FROM meetings WHERE id=?4)) > unixepoch(due_edited_at))",
+                    params![id, text, due, s.meeting_id],
                 )?;
             }
             let rows = replace_decisions_actions(t, s.meeting_id, s.decisions, s.actions)?;
@@ -597,14 +741,14 @@ impl Db {
     /// deleted (`correlation_stale`, #1191), the correlation section is stripped and `correlated`
     /// is reported as `false`.
     pub fn public_report(&self, meeting_id: &str) -> Result<Option<Report>> {
-        Ok(self.get_report(meeting_id)?.map(|mut r| {
-            if r.correlation_stale {
-                r.markdown = crate::report::remove_section(&r.markdown, crate::correlate::SECTION);
-                r.correlated = false;
-                r.correlation_stale = false;
-            }
-            r
-        }))
+        let Some(mut r) = self.get_report(meeting_id)? else { return Ok(None) };
+        if r.correlation_stale {
+            r.markdown = crate::report::remove_section(&r.markdown, crate::correlate::SECTION);
+            r.correlated = false;
+            r.correlation_stale = false;
+        }
+        r.markdown = self.corrected_summary(meeting_id, r.markdown)?;
+        Ok(Some(r))
     }
 
     pub fn get_report_version(&self, meeting_id: &str, version: i64) -> Result<Option<Report>> {
@@ -915,11 +1059,17 @@ impl Db {
 
     pub fn meeting_detail(&self, id: &str) -> Result<Option<MeetingDetail>> {
         let Some(meeting) = self.get_meeting(id)? else { return Ok(None) };
+        let report = self.get_report(id)?;
+        let corrected_report = match &report {
+            Some(r) => Some(self.corrected_summary(id, r.markdown.clone())?).filter(|md| *md != r.markdown),
+            None => None,
+        };
         Ok(Some(MeetingDetail {
             speakers: self.speakers(id)?,
             notes: self.notes(id)?,
             requests: self.requests(id)?,
-            report: self.get_report(id)?,
+            report,
+            corrected_report,
             report_versions: self.report_versions(id)?,
             refs: self.refs(id)?,
             decisions: self.decisions(id)?,

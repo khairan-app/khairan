@@ -41,6 +41,7 @@ impl Db {
                 "reports",
                 "decisions",
                 "actions",
+                "removed_actions",
                 "drafts",
                 "jobs",
                 "meeting_shares",

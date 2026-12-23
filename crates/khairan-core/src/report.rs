@@ -647,6 +647,33 @@ pub(crate) fn remove_section(md: &str, heading_prefix: &str) -> String {
     out.join("\n").trim().to_string()
 }
 
+/// `md` with the body of its `## <heading_prefix…>` section (see [`heading_is`]) replaced by
+/// `body`; `None` when it has no such section.
+pub(crate) fn replace_section_body(md: &str, heading_prefix: &str, body: &str) -> Option<String> {
+    let mut out = String::new();
+    // 0: before the section, 1: inside, 2: after.
+    let mut state = 0;
+    for line in md.lines() {
+        let t = line.trim_start();
+        let heading = t.starts_with("## ") || t.starts_with("# ");
+        if state == 1 {
+            if !heading {
+                continue;
+            }
+            out.push('\n');
+            state = 2;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if state == 0 && t.starts_with("## ") && heading_is(t.trim_start_matches('#').trim(), heading_prefix) {
+            out.push_str(body.trim_end());
+            out.push('\n');
+            state = 1;
+        }
+    }
+    (state != 0).then_some(out)
+}
+
 fn bullets(body: &str) -> Vec<String> {
     body.lines()
         .map(|l| l.trim())

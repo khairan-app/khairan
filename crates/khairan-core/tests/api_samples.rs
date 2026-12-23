@@ -411,6 +411,7 @@ fn detail(full: bool) -> MeetingDetail {
             edited: false,
             correlation_stale: true,
         }),
+        corrected_report: full.then(|| "# Revue".into()),
         report_versions: vec![ReportVersion { version: 1, generated_at: AT.into(), correlated: false, edited: false }; list(1)],
         refs: vec![
             ReportRef {

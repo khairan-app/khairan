@@ -473,7 +473,6 @@ const en: Record<string, string> = {
   'Une nouvelle version du compte rendu a été écrite pendant votre modification. Votre texte la remplacera comme version courante ; elle reste dans l’historique.': 'A new version of the summary was written while you were editing. Your text will replace it as the current version; it stays in the history.',
   'Modifier le compte rendu': 'Edit the summary',
   'Texte (Markdown)': 'Text (Markdown)',
-  'Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .khairan et khairan mcp. Les cases des actions et la page Décisions & actions ne changent pas : elles gardent ce que le compte rendu avait écrit.': 'The edited text replaces the previous one in the exports, the copy for Teams, Slack or email, the .khairan files and khairan mcp. The action checkboxes and the Decisions & actions page do not change: they keep what the summary had written.',
   'Restaurer cette version': 'Restore this version',
   'Rendre cette version courante : elle est recopiée comme nouvelle version': 'Make this version the current one: it is copied as a new version',
   'Version {v} restaurée : elle devient la version courante.': 'Version {v} restored: it becomes the current version.',
@@ -999,5 +998,20 @@ const en: Record<string, string> = {
   'Aucune réunion à venir : prévoyez-en une dans Réunions, puis associez-lui cette note.':
     'No upcoming meeting: plan one in Meetings, then attach this note to it.',
   'L’appel est terminé. Khairan écoute toujours.': 'The call has ended. Khairan is still listening.',
+  'Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .khairan et khairan mcp.': 'The edited text replaces the previous one in the exports, the copy for Teams, Slack or email, the .khairan files and khairan mcp.',
+  'Les actions et les décisions se corrigent avec le crayon à côté de chacune, pas dans ce texte.': 'Actions and decisions are corrected with the pencil next to each one, not in this text.',
+  'Corriger': 'Correct',
+  'Corriger « {text} »': 'Correct “{text}”',
+  'Corriger l’action': 'Correct the action',
+  'Corriger la décision': 'Correct the decision',
+  'Corriger les décisions': 'Correct the decisions',
+  'Revenir au texte': 'Back to the text',
+  'Responsable': 'Owner',
+  'Échéance': 'Due date',
+  'Retirer l’échéance « {due} »': 'Remove the due date “{due}”',
+  'Supprimer l’action': 'Delete the action',
+  'Action corrigée.': 'Action corrected.',
+  'Décision corrigée.': 'Decision corrected.',
+  'Action supprimée.': 'Action deleted.',
 };
 export default en;
