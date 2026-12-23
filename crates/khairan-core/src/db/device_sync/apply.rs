@@ -445,11 +445,13 @@ impl Work<'_> {
     fn settle(&mut self, known: &mut Known, values: &Values) -> Result<bool> {
         let now = self.read(known)?.unwrap_or_default().reading();
         let other = known.state.settle(&now, |path| values.get(path).cloned());
-        let news = other && {
+        // Public again by another device: what little was given under the lock is told.
+        let mut news = !now.locked && known.state.unlock();
+        if other {
             let mut stamp = None;
             let counters = &mut *self.counters;
-            known.state.notice(known.kind, &now, |_| *stamp.get_or_insert_with(|| counters.stamp()))
-        };
+            news |= known.state.notice(known.kind, &now, |_| *stamp.get_or_insert_with(|| counters.stamp()));
+        }
         if let Some(id) = known.here_as() {
             unmark(self.t, known.kind, id)?;
         }

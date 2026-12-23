@@ -21,6 +21,8 @@ pub(crate) const LINES: &str = "lines/";
 pub(crate) const SECRET: &str = "secret";
 /// The path of the instant an object went to the trash.
 pub(crate) const TRASHED: &str = "trashed";
+/// The path of the instant a note was last written.
+pub(crate) const UPDATED: &str = "updated";
 
 /// What an exchanged object is, in the order they are applied: an object may name those before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -67,7 +69,7 @@ impl Kind {
             }
             Kind::Folder => matches!(path, "name" | "place" | "position" | "created"),
             Kind::Note => {
-                matches!(path, "title" | BODY | "place" | "created" | "updated" | "source" | "pinned" | TRASHED | SECRET)
+                matches!(path, "title" | BODY | "place" | "created" | UPDATED | "source" | "pinned" | TRASHED | SECRET)
                     || member(&["tags/", "files/"])
             }
             // Meetings come later.
@@ -327,16 +329,13 @@ impl ObjectState {
     /// The user unlocked the object here: what was given under the lock is announced. Whether there was
     /// anything.
     pub(crate) fn unlock(&mut self) -> bool {
-        let private = self.has_private();
-        for f in self.f.values_mut() {
-            f.p = false;
-        }
-        private
+        self.f.values_mut().fold(false, |any, f| std::mem::take(&mut f.p) | any)
     }
 
-    /// Whether something was given here under a lock: only the user of this device makes it public.
+    /// Whether something was given here under a lock: only the user of this device makes it public. When
+    /// it was last written tells nothing of it.
     pub(crate) fn has_private(&self) -> bool {
-        self.f.values().any(|f| f.p)
+        self.f.iter().any(|(path, f)| f.p && path != UPDATED)
     }
 
     /// Whether the object is in the trash while whoever put it there had not seen what is written in
