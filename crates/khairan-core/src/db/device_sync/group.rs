@@ -124,12 +124,13 @@ impl Db {
     }
 }
 
-/// Writes the device `d`, in the group from now on.
+/// Writes the device `d`, in the group from now on. One that was there and does not say where it listens
+/// still does where it did.
 pub(super) fn insert(c: &Connection, d: &Described<'_>) -> rusqlite::Result<()> {
     c.execute(
         "INSERT INTO sync_devices (id, key, name, type, addresses, port, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-         ON CONFLICT(id) DO UPDATE SET key=excluded.key, name=excluded.name, type=excluded.type, addresses=excluded.addresses, \
-         port=excluded.port, removed_at=NULL",
+         ON CONFLICT(id) DO UPDATE SET key=excluded.key, name=excluded.name, type=excluded.type, removed_at=NULL, \
+         addresses=CASE WHEN excluded.port IS NULL THEN addresses ELSE excluded.addresses END, port=coalesce(excluded.port, port)",
         params![d.id.to_string(), d.key, d.name, d.kind, d.addresses, d.port, crate::now_iso()],
     )?;
     Ok(())

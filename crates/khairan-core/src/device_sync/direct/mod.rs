@@ -38,13 +38,12 @@ mod session;
 mod tests;
 mod tls;
 
-#[expect(unused_imports, reason = "used by the settings page, which comes next (#1180)")]
 pub(crate) use {
-    addresses::{Address, AddressKind, Via, local_addresses},
-    code::{Code, NewCode, hash_of, new_secret},
+    addresses::{Address, AddressKind, Via, computer_name, local_addresses},
+    code::{Code, new_secret},
     dialer::{exchange, join},
     listener::Listener,
-    qr::{Qr, qr},
+    qr::qr,
 };
 
 use super::identity::Group;
@@ -146,6 +145,8 @@ struct Limits {
     handshake: Duration,
     /// Without anything coming, or leaving.
     idle: Duration,
+    /// For another reading of the same device to end: well within `idle`, the other side waits meanwhile.
+    patience: Duration,
     /// What the addresses of the local network have before those of Tailscale, which may go through it.
     head_start: Duration,
     /// A code is good for.
@@ -158,6 +159,7 @@ impl Default for Limits {
             connect: Duration::from_secs(5),
             handshake: Duration::from_secs(10),
             idle: Duration::from_secs(30),
+            patience: Duration::from_secs(5),
             head_start: Duration::from_millis(250),
             code: Duration::from_mins(10),
         }
@@ -185,6 +187,8 @@ pub(crate) enum DirectError {
     /// The versions of Khairan of the two devices do not understand each other. `newer`: the other one
     /// has the later version, this one is to be updated.
     Version { newer: bool },
+    /// The two are at it on another connection, for longer than this one waits.
+    Busy,
     /// The other device failed; its own log says how.
     OtherFailed,
 }
@@ -211,6 +215,7 @@ impl fmt::Display for DirectError {
             DirectError::Removed => "Cet ordinateur a été retiré du groupe depuis un autre appareil.",
             DirectError::Version { newer: true } => "L'autre appareil a une version plus récente de Khairan. Mettez à jour celui-ci.",
             DirectError::Version { newer: false } => "L'autre appareil a une version plus ancienne de Khairan. Mettez-le à jour.",
+            DirectError::Busy => "Un échange avec l'autre appareil est déjà en cours.",
             DirectError::OtherFailed => "L'autre appareil a rencontré une erreur.",
         })
     }

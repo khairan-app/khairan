@@ -5,31 +5,88 @@ use super::exchange::Engine;
 use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
 use crate::db::Db;
-use crate::db::device_sync::{Applied, SLICE};
+use crate::db::device_sync::{Applied, OFF, SLICE};
 use crate::inbound::device_sync as checked;
-use anyhow::Result;
+use anyhow::{Result, bail};
+use std::ops::Deref;
+use std::sync::{Arc, RwLock, RwLockReadGuard};
+use std::time::{Duration, Instant};
+
+/// How long what was written here is read before another device is answered: it waits, but not for
+/// ever, and hears of the rest the next time.
+const CATCH_UP: Duration = Duration::from_secs(5);
 
 /// What the engine needs of the core.
 pub(crate) trait Host: Send + Sync {
     fn db(&self) -> &Db;
 
     /// The language of the names given here (the copy of a note two devices wrote).
-    fn lang(&self) -> &str;
+    fn lang(&self) -> &'static str;
 
     /// A transaction that changed `what` is committed: the interface is to hear of it, the AI runs that
     /// read something now withdrawn stop, and the contents no attachment names any more go.
     fn applied(&self, what: Applied);
 }
 
-/// The engine on the database of `H`.
+impl<H: Host> Host for Arc<H> {
+    fn db(&self) -> &Db {
+        (**self).db()
+    }
+
+    fn lang(&self) -> &'static str {
+        (**self).lang()
+    }
+
+    fn applied(&self, what: Applied) {
+        (**self).applied(what);
+    }
+}
+
+/// The engine on the database of `H`, for the group this device is in.
 #[derive(Debug)]
-pub(crate) struct Stored<H>(pub H);
+pub(crate) struct Stored<H> {
+    pub host: H,
+    /// Taken by each call for as long as it lasts.
+    shut: RwLock<bool>,
+}
+
+/// The database, while the engine is not shut.
+struct Open<'a> {
+    db: &'a Db,
+    _shut: RwLockReadGuard<'a, bool>,
+}
+
+impl Deref for Open<'_> {
+    type Target = Db;
+
+    fn deref(&self) -> &Db {
+        self.db
+    }
+}
 
 impl<H: Host> Stored<H> {
+    pub(crate) fn new(host: H) -> Stored<H> {
+        Stored { host, shut: RwLock::new(false) }
+    }
+
+    /// Nothing is read nor written any more, once the calls under way are over: this device leaves the
+    /// group, and an exchange that goes on must not write in the one it joins.
+    pub(crate) fn shut(&self) {
+        *self.shut.write().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+
+    fn db(&self) -> Result<Open<'_>> {
+        let shut = self.shut.read().unwrap_or_else(|e| e.into_inner());
+        if *shut {
+            bail!(OFF);
+        }
+        Ok(Open { db: self.host.db(), _shut: shut })
+    }
+
     fn tell(&self) -> impl FnMut(Applied) + '_ {
         |what| {
             if !what.is_empty() {
-                self.0.applied(what);
+                self.host.applied(what);
             }
         }
     }
@@ -37,55 +94,56 @@ impl<H: Host> Stored<H> {
 
 impl<H: Host> Engine for Stored<H> {
     fn place(&self) -> Result<Place> {
-        self.0.db().sync_place()
+        self.db()?.sync_place()
     }
 
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
-        if self.0.db().sync_met(peer, read)? {
+        if self.db()?.sync_met(peer, read)? {
             tracing::warn!("sync: device {peer} knew a later state of this one, which was put back to an older copy");
         }
         Ok(())
     }
 
     fn read_so_far(&self, peer: DeviceId) -> Result<Option<Place>> {
-        self.0.db().sync_read_so_far(peer)
+        self.db()?.sync_read_so_far(peer)
     }
 
     fn set_read(&self, peer: DeviceId, at: &Place) -> Result<()> {
-        self.0.db().sync_set_read(peer, at)
+        self.db()?.sync_set_read(peer, at)
     }
 
     fn changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page> {
         // What was written here until now is told too.
-        while self.0.db().capture_changes(SLICE)?.unwrap_or(false) {}
-        self.0.db().sync_changes(peer, since, limit)
+        let start = Instant::now();
+        while self.db()?.capture_changes(SLICE)?.unwrap_or(false) && start.elapsed() < CATCH_UP {}
+        self.db()?.sync_changes(peer, since, limit)
     }
 
     fn missing(&self, page: &Page) -> Result<Vec<Want>> {
-        self.0.db().sync_missing(&checked::page(page))
+        self.db()?.sync_missing(&checked::page(page))
     }
 
     fn values(&self, wants: &[Want], max_bytes: usize) -> Result<Vec<Object>> {
-        self.0.db().sync_values(wants, max_bytes)
+        self.db()?.sync_values(wants, max_bytes)
     }
 
     fn apply(&self, objects: &[Object]) -> Result<()> {
-        self.0.db().sync_apply(&checked::objects(objects), self.0.lang(), &mut self.tell())
+        self.db()?.sync_apply(&checked::objects(objects), self.host.lang(), &mut self.tell())
     }
 
     fn finish(&self) -> Result<()> {
-        self.0.db().sync_finish(self.0.lang(), &mut self.tell())
+        self.db()?.sync_finish(self.host.lang(), &mut self.tell())
     }
 
     fn wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>> {
-        self.0.db().sync_wanted_files(limit)
+        self.db()?.sync_wanted_files(limit)
     }
 
     fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>> {
-        crate::memo_files::for_device(self.0.db(), sha256)
+        crate::memo_files::for_device(&*self.db()?, sha256)
     }
 
     fn store_file(&self, sha256: &str, content: &[u8]) -> Result<()> {
-        crate::memo_files::from_device(self.0.db(), sha256, content, self.0.lang(), &mut self.tell())
+        crate::memo_files::from_device(&*self.db()?, sha256, content, self.host.lang(), &mut self.tell())
     }
 }

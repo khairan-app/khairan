@@ -1,21 +1,12 @@
 //! A text as a QR code the interface can draw.
 
+use crate::model::DeviceSyncQr;
 use anyhow::{Result, anyhow};
 use qrcodegen::{QrCode, QrCodeEcc};
-use serde::Serialize;
 use std::fmt::Write as _;
 
-/// A QR code, without the margin of four modules a reader needs around it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct Qr {
-    /// Modules on each side.
-    pub size: u32,
-    /// Its dark modules as the path of an SVG where a module is one unit, each run of a line in one go.
-    pub path: String,
-}
-
 /// `text` as a QR code that can still be read with 15 % of it hidden.
-pub(crate) fn qr(text: &str) -> Result<Qr> {
+pub(crate) fn qr(text: &str) -> Result<DeviceSyncQr> {
     let code =
         QrCode::encode_text(text, QrCodeEcc::Medium).map_err(|e| anyhow!("aucun QR code ne peut contenir {} octets : {e}", text.len()))?;
     let mut path = String::new();
@@ -33,7 +24,7 @@ pub(crate) fn qr(text: &str) -> Result<Qr> {
             x = end + 1;
         }
     }
-    Ok(Qr { size: code.size().try_into()?, path })
+    Ok(DeviceSyncQr { size: code.size().try_into()?, path })
 }
 
 #[cfg(test)]
@@ -41,7 +32,7 @@ mod tests {
     use super::*;
 
     /// The dark modules a path draws, line by line.
-    fn drawn(qr: &Qr) -> Vec<Vec<bool>> {
+    fn drawn(qr: &DeviceSyncQr) -> Vec<Vec<bool>> {
         let size = usize::try_from(qr.size).unwrap();
         let mut out = vec![vec![false; size]; size];
         for run in qr.path.split_terminator('z') {

@@ -38,7 +38,8 @@ pub(super) fn exchange_within(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Via> {
     let (mut link, _, via) = dial(limits, identity, Expected::Key(peer.key), peer.port, &peer.addresses)?;
-    Session { link: &mut link, me: identity.id(), peer: peer.id, engine: &**engine }.run_client(progress)?;
+    let mut session = Session { link: &mut link, me: identity.id(), peer: peer.id, engine: &**engine, patience: limits.patience };
+    session.run_client(progress)?;
     Ok(via)
 }
 

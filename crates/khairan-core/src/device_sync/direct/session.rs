@@ -4,11 +4,13 @@ use super::DirectError;
 use super::frame::{self, Frame, MAX_FRAME, Message, Refused};
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, pull};
 use crate::device_sync::stamp::DeviceId;
+use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Page, Place, Want};
 use anyhow::{Context, Error, Result, anyhow, bail};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 /// Version of the messages. Raised only when an earlier version of Khairan could not follow: what it
 /// does not know of the objects themselves, it leaves aside.
@@ -22,9 +24,10 @@ impl From<Refused> for DirectError {
     fn from(why: Refused) -> DirectError {
         match why {
             Refused::Unknown => DirectError::NotInGroup,
-            Refused::Removed => DirectError::Removed,
+            Refused::Removed { .. } => DirectError::Removed,
             Refused::Code => DirectError::CodeGone,
             Refused::Format { format } => DirectError::Version { newer: format > FORMAT },
+            Refused::Busy => DirectError::Busy,
             Refused::Failed => DirectError::OtherFailed,
         }
     }
@@ -41,7 +44,11 @@ pub(super) fn check_format(link: &mut impl Write, format: u32) -> Result<()> {
 
 /// What the other device says next.
 pub(super) fn receive(link: &mut impl Read) -> Result<Frame> {
-    match frame::read(link, MAX_FRAME)? {
+    heard(frame::read(link, MAX_FRAME)?)
+}
+
+fn heard(said: Option<Frame>) -> Result<Frame> {
+    match said {
         Some(Frame::Message(Message::Refused(why))) => Err(DirectError::from(why).into()),
         Some(said) => Ok(said),
         None => bail!("l'autre appareil a fermé la connexion"),
@@ -59,6 +66,8 @@ pub(super) struct Session<'a, L> {
     pub me: DeviceId,
     pub peer: DeviceId,
     pub engine: &'a dyn Engine,
+    /// How long a reading of the other device under way on another connection is waited for.
+    pub patience: Duration,
 }
 
 impl<L: Read + Write> Session<'_, L> {
@@ -78,7 +87,14 @@ impl<L: Read + Write> Session<'_, L> {
     /// Both readings, the one of this device first. How that one went is inside, as from [`Session::read`].
     fn read_then_answer(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
         self.hello()?;
-        let (format, read) = match receive(self.link)? {
+        let said = frame::read(self.link, MAX_FRAME)?;
+        if let Some(Frame::Message(Message::Refused(Refused::Removed { last }))) = &said
+            && (last.k, &last.u) == (Kind::Device, &self.me.to_string())
+        {
+            // Kept unless this device was linked again since, which the other has not heard of yet.
+            self.engine.apply(std::slice::from_ref(last))?;
+        }
+        let (format, read) = match heard(said)? {
             Frame::Message(Message::Hello { format, read }) => (format, read),
             other => return Err(no_answer("hello", &other)),
         };
@@ -97,7 +113,9 @@ impl<L: Read + Write> Session<'_, L> {
         self.hello()?;
         self.answer_until(|m| matches!(m, Message::Turn))?;
         let reading = self.read(&mut |_| {})?;
-        frame::send(self.link, &Message::Bye)?;
+        // What it has was not read: it is to come again.
+        let busy = reading.as_ref().is_err_and(|e| DirectError::find(e) == Some(DirectError::Busy));
+        frame::send(self.link, &if busy { Message::Refused(Refused::Busy) } else { Message::Bye })?;
         Ok(reading)
     }
 
@@ -117,11 +135,11 @@ impl<L: Read + Write> Session<'_, L> {
         })
     }
 
-    /// Reads the other device, unless this one is already at it on another connection. Fails when nothing
-    /// more can be said on this one. Whatever else went wrong, as something that cannot be saved here, is
-    /// inside: it does not keep the other device from reading this one.
+    /// Reads the other device, once this one is not at it any more on another connection. Fails when
+    /// nothing more can be said on this one. Whatever else went wrong, as something that cannot be saved
+    /// here, is inside: it does not keep the other device from reading this one.
     fn read(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
-        let Some(_reading) = Reading::start(self.me, self.peer) else { return Ok(Ok(())) };
+        let Some(_reading) = Reading::start(self.me, self.peer, self.patience) else { return Ok(Err(DirectError::Busy.into())) };
         let mut other = Asking { link: self.link, lost: false };
         let reading = pull(self.engine, self.peer, &mut other, progress);
         if other.lost { reading.map(Ok) } else { Ok(reading) }
@@ -223,8 +241,8 @@ fn first_ones(wants: &[Want]) -> &[Want] {
     wants.get(..n).unwrap_or(wants)
 }
 
-/// `reader`, a device of this process, is reading `peer`. One reading at a time: a second one would ask
-/// for the same things.
+/// `reader`, a device of this process, is reading `peer`. One reading at a time: two at once would ask
+/// for the same things. The next one only asks for what came since.
 struct Reading {
     reader: DeviceId,
     peer: DeviceId,
@@ -232,11 +250,15 @@ struct Reading {
 
 /// Who reads whom at the moment.
 static READINGS: Mutex<BTreeSet<(DeviceId, DeviceId)>> = Mutex::new(BTreeSet::new());
+/// One of them is over.
+static READ: Condvar = Condvar::new();
 
 impl Reading {
-    /// `None` when `reader` is already reading `peer`.
-    fn start(reader: DeviceId, peer: DeviceId) -> Option<Reading> {
-        let mut readings = READINGS.lock().unwrap_or_else(|e| e.into_inner());
+    /// `None` when `reader` is reading `peer`, and still is after `patience`.
+    fn start(reader: DeviceId, peer: DeviceId, patience: Duration) -> Option<Reading> {
+        let readings = READINGS.lock().unwrap_or_else(|e| e.into_inner());
+        let at_it = |readings: &mut BTreeSet<_>| readings.contains(&(reader, peer));
+        let (mut readings, _) = READ.wait_timeout_while(readings, patience, at_it).unwrap_or_else(|e| e.into_inner());
         // Not `then_some`: a second one, dropped at once, would end the first.
         readings.insert((reader, peer)).then(|| Reading { reader, peer })
     }
@@ -245,12 +267,13 @@ impl Reading {
 impl Drop for Reading {
     fn drop(&mut self) {
         READINGS.lock().unwrap_or_else(|e| e.into_inner()).remove(&(self.reader, self.peer));
+        READ.notify_all();
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::sockets;
+    use super::super::tests::{LONG, sockets};
     use super::*;
     use crate::device_sync::memory::Memory;
     use crate::device_sync::state::Kind;
@@ -258,18 +281,22 @@ mod tests {
     use std::net::TcpStream;
 
     fn session<'a>(link: &'a mut TcpStream, engine: &'a Memory, peer: &Memory) -> Session<'a, TcpStream> {
-        Session { link, me: engine.id(), peer: peer.id(), engine }
+        Session { link, me: engine.id(), peer: peer.id(), engine, patience: LONG }
     }
 
     /// One exchange between `a`, which opened the connection, and `b`.
     fn exchange(a: &Memory, b: &Memory) -> (Result<()>, Result<()>) {
+        exchange_within(LONG, a, b)
+    }
+
+    fn exchange_within(patience: Duration, a: &Memory, b: &Memory) -> (Result<()>, Result<()>) {
         let (mut near, mut far) = sockets();
         std::thread::scope(|s| {
             let second = s.spawn(move || {
                 let Frame::Message(Message::Hello { format, read }) = receive(&mut far)? else { panic!("no hello") };
-                session(&mut far, b, a).run_server(format, read.as_ref())
+                Session { patience, ..session(&mut far, b, a) }.run_server(format, read.as_ref())
             });
-            let first = session(&mut near, a, b).run_client(&mut |_| {});
+            let first = Session { patience, ..session(&mut near, a, b) }.run_client(&mut |_| {});
             drop(near);
             (first, second.join().unwrap())
         })
@@ -287,19 +314,45 @@ mod tests {
     }
 
     #[test]
-    fn a_device_already_being_read_is_not_read_twice() {
-        let (a, b) = (Memory::new(0xa1), Memory::new(0xb1));
+    fn a_reading_under_way_on_another_connection_is_waited_for() {
+        for opened_by_reader in [true, false] {
+            let (a, b) = (Memory::new(0xa1), Memory::new(0xb1));
+            notes(&a, 0, 3);
+            notes(&b, 3, 5);
+            let reading = Reading::start(a.id(), b.id(), LONG).unwrap();
+            let (first, second) = std::thread::scope(|s| {
+                let at_it = s.spawn(|| if opened_by_reader { exchange(&a, &b) } else { exchange(&b, &a) });
+                std::thread::sleep(Duration::from_millis(50));
+                assert!(!at_it.is_finished());
+                // What comes meanwhile is read too, whatever the other connection had read.
+                notes(&b, 5, 6);
+                drop(reading);
+                at_it.join().unwrap()
+            });
+            first.unwrap();
+            second.unwrap();
+            assert_eq!(a.count(), 6);
+        }
+    }
+
+    #[test]
+    fn a_reading_that_lasts_is_not_waited_for_for_ever() {
+        let (a, b) = (Memory::new(0xa2), Memory::new(0xb2));
         notes(&a, 0, 3);
         notes(&b, 3, 5);
-        let reading = Reading::start(a.id(), b.id()).unwrap();
-        assert!(Reading::start(a.id(), b.id()).is_none());
-        let (first, second) = exchange(&a, &b);
-        first.unwrap();
+        let reading = Reading::start(a.id(), b.id(), LONG).unwrap();
+        assert!(Reading::start(a.id(), b.id(), Duration::ZERO).is_none());
+        let busy = |done: Result<()>| DirectError::find(&done.unwrap_err()) == Some(DirectError::Busy);
+        // `a` cannot read `b`, which reads it all the same.
+        let (first, second) = exchange_within(Duration::ZERO, &a, &b);
+        assert!(busy(first));
         second.unwrap();
-        // The other way is another reading.
         assert_eq!((a.count(), b.count()), (3, 5));
+        // `b` is told that what it has is not read.
+        let (first, second) = exchange_within(Duration::ZERO, &b, &a);
+        assert!(busy(first) && busy(second));
         drop(reading);
-        let (first, second) = exchange(&b, &a);
+        let (first, second) = exchange_within(Duration::ZERO, &b, &a);
         first.unwrap();
         second.unwrap();
         assert_eq!((a.count(), b.count()), (5, 5));
