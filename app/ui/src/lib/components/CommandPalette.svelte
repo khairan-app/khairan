@@ -183,7 +183,10 @@
       ...SETTINGS_SECTIONS.map((s) => ({
         id: `settings:${s.id}`,
         title: t('Réglages › {section}', { section: t(s.label) }),
-        keywords: t('préférences configuration'),
+        keywords:
+          s.id === 'help'
+            ? t('préférences configuration raccourcis clavier vérifier l’installation signaler un problème documentation questions fréquentes faq bug diagnostic')
+            : t('préférences configuration'),
         icon: s.icon,
         shortcut: s.id === 'agent' ? `${mod},` : undefined,
         run: () => go(`/settings?section=${s.id}`),

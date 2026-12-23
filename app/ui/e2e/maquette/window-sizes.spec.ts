@@ -330,6 +330,7 @@ const SETTINGS: Record<string, string> = {
   profile: 'button.choice',
   import: 'textarea.input',
   'notes-sync': '.inner button.btn',
+  help: '.inner .links a',
 };
 
 const SCREENS: Screen[] = [
