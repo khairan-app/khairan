@@ -475,6 +475,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   ⇧-click selects a range, ⌘A / Ctrl+A every note shown in the list, Esc clears; the "Select
   notes" button in the list shows a checkbox on each row. A bar then moves them all to the Trash
   (after a confirmation that says how many) or into a folder or project ("Move…"), in one go.
+  **Right-click** a note to open, select, rename, pin, duplicate, move, attach to a planned meeting or
+  delete it, without opening it first. On one of several selected notes, it acts on the whole
+  selection. On a folder of the tree or the title of a meeting's extract, it opens the same menu as
+  its `⋯` button.
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").
