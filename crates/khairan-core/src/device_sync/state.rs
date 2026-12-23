@@ -17,6 +17,8 @@ pub(crate) const BODY: &str = "body";
 pub(crate) const CONTEXT: &str = "context";
 /// Where the lines of a meeting's notepad are.
 pub(crate) const LINES: &str = "lines/";
+/// The path of what a folder or a note is in.
+pub(crate) const PLACE: &str = "place";
 /// The path of an object's lock: `true` when it is confidential.
 pub(crate) const SECRET: &str = "secret";
 /// The path of the instant an object went to the trash.

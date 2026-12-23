@@ -1,14 +1,16 @@
 //! The folders of notes.
 
 use super::apply::{Values, Work};
+use super::capture::capture;
 use super::objects::{self, Known};
 use super::snapshot::{Snapshot, instant, text};
 use super::{ids, waits};
 use crate::db::memo_folders::{MAX_FOLDER_DEPTH, depth, height, move_notes, same_name, siblings, subtree, subtree_sql};
-use crate::device_sync::state::Kind;
+use crate::device_sync::state::{Kind, PLACE};
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// The folder `id`. It has no lock of its own: under that of its project, and once it has left it, nothing of
 /// it is told.
@@ -63,6 +65,17 @@ pub(super) fn place(t: &Connection, project: Option<i64>, folder: Option<i64>) -
     })
 }
 
+/// Where the folder or the note `id` is.
+pub(super) fn place_now(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Value> {
+    let sql = match kind {
+        Kind::Folder => "SELECT project_id, parent_id FROM memo_folders WHERE id=?1",
+        Kind::Note => "SELECT project_id, folder_id FROM memos WHERE id=?1",
+        Kind::Device | Kind::Project | Kind::Meeting | Kind::Unknown => return Ok(Value::Null),
+    };
+    let (project, folder) = t.prepare_cached(sql)?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    place(t, project, folder)
+}
+
 /// Where a place received is on this device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Spot {
@@ -94,6 +107,25 @@ pub(super) fn find(t: &Connection, place: &Value) -> Result<Spot> {
     Ok(Spot::Here { project: None, folder: None })
 }
 
+/// The folder named `uid`, which is not here, goes to `place`. When it is then in itself, through others that
+/// are not here either (each was moved into the next one, on several devices): the one of them to be at the
+/// root, which has the greatest name, and what it is in.
+fn in_itself(t: &Connection, uid: &str, place: &Value) -> Result<Option<(String, String)>> {
+    let folder = |place: &Value| place.get("in").and_then(Value::as_str).map(String::from);
+    let Some(mut up) = folder(place) else { return Ok(None) };
+    let (mut root, mut seen) = ((uid.to_string(), up.clone()), BTreeSet::new());
+    while up != uid {
+        let above = objects::by_uid(t, Kind::Folder, &up)?.filter(|k| !k.here);
+        let next = above.and_then(|k| k.state.f.get(PLACE)?.v.as_ref().and_then(folder));
+        let Some(next) = next.filter(|_| seen.insert(up.clone())) else { return Ok(None) };
+        if up > root.0 {
+            root = (up, next.clone());
+        }
+        up = next;
+    }
+    Ok(Some(root))
+}
+
 /// `known` waits for the folder or the project that `place` names.
 pub(super) fn wait_for(t: &Connection, place: &Value, known: &Known) -> Result<()> {
     for (key, kind) in [("in", Kind::Folder), ("project", Kind::Project)] {
@@ -120,9 +152,10 @@ pub(super) fn called_the_same<'v>(t: &Connection, value: &dyn Fn(&str) -> Option
 /// Writes `values` to the folder `known`, made now when it is not here, once the one it is in is.
 pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Result<()> {
     let t = w.t;
-    let spot = values.get("place").map(|place| find(t, place)).transpose()?;
+    let place = values.get(PLACE).unwrap_or(&Value::Null);
+    let spot = if values.has(PLACE) { Some(find(t, place)?) } else { None };
     if spot == Some(Spot::Missing) {
-        wait_for(t, values.get("place").unwrap_or(&Value::Null), known)?;
+        wait_for(t, place, known)?;
     }
     let id =
         match known.number().filter(|_| known.here) {
@@ -130,9 +163,19 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
             None => {
                 let Some(name) = values.text("name").filter(|n| !n.is_empty()) else { return Ok(()) };
                 let (project, parent) = match spot {
-                    Some(Spot::Missing) => return Ok(()),
+                    Some(Spot::Missing) => match in_itself(t, &known.uid, place)? {
+                        Some((root, _)) if root == known.uid => (None, None),
+                        other => {
+                            if let Some((_, inside)) = other {
+                                // Another one of them waited for this one, to be at the root.
+                                w.look_again(Kind::Folder, inside);
+                            }
+                            return Ok(());
+                        }
+                    },
                     Some(Spot::Here { project, folder }) => (project, folder),
-                    // What it was in was deleted meanwhile: shown at the root until a device says where it goes.
+                    // What it was in was deleted meanwhile: at the root until the device that put it there says
+                    // where it goes.
                     Some(Spot::Gone) | None => (None, None),
                 };
                 t.prepare_cached(
@@ -161,17 +204,19 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
     give_name(w, known, id, &name)
 }
 
-/// Moves the folder `id` into `parent`, or to the root of `project`, with everything in it.
-fn move_to(w: &mut Work<'_>, known: &Known, id: i64, project: Option<i64>, parent: Option<i64>) -> Result<()> {
+/// Moves the folder `id` into `parent`, or to the root of `project`, with everything in it. Where it cannot be,
+/// it is at a root, for every device.
+fn move_to(w: &mut Work<'_>, known: &mut Known, id: i64, project: Option<i64>, parent: Option<i64>) -> Result<()> {
     let t = w.t;
     let now: (Option<i64>, Option<i64>) =
         t.prepare_cached("SELECT project_id, parent_id FROM memo_folders WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     if now == (project, parent) {
         return Ok(());
     }
-    let sub = subtree(t, id)?;
     let (mut project, mut parent) = (project, parent);
-    if let Some(p) = parent.filter(|p| sub.contains(p)) {
+    let mut elsewhere = false;
+    let inside_it = subtree(t, id)?;
+    if let Some(p) = parent.filter(|p| inside_it.contains(p)) {
         // Each of the two was moved into the other, on two devices: on all of them, the one with the
         // greater name goes back to the root.
         let mut chain = vec![p];
@@ -190,22 +235,26 @@ fn move_to(w: &mut Work<'_>, known: &Known, id: i64, project: Option<i64>, paren
             }
         }
         if last.1 == id {
-            (project, parent) = (now.0, None);
+            (project, parent, elsewhere) = (now.0, None, true);
         } else {
-            w.yields(Kind::Folder, &last.0, "place", |t| {
-                t.execute("UPDATE memo_folders SET parent_id=NULL WHERE id=?1", [last.1])?;
-                Ok(())
-            })?;
+            capture(t, w.counters, Kind::Folder, &last.1.to_string())?;
+            t.prepare_cached("UPDATE memo_folders SET parent_id=NULL WHERE id=?1")?.execute([last.1])?;
+            w.is_there_now(Kind::Folder, last.1)?;
+            w.name_again(&last.0)?;
         }
     }
     let above = parent.map(|p| depth(t, p)).transpose()?.unwrap_or(0);
     if above + height(t, id)? > MAX_FOLDER_DEPTH {
-        parent = None;
+        (parent, elsewhere) = (None, true);
     }
     t.prepare_cached("UPDATE memo_folders SET parent_id=?2 WHERE id=?1")?.execute(params![id, parent])?;
     if project != now.0 {
+        let sub = subtree(t, id)?;
         w.out.withdrawn.push(move_notes(t, &sub, project)?);
         w.out.notes.extend(notes_in(t, &sub)?);
+    }
+    if elsewhere {
+        w.give_place(known)?;
     }
     Ok(())
 }

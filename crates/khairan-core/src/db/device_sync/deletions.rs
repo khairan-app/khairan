@@ -2,6 +2,7 @@
 //! user is then asked first: a device emptied by mistake does not empty the others.
 
 use super::apply::{Applied, Work};
+use super::capture::capture;
 use super::notes::body_of;
 use super::objects::{Counters, Mode};
 use super::{OFF, files, ids};
@@ -220,23 +221,17 @@ fn keep_recordings(t: &Transaction<'_>, id: i64) -> Result<()> {
 /// Deletes the folder `id`. What was put in it here meanwhile goes to the root of its project.
 fn delete_folder(w: &mut Work<'_>, id: i64) -> Result<()> {
     let t = w.t;
-    let inside = folders_of(t, "parent_id=?1", id)?;
+    let inside = inside(w, "parent_id=?1", "folder_id=?1", id)?;
     t.prepare_cached("UPDATE memo_folders SET parent_id=NULL WHERE parent_id=?1")?.execute([id])?;
-    let notes: Vec<i64> =
-        t.prepare_cached("SELECT id FROM memos WHERE folder_id=?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     t.prepare_cached("DELETE FROM memo_folders WHERE id=?1")?.execute([id])?;
-    w.out.notes.extend(notes);
     w.out.folders = true;
-    for uid in inside {
-        w.name_again(&uid)?;
-    }
-    Ok(())
+    come_out(w, &inside)
 }
 
 /// Deletes the project `id`. What was put in it here meanwhile, and its meetings, are in no project.
 fn delete_project(w: &mut Work<'_>, id: i64) -> Result<()> {
     let t = w.t;
-    let roots = folders_of(t, "project_id=?1 AND parent_id IS NULL", id)?;
+    let inside = inside(w, "project_id=?1 AND parent_id IS NULL", "project_id=?1 AND folder_id IS NULL", id)?;
     let notes: Vec<i64> =
         t.prepare_cached("SELECT id FROM memos WHERE project_id=?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut withdrawn = Withdrawn::default();
@@ -245,21 +240,40 @@ fn delete_project(w: &mut Work<'_>, id: i64) -> Result<()> {
     w.out.notes.extend(notes);
     w.out.withdrawn.push(withdrawn);
     (w.out.projects, w.out.folders) = (true, true);
-    for uid in roots {
-        w.name_again(&uid)?;
-    }
-    Ok(())
+    come_out(w, &inside)
 }
 
-/// The names of the folders `filter` selects by `id`.
-fn folders_of(t: &Connection, filter: &str, id: i64) -> Result<Vec<String>> {
-    let found: Vec<i64> = t
-        .prepare_cached(&format!("SELECT id FROM memo_folders WHERE {filter} ORDER BY id"))?
-        .query_map([id], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut uids = Vec::with_capacity(found.len());
-    for folder in found {
-        uids.extend(ids::uid_of(t, Kind::Folder, &folder.to_string())?);
+/// The folders and the notes these filters select by `id`: what is right in a folder or a project about to go.
+/// What the user did of them until now is taken in, before they come out of it.
+fn inside(w: &mut Work<'_>, folders: &str, notes: &str, id: i64) -> Result<Vec<(Kind, i64)>> {
+    let mut all = Vec::new();
+    for (kind, table, filter) in [(Kind::Folder, "memo_folders", folders), (Kind::Note, "memos", notes)] {
+        let found: Vec<i64> =
+            w.t.prepare_cached(&format!("SELECT id FROM {table} WHERE {filter} ORDER BY id"))?
+                .query_map([id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+        all.extend(found.into_iter().map(|id| (kind, id)));
     }
-    Ok(uids)
+    for (kind, id) in &all {
+        capture(w.t, w.counters, *kind, &id.to_string())?;
+    }
+    Ok(all)
+}
+
+/// What it was in is gone: each of these is somewhere else, for every device.
+fn come_out(w: &mut Work<'_>, inside: &[(Kind, i64)]) -> Result<()> {
+    for (kind, id) in inside {
+        w.is_there_now(*kind, *id)?;
+        match kind {
+            Kind::Folder => {
+                if let Some(uid) = ids::uid_of(w.t, *kind, &id.to_string())? {
+                    w.name_again(&uid)?;
+                }
+            }
+            _ => {
+                w.out.notes.insert(*id);
+            }
+        }
+    }
+    Ok(())
 }

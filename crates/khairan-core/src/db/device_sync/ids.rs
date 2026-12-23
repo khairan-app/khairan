@@ -79,6 +79,15 @@ pub(super) fn keep_name(t: &Connection, kind: Kind, id: &str, uid: &str) -> rusq
     Ok(())
 }
 
+/// The object `id` was joined to the one the group names `uid`, and goes by that name. A project keeps the
+/// one it was exported with.
+pub(super) fn take_name(t: &Connection, kind: Kind, id: &str, uid: &str) -> rusqlite::Result<()> {
+    if kind == Kind::Folder {
+        t.prepare_cached("UPDATE memo_folders SET uid=?2 WHERE id=?1")?.execute([id, uid])?;
+    }
+    Ok(())
+}
+
 /// The name of the object `id`, given now when it has none. `None`: it is not there.
 pub(super) fn uid_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<String>> {
     // The group's name for it comes first: a project joined to one of the group keeps the share id it
