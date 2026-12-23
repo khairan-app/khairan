@@ -56,8 +56,18 @@ export async function toggleMeetingConfidential(m: Pick<Meeting, 'id' | 'confide
 
 const MIXED = 'mixed';
 
+type MovedMeeting = Pick<Meeting, 'id' | 'project_id' | 'confidential'> & { correlated?: boolean };
+
+/** Whether one of these meetings has a summary: the rows of a list do not say it, so they are read
+ * until one has it. */
+async function anySummary(ms: MovedMeeting[]): Promise<boolean> {
+  if (ms.some((m) => m.correlated)) return true;
+  for (const m of ms) if ((await api.getMeeting(m.id).catch(() => null))?.report) return true;
+  return false;
+}
+
 /** « Changer de projet… » for one or several meetings; a confidential project is confirmed first. */
-export async function changeMeetingsProject(ms: Pick<Meeting, 'id' | 'project_id' | 'confidential'>[]): Promise<boolean> {
+export async function changeMeetingsProject(ms: MovedMeeting[]): Promise<boolean> {
   if (!ms.length) return false;
   // Meetings of different projects: no project is chosen beforehand, « Sans projet » least of all.
   const mixed = ms.some((m) => (m.project_id ?? null) !== (ms[0].project_id ?? null));
@@ -74,7 +84,12 @@ export async function changeMeetingsProject(ms: Pick<Meeting, 'id' | 'project_id
     confirm: t('Changer de projet'),
   });
   if (chosen === null || chosen === MIXED) return false;
-  const to = chosen ? Number(chosen) : null;
+  return moveMeetings(ms, chosen ? Number(chosen) : null);
+}
+
+/** Puts meetings in the project `to` (`null`: none), after the confirmation a confidential project
+ * asks for. The message says when summaries already written were made without this change. */
+export async function moveMeetings(ms: MovedMeeting[], to: number | null): Promise<boolean> {
   const exposed = ms.filter((m) => !m.confidential).length;
   if (exposed && projects.list.find((p) => p.id === to)?.confidential) {
     const ok = await confirmDialog({
@@ -86,7 +101,11 @@ export async function changeMeetingsProject(ms: Pick<Meeting, 'id' | 'project_id
   }
   try {
     const n = await api.setMeetingsProject(ms.map((m) => m.id), to);
-    if (n) toast(tn(n, 'Projet changé pour {n} réunion.', 'Projet changé pour {n} réunions.'), 'ok');
+    if (n) {
+      const done = tn(n, 'Projet changé pour {n} réunion.', 'Projet changé pour {n} réunions.');
+      const kept = await anySummary(ms.filter((m) => (m.project_id ?? null) !== to));
+      toast(kept ? `${done} ${t('Les comptes rendus déjà rédigés gardent l’ancien contexte.')}` : done, 'ok');
+    }
     return n > 0;
   } catch (e) {
     toastError(e);

@@ -302,6 +302,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   meetings are not merged one by one into existing meetings (only a meeting file is). Command line:
   `khairan export-project <id> [--transcript] [--password-file <file>] [--out <dir>]`, and `khairan
   import` for both kinds of file.
+- **Put several meetings in a project at once**: check them in the Meetings list, then "Project…",
+  or use "Add meetings…" on a project page to search those without a project by title or date. A
+  confidential project is confirmed first, with the number of meetings it makes confidential.
+  Summaries already written are not redone: the message says so.
 - **Select several meetings or projects to share or delete them at once**: a checkbox on each row
   of the Meetings and Projects lists, "Select all" for the rows shown (after search and filters),
   Escape to clear. "Share…" saves one `.khairan` file per meeting (or per project, with its

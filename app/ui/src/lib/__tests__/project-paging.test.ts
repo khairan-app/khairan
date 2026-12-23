@@ -5,8 +5,9 @@ import { parseHash, router } from '../router.svelte';
 import { setLang } from '../i18n.svelte';
 import ProjectDetailScreen from '../../routes/ProjectDetail.svelte';
 
-// The project page loads its meetings, and the meetings offered to attach, 100 at a time, with a
-// button for older ones instead of silently stopping at the 500 or 100 most recent (#449).
+// The project page loads its meetings 100 at a time, with a button for older ones instead of
+// silently stopping at the 500 most recent (#449). The picker of meetings to attach reads all those
+// without a project, and searches them (#1293).
 
 /** Made-up meetings: 250 in project 1, 150 without a project, one every six hours, newest first. */
 const meeting = (i: number, projectId: number | null): MeetingSummary =>
@@ -72,7 +73,7 @@ async function settle() {
 let target: HTMLElement;
 let app: ReturnType<typeof mount> | null = null;
 const titles = () => [...target.querySelectorAll('.mrow .mlink .title')].map((e) => e.textContent?.trim());
-const options = () => [...target.querySelectorAll<HTMLOptionElement>('.attach option')].filter((o) => o.value);
+const choices = () => [...target.querySelectorAll('dialog .choices label')];
 const button = (label: string) => [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
 
 async function open() {
@@ -81,6 +82,10 @@ async function open() {
 }
 
 beforeEach(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
   setLang('en');
   router.route = parseHash('#/projects/1?tab=meetings');
   loose = Array.from({ length: 150 }, (_, i) => meeting(i, null));
@@ -134,25 +139,27 @@ describe('ProjectDetail: meeting paging', () => {
     expect(button('Show older meetings')).toBeDefined();
   });
 
-  it('offers older meetings without a project to attach, not only the 100 most recent', async () => {
+  it('offers every meeting without a project to attach, hundreds of them, and searches them', async () => {
+    loose = Array.from({ length: 800 }, (_, i) => meeting(i, null));
     await open();
-    expect(options()).toHaveLength(100);
-
-    button('Offer older meetings')!.click();
+    // Not read with the page: only to know whether there is one.
+    expect(mocks.listMeetings).toHaveBeenCalledWith({ noProject: true, limit: 2 });
+    button('Add meetings…')!.click();
     await settle();
-    expect(options()).toHaveLength(150);
-    expect(options().at(-1)?.textContent).toContain('Loose meeting 150');
-    expect(button('Offer older meetings')).toBeUndefined();
+    expect(choices()).toHaveLength(800);
+
+    const search = target.querySelector<HTMLInputElement>('dialog input[type="search"]')!;
+    search.value = 'loose meeting 800';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(choices()).toHaveLength(1);
   });
 
-  it('shows no button when every meeting fits in one page', async () => {
-    loose = loose.slice(0, 3);
+  it('shows no button for older meetings when every meeting fits in one page', async () => {
     mocks.listMeetings.mockImplementation((f: MeetingFilter) => (f.projectId ? Promise.resolve(inProject.slice(0, 7)) : listMeetings(f)));
     await open();
     expect(titles()).toHaveLength(7);
-    expect(options()).toHaveLength(3);
     expect(button('Show older meetings')).toBeUndefined();
-    expect(button('Offer older meetings')).toBeUndefined();
   });
 });
 

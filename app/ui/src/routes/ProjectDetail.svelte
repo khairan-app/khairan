@@ -24,6 +24,7 @@
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
   import Markdown from '../lib/components/Markdown.svelte';
+  import AttachMeetingsDialog from '../lib/components/AttachMeetingsDialog.svelte';
   import { exportProjectMarkdown, setArchived } from '../lib/projectActions';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import ProjectBrief from '../lib/components/ProjectBrief.svelte';
@@ -74,7 +75,9 @@
   let extractAudio = $state.raw<Record<string, MeetingAudio | null>>({});
   let templates = $state<ReportTemplate[]>([]);
   let defaultTemplate = $state('standard');
-  let unassigned = $state<MeetingSummary[]>([]);
+  /** Whether some meeting without a project can be added: the picker reads them all when it opens. */
+  let someUnassigned = $state(false);
+  let picking = $state(false);
   let repos = $state<Repo[]>([]);
   let connectors = $state<Connector[]>([]);
   let globalRetention = $state<number | null>(null);
@@ -95,16 +98,10 @@
     { id: 'summary', label: tk('Compte rendu') },
     { id: 'quick', label: tk('Notes et récapitulatifs') },
   ] as const;
-  let attachId = $state('');
-  /** Meetings asked for at a time, in the Meetings tab and in the attach picker; a button asks for
-   * the next, older page. */
+  /** Meetings asked for at a time in the Meetings tab; a button asks for the next, older page. */
   const PAGE = 100;
-  /** The last page of the project's meetings, or of the meetings without a project, was full:
-   * older ones may follow. */
+  /** The last page of the project's meetings was full: older ones may follow. */
   let meetingsMore = $state(false);
-  let unassignedMore = $state(false);
-  /** Meetings without a project loaded so far, live ones included (`unassigned` leaves them out). */
-  let unassignedRows = 0;
   let loadingMore = $state(false);
   /** Whole pages covering `n` meetings: a reload keeps as many as are shown, so a list the user
    * extended does not shrink under them. */
@@ -137,7 +134,6 @@
     const mine = ++loadSeq;
     const saves = saveSeq;
     const meetingRows = pages(meetings.length);
-    const freeRows = pages(unassignedRows);
     try {
       const [p, ms, rs, acts, decs, free, exs] = await Promise.all([
         api.getProject(id),
@@ -145,7 +141,8 @@
         api.listProjectReports(id),
         api.listActions({ projectId: id }),
         api.listDecisions(undefined, id),
-        api.listMeetings({ noProject: true, limit: freeRows }),
+        // Two: the one being listened to is not offered.
+        api.listMeetings({ noProject: true, limit: 2 }),
         api.listExtracts({ projectId: id }),
       ]);
       // Le texte en cours de saisie n'est pas écrasé par un rechargement.
@@ -159,9 +156,7 @@
       decisions = decs;
       extracts = exs ?? [];
       void loadExtractAudio(extracts, mine);
-      unassigned = free.filter((m) => m.status !== 'live');
-      unassignedRows = free.length;
-      unassignedMore = free.length === freeRows;
+      someUnassigned = free.some((m) => m.status !== 'live');
       error = null;
     } catch (e) {
       // Only the first load replaces the page with the error: a failed reload keeps the page the
@@ -203,27 +198,18 @@
     if (tab === 'settings' || !configLoaded) untrack(() => void loadConfig());
   });
 
-  /** Appends the next page of older meetings: the project's (Meetings tab) or the meetings without a
-   * project (attach picker). A reload that starts meanwhile wins: its answer covers the pages shown. */
-  async function loadOlder(which: 'project' | 'unassigned') {
+  /** Appends the next page of the project's older meetings. A reload that starts meanwhile wins:
+   * its answer covers the pages shown. */
+  async function loadOlder() {
     const mine = loadSeq;
     loadingMore = true;
     try {
-      const page = await api.listMeetings(
-        which === 'project' ? { projectId: id, limit: PAGE, offset: meetings.length } : { noProject: true, limit: PAGE, offset: unassignedRows },
-      );
+      const page = await api.listMeetings({ projectId: id, limit: PAGE, offset: meetings.length });
       if (mine !== loadSeq) return;
       // A meeting added meanwhile shifts the pages: never list one twice.
-      if (which === 'project') {
-        const ids = new Set(meetings.map((m) => m.id));
-        meetings = [...meetings, ...page.filter((m) => !ids.has(m.id))];
-        meetingsMore = page.length === PAGE;
-      } else {
-        const ids = new Set(unassigned.map((m) => m.id));
-        unassigned = [...unassigned, ...page.filter((m) => m.status !== 'live' && !ids.has(m.id))];
-        unassignedRows += page.length;
-        unassignedMore = page.length === PAGE;
-      }
+      const ids = new Set(meetings.map((m) => m.id));
+      meetings = [...meetings, ...page.filter((m) => !ids.has(m.id))];
+      meetingsMore = page.length === PAGE;
     } catch (e) {
       toastError(e);
     } finally {
@@ -713,16 +699,9 @@
     }
   }
 
-  async function attach() {
-    if (!attachId) return;
-    try {
-      await api.setMeetingProject(attachId, id);
-      attachId = '';
-      await load();
-      await loadProjects();
-    } catch (e) {
-      toastError(e);
-    }
+  async function attached() {
+    await load();
+    await loadProjects();
   }
 
   async function detach(m: MeetingSummary) {
@@ -968,16 +947,9 @@
 
     {#key tab}<div class="panel scroll" id="ppanel" role="tabpanel" aria-labelledby="ptab-{tab}">
       {#if tab === 'meetings'}
-        {#if !project.archived && unassigned.length}
+        {#if !project.archived && someUnassigned}
           <div class="row attach">
-            <select class="input" bind:value={attachId} aria-label={t('Réunion à rattacher')}>
-              <option value="">{t('Rattacher une réunion sans projet…')}</option>
-              {#each unassigned as m (m.id)}<option value={m.id}>{m.title ?? t('Réunion sans titre')} — {shortDate(m.started_at)}</option>{/each}
-            </select>
-            <button class="btn sm" onclick={attach} disabled={!attachId}>{t('Rattacher')}</button>
-            {#if unassignedMore}
-              <button class="btn ghost sm" onclick={() => loadOlder('unassigned')} disabled={loadingMore}>{t('Proposer des réunions plus anciennes')}</button>
-            {/if}
+            <button class="btn sm" onclick={() => (picking = true)} aria-haspopup="dialog"><Icon name="plus" size={13} />{t('Rattacher des réunions…')}</button>
           </div>
         {/if}
         {#if planned.length}
@@ -1006,7 +978,7 @@
           {/each}
         {/each}
         {#if meetingsMore}
-          <button class="btn ghost sm older" onclick={() => loadOlder('project')} disabled={loadingMore}>{t('Afficher les réunions plus anciennes')}</button>
+          <button class="btn ghost sm older" onclick={() => loadOlder()} disabled={loadingMore}>{t('Afficher les réunions plus anciennes')}</button>
         {/if}
         {#if !meetings.length}
           <div class="empty"><Icon name="meetings" size={24} stroke={1.5} /><p>{t('Aucune réunion dans ce projet.')}</p>
@@ -1353,6 +1325,10 @@
   </div>
 {/if}
 
+{#if picking}
+  <AttachMeetingsDialog projectId={id} onclose={() => (picking = false)} ondone={attached} />
+{/if}
+
 <!-- Why the project's last job failed, or why it waits: shown on the page, not only in a
      notification that goes away (or never shows). -->
 {#snippet jobNote(job: ProjectJob | null | undefined, failed: string)}
@@ -1403,9 +1379,8 @@
   .tabs button[aria-selected='true'] .cnt { background: var(--accent-soft); color: var(--accent-text); }
   .panel { flex: 1; min-height: 0; padding: 20px 32px 48px; animation: appear var(--t) var(--ease); }
   .day { padding: 14px 0 6px; }
-  .attach { gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .attach { margin-bottom: 8px; }
   .older { display: flex; margin: 10px auto 0; }
-  .attach .input { max-width: 420px; height: 30px; font-size: 12.5px; }
   .mrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; }
   .mrow:hover { background: var(--hover); }
   .mlink { display: flex; flex-direction: column; min-width: 0; text-decoration: none; color: inherit; }
