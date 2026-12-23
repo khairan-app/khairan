@@ -10,6 +10,7 @@
   import { meetingCallChip } from '../lib/listening';
   import { prefs } from '../lib/prefs.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import MeetingGone from './meeting/MeetingGone.svelte';
   import ReportTab from './meeting/ReportTab.svelte';
   import TranscriptPanel from './meeting/TranscriptPanel.svelte';
   import RequestsTab from './meeting/RequestsTab.svelte';
@@ -343,11 +344,7 @@
 {/snippet}
 
 {#if error}
-  <div class="empty full">
-    <Icon name="warn" size={28} />
-    <h2>{error}</h2>
-    <a class="btn" href={href('/meetings')}>{t('Retour à la liste')}</a>
-  </div>
+  <MeetingGone {id} {error} onrestored={load} />
 {:else if detail && m}
   <div class="detail" bind:clientWidth={paneWidth}>
     <div class="doc scroll" bind:this={doc} hidden={panelOpen && expanded} inert={docCovered}>
@@ -550,5 +547,4 @@
   .chev { display: inline-flex; color: var(--text-3); }
   .fold[aria-expanded='true'] .chev { transform: rotate(90deg); }
   .count { font-weight: 400; }
-  .empty.full { height: 100%; }
 </style>

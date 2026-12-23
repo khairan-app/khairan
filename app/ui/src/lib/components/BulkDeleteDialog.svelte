@@ -8,8 +8,9 @@
 <script lang="ts">
   // One confirmation for several meetings or projects: the core's preview says how many will be
   // deleted and which ones are left out, and why, before anything is deleted; for projects, the
-  // same choice as for one (keep their meetings, without a project, or delete them too). Only
-  // what the preview listed is then deleted, each item checked again by the core.
+  // same choice as for one (keep their meetings, without a project, or delete them too). Deleted
+  // meetings go to the 30-day trash (#1258); projects are deleted for good. Only what the preview
+  // listed is then deleted, each item checked again by the core.
   import { untrack } from 'svelte';
   import { api } from '../api';
   import type { BulkOutcome, BulkSkipped } from '../types';
@@ -28,13 +29,6 @@
   const projects = $derived(request?.kind === 'projects');
   const n = $derived(preview?.deleted.length ?? 0);
   const m = $derived(preview?.meetings ?? 0);
-  // Deleting the projects' meetings too: as for one project (where its name is typed), a second
-  // safeguard in this same window, the number of meetings deleted, typed. Not when they are only
-  // detached.
-  let typed = $state('');
-  const typeToConfirm = $derived(projects && withMeetings && n > 0 && m > 0 ? String(m) : null);
-  const canConfirm = $derived(!typeToConfirm || typed.trim() === typeToConfirm);
-
   $effect(() => {
     const dialog = el;
     if (request && dialog && !dialog.open) {
@@ -53,7 +47,6 @@
     const my = ++seq;
     preview = null;
     error = '';
-    typed = '';
     try {
       const p = r.kind === 'meetings' ? await api.previewDeleteMeetings(r.ids) : await api.previewDeleteProjects(r.ids, withMeetings);
       if (my === seq) preview = p;
@@ -101,16 +94,22 @@
     if (!preview) return [];
     if (!n) return [projects ? t('Aucun des projets sélectionnés ne peut être supprimé.') : t('Aucune des réunions sélectionnées ne peut être supprimée.')];
     if (!projects) {
-      return [tn(n, 'Sa transcription, son compte rendu, ses demandes et ses notes seront supprimés définitivement.', 'Leurs transcriptions, comptes rendus, demandes et notes seront supprimés définitivement.')];
+      return [
+        tn(n, 'Elle ira dans la corbeille pendant 30 jours, avec sa transcription, son compte rendu et ses notes.', 'Elles iront dans la corbeille pendant 30 jours, avec leurs transcriptions, comptes rendus et notes.'),
+        t('Les demandes et les comptes rendus en cours sont abandonnés.'),
+      ];
     }
     const meetings = !m
       ? []
       : withMeetings
-        ? [tn(m, 'Leur réunion (transcription, compte rendu, notes de réunion) sera supprimée définitivement.', 'Leurs {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimées définitivement.')]
+        ? [
+            tn(m, 'Leur réunion ira dans la corbeille pendant 30 jours ; restaurée, elle reviendra sans projet.', 'Leurs {n} réunions iront dans la corbeille pendant 30 jours ; restaurées, elles reviendront sans projet.'),
+            t('Les demandes et les comptes rendus en cours sont abandonnés.'),
+          ]
         : [tn(m, 'Leur réunion reste dans Khairan, sans projet.', 'Leurs {n} réunions restent dans Khairan, sans projet.')];
     return [
       ...meetings,
-      tn(n, 'Le contexte et les documents du projet sont supprimés.', 'Le contexte et les documents des projets sont supprimés.'),
+      tn(n, 'Le projet, son contexte et ses documents sont supprimés définitivement.', 'Les projets, leur contexte et leurs documents sont supprimés définitivement.'),
       // The preview does not count them: true whether there are some or not.
       tn(n, 'Les notes rangées dans ce projet restent dans Khairan, sans projet.', 'Les notes rangées dans ces projets restent dans Khairan, sans projet.'),
     ];
@@ -123,16 +122,16 @@
 
   async function submit() {
     const r = request;
-    if (!r || !preview || !n || busy || !canConfirm) return;
+    if (!r || !preview || !n || busy) return;
     busy = true;
     try {
       // Only what the window listed; the core checks each one again.
       const out: BulkOutcome<string | number> =
         r.kind === 'meetings'
-          ? await api.deleteMeetings(preview.deleted as string[])
-          : await api.deleteProjects(preview.deleted as number[], withMeetings);
+          ? await api.trashMeetings(preview.deleted as string[])
+          : await api.deleteProjects(preview.deleted as number[], withMeetings, withMeetings);
       const d = out.deleted.length;
-      if (d) toast(r.kind === 'meetings' ? tn(d, '{n} réunion supprimée.', '{n} réunions supprimées.') : tn(d, '{n} projet supprimé.', '{n} projets supprimés.'), 'ok');
+      if (d) toast(r.kind === 'meetings' ? tn(d, '{n} réunion déplacée dans la corbeille.', '{n} réunions déplacées dans la corbeille.') : tn(d, '{n} projet supprimé.', '{n} projets supprimés.'), 'ok');
       if (out.skipped.length) {
         const names = out.skipped.map((s) => `${name(s)} (${reason(s)})`).join(', ');
         const k = out.skipped.length;
@@ -186,17 +185,10 @@
           </ul>
         </div>
       {/if}
-      {#if typeToConfirm}
-        <!-- Same safeguard as deleting one project with its meetings (`typeToConfirm` in Dialogs). -->
-        <label class="col small">
-          <span>{t('Tapez')} <strong>{typeToConfirm}</strong> {t('pour confirmer :')}</span>
-          <input class="input" bind:value={typed} autocomplete="off" inputmode="numeric" />
-        </label>
-      {/if}
       <div class="row actions">
         <!-- svelte-ignore a11y_autofocus (initial focus of a modal dialog, as the WAI-ARIA dialog pattern asks) -->
         <button type="button" class="btn" onclick={close} autofocus>{t('Annuler')}</button>
-        <button type="submit" class="btn danger solid" disabled={busy || !n || !canConfirm}>{confirmLabel}</button>
+        <button type="submit" class="btn danger solid" disabled={busy || !n}>{confirmLabel}</button>
       </div>
     </form>
   {/if}

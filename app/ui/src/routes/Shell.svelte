@@ -185,7 +185,8 @@
 
 
   const section = $derived(router.route.parts[0] ?? 'today');
-  const currentMeeting = $derived(section === 'meetings' ? router.route.parts[1] : undefined);
+  // `trash` is the meetings' trash, not a meeting.
+  const currentMeeting = $derived(section === 'meetings' && router.route.parts[1] !== 'trash' ? router.route.parts[1] : undefined);
   const currentNote = $derived(section === 'notes' ? router.route.parts[1] : undefined);
   const recentItems = $derived(mergeRecents(recent.list, recents.memos));
   const settingsSection = $derived(router.route.query.section ?? 'agent');

@@ -177,7 +177,6 @@ test('empty day', async ({ page }) => {
   await openToday(page, '2026-11-26T17:30:00+01:00');
   await page.goto('/#/meetings/daily-cygne');
   await main(page).getByRole('button', { name: 'Supprimer la réunion' }).click();
-  await page.getByRole('dialog', { name: 'Supprimer cette réunion ?' }).getByRole('button', { name: 'Supprimer', exact: true }).click();
   await expect(page).toHaveURL(/#\/meetings$/);
   await page.goto('/#/notes/4');
   const editor = main(page).getByRole('region', { name: 'Détail de la note' });

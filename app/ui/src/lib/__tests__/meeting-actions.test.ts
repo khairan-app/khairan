@@ -3,7 +3,7 @@ import { api } from '../api';
 import { changeMeetingsProject, deleteMeeting, meetingDialogs, meetingMenu, renameMeeting, toggleMeetingConfidential } from '../meetingActions.svelte';
 import { projects } from '../projects.svelte';
 import { router } from '../router.svelte';
-import type { Meeting, MeetingDetail, ProjectSummary } from '../types';
+import type { Meeting, MeetingContext, MeetingDetail, ProjectSummary } from '../types';
 import { dialogs, toasts } from '../ui.svelte';
 
 const meeting = (p: Partial<Meeting> = {}): Meeting => ({
@@ -39,13 +39,13 @@ afterEach(() => vi.restoreAllMocks());
 describe('meetingMenu', () => {
   it('lists the meeting’s actions in order', () => {
     expect(labels(meeting(), { select })).toEqual([
-      'Ouvrir', 'Sélectionner', 'Renommer…', 'Changer de projet…', 'Étiquettes…', 'Marquer confidentielle', 'Supprimer…',
+      'Ouvrir', 'Sélectionner', 'Renommer…', 'Changer de projet…', 'Étiquettes…', 'Marquer confidentielle', 'Supprimer',
     ]);
     expect(labels(meeting({ confidential: true }))).toContain('Lever la confidentialité');
   });
   it('a live meeting cannot be deleted, and says why', () => {
-    expect(entry(meeting({ status: 'live' }), 'Supprimer…')).toMatchObject({ disabled: true, title: 'Arrêtez l’écoute pour supprimer cette réunion' });
-    expect(entry(meeting(), 'Supprimer…').disabled).toBeFalsy();
+    expect(entry(meeting({ status: 'live' }), 'Supprimer')).toMatchObject({ disabled: true, title: 'Arrêtez l’écoute pour supprimer cette réunion' });
+    expect(entry(meeting(), 'Supprimer').disabled).toBeFalsy();
   });
   it('a planned meeting cannot be selected', () => {
     expect(labels(meeting({ status: 'planned' }), { select })).not.toContain('Sélectionner');
@@ -143,14 +143,64 @@ describe('changeMeetingsProject', () => {
 });
 
 describe('deleteMeeting', () => {
-  it('goes back to the list only when it was the meeting shown', async () => {
-    vi.spyOn(api, 'deleteMeeting').mockResolvedValue(null);
+  const context = (c: Partial<MeetingContext> = {}) =>
+    vi.spyOn(api, 'getMeetingContext').mockResolvedValue({ meeting_id: 'a', text: '', template: null, files: [], ...c });
+  const spies = (back: Partial<Meeting> = {}) => ({
+    trash: vi.spyOn(api, 'trashMeeting').mockResolvedValue({ trashed: true }),
+    restore: vi.spyOn(api, 'restoreMeeting').mockResolvedValue(meeting(back)),
+    report: vi.spyOn(api, 'regenerateReport').mockResolvedValue(null),
+    correlate: vi.spyOn(api, 'correlate').mockResolvedValue(null),
+    purge: vi.spyOn(api, 'deleteMeeting').mockResolvedValue(null),
+  });
+  const said = () => toasts.list.map((x) => x.text);
+  const undo = async () => {
+    toasts.list.find((x) => x.action)!.action!.run();
+    await vi.waitFor(() => expect(said().length).toBeGreaterThan(1));
+  };
+
+  it('moves the meeting to the trash without a question, and goes back to the list only when it was shown', async () => {
+    context();
+    const s = spies();
     for (const [shown, after] of [['#/meetings/b', '#/meetings/b'], ['#/meetings/a', '#/meetings']]) {
       at(shown);
-      const done = deleteMeeting(meeting());
-      await answer(true);
-      expect(await done).toBe(true);
+      expect(await deleteMeeting(meeting())).toBe(true);
+      expect(dialogs.current).toBeNull();
       expect(location.hash).toBe(after);
     }
+    expect(s.trash).toHaveBeenCalledWith('a');
+    expect(s.purge).not.toHaveBeenCalled();
+    expect(said()[0]).toBe('Réunion déplacée dans la corbeille.');
+  });
+
+  it('« Annuler » asks again for the summary that was dropped, and says so before and after', async () => {
+    for (const c of [{ in_progress: ['report' as const] }, { report_at: '2026-11-24T10:50:00Z' }, { quota: { kind: 'report' as const, agent: 'Claude Code', until: '2026-11-24T12:00:00Z' } }]) {
+      toasts.list = [];
+      context(c);
+      const s = spies();
+      await deleteMeeting(meeting());
+      expect(said()[0]).toContain('compte rendu en cours est abandonné');
+      await undo();
+      expect(s.restore).toHaveBeenCalledWith('a');
+      expect(s.report).toHaveBeenCalledWith('a');
+      expect(said().at(-1)).toBe('Réunion restaurée. Son compte rendu est relancé.');
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('asks for nothing when nothing was being written, and says when the project was deleted meanwhile', async () => {
+    context();
+    const s = spies({ project_id: null });
+    await deleteMeeting(meeting({ project_id: 2 }));
+    await undo();
+    expect(s.report).not.toHaveBeenCalled();
+    expect(s.correlate).not.toHaveBeenCalled();
+    expect(said().at(-1)).toBe('Réunion restaurée, sans projet : le sien a été supprimé.');
+  });
+
+  it('offers no « Annuler » for a blank planned meeting, deleted at once', async () => {
+    context();
+    spies().trash.mockResolvedValue({ trashed: false });
+    await deleteMeeting(meeting({ status: 'planned' }));
+    expect(toasts.list.some((x) => x.action)).toBe(false);
   });
 });

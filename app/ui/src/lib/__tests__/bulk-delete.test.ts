@@ -10,7 +10,7 @@ import Projects from '../../routes/Projects.svelte';
 const mocks = vi.hoisted(() => ({
   listMeetings: vi.fn(),
   previewDeleteMeetings: vi.fn(),
-  deleteMeetings: vi.fn(),
+  trashMeetings: vi.fn(),
   previewDeleteProjects: vi.fn(),
   deleteProjects: vi.fn(),
   listProjects: vi.fn(),
@@ -130,7 +130,7 @@ describe('several meetings selected and deleted at once', () => {
       deleted: ['synthetic-a'],
       skipped: [{ id: 'synthetic-live', title: 'Comité Nova', reason: 'live' }],
     } satisfies BulkOutcome<string>);
-    mocks.deleteMeetings.mockResolvedValue({ deleted: ['synthetic-a'], skipped: [] } satisfies BulkOutcome<string>);
+    mocks.trashMeetings.mockResolvedValue({ deleted: ['synthetic-a'], skipped: [] } satisfies BulkOutcome<string>);
     components.push(mount(Meetings, { target }));
     await settle();
     box('Sélectionner « Revue Nova »')!.click();
@@ -155,17 +155,17 @@ describe('several meetings selected and deleted at once', () => {
     button('Annuler', d)!.click();
     await settle();
     expect(d.open).toBe(false);
-    expect(mocks.deleteMeetings).not.toHaveBeenCalled();
+    expect(mocks.trashMeetings).not.toHaveBeenCalled();
     expect(bar()?.textContent).toContain('2 réunions sélectionnées');
 
     button('Supprimer…', bar()!)!.click();
     await settle();
     button('Supprimer 1 réunion', dialog()!)!.click();
     await settle();
-    expect(mocks.deleteMeetings).toHaveBeenCalledTimes(1);
-    expect(mocks.deleteMeetings).toHaveBeenCalledWith(['synthetic-a']);
+    expect(mocks.trashMeetings).toHaveBeenCalledTimes(1);
+    expect(mocks.trashMeetings).toHaveBeenCalledWith(['synthetic-a']);
     expect(dialog()!.open).toBe(false);
-    expect(toasts.list.map((x) => x.text)).toContain('1 réunion supprimée.');
+    expect(toasts.list.map((x) => x.text)).toContain('1 réunion déplacée dans la corbeille.');
     expect(bar()).toBeNull();
   });
 
@@ -186,7 +186,7 @@ describe('several meetings selected and deleted at once', () => {
 });
 
 describe('several projects selected and deleted at once', () => {
-  it('asks whether their meetings are detached or deleted (then typed: how many), and sends that choice', async () => {
+  it('asks whether their meetings are detached or deleted (into the trash, nothing to type), and sends that choice', async () => {
     router.route = { path: '/projects', parts: ['projects'], query: {} };
     projects.list = [project(1, 'Nova'), project(2, 'Cygne'), project(3, 'Lyra')];
     mocks.listProjects.mockResolvedValue([project(1, 'Nova'), project(3, 'Lyra')]);
@@ -222,45 +222,22 @@ describe('several projects selected and deleted at once', () => {
     await settle();
     expect(mocks.previewDeleteProjects).toHaveBeenLastCalledWith([1, 2], true);
     expect(d.textContent).toContain('Supprimer 1 projet ?');
-    expect(d.textContent).toContain('Leurs 2 réunions (transcriptions, comptes rendus, notes de réunion) seront supprimées définitivement.');
+    expect(d.textContent).toContain('Leurs 2 réunions iront dans la corbeille pendant 30 jours ; restaurées, elles reviendront sans projet.');
     expect(d.textContent).toContain('Les notes rangées dans ce projet restent dans Khairan, sans projet.');
     expect(d.textContent).toContain('1 projet ne sera pas supprimé :');
     const left = d.querySelector('ul[aria-label="Projets laissés de côté"]')!;
     expect(left.textContent).toContain('Nova');
     expect(left.textContent).toContain('une de ses réunions est en cours d’écoute');
 
-    // Their meetings deleted too: the number of meetings deleted is typed first, as a project's
-    // name is for one project.
-    const confirm = button('Supprimer 1 projet et ses réunions', d)!;
-    const type = async (value: string) => {
-      typedBox()!.value = value;
-      typedBox()!.dispatchEvent(new Event('input', { bubbles: true }));
-      await settle();
-    };
-    expect(d.textContent).toContain('Tapez 2 pour confirmer :');
-    expect(confirm.disabled).toBe(true);
-    await type('3');
-    expect(confirm.disabled).toBe(true);
-    d.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await settle();
-    expect(mocks.deleteProjects).not.toHaveBeenCalled();
-    await type(' 2 ');
-    expect(confirm.disabled).toBe(false);
-
-    // Back to detaching: the typed safeguard goes; again to deleting: it is asked again.
-    [...d.querySelectorAll('label')].find((l) => l.textContent?.includes('Les garder dans Khairan'))!.querySelector('input')!.click();
-    await settle();
+    // Their meetings go to the trash (#1258): nothing to type, the number is said above.
     expect(typedBox()).toBeNull();
-    deleteToo.querySelector('input')!.click();
-    await settle();
-    expect(typedBox()!.value).toBe('');
-    expect(button('Supprimer 1 projet et ses réunions', d)!.disabled).toBe(true);
-    await type('2');
+    expect(d.textContent).not.toContain('pour confirmer');
+    expect(button('Supprimer 1 projet et ses réunions', d)!.disabled).toBe(false);
 
     button('Supprimer 1 projet et ses réunions', d)!.click();
     await settle();
     expect(mocks.deleteProjects).toHaveBeenCalledTimes(1);
-    expect(mocks.deleteProjects).toHaveBeenCalledWith([2], true);
+    expect(mocks.deleteProjects).toHaveBeenCalledWith([2], true, true);
     expect(toasts.list.map((x) => x.text)).toContain('1 projet supprimé.');
     expect(mocks.listProjects).toHaveBeenCalled();
     expect(bar()).toBeNull();

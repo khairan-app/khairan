@@ -326,18 +326,19 @@ const en: Record<string, string> = {
   'Aucune réunion à supprimer': 'No meeting to delete',
   'Aucun des projets sélectionnés ne peut être supprimé.': 'None of the selected projects can be deleted.',
   'Aucune des réunions sélectionnées ne peut être supprimée.': 'None of the selected meetings can be deleted.',
-  'Sa transcription, son compte rendu, ses demandes et ses notes seront supprimés définitivement.':
-    'Its transcript, summary, requests and notes will be permanently deleted.',
-  'Leurs transcriptions, comptes rendus, demandes et notes seront supprimés définitivement.':
-    'Their transcripts, summaries, requests and notes will be permanently deleted.',
-  'Leur réunion (transcription, compte rendu, notes de réunion) sera supprimée définitivement.':
-    'Their meeting (transcript, summary, meeting notes) will be permanently deleted.',
-  'Leurs {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimées définitivement.':
-    'Their {n} meetings (transcripts, summaries, meeting notes) will be permanently deleted.',
+  'Elle ira dans la corbeille pendant 30 jours, avec sa transcription, son compte rendu et ses notes.':
+    'It goes to the trash for 30 days, with its transcript, summary and notes.',
+  'Elles iront dans la corbeille pendant 30 jours, avec leurs transcriptions, comptes rendus et notes.':
+    'They go to the trash for 30 days, with their transcripts, summaries and notes.',
+  'Les demandes et les comptes rendus en cours sont abandonnés.': 'Requests and summaries under way are dropped.',
+  'Leur réunion ira dans la corbeille pendant 30 jours ; restaurée, elle reviendra sans projet.':
+    'Their meeting goes to the trash for 30 days; restored, it comes back without a project.',
+  'Leurs {n} réunions iront dans la corbeille pendant 30 jours ; restaurées, elles reviendront sans projet.':
+    'Their {n} meetings go to the trash for 30 days; restored, they come back without a project.',
   'Leur réunion reste dans Khairan, sans projet.': 'Their meeting stays in Khairan, without a project.',
   'Leurs {n} réunions restent dans Khairan, sans projet.': 'Their {n} meetings stay in Khairan, without a project.',
-  'Le contexte et les documents du projet sont supprimés.': 'The project’s context and documents are deleted.',
-  'Le contexte et les documents des projets sont supprimés.': 'The projects’ context and documents are deleted.',
+  'Le projet, son contexte et ses documents sont supprimés définitivement.': 'The project, its context and its documents are permanently deleted.',
+  'Les projets, leur contexte et leurs documents sont supprimés définitivement.': 'The projects, their context and their documents are permanently deleted.',
   'Les notes rangées dans ce projet restent dans Khairan, sans projet.': 'The notes filed in this project stay in Khairan, without a project.',
   'Les notes rangées dans ces projets restent dans Khairan, sans projet.': 'The notes filed in these projects stay in Khairan, without a project.',
   'Supprimer {n} réunion': 'Delete {n} meeting',
@@ -346,8 +347,37 @@ const en: Record<string, string> = {
   'Supprimer {n} projets et leurs réunions': 'Delete {n} projects and their meetings',
   'Supprimer {n} projet': 'Delete {n} project',
   'Supprimer {n} projets': 'Delete {n} projects',
-  '{n} réunion supprimée.': '{n} meeting deleted.',
-  '{n} réunions supprimées.': '{n} meetings deleted.',
+  '{n} réunion déplacée dans la corbeille.': '{n} meeting moved to the trash.',
+  '{n} réunions déplacées dans la corbeille.': '{n} meetings moved to the trash.',
+
+  // The meetings' trash (#1258)
+  'Réunion prévue vide supprimée.': 'Empty planned meeting deleted.',
+  'Réunion déplacée dans la corbeille.': 'Meeting moved to the trash.',
+  'Réunion déplacée dans la corbeille. Son compte rendu en cours est abandonné : « Annuler » le relance.':
+    'Meeting moved to the trash. Its summary under way is dropped: “Undo” asks for it again.',
+  'Réunion déplacée dans la corbeille. Sa corrélation en cours est abandonnée : « Annuler » la relance.':
+    'Meeting moved to the trash. Its correlation under way is dropped: “Undo” starts it again.',
+  'Réunion restaurée.': 'Meeting restored.',
+  'Réunion restaurée, sans projet.': 'Meeting restored, without a project.',
+  'Réunion restaurée, sans projet : le sien a été supprimé.': 'Meeting restored without a project: its project was deleted.',
+  'Son compte rendu est relancé.': 'Its summary was asked for again.',
+  'Sa corrélation est relancée.': 'Its correlation was started again.',
+  'Cette réunion est dans la corbeille': 'This meeting is in the trash',
+  'Cette réunion est dans la corbeille.': 'This meeting is in the trash.',
+  'Ouvrir la corbeille': 'Open the trash',
+  'Supprimée le {date}': 'Deleted on {date}',
+  'Réunion du {date}': 'Meeting of {date}',
+  'Les réunions supprimées sont conservées 30 jours avant d’être définitivement effacées. La durée de conservation choisie dans les Réglages s’applique aussi ici.':
+    'Deleted meetings are kept for 30 days before being permanently erased. The retention chosen in Settings applies here too.',
+  'Afficher les réunions supprimées plus anciennes': 'Show older deleted meetings',
+  'Supprimer définitivement cette réunion ?': 'Permanently delete this meeting?',
+  '« {title} » : la transcription, le compte rendu et l’audio conservé seront effacés et ne pourront pas être récupérés.':
+    '“{title}”: the transcript, the summary and the kept audio are erased and cannot be recovered.',
+  'Réunion supprimée définitivement.': 'Meeting permanently deleted.',
+  '{n} réunion sera effacée, avec sa transcription, son compte rendu et son audio conservé, et ne pourra pas être récupérée.':
+    '{n} meeting will be erased, with its transcript, summary and kept audio, and cannot be recovered.',
+  '{n} réunions seront effacées, avec leurs transcriptions, comptes rendus et audio conservé, et ne pourront pas être récupérées.':
+    '{n} meetings will be erased, with their transcripts, summaries and kept audio, and cannot be recovered.',
   '{n} projet supprimé.': '{n} project deleted.',
   '{n} projets supprimés.': '{n} projects deleted.',
   'Non supprimée : {names}': 'Not deleted: {names}',

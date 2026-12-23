@@ -2,6 +2,7 @@
 // with its target's current title. The titles come from the host (`resolve_links`), asked for the
 // visible references only, in batches; until one answers, the chip shows the typed label. The
 // document is never changed here: chips are decorations drawn by the live preview.
+import { sayIfTrashed } from '../meetingTrash';
 import { syntaxTree } from '@codemirror/language';
 import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import {
@@ -363,6 +364,8 @@ function activate(view: EditorView, host: ReferenceHost, r: ScannedReference, mo
     host.open(resolved);
     return;
   }
+  // A meeting that is gone may only be in the trash (#1258): said, while the text shows for editing.
+  if (!mod && resolved?.status === 'deleted' && r.ref.kind === 'meeting') void sayIfTrashed(r.ref.target);
   view.dispatch({ selection: { anchor: r.from + 1 }, scrollIntoView: true });
   view.focus();
 }
