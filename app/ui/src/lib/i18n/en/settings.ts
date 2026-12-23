@@ -489,6 +489,8 @@ const en: Record<string, string> = {
   "Mesure : {on}, compte rendu écrit en {m} min.": "Measured on: {on}, summary written in {m} min.",
   "Conseillé pour cet ordinateur": "Recommended for this computer",
   "Il lui faut {n} Go de mémoire, cet ordinateur en a {m}.": "It needs {n} GB of memory; this computer has {m}.",
+  "Testé par Khairan, et la mémoire suffit : il lui faut {n} Go, cet ordinateur en a {m}.": "Tested by Khairan, and there is enough memory: it needs {n} GB; this computer has {m}.",
+  "Testé par Khairan. Mémoire de cet ordinateur inconnue.": "Tested by Khairan. This computer’s memory is unknown.",
   "Mémoire de cet ordinateur inconnue : c’est le modèle par défaut du catalogue.": "This computer’s memory is unknown: this is the catalogue’s default model.",
   "sous le seuil": "below the threshold",
   "Khairan n’a pas encore testé ce modèle.": "Khairan has not tested this model yet.",

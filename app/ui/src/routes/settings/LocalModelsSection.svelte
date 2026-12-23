@@ -19,10 +19,18 @@
   const others = $derived((status?.models ?? []).filter((m) => m !== advised));
   /** Families of the other models, in the catalogue's order: each one is shown, the user picks. */
   const families = $derived([...new Set(others.map((m) => m.family))]);
-  const why = (e: LocalModelEntry) =>
-    status?.machine.ram_gb
-      ? t('Il lui faut {n} Go de mémoire, cet ordinateur en a {m}.', { n: e.min_ram_gb, m: status.machine.ram_gb })
+  /** Why this one: tested by Khairan when it is, and the memory is enough. */
+  function why(e: LocalModelEntry) {
+    const has = status?.machine.ram_gb;
+    const memory = { n: e.min_ram_gb, m: has ?? 0 };
+    if (e.quality?.passed)
+      return has
+        ? t('Testé par Khairan, et la mémoire suffit : il lui faut {n} Go, cet ordinateur en a {m}.', memory)
+        : t('Testé par Khairan. Mémoire de cet ordinateur inconnue.');
+    return has
+      ? t('Il lui faut {n} Go de mémoire, cet ordinateur en a {m}.', memory)
       : t('Mémoire de cet ordinateur inconnue : c’est le modèle par défaut du catalogue.');
+  }
   const decimal = (n: number) => n.toLocaleString(locale(), { maximumFractionDigits: 1 });
   const dl = $derived(status?.download ?? null);
   const downloading = (id: string) => dl?.model === id && isDownloading(dl);

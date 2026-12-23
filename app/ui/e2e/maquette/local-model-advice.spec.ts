@@ -8,11 +8,11 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
     await page.goto('/#/settings?section=agent');
     const local = page.locator('[data-section="local-models"]');
     const first = local.locator('[data-model]').first();
-    await expect(first).toHaveAttribute('data-model', 'moyen-8b');
+    await expect(first).toHaveAttribute('data-model', 'petit-3b');
     await expect(first.getByText('Conseillé pour cet ordinateur', { exact: true })).toBeVisible();
-    await expect(first).toContainText('Il lui faut 12 Go de mémoire, cet ordinateur en a 16.');
+    await expect(first).toContainText('Testé par Khairan, et la mémoire suffit : il lui faut 8 Go, cet ordinateur en a 16.');
     await expect(local.getByRole('heading', { name: 'Autres modèles', exact: true })).toBeVisible();
-    await expect(local.locator('[data-model="petit-3b"]')).toContainText('Khairan n’a pas encore testé ce modèle.');
+    await expect(local.locator('[data-model="moyen-8b"]')).toContainText('Khairan n’a pas encore testé ce modèle.');
     await first.scrollIntoViewIfNeeded();
     await expect(first).toBeInViewport({ ratio: 1 });
     // Nothing sticks out of the section.

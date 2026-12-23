@@ -667,9 +667,14 @@ export function createMockBackend(): Backend {
     [16.5, 21.0, 'Lou Martin', 'Je relance le fournisseur des icônes avant vendredi.'],
   ];
   let downloadTimer: ReturnType<typeof setInterval> | null = null;
+  // As the core: with none chosen, the default (the 8B) when downloaded, else the recommended one
+  // (the only tested model, the 3B).
+  const localActive = () =>
+    localModels.some((m) => m.id === settings.agent.local_model) ? settings.agent.local_model
+    : installedModels.has(localModels[1].id) ? localModels[1].id : localModels[0].id;
   const localStatus = (): LocalModelStatus => ({
-    active: localModels.some((m) => m.id === settings.agent.local_model) ? settings.agent.local_model : localModels[1].id,
-    recommended: localModels[1].id,
+    active: localActive(),
+    recommended: localModels[0].id,
     models: localModels.map((m) => ({ ...m, installed: installedModels.has(m.id) })),
     helper: true,
     machine: { ram_gb: 16, cores: 8, apple_silicon: true, cpu_supported: true },

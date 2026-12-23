@@ -118,8 +118,21 @@ It was set when the catalogue was created (#520), before the evaluation existed,
 model of the Ministral 3 family, and no measurement has changed it since.
 
 Settings recommends one model for the computer, first in the list, and the first launch without an
-agent offers the same one (`local_model::recommended`): the default when the computer can run it
-(memory, and AVX2 on x86-64), otherwise the best model it can run (size class, then the default's
-family, then the catalogue's order), none when it can run none. With unknown memory, that is the
-default. With no model chosen in the settings, the local AI uses the default if it is downloaded,
-else the recommended model.
+agent offers the same one (`local_model::recommended`). Among the models the computer can run
+(memory, and AVX2 on x86-64):
+
+1. those tested and passed (`quality.passed`) come first: a measured model is better advice than
+   one Khairan has never tried;
+2. then the catalogue's default;
+3. then the best one (size class, then the default's family, then the catalogue's order).
+
+So when no tested model can run (a replaced catalogue, for example), it is the default, else the
+best model that fits; when none can run, none is recommended. **Today it is Ministral 3 3B on
+every computer that can run it.** The default does not change: Ministral 3 8B is recommended again
+by itself once a passing score is added to its catalogue entry, without a code change. With no
+model chosen in the settings, the local AI uses the default if it is downloaded (nothing changes
+for someone who already uses it), else the recommended model.
+
+The 3B's score dates from **2026-12-11**, and the summary instructions have changed since
+(`agent/INSTRUCTIONS.md`, `prompts.rs`): it says the model passed then, not what today's pipeline
+would score. Comparing the 3B with the 8B needs **both to be measured on the same revision**.

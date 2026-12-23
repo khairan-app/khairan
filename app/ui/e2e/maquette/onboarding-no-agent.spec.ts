@@ -39,7 +39,7 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
 test('first launch without an agent: the local model downloads and the assistant ends', async ({ page }) => {
   await openStep(page);
   await page.getByRole('button', { name: 'Télécharger et utiliser pour les comptes rendus' }).click();
-  await expect(page.getByRole('progressbar', { name: 'Téléchargement de Modèle équilibré 8B' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Téléchargement de Petit modèle 3B' })).toBeVisible();
   await expect(page.getByText('L’IA locale rédigera vos comptes rendus.')).toBeVisible();
   for (let i = 0; i < 4; i++) await forward(page).click();
   await forward(page).click();

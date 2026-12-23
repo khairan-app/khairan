@@ -144,10 +144,10 @@ fn unchosen<'a>(
     usual.filter(|m| installed(m)).or_else(|| recommended(default, models, hw)).or(usual)
 }
 
-/// The model to advise on this machine: the default when it can run it, else the best one it can
-/// (size class, then the default's family, then the catalogue's order). `None`: none can run.
+/// The model to advise on this machine, among those it can run: the ones tested and passed first,
+/// then the default, then the best one (size class, then the default's family, then the
+/// catalogue's order). `None`: none can run.
 fn recommended<'a>(default: &str, models: &'a [CatalogModel], hw: &Machine) -> Option<&'a CatalogModel> {
-    let fits = |m: &&CatalogModel| verdict(m, hw) != "insufficient";
     let usual = models.iter().find(|m| m.id == default);
     let rank = |m: &&CatalogModel| {
         let class = match m.size_class.as_str() {
@@ -156,9 +156,10 @@ fn recommended<'a>(default: &str, models: &'a [CatalogModel], hw: &Machine) -> O
             "fast" => 2,
             _ => 3,
         };
-        (class, usual.is_none_or(|u| u.family != m.family))
+        let untested = !m.quality.as_ref().is_some_and(|q| q.passed);
+        (untested, m.id != default, class, usual.is_none_or(|u| u.family != m.family))
     };
-    usual.filter(fits).or_else(|| models.iter().filter(fits).min_by_key(rank))
+    models.iter().filter(|m| verdict(m, hw) != "insufficient").min_by_key(rank)
 }
 
 /// Folder of the downloaded models: `<data>/models/llm`.
@@ -692,16 +693,27 @@ mod tests {
     }
 
     #[test]
-    fn one_model_is_recommended_for_the_machine() {
-        let default = Some("ministral-3-8b".to_string());
-        // The default does not fit: the best one that does, the tested one first of its class.
-        assert_eq!(advised(Some(8), true).as_deref(), Some("ministral-3-3b"));
-        for ram in [12, 16, 36] {
-            assert_eq!(advised(Some(ram), true), default, "{ram} GB: the default fits, even when a larger one does too");
+    fn a_tested_model_is_recommended_before_an_untested_one() {
+        // The 3B is the only measured model: it is advised wherever it runs, over the default.
+        for ram in [8, 12, 16, 36] {
+            assert_eq!(advised(Some(ram), true).as_deref(), Some("ministral-3-3b"), "{ram} GB");
         }
-        assert_eq!(advised(None, true), default, "unknown memory rules nothing out");
+        assert_eq!(advised(None, true).as_deref(), Some("ministral-3-3b"), "unknown memory rules nothing out");
         assert_eq!(advised(Some(7), true), None, "nothing fits");
         assert_eq!(advised(Some(36), false), None, "no AVX2");
+    }
+
+    #[test]
+    fn the_default_is_recommended_again_once_it_has_a_passing_score() {
+        let (default, mut models) = parse_catalog(BUILTIN_CATALOG).unwrap();
+        let advised = |models: &[CatalogModel], ram| recommended(&default, models, &hw(Some(ram), true)).map(|m| m.id.clone());
+        let score = |passed| Some(Quality { score: 80.0, passed, minutes: None, measured_on: "test".into() });
+        let at = models.iter().position(|m| m.id == default).unwrap();
+        models[at].quality = score(false);
+        assert_eq!(advised(&models, 16).as_deref(), Some("ministral-3-3b"), "tested but failed does not count");
+        models[at].quality = score(true);
+        assert_eq!(advised(&models, 16), Some(default.clone()), "both passed: the default first");
+        assert_eq!(advised(&models, 8).as_deref(), Some("ministral-3-3b"), "the default does not fit");
     }
 
     #[test]
@@ -723,6 +735,14 @@ mod tests {
         assert_eq!(advised(Some(36), true).as_deref(), Some("usual"));
         assert_eq!(advised(Some(16), true).as_deref(), Some("middle"), "the best class that fits, the default's family first");
         assert_eq!(advised(Some(8), true).as_deref(), Some("small"));
+        // With tested models, only they are ranked, in the same order.
+        let mut tested = catalogue.clone();
+        for i in [0, 1, 2] {
+            tested["models"][i]["quality"] = serde_json::json!({ "score": 80, "passed": true, "measured_on": "test" });
+        }
+        std::fs::write(dir.join("local-models.json"), tested.to_string()).unwrap();
+        assert_eq!(advised(Some(36), true).as_deref(), Some("middle"), "tested before the untested default");
+        assert_eq!(advised(Some(8), true).as_deref(), Some("small"));
         std::fs::remove_file(dir.join("local-models.json")).unwrap();
     }
 
@@ -731,8 +751,9 @@ mod tests {
         let (default, models) = parse_catalog(BUILTIN_CATALOG).unwrap();
         let unchosen = |ram, there: bool| unchosen(&default, &models, &hw(Some(ram), true), |_| there).map(|m| m.id.clone());
         assert_eq!(unchosen(8, false).as_deref(), Some("ministral-3-3b"));
+        assert_eq!(unchosen(16, false).as_deref(), Some("ministral-3-3b"));
         assert_eq!(unchosen(8, true), Some(default.clone()), "a default already downloaded stays in use");
-        assert_eq!(unchosen(16, false), Some(default.clone()));
+        assert_eq!(unchosen(16, true), Some(default.clone()), "a default already downloaded stays in use");
         assert_eq!(unchosen(4, false), Some(default.clone()), "nothing fits: the default, as before");
     }
 

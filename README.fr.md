@@ -166,8 +166,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   → IA locale propose un catalogue de modèles (rapide, équilibré, meilleure qualité) avec leur
   taille de téléchargement, la mémoire nécessaire, leurs langues et leur licence, et ceux que
   cet ordinateur peut faire tourner avec une estimation du temps par réunion. Le modèle conseillé
-  pour cet ordinateur vient en premier, et un modèle que Khairan n’a pas encore testé est signalé
-  comme tel ; téléchargez celui que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez. Elle
+  pour cet ordinateur vient en premier : un modèle que Khairan a testé, quand cet ordinateur peut le
+  faire tourner, car un modèle mesuré est un meilleur conseil qu’un modèle jamais essayé. Un modèle
+  pas encore testé est signalé comme tel ; téléchargez celui que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez. Elle
   ne rédige que les comptes rendus et ne reformule que les notes : comme agent par défaut, questions, corrélation,
   vérification des actions, état des projets et préparation des réunions sont grisés (choisissez
   un agent IA pour « Recherches » et « Notes » pour les garder). Elle tourne après la réunion,

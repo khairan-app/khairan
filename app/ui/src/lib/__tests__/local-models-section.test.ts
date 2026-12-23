@@ -53,21 +53,35 @@ afterEach(async () => {
 describe('Local AI: which model to take (#1321)', () => {
   it('shows the recommended model first, the others under « Autres modèles » by family', async () => {
     await open();
-    expect(layout()).toEqual(['moyen-8b', '# Autres modèles', '# Famille A', 'petit-3b', 'grand-14b', '# Famille B', 'autre-4b']);
-    expect(text(card('moyen-8b'))).toContain('Conseillé pour cet ordinateur');
-    expect(text(card('moyen-8b'))).toContain('Il lui faut 12 Go de mémoire, cet ordinateur en a 16.');
+    expect(layout()).toEqual(['petit-3b', '# Autres modèles', '# Famille A', 'moyen-8b', 'grand-14b', '# Famille B', 'autre-4b']);
+    expect(text(card('petit-3b'))).toContain('Conseillé pour cet ordinateur');
+    expect(text(card('petit-3b'))).toContain('Testé par Khairan, et la mémoire suffit : il lui faut 8 Go, cet ordinateur en a 16.');
     expect(target.textContent!.match(/Conseillé pour cet ordinateur/g)).toHaveLength(1);
   });
 
   it('follows the core’s recommendation, without moving the user’s choice', async () => {
-    await open({ recommended: 'petit-3b' }, 'autre-4b');
-    expect(layout()[0]).toBe('petit-3b');
+    await open({ recommended: 'moyen-8b' }, 'autre-4b');
+    expect(layout()[0]).toBe('moyen-8b');
     expect(layout().filter((x) => x === '# Famille A')).toHaveLength(1);
     expect(target.querySelector<HTMLInputElement>('input[name="local-model"]:checked')!.value).toBe('autre-4b');
   });
 
+  it('does not say a model is tested when it is not, or did not pass', async () => {
+    await open({ recommended: 'moyen-8b' });
+    expect(text(card('moyen-8b'))).toContain('Il lui faut 12 Go de mémoire, cet ordinateur en a 16.');
+    expect(text(card('moyen-8b'))).not.toContain('Testé par Khairan');
+    await unmount(component!);
+    const quality = { score: 40, passed: false, minutes: null, measured_on: 'exemple' };
+    await open({ recommended: 'moyen-8b', models: status.models.map((m) => (m.id === 'moyen-8b' ? { ...m, quality } : m)) });
+    expect(text(card('moyen-8b'))).not.toContain('Testé par Khairan');
+  });
+
   it('does not claim a memory size it does not know', async () => {
-    await open({ machine: { ...status.machine, ram_gb: null } });
+    const machine = { ...status.machine, ram_gb: null };
+    await open({ machine });
+    expect(text(card('petit-3b'))).toContain('Testé par Khairan. Mémoire de cet ordinateur inconnue.');
+    await unmount(component!);
+    await open({ machine, recommended: 'moyen-8b' });
     expect(text(card('moyen-8b'))).toContain('Mémoire de cet ordinateur inconnue : c’est le modèle par défaut du catalogue.');
   });
 
