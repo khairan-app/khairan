@@ -617,6 +617,7 @@ pub fn run() {
             commands::list_memo_summaries,
             commands::get_memo,
             commands::export_memo,
+            commands::render_memo_copy,
             commands::create_memo,
             commands::update_memo,
             commands::delete_memo,

@@ -506,6 +506,17 @@ impl Core {
         crate::export::memo_markdown(&self.inner.db, id, self.inner.lang())
     }
 
+    /// The body of note `id` for a formatted copy or a print (#1175): `body`, the text on screen,
+    /// with its references read as the export reads them (`export::memo_copy_body`). Reads only.
+    ///
+    /// # Errors
+    ///
+    /// « note introuvable » for an unknown id, and a body over the note's size limit.
+    pub fn render_memo_copy(&self, id: i64, body: &str) -> Result<String> {
+        let memo = self.memo(id)?;
+        crate::export::memo_copy_body(&self.inner.db, &memo, &checked_body(body)?, self.inner.lang())
+    }
+
     /// Queues an AI rewrite of note `id` on request (#1084): fixes punctuation and obvious
     /// transcription errors without modifying the note until accepted. Confidential notes are
     /// rewritten by the local AI only (D-016); public notes use the `quick` tier (or the local AI

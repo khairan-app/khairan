@@ -557,6 +557,8 @@ export const api = {
   resolveWikilinks: (memoId: number, names: string[]) => call<(ResolvedLink | null)[]>('resolve_wikilinks', { memoId, names }),
   /** The note as Markdown. */
   exportMemo: (id: number) => call<string>('export_memo', { id }),
+  /** The text on screen with its references read as the export reads them, for a copy or a print (#1175). */
+  renderMemoCopy: (id: number, body: string) => call<string>('render_memo_copy', { id, body }),
   /**
    * The notes that cite a note, a meeting (its actions, decisions and extracts too), a person (merged spellings too),
    * a project or an extract (« Cité dans », #1094): 20 by default, 100 at most; `next` is the `cursor` of the next page.

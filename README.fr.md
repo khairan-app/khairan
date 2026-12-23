@@ -421,7 +421,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
   confidentiel est confidentielle, et le reste si le projet est supprimé, déplacé ou rendu public.
   La recherche, ⌘K (par le titre ou le texte), le filtre par étiquette et les pages de projet les
   trouvent, et « Exporter en
-  Markdown » en enregistre une dans un fichier. La conservation ne supprime jamais les notes ;
+  Markdown » en enregistre une dans un fichier. Le menu « ⋯ » d'une note la copie mise en forme pour
+  un mail, Teams ou Slack (« Copier le texte ») ou en Markdown, et l'imprime ou l'enregistre en PDF ;
+  copier une sélection dans l'éditeur donne du texte mis en forme à ces endroits et du Markdown dans
+  un champ de texte brut (au-delà de 100 000 caractères, seulement le Markdown). Dans la copie ou
+  l'impression d'une note entière, une référence part sous le nom actuel de ce qu'elle désigne (tel
+  que tapé dans une note publique s'il est confidentiel), un extrait intégré avec ses phrases, un
+  fichier joint sous son nom de fichier, et les images ne sont montrées que sur le papier. La conservation ne supprime jamais les notes ;
   « Tout supprimer » si. Votre agent lit les notes non confidentielles par `khairan mcp`
   (`list_notes`, `get_note`). Enregistrer une note ne refait que ce qui a changé, et le menu `[[` ne
   lit jamais le texte des notes ; le menu `@` lit une fois les personnes de vos réunions, puis à

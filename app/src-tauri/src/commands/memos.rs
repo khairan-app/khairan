@@ -34,6 +34,12 @@ pub(crate) fn export_memo(window: tauri::WebviewWindow, st: State<'_, AppState>,
     st.core.export_memo(id).map_err(er)
 }
 
+#[tauri::command(async)]
+pub(crate) fn render_memo_copy(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, body: String) -> R<String> {
+    main_window_only(&window)?;
+    st.core.render_memo_copy(id, &body).map_err(er)
+}
+
 /// `folder_id` (#1221): the folder to create the note in, whose project it takes.
 #[tauri::command(async)]
 #[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]

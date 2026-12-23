@@ -74,14 +74,21 @@ export function plainText(markdown: string): string {
 /**
  * Copie mise en forme : HTML (titres, listes, gras conservés au collage) + texte brut.
  * Doit être appelée pendant le geste de l'utilisateur (clic).
+ *
+ * Contents still being made are given as promises: the clipboard write starts at once all the same
+ * (#1175). One that fails rejects the call, and nothing is copied.
  */
-export async function copyRich(html: string, text: string): Promise<boolean> {
+export async function copyRich(html: string | Promise<string>, text: string | Promise<string>): Promise<boolean> {
+  const blob = (value: string | Promise<string>, type: string) =>
+    typeof value === 'string' ? new Blob([value], { type }) : value.then((s) => new Blob([s], { type }));
+  // Read by the clipboard only: without it, its failure is that of `html`, awaited below.
+  if (typeof text !== 'string') text.catch(() => {});
   try {
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       await navigator.clipboard.write([
         new ClipboardItem({
-          'text/html': new Blob([html], { type: 'text/html' }),
-          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': blob(html, 'text/html'),
+          'text/plain': blob(text, 'text/plain'),
         }),
       ]);
       return true;
@@ -90,9 +97,10 @@ export async function copyRich(html: string, text: string): Promise<boolean> {
     // Repli ci-dessous.
   }
   // Repli : sélection d'un bloc hors écran puis copie (garde la mise en forme).
+  const content = await html;
   const el = document.createElement('div');
   el.contentEditable = 'true';
-  el.innerHTML = html;
+  el.innerHTML = content;
   el.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
   document.body.appendChild(el);
   const range = document.createRange();
@@ -117,6 +125,8 @@ export async function printDocument(html: string): Promise<void> {
   el.className = 'print-doc md';
   el.innerHTML = html;
   document.body.appendChild(el);
+  // A note's images (#1175): on paper only once loaded. One that fails prints as its name.
+  await Promise.all([...el.querySelectorAll('img')].map((img) => img.decode?.().catch(() => {})));
   document.documentElement.classList.add('printing');
   const cleanup = () => {
     document.documentElement.classList.remove('printing');

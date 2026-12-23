@@ -216,6 +216,27 @@ pub(crate) fn memo_markdown_with_files(db: &Db, id: i64, lang: &str, files: Opti
     Ok(out)
 }
 
+/// The body of note `m` as it leaves when copied formatted or printed (#1175): [`render_memo_files`]
+/// and [`render_memo_body`] as the export applies them, `body` being the text on screen. A file of
+/// the note keeps its reference, so that the interface can show an image on paper.
+pub(crate) fn memo_copy_body(db: &Db, m: &Memo, body: &str, lang: &str) -> Result<String> {
+    let kept: HashMap<i64, String> = db.memo_files(m.id)?.into_iter().map(|f| (f.id, format!("steno:file/{}", f.id))).collect();
+    let body = render_memo_files(db, m.id, body, lang, LinkRendering::Copy, Some(&kept))?;
+    render_memo_body(db, &body, lang, LinkRendering::Copy, !m.confidential)
+}
+
+/// `text` for Markdown to read as written: each ASCII punctuation mark escaped.
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// A note's body with its references to attached files (`steno:file/<id>`) rendered for `to`; the
 /// rest is unchanged. Only the files of note `memo_id` resolve (the owner check: ids are global,
 /// and a public note citing a confidential note's file must show nothing of it); any other reads
@@ -249,10 +270,15 @@ pub fn render_memo_files(
                     None => text.to_string(),
                 }
             }
-            (None, LinkRendering::Export) => format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")),
             (None, LinkRendering::Mcp) => label.to_string(),
+            (None, to) => written(&format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")), to),
         }
     }))
+}
+
+/// `text` as `to` writes it: escaped in a copy, which is read as Markdown again.
+fn written(text: &str, to: LinkRendering) -> String {
+    if to == LinkRendering::Copy { escape_markdown(text) } else { text.to_string() }
 }
 
 /// Where a note's references are rendered: a file the user asked for, or what an agent reads.
@@ -260,13 +286,16 @@ pub fn render_memo_files(
 pub enum LinkRendering {
     /// Plain text: the target's current title, no address.
     Export,
+    /// As `Export`, each piece written escaped: the interface reads it as Markdown to show it
+    /// formatted.
+    Copy,
     /// A link `[title](steno:...)` an agent can follow with the MCP tools.
     Mcp,
 }
 
 /// An embedded extract in a note's Markdown export (#1093): its sentences as `> Speaker : text`
 /// (or an italic note when retention removed the transcript), followed by the meeting and date.
-fn extract_quote_block(e: &crate::model::Extract, lang: &str) -> String {
+fn extract_quote_block(e: &crate::model::Extract, lang: &str, to: LinkRendering) -> String {
     let (segs, names) = extract_segments(e, lang);
     let mut lines: Vec<String> = Vec::with_capacity(segs.len() + 2);
     if segs.is_empty() {
@@ -276,11 +305,11 @@ fn extract_quote_block(e: &crate::model::Extract, lang: &str) -> String {
         let sep = separator(lang);
         for s in &segs {
             let who = names.get(&s.speaker).cloned().unwrap_or_else(|| export_label(&s.speaker, lang));
-            lines.push(format!("> {who}{sep}{}", one_line(&s.text)));
+            lines.push(format!("> {}{sep}{}", written(&who, to), written(&one_line(&s.text), to)));
         }
     }
     lines.push(">".to_string());
-    lines.push(format!("> — *{}*", extract_context(e, lang)));
+    lines.push(format!("> — *{}*", written(&extract_context(e, lang), to)));
     lines.join("\n")
 }
 
@@ -291,7 +320,7 @@ fn extract_quote_block(e: &crate::model::Extract, lang: &str) -> String {
 /// that is confidential now never shows its title in a public note (`note_public`; the core keeps
 /// that from happening, this is the second wall); the export of a confidential note may show it.
 /// An embedded extract (`![…](steno:extract/<id>)`, #1093) becomes a Markdown quote block in
-/// `Export` (withheld when confidential on a public note).
+/// `Export` and `Copy` (withheld when confidential on a public note).
 pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note_public: bool) -> Result<String> {
     use crate::inbound::links;
     use crate::model::{Extract, LinkKind, LinkRef, LinkStatus, ResolvedLink};
@@ -307,7 +336,7 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     let resolved: HashMap<&LinkRef, &ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
     // Preload embedded extracts for Markdown export (only those found and allowed to be shown).
     let mut embedded_extracts: HashMap<i64, Extract> = HashMap::new();
-    if to == LinkRendering::Export {
+    if to != LinkRendering::Mcp {
         for r in &refs {
             if !r.embed || r.link.kind != LinkKind::Extract {
                 continue;
@@ -326,22 +355,22 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     }
     Ok(links::rewrite_references(body, |r| {
         let label = r.label.as_str();
-        let Some(found) = resolved.get(&r.link) else { return label.to_string() };
+        let Some(found) = resolved.get(&r.link) else { return written(label, to) };
         let hidden = found.confidential && note_public;
         match (found.status, to) {
-            (LinkStatus::Deleted, LinkRendering::Export) => format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")),
             (LinkStatus::Deleted, LinkRendering::Mcp) => label.to_string(),
-            (LinkStatus::Found, _) if hidden => label.to_string(),
-            (LinkStatus::Found, LinkRendering::Export) => {
+            (LinkStatus::Deleted, _) => written(&format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")), to),
+            (LinkStatus::Found, _) if hidden => written(label, to),
+            (LinkStatus::Found, LinkRendering::Export | LinkRendering::Copy) => {
                 if r.embed
                     && r.link.kind == LinkKind::Extract
                     && alone_on_its_line(body, &r.span)
                     && let Ok(id) = r.link.target.parse::<i64>()
                     && let Some(ext) = embedded_extracts.get(&id)
                 {
-                    return extract_quote_block(ext, lang);
+                    return extract_quote_block(ext, lang, to);
                 }
-                found.title.clone().unwrap_or_else(|| label.to_string())
+                written(found.title.as_deref().unwrap_or(label), to)
             }
             (LinkStatus::Found, LinkRendering::Mcp) => {
                 format!("[{}]({})", links::escape_label(found.title.as_deref().unwrap_or(label)), links::address(&r.link))
@@ -350,7 +379,7 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
                 Some(m) => format!("[{}](steno:meeting/{m})", links::escape_label(label)),
                 None => label.to_string(),
             },
-            (LinkStatus::NotInReport, _) => label.to_string(),
+            (LinkStatus::NotInReport, _) => written(label, to),
         }
     }))
 }
@@ -893,6 +922,55 @@ mod tests {
         core.db().with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
         let out = memo_markdown(core.db(), note.id, "fr").unwrap();
         assert!(out.contains("Réunion budget") && !out.contains("Point budget Cygne") && !out.contains("steno:"), "{out}");
+    }
+
+    #[test]
+    fn a_copied_body_follows_the_export_rules_and_reads_as_written_in_markdown() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        meeting_row(&core, "m1", "Ancien titre");
+        let sentence = core
+            .db()
+            .insert_segment(&crate::db::NewSegment {
+                meeting_id: "m1".into(),
+                ts: "2026-03-12T10:02:00+01:00".into(),
+                t0: Some(120.0),
+                t1: Some(125.0),
+                channel: "me".into(),
+                speaker: "Moi".into(),
+                text: "On sème *trois* bacs.".into(),
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        let ext = core.create_extract("m1", &[sentence.id], None, Some("Semis")).unwrap();
+        let note =
+            core.create_memo(crate::core::MemoInput { title: Some("Suivi".into()), body: Some("x".into()), ..Default::default() }).unwrap();
+        core.rename_meeting("m1", "Point __bacs__").unwrap();
+        // The body as on screen, not the stored one: what was typed a moment ago is copied too.
+        let body = format!("[Ancien titre](steno:meeting/m1) et [Parti](steno:note/999)\n\n![Semis](steno:extract/{})", ext.id);
+        let out = core.render_memo_copy(note.id, &body).unwrap();
+        assert!(out.starts_with(r"Point \_\_bacs\_\_ et Parti \(supprimé\)"), "{out}");
+        assert!(out.contains(r"> Moi : On sème \*trois\* bacs\."), "{out}");
+        assert!(out.contains(r"> — *Point \_\_bacs\_\_\, 12 mars 2026\, 10\:02–10\:02*"), "{out}");
+        assert!(!out.contains("steno:"), "{out}");
+
+        // A public note, a meeting since made confidential: neither its title nor its sentences.
+        core.db().with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
+        let hidden = core.render_memo_copy(note.id, &body).unwrap();
+        assert!(hidden.starts_with("Ancien titre et "), "{hidden}");
+        assert!(!hidden.contains("bacs") && hidden.ends_with("\n\nSemis"), "{hidden}");
+
+        assert!(core.render_memo_copy(9999, "x").is_err());
+        assert!(core.render_memo_copy(note.id, &"x".repeat(1_048_577)).is_err());
+    }
+
+    #[test]
+    fn a_copied_body_shows_its_own_files_and_marks_the_others_gone() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let note =
+            core.create_memo(crate::core::MemoInput { title: Some("Suivi".into()), body: Some("x".into()), ..Default::default() }).unwrap();
+        let out = core.render_memo_copy(note.id, "![Plan](steno:file/999)").unwrap();
+        assert_eq!(out, r"Plan \(supprimé\)");
     }
 
     #[test]

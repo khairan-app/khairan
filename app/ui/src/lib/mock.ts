@@ -240,9 +240,9 @@ export function createMockBackend(): Backend {
     if ([...t].length > 500) throw 'Titre de l’extrait trop long (plus de 500 caractères).';
     return t || null;
   };
-  const extractView = (x: MockExtract): Extract | null => {
+  const extractView = (x: MockExtract, evenConfidential = false): Extract | null => {
     const s = meetings.find((m) => m.meeting.id === x.meeting_id);
-    if (!s || s.meeting.confidential) return null;
+    if (!s || (s.meeting.confidential && !evenConfidential)) return null;
     const sentences = s.segments
       .filter((seg) => x.segment_ids.includes(seg.id) && !seg.private && !seg.is_echo)
       .sort((p, q) => (p.t0 ?? 0) - (q.t0 ?? 0) || p.seq - q.seq)
@@ -260,6 +260,32 @@ export function createMockBackend(): Backend {
     const view = x && extractView(x);
     if (!x || !view) throw 'Extrait introuvable.';
     return { x, view };
+  };
+  /** « Comité, 12 mars 2026, 10:42–10:44 », as the core (`extract_context`). */
+  const extractContext = (view: Extract, en: boolean) => {
+    const hm = (t: number | null) => {
+      if (t == null) return '';
+      const d = new Date(new Date(view.meeting_started_at).getTime() + t * 1000);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+    const day = new Date(view.meeting_started_at).toLocaleDateString(en ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    return [view.meeting_title ?? (en ? 'Meeting' : 'Réunion'), day, view.t0 != null ? `${hm(view.t0)}–${hm(view.t1)}` : ''].filter(Boolean).join(', ');
+  };
+  /** A speaker nobody named, as the core writes it in an export (`export_label`). */
+  const exportLabel = (label: string, en: boolean) => {
+    if (label === 'Moi') return en ? 'Me' : 'Moi';
+    if (label === 'Eux') return en ? 'Them' : 'Eux';
+    if (label === 'Salle') return en ? 'Room' : 'Salle';
+    return label.replace(/^Eux-(\d+)$/, en ? 'Speaker $1' : 'Intervenant $1');
+  };
+  /** An embedded extract as the core writes it in an export (`extract_quote_block`). */
+  const extractQuote = (view: Extract, en: boolean, written: (s: string) => string) => {
+    const lines = view.sentences.map((x) => {
+      const who = x.display_name ?? exportLabel(x.speaker, en);
+      return `> ${written(who)}${en ? ': ' : ' : '}${written(x.text.replace(/\s+/g, ' ').trim())}`;
+    });
+    if (!lines.length) lines.push(`> *${en ? '(this passage is no longer in the transcript)' : '(ce passage n\'est plus dans la transcription)'}*`);
+    return [...lines, '>', `> — *${written(extractContext(view, en))}*`].join('\n');
   };
   const dropExtracts = (meetingId: string) => {
     extracts = extracts.filter((e) => e.meeting_id !== meetingId);
@@ -2382,27 +2408,34 @@ export function createMockBackend(): Backend {
   /** `export::render_memo_body` for a file: each reference read as text, no address left. A person
    * is its label; a target gone its label and « (supprimé) »; a confidential target of a public
    * note its label, never its title; any other target its own title, else its label. */
-  const exportBody = (m: Memo, en: boolean) => {
-    const refs = scanReferences(m.body);
-    if (!refs.length) return m.body;
+  const exportBody = (m: Memo, en: boolean, body = m.body, copy = false) => {
+    // As the core's `Copy` rendering: what is written is escaped, Markdown reading it again.
+    const written = (s: string) => (copy ? s.replace(/[!-/:-@[-`{-~]/g, '\\$&') : s);
+    const refs = scanReferences(body);
+    if (!refs.length) return body;
     const looked = new Map<string, ReturnType<typeof lookupLink>>();
     let out = '';
     let last = 0;
     for (const r of refs) {
-      out += m.body.slice(last, r.from);
+      out += body.slice(last, r.from);
       last = r.to;
       if (r.ref.kind === 'person') {
-        out += r.label;
+        out += written(r.label);
         continue;
       }
       const key = linkRowKey(r.ref.kind, r.ref.target);
       const found = looked.get(key) ?? lookupLink(r.ref);
       looked.set(key, found);
-      if (found.status === 'deleted') out += `${r.label} (${en ? 'deleted' : 'supprimé'})`;
-      else if (found.status === 'found' && !(found.confidential && !m.confidential)) out += found.title ?? r.label;
-      else out += r.label;
+      const shown = found.status === 'found' && !(found.confidential && !m.confidential);
+      const alone =
+        !body.slice(body.lastIndexOf('\n', r.from - 1) + 1, r.from).trim() && !body.slice(r.to).split('\n', 1)[0].trim();
+      const kept = shown && r.embed && r.ref.kind === 'extract' && alone ? extracts.find((x) => x.id === Number(r.ref.target)) : undefined;
+      const extract = kept ? extractView(kept, true) : null;
+      if (found.status === 'deleted') out += written(`${r.label} (${en ? 'deleted' : 'supprimé'})`);
+      else if (extract) out += extractQuote(extract, en, written);
+      else out += written(shown ? (found.title ?? r.label) : r.label);
     }
-    return out + m.body.slice(last);
+    return out + body.slice(last);
   };
   /** As the core: without repeats, each cut to 80 characters, at most 5, then `…` (also for a target with no name). */
   const refuseConfidentialCitations = (names: (string | null)[]) => {
@@ -3195,6 +3228,19 @@ export function createMockBackend(): Backend {
       });
       return { backlinks, next: rest.length > limit && last ? { updated_at: last.m.updated_at, id: last.m.id } : null, total: found.length };
     },
+    render_memo_copy: (a) => {
+      // As the core (`export::memo_copy_body`): the references of the text on screen, read as the
+      // export reads them; a file of the note keeps its reference, another one reads as gone.
+      const m = findMemo(a.id);
+      const en = settings.profile.language === 'en';
+      let body = String(a.body);
+      for (const r of [...scanFileReferences(body)].reverse()) {
+        if (memoFiles.some((f) => f.id === r.fileId && f.memo_id === m.id)) continue;
+        const gone = `${r.label} (${en ? 'deleted' : 'supprimé'})`.replace(/[!-/:-@[-`{-~]/g, '\\$&');
+        body = body.slice(0, r.from) + gone + body.slice(r.to);
+      }
+      return exportBody(m, en, body, true);
+    },
     export_memo: (a) => {
       const m = findMemo(a.id);
       // As the core (`export::memo_markdown`), in the interface's language.
@@ -3730,7 +3776,7 @@ export function createMockBackend(): Backend {
     },
     list_extracts: (a) =>
       extracts
-        .map(extractView)
+        .map((x) => extractView(x))
         .filter((e): e is Extract => !!e && (!a.meetingId || e.meeting_id === a.meetingId) && (!a.projectId || e.project_id === Number(a.projectId)))
         .sort((p, q) => q.meeting_started_at.localeCompare(p.meeting_started_at) || (p.t0 ?? 0) - (q.t0 ?? 0) || p.id - q.id),
     get_extract: (a) => {
@@ -3809,13 +3855,7 @@ export function createMockBackend(): Backend {
     export_extract: (a) => {
       const { view } = findExtract(a.id);
       const en = settings.profile.language === 'en';
-      const hm = (t: number | null) => {
-        if (t == null) return '';
-        const d = new Date(new Date(view.meeting_started_at).getTime() + t * 1000);
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      };
-      const day = new Date(view.meeting_started_at).toLocaleDateString(en ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-      const context = [view.meeting_title ?? (en ? 'Meeting' : 'Réunion'), day, view.t0 != null ? `${hm(view.t0)}–${hm(view.t1)}` : ''].filter(Boolean).join(', ');
+      const context = extractContext(view, en);
       const clock = (t: number | null) => {
         const s = Math.floor(t ?? 0);
         return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -4289,7 +4329,7 @@ export function createMockBackend(): Backend {
         }
       }
       // The user's extracts, by title or comment (never sent to the agent).
-      for (const e of extracts.map(extractView)) {
+      for (const e of extracts.map((x) => extractView(x))) {
         if (!e?.title || !fold(e.title).includes(fq) || (a.projectId && e.project_id !== Number(a.projectId))) continue;
         if (!tagged(meetings.find((m) => m.meeting.id === e.meeting_id))) continue;
         const first = e.sentences[0];
