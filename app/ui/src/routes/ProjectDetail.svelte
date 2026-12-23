@@ -4,6 +4,7 @@
   // Page d'un projet : réunions, comptes rendus, actions, décisions et contexte de base
   // (texte, documents, format du compte rendu).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { actionChange, onActionUndone } from '../lib/actionUndo';
   import { api, onEvent, onResync, openExternal } from '../lib/api';
   import { router, setQuery, href, navigate, openedId } from '../lib/router.svelte';
   import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, MemoCursor, MemoSummary, MemosChanged, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
@@ -814,13 +815,19 @@
 
   async function toggleAction(a: Action, done: boolean) {
     const index = shownActions.indexOf(a);
+    const offerUndo = actionChange(a, done);
     try {
       await api.setActionStatus(a.id, done ? 'done' : 'open');
       a.status = done ? 'done' : 'open';
       // Emptied first so that the same message twice is read twice.
       actionAnnouncement = '';
-      await tick();
-      actionAnnouncement = done ? t('Action marquée comme faite.') : t('Action rouverte.');
+      // The message is read by screen readers: the status region only speaks without one (a
+      // reopened action that stays in view).
+      if (done || actionStatus === 'done') offerUndo();
+      else {
+        await tick();
+        actionAnnouncement = t('Action rouverte.');
+      }
       // With a status filter the row leaves the list at once: the focus goes on to the next
       // action instead of falling back to the top of the window (issue #291).
       await refocusList(actionList, 'input.tick', index, actionFilter);
@@ -828,6 +835,13 @@
       toastError(e);
     }
   }
+
+  onMount(() =>
+    onActionUndone(async (aid) => {
+      await load();
+      await refocusList(actionList, `input[data-action="${aid}"]`, 0);
+    }),
+  );
 
   async function addFiles(list: FileList | null) {
     if (!list?.length || !project) return;
@@ -1098,7 +1112,7 @@
                   <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due} owners={ownerNames}
                     onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
                 {:else}
-                <input class="tick" type="checkbox" checked={a.status === 'done'} onchange={(e) => toggleAction(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
+                <input class="tick" data-action={a.id} type="checkbox" checked={a.status === 'done'} onchange={(e) => toggleAction(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
                 <div class="grow">
                   <p class="txt">{a.text}</p>
                   <p class="sub small"><a href={href(`/meetings/${a.meeting_id}`)}><Icon name="meetings" size={12} />{a.meeting_title ?? t('Réunion')}</a>{#if a.meeting_started_at}<span class="sep">·</span>{dayLabel(a.meeting_started_at)}{/if}</p>

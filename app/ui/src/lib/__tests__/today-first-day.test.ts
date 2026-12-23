@@ -269,6 +269,6 @@ describe('Today: the right column', () => {
 
     expect(rail('act-h')).toBeNull();
     expect(document.activeElement).toBe(capture());
-    expect(target.querySelector('[role="status"]')?.textContent?.trim()).toBe('Action marquée comme faite.');
+    expect(toasts.list.at(-1)?.text).toBe('Action marquée comme faite. « Relancer le fournisseur »');
   });
 });

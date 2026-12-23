@@ -103,6 +103,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   you correct stays when the summary is written again, and a removed action does not come back. No AI
   is called, so it works on a confidential meeting; exports, `.khairan` files and `khairan mcp` show
   the corrected version.
+- **Tick an action off** on the home screen, « Decisions & actions », a project or a person: a message
+  says so, and its « Undo » puts the action back where it was.
 - **Import a recording**: an audio or video file (WAV, MP3, M4A/AAC, MP4/MOV, OGG/Opus, FLAC…)
   becomes a meeting: "Import a recording…" in the Meetings window, or drop the file on it, or
   `khairan import <file>`. Title, date, project, confidentiality and context are asked first;
