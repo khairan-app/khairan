@@ -5,7 +5,8 @@
   import { openTranscript, transcriptOpening } from '../lib/openTranscript.svelte';
   import type { MeetingAudio, MeetingDetail } from '../lib/types';
   import { duration, fullDate, longDate, time, MEETING_STATUS } from '../lib/format';
-  import { toast, toastError } from '../lib/ui.svelte';
+  import { dismissToast, toast, toastError } from '../lib/ui.svelte';
+  import { missingSummaryAgent } from '../lib/summaryAgent';
   import { meetingCallChip } from '../lib/listening';
   import { prefs } from '../lib/prefs.svelte';
   import Icon from '../lib/components/Icon.svelte';
@@ -218,13 +219,50 @@
     if (m && (await toggleMeetingConfidential(m, !!detail?.report))) await load();
   }
 
+  // The message that asks to regenerate after a change of project, with its button (#1294). The
+  // button is this page's: the message leaves with it, so that it never acts on another meeting.
+  let reportTab: ReportTab | undefined = $state();
+  let projectMessage: number | null = null;
+  let left = false;
+  const dropProjectMessage = () => {
+    if (projectMessage !== null) dismissToast(projectMessage);
+    projectMessage = null;
+  };
+  onMount(() => () => {
+    left = true;
+    dropProjectMessage();
+  });
+  async function sayProjectChanged() {
+    // No button without the agent of the summary (#1310). If that cannot be read, the button stays:
+    // a failed regeneration says why.
+    const missing = detail && (await missingSummaryAgent(detail.meeting).catch(() => null));
+    const text = t('Projet changé. Régénérez le compte rendu pour utiliser son contexte et son format.');
+    dropProjectMessage();
+    if (left || missing || !reportTab?.canRegenerate()) {
+      toast(text);
+      return;
+    }
+    projectMessage = toast(text, 'info', {
+      // Longer than a plain message: its button is far from the list of projects by keyboard.
+      duration: 45_000,
+      action: {
+        label: t('Régénérer'),
+        run: () => {
+          if (!left && reportTab?.canRegenerate()) void reportTab.regenerateChecked();
+        },
+      },
+    });
+  }
+
   async function changeProject(v: string) {
     if (!m) return;
+    // What the previous message said is no longer the project.
+    dropProjectMessage();
     try {
       await api.setMeetingProject(id, v ? Number(v) : null);
       await load();
       await loadProjects();
-      if (v && detail?.report && m.status !== 'live') toast(t('Projet changé. Régénérez le compte rendu pour utiliser son contexte et son format.'));
+      if (v && detail?.report && m.status !== 'live') await sayProjectChanged();
     } catch (e) {
       toastError(e);
     }
@@ -300,7 +338,7 @@
 {#snippet report(d: MeetingDetail)}
   <section id="report" class="sec" aria-labelledby="report-title">
     <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
-    <ReportTab detail={d} reload={load} />
+    <ReportTab bind:this={reportTab} detail={d} reload={load} />
   </section>
 {/snippet}
 

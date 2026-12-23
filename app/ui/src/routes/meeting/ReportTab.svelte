@@ -160,9 +160,12 @@
       pending = null;
     }
   }
+  // When « Régénérer » cannot run, for its button and for the message about the project (#1294).
+  const cannotRegenerate = () => (m.confidential && !capabilities.confidential_summary) || !!busy || m.status === 'live';
+  export const canRegenerate = () => !cannotRegenerate();
   // Regenerating writes a new version over the current one. When that one is the user's own text,
   // it is said first: the text stays in the history, but the page would show the agent's.
-  async function regenerateChecked(): Promise<boolean> {
+  export async function regenerateChecked(): Promise<boolean> {
     if (current?.edited && !(await confirmDialog({
       title: t('Régénérer et remplacer vos modifications ?'),
       message: t('Ce compte rendu contient vos modifications. L’agent en écrit un nouveau, qui devient la version courante ; votre version reste dans l’historique.'),
@@ -441,7 +444,7 @@
             </button>
           {/snippet}
         </AgentGate>
-        <button class="btn sm" onclick={regenerateChecked} disabled={(m.confidential && !capabilities.confidential_summary) || !!busy || m.status === 'live'} title={m.confidential ? t('Relancer le compte rendu avec l’IA locale (nouvelle version)') : t('Relancer le compte rendu (nouvelle version)')}>
+        <button class="btn sm" onclick={regenerateChecked} disabled={cannotRegenerate()} title={m.confidential ? t('Relancer le compte rendu avec l’IA locale (nouvelle version)') : t('Relancer le compte rendu (nouvelle version)')}>
           {#if busy === 'regenerate'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="refresh" size={14} />{/if}{busy === 'regenerate' ? t('Régénération…') : t('Régénérer')}
         </button>
         <span class="vsep" aria-hidden="true"></span>
