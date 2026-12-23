@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 /// the trash must be seen there. Add to it only for what has to reach the trash; anything that
 /// shows, searches, exports or sends reads the view.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
+    ("db/device_sync/deletions.rs", "inside", "{table} is memo_folders or memos"),
     ("db/device_sync/ids.rs", "exists", "a meeting of the trash keeps its name on the user's devices"),
     ("db/device_sync/ids.rs", "kept_name", "the same"),
     ("db/device_sync/ids.rs", "linked_part_uid", "the same, for its actions, decisions and extracts"),

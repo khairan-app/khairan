@@ -63,6 +63,7 @@ impl Db {
                 "memo_versions",
                 "memo_sync_attachments",
                 "memo_sync_files",
+                "memo_sync_gone",
                 "memo_sync_links",
                 "memos",
                 "memo_folders",

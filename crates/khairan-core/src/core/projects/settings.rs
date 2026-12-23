@@ -11,7 +11,9 @@ impl Core {
     /// checked in Settings, correlation mode, confidentiality, a shorter transcript retention.
     /// A confidential project makes all its meetings and notes confidential (no AI call).
     pub fn set_project_settings(&self, id: i64, settings: &ProjectSettings) -> Result<ProjectDetail> {
-        let s = self.checked_project_settings(settings, self.project(id)?.retention_days)?;
+        // Alone: settings of the project that cannot be read are repaired by saving them again.
+        let kept = self.inner.db.project_retentions()?.into_iter().find_map(|(project, days)| (project == id).then_some(days));
+        let s = self.checked_project_settings(settings, kept)?;
         let withdrawn = self.inner.db.set_project_settings(id, &s)?;
         self.inner.settle(&withdrawn);
         // Its notes made confidential, if any, were announced by `settle` (`Withdrawn::memos`).

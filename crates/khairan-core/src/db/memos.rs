@@ -569,8 +569,8 @@ pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &Me
 }
 
 /// [`Db::insert_imported_memo`] inside the caller's transaction (also used by the folder sync,
-/// which records the note's sync row in the same transaction).
-pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
+/// which records the note's sync row in the same transaction). `id`: the number it takes, if not the next.
+pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>, id: Option<i64>) -> Result<(i64, Withdrawn)> {
     let imported_at = now_iso();
     if let Some(f) = m.folder_id {
         super::memo_folders::check_folder_in(t, f, m.project_id)?;
@@ -589,8 +589,8 @@ pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo
     let lines = memo_lines(m.body);
     let title_key = memo_title_key(m.title, &lines.first_line, m.created_at);
     t.execute(
-        "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id) \
-         VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8,?9)",
+        "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id, id) \
+         VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8,?9,?10)",
         rusqlite::params![
             m.title,
             m.project_id,
@@ -600,7 +600,8 @@ pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo
             lines.first_line,
             lines.excerpt,
             title_key,
-            m.folder_id
+            m.folder_id,
+            id
         ],
     )?;
     let id = t.last_insert_rowid();
@@ -1030,7 +1031,7 @@ impl Db {
     /// Returns the created memo id and any withdrawn notes (when a pre-existing note had already
     /// typed a `steno:note/<id>` link to this new id and the imported memo is confidential).
     pub(crate) fn insert_imported_memo(&self, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
-        self.try_tx(|t| insert_imported_in(t, m))
+        self.try_tx(|t| insert_imported_in(t, m, None))
     }
 
     /// Rewrites an imported memo's body after pass-2 link and attachment resolution, updating its

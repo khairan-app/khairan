@@ -37,6 +37,7 @@ fn note(id: i64, title: &str, revision: i64) -> ScopeNote {
         folder_id: None,
         secret: false,
         deleted: false,
+        gone: false,
         updated_at: "2026-03-12T10:00:00+01:00".into(),
     }
 }
@@ -203,6 +204,47 @@ fn a_disk_edit_wins_over_a_trash_in_khairan() {
     d.stats[0] = changed("Note 1.md");
     let r = read("Note 1.md", "new", Some(1), "disque");
     assert_eq!(plan(&s, &d, &[r], &Scope::All).actions, vec![Action::Restore { memo: 1, rel_path: "Note 1.md".into(), apply_disk: true }]);
+}
+
+#[test]
+fn the_file_of_a_note_another_device_deleted_goes_unless_it_was_changed() {
+    let (mut s, mut d) = fixture(3);
+    s.notes[1] = ScopeNote { deleted: true, gone: true, ..note(2, "Note 2", 1) };
+    let removed = vec![Action::Remove { memo: 2, rel_path: "Note 2.md".into(), to_trash: true, keep_row: false }];
+    for scope in [Scope::All, Scope::Notes(vec![2]), Scope::Paths { paths: vec!["Note 2.md".into()], gone_later: vec![] }] {
+        assert_eq!(plan(&s, &d, &[], &scope).actions, removed, "{scope:?}");
+    }
+    // Changed since: a note again, under its id. A copy of it is another one.
+    d.stats[1] = changed("Note 2.md");
+    d.stats.push(changed("Note 2 bis.md"));
+    let files = [read("Note 2.md", "sha-2b", Some(2), "Texte"), read("Note 2 bis.md", "sha-Note 2.md", Some(2), "Texte")];
+    assert_eq!(files_to_read(&s, &d, &Scope::Notes(vec![2])), ["Note 2.md"]);
+    let import = |rel: &str, id: Option<i64>| Action::Import { rel_path: rel.into(), uid: id.map(uid) };
+    assert_eq!(plan(&s, &d, &files[..1], &Scope::Notes(vec![2])).actions, [import("Note 2.md", Some(2))]);
+    assert_eq!(plan(&s, &d, &files, &Scope::All).actions, [import("Note 2 bis.md", None), import("Note 2.md", Some(2))]);
+    // Gone too: nothing is left of it, once the whole folder was seen.
+    d.stats.truncate(3);
+    d.stats.remove(1);
+    let p = plan(&s, &d, &[], &Scope::Notes(vec![2]));
+    assert_eq!((p.actions, p.needs_full), (vec![], true));
+    assert_eq!(plan(&s, &DiskView { complete: false, ..d.clone() }, &[], &Scope::All).actions, []);
+    assert_eq!(plan(&s, &d, &[], &Scope::All).actions, [Action::Forget { memo: 2 }]);
+    // Another note's file is where it was: it is left there.
+    d.stats.push(changed("Note 2.md"));
+    let p = plan(&s, &d, &[read("Note 2.md", "sha-Note 3.md", Some(3), "Texte")], &Scope::All);
+    assert!(p.actions.contains(&Action::Forget { memo: 2 }) && !p.actions.contains(&removed[0]), "{:?}", p.actions);
+}
+
+#[test]
+fn a_folder_that_lost_the_files_of_deleted_notes_alone_is_not_missing() {
+    let (mut s, mut d) = fixture(2);
+    d.stats.clear();
+    assert_eq!(plan(&s, &d, &[], &Scope::All).pause, Some(MemoSyncState::Missing));
+    for n in &mut s.notes {
+        (n.deleted, n.gone) = (true, true);
+    }
+    let p = plan(&s, &d, &[], &Scope::All);
+    assert_eq!((p.pause, p.actions.len()), (None, 2));
 }
 
 #[test]

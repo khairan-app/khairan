@@ -48,6 +48,8 @@ mod files_tests;
 #[cfg(test)]
 mod joining_tests;
 #[cfg(test)]
+mod linked_tests;
+#[cfg(test)]
 mod links_tests;
 #[cfg(test)]
 mod locks_tests;

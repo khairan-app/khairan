@@ -21,6 +21,27 @@ UPDATE memo_folders SET private = 1 WHERE project_id IS NULL AND id IN (
   GROUP BY tree.top HAVING max(m.confidential <> 0) = 1 AND max(m.confidential = 0 AND m.deleted_at IS NULL) = 0
 );
 
+-- What `memo_sync_files` held of a note another device deleted for good: at the next pass of the link, its
+-- file goes too, unless it was changed since. The note takes it back when it comes back.
+CREATE TABLE memo_sync_gone (
+  memo_id INTEGER PRIMARY KEY,
+  uid TEXT NOT NULL UNIQUE,
+  link_id INTEGER NOT NULL REFERENCES memo_sync_links(id) ON DELETE CASCADE,
+  rel_path TEXT NOT NULL,
+  disk_sha256 TEXT,
+  disk_size INTEGER,
+  disk_mtime_ns INTEGER,
+  note_sha256 TEXT,
+  synced_revision INTEGER NOT NULL,
+  synced_title TEXT NOT NULL,
+  title_key INTEGER NOT NULL,
+  extra_front_matter TEXT NOT NULL,
+  refs TEXT NOT NULL,
+  conflict_at TEXT,
+  named_at INTEGER,
+  synced_at TEXT NOT NULL
+);
+
 -- One row while the sync is on.
 CREATE TABLE sync_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),

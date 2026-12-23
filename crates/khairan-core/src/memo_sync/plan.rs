@@ -139,6 +139,8 @@ pub(crate) enum Action {
     Conflict { memo: i64, rel_path: String },
     /// The file was removed: the note goes to the trash.
     Trash { memo: i64 },
+    /// The file of a note another device deleted is gone too: nothing is kept of it.
+    Forget { memo: i64 },
     /// The note is in the trash but its file changed: it comes back.
     Restore { memo: i64, rel_path: String, apply_disk: bool },
     /// The file moved to another folder: the note goes to the matching note folder.
@@ -159,6 +161,7 @@ impl Action {
             | Action::ApplyDisk { memo, .. }
             | Action::Conflict { memo, .. }
             | Action::Trash { memo }
+            | Action::Forget { memo }
             | Action::Restore { memo, .. }
             | Action::MoveNote { memo, .. }
             | Action::WriteId { memo, .. } => Some(*memo),
@@ -378,7 +381,8 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
     let first_pass = s.link.last_sync_at.is_none();
     // None of the link's files is there and no file read holds the id of one of its notes: an
     // empty mount point (a drive not mounted), not a removal of everything.
-    let rowed: Vec<&str> = s.rows.iter().filter_map(|r| r.rel_path.as_deref()).collect();
+    let gone = |memo: i64| notes.get(&memo).is_some_and(|n| n.gone);
+    let rowed: Vec<&str> = s.rows.iter().filter(|r| !gone(r.memo_id)).filter_map(|r| r.rel_path.as_deref()).collect();
     let ours = |r: &&ReadFile| r.note.as_ref().is_ok_and(|n| n.uid.as_deref().is_some_and(|u| by_uid.contains_key(u)));
     if d.complete && !s.deletions_confirmed && !rowed.is_empty() && !rowed.iter().any(|p| on_disk.contains(p)) && !reads.values().any(ours)
     {
@@ -504,10 +508,12 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
                 let disk_changed = changed_on_disk(path, Some(row));
                 let disk_moved = row.rel_path.as_deref() != Some(path);
                 if n.deleted {
-                    if disk_changed {
+                    if disk_changed && n.gone {
+                        imports.push((path, n.uid.clone()));
+                    } else if disk_changed {
                         p.actions.push(Action::Restore { memo: id, rel_path: path.to_string(), apply_disk: true });
                     } else {
-                        p.actions.push(Action::Remove { memo: id, rel_path: path.to_string(), to_trash: true, keep_row: true });
+                        p.actions.push(Action::Remove { memo: id, rel_path: path.to_string(), to_trash: true, keep_row: !n.gone });
                     }
                     continue;
                 }
@@ -559,7 +565,7 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
                     }
                     continue;
                 }
-                if n.deleted || n.secret {
+                if (n.deleted && !n.gone) || n.secret {
                     continue;
                 }
                 if matches!(scope, Scope::Notes(_)) {
@@ -570,7 +576,9 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
                 if !d.complete {
                     continue;
                 }
-                if note_changed {
+                if n.gone {
+                    p.actions.push(Action::Forget { memo: id });
+                } else if note_changed {
                     // An edit in Khairan beats the file's removal.
                     if let Some(to) = expected.get(&id) {
                         p.actions.push(Action::Write { memo: id, rel_path: to.clone() });
