@@ -157,7 +157,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   part. Settings → AI agent → Local AI lists
   a catalogue of models (fast, balanced, best quality) with their download size, the memory
   they need, their languages and license, and which ones this computer can run with an
-  estimated time per meeting; download the one you want (nothing is downloaded at install
+  estimated time per meeting. The model recommended for this computer comes first, and a model
+  Khairan has not tested yet is marked as such; download the one you want (nothing is downloaded at install
   time), delete it any time. It only writes summaries and rewrites notes: as the default agent, questions,
   correlation, action checks, project status and meeting preparation are greyed out (choose an
   AI agent for "Searches" and "Notes" to keep them). It runs after the meeting, at a lower

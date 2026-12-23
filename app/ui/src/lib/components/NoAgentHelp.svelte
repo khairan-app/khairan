@@ -43,7 +43,7 @@
   const RANK: Record<string, number> = { best: 0, balanced: 1, fast: 2 };
   /**
    * The model being downloaded, else one already there, else the one of the settings (the
-   * catalogue's default when none was picked), else the best one this computer can run.
+   * core's recommendation when none was picked), else that recommendation, as in Settings.
    */
   function suggest(s: LocalModelStatus) {
     const usable = s.models
@@ -54,7 +54,7 @@
       (isDownloading(s.download) ? s.models.find((m) => m.id === s.download?.model) : undefined) ??
       (active?.installed ? active : usable.find((m) => m.installed)) ??
       active ??
-      usable[0]
+      usable.find((m) => m.id === s.recommended)
     );
   }
   const model = $derived(local.status ? suggest(local.status) : undefined);

@@ -669,6 +669,7 @@ export function createMockBackend(): Backend {
   let downloadTimer: ReturnType<typeof setInterval> | null = null;
   const localStatus = (): LocalModelStatus => ({
     active: localModels.some((m) => m.id === settings.agent.local_model) ? settings.agent.local_model : localModels[1].id,
+    recommended: localModels[1].id,
     models: localModels.map((m) => ({ ...m, installed: installedModels.has(m.id) })),
     helper: true,
     machine: { ram_gb: 16, cores: 8, apple_silicon: true, cpu_supported: true },

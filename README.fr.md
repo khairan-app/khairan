@@ -165,8 +165,9 @@ propose un message à coller dans le chat de l'appel. Détails dans
   sur votre ordinateur rédige les comptes rendus et reformule vos notes sur demande (bouton « Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Une note trop longue pour lui est refusée avec un message, jamais reformulée en partie. Réglages → Agent IA
   → IA locale propose un catalogue de modèles (rapide, équilibré, meilleure qualité) avec leur
   taille de téléchargement, la mémoire nécessaire, leurs langues et leur licence, et ceux que
-  cet ordinateur peut faire tourner avec une estimation du temps par réunion ; téléchargez celui
-  que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez. Elle
+  cet ordinateur peut faire tourner avec une estimation du temps par réunion. Le modèle conseillé
+  pour cet ordinateur vient en premier, et un modèle que Khairan n’a pas encore testé est signalé
+  comme tel ; téléchargez celui que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez. Elle
   ne rédige que les comptes rendus et ne reformule que les notes : comme agent par défaut, questions, corrélation,
   vérification des actions, état des projets et préparation des réunions sont grisés (choisissez
   un agent IA pour « Recherches » et « Notes » pour les garder). Elle tourne après la réunion,

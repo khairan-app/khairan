@@ -198,6 +198,7 @@ describe('first launch without an agent (#1309)', () => {
   it('suggests the best model this computer can run when it cannot run the default one', async () => {
     mocks.localModelStatus.mockImplementation(async () => ({
       ...structuredClone(status),
+      recommended: 'petit-3b',
       models: status.models.map((m) => (m.size_class === 'fast' ? m : { ...m, verdict: 'insufficient' as const })),
     }));
     await open();
@@ -205,9 +206,27 @@ describe('first launch without an agent (#1309)', () => {
     expect(text()).not.toContain('Modèle équilibré 8B');
   });
 
+  it('suggests the model the core recommends, as Settings does', async () => {
+    mocks.localModelStatus.mockImplementation(async () => ({ ...structuredClone(status), active: 'autre-4b', recommended: 'autre-4b' }));
+    await open();
+    expect(text()).toContain('Autre modèle 4B');
+  });
+
+  it('with no usable choice, takes the recommended model rather than ranking them itself', async () => {
+    // Nothing chosen and the default does not fit: it stays `active` only while downloaded.
+    mocks.localModelStatus.mockImplementation(async () => ({
+      ...structuredClone(status),
+      recommended: 'autre-4b',
+      models: status.models.map((m) => (m.id === status.active ? { ...m, verdict: 'insufficient' as const } : m)),
+    }));
+    await open();
+    expect(text()).toContain('Autre modèle 4B');
+  });
+
   it('offers no download when this computer can run no model', async () => {
     mocks.localModelStatus.mockImplementation(async () => ({
       ...structuredClone(status),
+      recommended: null,
       models: status.models.map((m) => ({ ...m, verdict: 'insufficient' as const })),
     }));
     await open();

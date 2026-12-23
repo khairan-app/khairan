@@ -808,6 +808,7 @@ fn recording_import(full: bool) -> RecordingImport {
 fn local_status(full: bool) -> LocalModelStatus {
     LocalModelStatus {
         active: "small".into(),
+        recommended: full.then(|| "small".into()),
         models: list(full, local_entry(true)),
         helper: full,
         machine: Machine { ram_gb: full.then_some(16), cores: 8, apple_silicon: false, cpu_supported: true },

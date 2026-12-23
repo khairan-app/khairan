@@ -126,10 +126,39 @@ pub fn catalog() -> (String, Vec<CatalogModel>) {
     parse_catalog(BUILTIN_CATALOG).unwrap_or_default()
 }
 
-/// The model `id`, or the default one when the catalogue no longer offers it.
+/// The model `id`; when none is chosen (or the catalogue no longer offers it), see [`unchosen`].
 pub(crate) fn model(id: &str) -> Option<CatalogModel> {
     let (default, models) = catalog();
-    models.iter().find(|m| m.id == id).or_else(|| models.iter().find(|m| m.id == default)).cloned()
+    models.iter().find(|m| m.id == id).or_else(|| unchosen(&default, &models, &machine(), installed)).cloned()
+}
+
+/// The model used when none is chosen: the default when it is already downloaded, else the
+/// recommended one, else (nothing fits) the default.
+fn unchosen<'a>(
+    default: &str,
+    models: &'a [CatalogModel],
+    hw: &Machine,
+    installed: impl Fn(&CatalogModel) -> bool,
+) -> Option<&'a CatalogModel> {
+    let usual = models.iter().find(|m| m.id == default);
+    usual.filter(|m| installed(m)).or_else(|| recommended(default, models, hw)).or(usual)
+}
+
+/// The model to advise on this machine: the default when it can run it, else the best one it can
+/// (size class, then the default's family, then the catalogue's order). `None`: none can run.
+fn recommended<'a>(default: &str, models: &'a [CatalogModel], hw: &Machine) -> Option<&'a CatalogModel> {
+    let fits = |m: &&CatalogModel| verdict(m, hw) != "insufficient";
+    let usual = models.iter().find(|m| m.id == default);
+    let rank = |m: &&CatalogModel| {
+        let class = match m.size_class.as_str() {
+            "best" => 0,
+            "balanced" => 1,
+            "fast" => 2,
+            _ => 3,
+        };
+        (class, usual.is_none_or(|u| u.family != m.family))
+    };
+    usual.filter(fits).or_else(|| models.iter().filter(fits).min_by_key(rank))
 }
 
 /// Folder of the downloaded models: `<data>/models/llm`.
@@ -264,9 +293,13 @@ fn total_ram_gb() -> Option<u32> {
 
 #[cfg(target_os = "macos")]
 fn total_ram_gb() -> Option<u32> {
-    let out = crate::paths::command("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
-    let bytes: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-    u32::try_from(bytes.div_ceil(1024 * 1024 * 1024)).ok()
+    // Asked once: `model` reads it, often, when no model is chosen.
+    static RAM: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *RAM.get_or_init(|| {
+        let out = crate::paths::command("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+        let bytes: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        u32::try_from(bytes.div_ceil(1024 * 1024 * 1024)).ok()
+    })
 }
 
 #[cfg(windows)]
@@ -361,8 +394,11 @@ pub struct Download {
 /// The catalogue, the model chosen in the settings and this machine, for Settings and `khairan doctor`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LocalModelStatus {
-    /// Model chosen in the settings (`agent.local_model`, or the default one).
+    /// Model chosen in the settings (`agent.local_model`); with none, the default one when it is
+    /// downloaded, else the recommended one.
     pub active: String,
+    /// The model advised for this machine; `None` when it can run none.
+    pub recommended: Option<String>,
     pub models: Vec<LocalModelEntry>,
     /// The helper program was found (it ships with the app).
     pub helper: bool,
@@ -374,10 +410,12 @@ pub struct LocalModelStatus {
 
 pub(crate) fn status(inner: &Inner) -> LocalModelStatus {
     let hw = machine();
-    let (_, models) = catalog();
+    let (default, models) = catalog();
+    let recommended = recommended(&default, &models, &hw).map(|m| m.id.clone());
     let active = model(&inner.settings().agent.local_model).map(|m| m.id).unwrap_or_default();
     LocalModelStatus {
         active,
+        recommended,
         models: models
             .into_iter()
             .map(|m| {
@@ -642,6 +680,68 @@ mod tests {
         assert_eq!(verdict(m, &hw(16, false, true)), "slow");
         assert_eq!(verdict(m, &hw(8, true, true)), "insufficient", "not enough memory");
         assert_eq!(verdict(m, &hw(64, false, false)), "insufficient", "no AVX2");
+    }
+
+    fn hw(ram_gb: Option<u32>, cpu_supported: bool) -> Machine {
+        Machine { ram_gb, cores: 8, apple_silicon: true, cpu_supported }
+    }
+
+    fn advised(ram_gb: Option<u32>, cpu_supported: bool) -> Option<String> {
+        let (default, models) = catalog();
+        recommended(&default, &models, &hw(ram_gb, cpu_supported)).map(|m| m.id.clone())
+    }
+
+    #[test]
+    fn one_model_is_recommended_for_the_machine() {
+        let default = Some("ministral-3-8b".to_string());
+        // The default does not fit: the best one that does, the tested one first of its class.
+        assert_eq!(advised(Some(8), true).as_deref(), Some("ministral-3-3b"));
+        for ram in [12, 16, 36] {
+            assert_eq!(advised(Some(ram), true), default, "{ram} GB: the default fits, even when a larger one does too");
+        }
+        assert_eq!(advised(None, true), default, "unknown memory rules nothing out");
+        assert_eq!(advised(Some(7), true), None, "nothing fits");
+        assert_eq!(advised(Some(36), false), None, "no AVX2");
+    }
+
+    #[test]
+    fn the_recommendation_follows_a_replaced_catalogue() {
+        let entry = |id: &str, family: &str, class: &str, ram: u32| {
+            serde_json::json!({ "id": id, "name": id, "family": family, "size_class": class, "file": format!("{id}.gguf"),
+                "url": "https://example.test/m.gguf", "sha256": "a".repeat(64), "size": 1, "license": "MIT", "author": "a",
+                "languages": ["fr"], "params_b": 1.0, "min_ram_gb": ram, "n_ctx": 8192, "quality": null })
+        };
+        let catalogue = serde_json::json!({ "version": 1, "default": "usual", "models": [
+            entry("small", "A", "fast", 4),
+            entry("other-family", "B", "balanced", 12),
+            entry("middle", "A", "balanced", 12),
+            entry("usual", "A", "best", 24),
+        ]});
+        let dir = crate::paths::home().join("agent");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("local-models.json"), catalogue.to_string()).unwrap();
+        assert_eq!(advised(Some(36), true).as_deref(), Some("usual"));
+        assert_eq!(advised(Some(16), true).as_deref(), Some("middle"), "the best class that fits, the default's family first");
+        assert_eq!(advised(Some(8), true).as_deref(), Some("small"));
+        std::fs::remove_file(dir.join("local-models.json")).unwrap();
+    }
+
+    #[test]
+    fn with_no_model_chosen_the_recommended_one_is_used_unless_the_default_is_there() {
+        let (default, models) = parse_catalog(BUILTIN_CATALOG).unwrap();
+        let unchosen = |ram, there: bool| unchosen(&default, &models, &hw(Some(ram), true), |_| there).map(|m| m.id.clone());
+        assert_eq!(unchosen(8, false).as_deref(), Some("ministral-3-3b"));
+        assert_eq!(unchosen(8, true), Some(default.clone()), "a default already downloaded stays in use");
+        assert_eq!(unchosen(16, false), Some(default.clone()));
+        assert_eq!(unchosen(4, false), Some(default.clone()), "nothing fits: the default, as before");
+    }
+
+    #[test]
+    fn the_catalogue_publishes_only_the_measured_score() {
+        let (_, models) = parse_catalog(BUILTIN_CATALOG).unwrap();
+        let tested: Vec<_> = models.iter().filter_map(|m| m.quality.as_ref().map(|q| (m.id.as_str(), q))).collect();
+        let measured = Quality { score: 79.2, passed: true, minutes: Some(0.8), measured_on: "Apple M4 Max, 2026-12-11".into() };
+        assert_eq!(tested, [("ministral-3-3b", &measured)]);
     }
 
     #[test]

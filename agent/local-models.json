@@ -25,7 +25,7 @@
       "params_b": 3.4,
       "min_ram_gb": 8,
       "n_ctx": 32768,
-      "quality": null
+      "quality": { "score": 79.2, "passed": true, "minutes": 0.8, "measured_on": "Apple M4 Max, 2026-12-11" }
     },
     {
       "id": "ministral-3-8b",
