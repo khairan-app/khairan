@@ -332,7 +332,10 @@ export function createMockBackend(): Backend {
   let repos = seedRepos();
   // As in the core, a removed repository's id is never given again.
   let nextRepoId = Math.max(0, ...repos.map((r) => r.id)) + 1;
-  const agents = seedAgents();
+  // `?noAgent` (#1309): a computer with no agent installed.
+  const agents = typeof location !== 'undefined' && new URLSearchParams(location.search).has('noAgent')
+    ? seedAgents().map((a) => ({ ...a, installed: false, version: null, error: 'Introuvable dans le PATH' }))
+    : seedAgents();
   const audioDevices = seedAudioDevices();
   const unplugged = new Set<string>();
   let reqSeq = 100;

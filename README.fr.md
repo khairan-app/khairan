@@ -707,7 +707,9 @@ autoriser » (voir `SECURITY.md`). Pour l'installer ailleurs : `make install APP
 Au premier lancement, l'assistant vous guide : permissions macOS (micro, audio du système,
 accessibilité facultative) ou, sous Linux, vérification du son et des raccourcis, choix et test de l'agent, dépôts lisibles, connecteurs, mot
 d'appel et test vocal. Équivalent en ligne de commande : `khairan init`. Diagnostic à tout
-moment : `khairan doctor`.
+moment : `khairan doctor`. Sans aucun agent installé, l'étape de l'agent propose d'en installer
+un, de rédiger les comptes rendus avec l'IA locale (modèle téléchargé seulement à votre demande)
+ou de continuer sans IA.
 
 ### Linux (Debian, Ubuntu)
 

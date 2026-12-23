@@ -2,6 +2,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Settings } from '../types';
 import { createMockBackend } from '../mock';
+import { seedAgents } from '../mock-data';
 import { router } from '../router.svelte';
 import Onboarding from '../../routes/Onboarding.svelte';
 
@@ -52,7 +53,7 @@ beforeEach(() => {
   router.route = { path: '/onboarding', parts: ['onboarding'], query: {} };
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.getSettings.mockImplementation(async () => structuredClone(settings));
-  mocks.detectAgents.mockResolvedValue([] as AgentInfo[]);
+  mocks.detectAgents.mockResolvedValue(seedAgents() as AgentInfo[]);
   mocks.listRepos.mockResolvedValue([]);
   mocks.refreshConnectors.mockResolvedValue([]);
   mocks.saveSettings.mockImplementation(async (s: Settings) => s);

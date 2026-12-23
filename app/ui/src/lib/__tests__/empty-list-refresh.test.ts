@@ -2,6 +2,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Connector, ProjectDetail, Settings } from '../types';
 import { createMockBackend } from '../mock';
+import { seedAgents } from '../mock-data';
 import { router } from '../router.svelte';
 import { toasts } from '../ui.svelte';
 import Onboarding from '../../routes/Onboarding.svelte';
@@ -76,6 +77,8 @@ afterEach(async () => {
 
 describe('onboarding « Connecteurs » step with no connector', () => {
   it('asks the agent once, and again only when « Rafraîchir » is clicked', async () => {
+    // An agent with no MCP server: without any agent, nothing is asked (#1309).
+    mocks.detectAgents.mockImplementation(() => later(seedAgents()));
     location.hash = '#/onboarding';
     router.route = { path: '/onboarding', parts: ['onboarding'], query: {} };
     component = mount(Onboarding, { target });
