@@ -300,10 +300,11 @@ fn apply_native_settings(app: &tauri::AppHandle, core: &Core) {
 }
 
 /// The one window an event goes to, `None` for every window. `steno://memos` carries a note's
-/// summary (confidential ones included) and `steno://memo-sync` a linked folder's path: only the
-/// main window, the one allowed the notes commands (`window_commands`), receives them.
+/// summary (confidential ones included), `steno://memo-sync` a linked folder's path and
+/// `steno://device-sync` the names and addresses of the user's devices: only the main window, the
+/// one allowed their commands (`window_commands`), receives them.
 fn event_window(name: &str) -> Option<&'static str> {
-    matches!(name, "steno://memos" | "steno://memo-sync").then_some("main")
+    matches!(name, "steno://memos" | "steno://memo-sync" | "steno://device-sync").then_some("main")
 }
 
 /// Relaie les événements du cœur vers la WebView, les notifications et l'icône.
@@ -653,6 +654,15 @@ pub fn run() {
             commands::list_memo_sync_links,
             commands::resume_memo_sync,
             commands::update_renamed_wikilinks,
+            commands::device_sync_status,
+            commands::device_sync_set_direct,
+            commands::device_sync_new_code,
+            commands::device_sync_cancel_code,
+            commands::device_sync_join,
+            commands::device_sync_remove_device,
+            commands::device_sync_now,
+            commands::device_sync_answer_deletions,
+            commands::device_sync_leave,
             commands::rewrite_memo,
             commands::accept_memo_rewrite,
             commands::dismiss_memo_rewrite,
@@ -995,6 +1005,7 @@ mod tests {
             "set_mic_muted",
         ];
         let sources = [
+            include_str!("commands/device_sync.rs"),
             include_str!("commands/extracts.rs"),
             include_str!("commands/live.rs"),
             include_str!("commands/meetings.rs"),
@@ -1146,13 +1157,17 @@ mod tests {
         assert!(!super::needs_answers_refresh(&CoreEvent::CommandDetected { played: true }));
     }
 
-    /// `steno://memos` carries a note's summary: only the main window, the one window allowed the
-    /// notes commands (`window_commands`), receives it. The other events go to every window.
+    /// `steno://memos` carries a note's summary, `steno://device-sync` where the user's devices are:
+    /// only the main window, the one window allowed their commands (`window_commands`), receives them.
+    /// The other events go to every window.
     #[test]
-    fn note_events_go_to_the_main_window_only() {
-        assert_eq!(super::event_window("steno://memos"), Some("main"));
-        assert_eq!(super::event_window("steno://memo-sync"), Some("main"));
-        assert!(!crate::window_commands::allowed("tray", "list_memos") && !crate::window_commands::allowed("island", "list_memos"));
+    fn note_and_device_events_go_to_the_main_window_only() {
+        for (event, command) in
+            [("steno://memos", "list_memos"), ("steno://memo-sync", "list_memo_sync_links"), ("steno://device-sync", "device_sync_status")]
+        {
+            assert_eq!(super::event_window(event), Some("main"));
+            assert!(!crate::window_commands::allowed("tray", command) && !crate::window_commands::allowed("island", command));
+        }
         for name in ["steno://live", "steno://segment", "steno://meetings", "steno://settings"] {
             assert_eq!(super::event_window(name), None, "{name}");
         }

@@ -183,6 +183,55 @@ fn meeting_note(full: bool) -> MeetingNoteSummary {
     }
 }
 
+fn device_sync_address(kind: DeviceSyncAddressKind) -> DeviceSyncAddress {
+    let value = if kind == DeviceSyncAddressKind::Wifi { "192.168.1.24" } else { "100.101.102.103" };
+    DeviceSyncAddress { kind, value: value.into() }
+}
+
+fn device_sync_device(state: DeviceSyncDeviceState) -> DeviceSyncDevice {
+    let phone = state == DeviceSyncDeviceState::UpToDate;
+    let met = state != DeviceSyncDeviceState::Never;
+    DeviceSyncDevice {
+        id: "0a1b2c3d".into(),
+        name: if phone { "iPhone de Camille".into() } else { "Ordinateur du bureau".into() },
+        kind: if phone { DeviceSyncDeviceKind::Phone } else { DeviceSyncDeviceKind::Computer },
+        state,
+        via: met.then(|| if phone { "wifi".into() } else { "tailscale".into() }),
+        last_at: met.then(|| AT.into()),
+        error: (state == DeviceSyncDeviceState::Unreachable).then(|| "L'autre appareil a rencontré une erreur.".into()),
+    }
+}
+
+fn device_sync_devices() -> Vec<DeviceSyncDevice> {
+    use DeviceSyncDeviceState::{Never, Syncing, Unreachable, UpToDate};
+    [UpToDate, Syncing, Unreachable, Never].map(device_sync_device).into()
+}
+
+fn device_sync_code_states() -> [DeviceSyncCodeState; 3] {
+    [DeviceSyncCodeState::Shown, DeviceSyncCodeState::Used { device: "0a1b2c3d".into() }, DeviceSyncCodeState::Over]
+}
+
+fn device_sync_status(full: bool) -> DeviceSyncStatus {
+    let name = "MacBook de Camille".into();
+    if !full {
+        return DeviceSyncStatus { name, ..Default::default() };
+    }
+    DeviceSyncStatus {
+        name,
+        direct: DeviceSyncDirect {
+            on: true,
+            port: Some(47_810),
+            addresses: [DeviceSyncAddressKind::Wifi, DeviceSyncAddressKind::Tailscale].map(device_sync_address).into(),
+            error: some("Aucun port n'est libre."),
+        },
+        devices: device_sync_devices(),
+        progress: Some(DeviceSyncProgress { done: 340, total: 1_200 }),
+        held: Some(DeviceSyncHeld { notes: 25, meetings: 3 }),
+        code: Some(DeviceSyncCodeState::Shown),
+        paused: Some(DeviceSyncPause::Copied),
+    }
+}
+
 fn memo_summary(full: bool) -> MemoSummary {
     MemoSummary {
         id: 1,
@@ -1475,6 +1524,19 @@ fn nested_samples() -> Value {
             MemoSyncPreview { dir: "/home/demo/Vide".into(), name: "Vide".into(), git: false, notes: 0, truncated: false },
         ),
         "MemoSyncDeletions": variants!(MemoSyncDeletions: Trash, Restore),
+        "DeviceSyncAddress": pair(device_sync_address(DeviceSyncAddressKind::Wifi), device_sync_address(DeviceSyncAddressKind::Tailscale)),
+        "DeviceSyncDevice": device_sync_devices(),
+        "DeviceSyncCodeState": device_sync_code_states(),
+        "DeviceSyncStatus": [
+            device_sync_status(true),
+            device_sync_status(false),
+            DeviceSyncStatus { paused: Some(DeviceSyncPause::Removed), ..device_sync_status(false) },
+        ],
+        "DeviceSyncCode": [DeviceSyncCode {
+            code: "khairan://link#AbCdEf".into(),
+            qr: DeviceSyncQr { size: 29, path: "M0 0h7v1h-7z".into() },
+            expires_at: AT.into(),
+        }],
         "MemoTrashPage": pair(
             MemoTrashPage { memos: vec![memo_summary(true)], total: 1 },
             MemoTrashPage { memos: vec![], total: 0 },
@@ -1522,6 +1584,7 @@ fn event_samples() -> serde_json::Map<String, Value> {
         CoreEvent::RecordingImport(recording_import(true)),
         CoreEvent::Notes { meeting_id: "m1".into() },
         CoreEvent::MemoSync(memo_sync_link(true)),
+        CoreEvent::DeviceSync(Box::new(device_sync_status(true))),
     ];
     let mut events: Vec<(&str, Value)> = core.iter().map(|e| e.to_wire().unwrap()).map(|(name, p)| (name, json!([p]))).collect();
     // One note changed, one was deleted, several changed.
