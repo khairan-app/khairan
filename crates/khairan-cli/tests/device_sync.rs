@@ -19,6 +19,8 @@ const LONG: Duration = Duration::from_secs(60);
 
 /// A computer where Khairan is open.
 struct Khairan {
+    /// Goes with it.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "read when Khairan is opened again, which this test only does on Unix"))]
     dir: TempDir,
     process: Child,
     port: u16,
