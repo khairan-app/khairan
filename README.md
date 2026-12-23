@@ -133,7 +133,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   transcript to hear it: play/pause, ±5 s, speed. One compact track (your mic and the call mixed,
   about 11 MB per hour), asides cut out, kept on this computer only: never in an export, a
   `.khairan` file, the MCP server or a summary, and never for a confidential meeting. "Delete the
-  audio" on the meeting's page; it also goes with the meeting and with the transcript retention.
+  audio" on the meeting's page; it also goes with the meeting (once that one leaves the trash) and
+  with the transcript retention.
   Sentences received in a merged `.khairan` file have no audio. Tell the participants the meeting
   is recorded.
 - **Voice commands**: "*Hey Khairan, search Datadog errors on ms-booking since yesterday*",
@@ -206,7 +207,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   ticket…), and you confirm or dismiss it. Khairan never closes an action by itself.
   On request, the agent also writes a project status (where it stands, points of attention,
   next steps), kept up to date after each new summary and forgotten when one of its meetings is
-  made confidential, deleted or moved (until the next summary). That meeting's open actions and
+  made confidential, deleted (moved to the trash included) or moved (until the next summary). That meeting's open actions and
   decisions are no longer sent either; what the saved summaries of other meetings already say stays
   in them unless you regenerate them, and a due date it gave to another meeting's action stays too. The agent may also suggest an update of the base
   context, which only applies if you accept it. When a meeting takes a decision that replaces an
@@ -253,8 +254,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   passage as a short audio file (`.m4a` on macOS, `.ogg` on Linux), only when you ask and where
   you choose: asides are never in it, and it is never put in the `.khairan` file. An extract points
   at its sentences rather than copying them: a retranscribed sentence
-  or a renamed speaker shows in it. Deleting a meeting or making it confidential deletes its
-  extracts, and a confidential meeting has none. Nothing is sent anywhere: you pass the text or
+  or a renamed speaker shows in it. Deleting a meeting hides its extracts with it until it leaves the trash; making it
+  confidential deletes them, and a confidential meeting has none. Nothing is sent anywhere: you pass the text or
   the file on yourself.
 - **Chapters and suggested extracts**: the summary also splits the meeting into topics, with no
   extra AI call (same agent, same policy). The transcript then shows a short table of contents and
@@ -320,12 +321,19 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   Double-clicking a `.zip` opens your system's archive tool; each `.khairan` file it holds also opens
   on its own. "Delete…": one confirmation says how many will be deleted and names, with the
   reason, those left out: a meeting being listened to or still to come; for projects, the same
-  choice as for one (keep their meetings, without a project, or delete them too: you then type how
-  many meetings will be deleted, as you type a project's name to delete it with its meetings), and
-  a project with a meeting being listened to is left out when its meetings would be deleted. Same
-  from the command line: `khairan export-selection --meetings <id>… | --projects <id>… --out <dir>
+  choice as for one (keep their meetings, without a project, or delete them too), and a project
+  with a meeting being listened to is left out when its meetings would be deleted. Meetings go to
+  the trash (below); projects, with their context and documents, are deleted for good. Same
+  from the command line (`meetings delete` deletes for good): `khairan export-selection --meetings <id>… | --projects <id>… --out <dir>
   [--transcript] [--password-file <file>]`, `khairan import <file>.zip`, `khairan meetings delete <id>…
   [--yes]`.
+- **A deleted meeting stays 30 days in the trash**: from its page, a right-click, a selection,
+  "Recent" or with its project, with no question for a single one but an "Undo" in the message
+  (a summary being written is dropped, and "Undo" asks for it again). "Trash" at the bottom of
+  Meetings lists them with the day they were deleted and the days left: "Restore" (without its
+  project if that one was deleted), "Delete permanently" and "Empty trash", which erase the
+  transcript, the summary and the kept audio at once, for good. Nothing reads a meeting in the
+  trash; the retention chosen in Settings keeps applying to it.
 - **Tags**: give a meeting your own tags ("hiring", "to review"…) under its title, or add and
   remove one on every selected meeting with the tag button of the Meetings list's selection bar; tags already used are
   suggested while you type, and case does not make two tags. The Meetings list (Filters) and the
@@ -864,7 +872,8 @@ The interface language and the consent message are shared when the file has them
   The only audio kept longer is the one you asked to keep to play a meeting back (off by default,
   per meeting): one compact file per meeting in the `audio/` folder next to the database (mode
   600), without the asides, never for a confidential meeting (marking a meeting confidential
-  deletes it), deleted with the meeting, by the transcript retention or with "Delete the audio".
+  deletes it), deleted with the meeting (when it is permanently deleted; up to 30 days in the
+  trash before that), by the transcript retention or with "Delete the audio".
   It is in no export, `.khairan` file, MCP tool or prompt ([`docs/decisions.md`](docs/decisions.md), D-004).
 - **Notes outside meetings** (the "Notes" section) are stored on your computer like meetings.
   A confidential note never leaves it: no AI call, and `khairan mcp` answers "note not found"
@@ -881,22 +890,23 @@ The interface language and the consent message are shared when the file has them
   no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
   [`docs/files.md`](docs/files.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
-  connectors, backups and logs, and rewrites the database so no deleted text is left in it.
+  connectors, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
   Settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
   CLIs (exact scope in [`SECURITY.md`](SECURITY.md)).
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:
   one per day of use, kept 7 days at most (less with a shorter transcript retention), and the
-  last two taken before a database update. When you delete a meeting, permanently delete a note
-  (or empty the trash, or after a trashed note's 30-day delay), or when the retention deletes
+  last two taken before a database update. When you permanently delete a meeting or a note
+  (from its trash, by emptying it, or after its 30 days there), or when the retention deletes
   transcripts, Khairan replaces them all within a minute (at the next start if Khairan was closed
-  first) with a fresh copy that no longer holds them. While a deleted note waits in the 30-day
-  Trash, it remains in the database and backups so it can be restored, and is hidden from lists,
-  search, exports and MCP. Likewise, a passage erased from a note stays in its history for 90 days at
+  first) with a fresh copy that no longer holds them. While a deleted meeting or note waits in
+  its 30-day trash, it remains in the database and backups (a meeting's kept audio on disk too) so
+  it can be restored, and is hidden from lists, search, exports and MCP. To erase at once, use
+  "Delete permanently" or "Empty trash". Likewise, a passage erased from a note stays in its history for 90 days at
   most, unless you delete that history.
   A backup that fails (full disk…) never stops the retention or the deletion of old audio, but
   until one is written again the older backups keep what you deleted; you get a notification
   (once a day) and `khairan doctor` shows the cause.
-- **Deleting a meeting** also removes the sessions Claude Code and Codex kept of it in their own
+- **Permanently deleting a meeting** also removes the sessions Claude Code and Codex kept of it in their own
   history (`~/.claude/projects/`, `~/.codex/sessions/`); the other agents' history is not cleaned
   (see `SECURITY.md`).
 - **Only text is sent, and only to the AI agent you chose**: when you ask, at the end of the

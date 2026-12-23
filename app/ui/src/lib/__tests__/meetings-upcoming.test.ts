@@ -118,7 +118,7 @@ describe('« À venir », compact', () => {
     expect(e.defaultPrevented).toBe(true);
     expect(contextMenu.current?.label).toContain('Daily Cygne');
     expect(contextMenu.current?.items.map((i) => i.label)).toEqual([
-      'Ouvrir', 'Renommer…', 'Changer de projet…', 'Étiquettes…', 'Marquer confidentielle', 'Supprimer…',
+      'Ouvrir', 'Renommer…', 'Changer de projet…', 'Étiquettes…', 'Marquer confidentielle', 'Supprimer',
     ]);
     closeContextMenu();
   });

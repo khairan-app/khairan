@@ -14,6 +14,8 @@
   import Menu from '../lib/components/Menu.svelte';
   import Translated from '../lib/components/Translated.svelte';
   import MeetingDetail from './MeetingDetail.svelte';
+  import MeetingTrash from './meeting/MeetingTrash.svelte';
+  import MeetingTrashLink from './meeting/MeetingTrashLink.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { isLinux, isWindows } from '../lib/platform';
   import { pickable, projectName, projects } from '../lib/projects.svelte';
@@ -536,13 +538,16 @@
         <button class="btn ghost sm older" onclick={loadMore} disabled={loadingMore}>{t('Afficher les réunions plus anciennes')}</button>
       {/if}
     </div>
+    <MeetingTrashLink selected={selected === 'trash'} />
   </section>
 
   <PlanDialog bind:open={planOpen} />
   <BulkDeleteDialog bind:request={bulk} ondone={deleted} />
 
   <section class="detailpane" aria-label={t('Détail de la réunion')}>
-    {#if selected}
+    {#if selected === 'trash'}
+      <MeetingTrash />
+    {:else if selected}
       {#key selected}
         <MeetingDetail id={selected} />
       {/key}

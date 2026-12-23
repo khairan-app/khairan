@@ -974,11 +974,9 @@ Developer ID signature from the start (#1341).
 ## D-022 — Deleted meetings stay in a 30-day trash before permanent removal
 
 - **Date**: 2026-12-23
-- **Status**: accepted (#1258)
+- **Status**: implemented (#1258)
 - **Replaces**: the immediate-deletion guarantee for meetings in `README.md`, `README.fr.md`
-  (*Privacy*: deleting a meeting, backups) and `SECURITY.md` (*Kept meeting audio*, *Backups*). Those
-  texts change with the interface (second part of #1258): until then the interface still deletes
-  for good, so they stay true of what a user can do on screen.
+  (*Privacy*: deleting a meeting, backups) and `SECURITY.md` (*Kept meeting audio*, *Backups*).
 
 ### Context
 
@@ -1006,9 +1004,14 @@ had a 30-day trash since D-018.
   `live_*` views every reader goes through), API commands `trash_meeting`, `trash_meetings`,
   `list_trashed_meetings`, `restore_meeting`, `restore_meetings`, `permanently_delete_meeting`,
   `empty_meeting_trash`, `docs/contracts.md`, `docs/HANDOFF.md`. Nothing changes on screen.
+- Second pull request of #1258: every screen moves meetings to the trash (« Annuler » for one; the
+  confirmation window for several, with no number to type, as only the projects themselves are
+  still deleted for good), « Corbeille » at the bottom of Réunions, the READMEs and `SECURITY.md`.
 - Until permanently deleted, a trashed meeting stays in the database and its backups, its kept
   audio on disk.
-- A summary being written when a meeting goes to the trash is not written again by restoring it.
+- A summary being written when a meeting goes to the trash is not written again by restoring it:
+  « Annuler » asks for it again, restoring from the trash does not.
+- Once its project is deleted, a meeting in the trash cannot be told from one that never had any.
 
 ### Related
 

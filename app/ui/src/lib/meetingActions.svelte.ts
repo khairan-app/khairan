@@ -1,12 +1,14 @@
 // What can be done to a meeting from its page, its row in a list or « Récents », and the entries of
 // its right-click menu. Each action answers whether something was saved; the lists follow
 // `steno://meetings`.
+import { tick } from 'svelte';
 import { api } from './api';
 import { capabilities } from './capabilities.svelte';
 import type { BulkTagRequest } from './components/BulkTagDialog.svelte';
 import type { MenuItem } from './components/Menu.svelte';
 import { t, tn } from './i18n.svelte';
 import { selectItem, type RowSelect } from './contextMenu.svelte';
+import { restoredMessage } from './meetingTrash';
 import { pickable, projects } from './projects.svelte';
 import { navigate, openedId } from './router.svelte';
 import type { Meeting } from './types';
@@ -113,23 +115,71 @@ export async function moveMeetings(ms: MovedMeeting[], to: number | null): Promi
   }
 }
 
-export async function deleteMeeting(m: Pick<Meeting, 'id' | 'title'>): Promise<boolean> {
-  const ok = await confirmDialog({
-    title: t('Supprimer cette réunion ?'),
-    message: t('« {title} » : transcription, compte rendu, demandes et notes seront supprimés définitivement.', { title: m.title ?? t('Sans titre') }),
-    confirm: t('Supprimer'),
-    danger: true,
-  });
-  if (!ok) return false;
+/** What of this meeting's summary is waiting or being written: the trash drops it. */
+async function summaryUnderWay(id: string): Promise<'report' | 'correlate' | null> {
   try {
-    await api.deleteMeeting(m.id);
-    toast(t('Réunion supprimée.'));
-    if (openedId('meetings') === m.id) navigate('/meetings');
-    return true;
+    const c = await api.getMeetingContext(id);
+    const kinds = [...(c?.in_progress ?? []), c?.quota?.kind, c?.report_at ? 'report' : null];
+    return kinds.includes('report') ? 'report' : kinds.includes('correlate') ? 'correlate' : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Moves a meeting to the trash, without a question: « Annuler » brings it back, to its page when
+ * the user was on it and has not moved since, and asks again for the summary that was dropped.
+ */
+export async function deleteMeeting(m: Pick<Meeting, 'id' | 'project_id'>): Promise<boolean> {
+  const writing = await summaryUnderWay(m.id);
+  const page = openedId('meetings') === m.id ? location.hash : null;
+  // The meeting's page is left first: still shown, it would read the meeting again while it goes and
+  // say « introuvable ». `left`: where that leaves the user, the only place « Annuler » moves from.
+  let left: string | null = null;
+  if (openedId('meetings') === m.id) {
+    navigate('/meetings');
+    left = location.hash;
+    await tick();
+  }
+  const back = () => {
+    if (page && left && location.hash === left) navigate(page.slice(1));
+  };
+  let trashed: boolean;
+  try {
+    ({ trashed } = await api.trashMeeting(m.id));
   } catch (e) {
+    back();
     toastError(e);
     return false;
   }
+  if (!trashed) {
+    toast(t('Réunion prévue vide supprimée.'));
+    return true;
+  }
+  const undo = async () => {
+    try {
+      const restored = await api.restoreMeeting(m.id);
+      back();
+      const said = restoredMessage(restored, m.project_id != null);
+      if (writing === 'report') {
+        await api.regenerateReport(m.id);
+        toast(`${said} ${t('Son compte rendu est relancé.')}`, 'ok');
+      } else if (writing === 'correlate') {
+        await api.correlate(m.id);
+        toast(`${said} ${t('Sa corrélation est relancée.')}`, 'ok');
+      } else toast(said, 'ok');
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  const said =
+    writing === 'report'
+      ? t('Réunion déplacée dans la corbeille. Son compte rendu en cours est abandonné : « Annuler » le relance.')
+      : writing === 'correlate'
+        ? t('Réunion déplacée dans la corbeille. Sa corrélation en cours est abandonnée : « Annuler » la relance.')
+        : t('Réunion déplacée dans la corbeille.');
+  toast(said, 'info', { action: { label: t('Annuler'), run: () => void undo() }, duration: 10_000 });
+  return true;
 }
 
 /** The tags of one meeting, read first: the rows of planned meetings do not carry them. */
@@ -152,7 +202,7 @@ export function meetingMenu(m: Meeting, o: { select?: RowSelect } = {}): MenuIte
     { label: t('Étiquettes…'), icon: 'tag', action: () => editTags(m) },
     { label: m.confidential ? t('Lever la confidentialité') : t('Marquer confidentielle'), icon: 'lock', action: () => void toggleMeetingConfidential(m) },
     {
-      label: t('Supprimer…'),
+      label: t('Supprimer'),
       icon: 'trash',
       action: () => void deleteMeeting(m),
       separatorBefore: true,

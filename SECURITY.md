@@ -40,7 +40,8 @@ tag or the latest `main`.
   the asides cut out. Never for a confidential meeting or project (marking it confidential
   deletes the file), never in an export, a `.khairan` file, the MCP server, a prompt or the API
   data; only the meeting page's player reads it (the app's `stenoaudio:` scheme, main window
-  only; `GET /api/audio/<id>` with the token for `khairan serve`). Deleted with the meeting, by
+  only; `GET /api/audio/<id>` with the token for `khairan serve`). Deleted with the meeting when
+  it is permanently deleted (a meeting in the trash, up to 30 days, keeps its file), by
   the transcript retention, with "Delete the audio" and by "Delete everything".
 - **Data**: local SQLite database (`~/Library/Application Support/Khairan/khairan.db` on macOS,
   `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry.
@@ -52,15 +53,17 @@ tag or the latest `main`.
   - `avant-migration-v{N}-{timestamp}.db`, taken right before a database update: the last 2,
     none older than the transcript retention.
 
-  Backups never outlive permanently deleted data for long: after you delete a meeting (or a
-  project with its meetings), permanently delete a note (or empty the trash, or once the 30-day
-  trash delay expires, or delete a blank note emptied in the editor), or once the retention
-  deleted transcripts, Khairan takes today's backup again and deletes every other one,
+  Backups never outlive permanently deleted data for long: after you permanently delete a meeting
+  or a note (from its trash, by emptying it, or once its 30 days there expire; also
+  `khairan meetings delete`, or a blank note or planned meeting, deleted at once), or once the
+  retention deleted transcripts, Khairan takes today's backup again and deletes every other one,
   pre-migration copies included. While Khairan runs (the app or `khairan serve`) it looks for such a
   deletion every minute, so permanently deleted data stays in the backups for about a minute; if
-  Khairan was closed first, until about 20 seconds after its next start. While a deleted note is
-  in the 30-day trash (D-018), it stays in the database and backups so it can be restored, and is
-  hidden from lists, search, exports and MCP. A passage erased from a note stays in that note's
+  Khairan was closed first, until about 20 seconds after its next start. While a deleted meeting
+  (D-022) or note (D-018) is in its 30-day trash, it stays in the database and backups so it can be
+  restored, and is hidden from lists, search, exports and MCP; no AI call is made about it. "Delete
+  permanently" and "Empty trash" erase at once. The trash does not extend the retention chosen in
+  Settings. A passage erased from a note stays in that note's
   history (D-020: 50 versions, 90 days at most, never read by an agent, the search, an export or
   MCP), so in the database and the backups; deleting the history (note menu → History) removes it
   from both, as deleting the note for good does. If today's copy cannot be written (full disk,
@@ -111,7 +114,7 @@ tag or the latest `main`.
 - **"Delete everything"** (Settings → Privacy) deletes every meeting (transcript, speakers,
   notes, requests, summaries and their versions, decisions, actions, context, attached
   documents, participants), every note outside meetings (with its tags, references and attached files, `files/`), every
-  project, the saved repositories and detected connectors,
+  project, the meetings' and notes' trash, the saved repositories and detected connectors,
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), and
@@ -124,7 +127,7 @@ tag or the latest `main`.
   protects the blocks they used on the disk.
 - **Your agent CLI's own session history**: the CLI you chose may keep what Khairan sent it and
   its answers (Claude Code under `~/.claude/projects/`, for runs that resume the meeting's
-  session; Codex under `~/.codex/sessions/`, for every run, summaries included). Deleting a
+  session; Codex under `~/.codex/sessions/`, for every run, summaries included). Permanently deleting a
   meeting (alone, with its project, or with "Delete all data") also removes these session files
   for Claude Code and Codex: only files inside the CLI's own session folder that are one of the
   meeting's runs (the session id Khairan recorded, or the meeting's run folder recorded as their

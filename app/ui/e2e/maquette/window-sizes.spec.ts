@@ -423,6 +423,17 @@ const SCREENS: Screen[] = [
     root: '[role="menu"]',
   },
   {
+    name: 'meetings trash',
+    route: '/meetings/daily-cygne',
+    loaded: (p) => inContent(p, '[data-trashed-meeting] button'),
+    act: async (p) => {
+      await content(p).getByRole('button', { name: /^(Supprimer la réunion|Delete meeting)$/ }).click();
+      // The message of the deletion goes first: it covers the foot of the list until it is closed.
+      await p.getByRole('button', { name: /^(Fermer le message|Dismiss message)$/ }).click();
+      await content(p).locator('a[data-meetings-trash-link]').click();
+    },
+  },
+  {
     name: 'menu of a project',
     route: '/projects/1',
     loaded: (p) => [p.getByRole('menuitem').nth(5)],

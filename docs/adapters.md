@@ -82,7 +82,7 @@ D-008).
   next to both fields when "Searches and correlation" uses another agent. Per-agent summary: `SECURITY.md`, "The agent
   only reads".
 - The process is started in its own group and killed whole on timeout or cancellation.
-- **Session history kept by the CLI**: when a meeting is deleted (alone, with its project, or by
+- **Session history kept by the CLI**: when a meeting is permanently deleted (alone, with its project, or by
   "Delete all data"), each adapter's `forget_sessions` removes what its CLI kept of the meeting's
   runs, where the location is known and stable. Only regular files that are unambiguously one of
   these runs go: the session id Sténo recorded, or the run folder recorded as the working

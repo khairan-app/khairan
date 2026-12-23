@@ -61,4 +61,4 @@ version and edit it, rather than starting from an empty file.
 - Starting at login: `~/Library/LaunchAgents/Khairan.plist` (macOS), `~/.config/autostart/Khairan.desktop` (Linux).
 - `khairan skill install` copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and registers the MCP server in your agent CLIs' own configuration ([`docs/adapters.md`](adapters.md#sténo-in-the-users-agent-khairan-skill-install)).
 - The automatic export, when turned on, writes `<meeting id>.md` files to the folder you chose.
-- Your agent CLIs keep their own session history (for Claude Code `~/.claude/projects/`, for Codex `~/.codex/sessions/`); Sténo removes a deleted meeting's sessions there for these two only.
+- Your agent CLIs keep their own session history (for Claude Code `~/.claude/projects/`, for Codex `~/.codex/sessions/`); Sténo removes a permanently deleted meeting's sessions there for these two only.

@@ -508,7 +508,7 @@ const en: Record<string, string> = {
   'Réécoute des réunions': 'Meeting playback',
   'Pour réécouter une phrase depuis la transcription. Une seule piste compacte, sans les apartés, qui reste sur cet ordinateur : jamais exportée, partagée ni envoyée à une IA, et jamais pour une réunion confidentielle.': 'To hear a sentence again from the transcript. One compact track, without the asides, that stays on this computer: never exported, shared or sent to an AI, and never for a confidential meeting.',
   'Conserver l’audio des nouvelles réunions': 'Keep the audio of new meetings',
-  'Modifiable pour chaque réunion. Informez les participants que la réunion est enregistrée et obtenez leur accord. Supprimé avec la réunion et par la durée de conservation des transcriptions.': 'Can be changed for each meeting. Tell the participants the meeting is recorded and get their consent. Deleted with the meeting and by the transcript retention.',
+  'Modifiable pour chaque réunion. Informez les participants que la réunion est enregistrée et obtenez leur accord. Supprimé avec la réunion quand elle quitte la corbeille, et par la durée de conservation des transcriptions.': 'Can be changed for each meeting. Tell the participants the meeting is recorded and get their consent. Deleted with the meeting when it leaves the trash, and by the transcript retention.',
   'Un raccourci doit combiner une ou deux touches comme ⌃ ⌥ ⇧ ⌘ avec une autre touche, ou appuyer deux fois sur une touche comme ⌥ ou ⇧':
     'A shortcut must combine one or two keys such as ⌃ ⌥ ⇧ ⌘ with another key, or press a key such as ⌥ or ⇧ twice',
   'Un raccourci doit combiner une ou deux touches comme Ctrl, Alt, Maj ou Super avec une autre touche, ou appuyer deux fois sur une touche comme Alt ou Maj':

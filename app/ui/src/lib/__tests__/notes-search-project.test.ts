@@ -131,7 +131,7 @@ describe('Project deletion dialog', () => {
     mocks.listMemoSummaries.mockResolvedValue(page([memo(1, 'Pistes export'), memo(2, 'Point individuel')]));
     await deleteFromMenu('Supprimer le projet et ses réunions…');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
-    expect(asked.message).toContain('notes de réunion');
+    expect(asked.message).toContain('Sa réunion ira dans la corbeille pendant 30 jours');
     expect(asked.message).toContain('Ses 2 notes restent dans Khairan, sans projet.');
   });
 

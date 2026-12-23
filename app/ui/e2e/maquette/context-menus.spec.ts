@@ -87,8 +87,7 @@ test('meetings: tag one meeting, and delete it after a confirmation', async ({ p
   await expect(huddle.locator('.pill.tag', { hasText: 'atelier' })).toBeVisible();
 
   await huddle.click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Supprimer…' }).click();
-  await page.getByRole('dialog', { name: 'Supprimer cette réunion ?' }).getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await menu.getByRole('menuitem', { name: 'Supprimer' }).click();
   await expect(huddle).toHaveCount(0);
 });
 

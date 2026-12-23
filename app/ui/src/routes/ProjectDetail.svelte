@@ -610,10 +610,9 @@
       withMeetings
         ? {
             title: t('Supprimer le projet et ses réunions ?'),
-            message: tn(n, '« {name} » et sa réunion (transcription, compte rendu, notes de réunion) seront supprimés définitivement.', '« {name} » et ses {n} réunions (transcriptions, comptes rendus, notes de réunion) seront supprimés définitivement.', { name: project.name }) + notesKept,
-            confirm: t('Tout supprimer'),
+            message: `${t('« {name} », son contexte et ses documents seront supprimés définitivement.', { name: project.name })} ${tn(n, 'Sa réunion ira dans la corbeille pendant 30 jours ; restaurée, elle reviendra sans projet. Ses demandes et son compte rendu en cours sont abandonnés.', 'Ses {n} réunions iront dans la corbeille pendant 30 jours ; restaurées, elles reviendront sans projet. Les demandes et les comptes rendus en cours sont abandonnés.')}${notesKept}`,
+            confirm: t('Supprimer le projet'),
             danger: true,
-            typeToConfirm: project.name,
           }
         : {
             title: t('Supprimer ce projet ?'),
@@ -626,7 +625,7 @@
     );
     if (!ok) return;
     try {
-      await api.deleteProject(id, withMeetings);
+      await api.deleteProject(id, withMeetings, withMeetings);
       await loadProjects();
       toast(t('Projet supprimé.'));
       if (openedId('projects') === String(id)) navigate('/projects');

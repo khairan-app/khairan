@@ -13,7 +13,7 @@ test('sélectionner deux réunions et les supprimer', async ({ page }) => {
   // Cancel first: nothing is deleted, the selection stays.
   await bar.getByRole('button', { name: 'Supprimer…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Supprimer 2 réunions ?' });
-  await expect(dialog).toContainText('Leurs transcriptions, comptes rendus, demandes et notes seront supprimés définitivement.');
+  await expect(dialog).toContainText('Elles iront dans la corbeille pendant 30 jours');
   await dialog.getByRole('button', { name: 'Annuler' }).click();
   await expect(dialog).toBeHidden();
   await expect(list.getByRole('link', { name: /Huddle #equipe-flotte/ })).toBeVisible();
@@ -22,7 +22,7 @@ test('sélectionner deux réunions et les supprimer', async ({ page }) => {
   await bar.getByRole('button', { name: 'Supprimer…' }).click();
   await dialog.getByRole('button', { name: 'Supprimer 2 réunions', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('2 réunions supprimées.', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 réunions déplacées dans la corbeille.', { exact: true })).toBeVisible();
   await expect(list.getByRole('link', { name: /Huddle #equipe-flotte/ })).toHaveCount(0);
   await expect(list.getByRole('link', { name: /Point incident ms-pricing/ })).toHaveCount(0);
   await expect(bar).toBeHidden();

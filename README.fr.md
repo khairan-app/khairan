@@ -142,8 +142,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   ±5 s, vitesse. Une seule piste compacte (votre micro et l'appel mélangés, environ 11 Mo par
   heure), apartés coupés, conservée sur cet ordinateur seulement : jamais dans un export, un
   fichier `.khairan`, le serveur MCP ou un compte rendu, et jamais pour une réunion confidentielle.
-  « Supprimer l'audio » sur la page de la réunion ; il part aussi avec la réunion et avec la
-  durée de conservation des transcriptions. Les phrases reçues dans un fichier `.khairan` fusionné
+  « Supprimer l'audio » sur la page de la réunion ; il part aussi avec la réunion (quand elle quitte
+  la corbeille) et avec la durée de conservation des transcriptions. Les phrases reçues dans un fichier `.khairan` fusionné
   n'ont pas d'audio. Prévenez les participants que la réunion est enregistrée.
 - **Commandes vocales** : « *OK Khairan, cherche les erreurs Datadog sur ms-booking depuis
   hier* », reconnues même en pleine phrase, en français ou en anglais, ou en aparté (⌃⌥Espace maintenu ; sous Linux,
@@ -218,7 +218,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   fermé…), que vous confirmez ou écartez. Khairan ne ferme jamais une action tout seul.
   À la demande, l'agent rédige aussi un état du projet (où il en est, points d'attention,
   prochaines étapes), tenu à jour après chaque nouveau compte rendu et oublié quand une de ses
-  réunions devient confidentielle, est supprimée ou change de projet (jusqu'au compte rendu
+  réunions devient confidentielle, est supprimée (mise à la corbeille comprise) ou change de projet (jusqu'au compte rendu
   suivant). Les actions en attente et les décisions de cette réunion ne sont plus envoyées non
   plus ; ce que disent déjà les comptes rendus enregistrés d'autres réunions y reste, sauf si vous
   les régénérez, et une échéance qu'elle a donnée à l'action d'une autre réunion reste aussi. L'agent peut aussi proposer une mise
@@ -273,7 +273,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   en court fichier audio (`.m4a` sur macOS, `.ogg` sur Linux), seulement à votre demande et là où
   vous le choisissez : les apartés n'y sont jamais, et il n'est jamais mis dans le fichier `.khairan`.
   Un extrait pointe vers ses phrases au lieu de les copier : une phrase retranscrite ou un intervenant
-  renommé s'y voit. Supprimer une réunion ou la rendre confidentielle supprime ses extraits, et
+  renommé s'y voit. Supprimer une réunion masque ses extraits avec elle jusqu'à ce qu'elle quitte la
+  corbeille ; la rendre confidentielle les supprime, et
   une réunion confidentielle n'en a aucun. Rien n'est envoyé nulle part : vous transmettez
   vous-même le texte ou le fichier.
 - **Chapitres et extraits suggérés** : le compte rendu découpe aussi la réunion en sujets, sans
@@ -352,11 +353,20 @@ propose un message à coller dans le chat de l'appel. Détails dans
   aussi seul. « Supprimer… » : une seule confirmation dit combien seront supprimés et nomme, avec
   la raison, ceux qui sont laissés de côté : une réunion en cours d'écoute ou pas encore eue ; pour
   les projets, le même choix que pour un seul (garder leurs réunions, sans projet, ou les supprimer
-  aussi : vous tapez alors le nombre de réunions qui seront supprimées, comme le nom d'un projet
-  pour le supprimer avec ses réunions), et un projet dont une réunion est en cours d'écoute est
-  laissé de côté quand ses réunions seraient supprimées. Même chose en ligne de commande : `khairan
+  aussi), et un projet dont une réunion est en cours d'écoute est laissé de côté quand ses réunions
+  seraient supprimées. Les réunions vont à la corbeille (ci-dessous) ; les projets, avec leur
+  contexte et leurs documents, sont supprimés définitivement. Même chose en ligne de commande
+  (`meetings delete` supprime définitivement) : `khairan
   export-selection --meetings <id>… | --projects <id>… --out <dossier> [--transcript]
   [--password-file <fichier>]`, `khairan import <fichier>.zip`, `khairan meetings delete <id>… [--yes]`.
+- **Une réunion supprimée reste 30 jours dans la corbeille** : depuis sa page, un clic droit, une
+  sélection, « Récents » ou avec son projet, sans question pour une seule mais avec « Annuler » dans
+  le message (un compte rendu en cours de rédaction est abandonné, et « Annuler » le relance).
+  « Corbeille » en bas de Réunions les liste avec le jour de leur suppression et les jours
+  restants : « Restaurer » (sans son projet s'il a été supprimé), « Supprimer définitivement » et
+  « Vider la corbeille », qui effacent tout de suite et pour de bon la transcription, le compte
+  rendu et l'audio conservé. Rien ne lit une réunion dans la corbeille ; la durée de conservation
+  choisie dans les Réglages continue de s'y appliquer.
 - **Étiquettes** : donnez à une réunion vos propres étiquettes (« recrutement », « à relire »…)
   sous son titre, ou ajoutez et retirez-en une sur chaque réunion sélectionnée avec le bouton
   étiquette de la barre de sélection de la liste Réunions ; les étiquettes déjà utilisées sont suggérées pendant la saisie, et la
@@ -947,7 +957,8 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   (désactivé par défaut, réunion par réunion) : un fichier compact par réunion dans le dossier
   `audio/` à côté de la base (droits 600), sans les apartés, jamais pour une réunion
   confidentielle (la marquer confidentielle le supprime), supprimé avec la réunion, par la durée
-  de conservation des transcriptions ou avec « Supprimer l'audio ». Il n'est dans aucun export,
+  de conservation des transcriptions ou avec « Supprimer l'audio » ; une réunion à la corbeille le
+  garde jusqu'à sa suppression définitive, 30 jours au plus. Il n'est dans aucun export,
   fichier `.khairan`, outil MCP ni prompt ([`docs/decisions.md`](docs/decisions.md), D-004).
 - **Les notes hors réunion** (section « Notes ») sont stockées sur votre ordinateur comme les
   réunions. Une note confidentielle n'en sort jamais : aucun appel à une IA, et `khairan mcp`
@@ -966,24 +977,26 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
   le personnaliser : [`docs/files.md`](docs/files.md) (en anglais).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
-  et connecteurs enregistrés, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
+  et connecteurs enregistrés, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Les réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
   pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](SECURITY.md)).
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des
   transcriptions plus courte), et les deux dernières faites avant une mise à jour de la base.
-  Quand vous supprimez une réunion, supprimez définitivement une note (ou videz la corbeille, ou
-  après les 30 jours de corbeille), ou que la rétention supprime des transcriptions, Khairan les
+  Quand vous supprimez définitivement une réunion ou une note (depuis sa corbeille, en la vidant,
+  ou après ses 30 jours), ou que la rétention supprime des transcriptions, Khairan les
   remplace toutes dans la minute (au prochain démarrage si Khairan était fermé) par une copie
-  neuve qui ne les contient plus. Tant qu'une note supprimée reste dans la corbeille (30 jours),
-  elle reste dans la base et les sauvegardes pour pouvoir être restaurée, mais disparaît des
-  listes, de la recherche, des exports et du serveur MCP. De même, un passage effacé d'une note reste
+  neuve qui ne les contient plus. Tant qu'une réunion ou une note supprimée reste dans sa corbeille
+  (30 jours), elle reste dans la base et les sauvegardes (et l'audio conservé d'une réunion sur le
+  disque) pour pouvoir être restaurée, mais disparaît des listes, de la recherche, des exports et
+  du serveur MCP. Pour effacer tout de suite : « Supprimer définitivement » ou « Vider la
+  corbeille ». De même, un passage effacé d'une note reste
   dans son historique 90 jours au plus, sauf si vous supprimez cet historique.
   Une sauvegarde qui échoue (disque plein…) n'empêche jamais la rétention ni la suppression des
   anciens fichiers audio, mais tant qu'aucune n'a pu être refaite, les anciennes gardent ce que
   vous avez supprimé ; vous êtes prévenu par une notification (une fois par jour) et
   `khairan doctor` en donne la cause.
-- **Supprimer une réunion** supprime aussi les sessions que Claude Code et Codex en ont gardées
+- **Supprimer définitivement une réunion** supprime aussi les sessions que Claude Code et Codex en ont gardées
   dans leur propre historique (`~/.claude/projects/`, `~/.codex/sessions/`) ; l'historique des
   autres agents n'est pas nettoyé (voir `SECURITY.md`).
 - **Seul du texte est envoyé, et seulement à l'agent IA que vous avez choisi** : à votre

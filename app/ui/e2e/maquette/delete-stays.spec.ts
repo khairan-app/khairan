@@ -25,13 +25,12 @@ test('a meeting deleted while another one is being opened does not send the page
   await list.getByRole('link', { name: /Huddle #equipe-flotte/ }).click();
   await expect(detail.getByRole('heading', { level: 1 })).toHaveText('Huddle #equipe-flotte');
 
-  await slow(page, 'delete_meeting');
+  await slow(page, 'trash_meeting');
   await detail.getByRole('button', { name: 'Supprimer la réunion' }).click();
-  await page.getByRole('dialog', { name: 'Supprimer cette réunion ?' }).getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.evaluate(() => ((window as unknown as Held).holdHashchange = true));
   await list.getByRole('link', { name: /Point incident ms-pricing/ }).click();
 
-  await expect(page.getByText('Réunion supprimée.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Réunion déplacée dans la corbeille.', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#\/meetings\/[^/]+$/);
   await expect(detail.getByRole('heading', { level: 1 })).toHaveText('Point incident ms-pricing');
 });
