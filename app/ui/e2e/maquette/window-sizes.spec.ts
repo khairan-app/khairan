@@ -250,13 +250,17 @@ test('transcript at the minimum size: a sentence takes the whole width, under it
   await page.goto('/#/meetings/daily-cygne');
   await main(page).getByRole('button', { name: 'Transcription', exact: true }).click();
   const panel = main(page).locator('#transcript-panel');
+  // The chapters come after the sentences and push them down.
+  await expect(panel.locator('button.toc-item').first()).toBeVisible();
   const row = panel.locator('li.seg:not(.cont)').first();
-  const sentence = await box(row.locator('p.text'));
-  expect(sentence.width, 'the sentence takes the width of its row').toBeGreaterThanOrEqual((await box(row)).width - 1);
-  for (const above of [row.locator('.ts'), row.locator('button.sp')]) {
-    const b = await box(above);
-    expect(b.y + b.height, 'above the sentence').toBeLessThanOrEqual(sentence.y + 1);
-  }
+  await expect(row.locator('button.sp')).toBeVisible();
+  // One measure for the whole row, so that nothing moves between its parts.
+  const parts = await row.evaluate((el) => {
+    const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect().toJSON() as Box;
+    return { row: el.getBoundingClientRect().width, sentence: rect('p.text'), above: [rect('.ts'), rect('button.sp')] };
+  });
+  expect(parts.sentence.width, 'the sentence takes the width of its row').toBeGreaterThanOrEqual(parts.row - 1);
+  for (const b of parts.above) expect(b.y + b.height, 'above the sentence').toBeLessThanOrEqual(parts.sentence.y + 1);
   // The toolbar scrolls away with the text, and comes back to the keyboard.
   const toggle = panel.getByRole('switch', { name: /Afficher les phrases privées/ });
   await panel.locator('li.seg').last().scrollIntoViewIfNeeded();
