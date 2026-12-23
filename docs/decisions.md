@@ -1019,6 +1019,65 @@ had a 30-day trash since D-018.
 
 ---
 
+## D-023 — A person's own devices may exchange their notes and meetings
+
+- **Date**: 2026-12-23
+- **Status**: accepted
+- **Replaces**: in rule 3 of `AGENTS.md`, "Only text is sent, and only to the agent the user picked";
+  in rule 2, the reading that forbids the app itself to send anything but to a company server
+  (D-009). Once it can be turned on, and only for users who do: "Only **text** … is sent, and only to
+  the **AI agent CLI you chose**" in `SECURITY.md`, and "On your computer (SQLite)" in `README.md` and
+  `README.fr.md`.
+
+### Context
+
+Khairan works alone on one computer. The maintainer wants the notes and the meetings on a second
+computer and, later, in a phone app (#1180), without selling anything to individuals: « on gardera
+synchro par wifi, git, cloud etc mais pour le wifi on doit proposer un QR Code mais […] on doit
+pouvoir utiliser tailscale », then « développe toute la partie synchronisation sur la version
+ordinateur » (2026-12-23). The folder of Markdown files (#1245) covers the notes only, in clear text.
+Rules 2 and 3 were written for a single computer: read strictly, they forbid what is asked.
+
+### Decision
+
+1. Khairan may exchange a user's projects, note folders, notes and finished meetings **between
+   devices of that same user**. Nothing is on by default: the user turns a way on, then links each
+   device.
+2. Two ways, together or alone: **directly** from one device to another, on the local network or
+   through Tailscale when it is installed; or through a **folder of a cloud drive** the user already
+   has, where Khairan writes **encrypted files only**. The folder of Markdown files stays as it is, and
+   Khairan still never runs git.
+3. No account, no server of the project, nothing to pay, no telemetry. The project receives nothing.
+4. What never leaves the computer, whatever the way: audio, kept or not, and the sound or video files
+   attached to a note; the content of a confidential note, meeting or project; asides and echoes; the
+   private lines of the notepad; a meeting that is not finished.
+5. The direct link is encrypted and each device proves its key to the other. Only a device linked with a
+   code gets an answer; a code is good for ten minutes, once. A device can be removed; it keeps what it
+   has already received, and the interface says so.
+6. What a linked device sends is written without a question for each thing: it is the user's own data. It
+   starts **no AI call, no notification and no export**.
+7. Nothing the user wrote is lost without their word: of two texts written at the same time, both are
+   kept, and many deletions at once are asked about first.
+8. What a user locks as confidential on a device is locked on the others. What was typed there under
+   the lock is only ever made public on that device.
+9. The agent still only reads, and the company server (D-009) is unchanged.
+
+### Consequences
+
+- `AGENTS.md`, rules 2 and 3, are reworded by the pull request that adds this entry, which also adds
+  the engine and its contract (`docs/contracts.md` §1, §9 and §10). Nothing can be turned on yet.
+- `README.md`, `README.fr.md`, `SECURITY.md` and `docs/files.md` keep their text, which describes what
+  the app does, until the pull request that lets the user turn it on.
+- Points 4 to 8 each have a test. The direct link opens a port on the computer once turned on: it needs
+  its own section in `SECURITY.md` before a release.
+- For the release notes: without a linked device, nothing changes.
+
+### Related
+
+#1180 (phone app), #1245 (notes kept in a folder), D-009. Decided by the maintainer.
+
+---
+
 ## D-024 — A meeting's summary can be translated on request, by the local AI only when confidential
 
 - **Date**: 2026-12-24
