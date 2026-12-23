@@ -1,6 +1,6 @@
 <script lang="ts">
   import AgentGate from '../lib/components/AgentGate.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../lib/api';
   import { router, href, setQuery } from '../lib/router.svelte';
   import type { PersonSummary, Request, SearchHit, TagCount } from '../lib/types';
@@ -30,6 +30,12 @@
   /** Read out by screen readers when the AI answers or fails (#289). */
   let aiAnnouncement = $state('');
   let input: HTMLInputElement | undefined = $state();
+  let askButton: HTMLButtonElement | undefined = $state();
+
+  // The search as the address last had it, read from it or written to it: an address that says
+  // something else was changed from outside (⌘K, Back, Forward).
+  const addressKey = (q: string, project: string, label: string) => JSON.stringify([q, project, label]);
+  let inAddress = untrack(() => addressKey(query, projectId, tag));
 
   // Each call to `run` takes a number: an answer (hits or error) is only shown if no newer
   // search, other query or other project, started meanwhile. An older, slower one is dropped.
@@ -39,6 +45,7 @@
     if (router.route.path !== '/search') return;
     const my = ++seq;
     const q = query.trim();
+    inAddress = addressKey(q, projectId, tag);
     setQuery({ q: q || null, project: projectId || null, tag: tag || null });
     if (!q) {
       hits = [];
@@ -80,6 +87,29 @@
   $effect(() => {
     const id = router.route.query.request;
     if (id) untrack(() => showRequest(id));
+  });
+
+  // Follows the address while the page is open. A `q`, `project` or `tag` it did not write itself
+  // is shown and searched; its own writes are not, so what is being typed is left alone.
+  // `ask=1` (⌘K, « Demander à Khairan »): the question is ready and « Demander à l’IA » has the
+  // focus, one Enter from being asked. Nothing is sent from here: it uses the user's quota.
+  async function follow(q: string, project: string, label: string, ask: boolean) {
+    if (addressKey(q, project, label) !== inAddress || (ask && q !== query)) {
+      query = q;
+      projectId = project;
+      tag = label;
+      void run();
+    }
+    if (!ask) return;
+    setQuery({ ask: null });
+    await tick();
+    askButton?.focus();
+  }
+  $effect(() => {
+    const { path, query: params } = router.route;
+    if (path !== '/search') return;
+    const { q = '', project = '', tag: label = '', ask } = params;
+    untrack(() => void follow(q, project, label, !!ask));
   });
 
   onMount(() => {
@@ -199,7 +229,8 @@
       {/if}
       <AgentGate align="end">
         {#snippet children(off)}
-          <button type="button" class="btn aibtn" onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan')}>
+          <!-- A held Enter (the one that chose the ⌘K entry) must not ask. -->
+          <button type="button" class="btn aibtn" bind:this={askButton} onkeydown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }} onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan')}>
             <Icon name="ask" size={15} />{t('Demander à l’IA')}
           </button>
         {/snippet}

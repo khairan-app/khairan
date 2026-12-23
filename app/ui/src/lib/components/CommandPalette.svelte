@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Palette de commandes ⌘K (à la Raycast / Linear) : réunions (plein texte), actions, récemment ouvert.
+  // Palette de commandes ⌘K (à la Raycast / Linear) : réunions et notes (plein texte), actions, récemment ouvert.
   // N'appelle que des commandes existantes de l'API.
   import { tick } from 'svelte';
   import { api } from '../api';
@@ -12,13 +12,14 @@
   import { MAIN_SECTIONS, SEARCH_SECTION, SETTINGS_SECTIONS } from '../sections';
   import { cleanSnippet, dayLabel, debounce, relDay, time } from '../format';
   import { toastError } from '../ui.svelte';
+  import { memoExcerpt, memoListLabel } from '../memos';
   import { buildGroups, filterItems, flatten, mergeById, moveIndex, type PaletteItem } from '../palette';
-  import type { MeetingSummary } from '../types';
+  import type { MeetingSummary, MemoSummary } from '../types';
   import { pickable, projects } from '../projects.svelte';
   import { pickStenoFile } from '../stenoFiles.svelte';
   import { stopNow } from '../stop.svelte';
   import Icon from './Icon.svelte';
-  import { t, tn } from '../i18n.svelte';
+  import { i18n, t, tn } from '../i18n.svelte';
   import { modKey } from '../platform';
 
   type Item = PaletteItem & { run: () => void | Promise<void> };
@@ -36,6 +37,7 @@
   let active = $state(0);
   let all = $state<MeetingSummary[]>([]);
   let found = $state<MeetingSummary[]>([]);
+  let notes = $state.raw<MemoSummary[]>([]);
   let seq = 0;
 
   const mod = modKey;
@@ -44,6 +46,7 @@
     if (open && el && !el.open) {
       query = '';
       found = [];
+      notes = [];
       active = 0;
       el.showModal();
       tick().then(() => input?.focus());
@@ -64,6 +67,14 @@
         if (my === seq) found = l;
       })
       .catch(() => {});
+    // Best match first, so that a title match is not pushed out by newer notes. Summaries only:
+    // no body is loaded.
+    api
+      .listMemoSummaries({ query: q, ranked: true })
+      .then((p) => {
+        if (my === seq) notes = p.memos;
+      })
+      .catch(() => {});
   }, 120);
 
   function oninput() {
@@ -73,6 +84,7 @@
     else {
       seq++;
       found = [];
+      notes = [];
     }
   }
 
@@ -93,6 +105,17 @@
     };
   }
 
+  function noteItem(m: MemoSummary): Item {
+    return {
+      id: `n:${m.id}`,
+      title: memoListLabel(m, i18n.lang),
+      subtitle: memoExcerpt(m) || dayLabel(m.updated_at),
+      hint: relDay(m.updated_at),
+      icon: 'notes',
+      run: () => go(`/notes/${m.id}`),
+    };
+  }
+
   async function startStop() {
     try {
       if (isListening(live.s)) await stopNow();
@@ -105,7 +128,7 @@
     }
   }
 
-  /** Nouvelle demande : pendant l'écoute, champ « Demander à Khairan » ; sinon, recherche dans l'historique. */
+  /** Nouvelle demande : pendant l'écoute, champ « Demander à Khairan » ; sinon, « Recherche », question prête à poser (#1312). */
   async function newRequest(q: string) {
     if (isListening(live.s) && live.s.meeting) {
       navigate('/live');
@@ -119,7 +142,7 @@
         }
         field.focus();
       }
-    } else navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+    } else navigate(q ? `/search?q=${encodeURIComponent(q)}&ask=1` : '/search');
   }
 
   const listening = $derived(isListening(live.s));
@@ -196,6 +219,8 @@
     return mergeById(byTitle, found.map(meetingItem)).slice(0, 8);
   });
 
+  const noteItems = $derived(query.trim() ? notes.map(noteItem) : []);
+
   // Projets : ouvrir, ou démarrer l'écoute dedans. Seulement en tapant, pour ne pas allonger la liste.
   const projectItems = $derived.by((): Item[] => {
     if (!query.trim()) return [];
@@ -228,29 +253,30 @@
     ]);
   });
 
-  /** Replis proposés pour toute requête : la poser à Khairan, ou la chercher partout. */
+  /** Replis proposés pour toute requête : la chercher partout, ou la poser à Khairan. */
   const fallback = $derived.by((): Item[] => {
     const q = query.trim();
     if (!q) return [];
-    return [
-      {
-        id: 'ask-q',
-        title: t('Demander à Khairan : « {q} »', { q }),
-        subtitle: listening ? t('Demande pendant la réunion en cours') : t('Question sur l’historique des réunions'),
-        icon: 'ask',
-        run: () => newRequest(q),
-      },
-      {
-        id: 'search-all',
-        title: t('Rechercher « {q} » dans toutes les réunions', { q }),
-        subtitle: t('Transcriptions et comptes rendus'),
-        icon: 'search',
-        run: () => navigate(`/search?q=${encodeURIComponent(q)}`, { transition: true }),
-      },
-    ];
+    const ask: Item = {
+      id: 'ask-q',
+      title: t('Demander à Khairan : « {q} »', { q }),
+      subtitle: listening ? t('Demande pendant la réunion en cours') : t('Question sur l’historique des réunions'),
+      icon: 'ask',
+      run: () => newRequest(q),
+    };
+    const search: Item = {
+      id: 'search-all',
+      title: t('Rechercher « {q} » dans les réunions et les notes', { q }),
+      subtitle: t('Transcriptions, comptes rendus et notes'),
+      icon: 'search',
+      run: () => navigate(`/search?q=${encodeURIComponent(q)}`, { transition: true }),
+    };
+    // The first one is what a plain Enter runs when nothing else matches: outside a meeting the
+    // search, which sends nothing (#1312).
+    return listening ? [ask, search] : [search, ask];
   });
 
-  const groups = $derived(buildGroups({ query, recent: recentItems, meetings: meetingItems, actions: [...actions, ...projectItems], fallback }));
+  const groups = $derived(buildGroups({ query, recent: recentItems, meetings: meetingItems, notes: noteItems, actions: [...actions, ...projectItems], fallback }));
   const flat = $derived(flatten(groups));
   const activeItem = $derived(flat[Math.min(active, flat.length - 1)]);
   const optId = (it: Item) => `cmdk-${it.id.replace(/[^\w-]/g, '_')}`;
@@ -330,8 +356,8 @@
           aria-controls="cmdk-list"
           aria-autocomplete="list"
           aria-activedescendant={activeItem ? optId(activeItem) : undefined}
-          aria-label={t('Rechercher une réunion ou une commande')}
-          placeholder={t('Rechercher une réunion, une commande…')}
+          aria-label={t('Rechercher une réunion, une note ou une commande')}
+          placeholder={t('Rechercher une réunion, une note, une commande…')}
           autocomplete="off"
           spellcheck="false"
         />

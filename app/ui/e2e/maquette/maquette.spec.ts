@@ -240,7 +240,7 @@ test.describe('palette de commandes', () => {
     await page.locator('body').press('ControlOrMeta+k');
     const dlg = page.getByRole('dialog', { name: 'Palette de commandes' });
     await expect(dlg).toBeVisible();
-    const box = dlg.getByRole('combobox', { name: 'Rechercher une réunion ou une commande' });
+    const box = dlg.getByRole('combobox', { name: 'Rechercher une réunion, une note ou une commande' });
     await expect(box).toBeFocused();
     await expect(dlg.getByRole('group', { name: 'Actions' }).getByRole('option', { name: /Démarrer l’écoute/ })).toBeVisible();
 
@@ -1764,7 +1764,7 @@ test.describe('projet au démarrage', () => {
     await open(page);
     await page.locator('body').press('ControlOrMeta+k');
     const dlg = page.getByRole('dialog', { name: 'Palette de commandes' });
-    await dlg.getByRole('combobox', { name: 'Rechercher une réunion ou une commande' }).fill('Brindille');
+    await dlg.getByRole('combobox', { name: 'Rechercher une réunion, une note ou une commande' }).fill('Brindille');
     await dlg.getByRole('option', { name: 'Démarrer l’écoute dans « Brindille »' }).click();
     await expect(page).toHaveURL(/#\/live/);
     await expect(main(page).getByLabel('Projet de la réunion', { exact: true })).toHaveValue('2');
