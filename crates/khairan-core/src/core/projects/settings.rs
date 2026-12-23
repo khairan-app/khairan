@@ -11,7 +11,7 @@ impl Core {
     /// checked in Settings, correlation mode, confidentiality, a shorter transcript retention.
     /// A confidential project makes all its meetings and notes confidential (no AI call).
     pub fn set_project_settings(&self, id: i64, settings: &ProjectSettings) -> Result<ProjectDetail> {
-        let s = self.checked_project_settings(settings)?;
+        let s = self.checked_project_settings(settings, self.project(id)?.retention_days)?;
         let withdrawn = self.inner.db.set_project_settings(id, &s)?;
         self.inner.settle(&withdrawn);
         // Its notes made confidential, if any, were announced by `settle` (`Withdrawn::memos`).
@@ -20,8 +20,10 @@ impl Core {
     }
 
     /// Project settings ready to be saved: unknown repositories and connectors dropped, blank
-    /// agent choices removed, anything else that is not valid refused.
-    pub(super) fn checked_project_settings(&self, settings: &ProjectSettings) -> Result<ProjectSettings> {
+    /// agent choices removed, anything else that is not valid refused. `kept`: the retention the project has,
+    /// which may be longer than these settings' (another computer's, or theirs before): it stays, and the
+    /// shorter of the two applies.
+    pub(super) fn checked_project_settings(&self, settings: &ProjectSettings, kept: Option<i64>) -> Result<ProjectSettings> {
         let mut s = settings.clone();
         let global = self.settings();
         s.agent = checked_agent(s.agent, &global.agent.custom_command)?;
@@ -35,7 +37,9 @@ impl Core {
             let known: Vec<String> = self.inner.db.list_connectors(Some(&provider))?.into_iter().map(|c| c.name).collect();
             keep_known_connectors(names, &known);
         }
-        check_retention(s.retention_days, global.privacy.transcript_retention_days)?;
+        if s.retention_days != kept {
+            check_retention(s.retention_days, global.privacy.transcript_retention_days)?;
+        }
         Ok(s)
     }
 }

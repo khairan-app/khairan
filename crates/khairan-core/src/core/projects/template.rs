@@ -138,14 +138,9 @@ impl Core {
             summary: imported_choice(a.summary, &s.agent.agent_for(Tier::Summary)),
             quick: imported_choice(a.quick, &s.agent.agent_for(Tier::Quick)),
         });
-        let settings = self.checked_project_settings(&ProjectSettings {
-            repo_ids: None,
-            connectors: None,
-            correlation,
-            confidential: t.confidential,
-            retention_days,
-            agent,
-        })?;
+        let settings =
+            ProjectSettings { repo_ids: None, connectors: None, correlation, confidential: t.confidential, retention_days, agent };
+        let settings = self.checked_project_settings(&settings, None)?;
         Ok(NarrowedProject { name, context, template, language, settings })
     }
 }
