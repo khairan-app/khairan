@@ -10,7 +10,7 @@ import { folderKey, placeOf, placeOptions, rootKey } from './memoFolders';
 import { memoFolders } from './memoFolders.svelte';
 import { memoListLabel } from './memos';
 import { projects } from './projects.svelte';
-import { navigate, parseHash } from './router.svelte';
+import { navigate, openedId } from './router.svelte';
 import type { MemoSummary } from './types';
 import { promptDialog, selectDialog, toastError } from './ui.svelte';
 
@@ -72,13 +72,10 @@ async function move(m: MemoSummary) {
   }
 }
 
-/**
- * The note the address opens. A link just clicked changes it before the route follows (on
- * `hashchange`): a deletion answered in between must not close what the user has just opened.
- */
+/** The note the address opens ([`openedId`]). */
 export function openNoteId(): number | null {
-  const [section, id] = parseHash(location.hash).parts;
-  return section === 'notes' && /^\d+$/.test(id ?? '') ? Number(id) : null;
+  const id = openedId('notes');
+  return id !== undefined && /^\d+$/.test(id) ? Number(id) : null;
 }
 
 async function trash(m: MemoSummary, onTrashChange?: () => void) {

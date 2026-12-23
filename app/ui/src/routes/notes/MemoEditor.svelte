@@ -25,7 +25,7 @@
   import { capabilities } from '../../lib/capabilities.svelte';
   import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
-  import { navigate, setLeaveGuard, type Route } from '../../lib/router.svelte';
+  import { navigate, openedId, setLeaveGuard, type Route } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
   import type { AttachmentHost } from '../../lib/editor/attachments';
   import type { ExtractEmbedHost } from '../../lib/editor/extractEmbeds';
@@ -1448,7 +1448,8 @@
     const removedId = saver.id;
     try {
       const outcome = await saver.remove();
-      navigate('/notes');
+      // Not once another page is opened. `saver.id`: a first save queued before may have given one.
+      if (openedId('notes') === String(saver.id ?? 'new')) navigate('/notes');
       if (removedId !== null) {
         announceMemoDeletion(outcome, () => {
           void api

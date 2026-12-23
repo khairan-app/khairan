@@ -483,6 +483,7 @@ describe('Note editor', () => {
   });
 
   it('delete asks first', async () => {
+    location.hash = '#/notes/1';
     router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
     await edit(1);
     target.querySelector<HTMLButtonElement>('button[aria-label="Actions sur la note"]')!.click();
