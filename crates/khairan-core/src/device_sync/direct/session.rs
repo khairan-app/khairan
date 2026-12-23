@@ -1,0 +1,361 @@
+//! One exchange on an open connection: each of the two devices reads the other in its turn.
+
+use super::DirectError;
+use super::frame::{self, Frame, MAX_FRAME, Message, Refused};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, pull};
+use crate::device_sync::stamp::DeviceId;
+use crate::device_sync::wire::{Object, Page, Place, Want};
+use anyhow::{Context, Result, bail};
+use std::collections::BTreeSet;
+use std::io::{Read, Write};
+use std::sync::Mutex;
+
+/// Version of the messages. Raised only when an earlier version of Khairan could not follow: what it
+/// does not know of the objects themselves, it leaves aside.
+pub(super) const FORMAT: u32 = 1;
+
+/// About the size of a question about values: a meeting can have thousands of paths, and `pull` asks
+/// again for what is left.
+const QUESTION_BYTES: usize = 256 << 10;
+
+impl From<Refused> for DirectError {
+    fn from(why: Refused) -> DirectError {
+        match why {
+            Refused::Unknown => DirectError::NotInGroup,
+            Refused::Code => DirectError::CodeGone,
+            Refused::Format { format } => DirectError::Version { newer: format > FORMAT },
+            Refused::Failed => DirectError::OtherFailed,
+        }
+    }
+}
+
+/// Refuses the other device when its messages are of another `format`.
+pub(super) fn check_format(link: &mut impl Write, format: u32) -> Result<()> {
+    if format == FORMAT {
+        return Ok(());
+    }
+    let _ = frame::send(link, &Message::Refused(Refused::Format { format: FORMAT }));
+    Err(DirectError::Version { newer: format > FORMAT }.into())
+}
+
+/// What the other device says next.
+pub(super) fn receive(link: &mut impl Read) -> Result<Frame> {
+    match frame::read(link, MAX_FRAME)? {
+        Some(Frame::Message(Message::Refused(why))) => Err(DirectError::from(why).into()),
+        Some(said) => Ok(said),
+        None => bail!("the other device closed the connection"),
+    }
+}
+
+/// Two devices of the group on one connection, seen from one of them.
+pub(super) struct Session<'a, L> {
+    pub link: &'a mut L,
+    pub me: DeviceId,
+    pub peer: DeviceId,
+    pub engine: &'a dyn Engine,
+}
+
+impl<L: Read + Write> Session<'_, L> {
+    /// The whole exchange, on a connection this device opened.
+    pub(super) fn run_client(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+        let done = self.read_then_answer(progress);
+        self.end(done)
+    }
+
+    /// The whole exchange, on a connection the other device opened: its hello said its `format`, and how
+    /// far it `read` this one.
+    pub(super) fn run_server(&mut self, format: u32, read: Option<&Place>) -> Result<()> {
+        let done = self.answer_then_read(format, read);
+        self.end(done)
+    }
+
+    fn read_then_answer(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+        self.hello()?;
+        let (format, read) = match receive(self.link)? {
+            Frame::Message(Message::Hello { format, read }) => (format, read),
+            other => bail!("`{other:?}` instead of `hello`"),
+        };
+        check_format(self.link, format)?;
+        self.engine.met(self.peer, read.as_ref())?;
+        self.read(progress)?;
+        frame::send(self.link, &Message::Turn)?;
+        self.answer_until(|m| matches!(m, Message::Bye))
+    }
+
+    fn answer_then_read(&mut self, format: u32, read: Option<&Place>) -> Result<()> {
+        check_format(self.link, format)?;
+        self.engine.met(self.peer, read)?;
+        self.hello()?;
+        self.answer_until(|m| matches!(m, Message::Turn))?;
+        self.read(&mut |_| {})?;
+        frame::send(self.link, &Message::Bye)
+    }
+
+    fn hello(&mut self) -> Result<()> {
+        let read = self.engine.read_so_far(self.peer)?;
+        frame::send(self.link, &Message::Hello { format: FORMAT, read })
+    }
+
+    /// Tells the other device when this one gives up: it would take it for a network that fails.
+    fn end(&mut self, done: Result<()>) -> Result<()> {
+        if let Err(e) = &done
+            && DirectError::find(e).is_none()
+        {
+            // In vain when the connection is what failed.
+            let _ = frame::send(self.link, &Message::Refused(Refused::Failed));
+        }
+        done
+    }
+
+    /// Reads the other device, unless this one is already at it on another connection.
+    fn read(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+        let Some(_reading) = Reading::start(self.me, self.peer) else { return Ok(()) };
+        pull(self.engine, self.peer, &mut Asking(self.link), progress)
+    }
+
+    /// Answers the other device until it says `last`.
+    fn answer_until(&mut self, last: fn(&Message) -> bool) -> Result<()> {
+        loop {
+            let said = match receive(self.link)? {
+                Frame::Message(said) => said,
+                Frame::Content(_) => bail!("a content nobody asked for"),
+            };
+            match said {
+                Message::Changes { since } => {
+                    let page = pack_page(self.engine, since.as_ref(), MAX_FRAME)?;
+                    frame::send_packed(self.link, &page)?;
+                }
+                Message::Values { wants } => {
+                    let objects = Message::Objects(self.engine.values(&wants, ANSWER_BYTES)?);
+                    let objects = frame::pack(&objects, MAX_FRAME)?.context("an object is too large to be sent")?;
+                    frame::send_packed(self.link, &objects)?;
+                }
+                Message::File { sha256 } => {
+                    // The engine may look for a file of this name.
+                    if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+                        bail!("an attachment asked for by something else than its SHA-256");
+                    }
+                    // No attachment is as large as a frame: one that is would end every exchange here.
+                    match self.engine.file(&sha256)?.filter(|content| content.len() <= MAX_FRAME) {
+                        Some(content) => frame::send_content(self.link, &content)?,
+                        None => frame::send(self.link, &Message::NoFile)?,
+                    }
+                }
+                said if last(&said) => return Ok(()),
+                other => bail!("`{other:?}` was not expected"),
+            }
+        }
+    }
+}
+
+/// The page of changes after `since`, as a frame: with fewer objects when all of them do not fit.
+fn pack_page(engine: &dyn Engine, since: Option<&Place>, max: usize) -> Result<Vec<u8>> {
+    let mut limit = PAGE_OBJECTS;
+    loop {
+        if let Some(frame) = frame::pack(&Message::Page(engine.changes(since, limit)?), max)? {
+            return Ok(frame);
+        }
+        limit /= 2;
+        if limit == 0 {
+            bail!("an object is too large to be announced");
+        }
+    }
+}
+
+/// The other device, asked over a connection.
+struct Asking<'a, L>(&'a mut L);
+
+impl<L: Read + Write> Asking<'_, L> {
+    fn ask(&mut self, question: &Message) -> Result<Frame> {
+        frame::send(self.0, question)?;
+        receive(self.0)
+    }
+}
+
+impl<L: Read + Write> Remote for Asking<'_, L> {
+    fn changes(&mut self, since: Option<&Place>) -> Result<Page> {
+        match self.ask(&Message::Changes { since: since.cloned() })? {
+            Frame::Message(Message::Page(page)) => Ok(page),
+            other => bail!("`{other:?}` instead of the changes"),
+        }
+    }
+
+    fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>> {
+        match self.ask(&Message::Values { wants: first_ones(wants).to_vec() })? {
+            Frame::Message(Message::Objects(objects)) => Ok(objects),
+            other => bail!("`{other:?}` instead of the values"),
+        }
+    }
+
+    fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>> {
+        match self.ask(&Message::File { sha256: sha256.into() })? {
+            Frame::Content(content) => Ok(Some(content)),
+            Frame::Message(Message::NoFile) => Ok(None),
+            other => bail!("`{other:?}` instead of an attachment"),
+        }
+    }
+}
+
+/// The first of `wants` that make about [`QUESTION_BYTES`]: one at least.
+fn first_ones(wants: &[Want]) -> &[Want] {
+    let mut bytes = 0;
+    let fit = wants.iter().take_while(|w| {
+        // 40: the names of the fields.
+        bytes += 40 + w.u.len() + w.p.iter().map(|p| p.len() + 3).sum::<usize>();
+        bytes <= QUESTION_BYTES
+    });
+    let n = fit.count().max(1);
+    wants.get(..n).unwrap_or(wants)
+}
+
+/// `reader`, a device of this process, is reading `peer`. One reading at a time: a second one would ask
+/// for the same things.
+struct Reading {
+    reader: DeviceId,
+    peer: DeviceId,
+}
+
+/// Who reads whom at the moment.
+static READINGS: Mutex<BTreeSet<(DeviceId, DeviceId)>> = Mutex::new(BTreeSet::new());
+
+impl Reading {
+    /// `None` when `reader` is already reading `peer`.
+    fn start(reader: DeviceId, peer: DeviceId) -> Option<Reading> {
+        let mut readings = READINGS.lock().unwrap_or_else(|e| e.into_inner());
+        // Not `then_some`: a second one, dropped at once, would end the first.
+        readings.insert((reader, peer)).then(|| Reading { reader, peer })
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READINGS.lock().unwrap_or_else(|e| e.into_inner()).remove(&(self.reader, self.peer));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::sockets;
+    use super::*;
+    use crate::device_sync::memory::Memory;
+    use crate::device_sync::state::Kind;
+    use serde_json::json;
+    use std::net::TcpStream;
+
+    fn session<'a>(link: &'a mut TcpStream, engine: &'a Memory, peer: &Memory) -> Session<'a, TcpStream> {
+        Session { link, me: engine.id(), peer: peer.id(), engine }
+    }
+
+    /// One exchange between `a`, which opened the connection, and `b`.
+    fn exchange(a: &Memory, b: &Memory) -> (Result<()>, Result<()>) {
+        let (mut near, mut far) = sockets();
+        std::thread::scope(|s| {
+            let second = s.spawn(move || {
+                let Frame::Message(Message::Hello { format, read }) = receive(&mut far)? else { panic!("no hello") };
+                session(&mut far, b, a).run_server(format, read.as_ref())
+            });
+            let first = session(&mut near, a, b).run_client(&mut |_| {});
+            drop(near);
+            (first, second.join().unwrap())
+        })
+    }
+
+    fn notes(of: &Memory, from: usize, to: usize) {
+        for i in from..to {
+            of.write(Kind::Note, &format!("n{i}"), "title", json!(format!("Note {i}")));
+        }
+    }
+
+    #[test]
+    fn a_device_already_being_read_is_not_read_twice() {
+        let (a, b) = (Memory::new(0xa1), Memory::new(0xb1));
+        notes(&a, 0, 3);
+        notes(&b, 3, 5);
+        let reading = Reading::start(a.id(), b.id()).unwrap();
+        assert!(Reading::start(a.id(), b.id()).is_none());
+        let (first, second) = exchange(&a, &b);
+        first.unwrap();
+        second.unwrap();
+        // The other way is another reading.
+        assert_eq!((a.count(), b.count()), (3, 5));
+        drop(reading);
+        let (first, second) = exchange(&b, &a);
+        first.unwrap();
+        second.unwrap();
+        assert_eq!((a.count(), b.count()), (5, 5));
+    }
+
+    #[test]
+    fn a_page_that_does_not_fit_holds_fewer_objects() {
+        let a = Memory::new(0xa2);
+        notes(&a, 0, 600);
+        let read = |frame: Vec<u8>| match frame::read(&mut &frame[..], MAX_FRAME) {
+            Ok(Some(Frame::Message(Message::Page(p)))) => p,
+            other => panic!("{other:?}"),
+        };
+        let whole = read(pack_page(&a, None, MAX_FRAME).unwrap());
+        assert_eq!((whole.objects.len(), whole.left), (500, 100));
+        let size = serde_json::to_vec(&whole).unwrap().len();
+        let part = read(pack_page(&a, None, size / 3).unwrap());
+        assert_eq!((part.objects.len(), part.left), (125, 475));
+        // The next one starts where this one ends.
+        let since = Place { epoch: part.epoch, next: part.next };
+        assert_eq!(read(pack_page(&a, Some(&since), size / 3).unwrap()).objects[0], whole.objects[125]);
+        assert!(pack_page(&a, None, 50).unwrap_err().to_string().contains("too large"));
+    }
+
+    #[test]
+    fn a_question_is_cut_but_never_empty() {
+        let want = |paths: usize| Want { k: Kind::Meeting, u: "m1".into(), p: (0..paths).map(|i| format!("fixes/{i:05}")).collect() };
+        let few = vec![want(10); 30];
+        assert_eq!(first_ones(&few).len(), 30);
+        let many = vec![want(5_000); 30];
+        let asked = first_ones(&many);
+        assert_eq!(asked.len(), 3);
+        assert!(serde_json::to_vec(asked).unwrap().len() <= QUESTION_BYTES);
+        assert_eq!(first_ones(&[want(50_000), want(1)]).len(), 1);
+        assert!(first_ones(&[]).is_empty());
+    }
+
+    #[test]
+    fn versions_whose_messages_differ_say_so_on_both_sides() {
+        let (a, b) = (Memory::new(0xa3), Memory::new(0xb3));
+        let version = |e: anyhow::Error| DirectError::find(&e);
+        for (theirs, newer) in [(FORMAT + 1, true), (FORMAT - 1, false)] {
+            // Said by the one that opened the connection, then by the other.
+            let (mut near, mut far) = sockets();
+            assert_eq!(version(session(&mut far, &b, &a).run_server(theirs, None).unwrap_err()), Some(DirectError::Version { newer }));
+            drop(far);
+            // This one is told the format of the other: its own.
+            assert_eq!(version(receive(&mut near).unwrap_err()), Some(DirectError::Version { newer: false }));
+
+            let (mut near, mut far) = sockets();
+            frame::send(&mut far, &Message::Hello { format: theirs, read: None }).unwrap();
+            assert_eq!(version(session(&mut near, &a, &b).run_client(&mut |_| {}).unwrap_err()), Some(DirectError::Version { newer }));
+        }
+        let refused = |format| DirectError::from(Refused::Format { format });
+        assert_eq!(refused(FORMAT + 1), DirectError::Version { newer: true });
+    }
+
+    #[test]
+    fn what_makes_no_sense_ends_the_exchange() {
+        let b = Memory::new(0xb4);
+        b.attach("n1", "files/x", b"a drawing");
+        for (said, why) in [
+            (Message::Bye, "`bye` was not expected"),
+            (Message::NoFile, "`no_file` was not expected"),
+            (Message::Hello { format: FORMAT, read: None }, "`hello` was not expected"),
+            (Message::File { sha256: "../identity.json".into() }, "something else than its SHA-256"),
+            (Message::File { sha256: "AB".repeat(32) }, "something else than its SHA-256"),
+            (Message::File { sha256: "ab".repeat(31) }, "something else than its SHA-256"),
+        ] {
+            let (mut near, mut far) = sockets();
+            frame::send(&mut near, &said).unwrap();
+            let e = session(&mut far, &b, &Memory::new(0xa4)).run_server(FORMAT, None).unwrap_err();
+            assert!(e.to_string().contains(why), "{e:#}");
+            // The other side hears about it, after the hello.
+            assert!(matches!(receive(&mut near), Ok(Frame::Message(Message::Hello { .. }))));
+            assert_eq!(DirectError::find(&receive(&mut near).unwrap_err()), Some(DirectError::OtherFailed));
+        }
+    }
+}
