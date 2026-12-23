@@ -157,9 +157,13 @@ impl Device {
 
     /// Reads what `other` has.
     pub(super) fn read(&self, other: &Device) {
+        self.try_read(other).unwrap();
+    }
+
+    pub(super) fn try_read(&self, other: &Device) -> anyhow::Result<()> {
         // What is given on the other from now on is later.
         std::thread::sleep(Duration::from_millis(2));
-        pull(&self.engine, other.id, &mut Direct(&other.engine), &mut |_| {}).unwrap();
+        pull(&self.engine, other.id, &mut Direct(&other.engine), &mut |_| {})
     }
 
     /// What the transactions told since the last time.

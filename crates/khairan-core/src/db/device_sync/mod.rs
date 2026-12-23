@@ -57,10 +57,16 @@ use crate::device_sync::stamp::DeviceId;
 use anyhow::Result;
 use objects::{Counters, Mode};
 use rusqlite::{Connection, Transaction, params};
+use std::time::{Duration, Instant};
 
 /// What a device exchanges, raised when a version reads something the ones before it left aside: the
 /// other devices are then read again from the start.
 const FORMAT_LEVEL: i64 = 1;
+
+/// A transaction that kept the database this long is followed by a [`BREATH`].
+const LONG: Duration = Duration::from_millis(10);
+/// Long enough for a thread that waits for the database to wake up and take it.
+const BREATH: Duration = Duration::from_millis(2);
 
 /// The sync was turned off while something was exchanged.
 const OFF: &str = "la synchronisation est arrêtée";
@@ -171,14 +177,21 @@ impl Db {
     }
 
     /// Runs `f` in a transaction, with the counters of the sync, saved after it. `None`: the sync is
-    /// off.
+    /// off. After a long one, whoever waits for the database has it before the next.
     fn with_sync<R>(&self, f: impl FnOnce(&Transaction<'_>, &mut Counters) -> Result<R>) -> Result<Option<R>> {
-        self.try_tx(|t| {
+        let start = Instant::now();
+        let r = self.try_tx(|t| {
             let Some(mut counters) = Counters::load(t)? else { return Ok(None) };
             let r = f(t, &mut counters)?;
             counters.save(t)?;
             Ok(Some(r))
-        })
+        });
+        // The connection's lock goes to whoever asks first: a thread that asks for it again at once would
+        // keep it from all the others for as long as an exchange lasts.
+        if start.elapsed() >= LONG {
+            std::thread::sleep(BREATH);
+        }
+        r
     }
 }
 

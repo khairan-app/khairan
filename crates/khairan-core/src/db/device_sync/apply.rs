@@ -12,6 +12,7 @@ use super::snapshot::{self, Snapshot};
 use super::{devices, folders, links, notes, projects, waits};
 use crate::db::Db;
 use crate::db::privacy::Withdrawn;
+use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::state::{Kind, ObjectState, Side, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
@@ -42,14 +43,18 @@ pub(crate) struct Applied {
 }
 
 impl Applied {
-    fn also(&mut self, other: Applied) {
-        self.withdrawn.extend(other.withdrawn);
-        self.notes.extend(other.notes);
-        self.notes_gone.extend(other.notes_gone);
-        self.projects |= other.projects;
-        self.folders |= other.folders;
-        self.devices |= other.devices;
-        self.released.extend(other.released);
+    /// This, then `later`.
+    fn then(mut self, later: Applied) -> Applied {
+        self.notes.retain(|id| !later.notes_gone.contains(id));
+        self.notes_gone.retain(|id| !later.notes.contains(id));
+        self.withdrawn.extend(later.withdrawn);
+        self.notes.extend(later.notes);
+        self.notes_gone.extend(later.notes_gone);
+        self.projects |= later.projects;
+        self.folders |= later.folders;
+        self.devices |= later.devices;
+        self.released.extend(later.released);
+        self
     }
 
     /// Nothing the interface shows changed.
@@ -142,6 +147,8 @@ pub(super) struct Work<'t> {
     pub content: Option<Content>,
     /// The objects that have just come here: those that waited for them are written again.
     arrived: Vec<(Kind, String)>,
+    /// How many objects could not be written.
+    failed: usize,
 }
 
 impl Db {
@@ -154,7 +161,8 @@ impl Db {
         self.sync_each(&order, lang, done, |w, o| w.receive(o))
     }
 
-    /// Runs `f` on each of `items`, in transactions of about [`SLICE`].
+    /// Runs `f` on each of `items`, in transactions of about [`SLICE`]. One that fails leaves nothing
+    /// behind and does not stop the others: [`LeftOut`] once they are done.
     pub(super) fn sync_each<T>(
         &self,
         items: &[T],
@@ -163,12 +171,13 @@ impl Db {
         mut f: impl FnMut(&mut Work<'_>, &T) -> Result<()>,
     ) -> Result<()> {
         let mut rest = items;
+        let mut left_out = 0;
         while !rest.is_empty() {
-            let (n, applied) = self.sync_work(lang, |w| {
+            let (n, failed) = self.sync_work(lang, done, |w| {
                 let start = Instant::now();
                 let mut n = 0;
                 for item in rest {
-                    f(w, item)?;
+                    w.alone(|w| f(w, item))?;
                     n += 1;
                     if start.elapsed() >= SLICE {
                         break;
@@ -177,24 +186,78 @@ impl Db {
                 Ok(n)
             })?;
             rest = &rest[n..];
-            done(applied);
+            left_out += failed;
         }
-        Ok(())
+        if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
     }
 
     /// Runs `f` on what is received, in a transaction, then writes again what waited for what arrived.
-    pub(super) fn sync_work<R>(&self, lang: &str, f: impl FnOnce(&mut Work<'_>) -> Result<R>) -> Result<(R, Applied)> {
-        self.with_sync(|t, counters| {
-            let mut w = Work { t, counters, lang, out: Applied::default(), content: None, arrived: Vec::new() };
-            let r = f(&mut w)?;
-            w.wake()?;
-            Ok((r, w.out))
-        })?
-        .context(super::OFF)
+    /// `done` gets what that did, once it is committed. With how many objects could not be written.
+    pub(super) fn sync_work<R>(
+        &self,
+        lang: &str,
+        done: &mut dyn FnMut(Applied),
+        f: impl FnOnce(&mut Work<'_>) -> Result<R>,
+    ) -> Result<(R, usize)> {
+        let (r, out, failed) = self
+            .with_sync(|t, counters| {
+                let mut w = Work { t, counters, lang, out: Applied::default(), content: None, arrived: Vec::new(), failed: 0 };
+                let r = f(&mut w)?;
+                w.wake()?;
+                Ok((r, w.out, w.failed))
+            })?
+            .context(super::OFF)?;
+        done(out);
+        Ok((r, failed))
     }
 }
 
+/// Whether `e` says that nothing can be written any more, whatever the object.
+fn stops_all(e: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode as Code;
+    let code = e.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
+    code.is_some_and(|code| {
+        matches!(
+            code,
+            Code::DiskFull
+                | Code::SystemIoFailure
+                | Code::DatabaseCorrupt
+                | Code::NotADatabase
+                | Code::ReadOnly
+                | Code::CannotOpen
+                | Code::DatabaseBusy
+                | Code::DatabaseLocked
+                | Code::OutOfMemory
+                | Code::OperationInterrupted
+        )
+    })
+}
+
 impl Work<'_> {
+    /// Runs `f` on one object. When it fails nothing of it stays, the others may go on, and it is counted
+    /// ([`Work::failed`]). Whether it went well.
+    pub(super) fn alone(&mut self, f: impl FnOnce(&mut Self) -> Result<()>) -> Result<bool> {
+        self.t.prepare_cached("SAVEPOINT sync_object")?.execute([])?;
+        let (said, arrived) = (std::mem::take(&mut self.out), self.arrived.len());
+        let went_well = match f(self) {
+            Ok(()) => {
+                self.out = said.then(std::mem::take(&mut self.out));
+                true
+            }
+            // SQLite may have given the whole transaction up: there is nothing to go back to.
+            Err(e) if stops_all(&e) || self.t.execute_batch("ROLLBACK TO sync_object").is_err() => return Err(e),
+            Err(e) => {
+                tracing::error!("sync: something received could not be saved: {e:#}");
+                self.failed += 1;
+                self.arrived.truncate(arrived);
+                self.out = said;
+                false
+            }
+        };
+        self.t.prepare_cached("RELEASE sync_object")?.execute([])?;
+        Ok(went_well)
+    }
+
     /// Merges `o` and writes what it changes.
     fn receive(&mut self, o: &Object) -> Result<()> {
         // Nothing to give any more there (locked since).
@@ -451,7 +514,7 @@ impl Work<'_> {
             }
             self.out.notes.insert(id);
         }
-        self.out.also(said);
+        self.out = said.then(std::mem::take(&mut self.out));
         Ok(())
     }
 
@@ -459,7 +522,7 @@ impl Work<'_> {
     fn wake(&mut self) -> Result<()> {
         while let Some((kind, uid)) = self.arrived.pop() {
             for (kind, uid) in waits::take(self.t, kind.as_str(), &uid)? {
-                self.retry(kind, &uid)?;
+                self.alone(|w| w.retry(kind, &uid))?;
             }
         }
         Ok(())

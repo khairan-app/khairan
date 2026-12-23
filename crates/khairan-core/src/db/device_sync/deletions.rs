@@ -9,6 +9,7 @@ use crate::db::links::MEMO_CONFIDENTIAL;
 use crate::db::memo_files::shas_of_memo;
 use crate::db::memo_folders::depth;
 use crate::db::privacy::{Withdrawn, conclude, memo_has_text, memos_withdrawn, remove_project};
+use crate::device_sync::exchange::{LeftOut, also_left_out};
 use crate::device_sync::state::Kind;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
@@ -52,14 +53,11 @@ impl Db {
     /// deleted goes, or waits for the user's answer. The first reading of the group is over.
     pub(crate) fn sync_finish(&self, lang: &str, done: &mut dyn FnMut(Applied)) -> Result<()> {
         let waiting = self.sync_named("pending = 1 AND dying = 0 AND kind <> 'meeting'")?;
-        self.sync_each(
-            &waiting,
-            lang,
-            done,
-            |w, (kind, uid)| {
-                if files::waits_for_contents_alone(w.t, *kind, uid)? { Ok(()) } else { w.retry(*kind, uid) }
-            },
-        )?;
+        let mut left_out = 0;
+        let tried = self.sync_each(&waiting, lang, done, |w, (kind, uid)| {
+            if files::waits_for_contents_alone(w.t, *kind, uid)? { Ok(()) } else { w.retry(*kind, uid) }
+        });
+        also_left_out(&mut left_out, tried)?;
         let ask = self
             .with_sync(|t, counters| {
                 let (gone, all) = notes_to_go(t)?;
@@ -70,7 +68,10 @@ impl Db {
                 Ok(ask)
             })?
             .context(OFF)?;
-        if ask { Ok(()) } else { self.sync_delete(lang, done) }
+        if !ask {
+            also_left_out(&mut left_out, self.sync_delete(lang, done))?;
+        }
+        if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
     }
 
     /// The deletions that wait for the user's answer.
