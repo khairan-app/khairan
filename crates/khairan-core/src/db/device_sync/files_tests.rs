@@ -3,7 +3,7 @@
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memo_files::NewMemoFile;
-use crate::device_sync::exchange::Engine;
+use crate::device_sync::exchange::{Engine, LeftOut};
 use crate::device_sync::memory::sha256;
 use std::path::PathBuf;
 
@@ -118,6 +118,29 @@ fn a_content_the_device_lost_is_asked_of_another_one() {
     c.read_by(&b);
     assert_eq!(attached(&b), [format!("Plans plan.png {}", &sha[..8])]);
     assert!(b.engine.wanted_files(10).unwrap().is_empty());
+}
+
+#[test]
+fn a_damaged_attachment_is_as_if_it_was_not_there() {
+    let content = |i: usize| [PNG, &[b'0' + u8::try_from(i).unwrap()]].concat();
+    let a = Apart::new(move || {
+        let d = Device::first(1);
+        let n = note(&d, "Plans", "Une ligne");
+        for i in 0..3 {
+            attach(&d, n, &format!("plan{i}.png"), &content(i));
+        }
+        std::fs::write(stored(&sha256(&content(1))), PNG).unwrap();
+        d
+    });
+    let b = Device::joining(2);
+    a.read_by(&b);
+    // The others came, and this one is still wanted: another device may have it whole.
+    let wanted = b.engine.wanted_files(10).unwrap();
+    assert_eq!((attached(&b).len(), wanted.len(), wanted[0].sha256.clone()), (2, 1, sha256(&content(1))));
+    // Sent by a device that did not look, it is refused, and counted as what could not be saved.
+    let e = b.engine.store_file(&wanted[0].sha256, PNG).unwrap_err();
+    assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
+    assert!(!stored(&wanted[0].sha256).exists());
 }
 
 #[test]

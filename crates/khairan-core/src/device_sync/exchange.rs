@@ -77,11 +77,12 @@ pub(crate) trait Engine: Send + Sync {
     /// The content of an attachment, when an object that may leave names it.
     fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>>;
 
-    /// Stores a content received. Refused when it is not the one `sha256` names.
+    /// Stores a content received.
     ///
     /// # Errors
     ///
-    /// [`LeftOut`] when a note that names it could not be written.
+    /// [`LeftOut`] when it is not the one `sha256` names, or when a note that names it could not be
+    /// written.
     fn store_file(&self, sha256: &str, content: &[u8]) -> Result<()>;
 }
 
@@ -254,6 +255,37 @@ mod tests {
         b.refuse(None);
         assert_eq!(read(&a, &b).last(), Some(&Progress { done: 700, total: 700 }));
         assert_eq!((b.count(), a.asked()), (1_200, 1_202));
+    }
+
+    #[test]
+    fn an_attachment_that_is_not_the_one_asked_for_holds_nothing_back() {
+        /// Gives something else in the place of one.
+        struct Wrong<'a>(Direct<'a>, String);
+        impl Remote for Wrong<'_> {
+            fn changes(&mut self, since: Option<&Place>) -> Result<Page> {
+                self.0.changes(since)
+            }
+            fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>> {
+                self.0.values(wants)
+            }
+            fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>> {
+                if *sha256 == self.1 { Ok(Some(b"something else".to_vec())) } else { self.0.file(sha256) }
+            }
+        }
+        let (a, b) = (Memory::new(1), Memory::new(2));
+        let shas = ["one", "two", "three"].map(|name| a.attach("n1", &format!("files/{name}"), name.as_bytes()));
+        for sha in &shas {
+            let e = pull(&b, a.id(), &mut Wrong(Direct(&a), sha.clone()), &mut |_| {}).unwrap_err();
+            assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
+            assert_eq!(b.wanted_files(10).unwrap().iter().map(|f| &f.sha256).collect::<Vec<_>>(), [sha]);
+            for sha in &shas {
+                b.forget_file(sha);
+            }
+        }
+        // Read to its end all the same: nothing but the attachments is asked for again.
+        assert_eq!(b.read_so_far(a.id()).unwrap(), Some(a.place().unwrap()));
+        assert_eq!(read(&a, &b).last().map(|p| p.done), Some(3));
+        assert!(b.wanted_files(10).unwrap().is_empty());
     }
 
     #[test]
