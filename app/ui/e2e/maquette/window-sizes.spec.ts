@@ -347,9 +347,25 @@ const SETTINGS: Record<string, string> = {
   updates: 'input.switch',
   profile: 'button.choice',
   import: 'textarea.input',
-  'notes-sync': '.inner button.btn',
+  'notes-sync': '[data-memo-sync-link] button.btn',
   help: '.inner .links a',
 };
+
+/** « Synchronisation » with all it can hold at once, and names too long for one line. */
+async function fillSync(page: Page) {
+  const device = { type: 'computer', state: 'never', via: null, last_at: null, error: null };
+  const status = {
+    direct: { on: true, port: 47810, addresses: [{ kind: 'wifi', value: '192.168.1.24' }, { kind: 'tailscale', value: '100.101.102.103' }], error: null },
+    devices: [
+      { ...device, id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'up_to_date', via: 'tailscale' },
+      { ...device, id: 'atelier', name: 'Ordinateur portable de Camille, celui de l’atelier du deuxième étage, près de la fenêtre' },
+    ],
+    space: { service: 'google_drive', dir: '/home/demo/Google Drive/Mon Drive/Documents de la maison/Archives de Camille/Synchronisation', state: 'missing', last_at: null, error: null },
+    progress: { done: 340, total: 1200 },
+    held: { notes: 25, meetings: 3 },
+  };
+  await page.evaluate((s) => (window as unknown as { __stenoMock: { setDeviceSync(s: unknown): void } }).__stenoMock.setDeviceSync(s), status);
+}
 
 const SCREENS: Screen[] = [
   { name: 'home', route: '/today', loaded: (p) => inContent(p, 'input.tick') },
@@ -422,6 +438,32 @@ const SCREENS: Screen[] = [
     // The wake word is checked a moment after its section shows.
     loaded: (p) => inContent(p, `.sbody ${control}`, ...(section === 'voice' ? ['.sbody .checks p'] : [])),
   })),
+  {
+    name: 'settings, sync with everything on',
+    route: '/settings?section=notes-sync',
+    loaded: (p) => inContent(p, '[data-sync-notice="held"] button', '[data-sync-notice="progress"] progress', '[data-device] button', '#sync-space .acts button', '[data-memo-sync-link]'),
+    act: fillSync,
+  },
+  {
+    name: 'settings, the code that links another computer',
+    route: '/settings?section=notes-sync',
+    loaded: (p) => inContent(p, '[data-sync-code] .tnum', '[data-memo-sync-link]'),
+    act: async (p) => {
+      await fillSync(p);
+      await content(p).locator('[data-open="code"]').click();
+    },
+  },
+  {
+    name: 'settings, the code of another computer refused',
+    route: '/settings?section=notes-sync',
+    loaded: (p) => inContent(p, '[data-sync-join] [role="alert"]', '[data-memo-sync-link]'),
+    act: async (p) => {
+      await fillSync(p);
+      await content(p).locator('[data-open="join"]').click();
+      await content(p).locator('#sync-join-code').fill('bonjour');
+      await content(p).locator('[data-sync-join] button[type="submit"]').click();
+    },
+  },
   // The menus, once opened: nothing of them is cut or covered.
   {
     name: 'meetings with two selected',
