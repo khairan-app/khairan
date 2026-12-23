@@ -124,8 +124,8 @@
     <button class="btn sm icon primary" onclick={toggle} disabled={!src} aria-label={playing ? t('Pause') : t('Lecture')} title={playing ? t('Pause') : t('Lecture')}>
       <Icon name={playing ? 'pause' : 'play'} size={14} />
     </button>
-    <button class="btn sm ghost" onclick={() => skip(-5)} disabled={!src} title={t('Reculer de 5 secondes')}>−5 s</button>
-    <button class="btn sm ghost" onclick={() => skip(5)} disabled={!src} title={t('Avancer de 5 secondes')}>+5 s</button>
+    <button class="btn sm ghost step" onclick={() => skip(-5)} disabled={!src} title={t('Reculer de 5 secondes')}>−5 s</button>
+    <button class="btn sm ghost step" onclick={() => skip(5)} disabled={!src} title={t('Avancer de 5 secondes')}>+5 s</button>
     <span class="tnum small time">{clockTime(current)} / {clockTime(audio.duration_s)}</span>
     <select class="speed" bind:value={speed} aria-label={t('Vitesse de lecture')}>
       {#each SPEEDS as s (s)}<option value={s}>{new Intl.NumberFormat(i18n.lang === 'en' ? 'en' : 'fr').format(s)}×</option>{/each}
@@ -134,7 +134,8 @@
       {#if failed}{t('Lecture impossible.')}{:else}{t('Cliquez une phrase pour l’écouter.')}{/if}
     </span>
     <span class="small muted tnum" title={t('Place occupée sur le disque')}><Icon name="speaker" size={13} /> {audioSize(audio.bytes, i18n.lang)}</span>
-    <button class="btn sm ghost" onclick={remove}><Icon name="trash" size={13} />{t('Supprimer l’audio')}</button>
+    <!-- A narrow bar shows the trash alone, so that the controls stay on one line (#1252). -->
+    <button class="btn sm ghost delete" onclick={remove} aria-label={t('Supprimer l’audio')} title={t('Supprimer l’audio')}><Icon name="trash" size={13} /><span>{t('Supprimer l’audio')}</span></button>
   </div>
 {:else if audio.state === 'on'}
   <p class="audiobar small muted"><Icon name="speaker" size={13} /> {t('Audio en cours de conservation…')}</p>
@@ -147,11 +148,19 @@
 {/if}
 
 <style>
-  .audiobar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; color: var(--text-2); }
+  .audiobar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; color: var(--text-2); }
   .audiobar :global(.icon) { flex: none; }
-  .player { padding: 8px 10px; border-radius: var(--radius); background: var(--surface-2); }
+  .player { gap: 4px 6px; padding: 6px 10px; border-radius: var(--radius); background: var(--surface-2); container: player / inline-size; }
   .time { min-width: 92px; }
   .speed { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; font-size: var(--fs-meta); height: 26px; padding: 0 4px; }
-  .hint { min-width: 120px; }
+  /* Two tight lines of text are no taller than a button: the bar stays one line high. */
+  .hint { flex: 1 1 100px; min-width: 100px; line-height: 1.2; }
+  .delete { min-width: 28px; }
+  /* Room for the hint in two lines, with wider fonts too (Linux) and a recording of over an hour. */
+  @container player (max-width: 679px) {
+    .delete span { display: none; }
+    .step, .delete { padding-inline: 6px; }
+    .time { min-width: 0; }
+  }
   p.audiobar { gap: 6px; }
 </style>

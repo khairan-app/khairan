@@ -386,15 +386,17 @@
           {#if detail.report?.correlated}<span class="badge accent"><Icon name="link2" size={11} /> {t('Corrélée')}</span>{/if}
         </div>
         {#if m.status !== 'planned'}
-          <div class="row tagsrow"><Icon name="tag" size={13} /><MeetingTags meetingId={m.id} tags={detail.tags ?? []} /></div>
-          {#if detail.people?.length}
-            <div class="row peoplerow">
-              <Icon name="users" size={13} />
-              <ul class="people" aria-label={t('Participants')}>
-                {#each detail.people as p (p.key)}<li><a href={personHref(p.key)} title={t('Réunions, actions et décisions de {name}', { name: p.name })}>{p.name}</a></li>{/each}
-              </ul>
-            </div>
-          {/if}
+          <div class="row labels">
+            <div class="row tagsrow"><Icon name="tag" size={13} /><MeetingTags meetingId={m.id} tags={detail.tags ?? []} /></div>
+            {#if detail.people?.length}
+              <div class="row peoplerow">
+                <Icon name="users" size={13} />
+                <ul class="people" aria-label={t('Participants')}>
+                  {#each detail.people as p (p.key)}<li><a href={personHref(p.key)} title={t('Réunions, actions et décisions de {name}', { name: p.name })}>{p.name}</a></li>{/each}
+                </ul>
+              </div>
+            {/if}
+          </div>
         {/if}
         {#if audio}<MeetingAudioBar meeting={m} {audio} changed={setAudio} />{/if}
         {#if update}
@@ -468,7 +470,7 @@
      enough, over it otherwise (`TranscriptPanel`, by the same container query). */
   .detail { position: relative; display: flex; height: 100%; min-height: 0; container: meeting / inline-size; }
   .doc { flex: 1; min-width: 0; min-height: 0; }
-  .dhead { padding: 24px 32px 20px; border-bottom: 1px solid var(--line); }
+  .dhead { padding: 16px 32px 12px; border-bottom: 1px solid var(--line); }
   .titlerow { align-items: flex-start; flex-wrap: wrap; }
   /* Under this width the title takes its line, the buttons the next one, and they wrap in turn:
      at the window's minimum size the meeting is read in a panel narrower than all of them (#1315). */
@@ -477,12 +479,15 @@
   .btn.on { color: var(--warn); background: var(--warn-soft); }
   .tgl { gap: 6px; margin-right: 4px; color: var(--text-2); }
   .tgl[aria-expanded='true'] { color: var(--accent-text); background: var(--accent-soft); }
-  .tagsrow { gap: 6px; margin-top: 6px; color: var(--text-2); align-items: center; }
-  .peoplerow { gap: 6px; margin-top: 6px; color: var(--text-2); align-items: center; }
+  /* Tags and participants share a line when they fit (#1252). */
+  .labels { flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 4px; color: var(--text-2); }
+  .tagsrow, .peoplerow { gap: 6px; min-width: 0; align-items: center; }
   .people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: var(--fs-meta); }
   .people a { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); text-decoration: none; }
   .people a:hover { background: var(--accent-soft); color: var(--accent-text); }
-  .meta { gap: 6px 14px; margin-top: 8px; color: var(--text-2); font-size: 12.5px; }
+  .meta { gap: 4px 14px; margin-top: 6px; color: var(--text-2); font-size: 12.5px; }
+  .meta .btn.sm { height: 24px; }
+  .meta .btn.sm.icon { width: 24px; }
   .imported { display: flex; align-items: center; gap: 6px; margin-top: 4px; overflow-wrap: anywhere; }
   .imported :global(.icon) { color: var(--text-3); flex: none; }
   .update { gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border-radius: var(--radius); background: var(--accent-soft); }
