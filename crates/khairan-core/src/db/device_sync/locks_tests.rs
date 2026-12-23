@@ -161,3 +161,112 @@ fn a_lock_put_while_another_device_reads_and_taken_off_at_once_loses_nothing() {
     b.read(&a);
     assert_eq!(text_of(&b, b.same(&a, Kind::Note, n)).1, "Quatre pages");
 }
+
+#[test]
+fn the_folders_of_a_confidential_project_stay_here_when_it_is_deleted() {
+    let (a, b) = pair();
+    let p = project(&a, "Hublot", "Caché");
+    lock_project(&a, p, true);
+    let top = a.create_memo_folder("Rachat de Brindille", None, Some(p)).unwrap();
+    let sub = a.create_memo_folder("Offres", Some(top), Some(p)).unwrap();
+    a.create_memo_folder("Avocats", None, Some(p)).unwrap();
+    let hidden = note_in(&a, "Offre", "Le prix proposé", Some(p), Some(sub));
+    ignore(a.delete_project(p, false).unwrap());
+    sync(&a, &b);
+    assert_eq!((folders(&a).len(), folders(&b).len(), count(&b, "memos")), (3, 0, 0));
+    a.rename_memo_folder(sub, "Offres reçues").unwrap();
+    // Neither an empty note nor one in the trash says anything of them.
+    note_in(&a, "", "", None, Some(sub));
+    let thrown = note_in(&a, "Brouillon", "Une ligne", None, Some(sub));
+    ignore(a.trash_memo(thrown).unwrap());
+    sync(&a, &b);
+    assert_eq!(count(&b, "memo_folders"), 0);
+
+    // A note that may be told is in one: it is told with those it is in, and not the third.
+    let n = note_in(&a, "Compte rendu", "Une ligne", None, Some(sub));
+    sync(&a, &b);
+    assert_eq!(folders(&b), ["Offres reçues", "Rachat de Brindille"]);
+    let place = b.memo(b.same(&a, Kind::Note, n)).unwrap().unwrap().folder_id.unwrap();
+    assert_eq!(folder(&b, place), ("Offres reçues".into(), Some(b.same(&a, Kind::Folder, top))));
+    assert_eq!((b.find(Kind::Note, &a.uid(Kind::Note, hidden)), count(&b, "sync_waits")), (None, 0));
+}
+
+#[test]
+fn a_folder_that_leaves_a_confidential_project_stays_here_as_its_notes_do() {
+    let (a, b) = pair();
+    let (p, q) = (project(&a, "Hublot", "Caché"), project(&a, "Cygne", "Public"));
+    lock_project(&a, p, true);
+    let moved = a.create_memo_folder("Rachat de Brindille", None, Some(p)).unwrap();
+    let n = note_in(&a, "Offre", "Le prix proposé", Some(p), Some(moved));
+    ignore(a.move_memo_folder(moved, None, Some(q), None).unwrap());
+    sync(&a, &b);
+    assert_eq!((count(&b, "memo_folders"), titles(&b).len()), (0, 0));
+    // The user makes the note public there.
+    lock(&a, n, false);
+    sync(&a, &b);
+    assert_eq!((folders(&b), titles(&b)), (vec!["Rachat de Brindille".to_string()], vec!["Offre".to_string()]));
+
+    // A folder with a public note goes into one that is not told.
+    let secret = project(&a, "Brindille", "Caché");
+    lock_project(&a, secret, true);
+    let dark = a.create_memo_folder("Juridique", None, Some(secret)).unwrap();
+    ignore(a.delete_project(secret, false).unwrap());
+    let open = a.create_memo_folder("Lectures", None, None).unwrap();
+    note_in(&a, "Un livre", "Une ligne", None, Some(open));
+    sync(&a, &b);
+    assert!(!folders(&b).contains(&"Juridique".to_string()));
+    ignore(a.move_memo_folder(open, Some(dark), None, None).unwrap());
+    sync(&a, &b);
+    assert_eq!(folder(&b, b.same(&a, Kind::Folder, open)).1, b.find(Kind::Folder, &a.uid(Kind::Folder, dark)));
+    assert!(folders(&b).contains(&"Juridique".to_string()));
+}
+
+#[test]
+fn a_folder_named_under_a_lock_stays_here_when_another_device_deletes_its_project() {
+    let (a, b) = pair();
+    let p = project(&a, "Hublot", "Public");
+    let f = a.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+    sync(&a, &b);
+    let (q, g) = (b.same(&a, Kind::Project, p), b.same(&a, Kind::Folder, f));
+    lock_project(&b, q, true);
+    b.rename_memo_folder(g, "Rachat de Brindille").unwrap();
+    b.create_memo_folder("Avocats", None, Some(q)).unwrap();
+    sync(&a, &b);
+    ignore(a.delete_project(p, false).unwrap());
+    sync(&a, &b);
+    assert_eq!((count(&b, "projects"), folders(&a)), (0, vec!["Ateliers".to_string()]));
+    // What the other device puts in it does not open it here: only the user of this one does.
+    let n = note_in(&a, "Point", "Une ligne", None, Some(f));
+    sync(&a, &b);
+    assert_eq!((folders(&a), folders(&b)), (vec!["Ateliers".to_string()], vec!["Avocats".to_string(), "Rachat de Brindille".to_string()]));
+    write(&b, b.same(&a, Kind::Note, n), "Deux lignes");
+    sync(&a, &b);
+    assert_eq!(folders(&a), ["Rachat de Brindille"]);
+}
+
+#[test]
+fn the_folders_a_confidential_project_left_before_the_sync_existed_stay_here() {
+    use rusqlite_migration::{M, Migrations};
+    let all = crate::db::MIGRATIONS;
+    let last = all.iter().position(|sql| sql.contains("CREATE TABLE sync_state")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("khairan.db");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    Migrations::new(all[..last].iter().map(|sql| M::up(sql)).collect()).to_latest(&mut conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO projects (id, name, created_at, confidential) VALUES (1, 'Hublot', '2026-12-01T10:00:00+01:00', 1);
+         INSERT INTO memo_folders (id, parent_id, project_id, name, position, created_at) VALUES
+           (1, NULL, NULL, 'Rachat', 0, '2026-12-01T10:00:00+01:00'), (2, 1, NULL, 'Offres', 0, '2026-12-01T10:00:00+01:00'),
+           (3, NULL, NULL, 'Lectures', 1, '2026-12-01T10:00:00+01:00'), (4, 3, NULL, 'Mixte', 0, '2026-12-01T10:00:00+01:00'),
+           (5, NULL, NULL, 'Vide', 2, '2026-12-01T10:00:00+01:00'), (6, NULL, 1, 'Du projet', 0, '2026-12-01T10:00:00+01:00');
+         INSERT INTO memos (title, created_at, updated_at, folder_id, confidential, deleted_at) VALUES
+           ('Offre', '2026-12-01T10:00:00+01:00', '2026-12-01T10:00:00+01:00', 2, 1, NULL),
+           ('Jetée', '2026-12-01T10:00:00+01:00', '2026-12-01T10:00:00+01:00', 2, 0, '2026-12-02T10:00:00+01:00'),
+           ('Un livre', '2026-12-01T10:00:00+01:00', '2026-12-01T10:00:00+01:00', 4, 0, NULL),
+           ('Caché', '2026-12-01T10:00:00+01:00', '2026-12-01T10:00:00+01:00', 4, 1, NULL);",
+    )
+    .unwrap();
+    drop(conn);
+    let db = Db::open(&path).unwrap();
+    assert_eq!(column(&db, "SELECT name FROM memo_folders WHERE private <> 0 ORDER BY id"), ["Rachat", "Offres"]);
+}

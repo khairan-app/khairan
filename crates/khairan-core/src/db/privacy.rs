@@ -638,7 +638,7 @@ pub(super) fn project_locked(t: &Transaction<'_>, id: i64, w: &mut Withdrawn) ->
 
 /// Deletes a project and its documents: see [`Db::delete_project_with`]. Ends with [`conclude`].
 pub(super) fn remove_project(t: &Transaction<'_>, id: i64, delete_meetings: bool, trash: bool, w: &mut Withdrawn) -> Result<Vec<String>> {
-    project_flags(t, id)?.context("projet introuvable")?;
+    let (secret, _) = project_flags(t, id)?.context("projet introuvable")?;
     let live = t.query_row("SELECT EXISTS (SELECT 1 FROM meetings WHERE project_id=?1 AND status='live')", [id], |r| r.get(0))?;
     if delete_meetings && live {
         bail!("une réunion du projet est en cours");
@@ -660,8 +660,11 @@ pub(super) fn remove_project(t: &Transaction<'_>, id: i64, delete_meetings: bool
     }
     // Its notes leave it (`ON DELETE SET NULL`): a change of their project, as a move is.
     // Its folders go with them to « No project » (`ON DELETE SET NULL` too, #1221), where
-    // the notes keep their folder.
+    // the notes keep their folder. Those of a confidential project stay on this computer, as its notes do.
     t.execute("UPDATE memos SET revision=revision+1 WHERE project_id=?1", [id])?;
+    if secret {
+        t.execute("UPDATE memo_folders SET private=1 WHERE project_id=?1", [id])?;
+    }
     t.execute("DELETE FROM projects WHERE id=?1", [id])?;
     w.projects.push(id);
     Ok(ids)

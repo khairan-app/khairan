@@ -313,7 +313,7 @@ impl Work<'_> {
     /// Takes the row `id` into what is known of the object.
     fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
         unmark(self.t, met.known.kind, id)?;
-        if let Some(now) = snapshot::read(self.t, met.known.kind, id, &met.known.uid)? {
+        if let Some(now) = capture::written_here(self.t, met.known.kind, id, &met.known.uid)? {
             met.news |= take_in(self.counters, &mut met.known, id, &now, since);
         }
         Ok(())
