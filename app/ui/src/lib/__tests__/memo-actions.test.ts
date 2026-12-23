@@ -91,6 +91,12 @@ describe('renameMemo', () => {
     return update;
   }
 
+  it('shows, once emptied, what the lists will name the note', async () => {
+    const done = renameMemo(memo());
+    expect(dialogs.current?.input?.placeholder).toBe('Préparer la démo');
+    answer(false);
+    await done;
+  });
   it('saves the title only', async () => {
     expect(await rename(memo(), 'Atelier Nova')).toHaveBeenCalledExactlyOnceWith(1, { title: 'Atelier Nova' });
   });

@@ -66,6 +66,21 @@ test('narrow window: a click in the content closes the overlay', async ({ page }
   await overlayClosed(page);
 });
 
+test('narrow window: a right-click on a folder keeps the overlay open under its menu', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 560 });
+  await page.goto('/#/notes');
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await overlayOpen(page);
+  const root = nav(page).getByRole('treeitem', { name: /Sans projet/ });
+  await root.click({ button: 'right' });
+  await expect(page.locator('[data-context-menu]')).toBeVisible();
+  await overlayOpen(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-context-menu]')).toBeHidden();
+  await overlayOpen(page);
+  await expect(root).toBeFocused();
+});
+
 test('narrow window: Tab out of the overlay closes it, and the focus is not hidden under it', async ({ page }) => {
   await open(page, '/meetings');
   await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();

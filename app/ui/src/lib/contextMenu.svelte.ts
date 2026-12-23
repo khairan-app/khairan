@@ -1,6 +1,7 @@
 // The right-click menu: one for the whole window, shown by `ContextMenu.svelte`. A row builds its
 // entries when it is right-clicked, never before: lists hold thousands of rows.
 import type { MenuItem } from './components/Menu.svelte';
+import { t } from './i18n.svelte';
 
 export type ContextMenuState = {
   items: MenuItem[];
@@ -41,3 +42,9 @@ export function closeContextMenu(refocus = false): void {
   if (refocus && was.opener?.isConnected) was.opener.focus({ preventScroll: true });
   contextMenu.current = null;
 }
+
+/** Whether the row is checked in its list, and what checks or unchecks it. */
+export type RowSelect = { selected: boolean; toggle: () => void };
+
+/** « Sélectionner », in the menus of the lists whose rows can be checked. */
+export const selectItem = (s: RowSelect): MenuItem => ({ label: s.selected ? t('Désélectionner') : t('Sélectionner'), icon: 'checkcircle', action: s.toggle });

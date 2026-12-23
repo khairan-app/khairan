@@ -3,6 +3,7 @@
 import { api } from './api';
 import { attachToPlannedMeeting } from './attachToMeeting';
 import type { MenuItem } from './components/Menu.svelte';
+import { selectItem, type RowSelect } from './contextMenu.svelte';
 import { i18n, t } from './i18n.svelte';
 import { announceMemoDeletion } from './memoDeletion';
 import { folderKey, placeOf, placeOptions, rootKey } from './memoFolders';
@@ -13,19 +14,14 @@ import { navigate, router } from './router.svelte';
 import type { MemoSummary } from './types';
 import { promptDialog, selectDialog, toastError } from './ui.svelte';
 
-/** Whether the row is checked in its list, and what checks or unchecks it. */
-export type RowSelect = { selected: boolean; toggle: () => void };
-
-/** « Sélectionner », in the menus of the lists whose rows can be checked. */
-export const selectItem = (s: RowSelect): MenuItem => ({ label: s.selected ? t('Désélectionner') : t('Sélectionner'), icon: 'checkcircle', action: s.toggle });
-
 /** Asks for a new title. An empty one is a choice: the lists then show the note's first line. */
 export async function renameMemo(m: MemoSummary): Promise<void> {
   const title = await promptDialog({
     title: t('Renommer la note'),
     label: t('Titre de la note'),
     value: m.title,
-    placeholder: memoListLabel(m, i18n.lang),
+    // What the lists will name it once its title is emptied, not the title it has.
+    placeholder: memoListLabel({ ...m, title: '' }, i18n.lang),
     confirm: t('Renommer'),
   });
   if (title === null || title.trim() === m.title.trim()) return;

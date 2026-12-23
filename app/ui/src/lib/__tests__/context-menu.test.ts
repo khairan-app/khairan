@@ -126,6 +126,15 @@ describe('ContextMenu', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it('closes on Tab from the row, whose list the user goes on in', async () => {
+    await rightClick();
+    key('ArrowDown');
+    key('Tab');
+    await settle();
+    expect(menus()).toHaveLength(0);
+    expect(document.activeElement).toBe(row);
+  });
+
   it.each<[string, () => void]>([
     ['a press elsewhere', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
     [

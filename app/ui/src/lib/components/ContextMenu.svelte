@@ -50,9 +50,10 @@
 
 {#key contextMenu.current}
   {#if contextMenu.current}
+    <!-- Always back to the row, Tab included: the menu is at the end of the page, far from the list. -->
     <!-- svelte-ignore a11y_no_static_element_interactions (only keeps the system's menu off this one) -->
     <div class="ctx" bind:this={host} style:left="{left}px" style:top="{top}px" oncontextmenu={(e) => e.preventDefault()} data-context-menu>
-      <MenuList bind:this={list} items={contextMenu.current.items} label={contextMenu.current.label} onclose={closeContextMenu} />
+      <MenuList bind:this={list} items={contextMenu.current.items} label={contextMenu.current.label} onclose={() => closeContextMenu(true)} />
     </div>
   {/if}
 {/key}
