@@ -373,8 +373,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   ordinateur seulement, même si la fenêtre se ferme ou si Khairan redémarre, jusqu'à ce qu'Entrée en
   fasse une note ; Échap l'efface, et « Rétablir le brouillon » dans le message qui s'affiche le
   ramène. Un brouillon n'est pas encore une note : il n'a pas d'interrupteur « Confidentielle ».
+  Tant qu'il n'y a ni note ni réunion, une carte dit par où commencer (écrire une note,
+  écouter une réunion, en importer une, afficher votre calendrier), jusqu'à ce que vous la masquiez ;
+  les actions ouvertes et les notes récentes n'apparaissent que lorsqu'il y en a.
   Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et
-  ne demande pas l'accès au calendrier. Réduire la barre latérale (⌘\, Ctrl+\ sous Linux et
+  ne demande l'accès au calendrier que si vous cliquez sur le bouton de cette carte. Réduire la barre latérale (⌘\, Ctrl+\ sous Linux et
   Windows, ou le bouton) laisse un étroit rail d’icônes (recherche, nouvelle note, sections,
   écoute) au lieu de la masquer.
 - **Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après
