@@ -431,8 +431,10 @@
   .doc { flex: 1; min-width: 0; min-height: 0; }
   .dhead { padding: 24px 32px 20px; border-bottom: 1px solid var(--line); }
   .titlerow { align-items: flex-start; flex-wrap: wrap; }
-  .titlerow h1 { padding-top: 1px; }
-  .tools { gap: 2px; color: var(--text-2); }
+  /* Under this width the title takes its line, the buttons the next one, and they wrap in turn:
+     at the window's minimum size the meeting is read in a panel narrower than all of them (#1315). */
+  .titlerow h1 { padding-top: 1px; flex-basis: 150px; overflow-wrap: anywhere; }
+  .tools { flex-wrap: wrap; gap: 6px 2px; color: var(--text-2); }
   .btn.on { color: var(--warn); background: var(--warn-soft); }
   .tgl { gap: 6px; margin-right: 4px; color: var(--text-2); }
   .tgl[aria-expanded='true'] { color: var(--accent-text); background: var(--accent-soft); }
