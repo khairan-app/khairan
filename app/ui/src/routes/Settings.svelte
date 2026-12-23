@@ -22,6 +22,7 @@
   import UpdatesSection from './settings/UpdatesSection.svelte';
   import ImportSection from './settings/ImportSection.svelte';
   import NotesSyncSection from './settings/NotesSyncSection.svelte';
+  import HelpSection from './settings/HelpSection.svelte';
   import { version } from '../../package.json';
   const SITE = 'https://khairan.app';
   import { t } from '../lib/i18n.svelte';
@@ -39,7 +40,7 @@
   const section = $derived(SETTINGS_SECTIONS.find((s) => s.id === router.route.query.section) ?? SETTINGS_SECTIONS[0]);
   const dirty = $derived(!!settings && JSON.stringify(settings) !== saved);
   /** Sections enregistrées immédiatement (tables à part), sans bouton Enregistrer. */
-  const immediate = $derived(section.id === 'repos' || section.id === 'connectors' || section.id === 'import' || section.id === 'notes-sync' || section.id === 'permissions');
+  const immediate = $derived(section.id === 'repos' || section.id === 'connectors' || section.id === 'import' || section.id === 'notes-sync' || section.id === 'permissions' || section.id === 'help');
   $effect(() => {
     if (!dirty) conflict = false;
   });
@@ -217,6 +218,7 @@
         {:else if section.id === 'privacy'}<PrivacySection bind:settings={settings} />
         {:else if section.id === 'profile'}<ProfileSection bind:settings={settings} />
         {:else if section.id === 'notes-sync'}<NotesSyncSection />
+        {:else if section.id === 'help'}<HelpSection {settings} />
         {:else}<ImportSection onimported={replaced} {dirty} />{/if}
       {:else}
         <div class="skel" aria-hidden="true">
