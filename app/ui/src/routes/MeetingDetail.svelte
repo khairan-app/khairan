@@ -22,7 +22,7 @@
   import { t, tn } from '../lib/i18n.svelte';
   import { meetingTarget } from '../lib/meetingTarget';
   import { loadProjects, pickable, projects } from '../lib/projects.svelte';
-  import { capabilities } from '../lib/capabilities.svelte';
+  import { deleteMeeting, renameMeeting, toggleMeetingConfidential } from '../lib/meetingActions.svelte';
   import { clock, live } from '../lib/live.svelte';
   import { resumeStopped } from '../lib/stop.svelte';
   import { mergedMessage, stenoFiles } from '../lib/stenoFiles.svelte';
@@ -185,36 +185,10 @@
   }
 
   async function rename() {
-    if (!m) return;
-    const title = await promptDialog({ title: t('Renommer la réunion'), value: m.title ?? '', placeholder: t('Titre de la réunion') });
-    if (title === null || !title.trim()) return;
-    try {
-      await api.renameMeeting(id, title.trim());
-      await load();
-    } catch (e) {
-      toastError(e);
-    }
+    if (m && (await renameMeeting(m))) await load();
   }
-
   async function toggleConfidential() {
-    if (!m) return;
-    const on = !m.confidential;
-    if (on && !(await confirmDialog({
-      title: t('Marquer comme confidentielle ?'),
-      message: !capabilities.confidential_summary
-        ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni compte rendu, ni corrélation, ni demande.')
-        : detail?.report
-          ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande. Le compte rendu existant, déjà rédigé par votre agent IA, reste consultable ; une nouvelle version ne pourra l’être que par l’IA locale.')
-          : t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande ; son compte rendu ne sera rédigé que par l’IA locale.'),
-      confirm: t('Marquer confidentielle'),
-    }))) return;
-    try {
-      await api.setConfidential(id, on);
-      await load();
-      toast(on ? t('Réunion marquée confidentielle.') : t('La réunion n’est plus confidentielle.'));
-    } catch (e) {
-      toastError(e);
-    }
+    if (m && (await toggleMeetingConfidential(m, !!detail?.report))) await load();
   }
 
   async function changeProject(v: string) {
@@ -266,20 +240,7 @@
   }
 
   async function remove() {
-    if (!m) return;
-    if (!(await confirmDialog({
-      title: t('Supprimer cette réunion ?'),
-      message: t('« {title} » : transcription, compte rendu, demandes et notes seront supprimés définitivement.', { title: m.title ?? t('Sans titre') }),
-      confirm: t('Supprimer'),
-      danger: true,
-    }))) return;
-    try {
-      await api.deleteMeeting(id);
-      toast(t('Réunion supprimée.'));
-      navigate('/meetings');
-    } catch (e) {
-      toastError(e);
-    }
+    if (m) await deleteMeeting(m);
   }
 </script>
 

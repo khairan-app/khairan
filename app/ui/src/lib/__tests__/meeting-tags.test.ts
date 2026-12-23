@@ -9,6 +9,8 @@ import { toasts } from '../ui.svelte';
 import { cleanTag, matchingTags, sortTags } from '../tags';
 import TagInput from '../components/TagInput.svelte';
 import MeetingTags from '../components/MeetingTags.svelte';
+import BulkTagDialog from '../components/BulkTagDialog.svelte';
+import { meetingDialogs } from '../meetingActions.svelte';
 import Meetings from '../../routes/Meetings.svelte';
 import Search from '../../routes/Search.svelte';
 
@@ -219,6 +221,8 @@ describe('the Meetings list', () => {
   it('adds a tag to every selected meeting', async () => {
     mocks.tagMeetings.mockResolvedValue(2);
     components.push(mount(Meetings, { target }));
+    // The window is the shell's: it also opens from « Récents ».
+    components.push(mount(BulkTagDialog, { target, props: { get request() { return meetingDialogs.tagging; }, set request(r) { meetingDialogs.tagging = r; } } }));
     await settle();
     input('Sélectionner « Revue Nova »').click();
     input('Sélectionner « Atelier Cygne »').click();

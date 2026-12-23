@@ -1,0 +1,78 @@
+// Right-click on the rows of the lists, against the fake backend (mock.ts): act on a meeting, a
+// project or a recent item without opening it, and on every row checked.
+import { expect, test } from '@playwright/test';
+
+test('meetings: rename from the list, seen in the row and in the meeting’s open page', async ({ page }) => {
+  await page.goto('/#/meetings');
+  const list = page.getByRole('region', { name: 'Liste des réunions' });
+  const menu = page.locator('[data-context-menu]');
+  await list.getByRole('link', { name: /Huddle #equipe-flotte/ }).click();
+  const detail = page.getByRole('region', { name: 'Détail de la réunion' });
+  await expect(detail.getByRole('heading', { level: 1 })).toHaveText('Huddle #equipe-flotte');
+
+  await list.getByRole('link', { name: /Huddle #equipe-flotte/ }).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Renommer…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Renommer la réunion' });
+  await dialog.getByRole('textbox').fill('Point flotte Nova');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(list.getByRole('link', { name: /Point flotte Nova/ })).toBeVisible();
+  await expect(detail.getByRole('heading', { level: 1 })).toHaveText('Point flotte Nova');
+});
+
+test('meetings: the menu of a checked row acts on every row checked', async ({ page }) => {
+  await page.goto('/#/meetings');
+  const list = page.getByRole('region', { name: 'Liste des réunions' });
+  const menu = page.locator('[data-context-menu]');
+  const huddle = list.getByRole('link', { name: /Huddle #equipe-flotte/ });
+  const incident = list.getByRole('link', { name: /Point incident ms-pricing/ });
+  await huddle.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Sélectionner', exact: true }).click();
+  await list.getByRole('checkbox', { name: 'Sélectionner « Point incident ms-pricing »', exact: true }).check();
+  await expect(page).toHaveURL(/#\/meetings$/);
+
+  await incident.click({ button: 'right' });
+  await expect(menu.getByRole('menu')).toHaveAttribute('aria-label', '2 réunions sélectionnées');
+  await expect(menu.getByRole('menuitem', { name: 'Supprimer 2 réunions…', exact: true })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Changer de projet…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Changer le projet de 2 réunions' });
+  const select = dialog.getByLabel('Projet', { exact: true });
+  const name = (await select.locator('option').nth(1).textContent())!.trim();
+  await select.selectOption({ label: name });
+  await dialog.getByRole('button', { name: 'Changer de projet' }).click();
+  await expect(huddle.locator('.pill.proj')).toContainText(name);
+  await expect(incident.locator('.pill.proj')).toContainText(name);
+});
+
+test('meetings: tag one meeting, and delete it after a confirmation', async ({ page }) => {
+  await page.goto('/#/meetings');
+  const list = page.getByRole('region', { name: 'Liste des réunions' });
+  const menu = page.locator('[data-context-menu]');
+  const huddle = list.getByRole('link', { name: /Huddle #equipe-flotte/ });
+  await huddle.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Étiquettes…' }).click();
+  const tags = page.getByRole('dialog', { name: 'Étiquettes de 1 réunion' });
+  await tags.getByRole('combobox').or(tags.getByRole('textbox')).first().fill('atelier');
+  await page.keyboard.press('Enter');
+  await tags.getByRole('button', { name: 'Fermer' }).click();
+  await expect(huddle.locator('.pill.tag', { hasText: 'atelier' })).toBeVisible();
+
+  await huddle.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Supprimer…' }).click();
+  await page.getByRole('dialog', { name: 'Supprimer cette réunion ?' }).getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect(huddle).toHaveCount(0);
+});
+
+test('the menu stays whole in the smallest window', async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 560 });
+  await page.goto('/#/meetings');
+  const rows = page.getByRole('region', { name: 'Liste des réunions' }).locator('.mrow a.mitem');
+  await expect(rows.first()).toBeVisible();
+  const row = rows.nth(2);
+  await row.scrollIntoViewIfNeeded();
+  await row.click({ button: 'right' });
+  const box = (await page.locator('[data-context-menu]').boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.y).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(852);
+  expect(box.y + box.height).toBeLessThanOrEqual(552);
+});

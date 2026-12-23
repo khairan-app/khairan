@@ -21,6 +21,8 @@
   import Logo from '../lib/Logo.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import CommandPalette from '../lib/components/CommandPalette.svelte';
+  import BulkTagDialog from '../lib/components/BulkTagDialog.svelte';
+  import { meetingDialogs } from '../lib/meetingActions.svelte';
   import ShareDialog from '../lib/components/ShareDialog.svelte';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ProjectImportDialog from '../lib/components/ProjectImportDialog.svelte';
@@ -461,6 +463,7 @@
 </div>
 
 <CommandPalette bind:open={paletteOpen} sidebarCollapsed={collapsed} ontogglesidebar={toggle} />
+<BulkTagDialog bind:request={meetingDialogs.tagging} />
 <ShareDialog />
 <ImportDialog />
 <RecordingImportDialog />
