@@ -1,4 +1,4 @@
-//! What another device of the user sends (D-023, `docs/contracts.md` §12), whatever carried it: only
+//! What another device of the user sends (D-023, `docs/contracts.md` §10), whatever carried it: only
 //! what this version knows, of the type and the size the user could have given here. Whatever else is
 //! left out, with a warning that says where it was and nothing of what it said; the rest is kept.
 

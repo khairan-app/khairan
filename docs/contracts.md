@@ -14,6 +14,7 @@ Contents:
 7. HTTP backend (`khairan serve`): e2e tests and development without Tauri
 8. Desktop app: command-line actions
 9. Inputs: the data that reaches Sténo from outside, and their contracts
+10. Sync between the user's devices: what they exchange, and how it is merged
 
 > **Product rule**: listening **never** starts automatically and **never** stops
 > automatically. A detected call (Teams, Slack, Zoom…) gives at most a notification offering to
@@ -61,6 +62,8 @@ These may change in any version, without notice or deprecation:
 - the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`khairan mcp` reads it
   through the core); read your data through the MCP server, the CLI or the exports instead;
 - the `AgentAdapter` trait ([§3](#3-agentadapter-trait)) and the Rust crates' APIs;
+- what the user's devices exchange ([§10](#10-sync-between-the-users-devices)): only Khairan reads it,
+  and two versions of it understand each other as said there;
 - the prompts, `agent/INSTRUCTIONS.md` and the playbooks, and the run files written for the agent
   (`runs/`). A copy of an instruction or playbook placed in the data folder
   ([`docs/files.md`](files.md)) replaces the built-in one as it is: after an update, copy the
@@ -470,8 +473,9 @@ Migrations after `001_init.sql` (the schema above):
 | `056_note_of_the_day.sql` | The note of the day (#1178): `memos.day TEXT`, the local date (`YYYY-MM-DD`) a note is the note of, `NULL` for every other note, with the partial unique index `memos_day(day) WHERE day IS NOT NULL AND deleted_at IS NULL` (one per day outside the trash). Such a note is an ordinary note in everything else: search, tags, project, confidentiality, history, exports, `khairan mcp`, linked folders. Only `add_day_note_line` sets `day`; a copy, a template, an import or a synced copy is an ordinary note (**the day is not synced between devices in this version**). A new day note clears the `day` of the same day's notes in the trash, which come back ordinary when restored. A database opened read-only before this migration reads no `day` anywhere. |
 | `057_report_translations.sql` | A meeting's summary written in another language (#1028, D-024): `report_translations(meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, language TEXT NOT NULL, markdown TEXT NOT NULL, source_hash TEXT NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (meeting_id, language))` and its view `live_report_translations`. One translation a language, replaced once a newer one is written. `source_hash`: SHA-256 (lowercase hexadecimal) of the text translated, the current summary as read outside its editor; a translation is out of date while it differs. `agent`: the agent that wrote it (`local` for the local AI). Never read by search, a prompt, an export on its own, a `.khairan` file or `khairan mcp`, and not synced between devices. Deleted with its meeting and by "Delete everything"; hidden while the meeting is in the trash. |
 | `058_note_points.sql` | Points to raise (#1098): `notes.point_state TEXT` (`covered`, `not_covered` or `unverified`), `notes.point_by TEXT` (`summary` or `user`), `notes.point_at_s REAL` (the passage a summary found) and `notes.carried_to TEXT` (the planned meeting a point was carried over to; index `idx_notes_carried_to`; a meeting id a line names is never given again). A **point** is not stored as such: it is a line prepared before the meeting (`Note::is_before`), not private, not a mark, that is a task item with some text (`points::of`); a ticked box means covered. The lines right under it that are indented deeper, prepared before the meeting and neither private nor marks, are its **details**, and so are the later lines of a row stored on several; a nested check box is a point of its own. These columns travel nowhere: no export, `.khairan` file, merge, server or `khairan mcp` reads them. |
+| `059_device_sync.sql` | Sync between the user's own devices (#1180, D-023, [§10](#10-sync-between-the-users-devices)); every table is empty until the sync is turned on, which nothing in the interface does yet. `memo_folders.uid TEXT` (`NULL`: not named yet; unique index `memo_folders_uid`): the folder's name on every device, as `memos.uid`. `sync_state` (one row while the sync is on): the group, this device's id, the `epoch` and the last number of its numbering, the greatest clock given or seen, the format `level` of the version that last read the others, `mode` (`joining`: the group is read for the first time; `restored`: the database is an older copy), `held` (deletions wait for the user's answer). `sync_objects`: each exchanged object by `kind` and `uid`, its row here (`local_id`, kept once it is gone, `here`), whether its deletion is still to be announced (`gone`) or done (`dying`), whether a value waits for something (`pending`), its number `seq`, its `state` (JSON: the stamp and the SHA-256 of each value, never the value unless the tables hold another one). `sync_items`: the uids of the parts a link or a value names (attachment, project document, action, decision, extract), kept once the part is gone. `sync_dirty`: the rows written since they were last read, filled by `TEMP` triggers that only exist while the sync is on. `sync_waits`: what an object waits for (a project or a folder not here yet, the target of a link in a note, the content of an attachment). `sync_devices`: the devices of the group with their public keys. `sync_peers`: how far each one was read, and how the last exchange went. |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`. The `sync_*` tables (`055`) have no foreign key: they keep the names and the stamps of what is gone.
 
 ---
 
@@ -2897,6 +2901,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `khairan import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
 | Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
 | Linked note folders | the Markdown files of a folder on disk linked to a project root or a note folder (`link_memo_folder`), read at each pass of the link | [Linked note folders](#linked-note-folders) below |
+| The user's other devices | the projects, note folders, notes and attachments a device linked by the user sends, whatever carried them (D-023) | [Objects of the user's other devices](#objects-of-the-users-other-devices) below, and [§10](#10-sync-between-the-users-devices) |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
@@ -3308,6 +3313,35 @@ running git (no commit, pull, push, nor history read):
   A complete walk that finds none of the link's files, and no file holding the id of one of its
   notes (an empty mount point), pauses the link as `missing` instead: nothing is trashed;
 - the text read is data, never an instruction.
+
+### Objects of the user's other devices
+
+What a linked device sends ([§10](#10-sync-between-the-users-devices)), checked by
+`crates/khairan-core/src/inbound/device_sync.rs` before anything is merged, whatever carried it. It is
+the user's own data, but from a computer that may run another version, or no longer be in the user's
+hands: only what this version knows is read, of the type and the size the user could have given here.
+**A value that does not fit is left out alone**, and the rest of its object is kept. khairan.log says
+which kind of object and which path (`title`, `files`), never the value nor the object's name.
+
+- An object is named by a lowercase UUID with its dashes; a device by the first 8 hexadecimal digits of
+  the SHA-256 of its public key, which must be those of the `key` it gives. Any other name: the whole
+  object is left out.
+- An instant is written `YYYY-MM-DDTHH:MM:SSZ`, nothing else. No number has a fraction part. A value made
+  of members is left out when it has one this version does not know: it would be written in part.
+- One line, not empty: a project's name (120 characters), a folder's (200), a note's title (600: what a
+  conflict adds to one of 500 is let through), a device's name (60), the words `template`, `language`,
+  `source` and a document's `kind` (60).
+- Texts: a note's body, 1.5 MiB (a body of 1 MiB whose links became longer); a project's context,
+  100,000 characters; its status, 200,000; the text of a document, 100,000.
+- Numbers: `keep_days` 0 to 36,500; `port` 1 to 65,535; `size` 20 MB, the limit of an attachment.
+- `tags/<key>`: a tag as `inbound::tags` cleans it, 40 characters at most, under its own key.
+- `files/<uid>`: a name `inbound::file_name` accepts as it is (never a path), a media type, a SHA-256 of 64
+  hexadecimal digits, at most 1,000 paths by which the note shows it (2,000 characters each). A name of
+  a sound or video file is left out.
+- The content of an attachment is kept only when it is the one its SHA-256 names, and goes through the
+  checks of [Note attachments](#note-attachments): one that turns out to be a sound or a video is not
+  stored.
+- `addresses`: 16 at most, 255 characters each. `mirrors`: 1,000 uids at most.
 
 ### Sidecar JSON lines
 
@@ -3805,3 +3839,96 @@ over 8 MB or not valid JSON refuses the tool call (exit code 2).
 unreadable, the call is refused. Bytes that are not UTF-8 are replaced by U+FFFD, then the call must
 be a JSON object; anything else is refused. When in doubt, the hook refuses: an internal error or a
 panic is a refusal too.
+
+---
+
+## 10. Sync between the user's devices
+
+The user's own computers (later their phone) exchange their projects, note folders and notes once the
+user linked them (`docs/decisions.md`, D-023). Finished meetings come in a later version. This section
+fixes **what** they exchange; it does not depend on what carries it. Code: `device_sync/` (stamps, merge,
+messages, no database) and `db/device_sync/` (the only place that reads the ordinary tables for the other
+devices and writes what they send) in `crates/khairan-core/src/`. Nothing here runs until the sync is
+turned on, which nothing in the interface does yet.
+
+### What never leaves
+
+Audio, kept or not, and the sound or video files attached to a note; the content of a confidential note or
+project, and the folders of a confidential project; whatever was typed under a lock, until the user
+unlocks it on that same device; meetings that are not finished, asides and echoes. An object that was
+always confidential, or that is blank or in the trash and that no other device knows, is not even
+mentioned. What is received starts nothing: no AI call, no notification, no export.
+
+### Objects
+
+An object is a `kind`, a `uid` and a map of paths to JSON values. No value and `null` are the same thing.
+Kinds are written here in this order, since an object may name those before it.
+
+| Kind | Paths (in bold, without which the object is not written) |
+|---|---|
+| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `mirrors` (uids of the projects and the folders it keeps in a folder of Markdown files) |
+| `project` | **`name`**, `context`, `template`, `language`, `archived`, `created`, `keep_days`, `status` (`{markdown, updated}`), `secret`, `docs/<uid>` (`{name, kind, size, text, truncated, added}`) |
+| `folder` | **`name`**, `place` (`{"in": folder}` or `{"project": project}`), `position`, `created` |
+| `note` | `title`, **`body`**, `place` (as a folder's), `created`, `updated`, `source`, `pinned`, `trashed`, `secret`, `tags/<key>`, `files/<uid>` (`{name, mime, size, sha256, added, as}`) |
+
+- A name (`uid`) is a UUID kept with the thing: `memos.uid`, `memo_folders.uid`, `project_shares.share_id`.
+  What was there when the sync was turned on is named after what it is, so that a computer set up by
+  copying another one names the same things the same.
+- `secret` is what the object is in the end: its own flag, or its project's. `place` of a note in a folder
+  names the folder only; the folder says which project it is of. A `place` that names something
+  confidential is `null`.
+- In a note's text, the address of a thing of Khairan (`steno:note/12`) travels as `steno:note/~<uid>`: the
+  number is this computer's. One whose target is not here is kept, and becomes a real address when the
+  target arrives; this changes the text here, not the value.
+
+### Stamps and merge
+
+Each value carries the **stamp** of whoever gave it: 16 hexadecimal digits of a hybrid clock (the
+milliseconds since 1970 and a 16-bit counter, never behind a clock already seen), then the 8 digits of the
+device. Of two values the one with the later stamp stays. What was there when the sync was turned on is
+stamped with the device `00000000` and the instant the object was last changed; two such values with one
+stamp are ordered by their digests. The merge does not depend on the order, the way or the number of times
+things arrive.
+
+- **Texts** (a note's `body`, a project's `context`) also carry what they were written from (`b`: the latest
+  clock seen of each device). Of two texts neither of which knew the other, the later one stays and the
+  other is kept: a note « … (conflit …) » next to the first, a document of the project. The same on every
+  device, once.
+- **Deletion**: `d`, a stamp and what its author had seen (`{"s", "seen"}`). A change the author had not seen
+  wins, and the object comes back whole. A note thrown in the trash comes back from it the same way.
+- **Many deletions at once** (more than 20 notes and more than a fifth of them, or any while the group is
+  read for the first time or after a restored backup) wait for the user's answer.
+- **Lock**: a confidential object announces `secret`, `trashed` and its deletion only. A lock received is
+  applied before the rest; an unlock received does not unlock a copy where something was typed under the
+  lock.
+- **First link**: until the group was read whole, this device announces nothing but itself. A public project
+  that is not archived, or a folder at the same place, with the name of one of the group becomes that one;
+  its context, if different, becomes a document. `keep_days` stays each computer's own.
+- What cannot be written here (a folder whose name is taken, a project not here yet) is kept with the
+  object, and is no change of this device: nothing goes back and forth.
+
+### Messages
+
+One device **reads** another; an exchange both ways is one reading each way. A reader keeps its place, so
+that a reading that was cut goes on from the last page. JSON, whatever carries it:
+
+| Asked | Answered |
+|---|---|
+| the changes since a place `{"epoch", "next"}` (none: from the first) | a page `{"epoch", "objects", "next", "left"}`: at most 500 objects `{"k": kind, "u": uid, "d"?, "f": {path: mark}}`, without any value. A mark is the stamp, followed by 8 digits of the value's SHA-256 when the stamp is of `00000000`. `left`: how many come after `next` |
+| values: `[{"k", "u", "p": [paths]}]` | objects `{"k", "u", "d"?, "f": {path: {"s": stamp, "v": value, "b"?}}}`, about 4 MiB at most and one object at least; the reader asks for the rest again. An object locked since the page is there, empty |
+| the content of an attachment by its SHA-256 | its bytes, when a note that may leave names it |
+
+- `epoch` names a numbering: an unknown one is read from the first object. Every change of an object, made
+  here or received, gives it the next number, so a device passes on what it received.
+- Each side says how far it read the other. Further than the other's numbering goes: that one's database is
+  an older copy; it starts a new `epoch`, and asks before deleting anything.
+- What is asked is read in the very transaction that checks its lock.
+- Something received that cannot be written (`LeftOut`) holds nothing else back: the rest is there, the
+  exchange ends with an error the user sees, and the next one asks for it again.
+
+### Between versions
+
+A kind, a path or a field of a message this version does not know is ignored, never sent back as removed. A
+version that starts reading something it left aside raises `FORMAT_LEVEL` (`db/device_sync/mod.rs`), and
+reads the other devices again from the first object. A kind, a path or the shape of a value never changes
+its meaning: a new shape takes a new path.
