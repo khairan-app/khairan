@@ -115,10 +115,10 @@ test('open actions: checking one marks it done', async ({ page }) => {
   const next = await boxes.nth(1).getAttribute('aria-label');
   await rail.getByRole('checkbox', { name: `Fait : ${text}` }).check();
   await expect(rail).not.toContainText(text);
-  // The focus goes on to the next action, and the status region says it is done.
+  // The focus goes on to the next action, and one status says it is done: the message.
   expect(next).toBeTruthy();
   await expect(rail.getByRole('checkbox', { name: next!, exact: true })).toBeFocused();
-  await expect(main(page).getByRole('status').filter({ hasText: 'Action marquée comme faite.' })).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: 'Action marquée comme faite.' })).toHaveCount(1);
   await rail.getByRole('link', { name: 'Tout voir' }).click();
   await expect(page).toHaveURL(/#\/actions/);
 });

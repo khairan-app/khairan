@@ -300,6 +300,8 @@ const en: Record<string, string> = {
   'Effacer les filtres': 'Clear filters',
   'Fait : {text}': 'Done: {text}',
   'Action marquée comme faite.': 'Action marked as done.',
+  'Action marquée comme faite. « {text} »': 'Action marked as done. “{text}”',
+  'Action rouverte. « {text} »': 'Action reopened. “{text}”',
   'Action rouverte.': 'Action reopened.',
   'Aucune action en attente.': 'No pending actions.',
   'Aucune action.': 'No actions.',

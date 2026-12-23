@@ -107,6 +107,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   rétablit depuis le message qui suit. Vos corrections restent quand le compte rendu est réécrit, et une
   action supprimée ne revient pas. Aucune IA n'est appelée, cela marche donc sur une réunion
   confidentielle ; les exports, les fichiers `.khairan` et `khairan mcp` montrent la version corrigée.
+- **Cocher une action comme faite** sur l'accueil, dans « Décisions & actions », sur un projet ou sur
+  une personne : un message le dit, et son « Annuler » remet l'action à sa place.
 - **Import d'un enregistrement** : un fichier audio ou vidéo (WAV, MP3, M4A/AAC, MP4/MOV,
   OGG/Opus, FLAC…) devient une réunion : « Importer un enregistrement… » dans la fenêtre Réunions,
   ou le fichier déposé dessus, ou `khairan import <fichier>`. Titre, date, projet, confidentialité et

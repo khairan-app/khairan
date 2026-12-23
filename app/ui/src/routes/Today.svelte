@@ -3,8 +3,9 @@
   // with a « now » line, and a rail with the open actions and the recent notes. Nothing starts on
   // its own, and it never asks for the calendar permission by itself (on the first day, the start
   // card offers it: #1317).
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
+  import { actionChange, onActionUndone } from '../lib/actionUndo';
   import { href, navigate } from '../lib/router.svelte';
   import type { Action, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
   import { buildDay, msUntilMidnight, sameLocalDay, type DayItem } from '../lib/today';
@@ -41,7 +42,6 @@
   let calendar = $state<string | undefined>();
   /** Whether Khairan holds any meeting at all, planned and old ones included (`null`: not read). */
   let anyMeeting = $state<boolean | null>(null);
-  let announcement = $state('');
   let captureEl: HTMLInputElement | undefined = $state();
 
   const nowLabel = $derived(t('maintenant · {time}', { time: time(now.toISOString()) }));
@@ -184,6 +184,10 @@
       onEvent('steno://meetings', () => void loadMeetings()),
       onEvent('steno://report', () => void loadMeetings()),
       onEvent('steno://memos', memosChanged),
+      onActionUndone(async (id) => {
+        await loadMeetings();
+        await refocusList(actionsList, `input[data-action="${id}"]`, 0);
+      }),
     ];
     const onFocus = () => void load();
     window.addEventListener('focus', onFocus);
@@ -242,14 +246,9 @@
 
   let actionsList: HTMLUListElement | undefined = $state();
   let allActionsLink: HTMLAnchorElement | undefined = $state();
-  /** Said by the status region; emptied first so that the same message twice is read twice. */
-  async function announce(message: string) {
-    announcement = '';
-    await tick();
-    announcement = message;
-  }
   async function done(a: Action, box: HTMLInputElement) {
     if (!box.checked) return;
+    const offerUndo = actionChange(a, true);
     try {
       await api.setActionStatus(a.id, 'done');
     } catch (err) {
@@ -261,7 +260,7 @@
     // to the top of the window (as on the Décisions & actions screen, issue #291).
     const index = openActions.findIndex((x) => x.id === a.id);
     openActions = openActions.filter((x) => x.id !== a.id);
-    void announce(t('Action marquée comme faite.'));
+    offerUndo();
     // The last one takes the section (and « Tout voir ») with it.
     await refocusList(actionsList, 'input.tick', index, openActions.length ? allActionsLink : captureEl);
     void loadMeetings();
@@ -322,9 +321,6 @@
       <FirstDay {calendar} onwrite={() => captureEl?.focus()} onhide={hideStart} onrecheck={loadMeetings} />
     {/if}
 
-    <!-- Outside the rail, which may not be there: the region exists before it is written to. -->
-    <p class="sr-only" role="status">{announcement}</p>
-
     <div class="cols" class:wide={layout === 'wide'}>
       <section aria-labelledby="day-h">
         <div class="sec"><h2 id="day-h">{t('La journée')}</h2></div>
@@ -372,7 +368,7 @@
               <ul class="card" bind:this={actionsList}>
                 {#each openActions as a (a.id)}
                   <li class="act">
-                    <input class="tick" type="checkbox" onchange={(e) => done(a, e.currentTarget)} aria-label={t('Fait : {text}', { text: a.text })} />
+                    <input class="tick" data-action={a.id} type="checkbox" onchange={(e) => done(a, e.currentTarget)} aria-label={t('Fait : {text}', { text: a.text })} />
                     <span>
                       <span class="txt">{a.text}</span>
                       <span class="m small faint">

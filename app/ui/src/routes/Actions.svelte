@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { api, onEvent } from '../lib/api';
+  import { actionChange, onActionUndone } from '../lib/actionUndo';
   import { href } from '../lib/router.svelte';
   import type { Action, ActionFilter, Decision } from '../lib/types';
   import { dayLabel } from '../lib/format';
@@ -74,7 +75,14 @@
   });
   onMount(() => {
     loadOwners();
-    return onEvent('steno://meetings', () => { loadActions(); loadDecisions(); loadOwners(); });
+    const offs = [
+      onEvent('steno://meetings', () => { loadActions(); loadDecisions(); loadOwners(); }),
+      onActionUndone(async (id) => {
+        await loadActions();
+        await refocusList(list, `input[data-action="${id}"]`, 0);
+      }),
+    ];
+    return () => offs.forEach((off) => off());
   });
 
   const corrections = new Corrections(() => Promise.all([loadActions(), loadDecisions(), loadOwners()]));
@@ -94,10 +102,16 @@
   }
 
   async function toggle(a: Action, done: boolean) {
+    const offerUndo = actionChange(a, done);
     try {
       await api.setActionStatus(a.id, done ? 'done' : 'open');
       a.status = done ? 'done' : 'open';
-      announce(done ? t('Action marquée comme faite.') : t('Action rouverte.'));
+      // The message is read by screen readers: the status region only speaks without one (a
+      // reopened action that stays in view).
+      if (done || status === 'done') {
+        announcement = '';
+        offerUndo();
+      } else announce(t('Action rouverte.'));
       if (status === 'all') return;
       // The row leaves the filtered list shortly after: the focus goes on to the next action
       // instead of falling back to the top of the window (issue #291).
@@ -159,7 +173,7 @@
                 <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due} owners={ownerNames}
                   onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
               {:else}
-              <input class="tick" type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
+              <input class="tick" data-action={a.id} type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
               <div class="grow">
                 <p class="txt">{a.text}</p>
                 <p class="sub small">

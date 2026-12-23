@@ -5,6 +5,7 @@
   // elsewhere. Confidential meetings are listed (the page stays here).
   import { onMount, tick } from 'svelte';
   import { api, onEvent } from '../lib/api';
+  import { actionChange, onActionUndone } from '../lib/actionUndo';
   import EditButton from '../lib/components/EditButton.svelte';
   import ItemEditor from '../lib/components/ItemEditor.svelte';
   import { Corrections } from '../lib/corrections.svelte';
@@ -12,7 +13,7 @@
   import { href, navigate } from '../lib/router.svelte';
   import type { Action, Person, PersonSummary } from '../lib/types';
   import { dayLabel, debounce, longDate, time } from '../lib/format';
-  import { confirmDialog, toast, toastError } from '../lib/ui.svelte';
+  import { confirmDialog, refocusList, toast, toastError } from '../lib/ui.svelte';
   import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import Backlinks from '../lib/components/Backlinks.svelte';
@@ -53,7 +54,14 @@
   const corrections = new Corrections(load);
   onMount(() => {
     if (!projects.loaded) loadProjects();
-    return onEvent('steno://meetings', () => load());
+    const offs = [
+      onEvent('steno://meetings', () => load()),
+      onActionUndone(async (id) => {
+        await load();
+        await refocusList(actionList, `input[data-action="${id}"]`, 0);
+      }),
+    ];
+    return () => offs.forEach((off) => off());
   });
 
   const projectName = (id: number | null | undefined) => (id ? projects.list.find((p) => p.id === id)?.name : undefined);
@@ -68,11 +76,17 @@
     await tick();
     announcement = message;
   }
+  let actionList: HTMLUListElement | undefined = $state();
   async function toggle(a: Action, done: boolean) {
+    const offerUndo = actionChange(a, done);
     try {
       await api.setActionStatus(a.id, done ? 'done' : 'open');
       a.status = done ? 'done' : 'open';
-      announce(done ? t('Action marquée comme faite.') : t('Action rouverte.'));
+      // The row stays in view: reopening needs no message, the status region says it.
+      if (done) {
+        announcement = '';
+        offerUndo();
+      } else announce(t('Action rouverte.'));
     } catch (e) {
       toastError(e);
     }
@@ -205,14 +219,14 @@
       <section aria-labelledby="p-actions">
         <h2 id="p-actions" class="label">{t('Actions en attente')} <span class="faint tnum">{person.open_actions.length}</span></h2>
         {#if person.open_actions.length}
-          <ul class="list">
+          <ul class="list" bind:this={actionList}>
             {#each person.open_actions as a (a.id)}
               <li class:done={a.status === 'done'}>
                 {#if corrections.editing === `action-${a.id}`}
                   <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due}
                     onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
                 {:else}
-                <input class="tick" type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
+                <input class="tick" data-action={a.id} type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
                 <div class="grow">
                   <p class="txt">{a.text}</p>
                   <p class="sub small">
