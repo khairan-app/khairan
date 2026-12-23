@@ -157,6 +157,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 
 ## Known pitfalls (macOS, Linux, audio, Tauri)
 
+- A meeting in the trash (D-022) stays in its tables: read `meetings` and the tables with a
+  `meeting_id` through their `live_*` view (writes go to the table), and guard a write made by an
+  item's id. A new such table needs its view in a migration; `db/trash_tests.rs` fails otherwise.
 - App launched by Finder/launchd or a desktop shortcut: minimal PATH (no `claude`, `cargo`,
   `rustup`). Look programs up with `khairan_core::paths::resolve_program` and start them with
   `khairan_core::paths::command` (or `.env("PATH", khairan_core::paths::effective_path())`): the

@@ -39,6 +39,8 @@ mod sources;
 mod tags;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trash_tests;
 pub(crate) mod wikilink_renames;
 mod wikilinks;
 
@@ -51,7 +53,7 @@ pub(crate) use links::Candidate;
 pub(crate) use meetings::AgentSession;
 pub(crate) use merges::MergedMeeting;
 pub(crate) use people::{NameSeen, Role};
-pub(crate) use privacy::Withdrawn;
+pub(crate) use privacy::{FromTrash, TrashedRun, Withdrawn};
 pub(crate) use projects::{CarriedAction, ExportedReport, NewProject, TitledMeeting};
 pub(crate) use recordings::{ImportedRecording, Origin};
 pub(crate) use reports::{CarriedDecision, ContinuedAction, NewSummary};
@@ -122,6 +124,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/051_memo_sync_attachments.sql"),
     include_str!("migrations/052_memo_versions.sql"),
     include_str!("migrations/053_corrections.sql"),
+    include_str!("migrations/054_meeting_trash.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -166,6 +169,52 @@ fn register_functions(conn: &Connection) -> Result<()> {
         let text = ctx.get_raw(1).as_str_or_null()?.unwrap_or_default();
         Ok(query.score(&crate::text::normalize(text)).map(i64::from))
     })?;
+    Ok(())
+}
+
+/// The tables a meeting hangs on, each read through its `live_` view (migration 054).
+const MEETING_TABLES: &[&str] = &[
+    "meetings",
+    "segments",
+    "speakers",
+    "notes",
+    "requests",
+    "reports",
+    "report_versions",
+    "report_refs",
+    "meeting_context",
+    "context_files",
+    "meeting_participants",
+    "meeting_shares",
+    "meeting_merges",
+    "meeting_audio",
+    "extracts",
+    "chapters",
+    "extract_suggestions",
+    "meeting_tags",
+    "meeting_origins",
+    "actions",
+    "decisions",
+    "removed_actions",
+    "drafts",
+];
+
+/// A database an older version wrote and the app has not migrated yet (`khairan mcp` opens it as
+/// it is) has no `live_` views, and no trash: temporary views of the whole tables stand in.
+fn stand_in_for_live_views(conn: &Connection) -> Result<()> {
+    let exists = |name: &str| -> rusqlite::Result<bool> {
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name=?1)", [name], |r| r.get(0))
+    };
+    if exists("live_meetings")? {
+        return Ok(());
+    }
+    for table in MEETING_TABLES {
+        if exists(table)? {
+            // A `WITHOUT ROWID` table has none to pass on.
+            let rowid = if *table == "meeting_tags" { "" } else { "rowid AS rowid, " };
+            conn.execute_batch(&format!("CREATE TEMP VIEW live_{table} AS SELECT {rowid}* FROM main.{table}"))?;
+        }
+    }
     Ok(())
 }
 
@@ -234,6 +283,7 @@ impl Db {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .with_context(|| format!("impossible d'ouvrir la base {} en lecture", path.display()))?;
         conn.pragma_update(None, "busy_timeout", 5000)?;
+        stand_in_for_live_views(&conn)?;
         conn.pragma_update(None, "query_only", "ON")?;
         register_functions(&conn)?;
         Ok(Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) })

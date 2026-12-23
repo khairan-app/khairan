@@ -37,7 +37,7 @@ pub(super) fn action_check_notes_rev_col(c: &Connection, alias: &str) -> rusqlit
 }
 
 /// An action followed by its meeting's title and start, then the name given to its owner's
-/// speaker in that meeting (`LEFT JOIN speakers s` on the owner's label), then `check_notes_rev`.
+/// speaker in that meeting (`LEFT JOIN live_speakers s` on the owner's label), then `check_notes_rev`.
 fn listed_action_row(r: &Row<'_>, rev: i64) -> rusqlite::Result<Action> {
     let mut a = action_row_at(r, rev, 13)?;
     a.meeting_title = r.get(10)?;
@@ -132,7 +132,7 @@ struct StoredReport<'a> {
 /// Adds a version of the summary after the others and makes it the current one; returns its number.
 fn store_report(t: &Transaction<'_>, meeting_id: &str, s: &StoredReport<'_>) -> rusqlite::Result<i64> {
     let version: i64 =
-        t.query_row("SELECT COALESCE(MAX(version),0)+1 FROM report_versions WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
+        t.query_row("SELECT COALESCE(MAX(version),0)+1 FROM live_report_versions WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
     t.execute(
         "INSERT INTO report_versions (meeting_id, version, markdown, generated_at, provider, model, correlated, edited, correlation_notes_rev) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -189,7 +189,7 @@ fn current_report_with_rev(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::R
     let rev = notes_rev(t)?;
     t.query_row(
         "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, correlation_notes_rev \
-         FROM reports WHERE meeting_id=?1",
+         FROM live_reports WHERE meeting_id=?1",
         [meeting_id],
         |r| Ok((report_row_at(r, rev)?, r.get(8)?)),
     )
@@ -206,8 +206,8 @@ fn current_report(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Opt
 fn merged_items(t: &Transaction<'_>, table: &str, meeting_id: &str) -> rusqlite::Result<crate::share::merge::Items> {
     // A corrected one is also known by the summary's own words (#1290).
     let mut st = t.prepare(&format!(
-        "SELECT COALESCE(text, '') FROM {table} WHERE meeting_id=?1 AND merged_from IS NOT NULL \
-         UNION ALL SELECT summary_text FROM {table} WHERE meeting_id=?1 AND merged_from IS NOT NULL AND summary_text IS NOT NULL"
+        "SELECT COALESCE(text, '') FROM live_{table} WHERE meeting_id=?1 AND merged_from IS NOT NULL \
+         UNION ALL SELECT summary_text FROM live_{table} WHERE meeting_id=?1 AND merged_from IS NOT NULL AND summary_text IS NOT NULL"
     ))?;
     let texts = st.query_map([meeting_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(crate::share::merge::Items::new(texts.iter().map(String::as_str)))
@@ -217,7 +217,7 @@ fn merged_items(t: &Transaction<'_>, table: &str, meeting_id: &str) -> rusqlite:
 /// they stay, and a new one with the same link is left out.
 pub(super) fn replace_refs(t: &Transaction<'_>, meeting_id: &str, refs: &[ReportRef]) -> rusqlite::Result<()> {
     let merged: std::collections::HashSet<String> = {
-        let mut st = t.prepare("SELECT url FROM report_refs WHERE meeting_id=?1 AND merged_from IS NOT NULL AND url IS NOT NULL")?;
+        let mut st = t.prepare("SELECT url FROM live_report_refs WHERE meeting_id=?1 AND merged_from IS NOT NULL AND url IS NOT NULL")?;
         let rows = st.query_map([meeting_id], |r| r.get::<_, String>(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
@@ -264,7 +264,7 @@ fn known_action(r: &Row<'_>, from: usize) -> rusqlite::Result<Known> {
 pub(super) fn held_actions(t: &Connection, meeting_id: &str) -> rusqlite::Result<Vec<HeldAction>> {
     let mut st = t.prepare(&format!(
         "SELECT id, source, summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL, {KNOWN_ACTION} \
-         FROM actions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id"
+         FROM live_actions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id"
     ))?;
     let rows = st.query_map([meeting_id], |r| {
         Ok(HeldAction { id: r.get(0)?, by_user: r.get::<_, String>(1)? == "user", corrected: r.get(2)?, known: known_action(r, 3)? })
@@ -274,7 +274,7 @@ pub(super) fn held_actions(t: &Connection, meeting_id: &str) -> rusqlite::Result
 
 /// The actions the user removed from the meeting (`removed_actions`).
 pub(super) fn removed_actions(t: &Connection, meeting_id: &str) -> rusqlite::Result<Vec<Known>> {
-    let mut st = t.prepare(&format!("SELECT {KNOWN_ACTION} FROM removed_actions WHERE meeting_id=?1 ORDER BY id"))?;
+    let mut st = t.prepare(&format!("SELECT {KNOWN_ACTION} FROM live_removed_actions WHERE meeting_id=?1 ORDER BY id"))?;
     let rows = st.query_map([meeting_id], |r| known_action(r, 0))?;
     rows.collect()
 }
@@ -482,7 +482,7 @@ fn save_item_sources(t: &Transaction<'_>, s: &NewSummary<'_>, (decision_rows, ac
     for (i, row) in action_rows.into_iter().enumerate() {
         let Some(id) = row else { continue };
         let segment_ids = source_at(s.action_sources, i);
-        let by_user = || t.query_row("SELECT source = 'user' FROM actions WHERE id=?1", [id], |r| r.get::<_, bool>(0));
+        let by_user = || t.query_row("SELECT source = 'user' FROM live_actions WHERE id=?1", [id], |r| r.get::<_, bool>(0));
         if !segment_ids.is_empty() || !by_user()? {
             replace_item_sources(t, s.meeting_id, SourceTable::Actions, id, segment_ids)?;
         }
@@ -506,8 +506,9 @@ impl HeldDecision {
 /// The meeting's decisions written by a summary, or by a shared file (those a merged one added
 /// aside).
 pub(super) fn held_decisions(t: &Connection, meeting_id: &str) -> rusqlite::Result<Vec<HeldDecision>> {
-    let mut st =
-        t.prepare("SELECT id, COALESCE(text, ''), summary_text FROM decisions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id")?;
+    let mut st = t.prepare(
+        "SELECT id, COALESCE(text, ''), summary_text FROM live_decisions WHERE meeting_id=?1 AND merged_from IS NULL ORDER BY id",
+    )?;
     let rows = st.query_map([meeting_id], |r| {
         let mut texts = vec![r.get(1)?];
         texts.extend(r.get::<_, Option<String>>(2)?);
@@ -616,7 +617,7 @@ impl Db {
                 t.execute(
                     "UPDATE actions SET due=?3, due_restated=1 WHERE id=?1 AND COALESCE(text, '')=?2 AND status='open' \
                      AND (due_edited_at IS NULL \
-                          OR unixepoch((SELECT started_at FROM meetings WHERE id=?4)) > unixepoch(due_edited_at))",
+                          OR unixepoch((SELECT started_at FROM live_meetings WHERE id=?4)) > unixepoch(due_edited_at))",
                     params![id, text, due, s.meeting_id],
                 )?;
             }
@@ -695,7 +696,7 @@ impl Db {
             let old = t
                 .query_row(
                     "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, correlation_notes_rev \
-                     FROM report_versions WHERE meeting_id=?1 AND version=?2",
+                     FROM live_report_versions WHERE meeting_id=?1 AND version=?2",
                     params![meeting_id, version],
                     |r| Ok((report_row_at(r, rev)?, r.get::<_, Option<i64>>(8)?)),
                 )
@@ -727,7 +728,7 @@ impl Db {
             c.query_row(
                 &format!(
                     "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, {col} \
-                     FROM reports WHERE meeting_id=?1"
+                     FROM live_reports WHERE meeting_id=?1"
                 ),
                 [meeting_id],
                 |r| report_row_at(r, rev),
@@ -758,7 +759,7 @@ impl Db {
             c.query_row(
                 &format!(
                     "SELECT meeting_id, markdown, generated_at, provider, model, correlated, version, edited, {col} \
-                     FROM report_versions WHERE meeting_id=?1 AND version=?2"
+                     FROM live_report_versions WHERE meeting_id=?1 AND version=?2"
                 ),
                 params![meeting_id, version],
                 |r| report_row_at(r, rev),
@@ -770,7 +771,7 @@ impl Db {
     pub(crate) fn report_versions(&self, meeting_id: &str) -> Result<Vec<ReportVersion>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT version, generated_at, correlated, edited FROM report_versions WHERE meeting_id=?1 ORDER BY version DESC",
+                "SELECT version, generated_at, correlated, edited FROM live_report_versions WHERE meeting_id=?1 ORDER BY version DESC",
             )?;
             let rows = st.query_map([meeting_id], |r| {
                 Ok(ReportVersion {
@@ -786,7 +787,8 @@ impl Db {
 
     pub fn refs(&self, meeting_id: &str) -> Result<Vec<ReportRef>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT id, kind, ref, title, url, verified, note FROM report_refs WHERE meeting_id=?1 ORDER BY id")?;
+            let mut st =
+                c.prepare("SELECT id, kind, ref, title, url, verified, note FROM live_report_refs WHERE meeting_id=?1 ORDER BY id")?;
             let rows = st.query_map([meeting_id], |r| {
                 Ok(ReportRef {
                     id: r.get(0)?,
@@ -825,7 +827,7 @@ impl Db {
     pub fn decisions(&self, meeting_id: &str) -> Result<Vec<Decision>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT id, meeting_id, text, created_at, replaced_in, replaced_by FROM decisions WHERE meeting_id=?1 ORDER BY id",
+                "SELECT id, meeting_id, text, created_at, replaced_in, replaced_by FROM live_decisions WHERE meeting_id=?1 ORDER BY id",
             )?;
             let rows = st.query_map([meeting_id], |r| {
                 Ok(Decision {
@@ -848,7 +850,7 @@ impl Db {
     pub(crate) fn decisions_replaced_in(&self, meeting_id: &str) -> Result<Vec<ReplacedEarlier>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT d.text, d.replaced_by, m.title, m.started_at FROM decisions d JOIN meetings m ON m.id = d.meeting_id \
+                "SELECT d.text, d.replaced_by, m.title, m.started_at FROM live_decisions d JOIN live_meetings m ON m.id = d.meeting_id \
                  WHERE d.replaced_in = ?1 AND m.id <> ?1 AND m.confidential = 0 AND COALESCE(d.text, '') <> '' \
                  ORDER BY unixepoch(m.started_at), d.id",
             )?;
@@ -868,7 +870,7 @@ impl Db {
     pub fn list_decisions(&self, since: Option<&str>, project_id: Option<i64>) -> Result<Vec<Decision>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT d.id, d.meeting_id, d.text, m.started_at, d.replaced_in, d.replaced_by, m.title FROM decisions d JOIN meetings m ON m.id=d.meeting_id \
+                "SELECT d.id, d.meeting_id, d.text, m.started_at, d.replaced_in, d.replaced_by, m.title FROM live_decisions d JOIN live_meetings m ON m.id=d.meeting_id \
                  WHERE (?1 IS NULL OR m.started_at >= ?1) AND (?2 IS NULL OR m.project_id = ?2) \
                  ORDER BY unixepoch(m.started_at) DESC, d.id",
             )?;
@@ -893,10 +895,10 @@ impl Db {
     pub(crate) fn standing_decisions_before(&self, project_id: i64, meeting_id: &str) -> Result<Vec<CarriedDecision>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT d.id, d.text, m.started_at FROM decisions d JOIN meetings m ON m.id = d.meeting_id \
+                "SELECT d.id, d.text, m.started_at FROM live_decisions d JOIN live_meetings m ON m.id = d.meeting_id \
                  WHERE m.project_id = ?1 AND m.id <> ?2 AND m.confidential = 0 \
                    AND (d.replaced_in IS NULL OR d.replaced_in = ?2) AND COALESCE(d.text, '') <> '' \
-                   AND unixepoch(m.started_at) < (SELECT unixepoch(started_at) FROM meetings WHERE id = ?2) \
+                   AND unixepoch(m.started_at) < (SELECT unixepoch(started_at) FROM live_meetings WHERE id = ?2) \
                  ORDER BY unixepoch(m.started_at) DESC, d.id LIMIT 30",
             )?;
             let rows = st.query_map(params![project_id, meeting_id], |r| {
@@ -914,7 +916,7 @@ impl Db {
 
     /// The decision stands again (the user says it was not replaced). `false` if it does not exist.
     pub(crate) fn restore_decision(&self, id: i64) -> Result<bool> {
-        let n = self.with(|c| c.execute("UPDATE decisions SET replaced_in=NULL, replaced_by=NULL, replaced_at=NULL WHERE id=?1", [id]))?;
+        let n = self.with(|c| c.execute("UPDATE decisions SET replaced_in=NULL, replaced_by=NULL, replaced_at=NULL WHERE id=?1 AND EXISTS (SELECT 1 FROM live_decisions WHERE id=?1)", [id]))?;
         Ok(n > 0)
     }
 
@@ -924,7 +926,7 @@ impl Db {
             let col = action_check_notes_rev_col(c, "")?;
             let mut st = c.prepare(&format!(
                 "SELECT id, meeting_id, owner, text, due, status, check_status, check_evidence, check_url, checked_at, {col} \
-                 FROM actions WHERE meeting_id=?1 ORDER BY id"
+                 FROM live_actions WHERE meeting_id=?1 ORDER BY id"
             ))?;
             let rows = st.query_map([meeting_id], |r| action_row_at(r, rev, 10))?;
             actions_with_sources(c, rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -939,8 +941,8 @@ impl Db {
             let mut st = c.prepare(&format!(
                 "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
                  m.title, m.started_at, s.display_name, {col} \
-                 FROM actions a JOIN meetings m ON m.id=a.meeting_id \
-                 LEFT JOIN speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
+                 FROM live_actions a JOIN live_meetings m ON m.id=a.meeting_id \
+                 LEFT JOIN live_speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
                  WHERE a.status='open' AND m.project_id=?1 AND m.confidential=0 ORDER BY unixepoch(m.started_at) DESC, a.id"
             ))?;
             let rows = st.query_map([project_id], |r| listed_action_row(r, rev))?;
@@ -955,8 +957,8 @@ impl Db {
             let mut st = c.prepare(&format!(
                 "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
                  m.title, m.started_at, s.display_name, {col} \
-                 FROM actions a JOIN meetings m ON m.id=a.meeting_id \
-                 LEFT JOIN speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
+                 FROM live_actions a JOIN live_meetings m ON m.id=a.meeting_id \
+                 LEFT JOIN live_speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
                  WHERE (?1 IS NULL OR a.status=?1) \
                    AND (?2 IS NULL OR a.owner LIKE '%' || ?2 || '%') \
                    AND (?3 IS NULL OR m.started_at >= ?3) \
@@ -1007,7 +1009,7 @@ impl Db {
                 let n = t.execute(
                     "UPDATE actions SET check_status=?2, check_evidence=?3, check_url=?4, checked_at=?5, check_notes_rev=?9 \
                      WHERE id=?1 AND meeting_id=?6 AND COALESCE(text, '')=?7 \
-                       AND EXISTS (SELECT 1 FROM meetings m JOIN projects p ON p.id = m.project_id \
+                       AND EXISTS (SELECT 1 FROM live_meetings m JOIN projects p ON p.id = m.project_id \
                                    WHERE m.id=?6 AND m.confidential=0 AND p.id=?8 AND p.confidential=0)",
                     params![sent.id, c.status, c.evidence, c.url, now_iso(), sent.meeting_id, sent.text, project_id, scope.notes_rev],
                 )?;
@@ -1020,7 +1022,9 @@ impl Db {
     }
 
     pub fn set_action_status(&self, id: i64, status: &str) -> Result<()> {
-        self.with(|c| c.execute("UPDATE actions SET status=?2 WHERE id=?1", params![id, status]))?;
+        self.with(|c| {
+            c.execute("UPDATE actions SET status=?2 WHERE id=?1 AND EXISTS (SELECT 1 FROM live_actions WHERE id=?1)", params![id, status])
+        })?;
         Ok(())
     }
 
@@ -1043,7 +1047,7 @@ impl Db {
 
     pub(crate) fn drafts(&self, meeting_id: &str) -> Result<Vec<Draft>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT id, kind, target, body, created_at FROM drafts WHERE meeting_id=?1 ORDER BY id")?;
+            let mut st = c.prepare("SELECT id, kind, target, body, created_at FROM live_drafts WHERE meeting_id=?1 ORDER BY id")?;
             let rows = st.query_map([meeting_id], |r| {
                 Ok(Draft {
                     id: r.get(0)?,

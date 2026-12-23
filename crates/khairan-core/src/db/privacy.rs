@@ -21,6 +21,8 @@ pub(crate) struct Withdrawn {
     pub confidential: Vec<String>,
     /// Meetings that no longer exist.
     pub deleted: Vec<String>,
+    /// Meetings moved to the trash (#1258): kept, but nothing reads them any more.
+    pub trashed: Vec<String>,
     /// Meetings that left a project, with that project.
     pub moved: Vec<(String, i64)>,
     /// Projects that are now confidential or no longer exist.
@@ -42,6 +44,14 @@ pub(crate) struct Withdrawn {
     /// Notes holding a reference the change flagged itself (to an extract of a meeting made
     /// confidential, deleted with it): the spread starts from them too.
     pub(super) citers: Vec<i64>,
+}
+
+/// A meeting deleted from the trash, with what is left to forget of its runs.
+#[derive(Debug)]
+pub(crate) struct TrashedRun {
+    pub id: String,
+    pub agent: Option<String>,
+    pub session_id: Option<String>,
 }
 
 /// Result of attaching a meeting to a project or detaching it.
@@ -114,7 +124,7 @@ fn refusal(c: &Connection, scope: &RunScope, moment: Moment) -> rusqlite::Result
         })
     };
     if let Some(id) = &scope.meeting {
-        let (project, confidential) = match membership(c, id)? {
+        let (project, confidential) = match live_membership(c, id)? {
             None => return Ok(Some(Refusal::MeetingMissing)),
             Some(m) => m,
         };
@@ -302,7 +312,14 @@ fn contributed(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<bool> 
     )
 }
 
-/// Project of a meeting and whether the meeting is confidential; `None` when it does not exist.
+/// [`membership`] of a meeting outside the trash: what a command or a run may act on.
+fn live_membership(t: &Connection, meeting_id: &str) -> rusqlite::Result<Option<(Option<i64>, bool)>> {
+    t.query_row("SELECT project_id, confidential <> 0 FROM live_meetings WHERE id=?1", [meeting_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+}
+
+/// Project of a meeting and whether the meeting is confidential, trashed or not (what changes a
+/// whole project reaches the meetings in the trash too); `None` when it does not exist.
 fn membership(t: &Connection, meeting_id: &str) -> rusqlite::Result<Option<(Option<i64>, bool)>> {
     t.query_row("SELECT project_id, confidential <> 0 FROM meetings WHERE id=?1", [meeting_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
 }
@@ -507,6 +524,73 @@ fn delete_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> r
     Ok(())
 }
 
+/// Whether a planned meeting holds nothing the user wrote or added: nothing to put in the trash,
+/// as for a blank note. What the calendar gave (title, event, participants) is not theirs.
+fn blank_planned(t: &Connection, meeting_id: &str) -> rusqlite::Result<bool> {
+    t.query_row(
+        "SELECT status = 'planned' \
+           AND NOT EXISTS (SELECT 1 FROM notes WHERE meeting_id=?1 AND (kind <> 'text' OR trim(COALESCE(text, '')) <> '')) \
+           AND NOT EXISTS (SELECT 1 FROM meeting_context WHERE meeting_id=?1 AND (trim(text) <> '' OR COALESCE(template, '') <> '')) \
+           AND NOT EXISTS (SELECT 1 FROM context_files WHERE meeting_id=?1) \
+           AND NOT EXISTS (SELECT 1 FROM meeting_tags WHERE meeting_id=?1) \
+           AND NOT EXISTS (SELECT 1 FROM meeting_participants WHERE meeting_id=?1 AND source = 'manual') \
+           AND NOT EXISTS (SELECT 1 FROM requests WHERE meeting_id=?1) \
+         FROM meetings WHERE id=?1",
+        [meeting_id],
+        |r| r.get(0),
+    )
+}
+
+/// Moves a meeting to the trash (#1258): its requests and jobs are cancelled, its project forgets
+/// what it derived from it, and nothing reads it until [`restore_meeting`]. A blank planned meeting
+/// is deleted at once. Returns whether it went to the trash. Refused for an unknown or already
+/// trashed meeting, and for one being listened to.
+pub(super) fn trash_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> Result<bool> {
+    let status: Option<String> = t.query_row("SELECT status FROM live_meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?;
+    match status.as_deref() {
+        None => bail!("réunion introuvable"),
+        Some("live") => bail!("arrêtez l'écoute avant de supprimer cette réunion"),
+        Some(_) => {}
+    }
+    if blank_planned(t, meeting_id)? {
+        delete_meeting(t, meeting_id, w)?;
+        return Ok(false);
+    }
+    if let Some((Some(p), false)) = membership(t, meeting_id)?
+        && contributed(t, meeting_id)?
+    {
+        w.member_lost(p);
+    }
+    cancel_requests(t, "meeting_id=?1", &meeting_id, w)?;
+    t.execute("UPDATE jobs SET status='cancelled' WHERE meeting_id=?1 AND status IN ('pending','running')", [meeting_id])?;
+    // A summary being written is dropped: the meeting does not come back « in progress ».
+    t.execute(
+        "UPDATE meetings SET deleted_at=?2, status=CASE status WHEN 'processing' THEN 'done' ELSE status END WHERE id=?1",
+        params![meeting_id, now_iso()],
+    )?;
+    w.trashed.push(meeting_id.to_string());
+    Ok(true)
+}
+
+/// Takes a meeting out of the trash, as it was. `None` when it is not in it; else the notes that
+/// citing it again made confidential (`links::spread`).
+pub(super) fn restore_meeting(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Option<Vec<i64>>> {
+    if t.execute("UPDATE meetings SET deleted_at=NULL WHERE id=?1 AND deleted_at IS NOT NULL", [meeting_id])? == 0 {
+        return Ok(None);
+    }
+    Ok(Some(spread_withdrawing(t, &Seeds::meeting(meeting_id))?))
+}
+
+/// Which meetings of the trash a permanent deletion takes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum FromTrash<'a> {
+    One(&'a str),
+    /// Every one (« Vider la corbeille »).
+    All,
+    /// Those trashed before this instant (RFC 3339): the 30 days are over.
+    Before(&'a str),
+}
+
 fn member_ids(t: &Transaction<'_>, project_id: i64) -> rusqlite::Result<Vec<String>> {
     let mut st = t.prepare("SELECT id FROM meetings WHERE project_id=?1 ORDER BY unixepoch(started_at)")?;
     let rows = st.query_map([project_id], |r| r.get(0))?;
@@ -565,9 +649,11 @@ impl Db {
     /// Makes a meeting confidential, or not. A meeting of a confidential project stays so.
     pub(crate) fn change_confidentiality(&self, meeting_id: &str, on: bool) -> Result<Withdrawn> {
         let ((), withdrawn) = self.withdraw(|t, w| {
+            // Nothing to change on an unknown meeting, or one in the trash.
+            let Some((project, _)) = live_membership(t, meeting_id)? else { return Ok(()) };
             if on {
                 make_confidential(t, meeting_id, w)?;
-            } else if let Some((project, _)) = membership(t, meeting_id)? {
+            } else {
                 if let Some(p) = project
                     && project_flags(t, p)?.is_none_or(|(secret, _)| secret)
                 {
@@ -590,7 +676,10 @@ impl Db {
     /// Attaches a meeting to a project, or detaches it (`None`). Refused towards an archived
     /// project; joining a confidential one makes the meeting confidential.
     pub(crate) fn attach_meeting(&self, meeting_id: &str, project_id: Option<i64>) -> Result<Attached> {
-        let (changed, withdrawn) = self.withdraw(|t, w| attach(t, meeting_id, project_id, w))?;
+        let (changed, withdrawn) = self.withdraw(|t, w| {
+            live_membership(t, meeting_id)?.context("réunion introuvable")?;
+            attach(t, meeting_id, project_id, w)
+        })?;
         Ok(Attached { changed, withdrawn })
     }
 
@@ -614,7 +703,7 @@ impl Db {
         let (joined, withdrawn) = self.withdraw(|t, w| {
             let project: Option<i64> = t
                 .query_row(
-                    "SELECT p.id FROM meetings m JOIN meeting_context x ON x.meeting_id = m.id \
+                    "SELECT p.id FROM live_meetings m JOIN live_meeting_context x ON x.meeting_id = m.id \
                      JOIN project_series s ON s.series = x.event_series JOIN projects p ON p.id = s.project_id \
                      WHERE m.id=?1 AND m.project_id IS NULL AND p.archived = 0",
                     [meeting_id],
@@ -641,7 +730,7 @@ impl Db {
     ) -> Result<Withdrawn> {
         let ((), withdrawn) = self.withdraw(|t, w| {
             // Still planned while it changes project: an empty one takes nothing away.
-            let current = membership(t, meeting_id)?.context("réunion introuvable")?.0;
+            let current = live_membership(t, meeting_id)?.context("réunion introuvable")?.0;
             // Confidential before it joins a project, which never read it.
             if confidential {
                 make_confidential(t, meeting_id, w)?;
@@ -667,6 +756,60 @@ impl Db {
             Ok(delete_meeting(t, meeting_id, w)?)
         })?;
         Ok(withdrawn)
+    }
+
+    /// [`trash_meeting`] on its own.
+    pub(crate) fn trash_meeting(&self, meeting_id: &str) -> Result<(bool, Withdrawn)> {
+        self.withdraw(|t, w| trash_meeting(t, meeting_id, w))
+    }
+
+    /// [`trash_meeting`] on each of these meetings, in one transaction: those `wanted` accepts.
+    pub(crate) fn trash_meetings(&self, ids: &[String]) -> Result<Withdrawn> {
+        let ((), withdrawn) = self.withdraw(|t, w| {
+            for id in ids {
+                trash_meeting(t, id, w)?;
+            }
+            Ok(())
+        })?;
+        Ok(withdrawn)
+    }
+
+    /// Takes these meetings out of the trash, in one transaction. Returns those that were in it,
+    /// in the order given, and the notes made confidential.
+    pub(crate) fn restore_meetings(&self, ids: &[String]) -> Result<(Vec<String>, Vec<i64>)> {
+        self.tx(|t| {
+            let (mut restored, mut flagged) = (Vec::new(), Vec::new());
+            for id in ids {
+                if let Some(memos) = restore_meeting(t, id)? {
+                    restored.push(id.clone());
+                    flagged.extend(memos);
+                }
+            }
+            Ok((restored, flagged))
+        })
+    }
+
+    /// Deletes for good the meetings `which` of the trash, as [`Db::delete_meeting`] does. Returns
+    /// each one with its agent and its session, for the caller to forget them.
+    pub(crate) fn delete_trashed_meetings(&self, which: FromTrash<'_>) -> Result<(Vec<TrashedRun>, Withdrawn)> {
+        self.withdraw(|t, w| {
+            let (filter, value) = match which {
+                FromTrash::One(id) => ("id = ?1", id),
+                FromTrash::All => ("?1 = ''", ""),
+                FromTrash::Before(cutoff) => ("unixepoch(deleted_at) <= unixepoch(?1)", cutoff),
+            };
+            let runs = {
+                let mut st = t.prepare(&format!(
+                    "SELECT id, agent_provider, agent_session_id FROM meetings WHERE deleted_at IS NOT NULL AND {filter}"
+                ))?;
+                let rows = st.query_map([value], |r| Ok(TrashedRun { id: r.get(0)?, agent: r.get(1)?, session_id: r.get(2)? }))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            for run in &runs {
+                delete_meeting(t, &run.id, w)?;
+            }
+            Ok(runs)
+        })
     }
 
     /// Per-project settings (see [`crate::model::ProjectSettings`]). A confidential project makes
@@ -706,7 +849,14 @@ impl Db {
     /// `delete_meetings` (refused while one of them is live); its queued and running work is
     /// cancelled first, so that losing its project never widens a question to every meeting.
     /// Returns the ids of its meetings.
+    #[cfg(test)]
     pub(crate) fn delete_project(&self, id: i64, delete_meetings: bool) -> Result<(Vec<String>, Withdrawn)> {
+        self.delete_project_with(id, delete_meetings, false)
+    }
+
+    /// [`Db::delete_project`]; with `trash`, the meetings it would delete go to the trash. Those
+    /// already there stay, and come back without a project.
+    pub(crate) fn delete_project_with(&self, id: i64, delete_meetings: bool, trash: bool) -> Result<(Vec<String>, Withdrawn)> {
         self.withdraw(|t, w| {
             project_flags(t, id)?.context("projet introuvable")?;
             let live = t.query_row("SELECT EXISTS (SELECT 1 FROM meetings WHERE project_id=?1 AND status='live')", [id], |r| r.get(0))?;
@@ -714,10 +864,15 @@ impl Db {
                 bail!("une réunion du projet est en cours");
             }
             cancel_project_work(t, id, w)?;
-            let ids = member_ids(t, id)?;
+            let ids = {
+                let mut st = t.prepare("SELECT id FROM live_meetings WHERE project_id=?1 ORDER BY unixepoch(started_at)")?;
+                st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?
+            };
             forget_members_runs(t, id)?;
             for m in &ids {
-                if delete_meetings {
+                if delete_meetings && trash {
+                    trash_meeting(t, m, w)?;
+                } else if delete_meetings {
                     delete_meeting(t, m, w)?;
                 } else {
                     w.moved.push((m.clone(), id));

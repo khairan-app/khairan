@@ -1379,6 +1379,37 @@ pub struct MemosMove {
     pub not_found: Vec<i64>,
 }
 
+/// A meeting in the trash (#1258).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrashedMeeting {
+    #[serde(flatten)]
+    pub meeting: Meeting,
+    /// When it was moved there (RFC 3339); removed for good 30 days later.
+    pub deleted_at: String,
+}
+
+/// A page of the meetings' trash ([`crate::core::Core::list_trashed_meetings`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MeetingTrashPage {
+    pub meetings: Vec<TrashedMeeting>,
+    /// Total number of meetings in the trash.
+    pub total: i64,
+}
+
+/// What became of a deleted meeting: in the trash, or removed at once (a blank planned one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MeetingDeletion {
+    pub trashed: bool,
+}
+
+/// What a restoration did, each list in the order given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MeetingsRestoration {
+    pub restored: Vec<String>,
+    /// Not in the trash.
+    pub not_found: Vec<String>,
+}
+
 /// A page of trashed notes ([`crate::core::Core::list_trashed_memos`], #1169).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoTrashPage {

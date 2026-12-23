@@ -99,6 +99,13 @@ pub const COMMANDS: &[&str] = &[
     "delete_meeting",
     "preview_delete_meetings",
     "delete_meetings",
+    "trash_meeting",
+    "trash_meetings",
+    "list_trashed_meetings",
+    "restore_meeting",
+    "restore_meetings",
+    "permanently_delete_meeting",
+    "empty_meeting_trash",
     "rename_speaker",
     "add_note",
     "update_note",
@@ -634,6 +641,29 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_meeting_ids)?);
             ok(blocking(move || c.delete_meetings(&ids)).await?.map_err(e)?)
         }
+        // The meetings' trash (#1258). Cancelling runs and removing folders is blocking work.
+        "trash_meeting" => {
+            let (c, id) = (core.clone(), a.s("id")?);
+            ok(blocking(move || c.trash_meeting(&id)).await?.map_err(e)?)
+        }
+        "trash_meetings" => {
+            let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_meeting_ids)?);
+            ok(blocking(move || c.trash_meetings(&ids)).await?.map_err(e)?)
+        }
+        "list_trashed_meetings" => ok(core.list_trashed_meetings(a.opt("limit")?, a.opt("offset")?).map_err(e)?),
+        "restore_meeting" => ok(core.restore_meeting(&a.s("id")?).map_err(e)?),
+        "restore_meetings" => {
+            let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_meeting_ids)?);
+            ok(blocking(move || c.restore_meetings(&ids)).await?.map_err(e)?)
+        }
+        "permanently_delete_meeting" => {
+            let (c, id) = (core.clone(), a.s("id")?);
+            ok(blocking(move || c.permanently_delete_meeting(&id)).await?.map_err(e)?)
+        }
+        "empty_meeting_trash" => {
+            let c = core.clone();
+            ok(blocking(move || c.empty_meeting_trash()).await?.map_err(e)?)
+        }
         "rename_speaker" => ok(db.rename_speaker(&a.s("meetingId")?, &a.s("label")?, &a.s("displayName")?).map_err(e)?),
         "add_note" => {
             let (meeting_id, text) = (a.s("meetingId")?, a.s("text")?);
@@ -923,14 +953,18 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(core.update_project(a.get("id")?, &a.s("name")?, context.as_deref(), template.as_deref(), language.as_deref()).map_err(e)?)
         }
         "set_project_archived" => ok(core.set_project_archived(a.get("id")?, a.get("on")?).map_err(e)?),
-        "delete_project" => ok(core.delete_project(a.get("id")?, a.opt("deleteMeetings")?.unwrap_or(false)).map_err(e)?),
+        "delete_project" => {
+            let (with, trash) = (a.opt("deleteMeetings")?.unwrap_or(false), a.opt("trashMeetings")?.unwrap_or(false));
+            ok(core.delete_project_with(a.get("id")?, with, trash).map_err(e)?)
+        }
         "preview_delete_projects" => {
             let (c, ids, with) = (core.clone(), a.ids("ids", crate::core::checked_project_ids)?, a.opt("deleteMeetings")?.unwrap_or(false));
             ok(blocking(move || c.preview_delete_projects(&ids, with)).await?.map_err(e)?)
         }
         "delete_projects" => {
             let (c, ids, with) = (core.clone(), a.ids("ids", crate::core::checked_project_ids)?, a.opt("deleteMeetings")?.unwrap_or(false));
-            ok(blocking(move || c.delete_projects(&ids, with)).await?.map_err(e)?)
+            let trash = a.opt("trashMeetings")?.unwrap_or(false);
+            ok(blocking(move || c.delete_projects_with(&ids, with, trash)).await?.map_err(e)?)
         }
         "add_project_file" => {
             let (c, id, name, data) = (core.clone(), a.get::<i64>("id")?, a.s("name")?, a.s("data")?);
@@ -1457,6 +1491,8 @@ mod tests {
             ("tag_meetings", json!({ "ids": too_many, "add": ["Revue"] })),
             ("delete_projects", json!({ "ids": [1, 0] })),
             ("delete_projects", json!({ "ids": ["1"] })),
+            ("trash_meetings", json!({ "ids": ["m1", "../m2"] })),
+            ("restore_meetings", json!({ "ids": "m1" })),
             ("delete_memos", json!({ "ids": [1, 0] })),
             ("delete_memos", json!({ "ids": "1" })),
             ("delete_memos", json!({ "ids": (1..=crate::core::MAX_BULK_IDS + 1).collect::<Vec<_>>() })),

@@ -968,3 +968,48 @@ Developer ID signature from the start (#1341).
 ### Related
 
 #1341, D-015, D-019. Decided by the maintainer.
+
+---
+
+## D-022 — Deleted meetings stay in a 30-day trash before permanent removal
+
+- **Date**: 2026-12-23
+- **Status**: accepted (#1258)
+- **Replaces**: the immediate-deletion guarantee for meetings in `README.md`, `README.fr.md`
+  (*Privacy*: deleting a meeting, backups) and `SECURITY.md` (*Kept meeting audio*, *Backups*). Those
+  texts change with the interface (second part of #1258): until then the interface still deletes
+  for good, so they stay true of what a user can do on screen.
+
+### Context
+
+Deleting a meeting removed it at once, with its transcript, summary and audio, and replaced every
+database backup within the minute. A misclick lost a meeting that cannot be held again. Notes have
+had a 30-day trash since D-018.
+
+### Decision
+
+1. A deleted meeting goes to a **30-day trash** (fixed, no setting), with « Supprimer
+   définitivement » and the emptying of the trash to erase at once.
+2. In the trash it is invisible everywhere else, with everything that hangs on it (transcript,
+   summary, decisions, actions, notes, audio, tags), and no AI call is made about it. Restoring
+   gives it back intact; a confidential meeting stays confidential.
+3. The trash never makes data live longer than a privacy setting allows: the transcript and audio
+   retentions keep applying in it, and « Tout supprimer » empties it.
+4. **Permanent deletion** (from the trash, emptying it, or the maintenance pass past 30 days,
+   without a notification) does everything a deletion did before: run and cache folders, the
+   agent's session, kept audio, backups marked outdated.
+5. `khairan meetings delete` keeps deleting for good.
+
+### Consequences
+
+- First pull request of #1258: migration `054_meeting_trash.sql` (`meetings.deleted_at` and the
+  `live_*` views every reader goes through), API commands `trash_meeting`, `trash_meetings`,
+  `list_trashed_meetings`, `restore_meeting`, `restore_meetings`, `permanently_delete_meeting`,
+  `empty_meeting_trash`, `docs/contracts.md`, `docs/HANDOFF.md`. Nothing changes on screen.
+- Until permanently deleted, a trashed meeting stays in the database and its backups, its kept
+  audio on disk.
+- A summary being written when a meeting goes to the trash is not written again by restoring it.
+
+### Related
+
+#1258, #1169, D-004, D-018. Decided by the maintainer.

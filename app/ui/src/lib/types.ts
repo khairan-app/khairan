@@ -281,6 +281,14 @@ export type MemosMove = {
   not_found: number[];
 };
 
+/** A meeting of the trash (`list_trashed_meetings`, #1258). */
+export type TrashedMeeting = Meeting & { deleted_at: string };
+/** A page of the meetings' trash. */
+export type MeetingTrashPage = { meetings: TrashedMeeting[]; total: number };
+/** What `trash_meeting` did: `trashed` false for a blank planned meeting, removed at once. */
+export type MeetingDeletion = { trashed: boolean };
+/** What `restore_meetings` did. */
+export type MeetingsRestoration = { restored: string[]; not_found: string[] };
 /** A page of trashed notes (`list_trashed_memos`, #1169). */
 export type MemoTrashPage = { memos: MemoSummary[]; total: number };
 

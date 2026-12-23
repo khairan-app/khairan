@@ -135,6 +135,69 @@ pub(crate) fn delete_meeting(window: tauri::WebviewWindow, st: State<'_, AppStat
     st.core.delete_meeting(&id).map_err(er)
 }
 
+/// Moves a meeting to the 30-day trash (#1258).
+#[tauri::command]
+pub(crate) async fn trash_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<MeetingDeletion> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.trash_meeting(&id)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Several meetings to the trash at once, in one transaction.
+#[tauri::command]
+pub(crate) async fn trash_meetings(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    ids: Vec<String>,
+) -> R<khairan_core::core::BulkOutcome<String>> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.trash_meetings(&ids)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// The meetings' trash, most recently deleted first.
+#[tauri::command(async)]
+pub(crate) fn list_trashed_meetings(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> R<MeetingTrashPage> {
+    main_window_only(&window)?;
+    st.core.list_trashed_meetings(limit, offset).map_err(er)
+}
+
+/// Restores a meeting from the trash.
+#[tauri::command(async)]
+pub(crate) fn restore_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<Meeting> {
+    main_window_only(&window)?;
+    st.core.restore_meeting(&id).map_err(er)
+}
+
+/// Restores several meetings at once.
+#[tauri::command]
+pub(crate) async fn restore_meetings(window: tauri::WebviewWindow, st: State<'_, AppState>, ids: Vec<String>) -> R<MeetingsRestoration> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.restore_meetings(&ids)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Deletes a meeting of the trash for good.
+#[tauri::command]
+pub(crate) async fn permanently_delete_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<()> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.permanently_delete_meeting(&id)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Deletes every meeting of the trash for good.
+#[tauri::command]
+pub(crate) async fn empty_meeting_trash(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<usize> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.empty_meeting_trash()).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
 /// What deleting these meetings would delete and leave out; nothing is deleted.
 #[tauri::command]
 pub(crate) async fn preview_delete_meetings(

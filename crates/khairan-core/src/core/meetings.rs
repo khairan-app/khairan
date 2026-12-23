@@ -137,7 +137,7 @@ impl Core {
         else {
             bail!("identifiant de réunion invalide");
         };
-        let session = self.inner.db.get_meeting(id)?.map(|m| (m.agent_provider, m.agent_session_id));
+        let session = self.inner.db.any_meeting(id)?.map(|m| (m.agent_provider, m.agent_session_id));
         let withdrawn = self.inner.db.delete_meeting(id)?;
         crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.settle(&withdrawn);
@@ -146,6 +146,33 @@ impl Core {
         let _ = std::fs::remove_dir_all(run);
         let _ = std::fs::remove_dir_all(cache);
         Ok(())
+    }
+
+    /// What [`Core::remove_meeting`] removes outside the database, for meetings already deleted
+    /// from it: run and cache folders, the agent's session, kept audio. Marks the backups outdated.
+    pub(super) fn forget_deleted_meetings(&self, runs: &[crate::db::TrashedRun]) {
+        crate::maintenance::backups_outdated(&self.inner.db);
+        Self::forget_runs(runs);
+    }
+
+    /// The files and agent sessions of meetings deleted from the database.
+    pub(super) fn forget_runs(runs: &[crate::db::TrashedRun]) {
+        let traces: Vec<_> = runs
+            .iter()
+            .filter_map(|r| {
+                let dir = crate::paths::meeting_subdir(&crate::paths::runs_dir(), &r.id)?;
+                Some(agents::RunTrace::new(dir, r.agent.as_deref(), r.session_id.as_deref()))
+            })
+            .collect();
+        agents::forget_sessions(&traces);
+        for r in runs {
+            crate::meeting_audio::remove_files(&r.id);
+            for root in [crate::paths::runs_dir(), crate::paths::cache_dir()] {
+                if let Some(dir) = crate::paths::meeting_subdir(&root, &r.id) {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+            }
+        }
     }
 
     /// "Delete everything": removes what the agent CLIs kept of every run folder (meetings, and

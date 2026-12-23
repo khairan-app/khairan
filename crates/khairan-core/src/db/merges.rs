@@ -51,7 +51,7 @@ struct MergeRow {
 }
 
 fn merge_row(c: &Connection, share_id: &str) -> rusqlite::Result<Option<MergeRow>> {
-    c.query_row("SELECT meeting_id, exported_at, labels FROM meeting_merges WHERE share_id=?1", [share_id], |r| {
+    c.query_row("SELECT meeting_id, exported_at, labels FROM live_meeting_merges WHERE share_id=?1", [share_id], |r| {
         let labels: String = r.get(2)?;
         Ok(MergeRow { meeting_id: r.get(0)?, exported_at: r.get(1)?, labels: serde_json::from_str(&labels).unwrap_or_default() })
     })
@@ -60,7 +60,7 @@ fn merge_row(c: &Connection, share_id: &str) -> rusqlite::Result<Option<MergeRow
 
 /// The meeting took in a merged file.
 pub(super) fn has_merges(c: &Connection, meeting_id: &str) -> rusqlite::Result<bool> {
-    c.query_row("SELECT EXISTS (SELECT 1 FROM meeting_merges WHERE meeting_id=?1)", [meeting_id], |r| r.get(0))
+    c.query_row("SELECT EXISTS (SELECT 1 FROM live_meeting_merges WHERE meeting_id=?1)", [meeting_id], |r| r.get(0))
 }
 
 /// Adds to `meeting_id` what the file's meeting `s` has that it does not (`crate::share::merge`), in
@@ -85,14 +85,14 @@ pub(super) fn merge_content(
     // The file's tags are added, as by an import.
     super::tags::add_tags(t, meeting_id, &s.tags, false)?;
     let texts = |table: &str| -> rusqlite::Result<Vec<String>> {
-        let mut st = t.prepare(&format!("SELECT COALESCE(text, '') FROM {table} WHERE meeting_id=?1"))?;
+        let mut st = t.prepare(&format!("SELECT COALESCE(text, '') FROM live_{table} WHERE meeting_id=?1"))?;
         let rows = st.query_map([meeting_id], |r| r.get(0))?;
         rows.collect()
     };
     // A row corrected by hand is also known by the words the file may still give, and what the user
     // removed stays removed (#1290).
     let summary_texts = |table: &str| -> rusqlite::Result<Vec<String>> {
-        let mut st = t.prepare(&format!("SELECT summary_text FROM {table} WHERE meeting_id=?1 AND summary_text IS NOT NULL"))?;
+        let mut st = t.prepare(&format!("SELECT summary_text FROM live_{table} WHERE meeting_id=?1 AND summary_text IS NOT NULL"))?;
         let rows = st.query_map([meeting_id], |r| r.get(0))?;
         rows.collect()
     };
@@ -140,7 +140,7 @@ pub(super) fn merge_content(
         counts.actions_added += 1;
     }
     let mut urls: HashSet<String> = {
-        let mut st = t.prepare("SELECT url FROM report_refs WHERE meeting_id=?1 AND url IS NOT NULL")?;
+        let mut st = t.prepare("SELECT url FROM live_report_refs WHERE meeting_id=?1 AND url IS NOT NULL")?;
         let rows = st.query_map([meeting_id], |r| r.get::<_, String>(0))?;
         rows.map(|u| u.map(|u| u.trim().to_string())).collect::<rusqlite::Result<_>>()?
     };
@@ -184,7 +184,7 @@ fn merge_sentences(
     // may give it as it was transcribed.
     let (mut heard, mut anchors) = (vec![], vec![]);
     {
-        let mut st = t.prepare("SELECT ts, t0, t1, text, original_text FROM segments WHERE meeting_id=?1 AND is_echo=0")?;
+        let mut st = t.prepare("SELECT ts, t0, t1, text, original_text FROM live_segments WHERE meeting_id=?1 AND is_echo=0")?;
         let rows = st.query_map([meeting_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -206,10 +206,10 @@ fn merge_sentences(
             heard.push(Heard { start: w, end: w + span(t0, t1), text });
         }
     }
-    let start: String = t.query_row("SELECT started_at FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0))?;
+    let start: String = t.query_row("SELECT started_at FROM live_meetings WHERE id=?1", [meeting_id], |r| r.get(0))?;
     let (sentences, clock) = (Sentences::new(heard), Clock::new(anchors, merge::wall(&start)));
     let names: HashMap<&str, &str> = s.speakers.iter().map(|sp| (sp.label.as_str(), sp.display_name.as_str())).collect();
-    let mut seq: i64 = t.query_row("SELECT COALESCE(MAX(seq), 0) FROM segments WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
+    let mut seq: i64 = t.query_row("SELECT COALESCE(MAX(seq), 0) FROM live_segments WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
     let mut file: Vec<(f64, &crate::share::SharedSegment)> =
         s.segments.iter().filter_map(|seg| merge::wall(&seg.ts).map(|w| (w, seg))).collect();
     file.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -254,7 +254,8 @@ fn merge_sentences(
 /// The labels the file's sentences take in `meeting_id`, from those an earlier merge of the same file
 /// gave (`taken`).
 fn labels_for(t: &Transaction<'_>, meeting_id: &str, taken: BTreeMap<String, String>) -> rusqlite::Result<Labels> {
-    let mut st = t.prepare("SELECT speaker FROM segments WHERE meeting_id=?1 UNION SELECT label FROM speakers WHERE meeting_id=?1")?;
+    let mut st =
+        t.prepare("SELECT speaker FROM live_segments WHERE meeting_id=?1 UNION SELECT label FROM live_speakers WHERE meeting_id=?1")?;
     let rows = st.query_map([meeting_id], |r| r.get::<_, String>(0))?;
     let used = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Labels::new(taken, used.iter().map(String::as_str)))
@@ -307,7 +308,7 @@ impl Db {
     pub(crate) fn merge_shared_meeting(&self, m: &MergedMeeting<'_>) -> Result<MergeCounts> {
         self.try_tx(|t| {
             let (status, confidential): (String, bool) = t
-                .query_row("SELECT status, confidential <> 0 FROM meetings WHERE id=?1", [m.target], |r| Ok((r.get(0)?, r.get(1)?)))
+                .query_row("SELECT status, confidential <> 0 FROM live_meetings WHERE id=?1", [m.target], |r| Ok((r.get(0)?, r.get(1)?)))
                 .optional()?
                 .context("réunion introuvable")?;
             match status.as_str() {
@@ -327,8 +328,12 @@ impl Db {
                 bail!("ce fichier serait confidentiel (mot exclu dans son titre) : fusionnez-le dans une réunion confidentielle");
             }
             let share_id = &m.meeting.share_id;
+            // Its meeting is in the trash (#1258): merged elsewhere, it would be there twice.
+            if super::shares::share_row(t, share_id)?.is_some_and(|r| r.trashed) {
+                bail!("ce fichier est une réunion de la corbeille : restaurez-la d'abord");
+            }
             let own: Option<String> =
-                t.query_row("SELECT meeting_id FROM meeting_shares WHERE share_id=?1", [share_id], |r| r.get(0)).optional()?;
+                t.query_row("SELECT meeting_id FROM live_meeting_shares WHERE share_id=?1", [share_id], |r| r.get(0)).optional()?;
             match own {
                 Some(id) if id == m.target => bail!("ce fichier est déjà cette réunion"),
                 Some(_) => bail!("ce fichier est déjà une autre réunion : ouvrez-la"),
@@ -360,7 +365,7 @@ impl Db {
         let (from, to) = (day(span.0, -1.0), day(span.1, 1.0));
         let rows = self.with(|c| {
             let mut st = c.prepare(
-                "SELECT id, title, started_at, ended_at, confidential <> 0 FROM meetings \
+                "SELECT id, title, started_at, ended_at, confidential <> 0 FROM live_meetings \
                  WHERE status NOT IN ('live', 'planned') AND substr(started_at, 1, 10) BETWEEN ?1 AND ?2",
             )?;
             let rows = st.query_map(params![from, to], |r| {

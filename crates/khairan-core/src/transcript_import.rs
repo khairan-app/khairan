@@ -241,6 +241,8 @@ impl Core {
         target: &Target<'_>,
     ) -> Result<TranscriptImported> {
         if let Some(meeting_id) = self.imported_meeting(t)? {
+            // In the trash: importing it again brings it back (#1258).
+            self.restore_meetings(std::slice::from_ref(&meeting_id))?;
             return Ok(TranscriptImported { meeting_id, created: false });
         }
         let settings = self.settings();

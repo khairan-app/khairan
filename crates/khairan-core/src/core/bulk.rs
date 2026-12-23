@@ -78,6 +78,11 @@ pub(crate) fn checked_memo_ids(ids: &[i64]) -> Result<Vec<i64>> {
     inbound::list::checked_ids("ids", ids, MAX_BULK_IDS, |id| *id > 0)
 }
 
+/// A meeting left out because there is none with this id.
+pub(super) fn not_found(id: String) -> Skipped<String> {
+    Skipped { id, title: None, reason: SkipReason::NotFound }
+}
+
 /// An item whose deletion failed: left out, the cause logged.
 fn failed<Id: std::fmt::Display>(id: Id, title: Option<String>, err: &anyhow::Error) -> Skipped<Id> {
     tracing::warn!("bulk deletion: {id} not deleted: {err:#}");
@@ -141,8 +146,9 @@ impl Core {
 
     /// Whether the meeting may be deleted: its title, or why it is left out.
     fn meeting_verdict(&self, id: &str) -> Result<Verdict<Option<String>, String>> {
-        let Some(m) = self.inner.db.get_meeting(id)? else {
-            return Ok(Err(Skipped { id: id.to_string(), title: None, reason: SkipReason::NotFound }));
+        // A meeting in the trash can be deleted for good too (`khairan meetings delete`).
+        let Some(m) = self.inner.db.any_meeting(id)? else {
+            return Ok(Err(not_found(id.to_string())));
         };
         let reason = match m.status.as_str() {
             "live" => SkipReason::Live,
@@ -186,6 +192,15 @@ impl Core {
     /// Refused, before anything is deleted, over [`MAX_BULK_IDS`] ids or with an id that is not
     /// positive.
     pub fn delete_projects(&self, ids: &[i64], delete_meetings: bool) -> Result<BulkOutcome<i64>> {
+        self.delete_projects_with(ids, delete_meetings, false)
+    }
+
+    /// [`Core::delete_projects`]; with `trash`, the meetings it would delete go to the trash.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::delete_projects`].
+    pub fn delete_projects_with(&self, ids: &[i64], delete_meetings: bool, trash: bool) -> Result<BulkOutcome<i64>> {
         let ids = checked_project_ids(ids)?;
         let mut out = BulkOutcome::new();
         let mut meetings = 0;
@@ -201,7 +216,7 @@ impl Core {
                     continue;
                 }
             };
-            match self.remove_project(id, delete_meetings) {
+            match self.remove_project(id, delete_meetings, trash) {
                 Ok(n) => {
                     out.deleted.push(id);
                     meetings += n;

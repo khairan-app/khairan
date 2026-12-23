@@ -35,7 +35,7 @@ fails. A usage error exits with 2.
 | Command | What it does |
 |---|---|
 | `khairan meetings [--query <words>] [--limit <n>]` | Lists meetings, latest first (30 by default, 5,000 at most): start time, status, 🔒 for a confidential one, title, id. |
-| `khairan meetings delete <id>… [--yes]` | Deletes meetings (1,000 ids at most) with their transcript, summary, requests and notes. Prints what will be deleted and what is left out (a meeting being listened to or planned, an unknown id), then asks; `--yes` skips the question and is required without a terminal. |
+| `khairan meetings delete <id>… [--yes]` | Deletes meetings for good (1,000 ids at most, a meeting in the trash included) with their transcript, summary, requests and notes. Prints what will be deleted and what is left out (a meeting being listened to or planned, an unknown id), then asks; `--yes` skips the question and is required without a terminal. |
 | `khairan export <id> [--format md\|txt\|srt\|vtt] [--out <dir>]` | Exports a meeting: the full summary in Markdown (`md`, the default, or `markdown`), or the transcript alone (`txt`, `srt` and `vtt` subtitles). On stdout, or as `<dir>/<id>.<ext>`. |
 | `khairan export --all --out <dir> [--format …]` | Exports every meeting into `<dir>`. |
 | `khairan export <id> --format khairan [--transcript] [--password-file <file>] [--out <dir>]` | Saves `<id>.khairan` (current folder by default) for another Sténo user. `--transcript` includes the transcript (never asides); `--password-file` encrypts the file with the password on the file's first line (8 to 1,024 characters), never typed on the command line. Never a confidential meeting. |

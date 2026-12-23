@@ -1412,3 +1412,68 @@ fn a_line_typed_in_the_middle_of_two_thousand_prepared_ones() {
     assert_eq!(notes.len(), 2_010);
     assert_eq!(notes.iter().filter(|n| n.text != "- ajout").map(|n| n.id).collect::<Vec<_>>(), ids);
 }
+
+// ------------------------------------------------------------------ meetings' trash (#1258)
+
+/// Every read goes through the `live_*` views: 10,000 meetings, 2,000 of them in the trash, are
+/// listed, searched and linked to within the budgets, and a bulk move to the trash stays short.
+#[test]
+#[ignore]
+fn ten_thousand_meetings_with_a_trash_stay_fast() {
+    use khairan_core::model::{ActionFilter, LinkKind, NewAction};
+    let dir = tempfile::tempdir().unwrap();
+    let core = khairan_core::core::Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let id = |m: usize| format!("m{m:05}");
+    for m in 0..10_000 {
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id(m),
+                title: Some(format!("Point budget {m}")),
+                title_source: None,
+                started_at: format!("20{:02}-{:02}-{:02}T10:00:00+01:00", 10 + m / 400, 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        for s in 0..10 {
+            core.db()
+                .insert_segment(&NewSegment {
+                    meeting_id: id(m),
+                    ts: "2026-03-12T10:01:00+01:00".into(),
+                    t0: Some(f64::from(s)),
+                    t1: Some(f64::from(s) + 1.0),
+                    channel: "them".into(),
+                    speaker: "Eux-1".into(),
+                    text: format!("On relit le budget {m}, ligne {s}."),
+                    private: false,
+                    is_echo: false,
+                })
+                .unwrap();
+        }
+        let actions = [NewAction { owner: None, text: format!("Relire le budget {m}"), due: None }];
+        core.db().replace_decisions_actions(&id(m), &[format!("Valider le budget {m}")], &actions).unwrap();
+    }
+    for first in [0, 1000] {
+        let ids: Vec<String> = (first..first + 1000).map(|m| id(m * 2)).collect();
+        timed("1,000 meetings to the trash", 5000, || core.trash_meetings(&ids).unwrap());
+    }
+    let listed = best_of("list_meetings, newest", 200, 3, || core.db().list_meetings(&MeetingFilter::default()).unwrap());
+    assert!(!listed.is_empty());
+    let filtered = MeetingFilter { query: Some("budget 9999".into()), ..Default::default() };
+    best_of("list_meetings, filtered", 400, 3, || core.db().list_meetings(&filtered).unwrap());
+    best_of("search", 400, 3, || core.db().search("relit budget", 100).unwrap());
+    let kinds = [LinkKind::Meeting, LinkKind::Action, LinkKind::Decision];
+    best_of("[[ « budget »", 400, 3, || core.find_link_targets("budget", Some(&kinds), None, None).unwrap());
+    best_of("list_actions", 400, 3, || core.db().list_actions(&ActionFilter::default()).unwrap());
+    best_of("list_decisions", 400, 3, || core.db().list_decisions(None, None).unwrap());
+    let page = best_of("list_trashed_meetings", 100, 3, || core.list_trashed_meetings(None, None).unwrap());
+    assert_eq!(page.total, 2000);
+    let back: Vec<String> = (0..1000).map(|m| id(m * 2)).collect();
+    timed("1,000 meetings restored", 5000, || core.restore_meetings(&back).unwrap());
+}

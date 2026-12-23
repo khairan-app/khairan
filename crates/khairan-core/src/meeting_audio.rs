@@ -306,8 +306,8 @@ pub(crate) fn keep_in_background(inner: &std::sync::Arc<Inner>, meeting_id: &str
 
 /// `Ok(true)` when a file was written and recorded; `Ok(false)` when there was nothing to do.
 fn encode_meeting(inner: &Inner, meeting_id: &str) -> Result<bool> {
-    let Some(row) = inner.db.meeting_audio(meeting_id)? else { return Ok(false) };
-    let Some(m) = inner.db.get_meeting(meeting_id)? else { return Ok(false) };
+    let Some(row) = inner.db.any_meeting_audio(meeting_id)? else { return Ok(false) };
+    let Some(m) = inner.db.any_meeting(meeting_id)? else { return Ok(false) };
     if m.confidential || matches!(m.status.as_str(), "live" | "planned") {
         return Ok(false);
     }
@@ -318,7 +318,7 @@ fn encode_meeting(inner: &Inner, meeting_id: &str) -> Result<bool> {
         tracing::info!(meeting = meeting_id, "recording incomplete after a resume: the kept audio stays as it was");
         return Ok(false);
     }
-    let mut cuts = aside_cuts(&inner.db.segments(meeting_id, true, true)?);
+    let mut cuts = aside_cuts(&inner.db.any_segments(meeting_id)?);
     // Resumed after its recording was deleted, with keeping turned on only then: what comes before
     // is silence in the recording (`recorded-from`), cut too; its sentences have no audio.
     let from = crate::live::recording_starts_at(&dir);
@@ -399,7 +399,7 @@ pub(crate) fn maintain(inner: &Inner) -> Result<()> {
 /// Whether the meeting's recording must stay for its kept audio: still to be encoded, or the
 /// meeting may still be resumed (its audio is then encoded again over the whole meeting).
 pub(crate) fn holds_recording(inner: &Inner, meeting_id: &str) -> Result<bool> {
-    let Some(row) = inner.db.meeting_audio(meeting_id)? else { return Ok(false) };
+    let Some(row) = inner.db.any_meeting_audio(meeting_id)? else { return Ok(false) };
     if row.pending() {
         return Ok(true);
     }

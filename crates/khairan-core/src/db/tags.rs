@@ -10,14 +10,14 @@ use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
 /// The tags of the meeting `m.id` as one text, separated by `char(31)`
 /// (a tag holds no control character): a column of a query on `meetings m`, read by [`split`].
-pub(super) const TAGS_OF_M: &str = "(SELECT group_concat(tag, char(31)) FROM meeting_tags WHERE meeting_id = m.id)";
+pub(super) const TAGS_OF_M: &str = "(SELECT group_concat(tag, char(31)) FROM live_meeting_tags WHERE meeting_id = m.id)";
 
 /// [`TAGS_OF_M`] for the memo `m.id`: a column of a query on `memos m`, read by [`split`].
 pub(super) const TAGS_OF_MEMO: &str = "(SELECT group_concat(tag, char(31)) FROM memo_tags WHERE memo_id = m.id)";
 
 /// The condition "the meeting `m.id` has the tag whose key is parameter `?{n}`".
 pub(super) fn has_tag(n: usize) -> String {
-    format!("EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?{n})")
+    format!("EXISTS (SELECT 1 FROM live_meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?{n})")
 }
 
 /// Tags in reading order: case, accents and punctuation aside (« à relire » before « budget »),
@@ -35,7 +35,7 @@ pub(super) fn split(joined: Option<String>) -> Vec<String> {
 
 /// The meeting's tags, in reading order.
 pub(super) fn meeting_tags(c: &Connection, meeting_id: &str) -> rusqlite::Result<Vec<String>> {
-    let mut st = c.prepare("SELECT tag FROM meeting_tags WHERE meeting_id=?1")?;
+    let mut st = c.prepare("SELECT tag FROM live_meeting_tags WHERE meeting_id=?1")?;
     let rows = st.query_map([meeting_id], |r| r.get(0))?;
     let mut list = rows.collect::<rusqlite::Result<Vec<String>>>()?;
     sort(&mut list);
@@ -49,7 +49,9 @@ fn spelling(c: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     let public_meeting =
         "m.confidential=0 AND (m.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = m.project_id AND p.confidential=0))";
     let queries = [
-        format!("SELECT t.tag FROM meeting_tags t JOIN meetings m ON m.id = t.meeting_id WHERE t.tag_key=?1 AND {public_meeting} LIMIT 1"),
+        format!(
+            "SELECT t.tag FROM live_meeting_tags t JOIN live_meetings m ON m.id = t.meeting_id WHERE t.tag_key=?1 AND {public_meeting} LIMIT 1"
+        ),
         format!(
             "SELECT t.tag FROM memo_tags t JOIN memos m ON m.id = t.memo_id WHERE t.tag_key=?1 AND m.deleted_at IS NULL AND {} LIMIT 1",
             super::memos::PUBLIC_MEMO
@@ -159,7 +161,7 @@ impl Db {
     /// Refused for an unknown meeting and past [`MAX_MEETING_TAGS`] tags.
     pub(crate) fn set_meeting_tags(&self, meeting_id: &str, tags: &[String]) -> Result<Vec<String>> {
         self.try_tx(|t| {
-            if t.query_row("SELECT 1 FROM meetings WHERE id=?1", [meeting_id], |_| Ok(())).optional()?.is_none() {
+            if t.query_row("SELECT 1 FROM live_meetings WHERE id=?1", [meeting_id], |_| Ok(())).optional()?.is_none() {
                 bail!("réunion introuvable");
             }
             t.execute("DELETE FROM meeting_tags WHERE meeting_id=?1", [meeting_id])?;
@@ -200,7 +202,7 @@ impl Db {
         self.try_tx(|t| {
             let mut changed = vec![];
             for id in ids {
-                if t.query_row("SELECT 1 FROM meetings WHERE id=?1", [id], |_| Ok(())).optional()?.is_none() {
+                if t.query_row("SELECT 1 FROM live_meetings WHERE id=?1", [id], |_| Ok(())).optional()?.is_none() {
                     continue;
                 }
                 let removed = remove_tags(t, id, &keys)?;
@@ -220,7 +222,7 @@ impl Db {
             let not_deleted = super::memos::not_deleted_m(c)?;
             let mut st = c.prepare(&format!(
                 "SELECT MIN(tag), SUM(is_meeting), SUM(1 - is_meeting) FROM ( \
-                   SELECT g.tag_key, g.tag, 1 AS is_meeting FROM meeting_tags g JOIN meetings m ON m.id = g.meeting_id \
+                   SELECT g.tag_key, g.tag, 1 AS is_meeting FROM live_meeting_tags g JOIN live_meetings m ON m.id = g.meeting_id \
                      WHERE (?1 OR m.confidential = 0) \
                    UNION ALL \
                    SELECT g.tag_key, g.tag, 0 FROM memo_tags g JOIN memos m ON m.id = g.memo_id \

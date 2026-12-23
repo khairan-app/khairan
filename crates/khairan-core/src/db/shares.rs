@@ -26,6 +26,8 @@ pub(crate) struct ShareRow {
     pub imported_from: Option<String>,
     /// The file was merged into the meeting (`meeting_merges`).
     pub merged: bool,
+    /// The meeting is in the trash (#1258).
+    pub trashed: bool,
 }
 
 impl ShareRow {
@@ -79,19 +81,37 @@ pub(crate) struct ImportedProject<'a> {
     pub correlation: CorrelationMode,
 }
 
-fn share_row(c: &Connection, share_id: &str) -> rusqlite::Result<Option<ShareRow>> {
+pub(super) fn share_row(c: &Connection, share_id: &str) -> rusqlite::Result<Option<ShareRow>> {
     let own = c
         .query_row("SELECT meeting_id, imported_at, exported_at, imported_from FROM meeting_shares WHERE share_id=?1", [share_id], |r| {
-            Ok(ShareRow { meeting_id: r.get(0)?, imported_at: r.get(1)?, exported_at: r.get(2)?, imported_from: r.get(3)?, merged: false })
+            Ok(ShareRow {
+                meeting_id: r.get(0)?,
+                imported_at: r.get(1)?,
+                exported_at: r.get(2)?,
+                imported_from: r.get(3)?,
+                merged: false,
+                trashed: false,
+            })
         })
         .optional()?;
-    if own.is_some() {
-        return Ok(own);
-    }
-    c.query_row("SELECT meeting_id, merged_at, exported_at, merged_from FROM meeting_merges WHERE share_id=?1", [share_id], |r| {
-        Ok(ShareRow { meeting_id: r.get(0)?, imported_at: r.get(1)?, exported_at: r.get(2)?, imported_from: r.get(3)?, merged: true })
-    })
-    .optional()
+    let row = match own {
+        Some(row) => Some(row),
+        None => c
+            .query_row("SELECT meeting_id, merged_at, exported_at, merged_from FROM meeting_merges WHERE share_id=?1", [share_id], |r| {
+                Ok(ShareRow {
+                    meeting_id: r.get(0)?,
+                    imported_at: r.get(1)?,
+                    exported_at: r.get(2)?,
+                    imported_from: r.get(3)?,
+                    merged: true,
+                    trashed: false,
+                })
+            })
+            .optional()?,
+    };
+    let Some(mut row) = row else { return Ok(None) };
+    row.trashed = c.query_row("SELECT NOT EXISTS (SELECT 1 FROM live_meetings WHERE id=?1)", [&row.meeting_id], |r| r.get(0))?;
+    Ok(Some(row))
 }
 
 /// A time of the file (RFC 3339, checked when it was read) in the local zone, as the user's own
@@ -202,7 +222,8 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
         // transcribed (same time, same text) keeps the user's text; one the sender changed takes
         // the sender's.
         let corrected: Vec<(String, String, String)> = {
-            let mut st = t.prepare("SELECT ts, original_text, text FROM segments WHERE meeting_id=?1 AND original_text IS NOT NULL")?;
+            let mut st =
+                t.prepare("SELECT ts, original_text, text FROM live_segments WHERE meeting_id=?1 AND original_text IS NOT NULL")?;
             let rows = st.query_map([meeting_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
@@ -254,7 +275,7 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
     // The chapters belong to the summary (issue #1030): a summary from the file brings the file's,
     // on its transcript, and none to a confidential meeting (D-001). Suggested extracts never travel.
     if s.summary.is_some() {
-        let confidential: bool = t.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0))?;
+        let confidential: bool = t.query_row("SELECT confidential <> 0 FROM live_meetings WHERE id=?1", [meeting_id], |r| r.get(0))?;
         let chapters: Vec<super::NewChapter> = if confidential {
             vec![]
         } else {
@@ -280,14 +301,14 @@ fn write_content(t: &Transaction<'_>, meeting_id: &str, m: &ImportedMeeting<'_>)
         .collect();
     replace_refs(t, meeting_id, &refs)?;
     let done: Vec<String> = {
-        let mut st = t.prepare("SELECT COALESCE(text, '') FROM actions WHERE meeting_id=?1 AND status='done'")?;
+        let mut st = t.prepare("SELECT COALESCE(text, '') FROM live_actions WHERE meeting_id=?1 AND status='done'")?;
         let rows = st.query_map([meeting_id], |r| r.get::<_, String>(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     let checks: Vec<(String, ActionCheck, Option<i64>)> = {
         let mut st = t.prepare(
             "SELECT COALESCE(text, ''), check_status, COALESCE(check_evidence, ''), check_url, COALESCE(checked_at, ''), check_notes_rev \
-             FROM actions WHERE meeting_id=?1 AND check_status IS NOT NULL",
+             FROM live_actions WHERE meeting_id=?1 AND check_status IS NOT NULL",
         )?;
         let rows = st.query_map([meeting_id], |r| {
             Ok((
@@ -373,7 +394,7 @@ impl Db {
                 "INSERT INTO meeting_shares (meeting_id, share_id) VALUES (?1,?2) ON CONFLICT(meeting_id) DO NOTHING",
                 params![meeting_id, id],
             )?;
-            t.query_row("SELECT share_id FROM meeting_shares WHERE meeting_id=?1", [meeting_id], |r| r.get(0))
+            t.query_row("SELECT share_id FROM live_meeting_shares WHERE meeting_id=?1", [meeting_id], |r| r.get(0))
         })
     }
 
@@ -381,7 +402,7 @@ impl Db {
     pub(crate) fn meeting_import(&self, meeting_id: &str) -> Result<Option<MeetingImport>> {
         self.with(|c| {
             c.query_row(
-                "SELECT imported_from, imported_at, COALESCE(exported_at, '') FROM meeting_shares \
+                "SELECT imported_from, imported_at, COALESCE(exported_at, '') FROM live_meeting_shares \
                  WHERE meeting_id=?1 AND imported_at IS NOT NULL",
                 [meeting_id],
                 |r| Ok(MeetingImport { from: r.get(0)?, imported_at: r.get(1)?, exported_at: r.get(2)? }),
@@ -482,12 +503,14 @@ impl Db {
 /// created confidential made confidential (an update keeps the meeting's confidentiality).
 fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, Vec<i64>)> {
     if let Some(row) = share_row(t, &m.meeting.share_id)? {
+        // Importing the file of a meeting in the trash brings it back (#1258): never a second copy.
+        let restored = super::privacy::restore_meeting(t, &row.meeting_id)?.unwrap_or_default();
         if !(m.options.update && row.older_than(&m.manifest.exported_at)) {
-            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing }, Vec::new()));
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Existing }, restored));
         }
         if row.merged {
             super::merges::merge_file(t, &row.meeting_id, m.manifest, m.meeting)?;
-            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, Vec::new()));
+            return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, restored));
         }
         if super::merges::has_merges(t, &row.meeting_id)? {
             // Its own file, newer: its labels are those of the meeting already.
@@ -499,7 +522,7 @@ fn import_meeting(t: &Transaction<'_>, m: &ImportedMeeting<'_>) -> Result<(Impor
             "UPDATE meeting_shares SET imported_from=?2, exported_at=?3 WHERE meeting_id=?1",
             params![row.meeting_id, m.manifest.sender, m.manifest.exported_at],
         )?;
-        return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, Vec::new()));
+        return Ok((ImportOutcome { meeting_id: row.meeting_id, status: ImportStatus::Updated }, restored));
     }
     let (meeting_id, flagged) = create(t, m)?;
     Ok((ImportOutcome { meeting_id, status: ImportStatus::Created }, flagged))
