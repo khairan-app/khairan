@@ -48,6 +48,8 @@ cd audio/KhairanAudio && swift test  # macOS sidecar, macOS only
 Run at least the tests for the area you touched. Never disable a test to get green CI.
 
 In CI, the `maquette` browser tests run in several jobs side by side, apart from the Rust ones.
+Vitest files that time with the clock run after the others, one at a time: time with
+`performance.now()` so that yours is found (`app/ui/vitest.config.ts`).
 
 ## Rust version
 
