@@ -5,7 +5,7 @@ use super::apply::{Applied, Work};
 use super::capture::capture;
 use super::notes::body_of;
 use super::objects::{Counters, Mode};
-use super::{OFF, files, ids};
+use super::{OFF, files, ids, waits};
 use crate::db::Db;
 use crate::db::embeds::copy_embeds;
 use crate::db::links::{MEMO_CONFIDENTIAL, reindex_links};
@@ -70,8 +70,10 @@ impl Db {
             Ok(())
         })?
         .context(OFF)?;
-        let waiting = self.sync_named("pending = 1 AND dying = 0 AND kind <> 'meeting'")?;
         let mut left_out = 0;
+        let late = self.with(waits::late)?;
+        also_left_out(&mut left_out, self.sync_each(&late, lang, done, |w, wait| w.write_again(wait)))?;
+        let waiting = self.sync_named("pending = 1 AND dying = 0 AND kind <> 'meeting'")?;
         let tried = self.sync_each(&waiting, lang, done, |w, (kind, uid)| {
             if files::waits_for_contents_alone(w.t, *kind, uid)? { Ok(()) } else { w.retry(*kind, uid) }
         });

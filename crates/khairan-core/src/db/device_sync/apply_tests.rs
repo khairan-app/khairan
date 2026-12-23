@@ -1,8 +1,9 @@
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::LeftOut;
+use crate::device_sync::exchange::{Engine, LeftOut};
 use crate::device_sync::state::Kind;
+use crate::device_sync::wire::{Object, Want};
 use std::time::Duration;
 
 fn set(db: &Db, id: i64, change: MemoChange<'_>) {
@@ -510,4 +511,47 @@ fn what_cannot_be_saved_here_holds_nothing_else_back_and_is_asked_again() {
     assert_eq!(b.told().iter().map(|done| done.notes.len()).sum::<usize>(), 1);
     a.read(&b);
     assert_eq!(b.all(), a.all());
+}
+
+#[test]
+fn what_waited_for_a_folder_is_written_in_short_transactions() {
+    let a = Device::first(1);
+    let f = a.create_memo_folder("Ateliers", None, None).unwrap();
+    let text = "Trois écrans pour l'accueil du port. ".repeat(40);
+    for i in 0..500 {
+        note_in(&a, &format!("Note {i}"), &text, None, Some(f));
+    }
+    let announced = a.engine.changes(device(9), None, 1_000).unwrap().objects;
+    let wants: Vec<Want> = announced.iter().map(|h| Want { k: h.k, u: h.u.clone(), all: true, p: h.f.keys().cloned().collect() }).collect();
+    let (folders, notes): (Vec<Object>, Vec<Object>) =
+        a.engine.values(&wants, usize::MAX).unwrap().into_iter().partition(|o| o.k == Kind::Folder);
+    let b = Device::joining(2);
+    b.sync_apply(&notes, "fr", &mut |_| {}).unwrap();
+    assert_eq!(count(&b, "memos WHERE folder_id IS NULL"), 500);
+    let mut at_once = Vec::new();
+    b.sync_apply(&folders, "fr", &mut |out| at_once.push(out.notes.len())).unwrap();
+    assert_eq!(count(&b, "memos WHERE folder_id IS NULL"), 0);
+    // The interface writes in between.
+    assert!(at_once.len() > 2, "{at_once:?}");
+    assert_eq!((at_once.iter().sum::<usize>(), count(&b, "sync_waits")), (500, 0));
+}
+
+/// The application stopped between two of these transactions.
+#[test]
+fn what_still_waits_for_something_that_is_here_is_written_at_the_end_of_the_next_reading() {
+    let (a, b) = pair();
+    let target = note(&a, "Budget", "Une ligne");
+    sync(&a, &b);
+    let there = b.same(&a, Kind::Note, target);
+    let linking = note(&b, "Suivi", &format!("Voir [le budget](steno:note/~{})", a.uid(Kind::Note, target)));
+    capture(&b);
+    let waiting = b.uid(Kind::Note, linking);
+    run(
+        &b,
+        "INSERT INTO sync_waits (for_kind, for_uid, kind, uid) VALUES ('note', ?1, 'note', ?2)",
+        &[&a.uid(Kind::Note, target), &waiting],
+    );
+    b.read(&a);
+    assert_eq!(text_of(&b, linking).1, format!("Voir [le budget](steno:note/{there})"));
+    assert_eq!(count(&b, "sync_waits"), 0);
 }

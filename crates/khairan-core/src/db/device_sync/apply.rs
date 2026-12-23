@@ -9,7 +9,8 @@ use super::conflicts::{self, Other};
 use super::ids;
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
-use super::{devices, folders, joining, links, notes, projects, waits};
+use super::waits::{self, Wait};
+use super::{devices, folders, joining, links, notes, projects};
 use crate::db::Db;
 use crate::db::memo_versions::had_text;
 use crate::db::privacy::Withdrawn;
@@ -153,10 +154,17 @@ pub(super) struct Work<'t> {
     pub out: Applied,
     /// The content of an attachment that has just been stored.
     pub content: Option<Content>,
-    /// The objects that have just come here: those that waited for them are written again.
-    arrived: Vec<(Kind, String)>,
+    again: Again,
     /// How many objects could not be written.
     failed: usize,
+}
+
+/// What is to be written again, because what it waited for is here.
+#[derive(Default)]
+struct Again {
+    /// The objects that have just come here: what waits for them is to be written again.
+    arrived: Vec<(Kind, String)>,
+    waits: Vec<Wait>,
 }
 
 impl Db {
@@ -199,24 +207,42 @@ impl Db {
         if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
     }
 
-    /// Runs `f` on what is received, in a transaction, then writes again what waited for what arrived.
-    /// `done` gets what that did, once it is committed. With how many objects could not be written.
+    /// Runs `f` on what is received, in a transaction, then writes again what waited for what arrived, in as
+    /// many as it takes. `done` gets what each one did, once it is committed. With how many objects could not
+    /// be written.
     pub(super) fn sync_work<R>(
         &self,
         lang: &str,
         done: &mut dyn FnMut(Applied),
         f: impl FnOnce(&mut Work<'_>) -> Result<R>,
     ) -> Result<(R, usize)> {
-        let (r, out, failed) = self
+        let (r, mut failed, mut again) = self.sync_turn(lang, done, Again::default(), f)?;
+        while !(again.arrived.is_empty() && again.waits.is_empty()) {
+            let ((), more, rest) = self.sync_turn(lang, done, again, |_| Ok(()))?;
+            (failed, again) = (failed + more, rest);
+        }
+        Ok((r, failed))
+    }
+
+    /// One transaction of [`Db::sync_work`], with what is left to write again.
+    fn sync_turn<R>(
+        &self,
+        lang: &str,
+        done: &mut dyn FnMut(Applied),
+        again: Again,
+        f: impl FnOnce(&mut Work<'_>) -> Result<R>,
+    ) -> Result<(R, usize, Again)> {
+        let (r, out, failed, again) = self
             .with_sync(|t, counters| {
-                let mut w = Work { t, counters, lang, out: Applied::default(), content: None, arrived: Vec::new(), failed: 0 };
+                let until = Instant::now() + SLICE;
+                let mut w = Work { t, counters, lang, out: Applied::default(), content: None, again, failed: 0 };
                 let r = f(&mut w)?;
-                w.wake()?;
-                Ok((r, w.out, w.failed))
+                w.wake(until)?;
+                Ok((r, w.out, w.failed, w.again))
             })?
             .context(super::OFF)?;
         done(out);
-        Ok((r, failed))
+        Ok((r, failed, again))
     }
 }
 
@@ -246,7 +272,7 @@ impl Work<'_> {
     /// ([`Work::failed`]). Whether it went well.
     pub(super) fn alone(&mut self, f: impl FnOnce(&mut Self) -> Result<()>) -> Result<bool> {
         self.t.prepare_cached("SAVEPOINT sync_object")?.execute([])?;
-        let (said, arrived) = (std::mem::take(&mut self.out), self.arrived.len());
+        let (said, arrived) = (std::mem::take(&mut self.out), self.again.arrived.len());
         let went_well = match f(self) {
             Ok(()) => {
                 self.out = said.then(std::mem::take(&mut self.out));
@@ -257,7 +283,7 @@ impl Work<'_> {
             Err(e) => {
                 tracing::error!("sync: something received could not be saved: {e:#}");
                 self.failed += 1;
-                self.arrived.truncate(arrived);
+                self.again.arrived.truncate(arrived);
                 self.out = said;
                 false
             }
@@ -346,7 +372,7 @@ impl Work<'_> {
         self.t
             .prepare_cached("DELETE FROM sync_objects WHERE kind=?1 AND local_id=?2 AND here=1")?
             .execute([known.kind.as_str(), id.as_str()])?;
-        self.arrived.push((known.kind, known.uid.clone()));
+        self.again.arrived.push((known.kind, known.uid.clone()));
         Ok(Some((id, since)))
     }
 
@@ -497,7 +523,7 @@ impl Work<'_> {
             conflicts::keep(self, &known, other)?;
         }
         if known.here && !was_here {
-            self.arrived.push((known.kind, known.uid));
+            self.again.arrived.push((known.kind, known.uid));
         }
         Ok(())
     }
@@ -607,17 +633,31 @@ impl Work<'_> {
 
     /// What waits for the object named `uid` is to be written again, though it is not here.
     pub(super) fn look_again(&mut self, kind: Kind, uid: String) {
-        self.arrived.push((kind, uid));
+        self.again.arrived.push((kind, uid));
     }
 
-    /// Writes again what waited for the objects that have just arrived, and so on.
-    fn wake(&mut self) -> Result<()> {
-        while let Some((kind, uid)) = self.arrived.pop() {
-            for (kind, uid) in waits::take(self.t, kind.as_str(), &uid)? {
-                self.alone(|w| w.retry(kind, &uid))?;
-            }
-        }
+    /// What `wait` waited for is here: it is written again. One that cannot be waits still.
+    pub(super) fn write_again(&mut self, wait: &Wait) -> Result<()> {
+        self.alone(|w| {
+            waits::over(w.t, wait)?;
+            w.retry(wait.kind, &wait.uid)
+        })?;
         Ok(())
+    }
+
+    /// Writes again what waited for the objects that have just arrived, and so on, `until` others are to
+    /// write: the rest is for another transaction.
+    fn wake(&mut self, until: Instant) -> Result<()> {
+        loop {
+            while let Some(wait) = self.again.waits.pop() {
+                self.write_again(&wait)?;
+                if Instant::now() >= until {
+                    return Ok(());
+                }
+            }
+            let Some((kind, uid)) = self.again.arrived.pop() else { return Ok(()) };
+            self.again.waits = waits::of(self.t, kind.as_str(), &uid)?;
+        }
     }
 }
 

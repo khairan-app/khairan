@@ -3,7 +3,6 @@
 
 use super::apply::{Applied, Content, Work};
 use super::notes::{Attachment, FILES};
-use super::objects::Known;
 use super::{OFF, objects, waits};
 use crate::db::Db;
 use crate::db::links::MEMO_CONFIDENTIAL;
@@ -20,13 +19,6 @@ fn waiting(t: &Connection, kind: Kind, uid: &str, sha256: &str) -> Result<Vec<(S
     let values =
         known.state.f.iter().filter(|(path, f)| path.starts_with(FILES) && f.l.is_some() && !f.x).filter_map(|(_, f)| f.v.as_ref());
     Ok(values.filter_map(Attachment::of).filter(|f| f.sha256 == sha256).map(|f| (f.name.to_string(), f.size)).collect())
-}
-
-/// The objects that wait for the content `sha256`.
-fn waiters(t: &Connection, sha256: &str) -> rusqlite::Result<Vec<(Kind, String)>> {
-    t.prepare_cached("SELECT kind, uid FROM sync_waits WHERE for_kind=?1 AND for_uid=?2")?
-        .query_map([waits::CONTENT, sha256], |r| Ok((Kind::parse(r.get_ref(0)?.as_str()?), r.get(1)?)))?
-        .collect()
 }
 
 /// Whether all that the object named `uid` waits for is the content of attachments, none of which is here:
@@ -52,13 +44,13 @@ impl Db {
                     break;
                 }
                 let mut size = None;
-                for (kind, uid) in waiters(t, &sha256)? {
-                    size = size.or(waiting(t, kind, &uid, &sha256)?.first().map(|(_, size)| *size));
+                for wait in waits::of(t, waits::CONTENT, &sha256)? {
+                    size = size.or(waiting(t, wait.kind, &wait.uid, &sha256)?.first().map(|(_, size)| *size));
                 }
                 match size {
                     Some(size) => out.push(WantedFile { sha256, size: u64::try_from(size).unwrap_or(0) }),
                     // Taken away since.
-                    None => drop(waits::take(t, waits::CONTENT, &sha256)?),
+                    None => waits::nothing_for(t, waits::CONTENT, &sha256)?,
                 }
             }
             Ok(out)
@@ -92,8 +84,8 @@ impl Db {
         let names: BTreeSet<String> = self
             .with_sync(|t, _| {
                 let mut names = BTreeSet::new();
-                for (kind, uid) in waiters(t, sha256)? {
-                    names.extend(waiting(t, kind, &uid, sha256)?.into_iter().map(|(name, _)| name));
+                for wait in waits::of(t, waits::CONTENT, sha256)? {
+                    names.extend(waiting(t, wait.kind, &wait.uid, sha256)?.into_iter().map(|(name, _)| name));
                 }
                 Ok(names)
             })?
@@ -102,10 +94,8 @@ impl Db {
         let ((), left_out) = self.sync_work(lang, done, |w: &mut Work<'_>| {
             place()?;
             w.content = Some(Content { sha256: sha256.to_string(), texts });
-            for (kind, uid) in waits::take(w.t, waits::CONTENT, sha256)? {
-                if !w.alone(|w| w.retry(kind, &uid))? {
-                    waits::add(w.t, waits::CONTENT, sha256, &Known::new(kind, uid))?;
-                }
+            for wait in waits::of(w.t, waits::CONTENT, sha256)? {
+                w.write_again(&wait)?;
             }
             // Kept only if an attachment names it now.
             w.out.released.push(sha256.to_string());
