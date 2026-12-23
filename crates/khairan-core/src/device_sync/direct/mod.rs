@@ -21,7 +21,8 @@
 //!
 //! A device that is not in the group may only say `pair`, once, with the secret of the code it was
 //! shown ([`code`], [`join`]); it hears `welcome`, with the group. Whoever cannot go on says `refused` and
-//! why, then closes.
+//! why, then closes. What a device receives and cannot save is no reason to: it says `turn` or `bye` all
+//! the same, and its own user is told once the exchange is over.
 //!
 //! Everything blocks, as the engine does: the listener, each connection and each address tried have a
 //! thread of their own. No wait is endless ([`Limits`]).
