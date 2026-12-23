@@ -240,7 +240,8 @@ const en: Record<string, string> = {
   'Raccourci de recherche': 'Search shortcut',
   'Sans modificateur : désactivez-le si vous tapez « / » par erreur ou utilisez la dictée vocale (Contrôle vocal…).': 'No modifier key: turn it off if you type “/” by mistake or use speech input (Voice Control…).',
   'Touche « / » pour chercher': '“/” key to search',
-  'Aide l’agent à rédiger les comptes rendus (« Moi » = vous). Le nom n’est jamais exporté.': 'Helps the agent write summaries (“Me” = you). Your name is never exported.',
+  'Aide l’agent à rédiger les comptes rendus (« Moi » = vous). L’agent reçoit le nom. Il figure dans les fichiers .khairan que vous partagez et dans l’export automatique au format coffre de notes, pas dans l’export des réglages.':
+    'Helps the agent write summaries (“Me” = you). The agent receives your name. It is in the .khairan files you share and in the automatic export in note-vault format, not in exported settings.',
   'Rôle': 'Role',
   'Ex. développeuse back-end': 'E.g. back-end developer',
   'Équipe': 'Team',

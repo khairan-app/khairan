@@ -679,7 +679,7 @@ choose "Allow", not "Always Allow" (see `SECURITY.md`). To install it elsewhere:
 
 On first launch, the assistant walks you through: macOS permissions (microphone, system audio,
 optional accessibility) or, on Linux, a sound and shortcut check; choosing and testing the
-agent; readable repositories; connectors; wake word and voice test. Command-line equivalent:
+agent (that step also asks your name, optional); readable repositories; connectors; wake word and voice test. Command-line equivalent:
 `khairan init`. Diagnostics at any time: `khairan doctor`. Without any agent installed, the
 agent step offers to install one, to write the summaries with the local AI (a model downloaded
 only if you ask), or to continue without AI.
