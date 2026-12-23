@@ -128,12 +128,16 @@ pub(crate) fn also_left_out(total: &mut usize, done: Result<()>) -> Result<()> {
 pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let mut at = engine.read_so_far(peer)?;
     let mut done = Progress::default();
-    let mut left_out = 0;
+    let (mut left_out, mut epochs) = (0, 0);
     loop {
         let page = remote.changes(at.as_ref())?;
         let next = Place { epoch: page.epoch.clone(), next: page.next };
-        // A numbering that does not move with more to come would be read for ever.
-        if page.left > 0 && at.as_ref().is_some_and(|a| a.epoch == next.epoch && a.next >= next.next) {
+        let moved = at.as_ref().is_none_or(|a| a.epoch != next.epoch || a.next < next.next);
+        epochs += usize::from(at.as_ref().is_some_and(|a| a.epoch != next.epoch));
+        // A numbering that does not move with more to come would be read for ever, and so would one that is
+        // another at each page: it changes when an older copy is put back, since the last reading or during
+        // this one.
+        if page.left > 0 && (!moved || epochs > 2) {
             bail!("la numérotation de l'autre appareil n'avance pas");
         }
         let mut wants = engine.missing(&page)?;
@@ -301,6 +305,25 @@ mod tests {
         read(&c, &b);
         assert!(b.wanted_files(10).unwrap().is_empty());
         assert!(b.store_file(&kept, b"something else").is_err());
+    }
+
+    #[test]
+    fn a_numbering_that_is_another_one_at_each_page_is_not_read_for_ever() {
+        struct Renumbered(u64);
+        impl Remote for Renumbered {
+            fn changes(&mut self, _: Option<&Place>) -> Result<Page> {
+                self.0 += 1;
+                assert!(self.0 < 100, "still reading");
+                Ok(Page { epoch: format!("e{}", self.0), next: 1, left: 1, objects: Vec::new() })
+            }
+            fn values(&mut self, _: &[Want]) -> Result<Vec<Object>> {
+                Ok(Vec::new())
+            }
+            fn file(&mut self, _: &str) -> Result<Option<Vec<u8>>> {
+                Ok(None)
+            }
+        }
+        pull(&Memory::new(1), DeviceId::random(), &mut Renumbered(0), &mut |_| {}).unwrap_err();
     }
 
     #[test]
