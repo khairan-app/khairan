@@ -8,6 +8,7 @@ use super::snapshot::{Snapshot, flag, instant, text};
 use super::{folders, links, waits};
 use crate::db::embeds::embedded_as;
 use crate::db::links::{MEMO_CONFIDENTIAL, Seeds, confidential_labels, reindex_links, reindex_memo, spread};
+use crate::db::memo_sync::give_file_back;
 use crate::db::memo_versions::{body_edit, keep_replaced};
 use crate::db::memos::{write_body, write_summary};
 use crate::db::privacy::{Withdrawn, memo_has_text, memos_withdrawn, project_flags};
@@ -152,6 +153,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, replac
                 .execute(params![ids::number_it_had(t, Kind::Note, &known.uid)?, crate::now_iso(), known.uid])?;
             let id = t.last_insert_rowid();
             t.prepare_cached("INSERT INTO memo_bodies (memo_id) VALUES (?1)")?.execute([id])?;
+            give_file_back(t, id, &known.uid)?;
             known.arrived(id.to_string());
             id
         }

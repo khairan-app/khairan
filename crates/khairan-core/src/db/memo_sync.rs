@@ -92,6 +92,8 @@ pub(crate) struct ScopeNote {
     pub secret: bool,
     /// In the trash.
     pub deleted: bool,
+    /// Deleted for good by another device: its file alone is left. `deleted` too.
+    pub gone: bool,
     pub updated_at: String,
 }
 
@@ -154,7 +156,9 @@ pub(super) fn in_scope_args(alias: &str, project: usize, folder: usize) -> Strin
 /// A note made from a file of a linked folder, its id `uid`, and its sync row: the note's id and
 /// revision.
 fn insert_synced_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>, uid: &str, row: &SyncRow) -> Result<(i64, i64, Withdrawn)> {
-    let (id, withdrawn) = insert_imported_in(t, m)?;
+    // Deleted by another device while its file was changed: the same note, under the number it had.
+    let had = t.prepare_cached("DELETE FROM memo_sync_gone WHERE uid=?1 RETURNING memo_id")?.query_row([uid], |r| r.get(0)).optional()?;
+    let (id, withdrawn) = insert_imported_in(t, m, had)?;
     t.execute("UPDATE memos SET uid=?2 WHERE id=?1", params![id, uid])?;
     let revision: i64 = t.query_row("SELECT revision FROM memos WHERE id=?1", [id], |r| r.get(0))?;
     upsert(t, &SyncRow { memo_id: id, synced_revision: revision, ..row.clone() })?;
@@ -182,6 +186,34 @@ fn upsert(c: &Connection, row: &SyncRow) -> rusqlite::Result<()> {
         row.named_at,
         now_iso(),
     ])?;
+    Ok(())
+}
+
+/// The note `id` is about to be deleted because another device deleted it: what is known of its file is kept
+/// for the link's next pass.
+pub(super) fn keep_file_of(c: &Connection, id: i64) -> rusqlite::Result<()> {
+    c.prepare_cached(&format!(
+        "INSERT OR REPLACE INTO memo_sync_gone (uid, {ROW_COLS}, synced_at) \
+         SELECT (SELECT uid FROM memos WHERE id=?1), {ROW_COLS}, synced_at FROM memo_sync_files WHERE memo_id=?1 AND rel_path IS NOT NULL"
+    ))?
+    .execute([id])?;
+    Ok(())
+}
+
+/// The note named `uid` is here again, as `id`: the file it had, if another device's deletion left one, is its
+/// own again, and is to be written.
+pub(super) fn give_file_back(c: &Connection, id: i64, uid: &str) -> rusqlite::Result<()> {
+    let cols = ROW_COLS.trim_start_matches("memo_id, ");
+    let none_synced = cols.replace("synced_revision", "0");
+    let given = c
+        .prepare_cached(&format!(
+            "INSERT OR REPLACE INTO memo_sync_files (memo_id, {cols}, synced_at) \
+             SELECT ?1, {none_synced}, synced_at FROM memo_sync_gone WHERE uid=?2"
+        ))?
+        .execute(params![id, uid])?;
+    if given > 0 {
+        c.prepare_cached("DELETE FROM memo_sync_gone WHERE uid=?1")?.execute([uid])?;
+    }
     Ok(())
 }
 
@@ -250,18 +282,21 @@ impl Db {
         })
     }
 
-    /// The link's scope in one read: its notes (trashed ones included), its rows (notes that left
-    /// the scope included) and its folders (for a folder link: that folder and its sub-folders).
+    /// The link's scope in one read: its notes (trashed ones included, and those another device deleted whose
+    /// file is left), its rows (notes that left the scope included) and its folders (for a folder link: that
+    /// folder and its sub-folders).
     pub(crate) fn sync_scope(&self, link: &LinkRow) -> Result<(Vec<ScopeNote>, Vec<SyncRow>, Vec<MemoFolder>)> {
         self.with(|c| {
             let args = params![link.project_id, link.folder_id];
             let notes = {
                 let mut st = c.prepare_cached(&format!(
                     "SELECT id, uid, revision, title, CASE WHEN trim(title) <> '' THEN title ELSE first_line END, \
-                     folder_id, {MEMO_CONFIDENTIAL}, deleted_at IS NOT NULL, updated_at FROM memos WHERE {} ORDER BY id",
+                     folder_id, {MEMO_CONFIDENTIAL}, deleted_at IS NOT NULL, updated_at, 0 FROM memos WHERE {} \
+                     UNION ALL SELECT memo_id, uid, synced_revision, synced_title, synced_title, NULL, 0, 1, synced_at, 1 \
+                     FROM memo_sync_gone WHERE link_id=?3 ORDER BY 1",
                     in_scope("memos")
                 ))?;
-                let rows = st.query_map(args, |r| {
+                let rows = st.query_map(params![link.project_id, link.folder_id, link.id], |r| {
                     Ok(ScopeNote {
                         id: r.get(0)?,
                         uid: r.get(1)?,
@@ -272,12 +307,16 @@ impl Db {
                         secret: r.get(6)?,
                         deleted: r.get(7)?,
                         updated_at: r.get(8)?,
+                        gone: r.get(9)?,
                     })
                 })?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             let rows = {
-                let mut st = c.prepare_cached(&format!("SELECT {ROW_COLS} FROM memo_sync_files WHERE link_id=?1 ORDER BY memo_id"))?;
+                let mut st = c.prepare_cached(&format!(
+                    "SELECT {ROW_COLS} FROM memo_sync_files WHERE link_id=?1 \
+                     UNION ALL SELECT {ROW_COLS} FROM memo_sync_gone WHERE link_id=?1 ORDER BY 1"
+                ))?;
                 let rows = st.query_map([link.id], sync_row)?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
@@ -460,7 +499,8 @@ impl Db {
                  SELECT l.id FROM memo_sync_links l \
                  WHERE l.folder_id IN (SELECT id FROM up) \
                     OR l.project_id = (SELECT project_id FROM memos WHERE id=?1) \
-                 UNION SELECT link_id FROM memo_sync_files WHERE memo_id=?1",
+                 UNION SELECT link_id FROM memo_sync_files WHERE memo_id=?1 \
+                 UNION SELECT link_id FROM memo_sync_gone WHERE memo_id=?1",
             )?;
             for &id in ids {
                 let links = st.query_map([id], |r| r.get::<_, i64>(0))?;
@@ -560,10 +600,11 @@ impl Db {
         self.tx(|t| rows.iter().try_for_each(|r| upsert(t, r)))
     }
 
-    /// Drops a note's sync row.
+    /// Drops a note's sync row, or what is kept of it once another device deleted the note.
     pub(crate) fn delete_sync_row(&self, memo_id: i64) -> Result<()> {
         self.with(|c| {
             c.execute("DELETE FROM memo_sync_files WHERE memo_id=?1", [memo_id])?;
+            c.execute("DELETE FROM memo_sync_gone WHERE memo_id=?1", [memo_id])?;
             Ok(())
         })
     }

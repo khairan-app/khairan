@@ -11,6 +11,7 @@ use crate::db::embeds::copy_embeds;
 use crate::db::links::{MEMO_CONFIDENTIAL, reindex_links};
 use crate::db::memo_files::{copy_files, shas_of_memo, with_copied_files};
 use crate::db::memo_folders::depth;
+use crate::db::memo_sync::keep_file_of;
 use crate::db::memos::write_body;
 use crate::db::privacy::{Withdrawn, conclude, memo_has_text, memos_withdrawn, remove_project};
 use crate::device_sync::exchange::{LeftOut, also_left_out};
@@ -182,6 +183,7 @@ fn delete_note(w: &mut Work<'_>, id: i64) -> Result<()> {
         .unwrap_or(false);
     let unread = if readable && memo_has_text(t, id)? { Vec::new() } else { vec![id] };
     keep_recordings(t, id)?;
+    keep_file_of(t, id)?;
     w.out.released.extend(shas_of_memo(t, id)?);
     t.prepare_cached("DELETE FROM memos WHERE id=?1")?.execute([id])?;
     let raised = memos_withdrawn(t, &[], &[id], &unread)?;
