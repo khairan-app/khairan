@@ -7,6 +7,8 @@ type Mock = { createMemo(title: string, body: string): number; memoBody(id: numb
 
 test('a passage deleted by mistake comes back from the history', async ({ page }) => {
   await page.goto('/#/notes');
+  // The fake backend is loaded with the app: a row of the list says it has answered.
+  await expect(page.getByRole('region', { name: 'Liste des notes' }).getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
   const passage = Array.from({ length: 12 }, (_, i) => `- Lanterne ${i + 1} : à vérifier avant la nuit`).join('\n');
   const text = `Tour du quai\n\n${passage}\n\nFin de ronde`;
   const id = await page.evaluate((body) => (window as unknown as { __stenoMock: Mock }).__stenoMock.createMemo('Ronde', body), text);
