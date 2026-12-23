@@ -4,6 +4,7 @@ import type { Meeting, MeetingSummary, Upcoming, UpcomingEvent } from '../types'
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
 import { toasts } from '../ui.svelte';
+import { closeContextMenu, contextMenu } from '../contextMenu.svelte';
 import Meetings from '../../routes/Meetings.svelte';
 
 const mocks = vi.hoisted(() => ({ listMeetings: vi.fn(), upcoming: vi.fn() }));
@@ -108,6 +109,18 @@ describe('« À venir », compact', () => {
     expect(section()!.querySelector('.mitem.event button')?.textContent?.trim()).toBe('Préparer');
     expect(button('Voir les 2 autres')).toBeTruthy();
     expect(section()?.getAttribute('aria-label')).toBe('À venir');
+  });
+
+  it('right-click on a planned meeting offers its actions, without « Sélectionner »', async () => {
+    await show();
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 });
+    section()!.querySelector('a.mitem.planned')!.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(contextMenu.current?.label).toContain('Daily Cygne');
+    expect(contextMenu.current?.items.map((i) => i.label)).toEqual([
+      'Ouvrir', 'Renommer…', 'Changer de projet…', 'Étiquettes…', 'Marquer confidentielle', 'Supprimer…',
+    ]);
+    closeContextMenu();
   });
 
   it('expands to every item, then back to three', async () => {

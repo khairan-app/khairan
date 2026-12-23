@@ -101,6 +101,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const c of components) await unmount(c);
   components = [];
+  meetingDialogs.tagging = null;
   target.remove();
 });
 
@@ -248,6 +249,20 @@ describe('the Meetings list', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="Retirer Recrutement"]')!.click();
     await settle();
     expect(mocks.tagMeetings).toHaveBeenLastCalledWith(expect.anything(), [], ['Recrutement']);
+  });
+});
+
+describe('the tags window of the shell', () => {
+  it('suggests the tags that exist when it opens, not when the app started', async () => {
+    mocks.listTags.mockResolvedValue([]);
+    components.push(mount(BulkTagDialog, { target, props: { get request() { return meetingDialogs.tagging; }, set request(r) { meetingDialogs.tagging = r; } } }));
+    await settle();
+    mocks.listTags.mockResolvedValue([{ tag: 'Budget', meetings: 1, memos: 0 }]);
+    meetingDialogs.tagging = { ids: ['synthetic-a'], tags: [] };
+    await settle();
+    type(input('Étiquettes des réunions sélectionnées : ajouter'), 'bud');
+    await settle();
+    expect(options()).toEqual(['Budget']);
   });
 });
 

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
-  import { router, navigate, setQuery, href } from '../lib/router.svelte';
+  import { router, setQuery, href } from '../lib/router.svelte';
   import { openTranscript, transcriptOpening } from '../lib/openTranscript.svelte';
   import type { MeetingAudio, MeetingDetail } from '../lib/types';
   import { duration, fullDate, longDate, time, MEETING_STATUS } from '../lib/format';
-  import { confirmDialog, promptDialog, toast, toastError } from '../lib/ui.svelte';
+  import { toast, toastError } from '../lib/ui.svelte';
   import { meetingCallChip } from '../lib/listening';
   import { prefs } from '../lib/prefs.svelte';
   import Icon from '../lib/components/Icon.svelte';

@@ -77,7 +77,10 @@ describe('toggleMeetingConfidential', () => {
     const before = capabilities.confidential_summary;
     capabilities.confidential_summary = true;
     const done = toggleMeetingConfidential(meeting());
-    expect((await answer(false)).message).toContain('Le compte rendu existant');
+    const { message } = await answer(false);
+    expect(message).toContain('Le compte rendu existant');
+    // What the core deletes with it, for good.
+    expect(message).toContain('son audio conservé, ses extraits et ses chapitres sont supprimés définitivement');
     capabilities.confidential_summary = before;
     expect(await done).toBe(false);
     expect(save).not.toHaveBeenCalled();
@@ -94,7 +97,7 @@ describe('changeMeetingsProject', () => {
     const save = vi.spyOn(api, 'setMeetingsProject').mockResolvedValue(2);
     const done = changeMeetingsProject([meeting({ project_id: 1 }), meeting({ id: 'b' })]);
     const d = await answer('2');
-    expect(d.choices!.options.map((o) => o.label)).toEqual(['Sans projet', 'Cygne', 'Nova', 'Phare']);
+    expect(d.choices!.options.map((o) => o.label)).toEqual(['Projets différents', 'Sans projet', 'Cygne', 'Nova', 'Phare']);
     expect(await done).toBe(true);
     expect(save).toHaveBeenCalledExactlyOnceWith(['a', 'b'], 2);
   });
@@ -105,12 +108,28 @@ describe('changeMeetingsProject', () => {
     await done;
     expect(save).toHaveBeenCalledExactlyOnceWith(['a', 'b'], null);
   });
+  it('meetings of different projects: says so, and confirming without a choice changes nothing', async () => {
+    const save = vi.spyOn(api, 'setMeetingsProject').mockResolvedValue(2);
+    const ms = [meeting({ project_id: 1 }), meeting({ id: 'b', project_id: 2 })];
+    let done = changeMeetingsProject(ms);
+    await vi.waitFor(() => expect(dialogs.current).not.toBeNull());
+    const { value, options } = dialogs.current!.choices!;
+    expect(options.find((o) => o.value === value)).toMatchObject({ label: 'Projets différents', disabled: true });
+    await answer(value);
+    expect(await done).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    done = changeMeetingsProject(ms);
+    await answer('');
+    expect(await done).toBe(true);
+    expect(save).toHaveBeenCalledExactlyOnceWith(['a', 'b'], null);
+  });
   it('asks before a confidential project, with how many meetings become confidential', async () => {
     const save = vi.spyOn(api, 'setMeetingsProject').mockResolvedValue(3);
     const done = changeMeetingsProject([meeting(), meeting({ id: 'b' }), meeting({ id: 'c', confidential: true })]);
     await answer('3');
     const d = await answer(false);
     expect(d.message).toContain('2 réunions');
+    expect(d.message).toContain('leur audio conservé, leurs extraits et leurs chapitres sont supprimés définitivement');
     expect(await done).toBe(false);
     expect(save).not.toHaveBeenCalled();
   });

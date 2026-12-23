@@ -36,11 +36,41 @@ test('meetings: the menu of a checked row acts on every row checked', async ({ p
   await menu.getByRole('menuitem', { name: 'Changer de projet…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Changer le projet de 2 réunions' });
   const select = dialog.getByLabel('Projet', { exact: true });
-  const name = (await select.locator('option').nth(1).textContent())!.trim();
+  const name = (await select.locator('option:not([disabled]):not([value=""])').first().textContent())!.trim();
   await select.selectOption({ label: name });
   await dialog.getByRole('button', { name: 'Changer de projet' }).click();
   await expect(huddle.locator('.pill.proj')).toContainText(name);
   await expect(incident.locator('.pill.proj')).toContainText(name);
+});
+
+test('meetings: with checked meetings of different projects, Enter takes none out of its project', async ({ page }) => {
+  await page.goto('/#/meetings');
+  const list = page.getByRole('region', { name: 'Liste des réunions' });
+  const menu = page.locator('[data-context-menu]');
+  const huddle = list.getByRole('link', { name: /Huddle #equipe-flotte/ });
+  const incident = list.getByRole('link', { name: /Point incident ms-pricing/ });
+  // Two different projects first, whatever the sample data says.
+  const names: string[] = [];
+  for (const [i, row] of [huddle, incident].entries()) {
+    await row.click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Changer de projet…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Changer le projet de 1 réunion' });
+    const select = dialog.getByLabel('Projet', { exact: true });
+    names.push((await select.locator('option:not([value=""])').nth(i).textContent())!.trim());
+    await select.selectOption({ label: names[i] });
+    await dialog.getByRole('button', { name: 'Changer de projet' }).click();
+    await expect(row.locator('.pill.proj')).toContainText(names[i]);
+  }
+  await list.getByRole('checkbox', { name: 'Sélectionner « Huddle #equipe-flotte »', exact: true }).check();
+  await list.getByRole('checkbox', { name: 'Sélectionner « Point incident ms-pricing »', exact: true }).check();
+  await incident.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Changer de projet…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Changer le projet de 2 réunions' });
+  await expect(dialog.getByLabel('Projet', { exact: true }).locator('option:checked')).toHaveText('Projets différents');
+  await dialog.getByRole('button', { name: 'Changer de projet' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(huddle.locator('.pill.proj')).toContainText(names[0]);
+  await expect(incident.locator('.pill.proj')).toContainText(names[1]);
 });
 
 test('meetings: tag one meeting, and delete it after a confirmation', async ({ page }) => {

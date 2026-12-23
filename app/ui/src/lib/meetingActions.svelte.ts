@@ -33,13 +33,14 @@ export async function toggleMeetingConfidential(m: Pick<Meeting, 'id' | 'confide
   try {
     if (on) {
       const report = hasReport ?? !!(await api.getMeeting(m.id)).report;
+      const calls = !capabilities.confidential_summary
+        ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni compte rendu, ni corrélation, ni demande.')
+        : report
+          ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande. Le compte rendu existant, déjà rédigé par votre agent IA, reste consultable ; une nouvelle version ne pourra l’être que par l’IA locale.')
+          : t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande ; son compte rendu ne sera rédigé que par l’IA locale.');
       const ok = await confirmDialog({
         title: t('Marquer comme confidentielle ?'),
-        message: !capabilities.confidential_summary
-          ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni compte rendu, ni corrélation, ni demande.')
-          : report
-            ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande. Le compte rendu existant, déjà rédigé par votre agent IA, reste consultable ; une nouvelle version ne pourra l’être que par l’IA locale.')
-            : t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande ; son compte rendu ne sera rédigé que par l’IA locale.'),
+        message: `${calls} ${t('S’ils existent, son audio conservé, ses extraits et ses chapitres sont supprimés définitivement.')}`,
         confirm: t('Marquer confidentielle'),
       });
       if (!ok) return false;
@@ -53,24 +54,32 @@ export async function toggleMeetingConfidential(m: Pick<Meeting, 'id' | 'confide
   }
 }
 
+const MIXED = 'mixed';
+
 /** « Changer de projet… » for one or several meetings; a confidential project is confirmed first. */
 export async function changeMeetingsProject(ms: Pick<Meeting, 'id' | 'project_id' | 'confidential'>[]): Promise<boolean> {
   if (!ms.length) return false;
-  const shared = ms.every((m) => (m.project_id ?? null) === (ms[0].project_id ?? null)) ? (ms[0].project_id ?? null) : null;
+  // Meetings of different projects: no project is chosen beforehand, « Sans projet » least of all.
+  const mixed = ms.some((m) => (m.project_id ?? null) !== (ms[0].project_id ?? null));
+  const shared = mixed ? null : (ms[0].project_id ?? null);
   const chosen = await selectDialog({
     title: tn(ms.length, 'Changer le projet de {n} réunion', 'Changer le projet de {n} réunions'),
     label: t('Projet'),
-    options: [{ value: '', label: t('Sans projet') }, ...pickable(projects.list, shared).map((p) => ({ value: String(p.id), label: p.name }))],
-    value: shared === null ? '' : String(shared),
+    options: [
+      ...(mixed ? [{ value: MIXED, label: t('Projets différents'), disabled: true }] : []),
+      { value: '', label: t('Sans projet') },
+      ...pickable(projects.list, shared).map((p) => ({ value: String(p.id), label: p.name })),
+    ],
+    value: mixed ? MIXED : shared === null ? '' : String(shared),
     confirm: t('Changer de projet'),
   });
-  if (chosen === null) return false;
+  if (chosen === null || chosen === MIXED) return false;
   const to = chosen ? Number(chosen) : null;
   const exposed = ms.filter((m) => !m.confidential).length;
   if (exposed && projects.list.find((p) => p.id === to)?.confidential) {
     const ok = await confirmDialog({
       title: t('Mettre dans un projet confidentiel ?'),
-      message: tn(exposed, '{n} réunion deviendra confidentielle et le restera si elle en sort.', '{n} réunions deviendront confidentielles et le resteront si elles en sortent.'),
+      message: tn(exposed, '{n} réunion deviendra confidentielle et le restera si elle en sort. S’ils existent, son audio conservé, ses extraits et ses chapitres sont supprimés définitivement.', '{n} réunions deviendront confidentielles et le resteront si elles en sortent. S’ils existent, leur audio conservé, leurs extraits et leurs chapitres sont supprimés définitivement.'),
       confirm: t('Changer de projet'),
     });
     if (!ok) return false;
