@@ -16,8 +16,8 @@
 //! - [`direct`]: the direct way, over a connection between two devices.
 #![expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)")]
 
-pub(crate) mod engine;
 pub(crate) mod direct;
+pub(crate) mod engine;
 pub(crate) mod exchange;
 pub(crate) mod identity;
 #[cfg(test)]
