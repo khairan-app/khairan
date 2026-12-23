@@ -6,7 +6,7 @@ use super::frame::{self, Frame, MAX_FRAME, Message, Pair, Refused};
 use super::listener::Listener;
 use super::session::{FORMAT, receive};
 use super::tls::{self, Dialed, Expected};
-use super::{Address, AddressKind, DirectError, DirectEvent, Limits, Newcomer, Peer, Peers, Via};
+use super::{Address, AddressKind, DirectError, DirectEvent, Limits, Member, Newcomer, Peer, Peers, Via};
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::{Group, Identity, encode};
 use crate::device_sync::memory::Memory;
@@ -47,14 +47,19 @@ pub(super) fn sockets() -> (TcpStream, TcpStream) {
 struct Known {
     group: Group,
     keys: Mutex<BTreeSet<[u8; 32]>>,
+    removed: Mutex<BTreeSet<[u8; 32]>>,
     welcomed: Mutex<Vec<Newcomer>>,
     /// Newcomers cannot be written down.
     full: bool,
 }
 
 impl Peers for Known {
-    fn known(&self, key: &[u8; 32]) -> Result<Option<DeviceId>> {
-        Ok(self.keys.lock().unwrap().contains(key).then(|| DeviceId::of_key(key)))
+    fn known(&self, key: &[u8; 32]) -> Result<Member> {
+        Ok(match self.keys.lock().unwrap().contains(key) {
+            true => Member::Here(DeviceId::of_key(key)),
+            false if self.removed.lock().unwrap().contains(key) => Member::Removed,
+            false => Member::Unknown,
+        })
     }
 
     fn welcome(&self, newcomer: &Newcomer) -> Result<Group> {
@@ -83,7 +88,13 @@ impl Device {
     fn new() -> Device {
         let identity = identity();
         let memory = Memory::new(u32::from_str_radix(&identity.id().to_string(), 16).unwrap());
-        let known = Known { group: Group::new().unwrap(), keys: Mutex::default(), welcomed: Mutex::default(), full: false };
+        let known = Known {
+            group: Group::new().unwrap(),
+            keys: Mutex::default(),
+            removed: Mutex::default(),
+            welcomed: Mutex::default(),
+            full: false,
+        };
         Device { identity: Arc::new(identity), memory: Arc::new(memory), known: Arc::new(known) }
     }
 
@@ -262,10 +273,13 @@ fn a_device_removed_from_the_group_reads_no_more() {
     let open = a.listen(LIMITS);
     a.notes(0, 2);
     b.exchange(&a.at(open.port()), &mut |_| {}).unwrap();
-    a.known.keys.lock().unwrap().clear();
+    let keys = std::mem::take(&mut *a.known.keys.lock().unwrap());
     a.notes(2, 4);
     b.notes(10, 11);
     assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::NotInGroup));
+    // Taken out by the user: it is told so.
+    *a.known.removed.lock().unwrap() = keys;
+    assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::Removed));
     assert_eq!((a.memory.count(), b.memory.count()), (2 + 2, 2 + 1));
 }
 
@@ -545,6 +559,7 @@ fn what_the_user_is_told_is_a_sentence_in_both_languages() {
         DirectError::NoAddress,
         DirectError::Unreachable,
         DirectError::NotInGroup,
+        DirectError::Removed,
         version(true),
         version(false),
         DirectError::OtherFailed,
