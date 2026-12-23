@@ -5,7 +5,7 @@
   // (texte, documents, format du compte rendu).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync, openExternal } from '../lib/api';
-  import { router, setQuery, href, navigate } from '../lib/router.svelte';
+  import { router, setQuery, href, navigate, openedId } from '../lib/router.svelte';
   import type { Request, Action, ActionCheck, AgentInfo, AgentTier, AgentTiers, Connector, Decision, MeetingSummary, MemoCursor, MemoSummary, MemosChanged, ProjectDetail, ProjectFile, ProjectJob, ProjectReport, ProjectSettings, Repo, ReportTemplate, Settings, Extract, MeetingAudio } from '../lib/types';
   import { agentName } from '../lib/agents';
   import { dayLabel, duration, relDay, shortDate, time, upcomingDay } from '../lib/format';
@@ -642,7 +642,7 @@
       await api.deleteProject(id, withMeetings);
       await loadProjects();
       toast(t('Projet supprimé.'));
-      navigate('/projects');
+      if (openedId('projects') === String(id)) navigate('/projects');
     } catch (e) {
       toastError(e);
     }
@@ -677,7 +677,7 @@
       await loadProjects();
       mergeInto = null;
       toast(t('Projets fusionnés.'));
-      navigate(`/projects/${target.id}`);
+      if (openedId('projects') === String(id)) navigate(`/projects/${target.id}`);
     } catch (e) {
       toastError(e);
     }

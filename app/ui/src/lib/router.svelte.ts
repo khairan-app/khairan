@@ -25,6 +25,16 @@ export function parseHash(hash: string): Route {
 
 const parse = () => parseHash(location.hash);
 
+/**
+ * The id the address opens in a section: `<id>` in `#/meetings/<id>`. A link just clicked changes
+ * the address before the route follows (on `hashchange`), so a deletion answered in between asks
+ * this, not the route, before it leaves the page: what the user has just opened must stay.
+ */
+export function openedId(section: string): string | undefined {
+  const [first, id] = parse().parts;
+  return first === section ? id : undefined;
+}
+
 export const router = $state<{ route: Route }>({ route: parse() });
 
 /** Route en attente d'une transition : le `hashchange` qui suit ne la relance pas. */

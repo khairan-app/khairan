@@ -8,7 +8,7 @@ import type { MenuItem } from './components/Menu.svelte';
 import { t, tn } from './i18n.svelte';
 import { selectItem, type RowSelect } from './contextMenu.svelte';
 import { pickable, projects } from './projects.svelte';
-import { navigate, router } from './router.svelte';
+import { navigate, openedId } from './router.svelte';
 import type { Meeting } from './types';
 import { confirmDialog, promptDialog, selectDialog, toast, toastError } from './ui.svelte';
 
@@ -105,7 +105,7 @@ export async function deleteMeeting(m: Pick<Meeting, 'id' | 'title'>): Promise<b
   try {
     await api.deleteMeeting(m.id);
     toast(t('Réunion supprimée.'));
-    if (router.route.parts[0] === 'meetings' && router.route.parts[1] === m.id) navigate('/meetings');
+    if (openedId('meetings') === m.id) navigate('/meetings');
     return true;
   } catch (e) {
     toastError(e);
