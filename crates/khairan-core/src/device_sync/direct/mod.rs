@@ -49,6 +49,7 @@ pub(crate) use {
 
 use super::identity::Group;
 use super::stamp::DeviceId;
+use crate::inbound::text::single_line;
 use anyhow::Result;
 use std::fmt;
 use std::sync::Arc;
@@ -56,8 +57,14 @@ use std::time::Duration;
 
 /// Most addresses of a device that are kept, or tried.
 const MAX_ADDRESSES: usize = 16;
-/// Most characters of a device's name.
-const MAX_NAME: usize = 100;
+/// Most characters of a device's name: the other devices of the group leave a longer one out.
+const MAX_NAME: usize = 60;
+
+/// The name of a device, or its type, as the group may be told it.
+fn short(text: &str) -> String {
+    // `…` comes on top of what is kept.
+    single_line(text, MAX_NAME - 1)
+}
 
 /// A device that asks to join the group.
 #[derive(Debug, Clone, PartialEq, Eq)]

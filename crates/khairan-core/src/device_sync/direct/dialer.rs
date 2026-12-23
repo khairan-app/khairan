@@ -6,11 +6,10 @@ use super::frame::{self, Frame, Message, Pair};
 use super::listener::named;
 use super::session::{FORMAT, Session, no_answer, receive};
 use super::tls::{self, Dialed, Expected};
-use super::{Address, DirectError, Joined, Limits, MAX_ADDRESSES, MAX_NAME, Newcomer, Peer};
+use super::{Address, DirectError, Joined, Limits, MAX_ADDRESSES, Newcomer, Peer, short};
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::Identity;
 use crate::device_sync::stamp::DeviceId;
-use crate::inbound::text::single_line;
 use anyhow::{Error, Result};
 use rustls::AlertDescription;
 use std::collections::HashSet;
@@ -64,7 +63,7 @@ pub(super) fn join_within(limits: Limits, identity: &Identity, code: &Code, me: 
     let pair = Pair {
         format: FORMAT,
         secret: *code.secret(),
-        name: single_line(&me.name, MAX_NAME),
+        name: short(&me.name),
         kind: me.kind.clone(),
         port: me.port,
         addresses: me.addresses.iter().take(MAX_ADDRESSES).cloned().collect(),

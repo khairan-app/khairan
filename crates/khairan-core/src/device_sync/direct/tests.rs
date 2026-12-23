@@ -453,6 +453,14 @@ fn a_newcomer_joins_with_the_code_and_exchanges_at_once() {
 }
 
 #[test]
+fn a_name_too_long_for_the_group_is_cut() {
+    let (host, newcomer) = (Device::new(), Device::new());
+    let me = Newcomer { name: "é".repeat(5_000), ..phone() };
+    join_within(LIMITS, &newcomer.identity, &host.listen(LIMITS).code(), &me).unwrap();
+    assert_eq!(host.known.welcomed.lock().unwrap()[0].name, format!("{}…", "é".repeat(59)));
+}
+
+#[test]
 fn a_code_is_good_once_for_a_time_and_until_the_next_one() {
     let (host, first, second) = (Device::new(), Device::new(), Device::new());
     let open = host.listen(LIMITS);
