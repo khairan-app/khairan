@@ -393,6 +393,7 @@ const en: Record<string, string> = {
   // Onglet Demandes
   'Poser une question sur cette réunion…': 'Ask a question about this meeting…',
   'Demander à Khairan à propos de cette réunion': 'Ask Khairan about this meeting',
+  'Poser une question…': 'Ask a question…',
   'Demander': 'Ask',
   'Aucune demande': 'No requests',
   'Pendant une réunion, dites « {phrase}… » ou tapez votre question.': 'During a meeting, say “{phrase}…” or type your question.',

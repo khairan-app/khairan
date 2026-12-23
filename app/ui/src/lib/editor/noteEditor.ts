@@ -2,7 +2,7 @@
 // nothing is converted, rendering is done by the live preview's decorations (`livePreview.ts`);
 // other modules add theirs through `extensions`.
 import { EditorState, Transaction, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, tooltips, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { Language, LanguageSupport } from '@codemirror/language';
 import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
@@ -29,6 +29,35 @@ export type NoteEditorOptions = {
   extensions?: Extension[];
 };
 
+/** Kept free between a tooltip and the edges of the content area. */
+const TOOLTIP_INSET = 8;
+
+/** The content area of the app, which the sidebar covers from outside; the page without one. */
+const contentOf = (view: EditorView) => view.dom.closest('main') ?? view.dom.ownerDocument.documentElement;
+
+/**
+ * Keeps the menus and their filter bar inside the content area (#1344): the sidebar is drawn above
+ * it, and would take the clicks of a menu reaching over it. CodeMirror places them in that space;
+ * their widest, `--note-menu-room`, follows the area's size.
+ */
+const tooltipsInContent: Extension = [
+  tooltips({
+    tooltipSpace: (view) => {
+      const { top, right, bottom, left } = contentOf(view).getBoundingClientRect();
+      return { top: top + TOOLTIP_INSET, right: right - TOOLTIP_INSET, bottom: bottom - TOOLTIP_INSET, left: left + TOOLTIP_INSET };
+    },
+  }),
+  ViewPlugin.define((view) => {
+    if (typeof ResizeObserver !== 'function') return {};
+    const observer = new ResizeObserver(([entry]) => {
+      view.dom.style.setProperty('--note-menu-room', `${entry.contentRect.width - 2 * TOOLTIP_INSET}px`);
+    });
+    // Attached by then: the editor is created inside its parent.
+    observer.observe(contentOf(view));
+    return { destroy: () => observer.disconnect() };
+  }),
+];
+
 const theme = EditorView.theme({
   '&': {
     color: 'var(--text)',
@@ -51,6 +80,7 @@ const theme = EditorView.theme({
     borderRadius: '10px',
     boxShadow: 'var(--shadow-md)',
     overflow: 'hidden',
+    maxWidth: 'var(--note-menu-room, none)',
   },
   // CodeMirror's own selectors: a shorter one loses to its monospace font and tight rows.
   '.cm-tooltip.cm-tooltip-autocomplete > ul': {
@@ -59,11 +89,25 @@ const theme = EditorView.theme({
     padding: '4px',
     // Eight rows (line height, row padding) and the list padding: CodeMirror's 10em shows five.
     maxHeight: 'calc(8 * (1.2em + 8px) + 8px)',
+    // CodeMirror's own widths, within the content area (less the menu's borders).
+    minWidth: 'min(250px, var(--note-menu-room, 250px))',
+    maxWidth: 'min(700px, 95vw, var(--note-menu-room, 700px) - 2px)',
   },
   '.cm-tooltip.cm-tooltip-autocomplete > ul > li': {
     color: 'var(--text)',
     padding: '4px 8px',
     borderRadius: '7px',
+    // In a row so that a long title is cut before what follows it: the date and the lock.
+    display: 'flex',
+    alignItems: 'center',
+  },
+  // Only the title gives way; what follows it keeps its width.
+  '.cm-tooltip-autocomplete > ul > li > *': { flexShrink: '0' },
+  '.cm-tooltip-autocomplete > ul > li > .cm-completionLabel': {
+    flexShrink: '1',
+    minWidth: '0',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
     backgroundColor: 'var(--accent-soft-2)',
@@ -72,7 +116,6 @@ const theme = EditorView.theme({
   // The reference menu (`referenceMenu.ts`): kind icon, date and meeting or project, lock.
   '.cm-tooltip-autocomplete > ul > li > svg.cm-completionKind': {
     marginRight: '6px',
-    verticalAlign: '-2px',
     color: 'var(--text-2)',
   },
   '.cm-tooltip-autocomplete .cm-completionDetail': {
@@ -81,10 +124,16 @@ const theme = EditorView.theme({
     fontSize: 'var(--fs-meta)',
     color: 'var(--text-2)',
   },
+  // A long meeting or project name is cut; the date, at the start, never is.
+  '.cm-tooltip-autocomplete > ul > li > .cm-completionDetail': {
+    maxWidth: '22em',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
   '.cm-completionLock': { marginLeft: '6px', color: 'var(--text-2)' },
   '.cm-completionLock svg': { verticalAlign: '-2px' },
   // Its filter bar, above the trigger.
-  '.cm-reference-filter': { display: 'flex', alignItems: 'center', gap: '2px', padding: '4px' },
+  '.cm-reference-filter': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px', padding: '4px' },
   '.cm-reference-filter button': {
     font: 'inherit',
     fontSize: 'var(--fs-meta)',
@@ -177,6 +226,7 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         notePlaceholder(o.placeholder),
         EditorView.contentAttributes.of({ 'aria-label': o.label, ...(o.contentAttributes ?? { 'data-memo-body': '' }) }),
         theme,
+        tooltipsInContent,
         livePreview(o.openLink),
         tablePreview(),
         codeBlockView(),
