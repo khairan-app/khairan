@@ -317,8 +317,10 @@
   .page { height: 100%; }
   .inner { max-width: 860px; padding: 32px 40px 56px; }
   .head { display: flex; flex-direction: column; gap: 4px; }
-  .bar { gap: 10px; margin: 18px 0 22px; }
+  /* In a narrow window the filters go under the field, which keeps room for what is typed. */
+  .bar { gap: 10px; margin: 18px 0 22px; flex-wrap: wrap; }
   .searchbox {
+    flex-basis: 220px;
     display: flex;
     align-items: center;
     gap: 10px;

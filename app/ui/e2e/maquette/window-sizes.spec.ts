@@ -1,6 +1,7 @@
 // The window's default (1200×780) and minimum (860×560) sizes, `app/src-tauri/tauri.conf.json`: the
 // other specs run at 1440×900, where a panel too narrow for its content does not show.
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { layoutDefects } from './layout-audit';
 
 const main = (page: Page) => page.locator('main.content');
 const DEFAULT = { width: 1200, height: 780 };
@@ -239,5 +240,147 @@ for (const size of [DEFAULT, MINIMUM]) {
       await page.keyboard.press('Escape');
       await expect(more).toBeFocused();
     }
+  });
+}
+
+// #1269: every main screen at both sizes, checked for what a user would suffer from (see
+// `layout-audit.ts`). French everywhere; English at the minimum size, where a longer label shows
+// first. Nothing here depends on the height of a screen or on where the fold is.
+type Screen = {
+  name: string;
+  route: string;
+  /** Shown once the screen is loaded; checked in both languages. */
+  ready: (page: Page) => Locator;
+  /** Puts the screen in the state to check. */
+  act?: (page: Page) => Promise<void>;
+  /** What to check, when something opened covers the rest. */
+  root?: string;
+  /** A known defect at the minimum size, too large for #1269: the case is skipped there until fixed. */
+  brokenAtMinimum?: string;
+};
+const content = (page: Page) => page.locator('main.content');
+const PROJECT_TABS = ['meetings', 'notes', 'status', 'reports', 'actions', 'decisions', 'extracts', 'context', 'settings'];
+const SETTINGS = ['agent', 'repos', 'connectors', 'correlation', 'reports', 'voice', 'audio', 'permissions', 'privacy', 'updates', 'profile', 'import', 'notes-sync'];
+
+const SCREENS: Screen[] = [
+  { name: 'home', route: '/today', ready: (p) => content(p).locator('input.tick').first() },
+  { name: 'meetings', route: '/meetings', ready: (p) => content(p).locator('a[href="#/meetings/daily-cygne"]') },
+  {
+    name: 'meeting',
+    route: '/meetings/daily-cygne',
+    ready: (p) => content(p).locator('header.dhead h1'),
+    brokenAtMinimum: 'the action rows of the summary (`meeting/ReportTab.svelte`) do not fit the 272 px panel: their text is set one word per line, the due date and the source links are cut, the summary scrolls sideways',
+  },
+  {
+    name: 'meeting with its transcript',
+    route: '/meetings/daily-cygne',
+    ready: (p) => content(p).locator('header.dhead h1'),
+    act: async (p) => {
+      const open = content(p).getByRole('button', { name: /^(Transcription|Transcript)$/ });
+      await open.click();
+      await expect(open).toHaveAttribute('aria-expanded', 'true');
+    },
+  },
+  { name: 'live, before listening', route: '/live', ready: (p) => content(p).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }) },
+  {
+    name: 'live, listening',
+    route: '/live',
+    ready: (p) => content(p).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }),
+    act: async (p) => {
+      await content(p).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }).click();
+      await expect(content(p).locator('form.ask')).toBeVisible();
+    },
+  },
+  { name: 'notes', route: '/notes', ready: (p) => content(p).locator('a[href="#/notes/1"]').first() },
+  { name: 'note editor', route: '/notes/1', ready: (p) => content(p).locator('[contenteditable="true"]') },
+  { name: 'projects', route: '/projects', ready: (p) => content(p).locator('a[href="#/projects/1"]').first() },
+  ...PROJECT_TABS.map((tab): Screen => ({
+    name: `project, ${tab} tab`,
+    route: `/projects/1?tab=${tab}`,
+    ready: (p) => content(p).locator(`#ptab-${tab}[aria-selected="true"]`),
+    brokenAtMinimum: {
+      actions: 'the owner of an action is drawn over its text and the due date is cut (`ProjectDetail.svelte`, `.list li`)',
+      settings: 'the four columns of « Modèles par usage » do not fit: the selects are 40 px wide and the panel scrolls sideways (`ProjectDetail.svelte`, `.tiers`)',
+    }[tab],
+  })),
+  { name: 'actions', route: '/actions', ready: (p) => content(p).locator('#atab-actions') },
+  {
+    name: 'decisions',
+    route: '/actions',
+    ready: (p) => content(p).locator('#atab-decisions'),
+    act: async (p) => {
+      await content(p).locator('#atab-decisions').click();
+      await expect(content(p).locator('#atab-decisions')).toHaveAttribute('aria-selected', 'true');
+    },
+  },
+  {
+    name: 'search with results',
+    route: '/search',
+    ready: (p) => content(p).locator('input[data-search]'),
+    act: async (p) => {
+      await content(p).locator('input[data-search]').fill('pagination');
+      await expect(content(p).getByText(/pagination/i).first()).toBeVisible();
+    },
+  },
+  ...SETTINGS.map((section): Screen => ({
+    name: `settings, ${section}`,
+    route: `/settings?section=${section}`,
+    ready: (p) => content(p).locator('h1, h2').first(),
+  })),
+  // The menus, once opened: nothing of them is cut or covered.
+  {
+    name: 'export menu of a meeting',
+    route: '/meetings/daily-cygne',
+    ready: (p) => content(p).locator('header.dhead h1'),
+    act: async (p) => {
+      await content(p).getByRole('button', { name: /^(Exporter|Export)/ }).last().click();
+      await expect(p.getByRole('menu')).toBeVisible();
+    },
+    root: '[role="menu"]',
+  },
+  {
+    name: 'menu of a project',
+    route: '/projects/1',
+    ready: (p) => content(p).getByRole('button', { name: /^(Actions du projet|Project actions)$/ }),
+    act: async (p) => {
+      await content(p).getByRole('button', { name: /^(Actions du projet|Project actions)$/ }).click();
+      await expect(p.getByRole('menu')).toBeVisible();
+    },
+    root: '[role="menu"]',
+  },
+];
+
+function checkScreens(size: typeof DEFAULT) {
+  for (const screen of SCREENS) {
+    test(`${screen.name}: nothing cut, covered or scrolling sideways (#1269)`, async ({ page }) => {
+      test.fixme(size === MINIMUM && !!screen.brokenAtMinimum, screen.brokenAtMinimum);
+      await page.setViewportSize(size);
+      await page.goto(`/#${screen.route}`);
+      await expect(screen.ready(page)).toBeVisible();
+      await screen.act?.(page);
+      await expectNoDefect(page, screen.root);
+    });
+  }
+
+  test('first launch, every step: nothing cut, covered or scrolling sideways (#1269)', async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/onboarding');
+    const next = page.getByRole('button', { name: /^(Suivant|Terminer|Next|Finish)$/ });
+    for (let step = 1; step <= 6; step++) {
+      await expect(page.getByText(new RegExp(`^(Étape ${step} sur 6|Step ${step} of 6)$`))).toBeVisible();
+      await expectNoDefect(page, 'body', `step ${step}`);
+      if (step < 6) await next.click();
+    }
+  });
+}
+
+// Polled: parts of a screen arrive after it, and a toast covers it for a moment.
+const expectNoDefect = (page: Page, root?: string, what = 'layout') => expect.poll(() => layoutDefects(page, root), { message: what }).toEqual([]);
+
+for (const [locale, size] of [['fr-FR', DEFAULT], ['fr-FR', MINIMUM], ['en-US', MINIMUM]] as const) {
+  test.describe(`layout in ${locale} at ${size.width}×${size.height}`, () => {
+    // No view transition: a screen is measured where it stays.
+    test.use({ locale, contextOptions: { reducedMotion: 'reduce' } });
+    checkScreens(size);
   });
 }
