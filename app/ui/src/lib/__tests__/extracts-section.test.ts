@@ -4,6 +4,8 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Extract, ExtractSuggestion, Meeting, MeetingDetail, Segment } from '../types';
+import { closeContextMenu, contextMenu } from '../contextMenu.svelte';
+import { extractMenu } from '../extracts';
 import { toasts } from '../ui.svelte';
 import ExtractsSection from '../../routes/meeting/ExtractsSection.svelte';
 
@@ -29,6 +31,8 @@ const backend = vi.hoisted(() => ({
   dismissed: [] as number[],
 }));
 vi.mock('../api', () => ({
+  isHttp: false,
+  isTauri: false,
   api: {
     listExtracts: async () => backend.extracts,
     listExtractSuggestions: async () => backend.suggestions,
@@ -120,5 +124,25 @@ describe('the Extraits section', () => {
     await open();
     expect(target.querySelector('section')).toBeNull();
     expect(target.textContent).toBe('');
+  });
+
+  it('right-click on an extract’s title opens its « … » entries; its sentences keep the system menu', async () => {
+    const e: Extract = {
+      id: 9, meeting_id: meeting.id, meeting_title: meeting.title, meeting_started_at: meeting.started_at, project_id: null,
+      t0: 70, t1: 73, title: 'Préparer la forge', created_at: meeting.started_at, updated_at: meeting.started_at,
+      sentences: suggestion(5, 'Préparer la forge', segments[1]).sentences,
+    };
+    backend.extracts = [e];
+    await open();
+    const rightClick = (selector: string) => {
+      const ev = new MouseEvent('contextmenu', { clientX: 30, clientY: 30, bubbles: true, cancelable: true });
+      target.querySelector(`[data-extract="9"] ${selector}`)!.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    expect(rightClick('blockquote p')).toBe(false);
+    expect(contextMenu.current).toBeNull();
+    expect(rightClick('a.title')).toBe(true);
+    expect(contextMenu.current!.items.map((i) => i.label)).toEqual(extractMenu(e, () => {}, meeting).map((i) => i.label));
+    closeContextMenu();
   });
 });

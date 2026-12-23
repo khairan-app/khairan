@@ -1529,7 +1529,7 @@
     },
     { label: t('Mettre à jour les titres'), icon: 'refresh', action: retitle },
     { label: t('Historique'), icon: 'clock', action: () => void (historyOpen = true) },
-    { label: t('Supprimer'), icon: 'trash', separatorBefore: true, action: remove },
+    { label: t('Supprimer'), icon: 'trash', separatorBefore: true, danger: true, action: remove },
   ]);
 
   function titleKeydown(e: KeyboardEvent) {
