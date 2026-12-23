@@ -153,6 +153,12 @@ pub(super) fn gone_id(t: &Connection, kind: Kind, uid: &str) -> rusqlite::Result
     Ok(if exists(t, kind, &id)? || uid_of_gone(t, kind, &id)? != uid { None } else { Some(id) })
 }
 
+/// The number the object named `uid` had here, when it is gone: it takes it again when it comes back, and
+/// the links to it lead to it again. `None`: the next one.
+pub(super) fn number_it_had(t: &Connection, kind: Kind, uid: &str) -> rusqlite::Result<Option<i64>> {
+    Ok(gone_id(t, kind, uid)?.and_then(|id| id.parse().ok()))
+}
+
 /// Names the objects that have no name yet after what they are, [`NAMED_AT_ONCE`] at most. Whether
 /// some are left.
 pub(super) fn name_after_what_they_are(t: &Connection) -> rusqlite::Result<bool> {

@@ -1,6 +1,7 @@
 //! What is deleted for good on one device, and what that does on the others.
 
 use super::testing::*;
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS};
 use crate::device_sync::state::Kind;
 
 /// Two devices that have the same `n` notes, with their ids on each.
@@ -128,4 +129,46 @@ fn a_project_deleted_elsewhere_leaves_its_notes() {
     sync(&a, &b);
     assert_eq!(column(&a, "SELECT name || ' : ' || context FROM projects"), ["Hublot : Écrit entre-temps"]);
     assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn what_was_deleted_here_and_written_elsewhere_comes_back_whole() {
+    let (a, b) = pair();
+    let n = note(&a, "Budget", "Une ligne");
+    ignore(a.set_memo_tags(n, &["À relire".into()]).unwrap());
+    run(&a, "UPDATE memos SET created_at='2024-02-03T10:00:00+01:00' WHERE id=?1", &[&n]);
+    sync(&a, &b);
+    write(&b, b.same(&a, Kind::Note, n), "Écrit sur le second");
+    erase(&a, n);
+    // Read before anyone hears of the deletion.
+    a.read(&b);
+    assert_eq!(text_of(&a, n), ("Budget".into(), "Écrit sur le second".into()));
+    assert_eq!(column(&a, "SELECT created_at FROM memos"), ["2024-02-03T10:00:00+01:00"]);
+    assert_eq!(column(&a, "SELECT tag FROM memo_tags"), ["À relire"]);
+    sync(&a, &b);
+    assert_eq!(a.all(), b.all());
+    assert_eq!(titles(&b), ["Budget"]);
+}
+
+#[test]
+fn what_is_deleted_while_it_is_read_comes_back_whole_the_next_time() {
+    for told_meanwhile in [false, true] {
+        let (a, b) = pair();
+        let n = note(&a, "Budget", "Une ligne");
+        sync(&a, &b);
+        write(&b, b.same(&a, Kind::Note, n), "Écrit sur le second");
+        let page = b.engine.changes(a.engine.read_so_far(b.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
+        let wants = a.engine.missing(&page).unwrap();
+        assert!(wants.iter().all(|w| !w.p.contains(&"title".to_string())));
+        let given = b.engine.values(&wants, ANSWER_BYTES).unwrap();
+        erase(&a, n);
+        if told_meanwhile {
+            capture(&a);
+        }
+        let e = a.engine.apply(&given).unwrap_err();
+        assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
+        assert_eq!(count(&a, "memos"), 0);
+        a.read(&b);
+        assert_eq!(text_of(&a, n), ("Budget".into(), "Écrit sur le second".into()));
+    }
 }

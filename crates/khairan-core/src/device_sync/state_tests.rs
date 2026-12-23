@@ -32,7 +32,7 @@ fn lost_body(side: Side, why: Why) -> Vec<Lost> {
 }
 
 fn object(d: Option<Tombstone>, f: impl IntoIterator<Item = (&'static str, FieldValue)>) -> Object {
-    Object { k: Kind::Note, u: "u".into(), d, f: f.into_iter().map(|(p, v)| (p.to_string(), v)).collect() }
+    Object { k: Kind::Note, u: "u".into(), all: true, d, f: f.into_iter().map(|(p, v)| (p.to_string(), v)).collect() }
 }
 
 /// An object as three devices could have written it: one value per stamp, but for what was there
@@ -143,7 +143,7 @@ fn asking_for_what_is_announced_is_enough_to_end_the_same() {
                 let f = &states[from].f[p];
                 (p.clone(), FieldValue { b: f.b.clone(), ..value(f.s, values[&f.h].clone()) })
             });
-            let answer = Object { k: Kind::Note, u: "u".into(), d: header.d.clone(), f: f.collect() };
+            let answer = Object { k: Kind::Note, u: "u".into(), all: want.all, d: header.d.clone(), f: f.collect() };
             let done = states[to].absorb(&answer);
             assert!(done.changed, "case {case}: asked for nothing new");
             settle(&mut states[to]);
@@ -289,7 +289,13 @@ fn a_state_is_read_back_as_it_was_written() {
 
 #[test]
 fn a_lost_text_is_told_apart_by_its_path_and_a_blank_one_is_no_loss() {
-    let line = |s: Stamp, v: Value| Object { k: Kind::Meeting, u: "m".into(), d: None, f: [("lines/a".to_string(), value(s, v))].into() };
+    let line = |s: Stamp, v: Value| Object {
+        k: Kind::Meeting,
+        u: "m".into(),
+        all: true,
+        d: None,
+        f: [("lines/a".to_string(), value(s, v))].into(),
+    };
     let mut mine = ObjectState::default();
     mine.set_here(Kind::Meeting, [("lines/a".to_string(), Digest::of(&json!("call back")))], at(5, 1), false);
     let done = mine.absorb(&line(at(6, 2), json!("call back on Monday")));

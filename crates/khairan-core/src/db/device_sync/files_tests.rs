@@ -94,8 +94,12 @@ fn a_content_the_device_lost_is_asked_of_another_one() {
     let named = sha.clone();
     let page = a.run(|d| d.engine.changes(None, 500).unwrap());
     let objects = {
-        let wants =
-            page.objects.iter().map(|h| crate::device_sync::wire::Want { k: h.k, u: h.u.clone(), p: h.f.keys().cloned().collect() });
+        let wants = page.objects.iter().map(|h| crate::device_sync::wire::Want {
+            k: h.k,
+            u: h.u.clone(),
+            all: true,
+            p: h.f.keys().cloned().collect(),
+        });
         let wants: Vec<_> = wants.collect();
         a.run(move |d| d.engine.values(&wants, 1 << 20).unwrap())
     };

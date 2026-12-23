@@ -299,3 +299,19 @@ fn while_the_group_is_first_read_only_what_it_knows_already_is_told() {
     // The device says who it is.
     assert_eq!(texts(&db, "SELECT kind || uid FROM sync_objects"), ["device00000002"]);
 }
+
+#[test]
+fn a_text_that_is_not_the_one_known_is_told_as_it_is() {
+    let (a, b) = pair();
+    let n = note(&a, "Budget", "Une ligne");
+    sync(&a, &b);
+    // Written with nothing to say so.
+    write(&a, n, "Deux lignes");
+    forget_dirty(&a);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    sync(&a, &b);
+    for d in [&b, &c] {
+        assert_eq!(text_of(d, d.same(&a, Kind::Note, n)).1, "Deux lignes");
+    }
+}
