@@ -154,7 +154,7 @@ transcript files (the Markdown or text files community exporters write, with `gr
 `participants`, a `## Transcript` section) or the CSV file Granola sends from Settings → Profile →
 « Generate CSV » (columns found by their header, undocumented) becomes one meeting per file or row
 (`transcript_batch`, `inbound::granola`, `inbound::csv`): preview with checkboxes (batch window,
-folder icon of the Meetings window, a dropped `.csv`), `khairan import <folder|export.csv>`. Notes and
+« Importer » menu of the Meetings window, a dropped `.csv`), `khairan import <folder|export.csv>`. Notes and
 summary are kept as the meeting's notes, attendees as typed participants, the origin `granola` with
 the note's id, so an export imported again skips what is already there. Tests:
 `transcript_batch::tests`, `inbound::granola`, `inbound::csv`, CLI

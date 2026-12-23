@@ -4,7 +4,8 @@
 import { expect, test } from '@playwright/test';
 
 async function openPath(page: import('@playwright/test').Page, path: string) {
-  await page.getByRole('button', { name: 'Importer un dossier ou un export Granola…', exact: true }).click();
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Un dossier de transcriptions ou un export Granola…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer des transcriptions' });
   await expect(dialog.getByText(/Generate CSV/)).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Chemin du dossier ou de l’export (.csv)' }).fill(path);

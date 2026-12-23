@@ -38,7 +38,8 @@ test('partager deux réunions en une archive, puis l’ouvrir', async ({ page })
     ...archive,
     files: [...archive.files, { name: 'revue-recue.steno', data: Buffer.from(JSON.stringify(received), 'utf8').toString('base64') }],
   };
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Ouvrir un fichier Khairan…' }).click()]);
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: 'Un fichier Khairan (.khairan, .zip)…' }).click()]);
   await chooser.setFiles({ name: 'reunions.zip', mimeType: 'application/zip', buffer: Buffer.from(JSON.stringify(sent), 'utf8') });
   const dialog = page.getByRole('dialog', { name: 'Importer une archive' });
   await expect(dialog).toContainText('2 fichiers Khairan');

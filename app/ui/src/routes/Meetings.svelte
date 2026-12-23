@@ -11,6 +11,7 @@
   import { prefs } from '../lib/prefs.svelte';
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import Menu from '../lib/components/Menu.svelte';
   import Translated from '../lib/components/Translated.svelte';
   import MeetingDetail from './MeetingDetail.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -337,13 +338,19 @@
     <header class="lhead">
       <div class="row">
         <h1 class="grow">{t('Réunions')}</h1>
-        <button class="btn ghost sm icon" onclick={pickRecording} title={t('Importer un enregistrement audio ou vidéo comme réunion (ou déposez le fichier sur la fenêtre)')} aria-label={t('Importer un enregistrement…')}><Icon name="mic" size={14} /></button>
-        <button class="btn ghost sm icon" onclick={pickTranscript} title={t('Importer une transcription faite par un autre outil (VTT, SRT, texte, Markdown) comme réunion (ou déposez le fichier sur la fenêtre)')} aria-label={t('Importer une transcription…')}><Icon name="note" size={14} /></button>
-        <button class="btn ghost sm icon" onclick={openTranscriptBatch} title={t('Importer plusieurs transcriptions : un dossier, ou un export Granola (.csv)')} aria-label={t('Importer un dossier ou un export Granola…')}><Icon name="folder" size={14} /></button>
-        <button class="btn ghost sm icon" onclick={pickStenoFile} title={t('Ouvrir une réunion, un projet ou une archive reçus en fichiers Khairan (.khairan, .zip)')} aria-label={t('Ouvrir un fichier Khairan…')}><Icon name="file" size={14} /></button>
         <button class="btn ghost sm" class:on={showFilters || activeFilters > 0} onclick={() => (showFilters = !showFilters)} aria-expanded={showFilters} aria-controls="mfilters">
           {t('Filtres')}{#if activeFilters}{' · '}{activeFilters}{/if}
         </button>
+        <!-- After « Filtres », used far more often (#1256). -->
+        <Menu
+          label={t('Importer')}
+          items={[
+            { label: t('Un enregistrement audio ou vidéo…'), icon: 'mic', title: t('Importer un enregistrement audio ou vidéo comme réunion (ou déposez le fichier sur la fenêtre)'), action: pickRecording },
+            { label: t('Une transcription (VTT, SRT, texte, Markdown)…'), icon: 'note', title: t('Importer une transcription faite par un autre outil (VTT, SRT, texte, Markdown) comme réunion (ou déposez le fichier sur la fenêtre)'), action: pickTranscript },
+            { label: t('Un dossier de transcriptions ou un export Granola…'), icon: 'folder', title: t('Importer plusieurs transcriptions : un dossier, ou un export Granola (.csv)'), action: openTranscriptBatch },
+            { label: t('Un fichier Khairan (.khairan, .zip)…'), icon: 'file', title: t('Ouvrir une réunion, un projet ou une archive reçus en fichiers Khairan (.khairan, .zip)'), action: pickStenoFile },
+          ]}
+        />
       </div>
       <label class="searchbox">
         <Icon name="search" size={14} />
@@ -574,6 +581,8 @@
   .lhead { padding: 20px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
   .lhead h1 { font-size: var(--fs-h2); }
   .btn.on { background: var(--accent-soft); color: var(--accent-text); }
+  /* « Importer » opens downwards: its chevron says so. */
+  .lhead :global(.menu > .btn > svg) { transform: rotate(90deg); }
   .searchbox {
     display: flex;
     align-items: center;
