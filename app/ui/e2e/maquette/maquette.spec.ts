@@ -484,7 +484,7 @@ test.describe('écoute', () => {
 
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
     await expect(live.getByRole('heading', { name: 'Refinement CYGNE — sprint 48' })).toBeVisible();
-    await expect(live.getByText('Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »')).toBeVisible();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveAccessibleDescription('Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »');
     await expect(nav(page).getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
     await expect(live.getByText('On attaque le ticket APP-1260')).toBeVisible({ timeout: 8000 });
 
@@ -1449,7 +1449,7 @@ test('English interface: the stop hint and the voice stop command are in English
   await page.goto('/#/live');
   const live = main(page);
   await live.getByRole('button', { name: 'Start listening' }).click();
-  await expect(live.getByText('To stop: button, ⌃⌥S, or say “Khairan, stop listening”')).toBeVisible();
+  await expect(live.getByRole('button', { name: 'Stop listening' })).toHaveAccessibleDescription('To stop: button, ⌃⌥S, or say “Khairan, stop listening”');
   await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Khairan, stop listening.'));
   await expect(live.getByRole('button', { name: 'Stop listening' })).toHaveCount(0);
 });

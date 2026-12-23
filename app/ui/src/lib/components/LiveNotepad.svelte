@@ -110,7 +110,8 @@
 </section>
 
 <style>
-  .pad { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); min-height: 0; max-height: 48%; }
+  /* The free height of the column, and never less than six lines of text under the toolbar (#1316). */
+  .pad { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px 10px; flex: 1 1 0; min-height: 280px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .head h2 { margin: 0; }
   .markbtn { gap: 5px; }
