@@ -933,3 +933,38 @@ closed.
 ### Related
 
 #1080, #1168, #1084, #1101, D-016, D-017, D-018. Decided by the maintainer.
+
+---
+
+## D-021 — 1.2.1 is the last 1.x release, and users are told what its update does to the signature
+
+- **Date**: 2026-12-23
+- **Status**: accepted
+- **Replaces**: in `RELEASING.md`, "Bridge releases (1.2.x)", "`v1.2.2`… if the bridge needs a
+  fix". D-019 is unchanged.
+
+### Context
+
+The in-app updater runs the copy of `scripts/install.sh` built into the installed version (D-019).
+The copy in 1.2.1 signs every package again with the Mac's local identity, or ad hoc: 2.0.0
+installed this way loses its Apple Developer ID signature. The next update, run by 2.0.0's copy,
+keeps the Developer ID signature, so the app's signature changes once more and macOS may ask for
+its permissions again. Installing 2.0.0 with the `.dmg` or the README's install command keeps the
+Developer ID signature from the start (#1341).
+
+### Decision
+
+1. No 1.2.2 is published for this: 1.2.1 stays the last 1.x release, and the next release is
+   2.0.0.
+2. The loss of the Developer ID signature on the path 1.2.1 → 2.0.0 from within Sténo is accepted.
+3. Users are told about it in the 2.0.0 release notes, with the way to avoid the second prompt.
+
+### Consequences
+
+- `RELEASING.md` holds the text for the 2.0.0 notes and the check of this path before the release;
+  the `release` skill points to it.
+- The path has still to be tried on a real Mac (#1341).
+
+### Related
+
+#1341, D-015, D-019. Decided by the maintainer.
