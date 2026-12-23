@@ -128,7 +128,13 @@ describe('ContextMenu', () => {
 
   it.each<[string, () => void]>([
     ['a press elsewhere', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
-    ['a scroll of the list it came from', () => list.dispatchEvent(new Event('scroll'))],
+    [
+      'a scroll that moves the row',
+      () => {
+        row.getBoundingClientRect = () => new DOMRect(0, -40, 200, 40);
+        list.dispatchEvent(new Event('scroll'));
+      },
+    ],
     ['a resize', () => window.dispatchEvent(new Event('resize'))],
     ['a route change', () => window.dispatchEvent(new Event('hashchange'))],
     ['the window losing the focus', () => window.dispatchEvent(new Event('blur'))],
@@ -137,6 +143,12 @@ describe('ContextMenu', () => {
     expect(contextMenu.current).not.toBeNull();
     what();
     expect(contextMenu.current).toBeNull();
+  });
+
+  it('stays open when the end of an earlier scroll is reported after the right-click', async () => {
+    await rightClick();
+    list.dispatchEvent(new Event('scroll'));
+    expect(contextMenu.current).not.toBeNull();
   });
 
   it('stays open when something else scrolls (a live transcript), or on a press inside', async () => {
