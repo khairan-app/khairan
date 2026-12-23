@@ -5,7 +5,7 @@ use super::frame::{self, Frame, MAX_FRAME, Message, Refused};
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, pull};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::wire::{Object, Page, Place, Want};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Error, Result, anyhow, bail};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::sync::Mutex;
@@ -43,8 +43,13 @@ pub(super) fn receive(link: &mut impl Read) -> Result<Frame> {
     match frame::read(link, MAX_FRAME)? {
         Some(Frame::Message(Message::Refused(why))) => Err(DirectError::from(why).into()),
         Some(said) => Ok(said),
-        None => bail!("the other device closed the connection"),
+        None => bail!("l'autre appareil a fermé la connexion"),
     }
+}
+
+/// The other device `said` something that does not answer `question`.
+pub(super) fn no_answer(question: &str, said: &Frame) -> Error {
+    anyhow!("réponse inattendue à `{question}` : `{said:?}`")
 }
 
 /// Two devices of the group on one connection, seen from one of them.
@@ -73,7 +78,7 @@ impl<L: Read + Write> Session<'_, L> {
         self.hello()?;
         let (format, read) = match receive(self.link)? {
             Frame::Message(Message::Hello { format, read }) => (format, read),
-            other => bail!("`{other:?}` instead of `hello`"),
+            other => return Err(no_answer("hello", &other)),
         };
         check_format(self.link, format)?;
         self.engine.met(self.peer, read.as_ref())?;
@@ -116,24 +121,20 @@ impl<L: Read + Write> Session<'_, L> {
     /// Answers the other device until it says `last`.
     fn answer_until(&mut self, last: fn(&Message) -> bool) -> Result<()> {
         loop {
-            let said = match receive(self.link)? {
-                Frame::Message(said) => said,
-                Frame::Content(_) => bail!("a content nobody asked for"),
-            };
-            match said {
-                Message::Changes { since } => {
+            match receive(self.link)? {
+                Frame::Message(Message::Changes { since }) => {
                     let page = pack_page(self.engine, since.as_ref(), MAX_FRAME)?;
                     frame::send_packed(self.link, &page)?;
                 }
-                Message::Values { wants } => {
+                Frame::Message(Message::Values { wants }) => {
                     let objects = Message::Objects(self.engine.values(&wants, ANSWER_BYTES)?);
-                    let objects = frame::pack(&objects, MAX_FRAME)?.context("an object is too large to be sent")?;
+                    let objects = frame::pack(&objects, MAX_FRAME)?.context("un objet est trop volumineux pour être envoyé")?;
                     frame::send_packed(self.link, &objects)?;
                 }
-                Message::File { sha256 } => {
+                Frame::Message(Message::File { sha256 }) => {
                     // The engine may look for a file of this name.
                     if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-                        bail!("an attachment asked for by something else than its SHA-256");
+                        bail!("pièce jointe demandée autrement que par son SHA-256");
                     }
                     // No attachment is as large as a frame: one that is would end every exchange here.
                     match self.engine.file(&sha256)?.filter(|content| content.len() <= MAX_FRAME) {
@@ -141,8 +142,8 @@ impl<L: Read + Write> Session<'_, L> {
                         None => frame::send(self.link, &Message::NoFile)?,
                     }
                 }
-                said if last(&said) => return Ok(()),
-                other => bail!("`{other:?}` was not expected"),
+                Frame::Message(said) if last(&said) => return Ok(()),
+                other => bail!("message inattendu : `{other:?}`"),
             }
         }
     }
@@ -157,7 +158,7 @@ fn pack_page(engine: &dyn Engine, since: Option<&Place>, max: usize) -> Result<V
         }
         limit /= 2;
         if limit == 0 {
-            bail!("an object is too large to be announced");
+            bail!("un objet est trop volumineux pour être envoyé");
         }
     }
 }
@@ -176,14 +177,14 @@ impl<L: Read + Write> Remote for Asking<'_, L> {
     fn changes(&mut self, since: Option<&Place>) -> Result<Page> {
         match self.ask(&Message::Changes { since: since.cloned() })? {
             Frame::Message(Message::Page(page)) => Ok(page),
-            other => bail!("`{other:?}` instead of the changes"),
+            other => Err(no_answer("changes", &other)),
         }
     }
 
     fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>> {
         match self.ask(&Message::Values { wants: first_ones(wants).to_vec() })? {
             Frame::Message(Message::Objects(objects)) => Ok(objects),
-            other => bail!("`{other:?}` instead of the values"),
+            other => Err(no_answer("values", &other)),
         }
     }
 
@@ -191,7 +192,7 @@ impl<L: Read + Write> Remote for Asking<'_, L> {
         match self.ask(&Message::File { sha256: sha256.into() })? {
             Frame::Content(content) => Ok(Some(content)),
             Frame::Message(Message::NoFile) => Ok(None),
-            other => bail!("`{other:?}` instead of an attachment"),
+            other => Err(no_answer("file", &other)),
         }
     }
 }
@@ -301,7 +302,7 @@ mod tests {
         // The next one starts where this one ends.
         let since = Place { epoch: part.epoch, next: part.next };
         assert_eq!(read(pack_page(&a, Some(&since), size / 3).unwrap()).objects[0], whole.objects[125]);
-        assert!(pack_page(&a, None, 50).unwrap_err().to_string().contains("too large"));
+        assert!(pack_page(&a, None, 50).unwrap_err().to_string().contains("trop volumineux"));
     }
 
     #[test]
@@ -320,7 +321,7 @@ mod tests {
     #[test]
     fn versions_whose_messages_differ_say_so_on_both_sides() {
         let (a, b) = (Memory::new(0xa3), Memory::new(0xb3));
-        let version = |e: anyhow::Error| DirectError::find(&e);
+        let version = |e: Error| DirectError::find(&e);
         for (theirs, newer) in [(FORMAT + 1, true), (FORMAT - 1, false)] {
             // Said by the one that opened the connection, then by the other.
             let (mut near, mut far) = sockets();
@@ -342,12 +343,12 @@ mod tests {
         let b = Memory::new(0xb4);
         b.attach("n1", "files/x", b"a drawing");
         for (said, why) in [
-            (Message::Bye, "`bye` was not expected"),
-            (Message::NoFile, "`no_file` was not expected"),
-            (Message::Hello { format: FORMAT, read: None }, "`hello` was not expected"),
-            (Message::File { sha256: "../identity.json".into() }, "something else than its SHA-256"),
-            (Message::File { sha256: "AB".repeat(32) }, "something else than its SHA-256"),
-            (Message::File { sha256: "ab".repeat(31) }, "something else than its SHA-256"),
+            (Message::Bye, "message inattendu : `bye`"),
+            (Message::NoFile, "message inattendu : `no_file`"),
+            (Message::Hello { format: FORMAT, read: None }, "message inattendu : `hello`"),
+            (Message::File { sha256: "../identity.json".into() }, "autrement que par son SHA-256"),
+            (Message::File { sha256: "AB".repeat(32) }, "autrement que par son SHA-256"),
+            (Message::File { sha256: "ab".repeat(31) }, "autrement que par son SHA-256"),
         ] {
             let (mut near, mut far) = sockets();
             frame::send(&mut near, &said).unwrap();

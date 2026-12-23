@@ -16,7 +16,8 @@ pub(crate) struct Qr {
 
 /// `text` as a QR code that can still be read with 15 % of it hidden.
 pub(crate) fn qr(text: &str) -> Result<Qr> {
-    let code = QrCode::encode_text(text, QrCodeEcc::Medium).map_err(|e| anyhow!("no QR code can hold {} bytes: {e}", text.len()))?;
+    let code =
+        QrCode::encode_text(text, QrCodeEcc::Medium).map_err(|e| anyhow!("aucun QR code ne peut contenir {} octets : {e}", text.len()))?;
     let mut path = String::new();
     for y in 0..code.size() {
         let mut x = 0;
