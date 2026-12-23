@@ -69,7 +69,7 @@ impl Counters {
         let Some((device, epoch, mode, held, seq, clock)) = row else { return Ok(None) };
         let (seq, clock) = (count(seq), count(clock));
         Ok(Some(Counters {
-            device: DeviceId::parse(&device).context("unreadable sync state")?,
+            device: DeviceId::parse(&device).context("état de la synchronisation illisible")?,
             epoch,
             mode: Mode::parse(&mode),
             held,

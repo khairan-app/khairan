@@ -11,8 +11,10 @@
 //!   is merged. No database, no network.
 //! - [`wire`]: what they send each other.
 //! - [`exchange`]: how one reads the other, whatever links them.
+//! - [`engine`]: what this device's own database answers to it (`db::device_sync`).
 #![expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)")]
 
+pub(crate) mod engine;
 pub(crate) mod exchange;
 #[cfg(test)]
 pub(crate) mod memory;

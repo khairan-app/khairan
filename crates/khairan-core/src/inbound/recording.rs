@@ -69,9 +69,85 @@ pub(crate) fn title_from_name(name: &str) -> String {
     if title.is_empty() { "Enregistrement importé".into() } else { title }
 }
 
+/// Extensions of the other sounds and videos: Khairan does not import them, but no recording leaves the
+/// computer whatever its format.
+const OTHER_EXTENSIONS: &[&str] = &[
+    "3ga", "3gp", "3g2", "ac3", "aifc", "alac", "amr", "ape", "avi", "awb", "dts", "eac3", "flv", "m2ts", "m4p", "m4r", "mka", "mp1",
+    "mp2", "mpe", "mpeg", "mpg", "mts", "ogv", "ogx", "ra", "ram", "rm", "rmvb", "spx", "vob", "voc", "weba", "wma", "wmv", "wv",
+];
+
+/// First bytes read to tell what a file is ([`is_recording`]).
+pub(crate) const START_BYTES: usize = 16;
+
+/// Whether a file is a sound or a video: by its name, or by its first bytes (`start`, up to
+/// [`START_BYTES`]) when the name says something else.
+pub(crate) fn is_recording(name: &str, start: &[u8]) -> bool {
+    let extension = super::file_name::extension(name);
+    if EXTENSIONS.contains(&extension.as_str()) || OTHER_EXTENSIONS.contains(&extension.as_str()) {
+        return true;
+    }
+    let at = |from: usize, bytes: &[u8]| start.get(from..from + bytes.len()) == Some(bytes);
+    let container = at(0, b"RIFF") && (at(8, b"WAVE") || at(8, b"AVI "))
+        || at(0, b"FORM") && (at(8, b"AIFF") || at(8, b"AIFC"))
+        || [
+            &b"OggS"[..],
+            b"fLaC",
+            b"caff",
+            b"ID3",
+            b"#!AMR",
+            b"FLV",
+            b"\x1A\x45\xDF\xA3",
+            b"\x30\x26\xB2\x75",
+            b"\0\0\x01\xBA",
+            b"\0\0\x01\xB3",
+        ]
+        .iter()
+        .any(|magic| at(0, magic));
+    // MP4 and QuickTime. Images in the same container have their own brands.
+    let images = [&b"heic"[..], b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis", b"crx "];
+    let mp4 = at(4, b"ftyp") && !images.iter().any(|brand| at(8, brand)) || [&b"moov"[..], b"mdat", b"wide"].iter().any(|atom| at(4, atom));
+    // An MP3 or AAC frame: eleven bits set, then a version and a layer that exist. `FF FE` starts a
+    // UTF-16 text.
+    let frame = matches!(start, [0xFF, second, ..] if matches!(second, 0xE2..=0xE7 | 0xF0..=0xFD));
+    container || mp4 || frame
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sound_or_a_video_is_known_by_its_name_or_its_first_bytes() {
+        for name in ["point.wav", "Point.M4A", "réunion.mp4", "x.webm", "x.wma", "x.avi", "x.AMR"] {
+            assert!(is_recording(name, b""), "{name}");
+        }
+        let starts: [&[u8]; 9] = [
+            b"RIFF\x24\0\0\0WAVEfmt ",
+            b"ID3\x04\0\0\0\0",
+            b"\xFF\xFB\x90\x64",
+            b"\xFF\xF1\x50\x80",
+            b"OggS\0\x02",
+            b"fLaC\0\0",
+            b"\0\0\0\x20ftypM4A \0\0\0\0",
+            b"\0\0\0\x14ftypqt  \0\0\0\0",
+            b"\x1A\x45\xDF\xA3\x01\0",
+        ];
+        for start in starts {
+            assert!(is_recording("notes.bin", start), "{start:?}");
+        }
+        for (name, start) in [
+            ("plan.png", &b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..]),
+            ("photo.jpg", b"\xFF\xD8\xFF\xE0\0\x10JFIF"),
+            ("photo.heic", b"\0\0\0\x18ftypheic\0\0\0\0"),
+            ("photo.webp", b"RIFF\x24\0\0\0WEBPVP8 "),
+            ("texte.txt", b"\xFF\xFEB\0u\0d\0"),
+            ("compte.pdf", b"%PDF-1.7"),
+            ("compte.docx", b"PK\x03\x04"),
+            ("vide", b""),
+        ] {
+            assert!(!is_recording(name, start), "{name}");
+        }
+    }
 
     #[test]
     fn a_recording_is_checked_before_anything_reads_it() {

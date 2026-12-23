@@ -126,6 +126,59 @@ fn extracted_text(name: &str, bytes: &[u8]) -> (String, bool) {
     }
 }
 
+/// Whether the attachment `name`, whose content has the SHA-256 `sha`, is a sound or a video: it never
+/// leaves the computer. By its name alone when its content is not here.
+pub(crate) fn is_recording(name: &str, sha: &str) -> bool {
+    let mut start = Vec::new();
+    if let Some(file) = stored_path(sha).and_then(|path| File::open(path).ok()) {
+        let _ = file.take(crate::inbound::recording::START_BYTES as u64).read_to_end(&mut start);
+    }
+    crate::inbound::recording::is_recording(name, &start)
+}
+
+/// Whether the content whose SHA-256 is `sha` is stored here.
+pub(crate) fn is_stored(sha: &str) -> bool {
+    stored_path(sha).is_some_and(|path| path.is_file())
+}
+
+/// The content `sha` for another device of the user (D-023): `None` when it is not here, when only
+/// confidential notes hold it, and when it is a sound or a video.
+pub(crate) fn for_device(db: &crate::Db, sha: &str) -> Result<Option<Vec<u8>>> {
+    let Some(path) = stored_path(sha) else { return Ok(None) };
+    let content = match File::open(path) {
+        Ok(file) => crate::inbound::bytes::read_bounded(file, MAX_BYTES as u64)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    // Asked last: what was made confidential while it was read stays here.
+    let names = db.sync_public_names(sha)?;
+    let sent = names.iter().any(|name| !crate::inbound::recording::is_recording(name, &content));
+    Ok(sent.then_some(content))
+}
+
+/// Stores `bytes`, received from another device of the user as the content `sha`, for the attachments
+/// that wait for it.
+///
+/// # Errors
+///
+/// Refused when it is not that content, when it is over [`MAX_BYTES`], and for a sound or a video.
+pub(crate) fn from_device(db: &crate::Db, sha: &str, bytes: &[u8], lang: &str) -> Result<crate::db::device_sync::Applied> {
+    if sha256_hex(bytes) != sha {
+        bail!("le contenu reçu n'est pas celui demandé");
+    }
+    if bytes.len() > MAX_BYTES || crate::inbound::recording::is_recording("", bytes) {
+        bail!("le contenu reçu ne peut pas être celui d'une pièce jointe");
+    }
+    let dir = crate::paths::files_dir();
+    let temp = write_temp(&dir, sha, bytes)?;
+    let placed = || place(&temp, &dir.join(sha), bytes.len() as u64);
+    let applied = db.sync_add_content(sha, lang, |name| extracted_text(name, bytes), placed);
+    if applied.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    applied
+}
+
 /// Writes `bytes` to a new temporary file of `dir`, owner-only, flushed to the disk.
 fn write_temp(dir: &Path, sha: &str, bytes: &[u8]) -> Result<PathBuf> {
     crate::paths::create_private_dir(dir)?;

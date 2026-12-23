@@ -987,28 +987,8 @@ impl Db {
                 rusqlite::params![title, project_id, confidential, now, folder_id],
             )?;
             let id = t.last_insert_rowid();
-            // The attachments, in the order they were added: old id -> the copy's id.
-            let mut ids = std::collections::HashMap::new();
-            {
-                let mut files = t.prepare("SELECT id FROM memo_files WHERE memo_id=?1 ORDER BY id")?;
-                let old: Vec<i64> = files.query_map([src], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-                let mut copy = t.prepare(
-                    "INSERT INTO memo_files (memo_id, name, mime, size, sha256, text, truncated, added_at) \
-                     SELECT ?1, name, mime, size, sha256, text, truncated, ?3 FROM memo_files WHERE id=?2",
-                )?;
-                for file in old {
-                    copy.execute(rusqlite::params![id, file, now])?;
-                    ids.insert(file, t.last_insert_rowid());
-                }
-            }
-            let body = if ids.is_empty() {
-                body
-            } else {
-                crate::inbound::links::rewrite_file_references(&body, |r| match ids.get(&r.link) {
-                    Some(new) => format!("{}[{}](steno:file/{new})", if r.embed { "!" } else { "" }, &body[r.label_span.clone()]),
-                    None => body[r.span.clone()].to_string(),
-                })
-            };
+            let ids = super::memo_files::copy_files(t, src, id, &now)?;
+            let body = super::memo_files::with_copied_files(body, &ids);
             t.execute(
                 "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
                 rusqlite::params![id, body, search_text(&body)],

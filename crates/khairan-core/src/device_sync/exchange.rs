@@ -89,16 +89,16 @@ pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote,
         let next = Place { epoch: page.epoch.clone(), next: page.next };
         // A numbering that does not move with more to come would be read for ever.
         if page.left > 0 && at.as_ref().is_some_and(|a| a.epoch == next.epoch && a.next >= next.next) {
-            bail!("the other device's numbering does not move");
+            bail!("la numérotation de l'autre appareil n'avance pas");
         }
         let mut wants = engine.missing(&page)?;
         while !wants.is_empty() {
             let objects = remote.values(&wants)?;
             if objects.is_empty() || objects.len() > wants.len() {
-                bail!("{} objects received for {} asked", objects.len(), wants.len());
+                bail!("{} objets reçus pour {} demandés", objects.len(), wants.len());
             }
             if objects.iter().zip(&wants).any(|(o, w)| (o.k, &o.u) != (w.k, &w.u)) {
-                bail!("an object that was not asked for was received");
+                bail!("un objet qui n'était pas demandé a été reçu");
             }
             engine.apply(&objects)?;
             wants.drain(..objects.len());

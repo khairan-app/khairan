@@ -5,30 +5,65 @@
 //!
 //! - [`tracking`]: how a change made here is seen;
 //! - [`ids`], [`links`]: the names things have on every device, alone and in the texts of notes;
-//! - [`objects`]: what is known of each object.
+//! - [`objects`]: what is known of each object;
+//! - [`snapshot`], with [`devices`], [`projects`], [`folders`] and [`notes`]: what the tables hold of it;
+//! - [`capture`]: what was written here, taken in;
+//! - [`reading`]: what this device tells the others;
+//! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here.
 #![expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)")]
 
+mod apply;
+mod capture;
+mod conflicts;
+mod deletions;
+mod devices;
+mod files;
+mod folders;
 mod ids;
 mod links;
+mod notes;
 mod objects;
+mod projects;
+mod reading;
+mod snapshot;
 mod tracking;
+mod waits;
 
 #[cfg(test)]
+mod apply_tests;
+#[cfg(test)]
+mod capture_tests;
+#[cfg(test)]
+mod deletions_tests;
+#[cfg(test)]
+mod files_tests;
+#[cfg(test)]
+mod joining_tests;
+#[cfg(test)]
 mod links_tests;
+#[cfg(test)]
+mod perf_tests;
+#[cfg(test)]
+mod random_tests;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tracking_tests;
 
+pub(crate) use apply::{Applied, SLICE};
+
 use super::Db;
 use crate::device_sync::stamp::DeviceId;
 use anyhow::Result;
 use objects::{Counters, Mode};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 
 /// What a device exchanges, raised when a version reads something the ones before it left aside: the
 /// other devices are then read again from the start.
 const FORMAT_LEVEL: i64 = 1;
+
+/// The sync was turned off while something was exchanged.
+const OFF: &str = "la synchronisation est arrêtée";
 
 /// The sync as it is turned on.
 #[derive(Debug, Clone, Copy)]
@@ -58,6 +93,16 @@ pub(super) fn follow(c: &Connection) -> rusqlite::Result<()> {
     if tracking::is_on(c)? {
         tracking::start(c)?;
         tracking::catch_up(c)?;
+        read_again(c)?;
+    }
+    Ok(())
+}
+
+/// The version before this one left aside what it did not know: the other devices are read again from
+/// the start, the first time this one opens the database.
+fn read_again(c: &Connection) -> rusqlite::Result<()> {
+    if c.execute("UPDATE sync_state SET level=?1 WHERE level < ?1", [FORMAT_LEVEL])? > 0 {
+        c.execute("UPDATE sync_peers SET epoch='', next=0", [])?;
     }
     Ok(())
 }
