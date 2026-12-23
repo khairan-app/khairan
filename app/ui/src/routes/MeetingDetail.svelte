@@ -5,13 +5,13 @@
   import { openTranscript, transcriptOpening } from '../lib/openTranscript.svelte';
   import type { MeetingAudio, MeetingDetail } from '../lib/types';
   import { duration, fullDate, longDate, time, MEETING_STATUS } from '../lib/format';
-  import { dismissToast, toast, toastError } from '../lib/ui.svelte';
+  import { dismissToast, scrollBehavior, toast, toastError } from '../lib/ui.svelte';
   import { missingSummaryAgent } from '../lib/summaryAgent';
   import { meetingCallChip } from '../lib/listening';
   import { prefs } from '../lib/prefs.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import MeetingGone from './meeting/MeetingGone.svelte';
-  import ReportTab from './meeting/ReportTab.svelte';
+  import ReportTab, { type OutlinePart } from './meeting/ReportTab.svelte';
   import TranscriptPanel from './meeting/TranscriptPanel.svelte';
   import RequestsTab from './meeting/RequestsTab.svelte';
   import NotesTab from './meeting/NotesTab.svelte';
@@ -93,6 +93,10 @@
     };
     const header = Promise.all([
       optional(() => api.getMeetingAudio(id)).then((a) => place(() => setAudio(a))),
+      // Only to know, the first time, whether « Extraits » will be there: its link is then in the row
+      // from the start.
+      detail ? null : optional(() => Promise.all([api.listExtracts({ meetingId: id }), api.listExtractSuggestions(id)]))
+        .then((x) => place(() => (hasExtracts = !!(x?.[0]?.length || x?.[1]?.length)))),
       optional(() => api.getMeetingContext(id)).then((c) => place(() => {
         resumableUntil = c?.resumable_until ?? null;
         series = c?.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
@@ -103,12 +107,18 @@
       if (mine !== seq) return;
       await Promise.race([header, new Promise((r) => setTimeout(r, HEADER_WAIT_MS))]);
       if (mine !== seq) return;
-      if (!detail) summaryFirst = !!d.report;
+      const first = !detail;
+      if (first) summaryFirst = !!d.report;
       detail = d;
       error = null;
       // In the same pass as the meeting, so that no frame shows one without the other.
       for (const apply of ready) apply();
       shown = true;
+      if (first) {
+        // Before the first frame: the row is there or not for as long as the page is open.
+        await tick();
+        long = !!doc && doc.scrollHeight > 2 * doc.clientHeight;
+      }
       await header;
     } catch (e) {
       if (mine !== seq) return;
@@ -142,6 +152,157 @@
 
   const m = $derived(detail?.meeting);
   const callApp = $derived(meetingCallChip(m?.call_app, prefs.callApps));
+
+  // The row of links to the parts of a long meeting (#1253): only past two screens, and never
+  // while listening or on a planned meeting.
+  type Part = OutlinePart & { key: string };
+  let long = $state(false);
+  let hasExtracts = $state(false);
+  let reportParts = $state<OutlinePart[]>([]);
+  let row: HTMLElement | undefined = $state();
+  let docHeight = $state(0);
+  const READING_LINE_PX = 88;
+  let currentPart = $state<string | null>(null);
+  // The link just followed, when its part is too near the end to reach the top: it stays marked
+  // there, until the user moves the document themself.
+  let followed: string | null = null;
+  const ROW_PX = 40;
+  const outlined = $derived(long && !!m && m.status !== 'live' && m.status !== 'planned');
+  const parts = $derived.by(() => {
+    if (!outlined || !detail) return [];
+    const byId = (id: string) => (root: HTMLElement) => root.querySelector<HTMLElement>(`#${id}`);
+    const report: Part[] = [
+      { key: 'report', label: t('Compte rendu'), find: byId('report') },
+      ...reportParts.map((p) => ({ ...p, key: `report-${p.label}` })),
+    ];
+    const notes: Part = { key: 'notes', label: t('Mes notes'), count: detail.notes.length ? String(detail.notes.length) : undefined, find: byId('notes') };
+    return [
+      ...(summaryFirst ? [...report, notes] : [notes, ...report]),
+      ...(hasExtracts ? [{ key: 'extracts', label: t('Extraits'), find: byId('extracts') }] : []),
+      { key: 'requests', label: t('Demandes'), find: byId('requests') },
+    ] satisfies Part[];
+  });
+
+  // « Extraits » comes and goes with its own reads: the row follows what the page shows. Its element
+  // is kept too: known to be there from the first read, it is mounted after the others, and has to be
+  // observed then.
+  let extractsSection = $state.raw<Element | null>(null);
+  $effect(() => {
+    const root = doc;
+    if (!root || extractsFor !== loadedId) return;
+    const read = () => {
+      extractsSection = root.querySelector(':scope > #extracts');
+      hasExtracts = !!extractsSection;
+    };
+    read();
+    const seen = new MutationObserver(read);
+    seen.observe(root, { childList: true });
+    return () => seen.disconnect();
+  });
+
+  // Which part one is in: the last one whose start is above the reading line, just under the row.
+  // Observed only, nothing runs on each scroll. The margin above makes « already passed » count as in view,
+  // so a jump over a heading is seen too.
+  $effect(() => {
+    const root = doc;
+    const list = parts;
+    const below = Math.max(0, docHeight - READING_LINE_PX);
+    void detail;
+    void extractsSection;
+    if (!root || !list.length || typeof IntersectionObserver !== 'function') return;
+    let stop = () => {};
+    let gone = false;
+    void tick().then(() => {
+      if (gone) return;
+      const marks = new Map<Element, string>();
+      // The other headings of the summary count as the summary.
+      for (const h of root.querySelectorAll('#report :is(h2, h3)')) marks.set(h, 'report');
+      for (const p of list) {
+        const el = p.find(root);
+        if (!el) continue;
+        // A part of the summary is a card around its heading, or the heading itself.
+        for (const h of el.matches('.rcard') ? el.querySelectorAll('h3') : []) marks.delete(h);
+        marks.set(el, p.key);
+      }
+      const order = [...marks.keys()].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      const passed = new Set<Element>();
+      const end = root.querySelector('.end');
+      let atEnd = false;
+      const update = () => {
+        const last = order.filter((el) => passed.has(el)).at(-1);
+        if (atEnd) currentPart = followed ?? list[list.length - 1].key;
+        else currentPart = last ? marks.get(last)! : null;
+      };
+      const above = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (e.isIntersecting) passed.add(e.target);
+            else passed.delete(e.target);
+          }
+          update();
+        },
+        { root, rootMargin: `1000000px 0px -${below}px 0px` },
+      );
+      for (const el of order) above.observe(el);
+      const bottom = new IntersectionObserver(
+        ([e]) => {
+          if (atEnd && !e.isIntersecting) followed = null;
+          atEnd = e.isIntersecting;
+          update();
+        },
+        { root },
+      );
+      if (end) bottom.observe(end);
+      stop = () => {
+        above.disconnect();
+        bottom.disconnect();
+      };
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  });
+
+  $effect(() => {
+    const root = doc;
+    if (!root) return;
+    const forget = () => (followed = null);
+    const moves = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    for (const type of moves) root.addEventListener(type, forget, { passive: true });
+    return () => {
+      for (const type of moves) root.removeEventListener(type, forget);
+    };
+  });
+
+  // The current link and the focused one stay in sight when the row scrolls sideways; the document
+  // does not move.
+  $effect(() => {
+    const link = currentPart && row?.querySelector<HTMLElement>('[aria-current]');
+    if (link) reveal(link);
+  });
+  function reveal(link: HTMLElement) {
+    if (!row) return;
+    const box = row.getBoundingClientRect();
+    const at = link.getBoundingClientRect();
+    // Clear of the faded edges.
+    if (at.left < box.left + 16) row.scrollLeft -= box.left + 16 - at.left;
+    else if (at.right > box.right - 16) row.scrollLeft += at.right - box.right + 16;
+  }
+
+  async function goToPart(p: Part) {
+    if (p.key === 'notes') notesOpen = true;
+    followed = null;
+    currentPart = p.key;
+    await tick();
+    const el = doc && p.find(doc);
+    if (!doc || !el) return;
+    const top = doc.scrollTop + el.getBoundingClientRect().top - doc.getBoundingClientRect().top - ROW_PX;
+    if (top >= doc.scrollHeight - doc.clientHeight - 1) followed = p.key;
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() });
+  }
 
   // What the route opens (`meetingTarget`): a section of the document, or the transcript panel.
   // Primitive values, so a reload of the meeting or a new `segment` does not scroll again.
@@ -339,7 +500,7 @@
 {#snippet report(d: MeetingDetail)}
   <section id="report" class="sec" aria-labelledby="report-title">
     <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
-    <ReportTab bind:this={reportTab} detail={d} reload={load} />
+    <ReportTab bind:this={reportTab} detail={d} reload={load} bind:outline={reportParts} />
   </section>
 {/snippet}
 
@@ -347,7 +508,7 @@
   <MeetingGone {id} {error} onrestored={load} />
 {:else if detail && m}
   <div class="detail" bind:clientWidth={paneWidth}>
-    <div class="doc scroll" bind:this={doc} hidden={panelOpen && expanded} inert={docCovered}>
+    <div class="doc scroll" class:outlined bind:this={doc} bind:clientHeight={docHeight} hidden={panelOpen && expanded} inert={docCovered}>
       <header class="dhead">
         <div class="row titlerow">
           <h1 class="grow">{m.title ?? t('Réunion sans titre')}</h1>
@@ -466,6 +627,18 @@
         {/if}
       </header>
 
+      {#if parts.length}
+        <nav class="toc" aria-label={t('Sur cette page')}>
+          <div class="toc-row" bind:this={row}>
+            {#each parts as p (p.key)}
+              <button type="button" aria-current={currentPart === p.key ? 'location' : undefined} onclick={() => goToPart(p)} onfocus={(e) => reveal(e.currentTarget)}>
+                {p.label}{#if p.count}{' '}<span class="toc-count">{p.count}</span>{/if}
+              </button>
+            {/each}
+          </div>
+        </nav>
+      {/if}
+
       {#if m.status === 'planned'}
         {#key m.id}
           <PlannedPanel {detail} focusNotes={router.route.query.focus === 'notes'} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
@@ -484,6 +657,7 @@
           <!-- The card scrolls itself into view once focused: only after « Extraits » has settled. -->
           <RequestsTab {detail} focusId={extractsFor === loadedId ? router.route.query.request : undefined} />
         </section>
+        <div class="end" aria-hidden="true"></div>
       {/if}
     </div>
     {#if panelOpen}
@@ -542,6 +716,22 @@
   .sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 26px 32px 0; }
   .sec-head > .sec-h { padding: 0; }
   .sec.folded { padding-bottom: 22px; }
+  /* One line that stays at the top (#1253). Its height is mostly taken back from the space above the
+     first title, so the summary moves by less than a line of text. */
+  .toc { position: sticky; top: 0; z-index: 5; border-bottom: 1px solid var(--line); background: var(--surface); }
+  /* When it does not fit, the row scrolls sideways and fades at the edge it goes on past; the fade
+     lies over the padding when everything fits. */
+  .toc-row { display: flex; overflow-x: auto; scrollbar-width: none; padding: 3px 16px 3px 27px; mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+  .toc button { flex: none; min-width: 24px; height: 24px; padding: 0 5px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }
+  .toc button:hover { background: var(--hover); color: var(--text); }
+  .toc button:focus-visible { outline-offset: -2px; }
+  .toc button[aria-current] { background: var(--accent-soft); color: var(--accent-text); }
+  .toc-count { font-variant-numeric: tabular-nums; }
+  .toc + :global(.sec .sec-h), .toc + :global(.sec .sec-head) { padding-top: 18px; }
+  .toc + :global(.sec .sec-head .sec-h) { padding-top: 0; }
+  /* Whatever is scrolled to (a link of the row, `?tab=`, Tab) stops below the row. */
+  .doc.outlined { scroll-padding-top: 40px; } /* `ROW_PX` */
+  .end { height: 1px; margin-top: -1px; }
   .fold { display: inline-flex; align-items: center; gap: 8px; margin: 0 -6px; padding: 2px 6px; border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .fold:hover { background: var(--hover); }
   .chev { display: inline-flex; color: var(--text-3); }
