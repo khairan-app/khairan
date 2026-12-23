@@ -1,4 +1,4 @@
-//! The sync between the user's own devices, in the database (D-023, `docs/contracts.md` §12): the only
+//! The sync between the user's own devices, in the database (D-023, `docs/contracts.md` §10): the only
 //! place that reads the ordinary tables for the other devices, and that writes what they send.
 //!
 //! Nothing here runs, and no table has a row, until the user turns the sync on.

@@ -1,5 +1,5 @@
 //! What devices send each other about their objects, whatever carries it (a direct connection, the
-//! files of an online space): `docs/contracts.md` §12.
+//! files of an online space): `docs/contracts.md` §10.
 
 use super::stamp::{DeviceId, Seen, Stamp};
 use super::state::{Kind, ObjectState, Tombstone};

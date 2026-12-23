@@ -1,4 +1,4 @@
--- Sync between the user's own devices (docs/decisions.md, D-023; docs/contracts.md §12). Every table
+-- Sync between the user's own devices (docs/decisions.md, D-023; docs/contracts.md §10). Every table
 -- is empty until the user turns it on.
 
 -- The name of a folder on every device, a UUID, as `memos.uid`.
