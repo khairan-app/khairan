@@ -62,7 +62,8 @@ make simulate                     # replays the sample meeting through the whole
 
 Run at least the tests for the area you touched before handing back. CI (Ubuntu) runs
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
-test, Playwright, and builds and installs the `.deb`. On macOS, CI runs `swift build` and
+test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
+(mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt. On macOS, CI runs `swift build` and
 `swift test` for the Swift sidecar, builds the app and runs clippy on the macOS-only code, but
 only when the change touches macOS code (the Swift sidecar, the Tauri app, the core, the
 protocol: see the `changes` job in `.github/workflows/ci.yml`) or when started by hand; it

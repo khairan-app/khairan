@@ -131,6 +131,9 @@ export default defineConfig({
     {
       name: 'maquette',
       testDir: './e2e/maquette',
+      // CI runs this project in parts (`--shard`): split by test, not by file, so that the two
+      // largest files do not each weigh on one part. With one worker, the order stays the same.
+      fullyParallel: true,
       use: { ...desktop, baseURL: `http://127.0.0.1:${PORTS.maquette}` },
     },
     {
