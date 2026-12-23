@@ -83,7 +83,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   demandes se suivent sur une seule page (dès que la réunion a un compte rendu, il passe en premier,
   vos notes repliées juste en dessous), et la transcription s’ouvre dans un panneau latéral (à côté
   de la page, ou par-dessus si elle est étroite) depuis l’heure d’une note ou une source du compte
-  rendu, à la bonne phrase.
+  rendu, à la bonne phrase. Au-delà de deux écrans, une ligne de liens vers ses parties reste en haut
+  et montre où vous en êtes.
 - **Temps de parole** (panneau Transcription) : la part de chaque intervenant et le total, calculés sur
   votre ordinateur à partir des heures des phrases. Tant que les intervenants ne sont pas distingués,
   en fin de réunion : vous face aux autres. Les apartés, les échos et les silences ne comptent pas ;

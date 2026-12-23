@@ -1,3 +1,7 @@
+<script module lang="ts">
+  export type OutlinePart = { label: string; count?: string; find: (root: HTMLElement) => HTMLElement | null };
+</script>
+
 <script lang="ts">
   import AgentGate from '../../lib/components/AgentGate.svelte';
   import { api, openExternal } from '../../lib/api';
@@ -29,7 +33,12 @@
   import { missingSummaryAgent, type MissingSummaryAgent } from '../../lib/summaryAgent';
   import { navigate } from '../../lib/router.svelte';
 
-  let { detail, reload }: { detail: MeetingDetail; reload: () => Promise<void> } = $props();
+  // `outline`: the parts of the summary shown, for the page's row of links (#1253).
+  let { detail, reload, outline = $bindable([]) }: {
+    detail: MeetingDetail;
+    reload: () => Promise<void>;
+    outline?: OutlinePart[];
+  } = $props();
 
   const m = $derived(detail.meeting);
   let version = $state<number | null>(null);
@@ -394,6 +403,35 @@
   const liveActions = $derived(!version && detail.actions.length ? detail.actions : null);
   const openCount = $derived(detail.actions.filter((a) => statusOf(a) !== 'done').length);
   const countItems = (md: string) => md.split('\n').filter((l) => /^\s*([-*+]|\d+\.)\s+\S/.test(l)).length;
+
+  // « Questions ouvertes » has no card: its heading is found in the rest of the text, by the name
+  // the split keeps (the English one in a comment gives away a summary in another language, #230).
+  const questions = $derived.by(() => {
+    const heading = /^##\s+(.*?)\s*#*\s*$/gm;
+    for (const [, raw] of text.matchAll(heading)) {
+      if (!/questions? ouvertes?|open questions?/i.test(raw)) continue;
+      return raw.replace(/<!--.*?-->/, '').trim() || raw.replace(/<!--|-->/g, '').trim();
+    }
+    return null;
+  });
+  $effect(() => {
+    const found: OutlinePart[] = [];
+    if (!editing && report) {
+      const card = (id: string) => (root: HTMLElement) => root.querySelector<HTMLElement>(`[aria-labelledby="${id}"]`);
+      const n = decisions ? countItems(decisions.body) : 0;
+      if (decisions) found.push({ label: t('Décisions'), count: n ? String(n) : undefined, find: card('rp-dec') });
+      if (liveActions) found.push({ label: t('Actions'), count: `${liveActions.length - openCount}/${liveActions.length}`, find: card('rp-act') });
+      else if (mdActions) found.push({ label: t('Actions'), find: card('rp-act') });
+      const name = questions;
+      if (name) {
+        found.push({
+          label: t('Questions ouvertes'),
+          find: (root) => [...root.querySelectorAll<HTMLElement>('.report .doc h2')].find((h) => h.textContent?.trim() === name) ?? null,
+        });
+      }
+    }
+    outline = found;
+  });
 
   const KIND: Record<string, string> = { code: tk('Code'), jira: 'Jira', confluence: 'Confluence', datadog: 'Datadog', gitlab: 'GitLab' };
 </script>

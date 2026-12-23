@@ -144,6 +144,8 @@ const en: Record<string, string> = {
   'Transcription': 'Transcript',
   'Demandes': 'Requests',
   'Mes notes': 'My notes',
+  'Sur cette page': 'On this page',
+  'Questions ouvertes': 'Open questions',
   'Ajouter une note': 'Add a note',
   'Fermer la transcription': 'Close the transcript',
   'Agrandir la transcription': 'Expand the transcript',

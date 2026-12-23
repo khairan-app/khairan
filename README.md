@@ -81,7 +81,8 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **A meeting page that is one document**: your notes, the summary, the extracts and the requests
   follow one another on a single page (once the meeting has a summary, it comes first, with your
   notes folded right below), and the transcript opens in a side panel (beside the page,
-  or over it when narrow) from a note's time or from a summary source, at the right sentence.
+  or over it when narrow) from a note's time or from a summary source, at the right sentence. Past
+  two screens, a row of links to its parts stays at the top and shows where you are.
 - **Speaking time** (transcript panel): each speaker's share and the total, worked out on your
   computer from the sentences' times. Until the speakers are told apart at the end of the meeting:
   you against the others. Asides, echoes and silences do not count; when two people talk at once,
