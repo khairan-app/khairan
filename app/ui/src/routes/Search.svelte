@@ -130,7 +130,11 @@
       // The answer may have arrived while the event stream was down.
       onResync(() => void refreshAiReq()),
     ];
-    return () => uns.forEach((u) => u());
+    return () => {
+      // A search still waiting would write its words over the next ones if the page opens again.
+      runSoon.cancel();
+      uns.forEach((u) => u());
+    };
   });
 
   async function refreshAiReq() {
