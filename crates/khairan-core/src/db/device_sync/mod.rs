@@ -138,7 +138,7 @@ impl Db {
     /// followed. A group already joined is left.
     pub(crate) fn start_device_sync(&self, new: NewSync<'_>) -> Result<()> {
         // By batches, the database free between two of them.
-        while self.tx(|t| ids::name_after_what_they_are(t))? {}
+        while breathe(|| self.tx(|t| ids::name_after_what_they_are(t)))? {}
         self.tx(|t| {
             // What was created meanwhile.
             while ids::name_after_what_they_are(t)? {}
@@ -177,22 +177,29 @@ impl Db {
     }
 
     /// Runs `f` in a transaction, with the counters of the sync, saved after it. `None`: the sync is
-    /// off. After a long one, whoever waits for the database has it before the next.
+    /// off.
     fn with_sync<R>(&self, f: impl FnOnce(&Transaction<'_>, &mut Counters) -> Result<R>) -> Result<Option<R>> {
-        let start = Instant::now();
-        let r = self.try_tx(|t| {
-            let Some(mut counters) = Counters::load(t)? else { return Ok(None) };
-            let r = f(t, &mut counters)?;
-            counters.save(t)?;
-            Ok(Some(r))
-        });
-        // The connection's lock goes to whoever asks first: a thread that asks for it again at once would
-        // keep it from all the others for as long as an exchange lasts.
-        if start.elapsed() >= LONG {
-            std::thread::sleep(BREATH);
-        }
-        r
+        breathe(|| {
+            self.try_tx(|t| {
+                let Some(mut counters) = Counters::load(t)? else { return Ok(None) };
+                let r = f(t, &mut counters)?;
+                counters.save(t)?;
+                Ok(Some(r))
+            })
+        })
     }
+}
+
+/// Runs the transaction `f`. After a long one, whoever waits for the database has it before the next:
+/// the connection's lock goes to whoever asks first, and a thread that asks for it again at once would
+/// keep it from all the others for as long as an exchange lasts.
+fn breathe<R>(f: impl FnOnce() -> R) -> R {
+    let start = Instant::now();
+    let r = f();
+    if start.elapsed() >= LONG {
+        std::thread::sleep(BREATH);
+    }
+    r
 }
 
 /// A new name for the numbering of the objects.
