@@ -139,15 +139,15 @@ test('unlinking from the tree keeps the notes (#1245)', async ({ page }) => {
 
 test('Settings lists the synced folders and unlinks one (#1245)', async ({ page }) => {
   await page.goto('/#/settings?section=notes-sync');
-  await expect(page.getByRole('heading', { name: 'Dossiers synchronisés', level: 1 })).toBeVisible();
-  const card = page.getByRole('region', { name: 'CYGNE' });
+  await expect(page.getByRole('heading', { name: 'Synchronisation', level: 1 })).toBeVisible();
+  const card = page.getByRole('region', { name: 'Par un dossier ou un dépôt git' }).getByRole('region', { name: 'CYGNE' });
   await expect(card).toContainText('/home/demo/Coffre');
   await expect(card).toContainText('4 fichiers');
   await expect(card).toContainText('Dans un dépôt git : son historique peut garder ce que Khairan retire du dossier.');
   await card.getByRole('button', { name: 'Délier /home/demo/Coffre', exact: true }).click();
   await page.getByRole('dialog', { name: 'Délier « /home/demo/Coffre » ?' }).getByRole('button', { name: 'Délier', exact: true }).click();
   await expect(card).toBeHidden();
-  await expect(page.getByText('Aucun dossier synchronisé. Choisissez « Synchroniser avec un dossier… » dans l’arbre des notes.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Aucun dossier synchronisé. « Synchroniser avec un dossier… », dans l’arbre des notes, fait la même chose que « Choisir… ».', { exact: true })).toBeVisible();
 });
 
 test('a folder imported and kept in sync becomes a linked note folder (#1245)', async ({ page }) => {

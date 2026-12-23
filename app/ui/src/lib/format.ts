@@ -82,6 +82,17 @@ export function relDay(iso: string): string {
   return shortDate(iso);
 }
 
+/** A past instant after « depuis »: « 14:32 » today, « hier », « lundi » within the week, « le 12 déc. » beyond. */
+export function sinceDay(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
+  if (diff <= 0) return time(iso);
+  if (diff === 1) return t('hier');
+  if (diff < 7) return dtf({ weekday: 'long' }).format(d);
+  return t('le {date}', { date: shortDate(iso) });
+}
+
 /**
  * Day of an upcoming meeting, without its time (the rows add it): « Aujourd'hui », « Demain »,
  * the weekday within the coming week, a date beyond (#447). A planned meeting stays listed for a

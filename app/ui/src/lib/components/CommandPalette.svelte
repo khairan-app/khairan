@@ -191,7 +191,9 @@
               ? t('préférences configuration corrélation budget')
               : s.id === 'agent'
                 ? t('préférences configuration cli')
-                : t('préférences configuration'),
+                : s.id === 'notes-sync'
+                  ? t('préférences configuration dossiers synchronisés relier appareils ordinateur téléphone wi-fi tailscale icloud google drive onedrive dropbox nextcloud git markdown')
+                  : t('préférences configuration'),
         icon: s.icon,
         shortcut: s.id === 'agent' ? `${mod},` : undefined,
         run: () => go(`/settings?section=${s.id}`),

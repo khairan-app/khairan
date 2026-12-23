@@ -5,6 +5,9 @@ const en: Record<string, string> = {
   '{n} demandes': '{n} requests',
   "Aujourd'hui": 'Today',
   'Hier': 'Yesterday',
+  // After « depuis » (`sinceDay`).
+  'hier': 'yesterday',
+  'le {date}': '{date}',
   'Demain': 'Tomorrow',
   '{s} s': '{s}s',
   '{m} min {s} s': '{m} min {s}s',

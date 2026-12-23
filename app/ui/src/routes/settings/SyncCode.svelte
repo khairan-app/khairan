@@ -1,0 +1,164 @@
+<script lang="ts">
+  // The code that links another computer to this one: what to do there, the addresses it carries, the
+  // time it has left. Shown means valid: a new one is asked for when this opens, when a box changes
+  // and when the computer's addresses do, and it is cancelled when this goes away (hidden, page left).
+  import { onDestroy, onMount, untrack } from 'svelte';
+  import { addressRows, codeWays, onlyWay, PHONE_APP, secondsLeft, type CodeWay } from '../../lib/deviceSync';
+  import { cancelCode, newCode } from '../../lib/deviceSync.svelte';
+  import { clockDuration } from '../../lib/format';
+  import { t } from '../../lib/i18n.svelte';
+  import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice } from '../../lib/types';
+  import { copyText, toast } from '../../lib/ui.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import QrCode from '../../lib/components/QrCode.svelte';
+
+  let { addresses, devices, onlinked, onclose }: {
+    addresses: DeviceSyncAddress[];
+    devices: DeviceSyncDevice[];
+    /** The code was used: `device` is the one it linked. */
+    onlinked: (device: DeviceSyncDevice) => void;
+    onclose: () => void;
+  } = $props();
+
+  let unticked = $state<CodeWay[]>([]);
+  const rows = $derived(addressRows(addresses));
+  const ways = $derived(codeWays(addresses, unticked));
+  /** What the code must carry. */
+  const carried = $derived(rows.filter((r) => ways[r.kind]).map((r) => `${r.kind} ${r.value}`).join('\n'));
+
+  let code = $state<DeviceSyncCode | null>(null);
+  let error = $state<string | null>(null);
+  /** The code copied is not the one shown any more. */
+  let replaced = $state(false);
+  let copied = false;
+  let now = $state(Date.now());
+  const left = $derived(code ? secondsLeft(code.expires_at, now) : 0);
+  const over = $derived(code !== null && left === 0);
+
+  let asked = 0;
+  async function renew() {
+    const my = ++asked;
+    code = null;
+    error = null;
+    try {
+      const c = await newCode(ways);
+      if (my !== asked) return;
+      code = c;
+      now = Date.now();
+      replaced = copied;
+      copied = false;
+    } catch (e) {
+      if (my === asked) error = e instanceof Error ? e.message : String(e);
+    }
+  }
+  $effect(() => {
+    if (carried) untrack(() => void renew());
+    else {
+      // No network any more: the code leads nowhere.
+      asked++;
+      code = null;
+    }
+  });
+  onMount(() => {
+    const clock = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(clock);
+  });
+  onDestroy(cancelCode);
+
+  // The status does not say that the code was used: a device that was not there when it was shown does.
+  const before = untrack(() => new Set(devices.map((d) => d.id)));
+  $effect(() => {
+    const device = devices.find((d) => !before.has(d.id));
+    if (!device) return;
+    before.add(device.id);
+    untrack(() => onlinked(device));
+  });
+
+  async function copy() {
+    if (!code) return;
+    if (await copyText(code.code)) {
+      copied = true;
+      replaced = false;
+      toast(t('Code copié : collez-le dans Khairan sur l’autre ordinateur.'));
+    } else toast(t('Le code n’a pas pu être copié.'), 'err');
+  }
+
+  let panel: HTMLElement | undefined = $state();
+  onMount(() => panel?.focus());
+</script>
+
+<div class="panel" role="group" aria-labelledby="sync-code-title" tabindex="-1" bind:this={panel} data-sync-code>
+  {#if PHONE_APP && rows.length}
+    <h3>{t('Relier un téléphone')}</h3>
+    <div class="phone">
+      <div class="qr">{#if code && !over}<QrCode qr={code.qr} label={t('QR code à scanner avec le téléphone')} />{/if}</div>
+      <ol>
+        <li>{t('Ouvrez Khairan sur le téléphone.')}</li>
+        <li>{t('Touchez « Relier à un ordinateur », puis scannez ce code.')}</li>
+      </ol>
+    </div>
+  {/if}
+  <h3 id="sync-code-title">{t('Relier un autre ordinateur')}</h3>
+  {#if rows.length}
+    <ol>
+      <li>{t('Copiez le code et envoyez-le à l’autre ordinateur, par exemple dans un message à vous-même.')}</li>
+      <li>{t('Sur l’autre ordinateur, ouvrez Réglages › Synchronisation et activez « En direct entre vos appareils ».')}</li>
+      <li>{t('Choisissez « Relier cet ordinateur à un autre », collez le code, puis « Relier ».')}</li>
+    </ol>
+    <fieldset>
+      <legend>{t('L’autre ordinateur joindra celui-ci par')}</legend>
+      {#each rows as r (r.kind)}
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={ways[r.kind]}
+            disabled={onlyWay(ways, r.kind)}
+            onchange={(e) => (unticked = e.currentTarget.checked ? unticked.filter((k) => k !== r.kind) : [...unticked, r.kind])}
+          />
+          <span>{r.label} <span class="addr">{r.value}</span></span>
+        </label>
+      {/each}
+    </fieldset>
+    <div class="row wrap">
+      <!-- One button whatever happens to the code, so that the focus stays on it. -->
+      <button type="button" class="btn primary" aria-disabled={!code && !error} onclick={() => (error || over ? renew() : copy())}>
+        {#if error}<Icon name="refresh" size={14} />{t('Réessayer')}{:else if over}<Icon name="refresh" size={14} />{t('Nouveau code')}{:else}<Icon name="copy" size={14} />{t('Copier le code')}{/if}
+      </button>
+      <button type="button" class="btn" onclick={onclose}>{t('Masquer le code')}</button>
+      {#if !error && !over}
+        <p class="time">{t('Valable 10 minutes, une seule fois.')}{#if code}{' '}<span class="tnum">{t('Encore {time}.', { time: clockDuration(left) })}</span>{/if}</p>
+      {/if}
+    </div>
+    <p class="said" role="status">{#if over}{t('Ce code n’est plus valable.')}{:else if replaced}{t('Le code a changé : copiez-le à nouveau.')}{/if}</p>
+    {#if error}<p class="err" role="alert">{error}</p>{/if}
+    {#if !error && !over}<p class="note">{t('Gardez ce code pour vous : il donne accès à vos notes et à vos réunions.')}</p>{/if}
+  {:else}
+    <p>{t('Cet ordinateur n’est relié à aucun réseau. Connectez-le au Wi-Fi ou à Tailscale.')}</p>
+    <div class="row"><button type="button" class="btn" onclick={onclose}>{t('Fermer')}</button></div>
+  {/if}
+</div>
+
+<style>
+  .panel { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); outline-offset: 6px; }
+  h3 { font-size: var(--fs-body); font-weight: 600; }
+  ol { margin: 0; padding-left: 20px; line-height: 1.5; }
+  li + li { margin-top: 4px; }
+  .phone { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; }
+  /* Its place is kept while a new one is made. */
+  .qr { width: 212px; height: 212px; }
+  fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+  legend { padding: 0; margin-bottom: 2px; font-size: var(--fs-ui); font-weight: 600; }
+  .check { display: flex; min-height: 26px; }
+  .check > span { min-width: 0; overflow-wrap: anywhere; }
+  .addr { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
+  .btn[aria-disabled='true'] { opacity: 0.45; }
+  .time { font-size: var(--fs-ui); color: var(--text-2); }
+  .said:empty { display: none; }
+  .said, .err, .note { font-size: var(--fs-ui); line-height: 1.45; }
+  .said { font-weight: 500; }
+  .err { color: var(--err-text); }
+  .note { color: var(--text-2); }
+  @media (max-width: 600px) {
+    .phone { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
