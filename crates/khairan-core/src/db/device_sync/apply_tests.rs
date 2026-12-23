@@ -107,6 +107,8 @@ fn a_note_two_computers_wrote_is_kept_twice_once() {
     }
     let there = b.same(&a, Kind::Note, n);
     write(&a, n, "Écrit sur le premier");
+    // A change has its stamp once it is taken in.
+    capture(&a);
     std::thread::sleep(Duration::from_millis(2));
     write(&b, there, "Écrit sur le second");
     for _ in 0..3 {
@@ -204,6 +206,7 @@ fn the_context_of_a_project_that_does_not_stay_is_a_document_of_it() {
     sync(&a, &b);
     let there = b.same(&a, Kind::Project, p);
     a.update_project(p, "Cygne", Some("Du premier"), None, None).unwrap();
+    capture(&a);
     std::thread::sleep(Duration::from_millis(2));
     b.update_project(there, "Cygne", Some("Du second"), None, None).unwrap();
     sync(&a, &b);
@@ -436,6 +439,32 @@ fn what_was_typed_under_a_lock_stays_confidential_when_another_text_replaces_it(
     sync(&a, &b);
     assert_eq!(column(&a, "SELECT text FROM project_files"), ["Contexte caché ici"]);
     assert_eq!(a.get_project(p).unwrap().unwrap().context, "Contexte écrit après");
+}
+
+#[test]
+fn the_instant_a_note_was_written_under_a_lock_does_not_keep_it_confidential() {
+    let (a, b) = pair();
+    let n = note(&a, "Budget", "Public");
+    sync(&a, &b);
+    let there = b.same(&a, Kind::Note, n);
+    // Everything happens within a second, and the tables keep no more: the note only changes its date
+    // when it is locked, so that date is older than the one given on the other device, and says the same.
+    let now = |d: &Device, id: i64| run(d, "UPDATE memos SET updated_at='2026-12-23T10:00:00+01:00' WHERE id=?1", &[&id]);
+    lock(&a, n, true);
+    now(&a, n);
+    sync(&a, &b);
+    write(&b, there, "Caché ici");
+    now(&b, there);
+    capture(&b);
+    std::thread::sleep(Duration::from_millis(2));
+    lock(&a, n, false);
+    write(&a, n, "Écrit après");
+    now(&a, n);
+    sync(&a, &b);
+    assert_eq!((text_of(&b, there).1.as_str(), is_secret(&b, there)), ("Écrit après", false));
+    assert_eq!(b.all(), a.all());
+    // Nothing of it waits for an unlock that has been done.
+    assert!(!column(&b, "SELECT state FROM sync_objects WHERE here = 1").iter().any(|state| state.contains(r#""p":true"#)));
 }
 
 #[test]
