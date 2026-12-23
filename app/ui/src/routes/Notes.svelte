@@ -27,6 +27,8 @@
   import { createRowSelection, escapeClears } from '../lib/selection.svelte';
   import SelectionBar from '../lib/components/SelectionBar.svelte';
   import { modKey } from '../lib/platform';
+  import Translated from '../lib/components/Translated.svelte';
+  import { prefs } from '../lib/prefs.svelte';
 
   let query = $state('');
   // The project filter (`all`, `none` for no project, or a project id) and the folder filter
@@ -629,6 +631,11 @@
       <div class="empty full">
         <Icon name="notes" size={26} stroke={1.5} />
         <h2>{t('Choisissez une note')}</h2>
+        {#if prefs.slashSearch}
+          <p class="small"><Translated text={t('Utilisez {note} pour une nouvelle note, {slash} pour chercher.')}>{#snippet note()}<kbd>{modKey}N</kbd>{/snippet}{#snippet slash()}<kbd>/</kbd>{/snippet}</Translated></p>
+        {:else}
+          <p class="small"><Translated text={t('Utilisez {note} pour une nouvelle note.')}>{#snippet note()}<kbd>{modKey}N</kbd>{/snippet}</Translated></p>
+        {/if}
       </div>
     </section>
   {/if}
