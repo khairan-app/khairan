@@ -52,8 +52,15 @@ const theme = EditorView.theme({
     boxShadow: 'var(--shadow-md)',
     overflow: 'hidden',
   },
-  '.cm-tooltip-autocomplete > ul': { fontFamily: 'inherit', fontSize: 'var(--fs-body)', padding: '4px' },
-  '.cm-tooltip-autocomplete > ul > li': {
+  // CodeMirror's own selectors: a shorter one loses to its monospace font and tight rows.
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+    fontFamily: 'inherit',
+    fontSize: 'var(--fs-body)',
+    padding: '4px',
+    // Eight rows (line height, row padding) and the list padding: CodeMirror's 10em shows five.
+    maxHeight: 'calc(8 * (1.2em + 8px) + 8px)',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': {
     color: 'var(--text)',
     padding: '4px 8px',
     borderRadius: '7px',
