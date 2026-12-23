@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) const BODY: &str = "body";
 /// The path of the context the user gave to a project or a meeting.
 pub(crate) const CONTEXT: &str = "context";
+/// The path of the instant an object was made, which nobody changes.
+const CREATED: &str = "created";
 /// Where the lines of a meeting's notepad are.
 pub(crate) const LINES: &str = "lines/";
 /// The path of what a folder or a note is in.
@@ -339,11 +341,15 @@ impl ObjectState {
             let p = stays_private(&path, locked);
             self.f.insert(path, Field { b, p, ..Field::new(s, h) });
         }
-        // The values given at the same time included.
         if thrown_away {
+            // The values given at the same time included.
             let with = self.missed_values(k);
             if let Some(f) = self.f.get_mut(TRASHED) {
                 f.o = Some(with);
+            }
+            // It had been deleted for good and came back: it goes to the trash as anything else does.
+            if let Some(f) = self.f.get_mut(CREATED).filter(|_| self.d.is_some()) {
+                (f.s, f.c, f.p) = (s, None, stays_private(CREATED, locked));
             }
         }
     }
@@ -417,9 +423,9 @@ impl ObjectState {
 
     /// Merges what another device knows of the object into this.
     pub(crate) fn absorb(&mut self, theirs: &Object) -> Absorbed {
-        let news = theirs.d.as_ref().is_some_and(|d| self.join_tombstone(d));
+        let mut news = theirs.d.as_ref().is_some_and(|d| self.join_tombstone(d));
         let was_gone = self.d.is_some() && self.f.is_empty();
-        let mut done = Absorbed { changed: news, ..Default::default() };
+        let mut done = Absorbed::default();
         for (path, t) in &theirs.f {
             let text = theirs.k.is_text(path);
             let mut new = Field::new(t.s, Digest::of(&t.v));
@@ -465,12 +471,21 @@ impl ObjectState {
             }
             *mine = new;
         }
+        news |= self.nobody_misses_it();
+        done.changed |= news;
         if was_gone && self.is_dead() {
             // Values its deletion had seen, from a device that has not heard of it: still deleted.
             self.f.clear();
             return Absorbed { changed: news, ..Default::default() };
         }
         done
+    }
+
+    /// Whoever threw the object away does not miss it: its deletion for good takes that in as seen, and what
+    /// was done of the trash before. Whether that said something new.
+    fn nobody_misses_it(&mut self) -> bool {
+        let thrown = self.f.get(TRASHED).filter(|f| !f.h.is_none()).map(Field::seen);
+        self.d.as_mut().zip(thrown).is_some_and(|(d, seen)| d.seen.add(TRASHED, &seen))
     }
 
     /// Adds another device's deletion. Whether that said something new.

@@ -78,6 +78,42 @@ fn a_note_written_elsewhere_survives_its_deletion() {
 }
 
 #[test]
+fn a_note_in_the_trash_here_goes_when_it_is_deleted_for_good_elsewhere() {
+    for told_first in [false, true] {
+        let (a, b, here, there) = with_notes(2);
+        erase(&a, here[0]);
+        ignore(b.trash_memo(there[0]).unwrap());
+        if told_first {
+            a.read(&b);
+        }
+        sync(&a, &b);
+        assert_eq!((notes(&a), notes(&b)), (vec![here[1]], vec![there[1]]));
+        assert_eq!(a.all(), b.all());
+        // Nobody asks for it again.
+        let seqs = (a.seq(), b.seq());
+        sync(&a, &b);
+        assert_eq!((a.seq(), b.seq()), seqs);
+    }
+}
+
+#[test]
+fn a_note_that_came_back_goes_to_the_trash_like_any_other() {
+    let (a, b, here, there) = with_notes(1);
+    ignore(a.trash_memo(here[0]).unwrap());
+    sync(&a, &b);
+    ignore(a.permanently_delete_memo(here[0]).unwrap());
+    ignore(b.restore_memo(there[0]).unwrap());
+    sync(&a, &b);
+    assert_eq!((titles(&a), titles(&b)), (vec!["Note 00".to_string()], vec!["Note 00".to_string()]));
+    ignore(b.trash_memo(there[0]).unwrap());
+    sync(&a, &b);
+    sync(&a, &b);
+    assert_eq!((notes(&a).len(), notes(&b).len()), (1, 1));
+    assert!(titles(&a).is_empty() && titles(&b).is_empty());
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
 fn what_was_put_in_a_folder_deleted_elsewhere_goes_to_its_project() {
     let (a, b) = pair();
     let p = project(&a, "Cygne", "");
