@@ -5,18 +5,20 @@
 //! | Bytes | Field |
 //! |---|---|
 //! | 0 | version, [`VERSION`] |
-//! | 1–2 | port (`u16`, big-endian) |
-//! | 3 | number of addresses, 1 to [`MAX_ADDRESSES`] |
+//! | 1–2 | port (`u16`, big-endian): 0 when there is no address, and only then |
+//! | 3 | number of addresses, 0 to [`MAX_ADDRESSES`] |
 //! | 4– | each address: `4` or `6`, the version of IP, plus [`TAILSCALE`] for one of Tailscale's; then its 4 or 16 bytes |
 //! | then 16 | start of the SHA-256 of the public key of the device that shows the code |
 //! | last 16 | the secret: random bytes |
 //!
 //! The device that reads the code only talks to the one with that key, and proves with the secret that
 //! it was shown the code. The one that shows it keeps an [`Offer`].
+//!
+//! A code without an address links two devices that only meet in the user's online space.
 
 use super::DirectError;
 use super::addresses::{Address, AddressKind, Target};
-use crate::device_sync::identity::encode;
+use crate::device_sync::identity::{encode, random};
 use anyhow::{Result, anyhow};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -44,10 +46,15 @@ pub(super) const SECRET_BYTES: usize = 16;
 const MAX_WRONG: u8 = 5;
 
 /// The start of the hash of a public key.
-pub(super) fn hash_of(key: &[u8; 32]) -> [u8; HASH_BYTES] {
+pub(crate) fn hash_of(key: &[u8; 32]) -> [u8; HASH_BYTES] {
     let mut start = [0; HASH_BYTES];
     start.copy_from_slice(&Sha256::digest(key)[..HASH_BYTES]);
     start
+}
+
+/// The secret of a new code: each has its own.
+pub(crate) fn new_secret() -> Result<[u8; SECRET_BYTES]> {
+    random()
 }
 
 /// What a code says.
@@ -55,29 +62,23 @@ pub(super) fn hash_of(key: &[u8; 32]) -> [u8; HASH_BYTES] {
 pub(crate) struct Code {
     port: u16,
     addresses: Vec<Address>,
-    /// [`hash_of`] the key of the device that shows it.
-    pub(super) host: [u8; HASH_BYTES],
-    pub(super) secret: [u8; SECRET_BYTES],
+    host: [u8; HASH_BYTES],
+    secret: [u8; SECRET_BYTES],
 }
 
 impl Code {
-    /// The code of the device with the public key `key`, listening on `port` at `addresses`. A code only
-    /// holds IP addresses: a name is left out.
-    ///
-    /// # Errors
-    ///
-    /// [`DirectError::NoAddress`] when `addresses` holds none.
-    pub(super) fn new(port: u16, addresses: &[Address], key: &[u8; 32], secret: [u8; SECRET_BYTES]) -> Result<Code> {
+    /// The code of the device with the public key `key`, listening on `port` (0: it does not) at
+    /// `addresses`. A code only holds IP addresses: a name is left out.
+    pub(crate) fn new(port: u16, addresses: &[Address], key: &[u8; 32], secret: [u8; SECRET_BYTES]) -> Code {
         let mut kept: Vec<Address> = Vec::new();
         for a in addresses {
-            if matches!(a.target(), Some(Target::Ip(_))) && !kept.contains(a) && kept.len() < MAX_ADDRESSES {
+            let new = matches!(a.target(), Some(Target::Ip(_))) && !kept.contains(a);
+            if port != 0 && new && kept.len() < MAX_ADDRESSES {
                 kept.push(a.clone());
             }
         }
-        if kept.is_empty() {
-            return Err(DirectError::NoAddress.into());
-        }
-        Ok(Code { port, addresses: kept, host: hash_of(key), secret })
+        let port = if kept.is_empty() { 0 } else { port };
+        Code { port, addresses: kept, host: hash_of(key), secret }
     }
 
     /// The code in `text`, as copied: white space is ignored, a message may have cut it in lines.
@@ -100,7 +101,8 @@ impl Code {
     fn read(mut rest: &[u8]) -> Option<Code> {
         let port = u16::from_be_bytes(rest.split_off(..2)?.try_into().ok()?);
         let count = usize::from(*rest.split_off_first()?);
-        if port == 0 || !(1..=MAX_ADDRESSES).contains(&count) {
+        // One is of no use without the other.
+        if count > MAX_ADDRESSES || (port == 0) != (count == 0) {
             return None;
         }
         let mut addresses = Vec::with_capacity(count);
@@ -118,13 +120,24 @@ impl Code {
         Some(Code { port, addresses, host, secret: rest.try_into().ok()? })
     }
 
-    /// The addresses of the device that shows it.
+    /// Where to find the device that shows it. Nowhere for two that only meet in the online space.
     pub(crate) fn addresses(&self) -> &[Address] {
         &self.addresses
     }
 
+    /// Its port at these addresses, 0 when there is none.
     pub(crate) fn port(&self) -> u16 {
         self.port
+    }
+
+    /// [`hash_of`] the key of the device that shows it.
+    pub(crate) fn host(&self) -> &[u8; HASH_BYTES] {
+        &self.host
+    }
+
+    /// What proves that a device was shown the code.
+    pub(crate) fn secret(&self) -> &[u8; SECRET_BYTES] {
+        &self.secret
     }
 }
 
@@ -236,7 +249,7 @@ mod tests {
     }
 
     fn code(addresses: &[Address]) -> Code {
-        Code::new(49_321, addresses, &KEY, SECRET).unwrap()
+        Code::new(49_321, addresses, &KEY, SECRET)
     }
 
     fn refusal(text: &str) -> Option<DirectError> {
@@ -255,7 +268,7 @@ mod tests {
         let read = Code::parse(&shown.to_string()).unwrap();
         assert_eq!(read, shown);
         assert_eq!((read.port(), read.addresses()), (49_321, &addresses[..]));
-        assert_eq!((read.host, read.secret), (hash_of(&KEY), SECRET));
+        assert_eq!((read.host(), read.secret()), (&hash_of(&KEY), &SECRET));
         // As a message gives it back.
         let text = shown.to_string();
         let (start, end) = text.split_at(40);
@@ -275,22 +288,36 @@ mod tests {
         assert_eq!(code(&given).addresses(), &given[..1]);
         let many: Vec<Address> = (1..=20).map(|n| address(AddressKind::Wifi, &format!("10.0.0.{n}"))).collect();
         assert_eq!(Code::parse(&code(&many).to_string()).unwrap().addresses(), &many[..MAX_ADDRESSES]);
-        for none in [&given[1..2], &[]] {
-            let e = Code::new(1, none, &KEY, SECRET).unwrap_err();
-            assert_eq!(DirectError::find(&e), Some(DirectError::NoAddress));
-        }
         // The usual one stays short: its QR code is easy to read.
         assert!(code(&[given[0].clone(), address(AddressKind::Tailscale, "100.99.88.77")]).to_string().len() < 85);
     }
 
     #[test]
+    fn a_code_can_hold_no_address_and_then_no_port() {
+        let somewhere = [address(AddressKind::Wifi, "192.168.1.50")];
+        let nowhere = Code::new(0, &[], &KEY, SECRET);
+        // A name is no address, and an address is of no use without a port.
+        for same in [code(&[]), code(&[address(AddressKind::Name, "Brindille.local")]), Code::new(0, &somewhere, &KEY, SECRET)] {
+            assert_eq!(same, nowhere);
+        }
+        let read = Code::parse(&nowhere.to_string()).unwrap();
+        assert_eq!(read, nowhere);
+        assert_eq!((read.port(), read.addresses()), (0, &[][..]));
+        assert_eq!((read.host(), read.secret()), (&hash_of(&KEY), &SECRET));
+    }
+
+    #[test]
     fn anything_else_is_not_a_code() {
         let good = code(&[address(AddressKind::Wifi, "192.168.1.50")]).to_string();
+        let nowhere = code(&[]).to_string();
         // Cut anywhere, or with something after it.
-        for end in 0..good.len() {
-            assert_eq!(refusal(&good[..end]), Some(DirectError::CodeUnreadable), "{end}");
+        for whole in [&good, &nowhere] {
+            for end in 0..whole.len() {
+                assert_eq!(refusal(&whole[..end]), Some(DirectError::CodeUnreadable), "{end}");
+            }
         }
         for text in [
+            format!("{nowhere}AAAA"),
             format!("{good}AAAA"),
             format!("{good}="),
             good.replacen("link", "note", 1),
@@ -300,18 +327,20 @@ mod tests {
         ] {
             assert_eq!(refusal(&text), Some(DirectError::CodeUnreadable), "{text:.80}");
         }
-        let bytes = URL_SAFE_NO_PAD.decode(&good[PREFIX.len()..]).unwrap();
-        let with = |at: usize, byte: u8| {
-            let mut bytes = bytes.clone();
-            bytes[at] = byte;
+        let with = |code: &str, at: usize, put: &[u8]| {
+            let mut bytes = URL_SAFE_NO_PAD.decode(&code[PREFIX.len()..]).unwrap();
+            bytes[at..at + put.len()].copy_from_slice(put);
             format!("{PREFIX}{}", encode(&bytes))
         };
-        // Another version, no address, more than there are, and something that is not an address.
-        assert_eq!(refusal(&with(0, 0)), Some(DirectError::CodeUnreadable));
-        assert_eq!(refusal(&with(0, 2)), Some(DirectError::Version { newer: true }));
+        // Another version, fewer or more addresses than there are, and something that is not an address.
+        assert_eq!(refusal(&with(&good, 0, &[0])), Some(DirectError::CodeUnreadable));
+        assert_eq!(refusal(&with(&good, 0, &[2])), Some(DirectError::Version { newer: true }));
         for (at, byte) in [(3, 0), (3, 2), (3, 200), (4, 5), (4, 6), (4, 0x24)] {
-            assert_eq!(refusal(&with(at, byte)), Some(DirectError::CodeUnreadable), "{at} {byte}");
+            assert_eq!(refusal(&with(&good, at, &[byte])), Some(DirectError::CodeUnreadable), "{at} {byte}");
         }
+        // An address without a port, then a port without an address.
+        assert_eq!(refusal(&with(&good, 1, &[0, 0])), Some(DirectError::CodeUnreadable));
+        assert_eq!(refusal(&with(&nowhere, 1, &[0xc0, 0xa9])), Some(DirectError::CodeUnreadable));
     }
 
     #[test]

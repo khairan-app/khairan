@@ -40,7 +40,7 @@ mod tls;
 #[expect(unused_imports, reason = "used by the settings page, which comes next (#1180)")]
 pub(crate) use {
     addresses::{Address, AddressKind, Via, local_addresses},
-    code::{Code, NewCode},
+    code::{Code, NewCode, hash_of, new_secret},
     dialer::{exchange, join},
     listener::Listener,
     qr::{Qr, qr},
@@ -155,7 +155,7 @@ pub(crate) enum DirectError {
     CodeOwn,
     /// The code is not good any more: used, cancelled, replaced by another one, or its time is over.
     CodeGone,
-    /// This computer has no address another device could reach.
+    /// The code has no address: the device that shows it is only met in the online space.
     NoAddress,
     /// None of the addresses of the other device answers, or something else does there.
     Unreachable,
@@ -182,7 +182,7 @@ impl fmt::Display for DirectError {
             DirectError::CodeUnreadable => "this is not a pairing code, or it was cut",
             DirectError::CodeOwn => "this pairing code is the one of this device",
             DirectError::CodeGone => "this pairing code expired or was already used",
-            DirectError::NoAddress => "this computer has no address on a local network nor on Tailscale",
+            DirectError::NoAddress => "this pairing code has no address: it is only good in the online space",
             DirectError::Unreachable => "the other device answers at none of its addresses",
             DirectError::NotInGroup => "the other device does not know this one, or removed it from the group",
             DirectError::Version { newer: true } => "the other device has a later version of Khairan: this one is to be updated",
