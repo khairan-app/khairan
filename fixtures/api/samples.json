@@ -802,6 +802,174 @@
       "text": "Livrer vendredi"
     }
   ],
+  "DeviceSyncAddress": [
+    {
+      "kind": "wifi",
+      "value": "192.168.1.24"
+    },
+    {
+      "kind": "tailscale",
+      "value": "100.101.102.103"
+    }
+  ],
+  "DeviceSyncCode": [
+    {
+      "code": "khairan://link#AbCdEf",
+      "expires_at": "2026-03-02T09:00:00+01:00",
+      "qr": {
+        "path": "M0 0h7v1h-7z",
+        "size": 29
+      }
+    }
+  ],
+  "DeviceSyncCodeState": [
+    {
+      "state": "shown"
+    },
+    {
+      "device": "0a1b2c3d",
+      "state": "used"
+    },
+    {
+      "state": "over"
+    }
+  ],
+  "DeviceSyncDevice": [
+    {
+      "error": null,
+      "id": "0a1b2c3d",
+      "last_at": "2026-03-02T09:00:00+01:00",
+      "name": "iPhone de Camille",
+      "state": "up_to_date",
+      "type": "phone",
+      "via": "wifi"
+    },
+    {
+      "error": null,
+      "id": "0a1b2c3d",
+      "last_at": "2026-03-02T09:00:00+01:00",
+      "name": "Ordinateur du bureau",
+      "state": "syncing",
+      "type": "computer",
+      "via": "tailscale"
+    },
+    {
+      "error": "L'autre appareil a rencontré une erreur.",
+      "id": "0a1b2c3d",
+      "last_at": "2026-03-02T09:00:00+01:00",
+      "name": "Ordinateur du bureau",
+      "state": "unreachable",
+      "type": "computer",
+      "via": "tailscale"
+    },
+    {
+      "error": null,
+      "id": "0a1b2c3d",
+      "last_at": null,
+      "name": "Ordinateur du bureau",
+      "state": "never",
+      "type": "computer",
+      "via": null
+    }
+  ],
+  "DeviceSyncStatus": [
+    {
+      "code": {
+        "state": "shown"
+      },
+      "devices": [
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "iPhone de Camille",
+          "state": "up_to_date",
+          "type": "phone",
+          "via": "wifi"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "syncing",
+          "type": "computer",
+          "via": "tailscale"
+        },
+        {
+          "error": "L'autre appareil a rencontré une erreur.",
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "unreachable",
+          "type": "computer",
+          "via": "tailscale"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": null,
+          "name": "Ordinateur du bureau",
+          "state": "never",
+          "type": "computer",
+          "via": null
+        }
+      ],
+      "direct": {
+        "addresses": [
+          {
+            "kind": "wifi",
+            "value": "192.168.1.24"
+          },
+          {
+            "kind": "tailscale",
+            "value": "100.101.102.103"
+          }
+        ],
+        "error": "Aucun port n'est libre.",
+        "on": true,
+        "port": 47810
+      },
+      "held": {
+        "meetings": 3,
+        "notes": 25
+      },
+      "name": "MacBook de Camille",
+      "paused": "copied",
+      "progress": {
+        "done": 340,
+        "total": 1200
+      }
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": null,
+      "progress": null
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": "removed",
+      "progress": null
+    }
+  ],
   "DictationStatus": [
     {
       "confidential": false,
@@ -856,6 +1024,76 @@
       "id": 1,
       "kind": "message",
       "target": null
+    }
+  ],
+  "EventMap['steno://device-sync']": [
+    {
+      "code": {
+        "state": "shown"
+      },
+      "devices": [
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "iPhone de Camille",
+          "state": "up_to_date",
+          "type": "phone",
+          "via": "wifi"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "syncing",
+          "type": "computer",
+          "via": "tailscale"
+        },
+        {
+          "error": "L'autre appareil a rencontré une erreur.",
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "unreachable",
+          "type": "computer",
+          "via": "tailscale"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": null,
+          "name": "Ordinateur du bureau",
+          "state": "never",
+          "type": "computer",
+          "via": null
+        }
+      ],
+      "direct": {
+        "addresses": [
+          {
+            "kind": "wifi",
+            "value": "192.168.1.24"
+          },
+          {
+            "kind": "tailscale",
+            "value": "100.101.102.103"
+          }
+        ],
+        "error": "Aucun port n'est libre.",
+        "on": true,
+        "port": 47810
+      },
+      "held": {
+        "meetings": 3,
+        "notes": 25
+      },
+      "name": "MacBook de Camille",
+      "paused": "copied",
+      "progress": {
+        "done": 340,
+        "total": 1200
+      }
     }
   ],
   "EventMap['steno://dictation']": [

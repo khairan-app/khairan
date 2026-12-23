@@ -21,5 +21,7 @@
   <string>Sténo transcrit le son de vos réunions (les autres participants), entièrement sur ce Mac.</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>Sténo lit le titre de la réunion en cours dans votre application d’appel.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Khairan échange vos notes et vos réunions avec vos autres appareils, directement sur votre réseau, si vous activez la synchronisation.</string>
 </dict>
 </plist>

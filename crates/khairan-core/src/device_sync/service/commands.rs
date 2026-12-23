@@ -57,6 +57,7 @@ impl Core {
             service.look_again.store(false, Ordering::SeqCst);
             service.settle(inner)?;
             let done = f(service, inner)?;
+            service.describe(inner)?;
             service.capture(inner, service.rhythm.capture)?;
             done
         };

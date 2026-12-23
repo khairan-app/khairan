@@ -1,5 +1,6 @@
 //! Commandes Tauri : l'API de docs/contracts.md §5, branchée sur `khairan-core`.
 
+mod device_sync;
 mod extracts;
 mod live;
 mod meetings;
@@ -9,6 +10,7 @@ mod settings;
 mod system;
 
 // Globs: each command comes with the hidden macro that `generate_handler!` looks up next to it.
+pub(crate) use device_sync::*;
 pub(crate) use extracts::*;
 pub(crate) use live::*;
 pub(crate) use meetings::*;

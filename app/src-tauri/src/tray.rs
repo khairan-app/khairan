@@ -609,6 +609,10 @@ pub(crate) fn hide_main(app: &AppHandle) {
     }
     // A hidden window may not report losing the focus: the island can show again.
     crate::island::main_focused(app, false);
+    // A code that links a device is good while it is on screen.
+    if let Some(core) = app.try_state::<crate::AppState>().map(|s| s.core.clone()) {
+        crate::off_main::queue(move || core.device_sync_cancel_code());
+    }
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }

@@ -357,6 +357,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   reads the first lines from the bodies, as before the summaries were filled.
 - `runtime` key `old_app_dismissed` (`1`): « Ne plus demander » on the offer to move Sténo 1.x's
   app to the Trash (`dismiss_old_app`): `old_app_status` answers `null` from then on.
+- `runtime` key `device_sync` (JSON): what is turned on of the sync between the user's devices, on this
+  computer ([§10](#10-sync-between-the-users-devices)). Absent: nothing.
 - `runtime` key `settings_rev`: new random value on every settings save. A running core
   checks it every 5 s and reloads the settings (`steno://settings`) when another process
   (`khairan settings import`, `khairan init`, `khairan serve`) saved them. The app then applies them
@@ -1338,7 +1340,7 @@ both into an `ApiError` (`app/ui/src/lib/errors.ts`).
 
 In the app, commands that edit settings, meetings (title, notes, speakers, segments, context,
 participants, confidentiality, report), actions, repositories or connectors, delete data (and the
-previews of a bulk deletion), install an update, write a file, export, import or merge a `.khairan` file (or an archive of them) or request a permission only answer the main window
+previews of a bulk deletion), install an update, write a file, export, import or merge a `.khairan` file (or an archive of them), sync the user's devices (every `device_sync_…` command, `device_sync_status` included) or request a permission only answer the main window
 (`main_window_only` in `app/src-tauri/src/commands/mod.rs`). The other windows may only call the
 commands listed for them in `app/src-tauri/src/window_commands.rs`, checked before any command
 runs: any other command, a new one included, is refused. The menu bar panel calls `live_state`,
@@ -1487,6 +1489,32 @@ type PendingWikilinks = { notes: number; renamed: number; title: string };
 type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number; truncated: boolean };
 // What to do with the notes of the files gone at once (`resume_memo_sync`).
 type MemoSyncDeletions = "trash" | "restore";
+// Sync between the user's own devices (§10). Nothing is on by default. An address another device can join this computer
+// by: on its local network, with or without a cable (`wifi`), or Tailscale's.
+type DeviceSyncAddress = { kind: "wifi" | "tailscale"; value: string };
+// A device linked to this computer. `state`: `never`, no exchange since it was linked; `unreachable`, by no way for now.
+// `via`: the way of its last exchange. `last_at`: its last complete exchange (RFC 3339). `error`: what keeps it from being
+// synced, in the interface's language.
+type DeviceSyncDevice = { id: string; name: string; type: "computer" | "phone";
+  state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | null;
+  last_at: string | null; error: string | null };
+// What became of the code made last on this computer: it can be used until its time is over (`shown`), it linked `device`
+// (`used`), or it was tried too many times with something wrong (`over`).
+type DeviceSyncCodeState = { state: "shown" | "over" } | { state: "used"; device: string };
+// The whole state. `name`: this computer, as the others show it. `direct.error`: why it cannot listen, in the interface's
+// language. `progress`: the first exchange after a link, under way. `held`: deletions made on another device that wait for
+// the user, not done here (`device_sync_answer_deletions`). `code`: `null` without one, or once it is cancelled. `paused`:
+// the sync stopped until this computer is linked again, its data having been copied from another computer (`copied`) or
+// another device having taken it out of the group (`removed`).
+type DeviceSyncStatus = { name: string;
+  direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
+  devices: DeviceSyncDevice[]; progress: { done: number; total: number } | null;
+  held: { notes: number; meetings: number } | null; code: DeviceSyncCodeState | null;
+  paused: "copied" | "removed" | null };
+// What links another device. `code`: the text to paste there (`khairan://link#…`); `qr`: the same as a QR code, the SVG
+// path of its dark squares, one unit each, on a grid of `size` by `size`, without the margin of 4 squares a reader needs
+// around it; `expires_at`: RFC 3339.
+type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
 // main window) and `GET /api/files/<id>` (`khairan serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
 // shown in the note; any other file is served as a download. `embeds`: the paths by which the note's body embeds it, as
@@ -1898,6 +1926,15 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `list_memo_sync_links` | — | `MemoSyncLink[]` (#1245), oldest first |
 | `resume_memo_sync` | `id: number, deletions?: MemoSyncDeletions` | `MemoSyncLink` (#1245): resumes a paused link and runs a full pass (in the process that owns the heartbeat; another one leaves it to that process). `paused_deletions` needs `deletions` (« choisissez quoi faire des fichiers disparus »): `trash` moves the notes of the files gone to the 30-day trash, `restore` writes their files again from the notes; `paused_confidential` is refused while the project is confidential (« le projet est confidentiel : rien n'est écrit dans ce dossier »); `missing` looks for the folder again |
 | `update_renamed_wikilinks` | `id: number, update: boolean` | `MemoSyncLink` (#1279): the user's choice about the wikilinks of the link `id` that still name renamed notes by their old name (`pending_wikilinks`): the new name written in the notes that hold one (`update: true`; their files follow at the next passes), or the links left as they are and not asked about again. Notes that could not be written still wait: `pending_wikilinks` is then not `null`. Nothing waiting: nothing changes. « dossier synchronisé introuvable » for an unknown link |
+| `device_sync_status` | — | `DeviceSyncStatus`: the sync between the user's own devices, everything off until they turn something on. Then followed by `steno://device-sync`: of the answers and the events, the newest one received wins |
+| `device_sync_set_direct` | `on: boolean` | `DeviceSyncStatus`: turns the direct way on (this computer listens for the user's other devices) or off; the devices linked stay so. As every command below but `device_sync_cancel_code`, refused while another Khairan process of this computer is the one that syncs (« Khairan est ouvert deux fois sur cet ordinateur… ») |
+| `device_sync_new_code` | `wifi: boolean, tailscale: boolean` | `DeviceSyncCode`: a code to paste on another computer (`device_sync_join`), with this computer's addresses of the kinds chosen. It links one device and lasts 10 minutes, less after 5 wrong tries; the one made before it no longer works. Refused while the direct way is off (« Activez d'abord… ») and without an address (« Choisissez au moins une adresse. ») |
+| `device_sync_cancel_code` | — | `null`: the code made last no longer works. Called when the interface hides it or leaves its page; the app does it when its window closes |
+| `device_sync_join` | `code: string` | `DeviceSyncStatus`: links this computer to the one that made `code`; it leaves the devices it was linked to before. Answers once the other one accepted: the first exchange goes on in the background (`progress`). The data of both is joined, nothing is erased |
+| `device_sync_remove_device` | `id: string` | `DeviceSyncStatus`: takes a device out of the group, whose devices no longer exchange with it; what it already has stays there. « Appareil introuvable. » for an unknown one, and for this computer |
+| `device_sync_now` | — | `null`: exchanges now with every device that can be reached, without waiting for the next time. « Aucun appareil relié. » without one |
+| `device_sync_answer_deletions` | `delete: boolean` | `DeviceSyncStatus`: the user's answer to `held`: the same deletions done here (`true`), or everything kept here and put back on the other devices (`false`). « Aucune suppression n'attend votre réponse. » when `held` is `null` |
+| `device_sync_leave` | — | `DeviceSyncStatus`: this computer leaves the group: nothing is exchanged any more. Its data stays, here and on the others; the folders of `link_memo_folder` stay linked |
 | `rewrite_memo` | `id: number` | `Memo` (#1084): queues a `rewrite_memo` job to fix punctuation and obvious transcription mistakes without editing the note until accepted. Public note: `quick` agent tier (project agent overrides apply), or the local AI when `quick` is `local`. Confidential note: local AI only (D-016); refused if no local model is ready. Emits `steno://memos` (`meta`) |
 | `accept_memo_rewrite` | `id: number, baseRevision?: number, writeId?: number` | `Memo` (#1084): applies the waiting `MemoRewrite` body, removes the proposal and raises `revision`, in one transaction. Fails with `memo_conflict`, nothing changed and the proposal kept, when the note was edited since the proposal was written (its `base_revision` is no longer the note's revision) or when `baseRevision` differs from it (#1152). Emits `steno://memos` (`body`) |
 | `dismiss_memo_rewrite` | `id: number` | `Memo` (#1084): removes any waiting `MemoRewrite` proposal and cancels any pending or running `rewrite_memo` job for the note; a running one's agent run is stopped, and an answer it still gives is never saved. Emits `steno://memos` (`meta`) |
@@ -2038,7 +2075,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `wake_detect` | `text` | `WakeDetect` |
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
-| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
+| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/khairan.log) |
@@ -2691,6 +2728,7 @@ Trois postes à revoir, voir [Recette](steno:note/42).
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
 | `steno://memo-sync` | `MemoSyncLink` (#1245): a link was made, changed state, or one of its passes wrote, moved or removed a file or changed a note (the notes changed come as `steno://memos` too). Sent to the desktop app's main window only (it carries the folder's path) and to `khairan serve`'s event stream |
+| `steno://device-sync` | `DeviceSyncStatus`: the sync between the user's own devices changed, whatever changed it: the whole state each time. Sent to the desktop app's main window only (it carries the names and the addresses of the user's devices) |
 | `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); `links_changed` says the write changed what the note cites (an open « Cité dans » reads again only then, on a deletion and for several notes); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `khairan serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
 
 ---
@@ -3775,7 +3813,7 @@ user linked them (`docs/decisions.md`, D-023). Finished meetings come in a later
 fixes **what** they exchange; it does not depend on what carries it. Code: `device_sync/` (stamps, merge,
 messages, no database) and `db/device_sync/` (the only place that reads the ordinary tables for the other
 devices and writes what they send) in `crates/khairan-core/src/`. Nothing here runs until the sync is
-turned on, which nothing in the interface does yet.
+turned on (`device_sync_set_direct`, `device_sync_join`), which nothing in the interface does yet.
 
 ### What never leaves
 
@@ -3968,6 +4006,19 @@ comes from the code that linked the two, or from the `device` objects.
   the computer's `.local` name; never those of containers, virtual machines or another VPN. All are tried
   at once, those of Tailscale a quarter of a second later, and the first that proves the right key is used.
 - **Limits.** 16 connections at once, 10 s to open one, 30 s without a byte.
+
+### When
+
+One process does it, the one that owns the heartbeat (`device_sync/service/`), from 3 s after it opens. What
+was written here goes to the other devices 2 s after the last change, 10 s after the first at most; what an
+exchange brought here goes on to the others at once. Whatever happens, each device is gone to every minute,
+4 at a time. One that does not answer is tried again after 5, 15, 30, 60, 120, then every 300 s, and at once
+when this computer changes network or wakes up. A device is shown out of reach once its last exchange is
+2 minutes 30 old. When Khairan quits, what was written last is told first, for half a second at most.
+
+What is turned on is about this computer alone: `runtime` key `device_sync`, `{"direct": bool, "port": u16?}`
+(the port of the last time, which the others know). The database and `sync/identity.json` name the same
+device and the same group, else the sync is paused (`copied`).
 
 ### Between versions
 

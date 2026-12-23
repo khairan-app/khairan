@@ -258,6 +258,47 @@ export type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: 
 /** What to do with the notes of the files gone at once (`resume_memo_sync`). */
 export type MemoSyncDeletions = 'trash' | 'restore';
 
+/** An address the other devices can reach this computer at. */
+export type DeviceSyncAddress = { kind: 'wifi' | 'tailscale'; value: string };
+
+/** Another device of the user, linked to this computer. */
+export type DeviceSyncDevice = {
+  id: string;
+  name: string;
+  type: 'computer' | 'phone';
+  /** `never`: linked, but nothing was exchanged with it yet. */
+  state: 'up_to_date' | 'syncing' | 'unreachable' | 'never';
+  /** The way of its last exchange. */
+  via: 'wifi' | 'tailscale' | null;
+  /** The last complete exchange. */
+  last_at: string | null;
+  /** In the interface's language. */
+  error: string | null;
+};
+
+/** What became of the code made here: `shown`, it can be used; `used`, it linked `device`; `over`, tried too many times. */
+export type DeviceSyncCodeState = { state: 'shown' | 'over' } | { state: 'used'; device: string };
+
+/** The sync between the user's own devices, whole each time (`device_sync_status`, `steno://device-sync`). */
+export type DeviceSyncStatus = {
+  /** This computer, as the others show it. */
+  name: string;
+  /** `addresses`: what a code can carry; `error`: why it cannot be reached. */
+  direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
+  devices: DeviceSyncDevice[];
+  /** The first link under way: objects done, out of `total`. */
+  progress: { done: number; total: number } | null;
+  /** Deleted on another device, too many to do the same here without asking (`deviceSyncAnswerDeletions`). */
+  held: { notes: number; meetings: number } | null;
+  /** The code made last, until it is cancelled (`deviceSyncCancelCode`). */
+  code: DeviceSyncCodeState | null;
+  /** Stopped until this computer is linked again: its data was `copied` from another one, or another device `removed` it. */
+  paused: 'copied' | 'removed' | null;
+};
+
+/** What links another device: good for 10 minutes, once. `qr`: the same as a QR code, one path on a grid of `size`, without its margin. */
+export type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
+
 /** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */
 export type MemoCursor = { updated_at: string; id: number; key?: string | null };
 
@@ -1579,6 +1620,8 @@ export type EventMap = {
   'steno://memos': MemosChanged;
   /** A link with a folder on disk was made, changed state, or synced something (#1245); main window only. */
   'steno://memo-sync': MemoSyncLink;
+  /** The sync between the user's devices changed: all of it; main window only. */
+  'steno://device-sync': DeviceSyncStatus;
   'steno://update': UpdateStatus;
   'steno://navigate': { route: string };
   'steno://settings': Settings;

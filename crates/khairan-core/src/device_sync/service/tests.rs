@@ -304,7 +304,8 @@ fn the_direct_way_turned_off_keeps_the_devices() {
 #[test]
 fn the_direct_way_turned_off_alone_turns_everything_off() {
     let a = Computer::new();
-    assert!(a.core.device_sync_set_direct(true).unwrap().direct.on);
+    let on = a.core.device_sync_set_direct(true).unwrap().direct;
+    assert!(on.on && on.port.is_some() && on.addresses.len() == 1, "{on:?}");
     assert!(!a.core.device_sync_set_direct(false).unwrap().direct.on);
     assert!(a.core.inner.db.device_sync_state().unwrap().is_none());
     assert_eq!(a.core.device_sync_set_direct(false).unwrap(), a.state());

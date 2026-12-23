@@ -79,6 +79,15 @@ pub const COMMANDS: &[&str] = &[
     "list_memo_sync_links",
     "resume_memo_sync",
     "update_renamed_wikilinks",
+    "device_sync_status",
+    "device_sync_set_direct",
+    "device_sync_new_code",
+    "device_sync_cancel_code",
+    "device_sync_join",
+    "device_sync_remove_device",
+    "device_sync_now",
+    "device_sync_answer_deletions",
+    "device_sync_leave",
     "rewrite_memo",
     "accept_memo_rewrite",
     "dismiss_memo_rewrite",
@@ -608,6 +617,44 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             // Changes every note that holds one: blocking work.
             let (c, id, update) = (core.clone(), a.get("id")?, a.get("update")?);
             ok(blocking(move || c.update_renamed_wikilinks(id, update)).await?.map_err(e)?)
+        }
+        "device_sync_status" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_status()).await?.map_err(e)?)
+        }
+        "device_sync_set_direct" => {
+            let (c, on) = (core.clone(), a.get("on")?);
+            ok(blocking(move || c.device_sync_set_direct(on)).await?.map_err(e)?)
+        }
+        "device_sync_new_code" => {
+            let (c, wifi, tailscale) = (core.clone(), a.get("wifi")?, a.get("tailscale")?);
+            ok(blocking(move || c.device_sync_new_code(wifi, tailscale)).await?.map_err(e)?)
+        }
+        "device_sync_cancel_code" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_cancel_code()).await?)
+        }
+        "device_sync_join" => {
+            // Waits for the other computer.
+            let (c, code): (_, String) = (core.clone(), a.get("code")?);
+            ok(blocking(move || c.device_sync_join(&code)).await?.map_err(e)?)
+        }
+        "device_sync_remove_device" => {
+            let (c, id): (_, String) = (core.clone(), a.get("id")?);
+            ok(blocking(move || c.device_sync_remove_device(&id)).await?.map_err(e)?)
+        }
+        "device_sync_now" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_now()).await?.map_err(e)?)
+        }
+        "device_sync_answer_deletions" => {
+            let (c, delete) = (core.clone(), a.get("delete")?);
+            ok(blocking(move || c.device_sync_answer_deletions(delete)).await?.map_err(e)?)
+        }
+        "device_sync_leave" => {
+            // Tells the other devices first.
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_leave()).await?.map_err(e)?)
         }
         "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
         "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
@@ -1164,6 +1211,13 @@ mod tests {
         "unlink_memo_folder",
         "resume_memo_sync",
         "update_renamed_wikilinks",
+        "device_sync_set_direct",
+        "device_sync_new_code",
+        "device_sync_join",
+        "device_sync_remove_device",
+        "device_sync_now",
+        "device_sync_answer_deletions",
+        "device_sync_leave",
     ];
 
     /// Every command the contract test skips is still a command: a renamed one is not silently
