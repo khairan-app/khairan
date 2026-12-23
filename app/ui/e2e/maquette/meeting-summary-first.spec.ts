@@ -17,10 +17,6 @@ test.describe('meeting page: the summary comes first', () => {
     await open(page);
     const brief = detail(page).getByRole('region', { name: 'En bref' });
     await expect(brief).toContainText('APP-1251 bloqué');
-    // What sits above it loads late and pushes it down: wait for it before looking.
-    await expect(detail(page).getByText('Contexte, documents et format')).toBeVisible();
-    await expect(detail(page).getByRole('button', { name: 'Supprimer l’audio' })).toBeVisible();
-    await expect(detail(page).getByRole('button', { name: 'Rattacher toute la série' })).toBeVisible();
     await expect(brief.getByRole('heading', { name: 'En bref' })).toBeInViewport({ ratio: 1 });
     expect(await doc(page).evaluate((el) => el.scrollTop)).toBe(0);
   });

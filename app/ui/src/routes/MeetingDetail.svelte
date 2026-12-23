@@ -68,21 +68,46 @@
   }
   // Reloads can overlap (`steno://meetings` fires for any meeting): only the latest one is applied.
   let seq = 0;
+  // How long the meeting, once read, waits for the rest of its header (#1343).
+  const HEADER_WAIT_MS = 150;
   async function load() {
     const mine = ++seq;
+    // The audio bar and the series are read with the meeting, so that the page shows once, complete:
+    // arriving later, they would push the summary down. Neither hides the meeting when it fails, nor
+    // holds it back when it is slow: it is then applied on arrival.
+    let shown = false;
+    const ready: (() => void)[] = [];
+    const place = (apply: () => void) => {
+      if (!shown) ready.push(apply);
+      else if (mine === seq) apply();
+    };
+    // (An `async` function: even a call that throws at once stays out of the meeting's way.)
+    const optional = async <T,>(read: () => Promise<T>) => {
+      try {
+        return await read();
+      } catch {
+        return null;
+      }
+    };
+    const header = Promise.all([
+      optional(() => api.getMeetingAudio(id)).then((a) => place(() => setAudio(a))),
+      optional(() => api.getMeetingContext(id)).then((c) => place(() => {
+        resumableUntil = c?.resumable_until ?? null;
+        series = c?.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
+      })),
+    ]);
     try {
       const d = await api.getMeeting(id);
+      if (mine !== seq) return;
+      await Promise.race([header, new Promise((r) => setTimeout(r, HEADER_WAIT_MS))]);
       if (mine !== seq) return;
       if (!detail) summaryFirst = !!d.report;
       detail = d;
       error = null;
-      const a = await api.getMeetingAudio(id).catch(() => null);
-      if (mine !== seq) return;
-      setAudio(a);
-      const c = await api.getMeetingContext(id).catch(() => null);
-      if (mine !== seq) return;
-      resumableUntil = c?.resumable_until ?? null;
-      series = c?.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
+      // In the same pass as the meeting, so that no frame shows one without the other.
+      for (const apply of ready) apply();
+      shown = true;
+      await header;
     } catch (e) {
       if (mine !== seq) return;
       // A failed background reload keeps the meeting the user is reading; only the first load
@@ -105,6 +130,8 @@
       }),
     ];
     return () => {
+      // An answer still on its way is for a page that is gone: the player is another one's.
+      seq++;
       uns.forEach((u) => u());
       player.audio = null;
       player.ask = null;
