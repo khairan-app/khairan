@@ -102,6 +102,10 @@ fn projects_merged_after_a_backup_stay_so_with_what_both_held() {
     assert!(merged.concat().contains("Trois pages"), "{merged:?}");
     let b = put_back(b, &dir);
     sync(&a, &b);
+    // The one that went with the merge is there again: the user is asked before it goes.
+    assert_eq!(b.sync_held().unwrap().map(|held| held.projects), Some(1));
+    b.sync_answer(true, "fr", &mut |_| {}).unwrap();
+    sync(&a, &b);
     assert_eq!((column(&a, all), column(&b, all)), (merged.clone(), merged));
 }
 

@@ -5,6 +5,9 @@
 ALTER TABLE memo_folders ADD COLUMN uid TEXT;
 CREATE UNIQUE INDEX memo_folders_uid ON memo_folders(uid) WHERE uid IS NOT NULL;
 
+-- When the user last renamed or moved it (RFC 3339), NULL when never.
+ALTER TABLE memo_folders ADD COLUMN updated_at TEXT;
+
 -- 1: it left a confidential project (deleted, or the folder was moved). Its name is not told until the user
 -- puts in it something that is not confidential.
 ALTER TABLE memo_folders ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
@@ -31,7 +34,8 @@ CREATE TABLE sync_state (
   clock INTEGER NOT NULL DEFAULT 0,
   -- The format of the version that last read the other devices: a later one reads them again.
   level INTEGER NOT NULL,
-  -- '' | joining (the group is read for the first time) | restored (an older copy of the database).
+  -- '' | joining (the group is read for the first time) | matching (it has just been) | restored (an older
+  -- copy of the database).
   mode TEXT NOT NULL DEFAULT '',
   -- Deletions wait for the user's answer.
   held INTEGER NOT NULL DEFAULT 0,

@@ -13,7 +13,8 @@ use crate::db::memo_folders::depth;
 use crate::db::memos::write_body;
 use crate::db::privacy::{Withdrawn, conclude, memo_has_text, memos_withdrawn, remove_project};
 use crate::device_sync::exchange::{LeftOut, also_left_out};
-use crate::device_sync::state::Kind;
+use crate::device_sync::state::{Kind, TRASHED};
+use crate::device_sync::value::Digest;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -22,32 +23,38 @@ const FEW: i64 = 20;
 /// Past them, the part of what there is that may go without one: a fifth.
 const PART: i64 = 5;
 
-/// Deletions made on other devices that wait for the user's answer.
+/// Deletions made on other devices that wait for the user's answer: what the user would see go.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Held {
     pub notes: i64,
     pub meetings: i64,
+    pub projects: i64,
+    pub folders: i64,
 }
 
-/// The notes to go that the user would see go: not those of the trash. With how many there are.
-fn notes_to_go(t: &Connection) -> rusqlite::Result<(i64, i64)> {
-    let gone = t
-        .prepare_cached(
-            "SELECT count(*) FROM sync_objects o JOIN memos m ON m.id = CAST(o.local_id AS INTEGER) \
-             WHERE o.dying=1 AND o.kind='note' AND o.here=1 AND m.deleted_at IS NULL",
+impl Held {
+    /// What is to go. Not the notes of the trash.
+    fn read(t: &Connection) -> rusqlite::Result<Held> {
+        t.prepare_cached(
+            "SELECT coalesce(sum(kind='note' AND EXISTS (SELECT 1 FROM memos m WHERE m.id = CAST(local_id AS INTEGER) AND m.deleted_at IS NULL)), 0), \
+             coalesce(sum(kind='project'), 0), coalesce(sum(kind='folder'), 0) FROM sync_objects WHERE dying=1 AND here=1",
         )?
-        .query_row([], |r| r.get(0))?;
-    let all = t.prepare_cached("SELECT count(*) FROM memos WHERE deleted_at IS NULL")?.query_row([], |r| r.get(0))?;
-    Ok((gone, all))
-}
+        .query_row([], |r| Ok(Held { notes: r.get(0)?, meetings: 0, projects: r.get(1)?, folders: r.get(2)? }))
+    }
 
-/// Whether `gone` deletions among `all` things are to be asked about.
-fn is_a_lot(mode: Mode, gone: i64, all: i64) -> bool {
-    match mode {
-        Mode::Steady => gone > FEW && gone.saturating_mul(PART) > all,
-        // Nothing the user had here goes when the computer joins a group, or was put back to an older
-        // copy, without their word.
-        Mode::Joining | Mode::Restored => gone > 0,
+    fn is_empty(self) -> bool {
+        self == Held::default()
+    }
+
+    /// Whether the user is to be asked.
+    fn is_a_lot(self, t: &Connection, mode: Mode) -> rusqlite::Result<bool> {
+        if mode != Mode::Steady {
+            // Nothing the user had here goes when the computer joins a group, or was put back to an older
+            // copy, without their word.
+            return Ok(!self.is_empty());
+        }
+        let all: i64 = t.prepare_cached("SELECT count(*) FROM memos WHERE deleted_at IS NULL")?.query_row([], |r| r.get(0))?;
+        Ok(self.notes > FEW && self.notes.saturating_mul(PART) > all)
     }
 }
 
@@ -55,6 +62,13 @@ impl Db {
     /// Everything another device had was applied: what waited is tried again, and what that device
     /// deleted goes, or waits for the user's answer. The first reading of the group is over.
     pub(crate) fn sync_finish(&self, lang: &str, done: &mut dyn FnMut(Applied)) -> Result<()> {
+        self.with_sync(|t, counters| {
+            if counters.mode == Mode::Joining {
+                t.execute("UPDATE sync_state SET mode=?1", [Mode::Matching.as_str()])?;
+            }
+            Ok(())
+        })?
+        .context(OFF)?;
         let waiting = self.sync_named("pending = 1 AND dying = 0 AND kind <> 'meeting'")?;
         let mut left_out = 0;
         let tried = self.sync_each(&waiting, lang, done, |w, (kind, uid)| {
@@ -63,8 +77,8 @@ impl Db {
         also_left_out(&mut left_out, tried)?;
         let ask = self
             .with_sync(|t, counters| {
-                let (gone, all) = notes_to_go(t)?;
-                let ask = gone > 0 && (counters.held || is_a_lot(counters.mode, gone, all));
+                let held = Held::read(t)?;
+                let ask = !held.is_empty() && (counters.held || held.is_a_lot(t, counters.mode)?);
                 if ask != counters.held || counters.mode != Mode::Steady {
                     t.execute("UPDATE sync_state SET held=?1, mode=''", [ask])?;
                 }
@@ -79,9 +93,7 @@ impl Db {
 
     /// The deletions that wait for the user's answer.
     pub(crate) fn sync_held(&self) -> Result<Option<Held>> {
-        let held = self.with_sync(|t, counters: &mut Counters| {
-            Ok(if counters.held { Some(Held { notes: notes_to_go(t)?.0, meetings: 0 }) } else { None })
-        })?;
+        let held = self.with_sync(|t, counters: &mut Counters| Ok(if counters.held { Some(Held::read(t)?) } else { None }))?;
         Ok(held.flatten())
     }
 
@@ -93,9 +105,13 @@ impl Db {
             let dying = self.sync_named("dying = 1")?;
             self.sync_each(&dying, lang, done, |w, (kind, uid)| {
                 let mut met = w.meet(*kind, uid, None)?;
-                if met.known.state.is_dead() && met.known.here {
+                if met.known.here && met.known.dying {
                     let s = w.counters.stamp();
-                    met.known.state.give_again(*kind, s);
+                    if met.known.state.is_dead() {
+                        met.known.state.give_again(*kind, s);
+                    } else {
+                        met.known.state.set_here(*kind, [(TRASHED.to_string(), Digest::none())], s, false);
+                    }
                     met.news = true;
                 }
                 w.write(met)
@@ -135,9 +151,11 @@ impl Db {
     }
 }
 
-/// Deletes the object named `uid`, unless something was written in it meanwhile.
+/// Deletes the object named `uid`, or throws it away when the others only did that, unless something was
+/// written in it meanwhile.
 fn delete(w: &mut Work<'_>, kind: Kind, uid: &str) -> Result<()> {
     let mut met = w.meet(kind, uid, None)?;
+    met.agreed = true;
     if met.known.state.is_dead()
         && let Some(id) = met.known.number().filter(|_| met.known.here)
     {

@@ -7,10 +7,8 @@ use super::objects::{self, Known};
 use super::snapshot::{Snapshot, flag, instant, text};
 use crate::db::privacy::{Withdrawn, conclude, project_locked};
 use crate::db::shares::local_text;
-use crate::device_sync::stamp::{DeviceId, Stamp};
 use crate::device_sync::state::{CONTEXT, Kind, SECRET};
-use crate::device_sync::value::{Digest, hex_prefix};
-use crate::device_sync::wire::Object;
+use crate::device_sync::value::hex_prefix;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -64,7 +62,7 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Opti
 }
 
 /// The path of how many days the project keeps its transcripts. Never written later than it is received:
-/// what the tables hold instead is what this computer kept ([`keep_ones_own`]).
+/// what the tables hold instead is what this computer kept (`joining::keep_ones_own`).
 pub(super) const KEEP_DAYS: &str = "keep_days";
 
 /// Two names are the same one: case and spaces aside.
@@ -72,10 +70,9 @@ fn plain(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// The project of this device, public, not archived and not linked yet, that is called as the one
-/// received; none when several are.
-pub(super) fn called_the_same(t: &Connection, theirs: &Object) -> Result<Option<i64>> {
-    let value = |path: &str| theirs.f.get(path).map(|f| &f.v);
+/// The project of this device, public, not archived and not linked yet, that is called as the one whose
+/// values are `value`; none when several are.
+pub(super) fn called_the_same<'v>(t: &Connection, value: &dyn Fn(&str) -> Option<&'v Value>) -> Result<Option<i64>> {
     let Some(name) = value("name").and_then(Value::as_str).map(plain) else { return Ok(None) };
     if [SECRET, "archived"].iter().any(|path| value(path) == Some(&Value::Bool(true))) {
         return Ok(None);
@@ -90,30 +87,6 @@ pub(super) fn called_the_same(t: &Connection, theirs: &Object) -> Result<Option<
         .collect();
     let [id] = same[..] else { return Ok(None) };
     Ok(objects::by_local(t, Kind::Project, &id.to_string())?.is_none_or(|k| k.state.is_blank()).then_some(id))
-}
-
-/// The first time the group is read, each computer keeps its own retention, whatever the group says:
-/// joining deletes no transcript, on this computer or on the others. Called before `theirs` is merged
-/// into a project that is here.
-pub(super) fn keep_ones_own(known: &mut Known, theirs: &Object) {
-    if known.kind != Kind::Project || !known.here {
-        return;
-    }
-    let mine = known.state.f.get(KEEP_DAYS);
-    let held = mine.and_then(|f| f.l.clone());
-    let here = match (&held, mine) {
-        (Some(here), _) => here.clone(),
-        (None, None) => Digest::none(),
-        (None, Some(f)) if f.s.device == DeviceId::BEFORE => f.h.clone(),
-        // Chosen since the sync is on.
-        (None, Some(_)) => return,
-    };
-    let (s, given) = match theirs.f.get(KEEP_DAYS) {
-        Some(f) => (f.s, f.v.clone()),
-        None if held.is_some() => return,
-        None => (Stamp::before(0, 0), Value::Null),
-    };
-    known.state.hold(KEEP_DAYS, s, &given, here);
 }
 
 /// Writes `values` to the project `known`, made now when it is not here and its name is known.

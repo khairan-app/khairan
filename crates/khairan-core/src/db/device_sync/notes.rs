@@ -125,6 +125,11 @@ fn before(t: &Connection, id: i64) -> rusqlite::Result<Before> {
     })
 }
 
+/// Whether the note `id` is out of the trash.
+pub(super) fn is_live(t: &Connection, id: i64) -> rusqlite::Result<bool> {
+    t.prepare_cached("SELECT deleted_at IS NULL FROM memos WHERE id=?1")?.query_row([id], |r| r.get(0))
+}
+
 pub(super) fn body_of(t: &Connection, id: i64) -> rusqlite::Result<String> {
     Ok(t.prepare_cached("SELECT body FROM memo_bodies WHERE memo_id=?1")?.query_row([id], |r| r.get(0)).optional()?.unwrap_or_default())
 }

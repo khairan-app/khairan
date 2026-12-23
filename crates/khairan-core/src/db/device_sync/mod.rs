@@ -10,6 +10,7 @@
 //! - [`capture`]: what was written here, taken in;
 //! - [`reading`]: what this device tells the others;
 //! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here;
+//! - [`joining`]: the first time the group is read;
 //! - [`copies`]: a database put back to an older copy.
 #![cfg_attr(not(test), expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)"))]
 
@@ -22,6 +23,7 @@ mod devices;
 mod files;
 mod folders;
 mod ids;
+mod joining;
 mod links;
 mod notes;
 mod objects;

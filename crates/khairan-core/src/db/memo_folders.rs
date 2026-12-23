@@ -364,7 +364,8 @@ impl Db {
         self.try_tx(|t| {
             let (parent, project) = place(t, id)?.context("dossier introuvable")?;
             check_name_free(t, parent, project, name, Some(id))?;
-            Ok(t.prepare_cached("UPDATE memo_folders SET name=?2 WHERE id=?1 AND name IS NOT ?2")?.execute(rusqlite::params![id, name])?
+            Ok(t.prepare_cached("UPDATE memo_folders SET name=?2, updated_at=?3 WHERE id=?1 AND name IS NOT ?2")?
+                .execute(rusqlite::params![id, name, now_iso()])?
                 > 0)
         })
     }
@@ -418,8 +419,13 @@ impl Db {
                 t.prepare_cached("UPDATE memo_folders SET position=?2 WHERE id=?1 AND position IS NOT ?2")?
                     .execute(rusqlite::params![sid, i64::try_from(i).unwrap_or(i64::MAX)])?;
             }
-            t.prepare_cached("UPDATE memo_folders SET parent_id=?2 WHERE id=?1 AND parent_id IS NOT ?2")?
-                .execute(rusqlite::params![id, parent])?;
+            if parent != old_parent || project_changes {
+                t.prepare_cached("UPDATE memo_folders SET parent_id=?2, updated_at=?3 WHERE id=?1")?.execute(rusqlite::params![
+                    id,
+                    parent,
+                    now_iso()
+                ])?;
+            }
             if !project_changes {
                 return Ok(FolderMoved::default());
             }

@@ -13,6 +13,8 @@ pub(crate) enum Mode {
     Steady,
     /// It reads the group for the first time: its own objects wait, and any deletion is asked.
     Joining,
+    /// It has just read it whole for the first time: what is called the same is joined.
+    Matching,
     /// Its database is an older copy: any deletion is asked.
     Restored,
 }
@@ -22,12 +24,18 @@ impl Mode {
         match self {
             Mode::Steady => "",
             Mode::Joining => "joining",
+            Mode::Matching => "matching",
             Mode::Restored => "restored",
         }
     }
 
     fn parse(s: &str) -> Mode {
-        [Mode::Joining, Mode::Restored].into_iter().find(|m| m.as_str() == s).unwrap_or(Mode::Steady)
+        [Mode::Joining, Mode::Matching, Mode::Restored].into_iter().find(|m| m.as_str() == s).unwrap_or(Mode::Steady)
+    }
+
+    /// Whether the first reading of the group is not over.
+    pub(super) fn is_first_reading(self) -> bool {
+        matches!(self, Mode::Joining | Mode::Matching)
     }
 }
 

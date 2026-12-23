@@ -1,11 +1,14 @@
 //! A computer that reads the group for the first time, or was put back to an older copy.
 
+use super::deletions::Held;
 use super::objects::Mode;
 use super::testing::*;
 use crate::db::Db;
+use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::Engine;
 use crate::device_sync::state::Kind;
 use crate::model::ProjectSettings;
+use tempfile::TempDir;
 
 fn keeping(days: Option<i64>) -> ProjectSettings {
     ProjectSettings { retention_days: days, ..Default::default() }
@@ -13,6 +16,50 @@ fn keeping(days: Option<i64>) -> ProjectSettings {
 
 fn retention(db: &Db, id: i64) -> Option<i64> {
     db.get_project(id).unwrap().unwrap().retention_days
+}
+
+/// Two computers whose databases were one: `before` was done before the second was copied from the first,
+/// then `one` on the first and `two` on the second. The first starts a group, the second joins it.
+fn copied<T>(before: impl FnOnce(&Db) -> T, one: impl FnOnce(&Db, &T), two: impl FnOnce(&Db, &T)) -> (Device, Device, T, TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let first = Db::open(&dir.path().join("1.db")).unwrap();
+    let made = before(&first);
+    first.backup_to(&dir.path().join("2.db")).unwrap();
+    let second = Db::open(&dir.path().join("2.db")).unwrap();
+    one(&first, &made);
+    two(&second, &made);
+    (Device::of(first, 1, false), Device::of(second, 2, true), made, dir)
+}
+
+/// The note `id` was last written on the day `day` of December.
+fn written_on(db: &Db, id: i64, day: u32) {
+    run(db, "UPDATE memos SET updated_at=?2 WHERE id=?1", &[&id, &format!("2026-12-{day:02}T09:00:00+01:00")]);
+}
+
+/// The note `id` was made long enough ago for its history to keep its next text.
+fn made_long_ago(db: &Db, id: i64) {
+    run(db, "UPDATE memos SET created_at='2026-11-01T09:00:00+01:00' WHERE id=?1", &[&id]);
+}
+
+fn trash(db: &Db, id: i64) {
+    ignore(db.trash_memo(id).unwrap());
+}
+
+fn put_in(db: &Db, note: i64, folder: Option<i64>) {
+    ignore(db.update_memo(note, &MemoChange { folder_id: Some(folder), ..Default::default() }).unwrap());
+}
+
+/// The names of the folders, and of the one each note is in.
+fn folders(db: &Db) -> Vec<String> {
+    column(db, "SELECT name FROM memo_folders ORDER BY name, id")
+}
+
+fn filed(db: &Db) -> Vec<String> {
+    column(
+        db,
+        "SELECT m.title || ' in ' || coalesce(f.name, p.name, 'nothing') FROM memos m LEFT JOIN memo_folders f ON f.id = m.folder_id \
+         LEFT JOIN projects p ON p.id = m.project_id ORDER BY m.title, m.id",
+    )
 }
 
 #[test]
@@ -190,4 +237,325 @@ fn a_version_that_knows_more_reads_the_others_again() {
     assert_eq!(read(&b), None);
     b.read(&a);
     assert_eq!(titles(&b), ["Budget"]);
+}
+
+#[test]
+fn a_note_out_of_the_trash_on_either_copy_stays_out_of_it() {
+    let thrown_away = |db: &Db| {
+        let n = note(db, "Budget", "Une ligne");
+        trash(db, n);
+        run(db, "UPDATE memos SET deleted_at='2026-11-20T10:00:00+01:00', updated_at='2026-11-01T10:00:00+01:00' WHERE id=?1", &[&n]);
+        let both = note(db, "Brouillon", "Une ligne");
+        trash(db, both);
+        n
+    };
+    let restore = |db: &Db, n: &i64| ignore(db.restore_memo(*n).unwrap());
+    // Taken out of the trash since the copy: on the first one, then on the other.
+    for (a, b, _, _dir) in [copied(thrown_away, restore, |_, _| {}), copied(thrown_away, |_, _| {}, restore)] {
+        b.read(&a);
+        if b.sync_held().unwrap().is_some() {
+            // The group threw it away: the user is asked first.
+            assert_eq!(titles(&b), ["Budget"]);
+            b.sync_answer(false, "fr", &mut |_| {}).unwrap();
+        }
+        sync(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!((titles(d), count(d, "memos"), d.sync_held().unwrap()), (vec!["Budget".into()], 2, None));
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+#[test]
+fn a_note_the_group_threw_away_waits_for_the_users_word() {
+    for keep in [true, false] {
+        let (a, b, n, _dir) = copied(|db| note(db, "Budget", "Une ligne"), |_, _| {}, |_, _| {});
+        capture(&a);
+        trash(&a, n);
+        sync(&a, &b);
+        assert_eq!((titles(&b), b.sync_held().unwrap()), (vec!["Budget".into()], Some(Held { notes: 1, ..Default::default() })));
+        // What is written in it meanwhile elsewhere changes nothing to that.
+        ignore(a.set_memo_tags(n, &["Urgent".into()]));
+        sync(&a, &b);
+        assert_eq!((titles(&b), titles(&a)), (vec!["Budget".into()], vec![]));
+        b.sync_answer(!keep, "fr", &mut |_| {}).unwrap();
+        assert_eq!(b.sync_held().unwrap(), None);
+        sync(&a, &b);
+        let live = if keep { vec!["Budget".to_string()] } else { Vec::new() };
+        assert_eq!((titles(&a), titles(&b)), (live.clone(), live));
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+#[test]
+fn a_page_whoever_threw_the_note_away_had_not_seen_is_not_lost() {
+    // On the copy: a tag on the 6th, then the trash. On the first: a page written on the 5th.
+    let before = |db: &Db| {
+        let n = note(db, "Budget", "Une ligne");
+        made_long_ago(db, n);
+        n
+    };
+    let page = |db: &Db, n: &i64| {
+        write(db, *n, "Trois pages");
+        written_on(db, *n, 5);
+    };
+    let thrown_away = |db: &Db, n: &i64| {
+        db.set_memo_tags(*n, &["Urgent".into()]).unwrap();
+        trash(db, *n);
+        run(db, "UPDATE memos SET updated_at='2026-12-06T09:00:00+01:00', deleted_at='2026-12-06T09:01:00+01:00' WHERE id=?1", &[n]);
+    };
+    let (a, b, n, _dir) = copied(before, page, thrown_away);
+    sync(&a, &b);
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!((titles(d), text_of(d, n).1.as_str()), (vec!["Budget".into()], "Trois pages"));
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn an_older_text_does_not_come_back_because_the_note_was_tagged_since() {
+    let before = |db: &Db| {
+        let n = note(db, "Budget", "Une ligne");
+        made_long_ago(db, n);
+        n
+    };
+    let page = |db: &Db, n: &i64| {
+        write(db, *n, "Trois pages");
+        written_on(db, *n, 5);
+    };
+    let tag = |db: &Db, n: &i64| {
+        db.set_memo_tags(*n, &["Urgent".into()]).unwrap();
+        written_on(db, *n, 6);
+    };
+    for (a, b, n, _dir) in [copied(before, page, tag), copied(before, tag, page)] {
+        sync(&a, &b);
+        sync(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!((count(d, "memos"), text_of(d, n).1.as_str()), (1, "Trois pages"));
+            assert_eq!(column(d, "SELECT tag FROM memo_tags"), ["Urgent"]);
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+#[test]
+fn two_texts_neither_of_which_comes_from_the_other_are_both_kept() {
+    let before = |db: &Db| {
+        let n = note(db, "Budget", "Une ligne");
+        made_long_ago(db, n);
+        n
+    };
+    let writes = |text: &'static str, day| {
+        move |db: &Db, n: &i64| {
+            write(db, *n, text);
+            written_on(db, *n, day);
+        }
+    };
+    let (a, b, n, _dir) = copied(before, writes("Trois pages", 5), writes("Deux pages", 6));
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!((count(d, "memos"), text_of(d, n).1.as_str()), (1, "Deux pages"));
+        let earlier: Vec<String> = d.memo_versions(n).unwrap().iter().map(|v| d.memo_version(n, v.id).unwrap().body).collect();
+        assert!(earlier.iter().any(|text| text == "Trois pages"), "{earlier:?}");
+    }
+}
+
+#[test]
+fn of_two_names_or_two_places_the_one_given_since_the_copy_stays() {
+    let before = |db: &Db| {
+        let dirs = ["Ateliers", "Budget", "Clients"].map(|name| db.create_memo_folder(name, None, None).unwrap());
+        run(db, "UPDATE memo_folders SET created_at='2026-11-01T09:00:00+01:00'", &[]);
+        (dirs, ["Un", "Deux", "Trois"].map(|title| note(db, title, "Une ligne")))
+    };
+    let one = |db: &Db, ([ateliers, _, clients], [un, _, trois]): &([i64; 3], [i64; 3])| {
+        db.rename_memo_folder(*ateliers, "Ateliers 2025").unwrap();
+        put_in(db, *un, Some(*ateliers));
+        put_in(db, *trois, Some(*clients));
+    };
+    let two = |db: &Db, ([ateliers, budget, _], [_, deux, trois]): &([i64; 3], [i64; 3])| {
+        db.rename_memo_folder(*budget, "Budget 2026").unwrap();
+        db.move_memo_folder(*budget, Some(*ateliers), None, None).unwrap();
+        put_in(db, *deux, Some(*ateliers));
+        put_in(db, *trois, Some(*ateliers));
+    };
+    let (a, b, ([ateliers, budget, _], _), _dir) = copied(before, one, two);
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!(folders(d), ["Ateliers 2025", "Budget 2026", "Clients"]);
+        assert_eq!(folder(d, budget).1, Some(ateliers));
+        // Nothing says when a note was put where it is: of two places, the group's.
+        assert_eq!(filed(d), ["Deux in Ateliers 2025", "Trois in Clients", "Un in Ateliers 2025"]);
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+/// What the rules of the first link leave to neither: a thing one of the two has, and the other has not.
+#[test]
+fn what_one_of_two_copies_has_stays() {
+    let before = |db: &Db| {
+        let f = db.create_memo_folder("À trier", None, None).unwrap();
+        let n = note_in(db, "Budget", "Une ligne", None, Some(f));
+        db.set_memo_tags(n, &["Urgent".into()]).unwrap();
+        db.set_memo_pinned(n, true).unwrap();
+        let p = project(db, "Cygne", "Le site du port");
+        db.add_project_file(p, "Plan.md", "md", 4, "# Un", false).unwrap();
+        let archived = project(db, "Brindille", "");
+        db.set_project_archived(archived, true).unwrap();
+        (n, p, archived)
+    };
+    let take_away = |db: &Db, (n, p, archived): &(i64, i64, i64)| {
+        put_in(db, *n, None);
+        db.set_memo_tags(*n, &["Relu".into()]).unwrap();
+        db.set_memo_pinned(*n, false).unwrap();
+        db.update_project(*p, "Cygne", Some(""), None, None).unwrap();
+        run(db, "DELETE FROM project_files", &[]);
+        db.set_project_archived(*archived, false).unwrap();
+    };
+    for (a, b, _, _dir) in [copied(before, take_away, |_, _| {}), copied(before, |_, _| {}, take_away)] {
+        let archived_in_the_group = column(&a, "SELECT archived FROM projects ORDER BY id");
+        sync(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!(filed(d), ["Budget in À trier"]);
+            assert_eq!(column(d, "SELECT tag FROM memo_tags ORDER BY tag"), ["Relu", "Urgent"]);
+            assert_eq!(column(d, "SELECT count(*) FROM memos WHERE pinned_at IS NOT NULL"), ["1"]);
+            assert_eq!(column(d, "SELECT context FROM projects ORDER BY id"), ["Le site du port", ""]);
+            assert_eq!(column(d, "SELECT text FROM project_files"), ["# Un"]);
+            // Nothing says when a project was archived: the group does.
+            assert_eq!(column(d, "SELECT archived FROM projects ORDER BY id"), archived_in_the_group);
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+#[test]
+fn a_name_given_to_another_thing_since_the_copy_is_not_the_same_thing() {
+    let before = |db: &Db| {
+        let f = db.create_memo_folder("Ateliers", None, None).unwrap();
+        let p = project(db, "Cygne", "Contexte du port");
+        note_in(db, "Dans le dossier", "Une ligne", None, Some(f));
+        note_in(db, "Dans le projet", "Une ligne", Some(p), None);
+        (f, p)
+    };
+    let one = |db: &Db, (f, p): &(i64, i64)| {
+        db.rename_memo_folder(*f, "Ateliers 2025").unwrap();
+        db.create_memo_folder("Ateliers", None, None).unwrap();
+        db.update_project(*p, "Cygne 2025", None, None, None).unwrap();
+        project(db, "Cygne", "Contexte du nouveau");
+    };
+    let (a, b, (f, p), _dir) = copied(before, one, |_, _| {});
+    // The new ones are told first.
+    capture(&a);
+    let last = |kind: Kind, id: i64| {
+        run(&a, "UPDATE sync_objects SET seq=1000+?2 WHERE uid=?1", &[&a.uid(kind, id), &id]);
+        run(&a, "UPDATE sync_state SET seq=2000", &[]);
+    };
+    last(Kind::Folder, f);
+    last(Kind::Project, p);
+    b.read(&a);
+    a.read(&b);
+    for d in [&a, &b] {
+        assert_eq!(folders(d), ["Ateliers", "Ateliers 2025"]);
+        assert_eq!(
+            column(d, "SELECT name || ', ' || context FROM projects ORDER BY name"),
+            ["Cygne, Contexte du nouveau", "Cygne 2025, Contexte du port"]
+        );
+        assert_eq!(filed(d), ["Dans le dossier in Ateliers 2025", "Dans le projet in Cygne 2025"]);
+        assert_eq!(count(d, "project_files"), 0);
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn things_called_the_same_are_joined_whatever_is_told_first() {
+    let make = |db: &Db, title: &str| {
+        let p = project(db, "Cygne", "Le site du port");
+        let top = db.create_memo_folder("Clients", None, Some(p)).unwrap();
+        let sub = db.create_memo_folder("Contrats", Some(top), Some(p)).unwrap();
+        let other = db.create_memo_folder("Contrats", None, None).unwrap();
+        note_in(db, title, "Une ligne", Some(p), Some(sub));
+        [(Kind::Project, p), (Kind::Folder, top), (Kind::Folder, sub), (Kind::Folder, other)]
+    };
+    for upside_down in [false, true] {
+        let (a, b) = (Device::first(1), Device::joining(2));
+        let made = make(&a, "Du premier");
+        let there = make(&b, "Du second");
+        capture(&a);
+        if upside_down {
+            for (rank, (kind, id)) in (1000_i64..).zip(made.iter().rev()) {
+                run(&a, "UPDATE sync_objects SET seq=?2 WHERE uid=?1", &[&a.uid(*kind, *id), &rank]);
+            }
+            run(&a, "UPDATE sync_state SET seq=2000", &[]);
+        }
+        // An object at a time, as when each is on a page of its own.
+        for (rank, page) in a.engine.changes(b.id, None, 500).unwrap().objects.iter().enumerate() {
+            let want = crate::device_sync::wire::Want { k: page.k, u: page.u.clone(), all: true, p: page.f.keys().cloned().collect() };
+            let objects = a.engine.values(&[want], usize::MAX).unwrap();
+            b.sync_apply(&objects, "fr", &mut |_| {}).unwrap_or_else(|e| panic!("object {rank}: {e:#}"));
+        }
+        sync(&a, &b);
+        for ((kind, id), (_, here)) in made.iter().zip(&there) {
+            assert_eq!(b.same(&a, *kind, *id), *here, "{kind:?}");
+        }
+        for d in [&a, &b] {
+            assert_eq!((count(d, "projects"), folders(d)), (1, vec!["Clients".into(), "Contrats".into(), "Contrats".into()]));
+            assert_eq!(filed(d), ["Du premier in Contrats", "Du second in Contrats"]);
+            assert_eq!(count(d, "memos WHERE project_id IS NOT NULL"), 2);
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+#[test]
+fn neither_a_project_nor_a_folder_goes_without_the_users_word() {
+    let before = |db: &Db| {
+        let p = project(db, "Cygne", "Trois pages de contexte");
+        db.add_project_file(p, "Plan.md", "md", 4, "# Un", false).unwrap();
+        ignore(db.set_project_settings(p, &keeping(Some(30))).unwrap());
+        (p, db.create_memo_folder("Ateliers", None, Some(p)).unwrap())
+    };
+    // The other computer goes on keeping its transcripts for a month: that alone brings nothing back.
+    let keeps_all = |db: &Db, (p, _): &(i64, i64)| ignore(db.set_project_settings(*p, &keeping(None)).unwrap());
+    for keep in [true, false] {
+        let (a, b, (p, f), _dir) = copied(before, keeps_all, |_, _| {});
+        capture(&a);
+        ignore(a.delete_memo_folder(f).unwrap());
+        ignore(a.delete_project(p, false).unwrap());
+        sync(&a, &b);
+        let asked = Held { projects: 1, folders: 1, ..Default::default() };
+        assert_eq!((count(&b, "projects"), b.sync_held().unwrap()), (1, Some(asked)));
+        b.sync_answer(!keep, "fr", &mut |_| {}).unwrap();
+        sync(&a, &b);
+        let left = i64::from(keep);
+        for d in [&a, &b] {
+            assert_eq!((count(d, "projects"), count(d, "project_files"), count(d, "memo_folders")), (left, left, left));
+            assert_eq!(d.sync_held().unwrap(), None);
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+#[test]
+fn nor_after_an_older_copy_was_put_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::first(1);
+    let p = project(&a, "Cygne", "Trois pages de contexte");
+    let n = note(&a, "Budget", "Une ligne");
+    let b = Device::of(Db::open(&dir.path().join("2.db")).unwrap(), 2, true);
+    sync(&a, &b);
+    b.backup_to(&dir.path().join("older.db")).unwrap();
+    ignore(a.delete_project(p, false).unwrap());
+    trash(&a, n);
+    sync(&a, &b);
+    assert_eq!((count(&b, "projects"), titles(&b)), (0, vec![]));
+    drop(b);
+
+    let b = Device::on(Db::open(&dir.path().join("older.db")).unwrap());
+    b.read(&a);
+    assert_eq!(b.sync_held().unwrap(), Some(Held { notes: 1, projects: 1, ..Default::default() }));
+    assert_eq!((count(&b, "projects"), titles(&b)), (1, vec!["Budget".into()]));
+    b.sync_answer(false, "fr", &mut |_| {}).unwrap();
+    sync(&a, &b);
+    assert_eq!((count(&a, "projects"), titles(&a)), (1, vec!["Budget".into()]));
+    assert_eq!(a.all(), b.all());
 }

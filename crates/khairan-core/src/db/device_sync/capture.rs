@@ -70,7 +70,7 @@ fn written(t: &Connection, mode: Mode) -> Result<Vec<Written>> {
     let mut st = t.prepare_cached(&format!("SELECT id FROM sync_dirty d WHERE kind=?1 {known} LIMIT ?2"))?;
     for kind in ORDER {
         let marked = st
-            .query_map((kind.as_str(), AT_ONCE, mode != Mode::Joining), |r| Ok(Written::Marked { kind, id: r.get(0)? }))?
+            .query_map((kind.as_str(), AT_ONCE, !mode.is_first_reading()), |r| Ok(Written::Marked { kind, id: r.get(0)? }))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if !marked.is_empty() {
             return Ok(marked);

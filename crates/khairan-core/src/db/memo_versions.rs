@@ -146,6 +146,18 @@ fn unpack(packed: &[u8]) -> std::io::Result<String> {
     Ok(text)
 }
 
+/// Whether `text` is an earlier text of the note `memo_id`, as far as its versions go back.
+pub(super) fn had_text(t: &Connection, memo_id: i64, text: &str) -> Result<bool> {
+    let mut st = t.prepare_cached("SELECT body FROM memo_versions WHERE memo_id=?1 AND chars=?2")?;
+    let mut rows = st.query(params![memo_id, i64::try_from(text.chars().count())?])?;
+    while let Some(r) = rows.next()? {
+        if unpack(r.get_ref(0)?.as_blob()?).context("version illisible")? == text {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether the note has versions: a blank one is then not deleted outright.
 pub(super) fn has_versions(t: &Connection, memo_id: i64) -> rusqlite::Result<bool> {
     t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_versions WHERE memo_id=?1)")?.query_row([memo_id], |r| r.get(0))
