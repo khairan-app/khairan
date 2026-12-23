@@ -92,7 +92,7 @@ fn a_content_the_device_lost_is_asked_of_another_one() {
     // The third one has it before the first one loses it.
     let content = PNG.to_vec();
     let named = sha.clone();
-    let page = a.run(|d| d.engine.changes(None, 500).unwrap());
+    let page = a.run(|d| d.engine.changes(device(3), None, 500).unwrap());
     let objects = {
         let wants = page.objects.iter().map(|h| crate::device_sync::wire::Want {
             k: h.k,
@@ -117,9 +117,9 @@ fn a_content_the_device_lost_is_asked_of_another_one() {
     let wanted = b.engine.wanted_files(10).unwrap();
     assert_eq!((wanted.len(), wanted[0].sha256.as_str(), wanted[0].size), (1, sha.as_str(), PNG.len() as u64));
     // Waiting for it is no change of this device's.
-    let place = b.engine.changes(None, 10).unwrap().next;
+    let place = b.engine.changes(device(3), None, 10).unwrap().next;
     a.read_by(&b);
-    assert_eq!(b.engine.changes(None, 10).unwrap().next, place);
+    assert_eq!(b.engine.changes(device(3), None, 10).unwrap().next, place);
     c.read_by(&b);
     assert_eq!(attached(&b), [format!("Plans plan.png {}", &sha[..8])]);
     assert!(b.engine.wanted_files(10).unwrap().is_empty());

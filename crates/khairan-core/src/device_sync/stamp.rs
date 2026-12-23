@@ -33,6 +33,11 @@ impl DeviceId {
         DeviceId(id.max(1))
     }
 
+    /// None in particular: what gives the values of a device whose database was put back to an older copy.
+    pub(crate) fn random() -> DeviceId {
+        DeviceId::of_key(uuid::Uuid::new_v4().as_bytes())
+    }
+
     /// Eight lowercase hexadecimal digits.
     pub(crate) fn parse(s: &str) -> Option<DeviceId> {
         parse_hex(s, 8).and_then(|n| u32::try_from(n).ok()).map(DeviceId)

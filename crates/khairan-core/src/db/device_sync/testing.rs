@@ -163,7 +163,8 @@ impl Device {
     pub(super) fn try_read(&self, other: &Device) -> anyhow::Result<()> {
         // What is given on the other from now on is later.
         std::thread::sleep(Duration::from_millis(2));
-        pull(&self.engine, other.id, &mut Direct(&other.engine), &mut |_| {})
+        other.engine.met(self.id, self.engine.read_so_far(other.id)?.as_ref())?;
+        pull(&self.engine, other.id, &mut Direct(&other.engine, self.id), &mut |_| {})
     }
 
     /// What the transactions told since the last time.
@@ -277,17 +278,20 @@ impl Apart {
     /// `to` reads what this device has.
     pub(super) fn read_by(&self, to: &Device) {
         std::thread::sleep(Duration::from_millis(2));
-        pull(&to.engine, self.run(|d| d.id), &mut Asking(self), &mut |_| {}).unwrap();
+        let (from, reader) = (self.run(|d| d.id), to.id);
+        let read = to.engine.read_so_far(from).unwrap();
+        self.run(move |d| d.engine.met(reader, read.as_ref()).unwrap());
+        pull(&to.engine, from, &mut Asking(self, reader), &mut |_| {}).unwrap();
     }
 }
 
-/// An [`Apart`], asked from another thread.
-struct Asking<'a>(&'a Apart);
+/// An [`Apart`], asked from another thread, and the device that asks.
+struct Asking<'a>(&'a Apart, DeviceId);
 
 impl Remote for Asking<'_> {
     fn changes(&mut self, since: Option<&Place>) -> anyhow::Result<Page> {
-        let since = since.cloned();
-        self.0.run(move |d| d.engine.changes(since.as_ref(), PAGE_OBJECTS))
+        let (reader, since) = (self.1, since.cloned());
+        self.0.run(move |d| d.engine.changes(reader, since.as_ref(), PAGE_OBJECTS))
     }
 
     fn values(&mut self, wants: &[Want]) -> anyhow::Result<Vec<Object>> {

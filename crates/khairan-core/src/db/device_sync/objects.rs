@@ -46,6 +46,11 @@ pub(super) fn integer(n: u64) -> i64 {
 #[derive(Debug)]
 pub(super) struct Counters {
     pub device: DeviceId,
+    /// What gives the values written here.
+    writer: DeviceId,
+    /// The one that gave those written before `since`, in milliseconds.
+    former: Option<DeviceId>,
+    since: i64,
     pub epoch: String,
     pub mode: Mode,
     /// Deletions wait for the user's answer.
@@ -61,17 +66,42 @@ pub(super) struct Counters {
 impl Counters {
     /// `None`: the sync is off.
     pub(super) fn load(t: &Connection) -> Result<Option<Counters>> {
-        type Columns = (String, String, String, bool, i64, i64);
-        let row: Option<Columns> = t
-            .prepare_cached("SELECT device, epoch, mode, held, seq, clock FROM sync_state")?
-            .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+        struct Row {
+            device: String,
+            writer: String,
+            former: Option<String>,
+            since: i64,
+            epoch: String,
+            mode: Mode,
+            held: bool,
+            seq: u64,
+            clock: u64,
+        }
+        let row = t
+            .prepare_cached("SELECT device, writer, former, since, epoch, mode, held, seq, clock FROM sync_state")?
+            .query_row([], |r| {
+                Ok(Row {
+                    device: r.get(0)?,
+                    writer: r.get(1)?,
+                    former: r.get(2)?,
+                    since: r.get(3)?,
+                    epoch: r.get(4)?,
+                    mode: Mode::parse(r.get_ref(5)?.as_str()?),
+                    held: r.get(6)?,
+                    seq: count(r.get(7)?),
+                    clock: count(r.get(8)?),
+                })
+            })
             .optional()?;
-        let Some((device, epoch, mode, held, seq, clock)) = row else { return Ok(None) };
-        let (seq, clock) = (count(seq), count(clock));
+        let Some(Row { device, writer, former, since, epoch, mode, held, seq, clock }) = row else { return Ok(None) };
+        let id = |s: &str| DeviceId::parse(s).context("état de la synchronisation illisible");
         Ok(Some(Counters {
-            device: DeviceId::parse(&device).context("état de la synchronisation illisible")?,
+            device: id(&device)?,
+            writer: id(&writer)?,
+            former: former.as_deref().map(id).transpose()?,
+            since,
             epoch,
-            mode: Mode::parse(&mode),
+            mode,
             held,
             seq,
             clock,
@@ -83,7 +113,20 @@ impl Counters {
     /// The stamp of what is given here now.
     pub(super) fn stamp(&mut self) -> Stamp {
         self.clock = next_clock(self.clock, self.now_ms);
-        Stamp { clock: self.clock, device: self.device }
+        Stamp { clock: self.clock, device: self.writer }
+    }
+
+    /// The stamp of what was written here at `at` (milliseconds; 0: now) over what was known of the object,
+    /// whose greatest clock is `over`. Read later, it was given then: what another device wrote meanwhile
+    /// comes after it, and so does what this one wrote since, when its database is an older copy.
+    pub(super) fn stamp_of(&mut self, at: i64, over: u64) -> Stamp {
+        if at <= 0 {
+            return self.stamp();
+        }
+        let clock = next_clock(over, at.min(self.now_ms));
+        self.saw(clock);
+        let device = self.former.filter(|_| at < self.since).unwrap_or(self.writer);
+        Stamp { clock, device }
     }
 
     /// Another device's clock was seen: what is given here from now on comes after it.

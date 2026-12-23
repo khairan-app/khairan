@@ -283,17 +283,19 @@ impl Work<'_> {
             met.news = capture::take_deletion(self.counters, &mut met.known);
         }
         if let Some(id) = met.known.here_as().map(String::from) {
+            let mark = unmark(self.t, kind, &id)?;
             // One whose name alone was remembered was there before the others spoke of it.
-            let since = if met.known.state.is_blank() { Since::Before } else { Since::Now };
-            if since == Since::Before || self.is_marked(kind, &id)? {
+            let since = if met.known.state.is_blank() { Some(Since::Before) } else { mark.map(|m| Since::Written(m.at)) };
+            if let Some(since) = since {
                 self.take(&mut met, &id, since)?;
             }
             return Ok(met);
         }
         let Some((id, since)) = self.same_thing(&met.known, theirs)? else { return Ok(met) };
+        let mark = unmark(self.t, kind, &id)?.unwrap_or_default();
         if met.known.state.is_dead() {
             // Deleted, then made again here.
-            self.take(&mut met, &id, Since::Now)?;
+            self.take(&mut met, &id, Since::Written(mark.at))?;
             return Ok(met);
         }
         let waiting = waiting_object(&met.known);
@@ -303,16 +305,8 @@ impl Work<'_> {
         Ok(met)
     }
 
-    fn is_marked(&self, kind: Kind, id: &str) -> Result<bool> {
-        Ok(self
-            .t
-            .prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE kind=?1 AND id=?2)")?
-            .query_row([kind.as_str(), id], |r| r.get(0))?)
-    }
-
     /// Takes the row `id` into what is known of the object.
     fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
-        unmark(self.t, met.known.kind, id)?;
         if let Some(now) = capture::written_here(self.t, met.known.kind, id, &met.known.uid)? {
             met.news |= take_in(self.counters, &mut met.known, id, &now, since);
         }

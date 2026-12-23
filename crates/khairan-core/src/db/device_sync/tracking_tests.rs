@@ -170,7 +170,7 @@ fn what_was_written_unseen_is_marked_when_the_database_is_opened() {
     db.delete_memo(gone).unwrap();
     let new = note(&db, "Brindille", "");
     forget_dirty(&db);
-    db.with(super::follow).unwrap();
+    db.with(|c| super::follow(c, std::path::Path::new(""))).unwrap();
     assert_eq!(dirty(&db), [format!("note {new}")]);
     assert_eq!(texts(&db, "SELECT group_concat(uid) FROM sync_objects WHERE gone = 1"), [format!("n{gone}")]);
 }

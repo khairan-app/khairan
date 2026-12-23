@@ -59,7 +59,7 @@ fn thousands_of_notes_and_huge_ones() {
     .unwrap();
     let huge = note(&a, "Énorme", &"Une ligne de plus, encore une.\n".repeat(33_000));
     let b = Device::joining(2);
-    timed("reading what is there", &a, || a.engine.changes(None, 1).unwrap());
+    timed("reading what is there", &a, || a.engine.changes(b.id, None, 1).unwrap());
     let (_, waited) = timed("first exchange", &b, || b.read(&a));
     timed("the other way", &b, || a.read(&b));
     timed("nothing new", &b, || b.read(&a));

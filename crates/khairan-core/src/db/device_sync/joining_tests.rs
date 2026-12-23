@@ -21,7 +21,7 @@ fn nothing_of_a_computer_is_told_before_it_has_read_the_group() {
     note(&a, "Du premier", "Une ligne");
     let b = Device::joining(2);
     let own = note(&b, "Du second", "Une ligne");
-    let told = |d: &Device| d.engine.changes(None, 500).unwrap().objects.iter().map(|h| h.k).collect::<Vec<_>>();
+    let told = |d: &Device| d.engine.changes(device(9), None, 500).unwrap().objects.iter().map(|h| h.k).collect::<Vec<_>>();
     assert_eq!(told(&b), [Kind::Device]);
     a.read(&b);
     assert_eq!(titles(&a), ["Du premier"]);

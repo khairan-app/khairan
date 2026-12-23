@@ -8,7 +8,7 @@ use crate::db::Db;
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::Kind;
 use anyhow::Result;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::time::{Duration, Instant};
 
 /// The kinds in the order they are read: an object comes after those it may be in.
@@ -24,8 +24,6 @@ enum Written {
     Marked {
         kind: Kind,
         id: String,
-        /// It was there when the sync was turned on, and was not read since.
-        before: bool,
     },
 }
 
@@ -50,7 +48,7 @@ impl Db {
                             let news = take_deletion(counters, &mut known);
                             known.save(t, counters, news)?;
                         }
-                        Written::Marked { kind, id, before } => capture(t, counters, kind, &id, before)?,
+                        Written::Marked { kind, id } => capture(t, counters, kind, &id)?,
                     }
                     read = true;
                 }
@@ -69,10 +67,10 @@ fn written(t: &Connection, mode: Mode) -> Result<Vec<Written>> {
     // things.
     let known = "AND (?3 OR kind = 'device' OR EXISTS (SELECT 1 FROM sync_objects o \
                  WHERE o.kind = d.kind AND o.local_id = d.id AND o.here = 1 AND o.state <> '{}'))";
-    let mut st = t.prepare_cached(&format!("SELECT id, before FROM sync_dirty d WHERE kind=?1 {known} LIMIT ?2"))?;
+    let mut st = t.prepare_cached(&format!("SELECT id FROM sync_dirty d WHERE kind=?1 {known} LIMIT ?2"))?;
     for kind in ORDER {
         let marked = st
-            .query_map((kind.as_str(), AT_ONCE, mode != Mode::Joining), |r| Ok(Written::Marked { kind, id: r.get(0)?, before: r.get(1)? }))?
+            .query_map((kind.as_str(), AT_ONCE, mode != Mode::Joining), |r| Ok(Written::Marked { kind, id: r.get(0)? }))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if !marked.is_empty() {
             return Ok(marked);
@@ -95,8 +93,8 @@ pub(super) fn take_deletion(counters: &mut Counters, known: &mut Known) -> bool 
 /// Since when what the tables hold of an object was there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Since {
-    /// Written just now.
-    Now,
+    /// Written at that instant, in milliseconds (0: just now).
+    Written(i64),
     /// Before the sync knew it: each value since the instant it was given.
     Before,
     /// Before anything else: whatever another device says replaces it.
@@ -106,9 +104,9 @@ pub(super) enum Since {
 /// Takes the row `id` of the object, as the tables hold it (`now`), into what is known. Whether there
 /// is something to tell.
 pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now: &Snapshot, since: Since) -> bool {
-    let mut stamp = None;
+    let (mut stamp, over) = (None, known.state.latest_clock());
     let news = known.state.notice(known.kind, &now.reading(), |path| match since {
-        Since::Now => *stamp.get_or_insert_with(|| counters.stamp()),
+        Since::Written(at) => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
         Since::Before => now.before(path),
         Since::Always => Stamp::before(0, 0),
     });
@@ -125,10 +123,9 @@ pub(super) fn written_here(t: &Connection, kind: Kind, id: &str, uid: &str) -> r
     Ok(now)
 }
 
-/// Reads the object `id` and takes in what differs from what is known of it. `before`: it was there
-/// before the sync.
-pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &str, before: bool) -> Result<()> {
-    unmark(t, kind, id)?;
+/// Reads the object `id` and takes in what differs from what is known of it.
+pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &str) -> Result<()> {
+    let mark = unmark(t, kind, id)?.unwrap_or_default();
     let Some(uid) = ids::uid_of(t, kind, id)? else { return Ok(()) };
     let Some(now) = written_here(t, kind, id, &uid)? else { return Ok(()) };
     let mut known = match objects::by_uid(t, kind, &uid)? {
@@ -143,13 +140,23 @@ pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &
     if !known.here && !known.state.is_blank() && !known.state.is_dead() {
         return Ok(());
     }
-    let since = if before && known.state.is_blank() { Since::Before } else { Since::Now };
+    let since = if mark.before && known.state.is_blank() { Since::Before } else { Since::Written(mark.at) };
     let news = take_in(counters, &mut known, id, &now, since);
     known.save(t, counters, news)
 }
 
-/// The object `id` was read: only what is written from now on counts.
-pub(super) fn unmark(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<()> {
-    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2")?.execute([kind.as_str(), id])?;
-    Ok(())
+/// What [`super::tracking`] noted of an object written here.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Mark {
+    /// It was there when the sync was turned on, and was not read since.
+    pub before: bool,
+    /// When it was last written, in milliseconds; 0: nobody knows.
+    pub at: i64,
+}
+
+/// The object `id` is read: only what is written from now on counts. What was noted, when it had been written.
+pub(super) fn unmark(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<Mark>> {
+    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2 RETURNING before, at")?
+        .query_row([kind.as_str(), id], |r| Ok(Mark { before: r.get(0)?, at: r.get(1)? }))
+        .optional()
 }

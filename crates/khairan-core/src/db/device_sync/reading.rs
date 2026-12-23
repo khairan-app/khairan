@@ -5,10 +5,8 @@
 //! meanwhile is taken in first: nothing leaves under a stamp that is not its own, nor from what was
 //! made confidential a moment before.
 
-use super::OFF;
-use super::capture;
-use super::objects::{self, Counters, Known, Mode, integer};
-use super::snapshot;
+use super::objects::{self, Counters, Known, integer};
+use super::{OFF, capture, copies, snapshot};
 use crate::db::Db;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{Kind, SECRET, TRASHED};
@@ -23,21 +21,6 @@ impl Db {
     /// How far this device's numbering goes.
     pub(crate) fn sync_place(&self) -> Result<Place> {
         self.with_sync(|_, counters| Ok(Place { epoch: counters.epoch.clone(), next: counters.seq }))?.context(OFF)
-    }
-
-    /// `read` is how far another device says it read this one. Further than its numbering goes, this
-    /// database is an older copy of the one it knew: everything is told again under another name, and
-    /// what the others deleted since is asked about. Whether it was so.
-    pub(crate) fn sync_met(&self, read: Option<&Place>) -> Result<bool> {
-        self.with_sync(|t, counters| {
-            let older = read.is_some_and(|r| r.epoch == counters.epoch && r.next > counters.seq);
-            if older {
-                let mode = if counters.mode == Mode::Joining { Mode::Joining } else { Mode::Restored };
-                t.execute("UPDATE sync_state SET epoch=?1, mode=?2", params![super::new_epoch(), mode.as_str()])?;
-            }
-            Ok(older)
-        })?
-        .context(OFF)
     }
 
     /// How far this device read `peer`.
@@ -61,15 +44,17 @@ impl Db {
         Ok(())
     }
 
-    /// The objects changed after `since`, `limit` at most; from the first one when `since` is of another
-    /// numbering.
-    pub(crate) fn sync_changes(&self, since: Option<&Place>, limit: usize) -> Result<Page> {
+    /// The objects changed after `since`, `limit` at most, for `peer`; from the first one when `since` is of
+    /// another numbering.
+    pub(crate) fn sync_changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page> {
         self.with_sync(|t, counters| {
             let since = integer(since.filter(|s| s.epoch == counters.epoch).map_or(0, |s| s.next));
             let changed = objects::select(t, "seq > ?1 ORDER BY seq LIMIT ?2", params![since, i64::try_from(limit)?])?;
-            let next = changed.last().map_or(counters.seq, |k| k.seq);
+            let last = changed.last().map_or(counters.seq, |k| k.seq);
             let left: i64 =
-                t.prepare_cached("SELECT count(*) FROM sync_objects WHERE seq > ?1")?.query_row([integer(next)], |r| r.get(0))?;
+                t.prepare_cached("SELECT count(*) FROM sync_objects WHERE seq > ?1")?.query_row([integer(last)], |r| r.get(0))?;
+            // The last page goes to the end of the numbering, whatever its last number is.
+            let next = if left == 0 { counters.seq } else { last };
             let mut headers = Vec::with_capacity(changed.len());
             for mut known in changed {
                 let locked = holds_back(t, counters, &mut known)?;
@@ -78,13 +63,8 @@ impl Db {
                     headers.push(header);
                 }
             }
-            Ok(Page {
-                epoch: counters.epoch.clone(),
-                objects: headers,
-                // The last page goes to the end of the numbering, whatever its last number is.
-                next: if left == 0 { counters.seq } else { next },
-                left: u64::try_from(left)?,
-            })
+            copies::told(t, peer, next)?;
+            Ok(Page { epoch: counters.epoch.clone(), objects: headers, next, left: u64::try_from(left)? })
         })?
         .context(OFF)
     }
@@ -163,18 +143,17 @@ fn object(t: &Connection, counters: &mut Counters, want: &Want) -> Result<Object
         None => return Ok(object),
     };
     if let Some(id) = &here {
-        let before: Option<bool> = t
-            .prepare_cached("SELECT before FROM sync_dirty WHERE kind=?1 AND id=?2")?
-            .query_row([want.k.as_str(), id], |r| r.get(0))
-            .optional()?;
-        if let Some(before) = before {
-            capture::capture(t, counters, want.k, id, before)?;
+        let written: bool = t
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE kind=?1 AND id=?2)")?
+            .query_row([want.k.as_str(), id], |r| r.get(0))?;
+        if written {
+            capture::capture(t, counters, want.k, id)?;
         }
     }
     let Some(mut missed) = give(t, counters, want, &mut object)? else { return Ok(object) };
     if let Some(id) = &here {
         // Nothing said it was written, and it does not say what it did: taken in as it is now.
-        capture::capture(t, counters, want.k, id, false)?;
+        capture::capture(t, counters, want.k, id)?;
         object.f.clear();
         match give(t, counters, want, &mut object)? {
             Some(again) => missed = again,
