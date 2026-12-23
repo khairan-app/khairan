@@ -33,6 +33,19 @@ test('« Conserver l’audio » is one line; turned on, it says to tell the part
   await expect(explanation).toBeInViewport({ ratio: 1 });
 });
 
+test('turning « Conserver l’audio » on does not move the title, and says it once', async ({ page }) => {
+  await listen(page);
+  const live = main(page);
+  const title = live.getByRole('heading', { level: 1 });
+  const before = (await title.boundingBox())!;
+  await live.getByRole('switch', { name: /Conserver l’audio de la réunion/ }).check();
+  const kept = live.getByText('Audio conservé', { exact: true });
+  await expect(kept).toBeVisible();
+  await expect(kept).toHaveCount(1);
+  await expect(kept).toHaveAttribute('title', 'L’audio de cette réunion est conservé sur cet ordinateur à la fin de l’écoute.');
+  expect(await title.boundingBox()).toEqual(before);
+});
+
 test('how to stop is the stop button’s description, shown when the keyboard reaches it', async ({ page }) => {
   await listen(page);
   const stop = main(page).getByRole('button', { name: 'Arrêter l’écoute' });

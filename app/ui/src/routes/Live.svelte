@@ -36,6 +36,9 @@
   const s = $derived(live.s);
   const meeting = $derived(s.meeting);
   const active = $derived(isListening(s));
+  /** « Conserver l’audio » is offered: not for a confidential meeting, nor once listening ends. */
+  const keepSwitch = $derived(!!meeting && !meeting.confidential && s.state !== 'processing');
+  const keptTitle = () => t('L’audio de cette réunion est conservé sur cet ordinateur à la fin de l’écoute.');
   const offer = $derived(callOffer(s, prefs.callApps));
   /** Nom du canal « eux » : l'app de l'appel en cours. */
   const themLabel = $derived(meetingCallChip(meeting?.call_app, prefs.callApps) ?? t('Visio'));
@@ -439,7 +442,8 @@
                 </select>
               </span>
             {/if}
-            {#if s.keep_audio}<span class="chip keepaudio" title={t('L’audio de cette réunion est conservé sur cet ordinateur à la fin de l’écoute.')}><Icon name="speaker" size={11} />{t('Audio conservé')}</span>{/if}
+            <!-- Only without the switch below, which says it too: twice, the status line wraps. -->
+            {#if s.keep_audio && !keepSwitch}<span class="chip keepaudio" title={keptTitle()}><Icon name="speaker" size={11} />{t('Audio conservé')}</span>{/if}
             {#if micGone}<span class="chip micgone" title={missingInputLabel(prefs.inputDeviceName, prefs.inputDevice)}><Icon name="mic" size={11} />{t('micro par défaut')}</span>{/if}
             {#if s.sidecar !== 'running'}<span class="warn">{sidecarLabel(s.sidecar)}</span>{/if}
           </p>
@@ -490,9 +494,9 @@
       {/if}
       <!-- The requests running show here, not beside the status: a second line there would move
            the whole screen down, the notes with it (#1316). -->
-      {#if (!meeting.confidential && s.state !== 'processing') || s.pending_requests}
+      {#if keepSwitch || s.pending_requests}
         <div class="row keepaudio-row">
-          {#if !meeting.confidential && s.state !== 'processing'}<KeepAudioSwitch on={s.keep_audio} change={setKeepAudio} />{/if}
+          {#if keepSwitch}<KeepAudioSwitch on={s.keep_audio} change={setKeepAudio} badgeTitle={keptTitle()} />{/if}
           {#if s.pending_requests}<span class="pend"><span class="spin" aria-hidden="true"></span>{tn(s.pending_requests, '{n} demande en cours', '{n} demandes en cours')}</span>{/if}
         </div>
       {/if}
