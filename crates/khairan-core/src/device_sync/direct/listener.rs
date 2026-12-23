@@ -6,7 +6,7 @@ use super::code::{Code, NewCode, Offer, SECRET_BYTES, Shown};
 use super::frame::{self, Frame, Message, Pair, Refused};
 use super::session::{Session, check_format};
 use super::tls::{self, Accepted};
-use super::{DirectEvent, Events, Limits, MAX_ADDRESSES, Newcomer, Peers, short};
+use super::{DirectEvent, Events, Limits, MAX_ADDRESSES, Member, Newcomer, Peers, short};
 use crate::device_sync::exchange::Engine;
 use crate::device_sync::identity::Identity;
 use crate::device_sync::stamp::DeviceId;
@@ -296,8 +296,12 @@ impl Shared {
 
     fn exchange(&self, link: &mut Accepted, key: &[u8; 32], from: SocketAddr, format: u32, read: Option<&Place>) -> Vec<DirectEvent> {
         let peer = match self.peers.known(key) {
-            Ok(Some(peer)) => peer,
-            Ok(None) => {
+            Ok(Member::Here(peer)) => peer,
+            Ok(Member::Removed) => {
+                refuse(link, Refused::Removed);
+                return Vec::new();
+            }
+            Ok(Member::Unknown) => {
                 refuse(link, Refused::Unknown);
                 return Vec::new();
             }

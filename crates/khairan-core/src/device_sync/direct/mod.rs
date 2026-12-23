@@ -80,10 +80,20 @@ pub(crate) struct Newcomer {
     pub addresses: Vec<Address>,
 }
 
+/// What the group knows of a device that proved its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Member {
+    Here(DeviceId),
+    /// It was in the group, until the user took it out.
+    Removed,
+    /// Not in it. This device may not have heard of it yet.
+    Unknown,
+}
+
 /// What the direct way asks about the group.
 pub(crate) trait Peers: Send + Sync {
-    /// The device whose public key is `key`, when it is in the group and was not removed.
-    fn known(&self, key: &[u8; 32]) -> Result<Option<DeviceId>>;
+    /// The device whose public key is `key`.
+    fn known(&self, key: &[u8; 32]) -> Result<Member>;
 
     /// `newcomer` showed the secret of the code: it is in the group from now on, even if the connection
     /// is cut before it hears so. It may already be there.
@@ -167,9 +177,11 @@ pub(crate) enum DirectError {
     NoAddress,
     /// None of the addresses of the other device answers, or something else does there.
     Unreachable,
-    /// The other device does not count this one in its group: it was removed, or the other has not
-    /// heard of it yet (it was linked to a third one a moment ago).
+    /// The other device does not know this one: it was linked to a third one a moment ago, and the
+    /// other has not heard of it yet.
     NotInGroup,
+    /// The user took this device out of the group, from the other one or from a third.
+    Removed,
     /// The versions of Khairan of the two devices do not understand each other. `newer`: the other one
     /// has the later version, this one is to be updated.
     Version { newer: bool },
@@ -195,7 +207,8 @@ impl fmt::Display for DirectError {
             DirectError::Unreachable => {
                 "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale."
             }
-            DirectError::NotInGroup => "L'autre appareil ne reconnaît pas celui-ci : il l'a retiré, ou ne le connaît pas encore.",
+            DirectError::NotInGroup => "L'autre appareil ne connaît pas encore celui-ci.",
+            DirectError::Removed => "Cet ordinateur a été retiré du groupe depuis un autre appareil.",
             DirectError::Version { newer: true } => "L'autre appareil a une version plus récente de Khairan. Mettez à jour celui-ci.",
             DirectError::Version { newer: false } => "L'autre appareil a une version plus ancienne de Khairan. Mettez-le à jour.",
             DirectError::OtherFailed => "L'autre appareil a rencontré une erreur.",
