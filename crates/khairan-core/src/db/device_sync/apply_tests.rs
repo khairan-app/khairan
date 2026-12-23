@@ -1,6 +1,7 @@
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
+use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::state::Kind;
 use std::time::Duration;
 
@@ -435,4 +436,32 @@ fn what_was_typed_under_a_lock_stays_confidential_when_another_text_replaces_it(
     sync(&a, &b);
     assert_eq!(column(&a, "SELECT text FROM project_files"), ["Contexte caché ici"]);
     assert_eq!(a.get_project(p).unwrap().unwrap().context, "Contexte écrit après");
+}
+
+#[test]
+fn what_cannot_be_saved_here_holds_nothing_else_back_and_is_asked_again() {
+    let (a, b) = pair();
+    let folder = a.create_memo_folder("Lectures", None, None).unwrap();
+    for title in ["Budget", "Cygne", "Hublot"] {
+        note_in(&a, title, &format!("Le texte de {title}"), None, Some(folder));
+    }
+    let refuse =
+        "CREATE TRIGGER refused BEFORE UPDATE ON memo_bodies WHEN NEW.body LIKE '%Cygne%' BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    run(&b, refuse, &[]);
+    let place = b.sync_read_so_far(a.id).unwrap();
+    for _ in 0..2 {
+        let e = b.try_read(&a).unwrap_err();
+        assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)), "{e:#}");
+        assert_eq!(titles(&b), ["Budget", "Hublot"]);
+        // Nothing of it stays, half written.
+        assert_eq!(count(&b, "memos"), count(&b, "memo_bodies"));
+        assert_eq!(b.sync_read_so_far(a.id).unwrap(), place);
+    }
+    run(&b, "DROP TRIGGER refused", &[]);
+    b.told();
+    b.read(&a);
+    assert_eq!(titles(&b), ["Budget", "Cygne", "Hublot"]);
+    assert_eq!(b.told().iter().map(|done| done.notes.len()).sum::<usize>(), 1);
+    a.read(&b);
+    assert_eq!(b.all(), a.all());
 }

@@ -3,9 +3,11 @@
 
 use super::apply::{Applied, Content, Work};
 use super::notes::{Attachment, FILES};
+use super::objects::Known;
 use super::{OFF, objects, waits};
 use crate::db::Db;
 use crate::db::links::MEMO_CONFIDENTIAL;
+use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::WantedFile;
 use anyhow::{Context, Result};
@@ -77,14 +79,16 @@ impl Db {
     }
 
     /// Adds the attachments that waited for the content `sha256`: `place` stores it, in the
-    /// transaction that adds them, and `read` gives what it says under a name.
+    /// transaction that adds them, and `read` gives what it says under a name. `done` gets what that did,
+    /// once it is committed.
     pub(crate) fn sync_add_content(
         &self,
         sha256: &str,
         lang: &str,
+        done: &mut dyn FnMut(Applied),
         read: impl Fn(&str) -> (String, bool),
         place: impl FnOnce() -> Result<()>,
-    ) -> Result<Applied> {
+    ) -> Result<()> {
         let names: BTreeSet<String> = self
             .with_sync(|t, _| {
                 let mut names = BTreeSet::new();
@@ -95,16 +99,18 @@ impl Db {
             })?
             .context(OFF)?;
         let texts = names.into_iter().map(|name| (name.clone(), read(&name))).collect();
-        let ((), applied) = self.sync_work(lang, |w: &mut Work<'_>| {
+        let ((), left_out) = self.sync_work(lang, done, |w: &mut Work<'_>| {
             place()?;
             w.content = Some(Content { sha256: sha256.to_string(), texts });
             for (kind, uid) in waits::take(w.t, waits::CONTENT, sha256)? {
-                w.retry(kind, &uid)?;
+                if !w.alone(|w| w.retry(kind, &uid))? {
+                    waits::add(w.t, waits::CONTENT, sha256, &Known::new(kind, uid))?;
+                }
             }
             // Kept only if an attachment names it now.
             w.out.released.push(sha256.to_string());
             Ok(())
         })?;
-        Ok(applied)
+        if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
     }
 }

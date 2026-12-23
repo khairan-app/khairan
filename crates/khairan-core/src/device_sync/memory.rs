@@ -1,6 +1,6 @@
 //! An engine without a database, to test the ways of exchanging: it holds any object as it is.
 
-use super::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Remote};
+use super::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Remote};
 use super::stamp::{DeviceId, Stamp, next_clock};
 use super::state::{Kind, ObjectState};
 use super::value::Digest;
@@ -49,6 +49,8 @@ struct Inner {
     objects: BTreeMap<(Kind, String), Held>,
     read: HashMap<DeviceId, Place>,
     files: HashMap<String, Vec<u8>>,
+    /// The name of an object it cannot save.
+    refused: Option<String>,
     /// Values asked of it so far.
     asked: usize,
 }
@@ -113,6 +115,11 @@ impl Memory {
     /// How many objects it holds, those deleted aside.
     pub(crate) fn count(&self) -> usize {
         self.lock().objects.values().filter(|h| !h.state.is_dead()).count()
+    }
+
+    /// It cannot save the object `u` from now on.
+    pub(crate) fn refuse(&self, u: Option<&str>) {
+        self.lock().refused = u.map(String::from);
     }
 
     pub(crate) fn asked(&self) -> usize {
@@ -205,7 +212,12 @@ impl Engine for Memory {
 
     fn apply(&self, objects: &[Object]) -> Result<()> {
         let mut i = self.lock();
+        let mut left_out = 0;
         for o in objects.iter().filter(|o| o.d.is_some() || !o.f.is_empty()) {
+            if i.refused.as_ref() == Some(&o.u) {
+                left_out += 1;
+                continue;
+            }
             let seq = i.seq + 1;
             let held = i.objects.entry((o.k, o.u.clone())).or_default();
             let done = held.state.absorb(o);
@@ -221,7 +233,7 @@ impl Engine for Memory {
                 i.seq = seq;
             }
         }
-        Ok(())
+        if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
     }
 
     fn finish(&self) -> Result<()> {

@@ -157,12 +157,19 @@ pub(crate) fn for_device(db: &crate::Db, sha: &str) -> Result<Option<Vec<u8>>> {
 }
 
 /// Stores `bytes`, received from another device of the user as the content `sha`, for the attachments
-/// that wait for it.
+/// that wait for it. `done` gets what that did, once it is committed.
 ///
 /// # Errors
 ///
 /// Refused when it is not that content, when it is over [`MAX_BYTES`], and for a sound or a video.
-pub(crate) fn from_device(db: &crate::Db, sha: &str, bytes: &[u8], lang: &str) -> Result<crate::db::device_sync::Applied> {
+/// [`LeftOut`](crate::device_sync::exchange::LeftOut) when a note that waited for it could not be written.
+pub(crate) fn from_device(
+    db: &crate::Db,
+    sha: &str,
+    bytes: &[u8],
+    lang: &str,
+    done: &mut dyn FnMut(crate::db::device_sync::Applied),
+) -> Result<()> {
     if sha256_hex(bytes) != sha {
         bail!("le contenu reçu n'est pas celui demandé");
     }
@@ -172,11 +179,11 @@ pub(crate) fn from_device(db: &crate::Db, sha: &str, bytes: &[u8], lang: &str) -
     let dir = crate::paths::files_dir();
     let temp = write_temp(&dir, sha, bytes)?;
     let placed = || place(&temp, &dir.join(sha), bytes.len() as u64);
-    let applied = db.sync_add_content(sha, lang, |name| extracted_text(name, bytes), placed);
-    if applied.is_err() {
+    let added = db.sync_add_content(sha, lang, done, |name| extracted_text(name, bytes), placed);
+    if added.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
-    applied
+    added
 }
 
 /// Writes `bytes` to a new temporary file of `dir`, owner-only, flushed to the disk.

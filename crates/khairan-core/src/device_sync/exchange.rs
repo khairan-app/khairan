@@ -9,11 +9,26 @@ use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
 use anyhow::{Result, bail};
 use std::collections::HashSet;
+use std::fmt;
 
 /// Objects announced at once.
 pub(crate) const PAGE_OBJECTS: usize = 500;
 /// Bytes of values asked at once: an object larger than that comes alone.
 pub(crate) const ANSWER_BYTES: usize = 4 << 20;
+
+/// Some of what another device sent could not be saved here, for a reason of its own. It is left as it
+/// was, and the rest is there: [`Engine::apply`] and [`Engine::finish`] fail with this once they have
+/// done all they could.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LeftOut(pub usize);
+
+impl fmt::Display for LeftOut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "éléments reçus qui n'ont pas pu être enregistrés : {}", self.0)
+    }
+}
+
+impl std::error::Error for LeftOut {}
 
 /// What this device knows and holds, for the ways of exchanging. Every method reads or writes the
 /// database: none is called on an async thread.
@@ -43,9 +58,17 @@ pub(crate) trait Engine: Send + Sync {
     fn values(&self, wants: &[Want], max_bytes: usize) -> Result<Vec<Object>>;
 
     /// Merges and writes `objects`.
+    ///
+    /// # Errors
+    ///
+    /// [`LeftOut`] when some could not be written, the others being there.
     fn apply(&self, objects: &[Object]) -> Result<()>;
 
     /// Everything a source had was applied: what it deleted goes, unless that is a lot.
+    ///
+    /// # Errors
+    ///
+    /// [`LeftOut`], as [`Engine::apply`].
     fn finish(&self) -> Result<()>;
 
     /// The attachments whose content is not here yet, `limit` at most.
@@ -55,6 +78,10 @@ pub(crate) trait Engine: Send + Sync {
     fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>>;
 
     /// Stores a content received. Refused when it is not the one `sha256` names.
+    ///
+    /// # Errors
+    ///
+    /// [`LeftOut`] when a note that names it could not be written.
     fn store_file(&self, sha256: &str, content: &[u8]) -> Result<()>;
 }
 
@@ -80,10 +107,27 @@ fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
+/// Adds to `total` what `done` left out. Another error stops the reading.
+pub(crate) fn also_left_out(total: &mut usize, done: Result<()>) -> Result<()> {
+    match done.as_ref().map_err(anyhow::Error::downcast_ref::<LeftOut>) {
+        Err(Some(LeftOut(n))) => {
+            *total += n;
+            Ok(())
+        }
+        _ => done,
+    }
+}
+
 /// Reads everything `peer` has that this device lacks.
+///
+/// # Errors
+///
+/// [`LeftOut`] when all was read but some of it could not be saved: the next reading asks for that
+/// again.
 pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let mut at = engine.read_so_far(peer)?;
     let mut done = Progress::default();
+    let mut left_out = 0;
     loop {
         let page = remote.changes(at.as_ref())?;
         let next = Place { epoch: page.epoch.clone(), next: page.next };
@@ -100,10 +144,13 @@ pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote,
             if objects.iter().zip(&wants).any(|(o, w)| (o.k, &o.u) != (w.k, &w.u)) {
                 bail!("un objet qui n'était pas demandé a été reçu");
             }
-            engine.apply(&objects)?;
+            also_left_out(&mut left_out, engine.apply(&objects))?;
             wants.drain(..objects.len());
         }
-        engine.set_read(peer, &next)?;
+        // The next reading starts again from the page where something was left out.
+        if left_out == 0 {
+            engine.set_read(peer, &next)?;
+        }
         at = Some(next);
         done.done += count(page.objects.len());
         done.total = done.done + page.left;
@@ -112,19 +159,19 @@ pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote,
             break;
         }
     }
-    engine.finish()?;
+    also_left_out(&mut left_out, engine.finish())?;
     // Those the other device does not have either stay wanted: another one may.
     let mut asked: HashSet<String> = HashSet::new();
     loop {
         let mut files = engine.wanted_files(PAGE_OBJECTS + asked.len())?;
         files.retain(|f| !asked.contains(&f.sha256));
         if files.is_empty() {
-            return Ok(());
+            return if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) };
         }
         done.total += count(files.len());
         for f in files {
             if let Some(content) = remote.file(&f.sha256)? {
-                engine.store_file(&f.sha256, &content)?;
+                also_left_out(&mut left_out, engine.store_file(&f.sha256, &content))?;
             }
             asked.insert(f.sha256);
             done.done += 1;
@@ -188,6 +235,25 @@ mod tests {
         assert_eq!(b.count(), 1_000);
         assert_eq!(read(&a, &b), [Progress { done: 200, total: 200 }]);
         assert_eq!(b.count(), 1_200);
+    }
+
+    #[test]
+    fn what_cannot_be_saved_holds_nothing_back_and_is_asked_again() {
+        let (a, b) = (Memory::new(1), Memory::new(2));
+        for i in 0..1_200 {
+            a.write(Kind::Note, &format!("n{i}"), "title", json!(i));
+        }
+        b.refuse(Some("n700"));
+        for _ in 0..2 {
+            let e = pull(&b, a.id(), &mut Direct(&a), &mut |_| {}).unwrap_err();
+            assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
+            assert_eq!(b.count(), 1_199);
+            // The page before it is not read again.
+            assert_eq!(b.read_so_far(a.id()).unwrap().unwrap().next, 500);
+        }
+        b.refuse(None);
+        assert_eq!(read(&a, &b).last(), Some(&Progress { done: 700, total: 700 }));
+        assert_eq!((b.count(), a.asked()), (1_200, 1_202));
     }
 
     #[test]

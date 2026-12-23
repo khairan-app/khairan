@@ -86,8 +86,6 @@ impl<H: Host> Engine for Stored<H> {
     }
 
     fn store_file(&self, sha256: &str, content: &[u8]) -> Result<()> {
-        let applied = crate::memo_files::from_device(self.0.db(), sha256, content, self.0.lang())?;
-        self.tell()(applied);
-        Ok(())
+        crate::memo_files::from_device(self.0.db(), sha256, content, self.0.lang(), &mut self.tell())
     }
 }

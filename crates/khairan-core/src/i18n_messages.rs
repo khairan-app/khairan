@@ -276,6 +276,7 @@ static TABLE: &[(&str, &str)] = &[
     ("la numérotation de l'autre appareil n'avance pas", "the other device's numbering does not move"),
     ("{} objets reçus pour {} demandés", "{} objects received for {} asked"),
     ("un objet qui n'était pas demandé a été reçu", "an object that was not asked for was received"),
+    ("éléments reçus qui n'ont pas pu être enregistrés : {}", "items received that could not be saved: {}"),
     ("le contenu reçu n'est pas celui demandé", "the content received is not the one asked for"),
     ("le contenu reçu ne peut pas être celui d'une pièce jointe", "the content received is not one an attachment may have"),
     // Notes synced with a folder on disk (`memo_sync`).
