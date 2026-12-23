@@ -20,6 +20,7 @@ import type {
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
   RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
+import type { DeviceSyncCode, DeviceSyncStatus } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
 import { t } from './i18n.svelte';
@@ -245,6 +246,7 @@ const RESYNC_STATE: [EventName, string][] = [
   ['steno://live', 'live_state'],
   ['steno://settings', 'get_settings'],
   ['steno://update', 'get_update_status'],
+  ['steno://device-sync', 'device_sync_status'],
 ];
 
 async function tauriBackend(): Promise<Backend> {
@@ -546,6 +548,27 @@ export const api = {
   /** Resumes a paused link; after many files disappeared, `deletions` says what to do with their notes (#1245). */
   resumeMemoSync: (id: number, deletions?: MemoSyncDeletions) => call<MemoSyncLink>('resume_memo_sync', { id, deletions }),
   updateRenamedWikilinks: (id: number, update: boolean) => call<MemoSyncLink>('update_renamed_wikilinks', { id, update }),
+  /** The sync between the user's own devices, whole; then followed by `steno://device-sync`. */
+  deviceSyncStatus: () => call<DeviceSyncStatus>('device_sync_status'),
+  /** Turns the direct way (Wi-Fi, Tailscale) on or off. */
+  deviceSyncSetDirect: (on: boolean) => call<DeviceSyncStatus>('device_sync_set_direct', { on }),
+  /** A code to link another device, carrying the addresses of the ways ticked; the former one stops working. */
+  deviceSyncNewCode: (ways: { wifi: boolean; tailscale: boolean }) => call<DeviceSyncCode>('device_sync_new_code', ways),
+  /** The code shown stops working: hidden, or its page left. */
+  deviceSyncCancelCode: () => call<null>('device_sync_cancel_code'),
+  /**
+   * Links this computer to the one that gave `code`: answers once the other accepted, the first exchange goes on in the
+   * background (`progress`). It leaves the devices it was linked to before.
+   */
+  deviceSyncJoin: (code: string) => call<DeviceSyncStatus>('device_sync_join', { code }),
+  /** Takes a device out: it keeps what it already has, and gets nothing more. */
+  deviceSyncRemoveDevice: (id: string) => call<DeviceSyncStatus>('device_sync_remove_device', { id }),
+  /** Exchanges now with every device that can be reached, without waiting for the next time. */
+  deviceSyncNow: () => call<null>('device_sync_now'),
+  /** Answers `held`: does the same deletions here, or keeps everything, which brings it back on the other devices. */
+  deviceSyncAnswerDeletions: (remove: boolean) => call<DeviceSyncStatus>('device_sync_answer_deletions', { delete: remove }),
+  /** Stops the sync on this computer; the data stays here and on the others. */
+  deviceSyncLeave: () => call<DeviceSyncStatus>('device_sync_leave'),
   /** Queues an AI rewrite of a note on request (#1084). */
   rewriteMemo: (id: number) => call<Memo>('rewrite_memo', { id }),
   /** Applies the waiting AI rewrite proposal of a note (#1084), checking `baseRevision` (#1152). */
