@@ -6,12 +6,11 @@ use super::code::{Code, NewCode, Offer, SECRET_BYTES, Shown};
 use super::frame::{self, Frame, Message, Pair, Refused};
 use super::session::{Session, check_format};
 use super::tls::{self, Accepted};
-use super::{DirectEvent, Events, Limits, MAX_ADDRESSES, MAX_NAME, Newcomer, Peers};
+use super::{DirectEvent, Events, Limits, MAX_ADDRESSES, Newcomer, Peers, short};
 use crate::device_sync::exchange::Engine;
 use crate::device_sync::identity::Identity;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::wire::Place;
-use crate::inbound::text::single_line;
 use anyhow::{Context, Result};
 use rustls::ServerConfig;
 use std::collections::BTreeMap;
@@ -331,8 +330,8 @@ impl Shared {
         let peer = DeviceId::of_key(&key);
         let newcomer = Newcomer {
             key,
-            name: single_line(&asked.name, MAX_NAME),
-            kind: single_line(&asked.kind, MAX_NAME),
+            name: short(&asked.name),
+            kind: short(&asked.kind),
             port: asked.port.filter(|port| *port != 0),
             addresses: asked.addresses.into_iter().filter(|a| a.target().is_some()).take(MAX_ADDRESSES).collect(),
         };
