@@ -2,7 +2,7 @@
 // cancelled, the phone's part kept hidden, and what each answer to the deletion guard sends.
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceSyncAddress, DeviceSyncDevice, DeviceSyncStatus } from '../types';
+import type { DeviceSyncAddress, DeviceSyncCodeState, DeviceSyncDevice, DeviceSyncStatus } from '../types';
 
 const env = vi.hoisted(() => ({ phone: false }));
 const mocks = vi.hoisted(() => ({
@@ -69,11 +69,16 @@ async function leave() {
   await settle();
 }
 /** The panel, with its props as the page gives them: a status announced replaces the lists. */
-async function open(addresses: DeviceSyncAddress[] = [WIFI, TAILSCALE]) {
-  const props = $state({ addresses, devices: [] as DeviceSyncDevice[], onlinked, onclose });
+async function open(addresses: DeviceSyncAddress[] = [WIFI, TAILSCALE], { space = false, told = null as DeviceSyncCodeState | null } = {}) {
+  const props = $state({ addresses, space, told, devices: [] as DeviceSyncDevice[], onlinked, onclose });
   component = mount(SyncCode, { target, props });
   await settle();
   return props;
+}
+/** What the core says became of the code. */
+async function tell(props: { told: DeviceSyncCodeState | null }, told: DeviceSyncCodeState | null) {
+  props.told = told;
+  await settle();
 }
 const button = (name: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
 const boxes = () => [...target.querySelectorAll<HTMLInputElement>('fieldset input')];
@@ -161,15 +166,61 @@ describe('the code that links another computer', () => {
     expect(document.activeElement).toBe(main);
   });
 
-  it('is used once a device it did not know is there', async () => {
+  it('is used once the state says so, with the device it linked', async () => {
     const props = await open();
-    props.devices = [OFFICE];
+    await tell(props, { state: 'shown' });
+    // Another device of the group was heard of meanwhile: not by this code.
+    props.devices = [{ ...OFFICE, id: 'autre' }];
     await settle();
+    expect(onlinked).not.toHaveBeenCalled();
+    props.devices = [...props.devices, OFFICE];
+    await tell(props, { state: 'used', device: OFFICE.id });
     expect(onlinked).toHaveBeenCalledExactlyOnceWith(OFFICE);
     // Its state changes, nothing more to say.
     props.devices = [{ ...OFFICE, state: 'syncing' }];
     await settle();
     expect(onlinked).toHaveBeenCalledTimes(1);
+  });
+
+  it('is over before its time when the state says so, until another one is made', async () => {
+    const props = await open();
+    const over = () => target.textContent!.includes('Ce code n’est plus valable.');
+    for (const gone of [{ state: 'over' } as const, null]) {
+      await tell(props, { state: 'shown' });
+      expect(over()).toBe(false);
+      await tell(props, gone);
+      expect(over()).toBe(true);
+      button('Nouveau code').click();
+      await settle();
+      // The state is still about the one before.
+      expect(over()).toBe(false);
+    }
+    expect(asked()).toHaveLength(3);
+    expect(onlinked).not.toHaveBeenCalled();
+  });
+
+  it('is not taken for the one before, whose end the state still tells', async () => {
+    const props = await open([WIFI], { told: { state: 'used', device: OFFICE.id } });
+    expect(onlinked).not.toHaveBeenCalled();
+    expect(button('Copier le code')).toBeDefined();
+    await tell(props, { state: 'shown' });
+    await tell(props, { state: 'used', device: 'inconnu' });
+    // The devices were not told yet: linked all the same.
+    expect(onlinked).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it('has no address through the online space alone, and says what to do there', async () => {
+    const props = await open([], { space: true });
+    expect(asked()).toEqual([{ wifi: false, tailscale: false }]);
+    expect(boxes()).toHaveLength(0);
+    expect(target.textContent).toContain('Dans « Par votre espace en ligne », choisissez le même dossier.');
+    expect(target.textContent).not.toContain('En direct entre vos appareils');
+    expect(button('Copier le code')).toBeDefined();
+    // The direct way comes back: a code with its address.
+    props.addresses = [WIFI];
+    await settle();
+    expect(asked().at(-1)).toEqual({ wifi: true, tailscale: false });
+    expect(target.textContent).toContain('Jamais sur le même réseau ?');
   });
 });
 
@@ -193,7 +244,7 @@ describe('the phone’s part', () => {
 
 describe('the deletions made on another device', () => {
   const status = (held: DeviceSyncStatus['held']): DeviceSyncStatus => ({
-    name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, paused: null,
+    name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null,
   });
   for (const [label, sent, said] of [
     ['Les supprimer aussi ici', true, 'Supprimées ici aussi.'],

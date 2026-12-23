@@ -124,7 +124,7 @@ test('another computer is linked by a code copied here, with the keyboard alone'
   await expect.poll(copied).toBe('khairan://link#exemple-2-tailscale');
 
   // The other computer used it.
-  await mock(page).set({ devices: [OFFICE] });
+  await mock(page).set({ devices: [OFFICE], code: { state: 'used', device: OFFICE.id } });
   await expect(code).toBeHidden();
   await said(page, '« Ordinateur du bureau » est relié.');
   await expect(give).toBeFocused();
@@ -174,6 +174,18 @@ test('a code nobody used is over after 10 minutes, and another one takes its pla
   await code.getByRole('button', { name: 'Nouveau code' }).click();
   await expect(code).toContainText(/Encore (10:00|9:5\d)\./);
   await expect(code.getByRole('button', { name: 'Copier le code' })).toBeFocused();
+});
+
+test('a code tried too many times is over before its time', async ({ page }) => {
+  const { give, code } = await open(page, 'on');
+  await give.click();
+  await expect(code).toContainText('Encore ');
+  await mock(page).set({ code: { state: 'over' } });
+  await expect(code.getByRole('status')).toHaveText('Ce code n’est plus valable.');
+  await expect(code).not.toContainText('Encore ');
+  await code.getByRole('button', { name: 'Nouveau code' }).click();
+  await expect(code.getByRole('button', { name: 'Copier le code' })).toBeFocused();
+  await expect(code).toContainText('Encore ');
 });
 
 test('this computer is linked by the code of another one: a refusal is said under the field, then the first exchange goes on', async ({ page }) => {
@@ -293,7 +305,7 @@ test('the online space: one found here, another folder, its state, and how to st
   await choose.click();
   const dialog = page.getByRole('dialog', { name: 'Choisir votre espace en ligne' });
   const list = dialog.getByRole('combobox', { name: 'Espace en ligne' });
-  await expect(list.getByRole('option')).toHaveText(['iCloud', 'Google Drive', 'Un autre dossier…']);
+  await expect(list.getByRole('option')).toHaveText(['iCloud', 'Google Drive', 'Dropbox', 'Un autre dossier…']);
   await page.keyboard.press('Escape');
   await expect(choose).toBeFocused();
   await expect(space).not.toContainText('/home/demo');
@@ -319,19 +331,64 @@ test('the online space: one found here, another folder, its state, and how to st
   await expect(space).toContainText('Dossier introuvable. La synchronisation reprend quand il revient.');
 
   await space.getByRole('button', { name: 'Arrêter' }).click();
-  await said(page, 'Khairan n’utilise plus cet espace en ligne.');
+  await said(page, 'Khairan n’utilise plus cet espace en ligne. Les fichiers déjà écrits y restent.');
   await expect(space).not.toContainText('/home/demo');
   await expect(choose).toBeFocused();
 });
 
-test('through the online space alone, its block lists the devices', async ({ page }) => {
-  const { direct, space, toggle } = await open(page, 'space');
+test('through the online space alone, its block lists the devices and links another one', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { direct, space, toggle, give } = await open(page, 'space');
   await expect(space.getByRole('listitem')).toHaveText([/Ordinateur du bureau\s*Par votre espace en ligne, à jour/]);
   await expect(toggle).not.toBeChecked();
-  // Listed once, whichever ways are on.
+  await space.getByRole('button', { name: 'Relier un autre ordinateur', exact: true }).click();
+  const code = space.getByRole('group', { name: 'Relier un autre ordinateur' });
+  await expect(code).toContainText('Dans « Par votre espace en ligne », choisissez le même dossier.');
+  await expect(code.getByRole('checkbox')).toHaveCount(0);
+  await code.getByRole('button', { name: 'Copier le code' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('khairan://link#exemple-1-espace');
+  await code.getByRole('button', { name: 'Masquer le code' }).click();
+  // Listed once, and linked from one place, whichever ways are on.
   await toggle.check();
   await expect(direct.getByRole('listitem')).toHaveCount(1);
   await expect(space.getByRole('listitem')).toHaveCount(0);
+  await expect(space.getByRole('button', { name: 'Relier un autre ordinateur', exact: true })).toHaveCount(0);
+  await give.click();
+  await expect(direct).toContainText('Jamais sur le même réseau ?');
+});
+
+test('the folder of the user’s other computers asks for the code of one of them, and links this one there', async ({ page }) => {
+  const { main, space, toggle } = await open(page);
+  const choose = space.getByRole('button', { name: 'Choisir…' });
+  const dialog = page.getByRole('dialog', { name: 'Choisir votre espace en ligne' });
+  const pick = async () => {
+    await choose.click();
+    await dialog.getByRole('combobox', { name: 'Espace en ligne' }).selectOption('Dropbox');
+    await dialog.getByRole('button', { name: 'Choisir', exact: true }).click();
+  };
+  await pick();
+  await expect(space).toContainText('Vos autres ordinateurs utilisent déjà ce dossier : reliez celui-ci à l’un d’eux. /home/demo/Dropbox');
+  const form = space.getByRole('form', { name: 'Relier cet ordinateur à un autre' });
+  const field = form.getByRole('textbox', { name: 'Code de l’autre ordinateur' });
+  await expect(field).toBeFocused();
+  await form.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(space).not.toContainText('/home/demo');
+  await expect(choose).toBeFocused();
+
+  await pick();
+  await mock(page).slow('device_sync_join', 800);
+  await field.fill('khairan://link#espace');
+  await page.keyboard.press('Enter');
+  await expect(form.getByRole('status')).toHaveText('L’autre ordinateur répond par votre espace en ligne : cela peut prendre une minute ou deux. Laissez sa page ouverte.');
+  await said(page, 'Cet ordinateur est relié. Vos notes et vos réunions arrivent.');
+  await expect(form).toHaveCount(0);
+  await expect(space).toContainText(/Dropbox\s*\/home\/demo\/Dropbox/);
+  await expect(space.getByRole('listitem')).toHaveText([/Ordinateur du bureau\s*Par votre espace en ligne, à jour/]);
+  await expect(space).toContainText('Dernière synchronisation : ');
+  // The direct way is another matter.
+  await expect(toggle).not.toBeChecked();
+  await expect(main.getByRole('button', { name: 'Synchroniser maintenant' })).toBeVisible();
 });
 
 test('many deletions made elsewhere wait for an answer', async ({ page }) => {
@@ -495,6 +552,16 @@ test('the page in English, in every state', async ({ page }) => {
   await direct.getByRole('button', { name: 'Link this computer to another one' }).click();
   await expect(direct).toContainText('The notes, projects and meetings of both computers will be brought together. Nothing is erased.');
   await english();
+  const space = main.getByRole('region', { name: 'Through your online storage' });
+  await mock(page).set({ direct: { on: false, port: null, addresses: [], error: null } });
+  await space.getByRole('button', { name: 'Link another computer', exact: true }).click();
+  await expect(space).toContainText('Paste the code there, then “Link”. Keep this page open until then: it can take a minute or two.');
+  await english();
+  await space.getByRole('button', { name: 'Change…' }).click();
+  await page.getByRole('dialog').getByRole('combobox').selectOption('Dropbox');
+  await page.getByRole('dialog').getByRole('button', { name: 'Choose', exact: true }).click();
+  await expect(space).toContainText('Your other computers already use this folder: link this one to one of them.');
+  await english();
   for (const [paused, text] of [
     ['copied', 'This data comes from another computer.'],
     ['removed', 'This computer was removed from the group on another device.'],
@@ -515,7 +582,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(violations, `${what}: ${JSON.stringify(violations, null, 2)}`).toEqual([]);
       expect(await measureTargets(page, 'main.content .sbody'), what).toEqual([]);
     };
-    const { direct, give, take, code } = await open(page, 'linked');
+    const { direct, space, give, take, code } = await open(page, 'linked');
     await mock(page).set({
       held: { notes: 25, meetings: 3 },
       progress: { done: 340, total: 1200 },
@@ -533,7 +600,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(direct.getByRole('alert')).toBeVisible();
     await check('code to paste, refused');
 
-    await mock(page).set({ paused: 'copied', held: null, progress: null, space: null, devices: [] });
+    await mock(page).set({ held: null, progress: null, space: { service: 'icloud', dir: '/home/demo/iCloud Drive', state: 'active', last_at: null, error: null }, direct: { on: false, port: null, addresses: [], error: null } });
+    await space.getByRole('button', { name: 'Relier un autre ordinateur', exact: true }).click();
+    await expect(space).toContainText('Encore ');
+    await check('the online space alone, its code');
+
+    await mock(page).set({ paused: 'copied', space: null, devices: [] });
     await page.getByRole('button', { name: 'Relier à nouveau' }).click();
     await check('paused');
   });

@@ -161,7 +161,7 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
       return change({ space, code: null, devices: devices((d) => (d.state === 'unreachable' || d.via === 'space' ? reached(d, false, !!space) : {})) });
     },
     now() {
-      if (!status.space && !(status.direct.on && status.devices.length)) throw 'Aucun appareil relié.';
+      if (!status.devices.length) throw 'Aucun appareil relié.';
       change({ devices: devices((d) => (d.state === 'up_to_date' ? { state: 'syncing' } : {})) });
       playing = setTimeout(() => {
         change({

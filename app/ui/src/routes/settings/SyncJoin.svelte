@@ -1,16 +1,18 @@
 <script lang="ts">
   // Links this computer to the one whose code is pasted here. The core answers once the other computer
   // accepted; the first exchange then goes on by itself (`progress`). What it refuses is said under
-  // the field.
+  // the field. Through the online space, in `dir`, the other computer takes a moment to answer.
   import { onDestroy, onMount } from 'svelte';
   import { api } from '../../lib/api';
   import { putDeviceSync } from '../../lib/deviceSync.svelte';
   import { t } from '../../lib/i18n.svelte';
   import { toast, toastError } from '../../lib/ui.svelte';
 
-  let { linked, onclose }: {
+  let { linked, dir = null, onclose }: {
     /** This computer is already linked to other devices: it will leave them. */
     linked: boolean;
+    /** The folder of the online space the other computer uses, on this one. */
+    dir?: string | null;
     onclose: () => void;
   } = $props();
 
@@ -30,7 +32,7 @@
     busy = true;
     error = null;
     try {
-      putDeviceSync(await api.deviceSyncJoin(pasted));
+      putDeviceSync(await api.deviceSyncJoin(pasted, dir ?? undefined));
       toast(t('Cet ordinateur est relié. Vos notes et vos réunions arrivent.'));
       onclose();
     } catch (err) {
@@ -68,6 +70,7 @@
     {t('Les notes, projets et réunions des deux ordinateurs seront réunis. Rien n’est effacé.')}
     {#if linked}{t('Cet ordinateur quittera les appareils auxquels il est déjà relié.')}{/if}
   </p>
+  {#if busy && dir}<p role="status">{t('L’autre ordinateur répond par votre espace en ligne : cela peut prendre une minute ou deux. Laissez sa page ouverte.')}</p>{/if}
   <div class="row wrap">
     <button type="submit" class="btn primary" disabled={!code.trim()} aria-disabled={busy}>{busy ? t('Connexion…') : t('Relier')}</button>
     <button type="button" class="btn" disabled={busy} onclick={onclose}>{t('Annuler')}</button>
