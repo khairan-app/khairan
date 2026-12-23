@@ -10,6 +10,8 @@ use std::fmt;
 const COUNTER_BITS: u32 = 16;
 /// First clock refused: it would not fit SQLite's signed integers.
 const CLOCK_END: u64 = 1 << 63;
+/// The clock of the first instant of 2200.
+const CENTURIES_AWAY: u64 = 7_258_118_400_000 << COUNTER_BITS;
 
 /// `len` lowercase hexadecimal digits, as a number.
 fn parse_hex(s: &str, len: usize) -> Option<u64> {
@@ -78,6 +80,11 @@ impl Stamp {
     /// what was guessed).
     pub(crate) fn before(unix_ms: i64, rank: u16) -> Stamp {
         Stamp { clock: clock_at(unix_ms) | u64::from(rank), device: DeviceId::BEFORE }
+    }
+
+    /// Whether no computer in use can have given it.
+    pub(crate) fn is_centuries_away(self) -> bool {
+        self.clock >= CENTURIES_AWAY
     }
 
     /// The 16 digits of the clock, then the 8 of the device.
