@@ -2320,7 +2320,7 @@ only when the box is ticked, and the fields are emptied when the window closes. 
 `save_meeting_file` in the app, or `export_meeting_file` and a download of the decoded bytes
 elsewhere (web interface, fake backend).
 
-**Opening a file.** Every way in leads to the same flow: Meetings → « Ouvrir un fichier Sténo… »
+**Opening a file.** Every way in leads to the same flow: Meetings → « Importer » → « Un fichier Khairan… »
 and the ⌘K palette (a file picker filtered on `.khairan`, `.steno` and `.zip`, an archive of them: Archives below; the interface reads the file in base64,
 refuses one over 32 MB + 77 bytes before reading it, and calls `inspect_meeting_file`), or the OS
 (below: `open_meeting_file`). A protected file is first refused with the code `password_required`:
@@ -2518,7 +2518,7 @@ unzipped; the archive itself has no manifest.
   says that nothing can be shared, asks once whether the transcripts go in (unticked by default) and
   offers the password as for one file; then `save_selection_archive` in the app, or
   `export_selection_archive` and a download elsewhere. An item left out while the archive was written
-  is named in a message. « Ouvrir un fichier Sténo… » and the ⌘K palette also take a `.zip`: the
+  is named in a message. « Importer » → « Un fichier Khairan… » and the ⌘K palette also take a `.zip`: the
   interface refuses one over 32 MB before reading it, then calls `inspect_archive` (and the password
   window for a protected one). Its confirmation window (« Importer une archive ») lists every file:
   each meeting with its date, each project with its number of meetings, those already here marked

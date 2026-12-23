@@ -474,7 +474,11 @@ const en: Record<string, string> = {
   '{n} participant': '{n} participant',
   '{n} participants': '{n} participants',
   'Importer plusieurs transcriptions : un dossier, ou un export Granola (.csv)': 'Import several transcripts: a folder, or a Granola export (.csv)',
-  'Importer un dossier ou un export Granola…': 'Import a folder or a Granola export…',
+  // The « Importer » menu of the meeting list (#1256).
+  'Un enregistrement audio ou vidéo…': 'An audio or video recording…',
+  'Une transcription (VTT, SRT, texte, Markdown)…': 'A transcript (VTT, SRT, text, Markdown)…',
+  'Un dossier de transcriptions ou un export Granola…': 'A folder of transcripts or a Granola export…',
+  'Un fichier Khairan (.khairan, .zip)…': 'A Khairan file (.khairan, .zip)…',
   'Le fichier est lu sur cet ordinateur, ni copié ni modifié. La réunion n’a pas d’audio. Le compte rendu est rédigé quand vous le demandez.':
     'The file is read on this computer, neither copied nor changed. The meeting has no audio. The summary is written when you ask for it.',
   'Enregistrement importé.': 'Recording imported.',

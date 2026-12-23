@@ -106,7 +106,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **Tick an action off** on the home screen, « Decisions & actions », a project or a person: a message
   says so, and its « Undo » puts the action back where it was.
 - **Import a recording**: an audio or video file (WAV, MP3, M4A/AAC, MP4/MOV, OGG/Opus, FLAC…)
-  becomes a meeting: "Import a recording…" in the Meetings window, or drop the file on it, or
+  becomes a meeting: "Import" → "An audio or video recording…" in the Meetings window, or drop the file on it, or
   `khairan import <file>`. Title, date, project, confidentiality and context are asked first;
   transcription runs on your computer in the project's language (otherwise the settings'), with
   speakers told apart, and can be cancelled. Not while a meeting is being listened to: import
@@ -116,7 +116,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   the package does not install it). On macOS, FLAC in Ogg and WebM/Matroska are not supported.
 - **Import a transcript** made by another tool: WebVTT (`.vtt`), SubRip (`.srt`), text (`.txt`,
   one `Name: sentence` per line, times optional) or Markdown (`.md`, kept as the meeting's notes; a
-  « Transcript » section in it is read as the transcript). "Import a transcript…" in the Meetings
+  « Transcript » section in it is read as the transcript). "Import" → "A transcript…" in the Meetings
   window, or drop the file on it, or `khairan import <file>`. Speakers keep their names, `Me` is you;
   the meeting has no audio. A Markdown file whose front matter gives an `id` is imported only once.
   No summary is written until you ask.
@@ -124,7 +124,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   transcript files (sub-folders included), such as the Markdown files Granola export tools write,
   or the CSV file Granola sends from Settings → Profile → "Generate CSV" (title, date, attendees,
   your notes and Granola's summary as the meeting's notes, the transcript when the export has it).
-  The folder icon in the Meetings window lists what was found and lets you pick, or drop the
+  "Import" → "A folder of transcripts or a Granola export…" in the Meetings window lists what was found and lets you pick, or drop the
   `.csv` on the window, or `khairan import <folder or export.csv>`. Notes already imported are
   recognised by their Granola id and skipped. Khairan does not read Granola's own files (encrypted) and
   does not connect to its service: only what you exported, on your computer.
@@ -274,7 +274,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   asked, the transcript without asides). Optionally, "Protect with a password" encrypts the file
   (8 characters at least; it cannot be recovered: give it to the recipient another way than the
   file). The recipient double-clicks it (macOS and Linux, also
-  while Khairan is running) or uses Meetings → "Open a Khairan file…" (and types the password of a
+  while Khairan is running) or uses Meetings → "Import" → "A Khairan file…" (and types the password of a
   protected file): a window shows what it holds
   (title, date, sender's name as they typed it, counts, transcript or not) and offers a new meeting
   (project, confidential or not) or "Merge with an existing meeting": your meeting at the same time
@@ -308,7 +308,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   meetings), all in one `.zip`: you choose once whether the transcripts go in, and may set one
   password for all the files; confidential, planned or live meetings and confidential projects are
   left out and named before the archive is written. The recipient opens the `.zip` with Meetings →
-  "Open a Khairan file…": one window lists every meeting or project it holds (those already there
+  "Import" → "A Khairan file…": one window lists every meeting or project it holds (those already there
   marked) and imports the new ones in one click, the meetings into one project of their choice or
   none, each project into a new one or the one it went to before. Merging stays a one-file action.
   Double-clicking a `.zip` opens your system's archive tool; each `.khairan` file it holds also opens

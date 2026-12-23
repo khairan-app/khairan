@@ -110,7 +110,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Cocher une action comme faite** sur l'accueil, dans « Décisions & actions », sur un projet ou sur
   une personne : un message le dit, et son « Annuler » remet l'action à sa place.
 - **Import d'un enregistrement** : un fichier audio ou vidéo (WAV, MP3, M4A/AAC, MP4/MOV,
-  OGG/Opus, FLAC…) devient une réunion : « Importer un enregistrement… » dans la fenêtre Réunions,
+  OGG/Opus, FLAC…) devient une réunion : « Importer » → « Un enregistrement audio ou vidéo… » dans la fenêtre Réunions,
   ou le fichier déposé dessus, ou `khairan import <fichier>`. Titre, date, projet, confidentialité et
   contexte sont demandés d'abord ; la transcription se fait sur votre ordinateur dans la langue du
   projet (sinon celle des réglages), intervenants distingués, et peut être annulée. Pas pendant
@@ -123,7 +123,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Import d'une transcription** faite par un autre outil : WebVTT (`.vtt`), SubRip (`.srt`), texte
   (`.txt`, une ligne `Nom : phrase` par réplique, horaires facultatifs) ou Markdown (`.md`, gardé comme
   notes de la réunion ; une section « Transcript » ou « Transcription » y est lue comme la
-  transcription). « Importer une transcription… » dans la fenêtre Réunions, ou le fichier déposé
+  transcription). « Importer » → « Une transcription… » dans la fenêtre Réunions, ou le fichier déposé
   dessus, ou `khairan import <fichier>`. Les intervenants gardent leur nom, `Me` (ou `Moi`) c'est vous ;
   la réunion n'a pas d'audio. Un fichier Markdown dont l'en-tête donne un `id` n'est importé qu'une
   fois. Aucun compte rendu n'est rédigé sans votre demande.
@@ -131,7 +131,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   de fichiers de transcription (sous-dossiers compris), comme les fichiers Markdown qu'écrivent les
   outils d'export de Granola, ou le fichier CSV que Granola envoie depuis Réglages → Profil →
   « Generate CSV » (titre, date, participants, vos notes et le résumé de Granola comme notes de la
-  réunion, la transcription quand l'export la contient). L'icône dossier de la fenêtre Réunions
+  réunion, la transcription quand l'export la contient). « Importer » → « Un dossier de transcriptions ou un export Granola… » dans la fenêtre Réunions
   liste ce qui a été trouvé et laisse choisir, ou déposez le `.csv` sur la fenêtre, ou
   `khairan import <dossier ou export.csv>`. Les notes déjà importées sont reconnues par leur
   identifiant Granola et ignorées. Khairan ne lit pas les fichiers de Granola (chiffrés) et ne se
@@ -297,7 +297,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   sans les apartés). En option, « Protéger par un mot de passe » chiffre le fichier (8 caractères
   au moins ; il ne peut pas être récupéré : transmettez-le au destinataire par un autre moyen que
   le fichier). La personne qui le reçoit double-clique dessus (macOS et Linux, aussi quand
-  Khairan est déjà lancé) ou passe par Réunions → « Ouvrir un fichier Khairan… » (et saisit le mot de
+  Khairan est déjà lancé) ou passe par Réunions → « Importer » → « Un fichier Khairan… » (et saisit le mot de
   passe d'un fichier protégé) : une fenêtre montre
   ce qu'il contient (titre, date, nom de l'expéditeur tel qu'il l'a saisi, nombres, transcription
   ou non) et propose une nouvelle réunion (projet, confidentielle ou non) ou « Fusionner avec une
@@ -337,7 +337,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   `.zip` : vous choisissez une seule fois si les transcriptions y vont, et pouvez donner un mot de
   passe pour tous les fichiers ; les réunions confidentielles, prévues ou en cours d'écoute et les
   projets confidentiels sont laissés de côté et nommés avant l'écriture de l'archive. Le
-  destinataire ouvre le `.zip` par Réunions → « Ouvrir un fichier Khairan… » : une fenêtre liste
+  destinataire ouvre le `.zip` par Réunions → « Importer » → « Un fichier Khairan… » : une fenêtre liste
   chaque réunion ou projet qu'il contient (ceux déjà là sont signalés) et importe les nouveaux en
   un clic, les réunions dans le projet de son choix ou aucun, chaque projet dans un nouveau projet
   ou celui où il est déjà allé. La fusion reste une action fichier par fichier. Un double-clic sur
