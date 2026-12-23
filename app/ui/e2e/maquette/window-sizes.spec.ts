@@ -292,8 +292,6 @@ type Screen = {
   act?: (page: Page) => Promise<void>;
   /** What to check, when something opened covers the rest. */
   root?: string;
-  /** A known defect at the minimum size: the case is skipped there until fixed. */
-  brokenAtMinimum?: string;
 };
 const content = (page: Page) => page.locator('main.content');
 const inContent = (page: Page, ...selectors: string[]) => selectors.map((s) => content(page).locator(s).first());
@@ -341,10 +339,7 @@ const SCREENS: Screen[] = [
     name: 'meeting',
     route: '/meetings/daily-cygne',
     loaded: meetingPage,
-    brokenAtMinimum: 'the request cards of « Demandes » overflow the 272 px panel: their status badge and a long command in an answer are cut, the page scrolls sideways (`RequestCard.svelte`, fixed by #1356)',
   },
-  // The part of the page above, on its own, so that it is checked while the whole page is skipped.
-  { name: 'summary of a meeting', route: '/meetings/daily-cygne', loaded: meetingPage, root: '#report' },
   {
     name: 'meeting with its transcript',
     route: '/meetings/daily-cygne',
@@ -448,7 +443,6 @@ async function open(page: Page, locale: string, route: string) {
 function checkScreens(locale: string, size: typeof DEFAULT) {
   for (const screen of SCREENS) {
     test(`${screen.name}: nothing cut, covered or scrolling sideways (#1269)`, async ({ page }) => {
-      test.fixme(size === MINIMUM && !!screen.brokenAtMinimum, screen.brokenAtMinimum);
       await page.setViewportSize(size);
       await open(page, locale, screen.route);
       // The language on screen, and not only the one declared.
