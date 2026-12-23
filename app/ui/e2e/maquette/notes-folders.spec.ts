@@ -141,3 +141,19 @@ test('notes imported into the folder shown, their folders below it, or from a fo
   await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();
   await expect(dest.locator('option:checked')).toHaveText('Sans projet');
 });
+
+test('from the home screen, « Déplacer vers… » on a recent note offers the folders, its own one chosen (#1221)', async ({ page }) => {
+  await page.goto('/#/today');
+  const recent = page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: /Idées pour la reprise/ });
+  await expect(recent).toBeVisible();
+  await page.evaluate(() => {
+    const mock = (window as unknown as { __stenoMock: { invokeNow: (cmd: string, args?: Record<string, unknown>) => unknown } }).__stenoMock;
+    const { memos } = mock.invokeNow('list_memo_summaries', { filter: { limit: 200 } }) as { memos: { id: number; title: string }[] };
+    const folder = mock.invokeNow('create_memo_folder', { name: 'Lectures' }) as { id: number };
+    mock.invokeNow('move_memo', { id: memos.find((m) => m.title.startsWith('Idées pour la reprise'))!.id, folderId: folder.id });
+  });
+  const destination = page.getByRole('dialog', { name: 'Déplacer la note' }).getByRole('combobox', { name: 'Destination' });
+  await recent.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Déplacer vers…' }).click();
+  await expect(destination.locator('option:checked')).toHaveText(/^\s*Lectures$/);
+});

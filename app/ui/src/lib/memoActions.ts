@@ -6,10 +6,9 @@ import type { MenuItem } from './components/Menu.svelte';
 import { selectItem, type RowSelect } from './contextMenu.svelte';
 import { i18n, t } from './i18n.svelte';
 import { announceMemoDeletion } from './memoDeletion';
-import { folderKey, placeOf, placeOptions, rootKey } from './memoFolders';
-import { memoFolders } from './memoFolders.svelte';
+import { folderKey, placeOf, rootKey } from './memoFolders';
+import { memoFolders, readPlaceOptions } from './memoFolders.svelte';
 import { memoListLabel } from './memos';
-import { projects } from './projects.svelte';
 import { navigate, openedId } from './router.svelte';
 import type { MemoSummary } from './types';
 import { promptDialog, selectDialog, toastError } from './ui.svelte';
@@ -51,7 +50,7 @@ async function duplicate(m: MemoSummary) {
 
 /** « Déplacer vers… » (#1221): a folder, or a project's root. */
 async function move(m: MemoSummary) {
-  const options = placeOptions(memoFolders.tree, projects.list, null, m.project_id).map((o) => ({
+  const options = (await readPlaceOptions(null, m.project_id)).map((o) => ({
     value: o.value,
     label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
   }));

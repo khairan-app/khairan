@@ -21,8 +21,8 @@
   import { coveringLink } from '../lib/memoSync';
   import { memoSync, useMemoSync } from '../lib/memoSync.svelte';
   import MemoSyncBanner from '../lib/components/MemoSyncBanner.svelte';
-  import { folderPath, placeOf, placeOptions } from '../lib/memoFolders';
-  import { memoFolders, notesPlace, shownFolders, useFolders } from '../lib/memoFolders.svelte';
+  import { folderPath, placeOf } from '../lib/memoFolders';
+  import { memoFolders, notesPlace, readPlaceOptions, shownFolders, useFolders } from '../lib/memoFolders.svelte';
   import { endNoteDrag, startNoteDrag } from '../lib/noteDrag';
   import { createRowSelection, escapeClears } from '../lib/selection.svelte';
   import SelectionBar from '../lib/components/SelectionBar.svelte';
@@ -332,7 +332,7 @@
     const ids = selection.ids;
     const n = ids.length;
     if (!n) return;
-    const options = placeOptions(memoFolders.tree, projects.list).map((o) => ({
+    const options = (await readPlaceOptions()).map((o) => ({
       value: o.value,
       label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
     }));
