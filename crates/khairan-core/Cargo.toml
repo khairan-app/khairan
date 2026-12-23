@@ -45,9 +45,14 @@ zeroize = "1"
 # Release signatures (SSHSIG, Ed25519) checked in Rust instead of `ssh-keygen -Y verify` (issue
 # #969, `updates/sshsig.rs` parses the format itself). No default features: verification only.
 ed25519-dalek = { version = "3.0.0", default-features = false }
-# Sync between the user's own devices (`device_sync/identity`): the key of this device, and random
-# bytes.
+# Sync between the user's own devices (`device_sync`): the key of this device, the random secret of a
+# pairing code and its comparison in constant time.
 ring = "0.17"
+# The addresses of this computer's network interfaces, given to the user's other devices: std has no
+# API for them. No dependency but `libc` and `windows-sys`.
+if-addrs = "0.16"
+# The QR code of a pairing code. No dependency.
+qrcodegen = "1.8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
