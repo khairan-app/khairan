@@ -251,9 +251,10 @@ impl Part {
     }
 }
 
-fn known_part(t: &Connection, part: Part, id: i64) -> rusqlite::Result<Option<String>> {
-    t.prepare_cached("SELECT uid FROM sync_items WHERE kind=?1 AND local_id=?2")?
-        .query_row(params![part.as_str(), id], |r| r.get(0))
+/// The name of the part `id`, and the object it was named in.
+fn known_part(t: &Connection, part: Part, id: i64) -> rusqlite::Result<Option<(String, String)>> {
+    t.prepare_cached("SELECT uid, owner FROM sync_items WHERE kind=?1 AND local_id=?2")?
+        .query_row(params![part.as_str(), id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
 }
 
@@ -271,8 +272,13 @@ pub(super) fn name_part(t: &Connection, part: Part, id: i64, owner: &str, uid: &
 /// The name of the part `id` of the object `owner`, made now of what it holds (`seed`) when it has
 /// none: the same file added to one note on two computers, or two copies of one database, give the
 /// same. Of two parts there that hold the same, the second gets another.
+///
+/// One that went to another object (a document, with its project merged into another) is another part
+/// there: the object it left may come back, with it.
 pub(super) fn part_uid(t: &Connection, part: Part, id: i64, owner: &str, seed: &[&str]) -> rusqlite::Result<String> {
-    if let Some(uid) = known_part(t, part, id)? {
+    if let Some((uid, named_in)) = known_part(t, part, id)?
+        && (named_in == owner || named_in.is_empty())
+    {
         return Ok(uid);
     }
     let mut rank = 0_u32;
@@ -300,7 +306,7 @@ pub(super) fn part_local(t: &Connection, part: Part, uid: &str) -> rusqlite::Res
 /// The name of the part `id` that a link names, whether it is there or not (then remembered from now
 /// on, as [`uid_of_gone`] does).
 pub(super) fn linked_part_uid(t: &Connection, part: Part, id: i64) -> rusqlite::Result<String> {
-    if let Some(uid) = known_part(t, part, id)? {
+    if let Some((uid, _)) = known_part(t, part, id)? {
         return Ok(uid);
     }
     let (kind, sql) = match part {

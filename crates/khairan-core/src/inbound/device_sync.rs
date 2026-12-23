@@ -11,6 +11,7 @@ use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{BODY, CONTEXT, Kind, SECRET, TRASHED};
 use crate::device_sync::value::has_float;
 use crate::device_sync::wire::{Object, Page};
+use crate::settings::MAX_TEMPLATE_ID;
 use serde_json::{Map, Value};
 
 /// Characters of a device's name.
@@ -23,7 +24,9 @@ const MAX_MIRRORS: usize = 1_000;
 const MAX_TITLE_CHARS: usize = 600;
 /// Characters of a project's status.
 const MAX_STATUS_CHARS: usize = 200_000;
-/// Characters of a word this version may not know (a template, a language, where a note comes from).
+/// Characters of the name of a project's document, as it is told.
+pub(crate) const MAX_DOC_NAME_CHARS: usize = 255;
+/// Characters of a word this version may not know (a language, where a note comes from).
 const MAX_WORD_CHARS: usize = 60;
 /// Paths by which a note shows an attachment, and characters of each.
 const MAX_SHOWN_AS: usize = 1_000;
@@ -49,8 +52,10 @@ pub(crate) fn objects(objects: &[Object]) -> Vec<Object> {
             continue;
         }
         let mut o = o.clone();
+        // Nothing given here would ever come after it.
+        o.d = o.d.take().filter(|d| !d.s.is_centuries_away());
         o.f.retain(|path, field| {
-            let fits = o.k.knows(path) && !has_float(&field.v) && fits(o.k, &o.u, path, &field.v);
+            let fits = o.k.knows(path) && !field.s.is_centuries_away() && !has_float(&field.v) && fits(o.k, &o.u, path, &field.v);
             if !fits {
                 tracing::warn!("sync: a value of a {} left out ({})", o.k.as_str(), path.split('/').next().unwrap_or_default());
             }
@@ -97,9 +102,10 @@ fn fits(kind: Kind, uid: &str, path: &str, v: &Value) -> bool {
         (Kind::Device, "mirrors") => {
             v.as_array().is_some_and(|all| all.len() <= MAX_MIRRORS && all.iter().all(|uid| uid.as_str().is_some_and(valid_uid)))
         }
-        (Kind::Project, "name") => line(v, MAX_PROJECT_NAME_CHARS),
+        (Kind::Project, "name") => cut_line(v, MAX_PROJECT_NAME_CHARS),
         (Kind::Project, CONTEXT) => chars(v, MAX_PROJECT_CHARS),
-        (Kind::Project, "template" | "language") | (Kind::Note, "source") => line(v, MAX_WORD_CHARS),
+        (Kind::Project, "template") => line(v, MAX_TEMPLATE_ID),
+        (Kind::Project, "language") | (Kind::Note, "source") => line(v, MAX_WORD_CHARS),
         (Kind::Project, "keep_days") => v.as_i64().is_some_and(|days| (0..=36_500).contains(&days)),
         (Kind::Project, "status") => members(v, &["markdown", "updated"])
             .is_some_and(|m| m.get("markdown").is_some_and(|v| chars(v, MAX_STATUS_CHARS)) && optional(m, "updated", instant)),
@@ -115,6 +121,11 @@ fn fits(kind: Kind, uid: &str, path: &str, v: &Value) -> bool {
 /// A text of one line, not empty, of `max` characters at most.
 fn line(v: &Value, max: usize) -> bool {
     v.as_str().is_some_and(|s| !s.trim().is_empty() && is_single_line(s) && s.chars().count() <= max)
+}
+
+/// [`line`], of what `text::single_line` cuts at `max`: its `…` comes after them.
+fn cut_line(v: &Value, max: usize) -> bool {
+    line(v, max + 1)
 }
 
 fn chars(v: &Value, max: usize) -> bool {
@@ -153,7 +164,7 @@ fn size(v: &Value) -> bool {
 
 fn document(v: &Value) -> bool {
     members(v, &["name", "kind", "size", "text", "truncated", "added"]).is_some_and(|m| {
-        m.get("name").is_some_and(|v| line(v, 500))
+        m.get("name").is_some_and(|v| cut_line(v, MAX_DOC_NAME_CHARS))
             && m.get("kind").is_some_and(|v| line(v, MAX_WORD_CHARS))
             && optional(m, "size", size)
             && m.get("text").is_some_and(|v| chars(v, MAX_FILE_CHARS.max(MAX_PROJECT_CHARS)))
@@ -198,8 +209,10 @@ fn key_bytes(s: &str) -> Option<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_sync::stamp::Stamp;
+    use crate::device_sync::stamp::{SeenValues, Stamp};
+    use crate::device_sync::state::Tombstone;
     use crate::device_sync::wire::{FieldValue, Header};
+    use crate::inbound::text::single_line;
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -261,6 +274,34 @@ mod tests {
             assert!(!fits_at(kind, path, v.clone()), "{path}: {v}");
         }
         assert_eq!(kept(Kind::Note, UID, &[("title", json!(3)), ("body", json!("ok"))]), ["body"]);
+    }
+
+    #[test]
+    fn a_value_this_computer_cut_to_its_limit_is_kept() {
+        let endless = "Refonte du site ".repeat(30);
+        let name = single_line(&endless, MAX_PROJECT_NAME_CHARS);
+        assert!(name.ends_with('…'));
+        assert!(fits_at(Kind::Project, "name", json!(name)));
+        assert!(fits_at(Kind::Project, "template", json!("t".repeat(MAX_TEMPLATE_ID))));
+    }
+
+    #[test]
+    fn a_value_given_centuries_from_now_is_left_out() {
+        // What comes after it would never be later.
+        let last = Stamp::parse("7fffffffffffffff000000ff").unwrap();
+        let mut o = Object {
+            k: Kind::Note,
+            u: UID.into(),
+            all: true,
+            d: None,
+            f: BTreeMap::from([
+                ("title".to_string(), FieldValue::new(last, json!("Cygne"))),
+                ("body".to_string(), FieldValue::new(Stamp::before(4_102_444_800_000, 0), json!("Une ligne"))),
+            ]),
+        };
+        assert_eq!(objects(std::slice::from_ref(&o))[0].f.keys().collect::<Vec<_>>(), ["body"]);
+        o.d = Some(Tombstone { s: last, seen: SeenValues::default() });
+        assert_eq!(objects(&[o])[0].d, None);
     }
 
     #[test]

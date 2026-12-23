@@ -42,6 +42,8 @@ mod copies_tests;
 #[cfg(test)]
 mod deletions_tests;
 #[cfg(test)]
+mod documents_tests;
+#[cfg(test)]
 mod files_tests;
 #[cfg(test)]
 mod joining_tests;

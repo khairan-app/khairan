@@ -9,6 +9,8 @@ use crate::db::privacy::{Withdrawn, conclude, project_locked};
 use crate::db::shares::local_text;
 use crate::device_sync::state::{CONTEXT, Kind, SECRET};
 use crate::device_sync::value::hex_prefix;
+use crate::inbound::device_sync::MAX_DOC_NAME_CHARS;
+use crate::inbound::text::single_line;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -55,6 +57,8 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Opti
         .collect::<rusqlite::Result<_>>()?;
     for (doc, name, kind, size, content, truncated, added) in docs {
         let key = ids::part_uid(t, Part::ProjectDoc, doc, uid, &[&name, &hex_prefix(content.as_bytes(), 32)])?;
+        // The name of a file may be on two lines.
+        let name = single_line(&name, MAX_DOC_NAME_CHARS);
         let value = json!({ "name": name, "kind": kind, "size": size, "text": content, "truncated": truncated, "added": instant(&added) });
         s.set_at(format!("{DOCS}{key}"), value, &added);
     }
