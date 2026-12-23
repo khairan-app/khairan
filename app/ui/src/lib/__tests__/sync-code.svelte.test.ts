@@ -1,0 +1,216 @@
+// Settings › « Synchronisation »: when the code that links another computer is asked for, replaced and
+// cancelled, the phone's part kept hidden, and what each answer to the deletion guard sends.
+import { flushSync, mount, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceSyncAddress, DeviceSyncDevice, DeviceSyncStatus } from '../types';
+
+const env = vi.hoisted(() => ({ phone: false }));
+const mocks = vi.hoisted(() => ({
+  deviceSyncStatus: vi.fn(),
+  deviceSyncNewCode: vi.fn(),
+  deviceSyncCancelCode: vi.fn(),
+  deviceSyncAnswerDeletions: vi.fn(),
+}));
+vi.mock('../api', () => ({
+  isTauri: false,
+  api: new Proxy({}, { get: (_, k: string) => (k in mocks ? mocks[k as keyof typeof mocks] : async () => []) }),
+  onEvent: () => () => {},
+}));
+vi.mock('../deviceSync', async (original) => ({
+  ...(await original<typeof import('../deviceSync')>()),
+  get PHONE_APP() {
+    return env.phone;
+  },
+}));
+
+import { toasts } from '../ui.svelte';
+import SyncCode from '../../routes/settings/SyncCode.svelte';
+import SyncSection from '../../routes/settings/SyncSection.svelte';
+
+const WIFI: DeviceSyncAddress = { kind: 'wifi', value: '192.168.1.24' };
+const TAILSCALE: DeviceSyncAddress = { kind: 'tailscale', value: '100.101.102.103' };
+const OFFICE: DeviceSyncDevice = { id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'never', via: null, last_at: null, error: null };
+
+let target: HTMLElement;
+let component: ReturnType<typeof mount> | null = null;
+let codes = 0;
+const written = vi.fn();
+const onlinked = vi.fn();
+const onclose = vi.fn();
+
+beforeEach(() => {
+  target = document.createElement('div');
+  document.body.appendChild(target);
+  env.phone = false;
+  codes = 0;
+  toasts.list = [];
+  for (const f of [...Object.values(mocks), written, onlinked, onclose]) f.mockReset();
+  mocks.deviceSyncNewCode.mockImplementation(async () => made(++codes));
+  mocks.deviceSyncCancelCode.mockResolvedValue(null);
+  written.mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: written }, configurable: true });
+});
+afterEach(async () => {
+  await leave();
+  target.remove();
+});
+
+const made = (n: number) => ({ code: `khairan://link#${n}`, qr: { size: 21, path: 'M0 0h7v1h-7z' }, expires_at: new Date(Date.now() + 600_000).toISOString() });
+async function settle() {
+  for (let i = 0; i < 4; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+  }
+  await tick();
+}
+async function leave() {
+  if (component) await unmount(component);
+  component = null;
+  await settle();
+}
+/** The panel, with its props as the page gives them: a status announced replaces the lists. */
+async function open(addresses: DeviceSyncAddress[] = [WIFI, TAILSCALE]) {
+  const props = $state({ addresses, devices: [] as DeviceSyncDevice[], onlinked, onclose });
+  component = mount(SyncCode, { target, props });
+  await settle();
+  return props;
+}
+const button = (name: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!;
+const boxes = () => [...target.querySelectorAll<HTMLInputElement>('fieldset input')];
+const asked = () => mocks.deviceSyncNewCode.mock.calls.map(([ways]) => ways);
+
+describe('the code that links another computer', () => {
+  it('carries every address at first, and is cancelled when it goes away', async () => {
+    await open();
+    expect(asked()).toEqual([{ wifi: true, tailscale: true }]);
+    button('Copier le code').click();
+    await settle();
+    expect(written).toHaveBeenCalledExactlyOnceWith('khairan://link#1');
+    expect(mocks.deviceSyncCancelCode).not.toHaveBeenCalled();
+    await leave();
+    expect(mocks.deviceSyncCancelCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked for again when a box changes, and says so when the one copied is replaced', async () => {
+    await open();
+    boxes()[0].click();
+    await settle();
+    expect(asked()).toEqual([{ wifi: true, tailscale: true }, { wifi: false, tailscale: true }]);
+    // The only one left stays ticked.
+    expect(boxes().map((b) => [b.checked, b.disabled])).toEqual([[false, false], [true, true]]);
+    expect(target.textContent).not.toContain('Le code a changé');
+
+    button('Copier le code').click();
+    await settle();
+    boxes()[0].click();
+    await settle();
+    expect(asked()).toHaveLength(3);
+    expect(target.querySelector('[role="status"]')?.textContent).toBe('Le code a changé : copiez-le à nouveau.');
+    button('Copier le code').click();
+    await settle();
+    expect(written).toHaveBeenLastCalledWith('khairan://link#3');
+    expect(target.textContent).not.toContain('Le code a changé');
+  });
+
+  it('follows the computer’s addresses, and is left alone by a status that gives the same', async () => {
+    const props = await open();
+    props.addresses = [{ ...WIFI }, { ...TAILSCALE }];
+    await settle();
+    expect(asked()).toHaveLength(1);
+    // Tailscale stopped.
+    props.addresses = [WIFI];
+    await settle();
+    expect(asked().at(-1)).toEqual({ wifi: true, tailscale: false });
+    // Another network.
+    props.addresses = [{ kind: 'wifi', value: '10.0.0.7' }];
+    await settle();
+    expect(asked()).toHaveLength(3);
+    props.addresses = [];
+    await settle();
+    expect(asked()).toHaveLength(3);
+    expect(target.textContent).toContain('Cet ordinateur n’est relié à aucun réseau.');
+    expect(button('Copier le code')).toBeUndefined();
+  });
+
+  it('is the last one asked for, whatever the time each one takes', async () => {
+    let answer = () => {};
+    mocks.deviceSyncNewCode.mockImplementationOnce(() => new Promise((r) => (answer = () => r(made(++codes)))));
+    await open();
+    // Nothing to copy yet.
+    button('Copier le code').click();
+    expect(button('Copier le code').getAttribute('aria-disabled')).toBe('true');
+    boxes()[1].click();
+    await settle();
+    answer();
+    await settle();
+    button('Copier le code').click();
+    await settle();
+    expect(written).toHaveBeenCalledExactlyOnceWith('khairan://link#2');
+  });
+
+  it('says why none could be made, and tries again with the same button', async () => {
+    mocks.deviceSyncNewCode.mockRejectedValueOnce('Aucune adresse à donner.');
+    await open();
+    expect(target.querySelector('[role="alert"]')?.textContent).toBe('Aucune adresse à donner.');
+    const main = button('Réessayer');
+    main.focus();
+    main.click();
+    await settle();
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(main.textContent?.trim()).toBe('Copier le code');
+    expect(document.activeElement).toBe(main);
+  });
+
+  it('is used once a device it did not know is there', async () => {
+    const props = await open();
+    props.devices = [OFFICE];
+    await settle();
+    expect(onlinked).toHaveBeenCalledExactlyOnceWith(OFFICE);
+    // Its state changes, nothing more to say.
+    props.devices = [{ ...OFFICE, state: 'syncing' }];
+    await settle();
+    expect(onlinked).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the phone’s part', () => {
+  it('is hidden while there is no phone app', async () => {
+    await open();
+    expect(target.querySelector('svg[role="img"]')).toBeNull();
+    expect(target.textContent).not.toMatch(/téléphone/);
+  });
+
+  it('shows its steps and the QR code, with the margin a reader needs, once there is one', async () => {
+    env.phone = true;
+    await open();
+    expect(target.textContent).toContain('Touchez « Relier à un ordinateur », puis scannez ce code.');
+    const qr = target.querySelector('svg[role="img"]')!;
+    expect(qr.getAttribute('aria-label')).toBe('QR code à scanner avec le téléphone');
+    expect(qr.getAttribute('viewBox')).toBe('-4 -4 29 29');
+    expect(qr.querySelector('path')?.getAttribute('d')).toBe('M0 0h7v1h-7z');
+  });
+});
+
+describe('the deletions made on another device', () => {
+  const status = (held: DeviceSyncStatus['held']): DeviceSyncStatus => ({
+    name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, paused: null,
+  });
+  for (const [label, sent, said] of [
+    ['Les supprimer aussi ici', true, 'Supprimées ici aussi.'],
+    ['Les garder', false, 'Gardées : elles reviendront sur vos autres appareils.'],
+  ] as const) {
+    it(`« ${label} » is sent once, whatever the clicks`, async () => {
+      mocks.deviceSyncStatus.mockResolvedValue(status({ notes: 25, meetings: 3 }));
+      mocks.deviceSyncAnswerDeletions.mockResolvedValue(status(null));
+      component = mount(SyncSection, { target });
+      await settle();
+      const choice = button(label);
+      choice.click();
+      choice.click();
+      await settle();
+      expect(mocks.deviceSyncAnswerDeletions).toHaveBeenCalledExactlyOnceWith(sent);
+      expect(target.querySelector('[data-sync-notice="held"]')).toBeNull();
+      expect(toasts.list.map((x) => x.text)).toEqual([said]);
+    });
+  }
+});
