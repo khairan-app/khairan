@@ -32,7 +32,7 @@
   });
 </script>
 
-<p class="intro muted">{t('Aide l’agent à rédiger les comptes rendus (« Moi » = vous). Le nom n’est jamais exporté.')}</p>
+<p class="intro muted">{t('Aide l’agent à rédiger les comptes rendus (« Moi » = vous). L’agent reçoit le nom. Il figure dans les fichiers .khairan que vous partagez et dans l’export automatique au format coffre de notes, pas dans l’export des réglages.')}</p>
 <SettingsRow label={t('Nom')} for="p-name">
   <input id="p-name" class="input w" bind:value={settings.profile.name} />
 </SettingsRow>

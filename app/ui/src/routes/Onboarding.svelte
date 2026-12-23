@@ -366,11 +366,11 @@
             </div>
             <p class="small faint later"><Icon name="info" size={13} /><span>{t('Modèle et niveau de réflexion se règlent pour les recherches, le compte rendu et les notes.')} <a href="#/settings?section=agent" onclick={modelsLater}>{t('Choisir les modèles plus tard dans Réglages')}</a></span></p>
           {/if}
-          <!-- The name goes to the agent in its instructions, and signs the files shared (#1319). -->
+          <!-- The name goes to the agent in its instructions, and signs the .khairan files shared (#1319). -->
           <div class="name">
             <label for="ob-name">{t('Votre nom')}</label>
             <input id="ob-name" class="input wake" autocomplete="off" bind:value={settings.profile.name} aria-describedby="ob-name-hint" />
-            <p class="small faint" id="ob-name-hint">{t('Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers que vous partagez le portent.')}</p>
+            <p class="small faint" id="ob-name-hint">{t('Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers .khairan que vous partagez le portent.')}</p>
           </div>
 
         {:else if STEPS[step].id === 'repos'}

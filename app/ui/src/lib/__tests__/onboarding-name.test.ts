@@ -96,7 +96,7 @@ describe('the name in the first-launch assistant (#1319)', () => {
     // Nothing is guessed from the computer's account, by the browser either.
     expect(input.getAttribute('autocomplete')).toBe('off');
     const hint = document.getElementById(input.getAttribute('aria-describedby')!)!;
-    expect(hint.textContent).toBe('Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers que vous partagez le portent.');
+    expect(hint.textContent).toBe('Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers .khairan que vous partagez le portent.');
   });
 
   it('left empty, goes on without an error or a warning', async () => {

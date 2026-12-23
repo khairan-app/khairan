@@ -13,7 +13,12 @@ it('puts « Nom », « Rôle » and « Équipe » first, under their explanation
   document.body.appendChild(target);
   const component = mount(ProfileSection, { target, props: { settings: structuredClone(settings) } });
   flushSync();
-  expect(target.firstElementChild?.textContent).toContain('Aide l’agent à rédiger les comptes rendus');
+  // Where the name goes, as the core does it (#1319): a shared file carries it (share/tests.rs,
+  // share/project_tests.rs), the note-vault export too (export/vault_tests.rs), the exported
+  // settings do not (settings/tests.rs, `team_toml_exports_only_shared_fields`).
+  expect(target.firstElementChild?.textContent).toBe(
+    'Aide l’agent à rédiger les comptes rendus (« Moi » = vous). L’agent reçoit le nom. Il figure dans les fichiers .khairan que vous partagez et dans l’export automatique au format coffre de notes, pas dans l’export des réglages.',
+  );
   const titles = [...target.querySelectorAll('.field-label > :first-child')].map((el) => el.textContent?.trim());
   expect(titles.slice(0, 5)).toEqual(['Nom', 'Rôle', 'Équipe', 'Langue', 'Apparence']);
   expect(titles.at(-1)).toBe('Motif des clés Jira');
