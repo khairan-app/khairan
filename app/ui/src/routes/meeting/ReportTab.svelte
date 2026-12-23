@@ -255,6 +255,13 @@
     return bits.join(' · ');
   });
   let ctxDirty = $state(false);
+  // The line that says so sticks to the bottom of the screen: the field being typed in when it
+  // appears is scrolled clear of it (`scroll-margin-bottom` below).
+  let redoLine: HTMLElement | undefined = $state();
+  $effect(() => {
+    const field = document.activeElement;
+    if (redoLine?.parentElement?.contains(field)) field?.scrollIntoView?.({ block: 'nearest' });
+  });
   // Délai avant la rédaction (pour ajouter du contexte) : compte à rebours et « Rédiger maintenant ».
   let reportAt = $state<number | null>(null);
   let nowMs = $state(Date.now());
@@ -442,25 +449,6 @@
         <Menu icon="share" items={exportItems} title={t('Exporter')} />
       {/if}
     </div>
-
-    <p class="faint small gen">{#if report.edited}<Icon name="pencil" size={12} />{:else if report.provider}<AgentLogo id={report.provider} name={agentName(report.provider)} size={14} />{:else}<Icon name="ask" size={12} />{/if}<span class="ellipsis">{report.edited ? t('Modifié à la main à') : report.provider ? t('Généré par {agent} à', { agent: agentName(report.provider) }) : t('Généré à')} <span class="tnum">{time(report.generated_at)}</span>{report.model && !report.edited ? ` · ${report.model}` : ''}</span></p>
-
-    {#if !m.confidential}
-      <details class="ctxbox">
-        <summary><Icon name="paperclip" size={14} />{t('Contexte, documents et format')}{#if ctxSummary}<span class="faint small">{' — '}{ctxSummary}</span>{/if}</summary>
-        <div class="ctxbody">
-          {#key stopDialog.closed}<ContextEditor meetingId={m.id} onchange={(c) => onContext(c)} />{/key}
-          <p class="lbl-p">{t('Participants')}</p>
-          <ParticipantsEditor meetingId={m.id} onchange={() => (ctxDirty = !!current)} />
-          {#if ctxDirty}
-            <div class="row redo">
-              <p class="small muted grow">{t('Régénérez le compte rendu pour tenir compte de ces changements (l’ancienne version reste consultable).')}</p>
-              <button class="btn sm primary" onclick={async () => { if (await regenerateChecked()) ctxDirty = false; }} disabled={!!busy || m.status === 'live'}><Icon name="refresh" size={14} />{t('Régénérer')}</button>
-            </div>
-          {/if}
-        </div>
-      </details>
-    {/if}
 
     {#if report.correlation_stale && !busy}
       <div class="quota row" role="status" data-correlation-stale>
@@ -655,6 +643,26 @@
         {/each}
       </section>
     {/if}
+    <!-- About the making of the summary rather than what it says: after it (#1252). What the user
+         must act on stays above. -->
+    <p class="faint small gen">{#if report.edited}<Icon name="pencil" size={12} />{:else if report.provider}<AgentLogo id={report.provider} name={agentName(report.provider)} size={14} />{:else}<Icon name="ask" size={12} />{/if}<span class="ellipsis">{report.edited ? t('Modifié à la main à') : report.provider ? t('Généré par {agent} à', { agent: agentName(report.provider) }) : t('Généré à')} <span class="tnum">{time(report.generated_at)}</span>{report.model && !report.edited ? ` · ${report.model}` : ''}</span></p>
+
+    {#if !m.confidential}
+      <details class="ctxbox">
+        <summary><Icon name="paperclip" size={14} />{t('Contexte, documents et format')}{#if ctxSummary}<span class="faint small">{' — '}{ctxSummary}</span>{/if}</summary>
+        <div class="ctxbody">
+          {#key stopDialog.closed}<ContextEditor meetingId={m.id} onchange={(c) => onContext(c)} />{/key}
+          <p class="lbl-p">{t('Participants')}</p>
+          <ParticipantsEditor meetingId={m.id} onchange={() => (ctxDirty = !!current)} />
+          {#if ctxDirty}
+            <div class="row redo" bind:this={redoLine}>
+              <p class="small muted grow">{t('Régénérez le compte rendu pour tenir compte de ces changements (l’ancienne version reste consultable).')}</p>
+              <button class="btn sm primary" onclick={async () => { if (await regenerateChecked()) ctxDirty = false; }} disabled={!!busy || m.status === 'live'}><Icon name="refresh" size={14} />{t('Régénérer')}</button>
+            </div>
+          {/if}
+        </div>
+      </details>
+    {/if}
   {:else}
     <div class="empty">
       <Icon name="note" size={24} stroke={1.5} />
@@ -725,7 +733,7 @@
     font-size: var(--fs-ui);
   }
   .ver { width: auto; height: 28px; font-size: var(--fs-meta); max-width: min(260px, 100%); font-weight: 500; }
-  .gen { display: flex; align-items: center; gap: 6px; margin: -8px 0 18px; }
+  .gen { display: flex; align-items: center; gap: 6px; margin: 20px 0 12px; }
   .old { display: inline-flex; height: 20px; align-items: center; padding: 0 8px; margin-left: 4px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn-text); font-weight: 500; font-size: var(--fs-micro); }
   .quota { gap: 8px; align-items: center; padding: 10px 12px; margin: -6px 0 18px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn-text); }
   .quota { flex-wrap: wrap; }
@@ -840,12 +848,19 @@
   .editor .hint { margin: 10px 0 0; }
   .chg { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
   .chg .rc-ic { color: var(--warn); background: var(--warn-soft); }
-  .ctxbox { margin: -6px 0 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .ctxbox { margin: 0 0 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .ctxbox summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; font-weight: 600; font-size: var(--fs-ui); color: var(--text-2); list-style: none; }
   .ctxbox summary::-webkit-details-marker { display: none; }
   .ctxbox[open] summary { border-bottom: 1px solid var(--line); }
   .ctxbody { padding: 14px; }
-  .redo { margin-top: 12px; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); }
+  /* The box is after the summary and taller than a small window: the line that says the summary no
+     longer matches stays at the bottom of the screen while the box is on it (#1252). */
+  .redo { position: sticky; bottom: 8px; margin-top: 12px; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface); }
+  /* In a narrow panel the button goes under the text, which keeps the whole width. */
+  .redo { flex-wrap: wrap; }
+  .redo p { flex-basis: 180px; margin: 0; }
+  /* A field reached with the keyboard is not scrolled into view under that line. */
+  .ctxbody:has(.redo) :global(:is(input, select, textarea, button)) { scroll-margin-bottom: 170px; }
   .ctxempty { margin-top: 28px; }
   .lbl-p { font-weight: 600; font-size: var(--fs-ui); margin: 14px 0 8px; }
   .ctxempty .hint { margin: -4px 0 10px; }
