@@ -204,7 +204,7 @@ there is one). When many files disappear at once (more than 20 and more than a f
 drive unplugged, a `git checkout`), syncing pauses and trashes nothing until you choose "Resume"
 (files written again from the notes) or "Move to Trash" (their notes). When the folder is missing (a
 drive not mounted), syncing pauses too and resumes by itself once it is back. The tree marks synced
-rows with their state, and Settings → Synced folders lists every link with "Unlink" (notes and files
+rows with their state, and Settings → Sync lists every link with "Unlink" (notes and files
 both stay). Each file gets a `khairan_id` line in its front matter, its other properties kept as
 written; hidden files, and files of other kinds that Khairan did not write, are never changed.
 
