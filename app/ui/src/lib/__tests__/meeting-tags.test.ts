@@ -9,6 +9,8 @@ import { toasts } from '../ui.svelte';
 import { cleanTag, matchingTags, sortTags } from '../tags';
 import TagInput from '../components/TagInput.svelte';
 import MeetingTags from '../components/MeetingTags.svelte';
+import BulkTagDialog from '../components/BulkTagDialog.svelte';
+import { meetingDialogs } from '../meetingActions.svelte';
 import Meetings from '../../routes/Meetings.svelte';
 import Search from '../../routes/Search.svelte';
 
@@ -99,6 +101,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const c of components) await unmount(c);
   components = [];
+  meetingDialogs.tagging = null;
   target.remove();
 });
 
@@ -219,6 +222,8 @@ describe('the Meetings list', () => {
   it('adds a tag to every selected meeting', async () => {
     mocks.tagMeetings.mockResolvedValue(2);
     components.push(mount(Meetings, { target }));
+    // The window is the shell's: it also opens from « Récents ».
+    components.push(mount(BulkTagDialog, { target, props: { get request() { return meetingDialogs.tagging; }, set request(r) { meetingDialogs.tagging = r; } } }));
     await settle();
     input('Sélectionner « Revue Nova »').click();
     input('Sélectionner « Atelier Cygne »').click();
@@ -244,6 +249,20 @@ describe('the Meetings list', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="Retirer Recrutement"]')!.click();
     await settle();
     expect(mocks.tagMeetings).toHaveBeenLastCalledWith(expect.anything(), [], ['Recrutement']);
+  });
+});
+
+describe('the tags window of the shell', () => {
+  it('suggests the tags that exist when it opens, not when the app started', async () => {
+    mocks.listTags.mockResolvedValue([]);
+    components.push(mount(BulkTagDialog, { target, props: { get request() { return meetingDialogs.tagging; }, set request(r) { meetingDialogs.tagging = r; } } }));
+    await settle();
+    mocks.listTags.mockResolvedValue([{ tag: 'Budget', meetings: 1, memos: 0 }]);
+    meetingDialogs.tagging = { ids: ['synthetic-a'], tags: [] };
+    await settle();
+    type(input('Étiquettes des réunions sélectionnées : ajouter'), 'bud');
+    await settle();
+    expect(options()).toEqual(['Budget']);
   });
 });
 

@@ -478,7 +478,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   **Right-click** a note to open, select, rename, pin, duplicate, move, attach to a planned meeting or
   delete it, without opening it first. On one of several selected notes, it acts on the whole
   selection. On a folder of the tree or the title of a meeting's extract, it opens the same menu as
-  its `⋯` button.
+  its `⋯` button. **Meetings** (rename, change project, tags, confidentiality, delete) and **projects**
+  (rename, archive, export, delete) have theirs in their lists, with the same rule for a selection,
+  and so do the "Recent" items of the sidebar.
 - **Khairan in your agent**: a skill and the MCP server installed in one click in Claude Code,
   Codex… ("*rewrite yesterday's summary as a client email*", "*what are my open actions?*",
   "*where does project Cygne stand?*", "*stick to project Cygne*").

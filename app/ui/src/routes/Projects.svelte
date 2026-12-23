@@ -3,7 +3,9 @@
   import { onMount, untrack } from 'svelte';
   import { router, href, navigate } from '../lib/router.svelte';
   import { api, onEvent } from '../lib/api';
-  import type { ProjectSuggestion } from '../lib/types';
+  import type { ProjectSuggestion, ProjectSummary } from '../lib/types';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
+  import { projectMenu } from '../lib/projectActions';
   import SuggestionDialog from '../lib/components/SuggestionDialog.svelte';
   import { projects, loadProjects } from '../lib/projects.svelte';
   import { relDay, upcomingDay } from '../lib/format';
@@ -33,11 +35,27 @@
   function askDelete() {
     bulk = { kind: 'projects', ids: [...selection.ids], names: selectedNames() };
   }
+  /** Right-click on a row: the project's actions, or those of the whole selection when it is one of several checked. */
+  function openRowContext(e: MouseEvent, p: ProjectSummary) {
+    const n = selection.size;
+    if (n > 1 && selection.has(p.id)) {
+      openContextMenu(e, tn(n, '{n} projet sélectionné', '{n} projets sélectionnés'), [
+        { label: t('Partager…'), icon: 'share', action: askShare },
+        { label: tn(n, 'Supprimer {n} projet…', 'Supprimer {n} projets…'), icon: 'trash', action: askDelete, separatorBefore: true, danger: true },
+        { label: t('Annuler la sélection'), icon: 'x', action: selection.clear, separatorBefore: true },
+      ]);
+      return;
+    }
+    const select = { selected: selection.has(p.id), toggle: () => selection.toggle(p.id, !selection.has(p.id)) };
+    const ondelete = () => void (bulk = { kind: 'projects', ids: [p.id], names: { [String(p.id)]: p.name } });
+    openContextMenu(e, t('Actions sur « {name} »', { name: p.name }), projectMenu(p, { select, ondelete }));
+  }
   function askShare() {
     askShareSelection({ projectIds: [...selection.ids] }, selectedNames());
   }
   async function deleted(ids: (string | number)[]) {
-    selection.clear();
+    // Not after a right-click on a project outside the selection.
+    if (ids.some((x) => selection.has(Number(x)))) selection.clear();
     if (selected !== null && ids.includes(selected)) navigate('/projects');
     await loadProjects();
   }
@@ -187,7 +205,7 @@
             onchange={(e) => selection.toggle(p.id, e.currentTarget.checked)}
             aria-label={t('Sélectionner « {title} »', { title: p.name })}
           />
-          <a class="pitem" class:sel={selected === p.id} href={href(`/projects/${p.id}`)} aria-current={selected === p.id ? 'true' : undefined}>
+          <a class="pitem" class:sel={selected === p.id} href={href(`/projects/${p.id}`)} aria-current={selected === p.id ? 'true' : undefined} oncontextmenu={(e) => openRowContext(e, p)}>
             <div class="row top">
               <span class="title grow ellipsis">{p.name}</span>
               {#if p.last_meeting_at}<span class="when" title={t('Dernière réunion')}><span class="sr-only">{t('Dernière réunion :')}</span> {relDay(p.last_meeting_at)}</span>{/if}

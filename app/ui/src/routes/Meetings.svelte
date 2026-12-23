@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, href } from '../lib/router.svelte';
-  import type { MeetingFilter, MeetingSummary, TagCount, Upcoming } from '../lib/types';
+  import type { Meeting, MeetingFilter, MeetingSummary, TagCount, Upcoming } from '../lib/types';
   import { navigate } from '../lib/router.svelte';
   import PlanDialog from '../lib/components/PlanDialog.svelte';
   import { cleanSnippet, debounce, duration, highlight, isoDate, time, upcomingDay } from '../lib/format';
@@ -22,7 +22,8 @@
   import { createSelection, escapeClears } from '../lib/selection.svelte';
   import SelectionBar from '../lib/components/SelectionBar.svelte';
   import BulkDeleteDialog, { type BulkDeleteRequest } from '../lib/components/BulkDeleteDialog.svelte';
-  import BulkTagDialog, { type BulkTagRequest } from '../lib/components/BulkTagDialog.svelte';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
+  import { changeMeetingsProject, meetingDialogs, meetingMenu } from '../lib/meetingActions.svelte';
   import { meetingTags, tagKey } from '../lib/tags';
   import { readCollapsed, writeCollapsed } from '../lib/sidebar';
 
@@ -184,11 +185,11 @@
   // Planned meetings and calendar events in one list by start time; only the first few are shown
   // until « Voir les autres », so the past meetings stay in sight.
   type UpcomingItem = { key: string; at: string; title: string } & (
-    | { kind: 'planned'; id: string }
+    | { kind: 'planned'; id: string; meeting: Meeting }
     | { kind: 'event'; event: (typeof freeEvents)[number] }
   );
   const upcomingItems = $derived.by((): UpcomingItem[] => {
-    const planned: UpcomingItem[] = (upcoming?.planned ?? []).map((p) => ({ key: `m:${p.id}`, at: p.started_at, title: p.title ?? t('Réunion sans titre'), kind: 'planned', id: p.id }));
+    const planned: UpcomingItem[] = (upcoming?.planned ?? []).map((p) => ({ key: `m:${p.id}`, at: p.started_at, title: p.title ?? t('Réunion sans titre'), kind: 'planned', id: p.id, meeting: p }));
     const events: UpcomingItem[] = freeEvents.map((e) => ({ key: `e:${e.id}`, at: e.start, title: e.title || t('Sans titre'), kind: 'event', event: e }));
     return [...planned, ...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   });
@@ -286,14 +287,29 @@
   function askShare() {
     askShareSelection({ meetingIds: [...selection.ids] }, selectedNames());
   }
-  let tagging = $state<BulkTagRequest | null>(null);
   function askTags() {
     const tags: string[] = [];
     for (const m of list) {
       if (!selection.has(m.id)) continue;
       for (const x of m.tags ?? []) if (!tags.some((y) => tagKey(y) === tagKey(x))) tags.push(x);
     }
-    tagging = { ids: [...selection.ids], tags };
+    meetingDialogs.tagging = { ids: [...selection.ids], tags };
+  }
+  /** Right-click on a row: the meeting's actions, or those of the whole selection when it is one of several checked. */
+  function openRowContext(e: MouseEvent, m: Meeting) {
+    const n = selection.size;
+    if (n > 1 && selection.has(m.id)) {
+      openContextMenu(e, tn(n, '{n} réunion sélectionnée', '{n} réunions sélectionnées'), [
+        { label: t('Changer de projet…'), icon: 'project', action: () => void changeMeetingsProject(list.filter((x) => selection.has(x.id))) },
+        { label: t('Étiquettes…'), icon: 'tag', action: askTags },
+        { label: t('Partager…'), icon: 'share', action: askShare },
+        { label: tn(n, 'Supprimer {n} réunion…', 'Supprimer {n} réunions…'), icon: 'trash', action: askDelete, separatorBefore: true, danger: true },
+        { label: t('Annuler la sélection'), icon: 'x', action: selection.clear, separatorBefore: true },
+      ]);
+      return;
+    }
+    const select = { selected: selection.has(m.id), toggle: () => selection.toggle(m.id, !selection.has(m.id)) };
+    openContextMenu(e, t('Actions sur « {name} »', { name: m.title ?? t('Réunion sans titre') }), meetingMenu(m, { select }));
   }
   function deleted(ids: (string | number)[]) {
     selection.clear();
@@ -436,7 +452,7 @@
             <div class="uplist" id="upcoming-list">
               {#each upcomingRows as u (u.key)}
                 {#if u.kind === 'planned'}
-                  <a class="mitem up planned" class:sel={selected === u.id} href={href(`/meetings/${u.id}`)}>
+                  <a class="mitem up planned" class:sel={selected === u.id} href={href(`/meetings/${u.id}`)} oncontextmenu={(e) => openRowContext(e, u.meeting)}>
                     <span class="title grow ellipsis">{u.title}</span>
                     <span class="when">{upcomingDay(u.at)} {time(u.at)}</span>
                     {#if withNotes.has(u.id)}<span class="faint" title={t('Notes')}><Icon name="notes" size={12} /><span class="sr-only">{t('Notes')}</span></span>{/if}
@@ -479,7 +495,7 @@
                 aria-label={t('Sélectionner « {title} »', { title: m.title ?? t('Réunion sans titre') })}
               />
             {/if}
-            <a class="mitem" class:sel={selected === m.id} href={href(`/meetings/${m.id}`)} aria-current={selected === m.id ? 'true' : undefined}>
+            <a class="mitem" class:sel={selected === m.id} href={href(`/meetings/${m.id}`)} aria-current={selected === m.id ? 'true' : undefined} oncontextmenu={(e) => openRowContext(e, m)}>
               <div class="row top">
                 <span class="title grow ellipsis">{m.title ?? t('Réunion sans titre')}</span>
                 {#if m.status === 'live'}<span class="badge live"><span class="dot live" style="width:6px;height:6px"></span>{t('Direct')}</span>
@@ -512,7 +528,6 @@
 
   <PlanDialog bind:open={planOpen} />
   <BulkDeleteDialog bind:request={bulk} ondone={deleted} />
-  <BulkTagDialog bind:request={tagging} />
 
   <section class="detailpane" aria-label={t('Détail de la réunion')}>
     {#if selected}

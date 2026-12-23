@@ -20,6 +20,7 @@
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
   import Markdown from '../lib/components/Markdown.svelte';
+  import { exportProjectMarkdown, setArchived } from '../lib/projectActions';
   import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import ProjectBrief from '../lib/components/ProjectBrief.svelte';
   import ExtractList from '../lib/components/ExtractList.svelte';
@@ -605,16 +606,9 @@
   }
 
   async function toggleArchived() {
-    if (!project) return;
-    const on = !project.archived;
-    try {
-      await api.setProjectArchived(id, on);
-      await load();
-      await loadProjects();
-      toast(on ? t('Projet archivé : ses réunions le gardent, il n’est plus proposé.') : t('Projet désarchivé.'));
-    } catch (e) {
-      toastError(e);
-    }
+    if (!project || !(await setArchived(project, !project.archived))) return;
+    await load();
+    await loadProjects();
   }
 
   async function remove(withMeetings: boolean) {
@@ -695,26 +689,15 @@
     }
   }
 
-  async function exportMarkdown() {
-    if (!project) return;
-    try {
-      const md = await api.exportProjectMarkdown(id);
-      const file = `${slug(project.name, t('projet'))}.md`;
-      downloadText(file, md, 'text/markdown');
-    } catch (e) {
-      toastError(e);
-    }
-  }
-
   const menuItems: MenuItem[] = $derived([
     { label: t('Renommer'), icon: 'pencil', action: rename },
     { label: project?.archived ? t('Désarchiver') : t('Archiver'), icon: 'download', action: toggleArchived },
-    { label: t('Exporter en Markdown'), icon: 'download', action: exportMarkdown },
+    { label: t('Exporter en Markdown'), icon: 'download', action: () => (project ? exportProjectMarkdown(project) : undefined) },
     ...(mergeTargets.length ? [{ label: t('Fusionner dans un autre projet…'), icon: 'swap', action: () => { mergeInto = ''; } }] : []),
     { label: t('Exporter comme modèle'), icon: 'share', action: exportTemplate },
     ...(project ? [projectShareItem(project)] : []),
-    { label: t('Supprimer le projet'), icon: 'trash', action: () => remove(false), separatorBefore: true },
-    { label: t('Supprimer le projet et ses réunions…'), icon: 'trash', action: () => remove(true) },
+    { label: t('Supprimer le projet'), icon: 'trash', action: () => remove(false), separatorBefore: true, danger: true },
+    { label: t('Supprimer le projet et ses réunions…'), icon: 'trash', action: () => remove(true), danger: true },
   ]);
 
   async function startHere() {

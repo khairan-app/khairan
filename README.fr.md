@@ -534,7 +534,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
   **Clic droit** sur une note : l'ouvrir, la sélectionner, la renommer, l'épingler, la dupliquer, la
   déplacer, l'associer à une réunion prévue ou la supprimer, sans l'ouvrir d'abord. Sur une note
   d'une sélection, il agit sur toute la sélection. Sur un dossier de l'arbre ou le titre d'un extrait
-  de réunion, il ouvre le même menu que son bouton `⋯`.
+  de réunion, il ouvre le même menu que son bouton `⋯`. Les **réunions** (renommer, changer de projet,
+  étiquettes, confidentialité, supprimer) et les **projets** (renommer, archiver, exporter, supprimer)
+  ont le leur dans leur liste, avec les mêmes règles pour une sélection, et les éléments de
+  « Récents » dans la barre latérale aussi.
 - **Khairan dans votre agent** : un skill et le serveur MCP installés en un clic dans Claude
   Code, Codex… (« *refais le compte rendu d'hier au format client* », « *quelles sont mes
   actions ouvertes ?* », « *où en est le projet Cygne ?* », « *reste sur le projet Cygne* »).
