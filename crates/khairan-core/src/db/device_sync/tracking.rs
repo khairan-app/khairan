@@ -18,7 +18,7 @@ fn mark(kind: &str, id: &str) -> String {
 }
 
 /// The object `OLD.id` is gone: cut from its row at once, whose id may be given again (a meeting's
-/// is). Its deletion is told later (`capture::bury_gone`).
+/// is). Its deletion is told later (`capture::take_deletion`).
 fn cut(kind: &str) -> String {
     format!(
         "UPDATE sync_objects SET here = 0, gone = 1 WHERE kind = '{kind}' AND local_id = CAST(OLD.id AS TEXT) AND here = 1; \
@@ -74,8 +74,13 @@ pub(super) fn is_on(c: &Connection) -> rusqlite::Result<bool> {
     c.query_row("SELECT EXISTS (SELECT 1 FROM sync_state)", [], |r| r.get(0))
 }
 
+/// How many statements a connection keeps ready while the sync is on: writing what another device
+/// sends takes some thirty of them for each object, and rusqlite keeps 16 unless told.
+const STATEMENTS: usize = 128;
+
 /// Creates the triggers on the connection `c`.
 pub(super) fn start(c: &Connection) -> rusqlite::Result<()> {
+    c.set_prepared_statement_cache_capacity(STATEMENTS);
     let sql: String = triggers()
         .iter()
         .map(|(name, when, does)| format!("CREATE TEMP TRIGGER IF NOT EXISTS steno_sync_{name} {when} BEGIN {does}END;\n"))

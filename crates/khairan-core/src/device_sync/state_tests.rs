@@ -1,24 +1,8 @@
+use super::super::memory::Dice;
 use super::super::wire::FieldValue;
 use super::*;
 use serde_json::json;
 use std::collections::HashMap;
-
-/// A repeatable source of choices (SplitMix64).
-struct Dice(u64);
-
-impl Dice {
-    fn below(&mut self, n: u64) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        (z ^ (z >> 31)) % n
-    }
-
-    fn one_in(&mut self, n: u64) -> bool {
-        self.below(n) == 0
-    }
-}
 
 fn device(n: u64) -> DeviceId {
     if n == 0 { DeviceId::BEFORE } else { DeviceId::parse(&format!("{n:08x}")).unwrap() }
@@ -357,4 +341,66 @@ fn an_object_given_again_survives_its_deletion() {
     assert!(!mine.is_dead());
     let want = gone.wants(&mine.header(Kind::Note, "u", |_| true)).unwrap();
     assert_eq!(want.p, [BODY, "title"]);
+}
+
+/// What the tables hold: the note's values, by path.
+fn reading(values: &[(&str, Value)]) -> Reading {
+    Reading { values: values.iter().map(|(p, v)| ((*p).to_string(), Digest::of(v))).collect(), ..Default::default() }
+}
+
+#[test]
+fn what_the_tables_hold_is_a_change_when_it_is_neither_the_value_nor_what_stands_for_it() {
+    let mut mine = ObjectState::default();
+    let first = reading(&[("title", json!("Cygne")), (BODY, json!("text"))]);
+    assert!(mine.notice(Kind::Note, &first, |_| at(5, 1)));
+    assert!(!mine.notice(Kind::Note, &first, |_| at(6, 1)));
+    assert_eq!(mine.f["title"].s, at(5, 1));
+    // A title taken away, a tag given.
+    assert!(mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("tags/x", json!("x"))]), |_| at(7, 1)));
+    assert!(mine.f["title"].h.is_none());
+    assert_eq!([mine.f["title"].s, mine.f["tags/x"].s, mine.f[BODY].s], [at(7, 1), at(7, 1), at(5, 1)]);
+
+    // Received, and shown some other way: reading that is no change, until it is changed.
+    mine.absorb(&object(None, [("title", value(at(8, 2), json!("Hublot")))]));
+    let shown = reading(&[("title", json!("Hublot (2)")), (BODY, json!("text")), ("tags/x", json!("x"))]);
+    assert!(!mine.settle(&shown, |path| (path == "title").then(|| json!("Hublot"))));
+    assert!(mine.is_pending() && !mine.notice(Kind::Note, &shown, |_| at(9, 1)));
+    assert_eq!((&mine.f["title"].h, &mine.f["title"].v), (&Digest::of(&json!("Hublot")), &Some(json!("Hublot"))));
+    let free = reading(&[("title", json!("Hublot")), (BODY, json!("text")), ("tags/x", json!("x"))]);
+    assert!(!mine.notice(Kind::Note, &free, |_| at(9, 1)) && !mine.is_pending());
+    assert!(
+        mine.notice(Kind::Note, &reading(&[("title", json!("Brindille")), (BODY, json!("text")), ("tags/x", json!("x"))]), |_| at(10, 1))
+    );
+    assert_eq!((mine.f["title"].s, mine.is_pending()), (at(10, 1), false));
+
+    // The write changed something nobody asked for: a change of this device's.
+    assert!(mine.settle(&reading(&[("title", json!("Brindille")), (BODY, json!("text")), (SECRET, json!(true))]), |_| None));
+}
+
+#[test]
+fn what_may_not_leave_is_never_told_and_its_absence_is_no_deletion() {
+    let mut mine = ObjectState::default();
+    let apart = |paths: &[&str]| Reading { apart: paths.iter().map(|p| (*p).to_string()).collect(), ..reading(&[(BODY, json!("text"))]) };
+    mine.notice(Kind::Note, &apart(&["files/a"]), |_| at(5, 1));
+    assert!(!mine.f.contains_key("files/a"));
+    // Told once, then withheld: kept apart, not taken away from the others.
+    mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("files/a", json!({"name": "a"}))]), |_| at(6, 1));
+    assert!(!mine.notice(Kind::Note, &apart(&["files/a"]), |_| at(7, 1)));
+    assert!(mine.f["files/a"].x && !mine.f["files/a"].h.is_none());
+    assert!(!mine.header(Kind::Note, "u", |_| true).f.contains_key("files/a"));
+    assert!(mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("files/a", json!({"name": "a"}))]), |_| at(8, 1)));
+    assert_eq!((mine.f["files/a"].x, mine.f["files/a"].s), (false, at(6, 1)));
+}
+
+#[test]
+fn a_value_held_is_the_groups_while_the_tables_keep_theirs() {
+    let mut mine = ObjectState::default();
+    mine.hold("keep_days", at(5, 0), &json!(30), Digest::of(&json!(7)));
+    assert_eq!((&mine.f["keep_days"].h, &mine.f["keep_days"].l), (&Digest::of(&json!(30)), &Some(Digest::of(&json!(7)))));
+    assert!(!mine.notice(Kind::Project, &reading(&[("keep_days", json!(7))]), |_| at(6, 1)));
+    // The same on both sides: nothing to hold.
+    mine.hold("keep_days", at(5, 0), &json!(7), Digest::of(&json!(7)));
+    assert!(!mine.is_pending());
+    mine.hold("keep_days", at(5, 0), &Value::Null, Digest::of(&json!(7)));
+    assert!(mine.f["keep_days"].h.is_none() && mine.is_pending() && mine.f["keep_days"].v.is_none());
 }

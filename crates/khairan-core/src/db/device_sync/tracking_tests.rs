@@ -48,28 +48,28 @@ fn every_write_of_an_object_marks_it() {
         let db = &db;
         move || ignore(db.update_memo(n, &c).unwrap())
     };
-    assert_eq!(marks(&db, |_| change(MemoChange { title: Some("Budget 2026"), ..Default::default() })()), [me.clone()]);
-    assert_eq!(marks(&db, |_| change(MemoChange { body: Some("Deux lignes\nen tout"), ..Default::default() })()), [me.clone()]);
-    assert_eq!(marks(&db, |_| change(MemoChange { folder_id: Some(Some(f)), ..Default::default() })()), [me.clone()]);
-    assert_eq!(marks(&db, |_| change(MemoChange { confidential: Some(true), ..Default::default() })()), [me.clone()]);
-    assert_eq!(marks(&db, |db| ignore(db.set_memo_tags(n, &["à relire".into()]).unwrap())), [me.clone()]);
-    assert_eq!(marks(&db, |db| ignore(db.set_memo_pinned(n, true).unwrap())), [me.clone()]);
+    assert_eq!(marks(&db, |_| change(MemoChange { title: Some("Budget 2026"), ..Default::default() })()), [me.as_str()]);
+    assert_eq!(marks(&db, |_| change(MemoChange { body: Some("Deux lignes\nen tout"), ..Default::default() })()), [me.as_str()]);
+    assert_eq!(marks(&db, |_| change(MemoChange { folder_id: Some(Some(f)), ..Default::default() })()), [me.as_str()]);
+    assert_eq!(marks(&db, |_| change(MemoChange { confidential: Some(true), ..Default::default() })()), [me.as_str()]);
+    assert_eq!(marks(&db, |db| ignore(db.set_memo_tags(n, &["à relire".into()]).unwrap())), [me.as_str()]);
+    assert_eq!(marks(&db, |db| ignore(db.set_memo_pinned(n, true).unwrap())), [me.as_str()]);
     let file = std::cell::Cell::new(0);
-    assert_eq!(marks(&db, |db| file.set(attach(db, n, "plan.png", "aa"))), [me.clone()]);
-    assert_eq!(marks(&db, |db| ignore(db.delete_memo_file(file.get()).unwrap())), [me.clone()]);
-    assert_eq!(marks(&db, |db| ignore(db.trash_memo(n).unwrap())), [me.clone()]);
-    assert_eq!(marks(&db, |db| ignore(db.restore_memo(n).unwrap())), [me.clone()]);
+    assert_eq!(marks(&db, |db| file.set(attach(db, n, "plan.png", "aa"))), [me.as_str()]);
+    assert_eq!(marks(&db, |db| ignore(db.delete_memo_file(file.get()).unwrap())), [me.as_str()]);
+    assert_eq!(marks(&db, |db| ignore(db.trash_memo(n).unwrap())), [me.as_str()]);
+    assert_eq!(marks(&db, |db| ignore(db.restore_memo(n).unwrap())), [me.as_str()]);
 
-    assert_eq!(marks(&db, |db| ignore(db.rename_memo_folder(f, "Romans").unwrap())), [folder.clone()]);
-    assert_eq!(marks(&db, |db| db.update_project(p, "Hublot", Some("Un contexte"), None, None).unwrap()), [project.clone()]);
-    assert_eq!(marks(&db, |db| db.set_project_archived(p, true).unwrap()), [project.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.rename_memo_folder(f, "Romans").unwrap())), [folder.as_str()]);
+    assert_eq!(marks(&db, |db| db.update_project(p, "Hublot", Some("Un contexte"), None, None).unwrap()), [project.as_str()]);
+    assert_eq!(marks(&db, |db| db.set_project_archived(p, true).unwrap()), [project.as_str()]);
     let doc = std::cell::Cell::new(0);
-    assert_eq!(marks(&db, |db| doc.set(db.add_project_file(p, "plan.md", "md", 4, "Plan", false).unwrap())), [project.clone()]);
-    assert_eq!(marks(&db, |db| ignore(db.delete_project_file(doc.get()).unwrap())), [project.clone()]);
-    assert_eq!(marks(&db, |db| db.save_project_status(p, "Tout va bien", None).unwrap()), [project.clone()]);
+    assert_eq!(marks(&db, |db| doc.set(db.add_project_file(p, "plan.md", "md", 4, "Plan", false).unwrap())), [project.as_str()]);
+    assert_eq!(marks(&db, |db| ignore(db.delete_project_file(doc.get()).unwrap())), [project.as_str()]);
+    assert_eq!(marks(&db, |db| db.save_project_status(p, "Tout va bien", None).unwrap()), [project.as_str()]);
     // A lock says something of what is in the project too.
     let secret = ProjectSettings { confidential: true, ..Default::default() };
-    assert_eq!(marks(&db, |db| ignore(db.set_project_settings(p, &secret).unwrap())), [folder, project.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.set_project_settings(p, &secret).unwrap())), [folder, project]);
     assert_eq!(marks(&db, |db| run(db, "UPDATE sync_devices SET name='Bureau'", &[])), ["device 00000001"]);
 }
 

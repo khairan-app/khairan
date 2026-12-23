@@ -66,6 +66,38 @@ pub(super) fn shas_of_memo(c: &Connection, memo_id: i64) -> rusqlite::Result<Vec
     rows.collect()
 }
 
+/// Gives the note `copy` the attachments of the note `src`, in the order they were added: each one is a
+/// new row, added at `now`, that names the same stored content. Returns the copies' ids by the
+/// original ones.
+pub(super) fn copy_files(t: &Connection, src: i64, copy: i64, now: &str) -> rusqlite::Result<HashMap<i64, i64>> {
+    let old: Vec<i64> = t
+        .prepare_cached("SELECT id FROM memo_files WHERE memo_id=?1 ORDER BY id")?
+        .query_map([src], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut ids = HashMap::new();
+    let mut insert = t.prepare_cached(
+        "INSERT INTO memo_files (memo_id, name, mime, size, sha256, text, truncated, added_at) \
+         SELECT ?1, name, mime, size, sha256, text, truncated, ?3 FROM memo_files WHERE id=?2",
+    )?;
+    for file in old {
+        insert.execute(params![copy, file, now])?;
+        ids.insert(file, t.last_insert_rowid());
+    }
+    Ok(ids)
+}
+
+/// `body`, the text of a note whose attachments were copied (`copies`, by original id): its
+/// `steno:file/<id>` references mean the copies.
+pub(super) fn with_copied_files(body: String, copies: &HashMap<i64, i64>) -> String {
+    if copies.is_empty() {
+        return body;
+    }
+    crate::inbound::links::rewrite_file_references(&body, |r| match copies.get(&r.link) {
+        Some(new) => format!("{}[{}](steno:file/{new})", if r.embed { "!" } else { "" }, &body[r.label_span.clone()]),
+        None => body[r.span.clone()].to_string(),
+    })
+}
+
 impl Db {
     /// Writes the row of a new attachment of note `memo_id`, in one transaction with `place`, which
     /// puts its file in `files/` first: the file is never there without its row for another

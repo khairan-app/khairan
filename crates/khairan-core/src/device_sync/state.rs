@@ -55,6 +55,26 @@ impl Kind {
             .unwrap_or(Kind::Unknown)
     }
 
+    /// Whether this version knows what the value at `path` is. Another one is a later version's: neither
+    /// asked for nor kept.
+    pub(crate) fn knows(self, path: &str) -> bool {
+        let member = |prefixes: &[&str]| prefixes.iter().any(|p| path.strip_prefix(p).is_some_and(|key| !key.is_empty()));
+        match self {
+            Kind::Device => matches!(path, "name" | "type" | "key" | "addresses" | "port" | "added" | "removed" | "mirrors"),
+            Kind::Project => {
+                matches!(path, "name" | CONTEXT | "template" | "language" | "archived" | "created" | "keep_days" | "status" | SECRET)
+                    || member(&["docs/"])
+            }
+            Kind::Folder => matches!(path, "name" | "place" | "position" | "created"),
+            Kind::Note => {
+                matches!(path, "title" | BODY | "place" | "created" | "updated" | "source" | "pinned" | TRASHED | SECRET)
+                    || member(&["tags/", "files/"])
+            }
+            // Meetings come later.
+            Kind::Meeting | Kind::Unknown => false,
+        }
+    }
+
     /// Whether the value at `path` is a text the user typed: it remembers what it was written from, and
     /// two of them neither of which knew the other are both kept.
     pub(crate) fn is_text(self, path: &str) -> bool {
@@ -269,6 +289,17 @@ impl ObjectState {
         other || read.values.keys().any(|path| !self.f.contains_key(path) && !read.apart.contains(path))
     }
 
+    /// The value at `path` is `value`, given at `s`, while the tables go on holding what they do, whose
+    /// digest is `here`.
+    pub(crate) fn hold(&mut self, path: &str, s: Stamp, value: &Value, here: Digest) {
+        let mut f = Field::new(s, Digest::of(value));
+        if f.h != here {
+            f.l = Some(here);
+            f.v = Some(value.clone()).filter(|v| !v.is_null());
+        }
+        self.f.insert(path.to_string(), f);
+    }
+
     /// The values given here at `s`: each path with the digest of its value, and whether the object was
     /// `locked` then.
     pub(crate) fn set_here(&mut self, k: Kind, values: impl IntoIterator<Item = (String, Digest)>, s: Stamp, locked: bool) {
@@ -283,9 +314,10 @@ impl ObjectState {
             let p = stays_private(&path, locked);
             self.f.insert(path, Field { b, p, ..Field::new(s, h) });
         }
-        // With the values given at the same time.
+        // The values given at the same time included, but not its own stamp: of what was there before the
+        // sync, every device gives its own under the same name.
         if thrown_away {
-            let seen = Seen::of(self.f.values().map(|f| f.s));
+            let seen = Seen::of(self.f.iter().filter(|(path, _)| *path != TRASHED).map(|(_, f)| f.s));
             if let Some(f) = self.f.get_mut(TRASHED) {
                 f.b = Some(seen);
             }
@@ -409,6 +441,12 @@ impl ObjectState {
                 mine.seen.join(&d.seen) || later
             }
         }
+    }
+
+    /// Whether `theirs` tells of a deletion this device has not heard of whole.
+    pub(crate) fn lacks_deletion(&self, theirs: &Header) -> bool {
+        let mut mine = ObjectState { d: self.d.clone(), f: BTreeMap::new() };
+        theirs.d.as_ref().is_some_and(|d| mine.join_tombstone(d))
     }
 
     /// What to ask of the device that announces `theirs`: the paths whose value is later there, none

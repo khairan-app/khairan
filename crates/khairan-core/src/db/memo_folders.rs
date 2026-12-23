@@ -38,7 +38,7 @@ pub(super) fn subtree_sql(arg: usize) -> String {
 }
 
 /// The ids of the folder `id` and of all its sub-folders (`id` first).
-fn subtree(c: &Connection, id: i64) -> rusqlite::Result<Vec<i64>> {
+pub(super) fn subtree(c: &Connection, id: i64) -> rusqlite::Result<Vec<i64>> {
     let mut st = c.prepare_cached(&subtree_sql(1))?;
     let rows = st.query_map([id], |r| r.get(0))?;
     rows.collect()
@@ -69,7 +69,7 @@ pub(super) fn check_folder_in(c: &Connection, folder: i64, project: Option<i64>)
 }
 
 /// How deep the folder `id` is: 1 at a root.
-fn depth(c: &Connection, id: i64) -> rusqlite::Result<usize> {
+pub(super) fn depth(c: &Connection, id: i64) -> rusqlite::Result<usize> {
     let n: i64 = c
         .prepare_cached(
             "WITH RECURSIVE up(id) AS (SELECT ?1 UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id \
@@ -80,7 +80,7 @@ fn depth(c: &Connection, id: i64) -> rusqlite::Result<usize> {
 }
 
 /// How many levels the folder `id` and its sub-folders take: 1 for a folder without sub-folders.
-fn height(c: &Connection, id: i64) -> rusqlite::Result<usize> {
+pub(super) fn height(c: &Connection, id: i64) -> rusqlite::Result<usize> {
     let n: i64 = c
         .prepare_cached(
             "WITH RECURSIVE sub(id, level) AS (SELECT ?1, 1 UNION ALL SELECT f.id, sub.level + 1 FROM memo_folders f \
@@ -92,7 +92,12 @@ fn height(c: &Connection, id: i64) -> rusqlite::Result<usize> {
 
 /// The folders directly under `parent` (`None`: at the root of `project`), but `except`, in their
 /// order: ids and names.
-fn siblings(c: &Connection, parent: Option<i64>, project: Option<i64>, except: Option<i64>) -> rusqlite::Result<Vec<(i64, String)>> {
+pub(super) fn siblings(
+    c: &Connection,
+    parent: Option<i64>,
+    project: Option<i64>,
+    except: Option<i64>,
+) -> rusqlite::Result<Vec<(i64, String)>> {
     let mut st = c.prepare_cached(
         "SELECT id, name FROM memo_folders WHERE parent_id IS ?1 AND (?1 IS NOT NULL OR project_id IS ?2) AND id IS NOT ?3 \
          ORDER BY position, id",
@@ -102,7 +107,7 @@ fn siblings(c: &Connection, parent: Option<i64>, project: Option<i64>, except: O
 }
 
 /// Two folder names are the same one, case aside.
-fn same_name(a: &str, b: &str) -> bool {
+pub(super) fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
@@ -508,7 +513,7 @@ impl Db {
 /// Moves the notes of the folders `sub` (trashed ones included) to `project`: their revision goes
 /// up, and a confidential project makes them confidential (their jobs cancelled, what cites them
 /// flagged: `links::spread`).
-fn move_notes(t: &Transaction<'_>, sub: &[i64], project: Option<i64>) -> Result<Withdrawn> {
+pub(super) fn move_notes(t: &Transaction<'_>, sub: &[i64], project: Option<i64>) -> Result<Withdrawn> {
     let sub = serde_json::to_string(sub)?;
     t.prepare_cached("UPDATE memo_folders SET project_id=?2 WHERE id IN (SELECT value FROM json_each(?1))")?
         .execute(rusqlite::params![sub, project])?;

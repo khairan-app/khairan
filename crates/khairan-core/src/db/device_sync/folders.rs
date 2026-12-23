@@ -1,0 +1,224 @@
+//! The folders of notes.
+
+use super::apply::{Values, Work};
+use super::objects::{self, Known};
+use super::snapshot::{Snapshot, instant, text};
+use super::{ids, waits};
+use crate::db::memo_folders::{MAX_FOLDER_DEPTH, depth, height, move_notes, same_name, siblings, subtree};
+use crate::device_sync::state::Kind;
+use crate::device_sync::wire::Object;
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
+/// The folder `id`. It has no lock of its own: under that of its project, nothing of it is told.
+pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot>> {
+    type Row = (Option<i64>, Option<i64>, String, i64, String, bool);
+    let row: Option<Row> = t
+        .prepare_cached(
+            "SELECT f.parent_id, f.project_id, f.name, f.position, f.created_at, coalesce(p.confidential, 0) <> 0 \
+             FROM memo_folders f LEFT JOIN projects p ON p.id = f.project_id WHERE f.id=?1",
+        )?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+        .optional()?;
+    let Some((parent, project, name, position, created, locked)) = row else { return Ok(None) };
+    let mut s = Snapshot::of(&created, locked);
+    s.set("name", text(name));
+    s.set("place", place(t, project, parent)?);
+    s.set("position", Value::from(position));
+    s.set("created", instant(&created));
+    Ok(Some(s))
+}
+
+/// Where something is: in the folder `folder`, else at the root of `project`. The folder alone is named:
+/// its project is its own.
+pub(super) fn place(t: &Connection, project: Option<i64>, folder: Option<i64>) -> rusqlite::Result<Value> {
+    let named = |kind, id: i64| ids::uid_of(t, kind, &id.to_string());
+    Ok(match (folder, project) {
+        (Some(f), _) => named(Kind::Folder, f)?.map_or(Value::Null, |uid| json!({ "in": uid })),
+        (None, Some(p)) => named(Kind::Project, p)?.map_or(Value::Null, |uid| json!({ "project": uid })),
+        (None, None) => Value::Null,
+    })
+}
+
+/// Where a place received is on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Spot {
+    /// In that folder, else at the root of that project (`None`: « No project »).
+    Here { project: Option<i64>, folder: Option<i64> },
+    /// The folder or the project it names is not here yet.
+    Missing,
+    /// It was deleted.
+    Gone,
+}
+
+fn project_of(t: &Connection, folder: i64) -> rusqlite::Result<Option<i64>> {
+    t.prepare_cached("SELECT project_id FROM memo_folders WHERE id=?1")?.query_row([folder], |r| r.get(0))
+}
+
+/// Finds `place` (as [`place`] gives it).
+pub(super) fn find(t: &Connection, place: &Value) -> Result<Spot> {
+    for (key, kind) in [("in", Kind::Folder), ("project", Kind::Project)] {
+        let Some(uid) = place.get(key).and_then(Value::as_str) else { continue };
+        if let Some(id) = ids::local_of(t, kind, uid)?.and_then(|id| id.parse().ok()) {
+            return Ok(match kind {
+                Kind::Folder => Spot::Here { project: project_of(t, id)?, folder: Some(id) },
+                _ => Spot::Here { project: Some(id), folder: None },
+            });
+        }
+        let gone = objects::by_uid(t, kind, uid)?.is_some_and(|k| k.state.is_dead());
+        return Ok(if gone { Spot::Gone } else { Spot::Missing });
+    }
+    Ok(Spot::Here { project: None, folder: None })
+}
+
+/// `known` waits for the folder or the project that `place` names.
+pub(super) fn wait_for(t: &Connection, place: &Value, known: &Known) -> Result<()> {
+    for (key, kind) in [("in", Kind::Folder), ("project", Kind::Project)] {
+        if let Some(uid) = place.get(key).and_then(Value::as_str) {
+            waits::add(t, kind.as_str(), uid, known)?;
+        }
+    }
+    Ok(())
+}
+
+/// The folder of this device, not linked yet, that has the name and the place of the one received.
+pub(super) fn called_the_same(t: &Connection, theirs: &Object) -> Result<Option<i64>> {
+    let value = |path: &str| theirs.f.get(path).map(|f| &f.v);
+    let Some(name) = value("name").and_then(Value::as_str) else { return Ok(None) };
+    let Spot::Here { project, folder } = find(t, value("place").unwrap_or(&Value::Null))? else { return Ok(None) };
+    for (id, _) in siblings(t, folder, project, None)?.into_iter().filter(|(_, n)| same_name(n, name)) {
+        if objects::by_local(t, Kind::Folder, &id.to_string())?.is_none_or(|k| k.state.is_blank()) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+/// Writes `values` to the folder `known`, made now when it is not here, once the one it is in is.
+pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Result<()> {
+    let t = w.t;
+    let spot = values.get("place").map(|place| find(t, place)).transpose()?;
+    if spot == Some(Spot::Missing) {
+        wait_for(t, values.get("place").unwrap_or(&Value::Null), known)?;
+    }
+    let id = match known.number().filter(|_| known.here) {
+        Some(id) => id,
+        None => {
+            let Some(name) = values.text("name").filter(|n| !n.is_empty()) else { return Ok(()) };
+            let (project, parent) = match spot {
+                Some(Spot::Missing) => return Ok(()),
+                Some(Spot::Here { project, folder }) => (project, folder),
+                // What it was in was deleted meanwhile: shown at the root until a device says where it goes.
+                Some(Spot::Gone) | None => (None, None),
+            };
+            t.prepare_cached(
+                "INSERT INTO memo_folders (parent_id, project_id, name, position, created_at, uid) VALUES (?1, ?2, ?3, 0, ?4, ?5)",
+            )?
+            .execute(params![parent, project, name, crate::now_iso(), known.uid])?;
+            let id = t.last_insert_rowid();
+            known.arrived(id.to_string());
+            id
+        }
+    };
+    w.out.folders = true;
+    if let Some(Spot::Here { project, folder }) = spot {
+        move_to(w, known, id, project, folder)?;
+    }
+    if let Some(position) = values.number("position") {
+        t.prepare_cached("UPDATE memo_folders SET position=?2 WHERE id=?1 AND position IS NOT ?2")?
+            .execute(params![id, position.unwrap_or(0)])?;
+    }
+    if let Some(Some(created)) = values.time("created") {
+        t.prepare_cached("UPDATE memo_folders SET created_at=?2 WHERE id=?1 AND created_at IS NOT ?2")?.execute(params![id, created])?;
+    }
+    // Checked against its siblings each time: it may have moved.
+    let shown: String = t.prepare_cached("SELECT name FROM memo_folders WHERE id=?1")?.query_row([id], |r| r.get(0))?;
+    let name = values.text("name").filter(|n| !n.is_empty()).unwrap_or(&shown).to_string();
+    give_name(w, known, id, &name)
+}
+
+/// Moves the folder `id` into `parent`, or to the root of `project`, with everything in it.
+fn move_to(w: &mut Work<'_>, known: &Known, id: i64, project: Option<i64>, parent: Option<i64>) -> Result<()> {
+    let t = w.t;
+    let now: (Option<i64>, Option<i64>) =
+        t.prepare_cached("SELECT project_id, parent_id FROM memo_folders WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    if now == (project, parent) {
+        return Ok(());
+    }
+    let sub = subtree(t, id)?;
+    let (mut project, mut parent) = (project, parent);
+    if let Some(p) = parent.filter(|p| sub.contains(p)) {
+        // Each of the two was moved into the other, on two devices: on all of them, the one with the
+        // greater name goes back to the root.
+        let mut chain = vec![p];
+        while let Some(up) = t
+            .prepare_cached("SELECT parent_id FROM memo_folders WHERE id=?1")?
+            .query_row([chain[chain.len() - 1]], |r| r.get::<_, Option<i64>>(0))?
+            && up != id
+            && !chain.contains(&up)
+        {
+            chain.push(up);
+        }
+        let mut last = (known.uid.clone(), id);
+        for folder in chain {
+            if let Some(uid) = ids::uid_of(t, Kind::Folder, &folder.to_string())? {
+                last = last.max((uid, folder));
+            }
+        }
+        if last.1 == id {
+            (project, parent) = (now.0, None);
+        } else {
+            w.yields(Kind::Folder, &last.0, "place", |t| {
+                t.execute("UPDATE memo_folders SET parent_id=NULL WHERE id=?1", [last.1])?;
+                Ok(())
+            })?;
+        }
+    }
+    let above = parent.map(|p| depth(t, p)).transpose()?.unwrap_or(0);
+    if above + height(t, id)? > MAX_FOLDER_DEPTH {
+        parent = None;
+    }
+    t.prepare_cached("UPDATE memo_folders SET parent_id=?2 WHERE id=?1")?.execute(params![id, parent])?;
+    if project != now.0 {
+        w.out.withdrawn.push(move_notes(t, &sub, project)?);
+        w.out.notes.extend(notes_in(t, &sub)?);
+    }
+    Ok(())
+}
+
+fn notes_in(t: &Connection, folders: &[i64]) -> Result<Vec<i64>> {
+    let mut st = t.prepare_cached("SELECT id FROM memos WHERE folder_id IN (SELECT value FROM json_each(?1))")?;
+    let rows = st.query_map([serde_json::to_string(folders)?], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Shows the folder `id` as `name`. Of two folders of the group called the same at the same place, the one
+/// with the greater name (uid) is shown with a number, on every device, until the other one leaves it.
+fn give_name(w: &mut Work<'_>, known: &Known, id: i64, name: &str) -> Result<()> {
+    let t = w.t;
+    let (project, parent): (Option<i64>, Option<i64>) =
+        t.prepare_cached("SELECT project_id, parent_id FROM memo_folders WHERE id=?1")?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let others = siblings(t, parent, project, Some(id))?;
+    let free = || -> String {
+        let taken = |n: &str| others.iter().any(|(_, other)| same_name(other, n));
+        (2_u32..).map(|n| format!("{name} ({n})")).find(|n| !taken(n)).unwrap_or_default()
+    };
+    let mut mine = name.to_string();
+    if let Some((other, _)) = others.iter().find(|(_, n)| same_name(n, name)) {
+        let theirs = objects::by_local(t, Kind::Folder, &other.to_string())?;
+        match theirs.filter(|k| k.uid > known.uid && !k.state.is_blank()) {
+            Some(k) => {
+                let numbered = free();
+                w.yields(Kind::Folder, &k.uid, "name", |t| rename(t, *other, &numbered))?;
+            }
+            None => mine = free(),
+        }
+    }
+    Ok(rename(t, id, &mine)?)
+}
+
+fn rename(t: &Connection, id: i64, name: &str) -> rusqlite::Result<()> {
+    t.prepare_cached("UPDATE memo_folders SET name=?2 WHERE id=?1 AND name IS NOT ?2")?.execute(params![id, name])?;
+    Ok(())
+}

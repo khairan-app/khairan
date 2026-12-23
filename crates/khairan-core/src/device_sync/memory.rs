@@ -11,6 +11,29 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
+/// A repeatable source of choices (SplitMix64).
+pub(crate) struct Dice(pub u64);
+
+impl Dice {
+    pub(crate) fn below(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % n
+    }
+
+    pub(crate) fn one_in(&mut self, n: u64) -> bool {
+        self.below(n) == 0
+    }
+
+    /// One of `all`, `None` when there is none.
+    pub(crate) fn pick<T: Copy>(&mut self, all: &[T]) -> Option<T> {
+        let n = u64::try_from(all.len()).ok().filter(|&n| n > 0)?;
+        all.get(usize::try_from(self.below(n)).ok()?).copied()
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 struct Held {
     state: ObjectState,
@@ -222,7 +245,7 @@ impl Engine for Memory {
 
     fn store_file(&self, sha: &str, content: &[u8]) -> Result<()> {
         if sha256(content) != sha {
-            bail!("not the content asked for");
+            bail!("le contenu reçu n'est pas celui demandé");
         }
         self.add_file(content);
         Ok(())

@@ -1,0 +1,213 @@
+//! What the other devices deleted, once all one of them had was read: it goes, unless that is a lot. The
+//! user is then asked first: a device emptied by mistake does not empty the others.
+
+use super::apply::{Applied, Work};
+use super::objects::{Counters, Mode};
+use super::{OFF, files, ids};
+use crate::db::Db;
+use crate::db::links::MEMO_CONFIDENTIAL;
+use crate::db::memo_files::shas_of_memo;
+use crate::db::memo_folders::depth;
+use crate::db::privacy::{Withdrawn, conclude, memo_has_text, memos_withdrawn, remove_project};
+use crate::device_sync::state::Kind;
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OptionalExtension};
+
+/// Deletions that go without a question, however few things there are.
+const FEW: i64 = 20;
+/// Past them, the part of what there is that may go without one: a fifth.
+const PART: i64 = 5;
+
+/// Deletions made on other devices that wait for the user's answer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Held {
+    pub notes: i64,
+    pub meetings: i64,
+}
+
+/// The notes to go that the user would see go: not those of the trash. With how many there are.
+fn notes_to_go(t: &Connection) -> rusqlite::Result<(i64, i64)> {
+    let gone = t
+        .prepare_cached(
+            "SELECT count(*) FROM sync_objects o JOIN memos m ON m.id = CAST(o.local_id AS INTEGER) \
+             WHERE o.dying=1 AND o.kind='note' AND o.here=1 AND m.deleted_at IS NULL",
+        )?
+        .query_row([], |r| r.get(0))?;
+    let all = t.prepare_cached("SELECT count(*) FROM memos WHERE deleted_at IS NULL")?.query_row([], |r| r.get(0))?;
+    Ok((gone, all))
+}
+
+/// Whether `gone` deletions among `all` things are to be asked about.
+fn is_a_lot(mode: Mode, gone: i64, all: i64) -> bool {
+    match mode {
+        Mode::Steady => gone > FEW && gone.saturating_mul(PART) > all,
+        // Nothing the user had here goes when the computer joins a group, or was put back to an older
+        // copy, without their word.
+        Mode::Joining | Mode::Restored => gone > 0,
+    }
+}
+
+impl Db {
+    /// Everything another device had was applied: what waited is tried again, and what that device
+    /// deleted goes, or waits for the user's answer. The first reading of the group is over.
+    pub(crate) fn sync_finish(&self, lang: &str, done: &mut dyn FnMut(Applied)) -> Result<()> {
+        let waiting = self.sync_named("pending = 1 AND dying = 0 AND kind <> 'meeting'")?;
+        self.sync_each(
+            &waiting,
+            lang,
+            done,
+            |w, (kind, uid)| {
+                if files::waits_for_contents_alone(w.t, *kind, uid)? { Ok(()) } else { w.retry(*kind, uid) }
+            },
+        )?;
+        let ask = self
+            .with_sync(|t, counters| {
+                let (gone, all) = notes_to_go(t)?;
+                let ask = gone > 0 && (counters.held || is_a_lot(counters.mode, gone, all));
+                if ask != counters.held || counters.mode != Mode::Steady {
+                    t.execute("UPDATE sync_state SET held=?1, mode=''", [ask])?;
+                }
+                Ok(ask)
+            })?
+            .context(OFF)?;
+        if ask { Ok(()) } else { self.sync_delete(lang, done) }
+    }
+
+    /// The deletions that wait for the user's answer.
+    pub(crate) fn sync_held(&self) -> Result<Option<Held>> {
+        let held = self.with_sync(|t, counters: &mut Counters| {
+            Ok(if counters.held { Some(Held { notes: notes_to_go(t)?.0, meetings: 0 }) } else { None })
+        })?;
+        Ok(held.flatten())
+    }
+
+    /// The user's answer: what the other devices deleted goes here too, or is given to them again.
+    pub(crate) fn sync_answer(&self, delete: bool, lang: &str, done: &mut dyn FnMut(Applied)) -> Result<()> {
+        if delete {
+            self.sync_delete(lang, done)?;
+        } else {
+            let dying = self.sync_named("dying = 1")?;
+            self.sync_each(&dying, lang, done, |w, (kind, uid)| {
+                let mut met = w.meet(*kind, uid, None)?;
+                if met.known.state.is_dead() && met.known.here {
+                    let s = w.counters.stamp();
+                    met.known.state.give_again(*kind, s);
+                    met.news = true;
+                }
+                w.write(met)
+            })?;
+        }
+        self.with_sync(|t, _| Ok(t.execute("UPDATE sync_state SET held=0", [])?))?.context(OFF)?;
+        Ok(())
+    }
+
+    /// The objects `filter` selects, those that may hold others first.
+    fn sync_named(&self, filter: &str) -> Result<Vec<(Kind, String)>> {
+        let mut named: Vec<(Kind, String)> = self.with(|c| {
+            c.prepare(&format!("SELECT kind, uid FROM sync_objects WHERE {filter} ORDER BY id"))?
+                .query_map([], |r| Ok((Kind::parse(r.get_ref(0)?.as_str()?), r.get(1)?)))?
+                .collect()
+        })?;
+        named.sort_by_key(|(kind, _)| *kind);
+        Ok(named)
+    }
+
+    /// Deletes what the other devices deleted: what is in a folder or a project before it.
+    fn sync_delete(&self, lang: &str, done: &mut dyn FnMut(Applied)) -> Result<()> {
+        let mut dying = self.sync_named("dying = 1")?;
+        let mut depths = Vec::with_capacity(dying.len());
+        self.with(|c| {
+            for (kind, uid) in &dying {
+                let folder = if *kind == Kind::Folder { ids::local_of(c, *kind, uid)? } else { None };
+                depths.push(folder.and_then(|id| id.parse().ok()).map(|id| depth(c, id)).transpose()?.unwrap_or(0));
+            }
+            Ok(())
+        })?;
+        let mut order: Vec<usize> = (0..dying.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse((dying[i].0, depths[i])));
+        let dying: Vec<(Kind, String)> =
+            order.into_iter().map(|i| std::mem::replace(&mut dying[i], (Kind::Unknown, String::new()))).collect();
+        self.sync_each(&dying, lang, done, |w, (kind, uid)| delete(w, *kind, uid))
+    }
+}
+
+/// Deletes the object named `uid`, unless something was written in it meanwhile.
+fn delete(w: &mut Work<'_>, kind: Kind, uid: &str) -> Result<()> {
+    let mut met = w.meet(kind, uid, None)?;
+    if met.known.state.is_dead()
+        && let Some(id) = met.known.number().filter(|_| met.known.here)
+    {
+        match kind {
+            Kind::Note => delete_note(w, id)?,
+            Kind::Folder => delete_folder(w, id)?,
+            Kind::Project => delete_project(w, id)?,
+            Kind::Device | Kind::Meeting | Kind::Unknown => return Ok(()),
+        }
+        met.known.left();
+    }
+    w.write(met)
+}
+
+fn delete_note(w: &mut Work<'_>, id: i64) -> Result<()> {
+    let t = w.t;
+    let readable: bool = t
+        .prepare_cached(&format!("SELECT deleted_at IS NULL AND NOT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
+        .query_row([id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(false);
+    let unread = if readable && memo_has_text(t, id)? { Vec::new() } else { vec![id] };
+    w.out.released.extend(shas_of_memo(t, id)?);
+    t.prepare_cached("DELETE FROM memos WHERE id=?1")?.execute([id])?;
+    let raised = memos_withdrawn(t, &[], &[id], &unread)?;
+    w.out.withdrawn.push(Withdrawn::notes(Vec::new(), vec![id], raised));
+    w.out.notes.remove(&id);
+    w.out.notes_gone.insert(id);
+    Ok(())
+}
+
+/// Deletes the folder `id`. What was put in it here meanwhile goes to the root of its project.
+fn delete_folder(w: &mut Work<'_>, id: i64) -> Result<()> {
+    let t = w.t;
+    let inside = folders_of(t, "parent_id=?1", id)?;
+    t.prepare_cached("UPDATE memo_folders SET parent_id=NULL WHERE parent_id=?1")?.execute([id])?;
+    let notes: Vec<i64> =
+        t.prepare_cached("SELECT id FROM memos WHERE folder_id=?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    t.prepare_cached("DELETE FROM memo_folders WHERE id=?1")?.execute([id])?;
+    w.out.notes.extend(notes);
+    w.out.folders = true;
+    for uid in inside {
+        w.name_again(&uid)?;
+    }
+    Ok(())
+}
+
+/// Deletes the project `id`. What was put in it here meanwhile, and its meetings, are in no project.
+fn delete_project(w: &mut Work<'_>, id: i64) -> Result<()> {
+    let t = w.t;
+    let roots = folders_of(t, "project_id=?1 AND parent_id IS NULL", id)?;
+    let notes: Vec<i64> =
+        t.prepare_cached("SELECT id FROM memos WHERE project_id=?1")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut withdrawn = Withdrawn::default();
+    remove_project(t, id, false, false, &mut withdrawn)?;
+    conclude(t, &mut withdrawn)?;
+    w.out.notes.extend(notes);
+    w.out.withdrawn.push(withdrawn);
+    (w.out.projects, w.out.folders) = (true, true);
+    for uid in roots {
+        w.name_again(&uid)?;
+    }
+    Ok(())
+}
+
+/// The names of the folders `filter` selects by `id`.
+fn folders_of(t: &Connection, filter: &str, id: i64) -> Result<Vec<String>> {
+    let found: Vec<i64> = t
+        .prepare_cached(&format!("SELECT id FROM memo_folders WHERE {filter} ORDER BY id"))?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut uids = Vec::with_capacity(found.len());
+    for folder in found {
+        uids.extend(ids::uid_of(t, Kind::Folder, &folder.to_string())?);
+    }
+    Ok(uids)
+}
