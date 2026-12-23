@@ -52,6 +52,8 @@ mod locks_tests;
 #[cfg(test)]
 mod perf_tests;
 #[cfg(test)]
+mod places_tests;
+#[cfg(test)]
 mod random_tests;
 #[cfg(test)]
 mod testing;

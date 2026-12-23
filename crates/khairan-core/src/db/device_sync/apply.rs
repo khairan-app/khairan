@@ -15,7 +15,7 @@ use crate::db::memo_versions::had_text;
 use crate::db::privacy::Withdrawn;
 use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::stamp::DeviceId;
-use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, Side, TRASHED};
+use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, Side, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
 use crate::model::MemoVersionReason;
@@ -332,8 +332,9 @@ impl Work<'_> {
             None if self.counters.mode == Mode::Matching => {
                 let waiting = |path: &str| known.state.f.get(path).and_then(|f| f.v.as_ref());
                 let value = |path: &str| theirs.and_then(|o| o.f.get(path)).map(|f| &f.v).or_else(|| waiting(path));
-                let Some(id) = joining::called_the_same(self.t, known.kind, &value)? else { return Ok(None) };
-                (id.to_string(), Since::Always)
+                let Some(id) = joining::called_the_same(self.t, known.kind, &value)?.map(|id| id.to_string()) else { return Ok(None) };
+                ids::take_name(self.t, known.kind, &id, &known.uid)?;
+                (id, Since::Always)
             }
             None => return Ok(None),
         };
@@ -539,6 +540,29 @@ impl Work<'_> {
         met.known.save(self.t, self.counters, met.news)
     }
 
+    /// The folder or the note `id` cannot stay where the group has it: that is gone, or in the folder itself.
+    /// Where it is now is its place, for every device.
+    pub(super) fn is_there_now(&mut self, kind: Kind, id: i64) -> Result<()> {
+        let Some(mut known) = objects::by_local(self.t, kind, &id.to_string())? else { return Ok(()) };
+        self.give_place(&mut known)?;
+        known.save(self.t, self.counters, false)
+    }
+
+    /// Gives the place `known` is at in the tables, instead of the one the group has.
+    pub(super) fn give_place(&mut self, known: &mut Known) -> Result<()> {
+        let (Some(id), Some(was)) = (known.here_as(), known.state.f.get(PLACE)) else { return Ok(()) };
+        let place = folders::place_now(self.t, known.kind, id)?;
+        let now = Digest::of(&place);
+        if was.h != now {
+            // Two devices may not know the same of it: a project counts for more than none.
+            let s = self.counters.stamp_after(was.s.clock + u64::from(!place.is_null()));
+            let locked = snapshot::is_locked(self.t, known.kind, id)?;
+            known.state.set_here(known.kind, [(PLACE.to_string(), now)], s, locked);
+            known.news = true;
+        }
+        Ok(())
+    }
+
     /// The folder named `uid` was moved here: its name is looked at again among those now next to it.
     pub(super) fn name_again(&mut self, uid: &str) -> Result<()> {
         let mut met = self.meet(Kind::Folder, uid, None)?;
@@ -579,6 +603,11 @@ impl Work<'_> {
         }
         self.out = said.then(std::mem::take(&mut self.out));
         Ok(())
+    }
+
+    /// What waits for the object named `uid` is to be written again, though it is not here.
+    pub(super) fn look_again(&mut self, kind: Kind, uid: String) {
+        self.arrived.push((kind, uid));
     }
 
     /// Writes again what waited for the objects that have just arrived, and so on.

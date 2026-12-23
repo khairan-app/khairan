@@ -137,6 +137,14 @@ impl Counters {
         Stamp { clock, device }
     }
 
+    /// The stamp of what this device gives instead of a value whose clock is `over`, just after it: whatever a
+    /// user gives, before hearing of it or not, is later.
+    pub(super) fn stamp_after(&mut self, over: u64) -> Stamp {
+        let clock = next_clock(over, 0);
+        self.saw(clock);
+        Stamp { clock, device: self.writer }
+    }
+
     /// Another device's clock was seen: what is given here from now on comes after it.
     pub(super) fn saw(&mut self, clock: u64) {
         self.clock = self.clock.max(clock);
@@ -166,6 +174,8 @@ pub(super) struct Known {
     pub gone: bool,
     /// Deleted on another device: to go at the end of the exchange.
     pub dying: bool,
+    /// Something was given to it here while it was written: the other devices are to hear of it.
+    pub news: bool,
     pub seq: u64,
     pub state: ObjectState,
 }
@@ -184,6 +194,7 @@ fn known_row(r: &Row<'_>) -> rusqlite::Result<Known> {
         here: r.get(4)?,
         gone: r.get(5)?,
         dying: r.get(6)?,
+        news: false,
         seq: count(r.get(7)?),
         state,
     })
@@ -192,7 +203,18 @@ fn known_row(r: &Row<'_>) -> rusqlite::Result<Known> {
 impl Known {
     /// An object nothing is known of yet.
     pub(super) fn new(kind: Kind, uid: String) -> Known {
-        Known { row: None, kind, uid, local_id: None, here: false, gone: false, dying: false, seq: 0, state: ObjectState::default() }
+        Known {
+            row: None,
+            kind,
+            uid,
+            local_id: None,
+            here: false,
+            gone: false,
+            dying: false,
+            news: false,
+            seq: 0,
+            state: ObjectState::default(),
+        }
     }
 
     /// Its id as a number (every kind but a meeting's and a device's).
@@ -221,7 +243,7 @@ impl Known {
 
     /// Writes what is known. `changed`: something the other devices should hear of did.
     pub(super) fn save(&mut self, t: &Connection, counters: &mut Counters, changed: bool) -> Result<()> {
-        if changed {
+        if std::mem::take(&mut self.news) || changed {
             counters.seq += 1;
             self.seq = counters.seq;
         }
