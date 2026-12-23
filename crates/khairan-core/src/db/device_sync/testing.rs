@@ -28,7 +28,7 @@ pub(super) fn device(n: u32) -> DeviceId {
 /// Turns the sync of `db` on, as the device number `n`.
 pub(super) fn turn_on(db: &Db, n: u32) {
     let key = format!("{n:064x}");
-    db.start_device_sync(NewSync { group: GROUP, device: device(n), key: &key, name: "Ordinateur", joining: false }).unwrap();
+    db.start_device_sync(NewSync { group: GROUP, device: device(n), key: &key, name: "Ordinateur", joining: false, host: None }).unwrap();
 }
 
 /// An empty database whose sync is on, as the device number `n`, nothing left to read.
@@ -138,7 +138,8 @@ impl Device {
         let mut key = [0; 32];
         key[28..].copy_from_slice(&n.to_be_bytes());
         let (id, key) = (DeviceId::of_key(&key), format!("{n:064x}"));
-        db.start_device_sync(NewSync { group: GROUP, device: id, key: &key, name: &format!("Ordinateur {n}"), joining }).unwrap();
+        db.start_device_sync(NewSync { group: GROUP, device: id, key: &key, name: &format!("Ordinateur {n}"), joining, host: None })
+            .unwrap();
         Device::on(db)
     }
 
