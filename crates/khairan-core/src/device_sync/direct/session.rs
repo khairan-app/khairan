@@ -74,7 +74,8 @@ impl<L: Read + Write> Session<'_, L> {
         self.end(done)
     }
 
-    fn read_then_answer(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+    /// Both readings, the one of this device first. How that one went is inside, as from [`Session::read`].
+    fn read_then_answer(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
         self.hello()?;
         let (format, read) = match receive(self.link)? {
             Frame::Message(Message::Hello { format, read }) => (format, read),
@@ -82,18 +83,21 @@ impl<L: Read + Write> Session<'_, L> {
         };
         check_format(self.link, format)?;
         self.engine.met(self.peer, read.as_ref())?;
-        self.read(progress)?;
+        let reading = self.read(progress)?;
         frame::send(self.link, &Message::Turn)?;
-        self.answer_until(|m| matches!(m, Message::Bye))
+        self.answer_until(|m| matches!(m, Message::Bye))?;
+        Ok(reading)
     }
 
-    fn answer_then_read(&mut self, format: u32, read: Option<&Place>) -> Result<()> {
+    /// Both readings, the one of the other device first.
+    fn answer_then_read(&mut self, format: u32, read: Option<&Place>) -> Result<Result<()>> {
         check_format(self.link, format)?;
         self.engine.met(self.peer, read)?;
         self.hello()?;
         self.answer_until(|m| matches!(m, Message::Turn))?;
-        self.read(&mut |_| {})?;
-        frame::send(self.link, &Message::Bye)
+        let reading = self.read(&mut |_| {})?;
+        frame::send(self.link, &Message::Bye)?;
+        Ok(reading)
     }
 
     fn hello(&mut self) -> Result<()> {
@@ -102,20 +106,24 @@ impl<L: Read + Write> Session<'_, L> {
     }
 
     /// Tells the other device when this one gives up: it would take it for a network that fails.
-    fn end(&mut self, done: Result<()>) -> Result<()> {
-        if let Err(e) = &done
-            && DirectError::find(e).is_none()
-        {
-            // In vain when the connection is what failed.
-            let _ = frame::send(self.link, &Message::Refused(Refused::Failed));
-        }
-        done
+    fn end(&mut self, done: Result<Result<()>>) -> Result<()> {
+        done.unwrap_or_else(|e| {
+            if DirectError::find(&e).is_none() {
+                // In vain when the connection is what failed.
+                let _ = frame::send(self.link, &Message::Refused(Refused::Failed));
+            }
+            Err(e)
+        })
     }
 
-    /// Reads the other device, unless this one is already at it on another connection.
-    fn read(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
-        let Some(_reading) = Reading::start(self.me, self.peer) else { return Ok(()) };
-        pull(self.engine, self.peer, &mut Asking(self.link), progress)
+    /// Reads the other device, unless this one is already at it on another connection. Fails when nothing
+    /// more can be said on this one. Whatever else went wrong, as something that cannot be saved here, is
+    /// inside: it does not keep the other device from reading this one.
+    fn read(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
+        let Some(_reading) = Reading::start(self.me, self.peer) else { return Ok(Ok(())) };
+        let mut other = Asking { link: self.link, lost: false };
+        let reading = pull(self.engine, self.peer, &mut other, progress);
+        if other.lost { reading.map(Ok) } else { Ok(reading) }
     }
 
     /// Answers the other device until it says `last`.
@@ -164,36 +172,41 @@ fn pack_page(engine: &dyn Engine, since: Option<&Place>, max: usize) -> Result<V
 }
 
 /// The other device, asked over a connection.
-struct Asking<'a, L>(&'a mut L);
+struct Asking<'a, L> {
+    link: &'a mut L,
+    /// A question got no answer, or something that does not answer it: nothing more can be said.
+    lost: bool,
+}
 
 impl<L: Read + Write> Asking<'_, L> {
-    fn ask(&mut self, question: &Message) -> Result<Frame> {
-        frame::send(self.0, question)?;
-        receive(self.0)
+    fn ask<T>(&mut self, question: &Message, answer: impl FnOnce(Frame) -> Result<T>) -> Result<T> {
+        let answered = frame::send(self.link, question).and_then(|()| receive(self.link)).and_then(answer);
+        self.lost |= answered.is_err();
+        answered
     }
 }
 
 impl<L: Read + Write> Remote for Asking<'_, L> {
     fn changes(&mut self, since: Option<&Place>) -> Result<Page> {
-        match self.ask(&Message::Changes { since: since.cloned() })? {
+        self.ask(&Message::Changes { since: since.cloned() }, |said| match said {
             Frame::Message(Message::Page(page)) => Ok(page),
             other => Err(no_answer("changes", &other)),
-        }
+        })
     }
 
     fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>> {
-        match self.ask(&Message::Values { wants: first_ones(wants).to_vec() })? {
+        self.ask(&Message::Values { wants: first_ones(wants).to_vec() }, |said| match said {
             Frame::Message(Message::Objects(objects)) => Ok(objects),
             other => Err(no_answer("values", &other)),
-        }
+        })
     }
 
     fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>> {
-        match self.ask(&Message::File { sha256: sha256.into() })? {
+        self.ask(&Message::File { sha256: sha256.into() }, |said| match said {
             Frame::Content(content) => Ok(Some(content)),
             Frame::Message(Message::NoFile) => Ok(None),
             other => Err(no_answer("file", &other)),
-        }
+        })
     }
 }
 
@@ -284,6 +297,58 @@ mod tests {
         first.unwrap();
         second.unwrap();
         assert_eq!((a.count(), b.count()), (5, 5));
+    }
+
+    /// Answers as `b` does, whose attachments are damaged. Returns what it is told next.
+    fn answer_damaged(link: &mut TcpStream, b: &Memory) -> Message {
+        loop {
+            match receive(link).unwrap() {
+                Frame::Message(Message::Changes { since }) => {
+                    frame::send_packed(link, &pack_page(b, since.as_ref(), MAX_FRAME).unwrap()).unwrap();
+                }
+                Frame::Message(Message::Values { wants }) => {
+                    frame::send(link, &Message::Objects(b.values(&wants, ANSWER_BYTES).unwrap())).unwrap();
+                }
+                Frame::Message(Message::File { .. }) => frame::send_content(link, b"damaged").unwrap(),
+                Frame::Message(said) => return said,
+                said @ Frame::Content(_) => panic!("{said:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn what_fails_here_alone_does_not_keep_the_other_device_from_reading() {
+        for opened_here in [true, false] {
+            let (a, b) = (Memory::new(0xa5), Memory::new(0xb5));
+            notes(&a, 0, 3);
+            b.attach("n3", "files/x", b"a drawing");
+            let (mut near, mut far) = sockets();
+            let done = std::thread::scope(|s| {
+                let here = s.spawn(|| {
+                    let mut here = session(&mut near, &a, &b);
+                    if opened_here { here.run_client(&mut |_| {}) } else { here.run_server(FORMAT, None) }
+                });
+                assert!(matches!(receive(&mut far), Ok(Frame::Message(Message::Hello { .. }))));
+                if opened_here {
+                    frame::send(&mut far, &Message::Hello { format: FORMAT, read: None }).unwrap();
+                    assert!(matches!(answer_damaged(&mut far, &b), Message::Turn));
+                }
+                session(&mut far, &b, &a).read(&mut |_| {}).unwrap().unwrap();
+                if opened_here {
+                    frame::send(&mut far, &Message::Bye).unwrap();
+                } else {
+                    frame::send(&mut far, &Message::Turn).unwrap();
+                    assert!(matches!(answer_damaged(&mut far, &b), Message::Bye));
+                }
+                here.join().unwrap()
+            });
+            assert_eq!((a.count(), b.count()), (4, 4));
+            // Told here once it is over, and not to the other device.
+            let e = done.unwrap_err();
+            assert!(DirectError::find(&e).is_none() && !e.is::<std::io::Error>(), "{e:#}");
+            drop(near);
+            assert!(frame::read(&mut far, MAX_FRAME).unwrap().is_none());
+        }
     }
 
     #[test]
