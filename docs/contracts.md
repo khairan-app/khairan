@@ -3837,7 +3837,7 @@ that a reading that was cut goes on from the last page. JSON, whatever carries i
 |---|---|
 | the changes since a place `{"epoch", "next"}` (none: from the first) | a page `{"epoch", "objects", "next", "left"}`: at most 500 objects `{"k": kind, "u": uid, "d"?, "f": {path: mark}}`, without any value. A mark is the stamp, followed by 8 digits of the value's SHA-256 when the stamp is of `00000000`. `left`: how many come after `next` |
 | values: `[{"k", "u", "p": [paths]}]` | objects `{"k", "u", "d"?, "f": {path: {"s": stamp, "v": value, "b"?}}}`, about 4 MiB at most and one object at least; the reader asks for the rest again. An object locked since the page is there, empty |
-| the content of an attachment by its SHA-256 | its bytes, when a note that may leave names it |
+| the content of an attachment by its SHA-256 | its bytes, when a note that may leave names it; nothing when the file is gone or damaged there: another device may have it whole |
 
 - `epoch` names a numbering: an unknown one is read from the first object. Every change of an object, made
   here or received, gives it the next number, so a device passes on what it received.

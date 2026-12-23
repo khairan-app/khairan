@@ -25,6 +25,7 @@
 
 use crate::core::Core;
 use crate::db::memo_files::NewMemoFile;
+use crate::device_sync::exchange::LeftOut;
 use crate::events::MemoChangeKind;
 use crate::inbound::file_name;
 use crate::model::{MemoFile, MemoFilesUsage};
@@ -141,8 +142,8 @@ pub(crate) fn is_stored(sha: &str) -> bool {
     stored_path(sha).is_some_and(|path| path.is_file())
 }
 
-/// The content `sha` for another device of the user (D-023): `None` when it is not here, when only
-/// confidential notes hold it, and when it is a sound or a video.
+/// The content `sha` for another device of the user (D-023): `None` when it is not here or was damaged,
+/// when only confidential notes hold it, and when it is a sound or a video.
 pub(crate) fn for_device(db: &crate::Db, sha: &str) -> Result<Option<Vec<u8>>> {
     let Some(path) = stored_path(sha) else { return Ok(None) };
     let content = match File::open(path) {
@@ -150,6 +151,10 @@ pub(crate) fn for_device(db: &crate::Db, sha: &str) -> Result<Option<Vec<u8>>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
+    if sha256_hex(&content) != sha {
+        tracing::warn!("sync: the attachment {sha} is damaged here, another device may have it whole");
+        return Ok(None);
+    }
     // Asked last: what was made confidential while it was read stays here.
     let names = db.sync_public_names(sha)?;
     let sent = names.iter().any(|name| !crate::inbound::recording::is_recording(name, &content));
@@ -161,8 +166,8 @@ pub(crate) fn for_device(db: &crate::Db, sha: &str) -> Result<Option<Vec<u8>>> {
 ///
 /// # Errors
 ///
-/// Refused when it is not that content, when it is over [`MAX_BYTES`], and for a sound or a video.
-/// [`LeftOut`](crate::device_sync::exchange::LeftOut) when a note that waited for it could not be written.
+/// [`LeftOut`] when it is not that content, when it is over [`MAX_BYTES`], for a sound or a video, and
+/// when a note that waited for it could not be written.
 pub(crate) fn from_device(
     db: &crate::Db,
     sha: &str,
@@ -170,11 +175,9 @@ pub(crate) fn from_device(
     lang: &str,
     done: &mut dyn FnMut(crate::db::device_sync::Applied),
 ) -> Result<()> {
-    if sha256_hex(bytes) != sha {
-        bail!("le contenu reçu n'est pas celui demandé");
-    }
-    if bytes.len() > MAX_BYTES || crate::inbound::recording::is_recording("", bytes) {
-        bail!("le contenu reçu ne peut pas être celui d'une pièce jointe");
+    if sha256_hex(bytes) != sha || bytes.len() > MAX_BYTES || crate::inbound::recording::is_recording("", bytes) {
+        tracing::warn!("sync: what was received as the attachment {sha} is not one it can be");
+        return Err(LeftOut(1).into());
     }
     let dir = crate::paths::files_dir();
     let temp = write_temp(&dir, sha, bytes)?;

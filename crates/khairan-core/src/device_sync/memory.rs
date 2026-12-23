@@ -5,7 +5,7 @@ use super::stamp::{DeviceId, Stamp, next_clock};
 use super::state::{Kind, ObjectState};
 use super::value::Digest;
 use super::wire::{FieldValue, Object, Page, Place, Want, WantedFile};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -257,7 +257,7 @@ impl Engine for Memory {
 
     fn store_file(&self, sha: &str, content: &[u8]) -> Result<()> {
         if sha256(content) != sha {
-            bail!("le contenu reçu n'est pas celui demandé");
+            return Err(LeftOut(1).into());
         }
         self.add_file(content);
         Ok(())
