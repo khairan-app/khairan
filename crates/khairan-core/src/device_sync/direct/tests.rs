@@ -12,6 +12,7 @@ use crate::device_sync::identity::{Group, Identity, encode};
 use crate::device_sync::memory::Memory;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
+use crate::i18n_messages::localize;
 use anyhow::{Result, bail};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -524,6 +525,34 @@ fn a_newcomer_tries_once_by_connection() {
     assert_eq!(why(receive(&mut link)), Some(DirectError::Version { newer: false }));
     assert!(host.known.welcomed.lock().unwrap().is_empty());
     stranger.join(&code).unwrap();
+}
+
+#[test]
+fn what_the_user_is_told_is_a_sentence_in_both_languages() {
+    let version = |newer| DirectError::Version { newer };
+    for why in [
+        DirectError::CodeUnreadable,
+        DirectError::CodeOwn,
+        DirectError::CodeGone,
+        DirectError::NoAddress,
+        DirectError::Unreachable,
+        DirectError::NotInGroup,
+        version(true),
+        version(false),
+        DirectError::OtherFailed,
+    ] {
+        let french = why.to_string();
+        let english = localize("en", &french);
+        assert_ne!(french, english);
+        for said in [&french, &english] {
+            assert!(said.starts_with(char::is_uppercase) && said.ends_with('.'), "{said}");
+        }
+    }
+    // Behind what was tried too.
+    let e = anyhow::Error::from(version(true)).context("adresses essayées en vain (Wifi: l'autre appareil n'a prouvé aucune clé)");
+    let said =
+        "addresses tried in vain (Wifi: the other device proved no key): The other device has a newer version of Khairan. Update this one.";
+    assert_eq!(localize("en", &format!("{e:#}")), said);
 }
 
 #[test]

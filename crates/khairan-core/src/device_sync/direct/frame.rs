@@ -143,7 +143,7 @@ impl fmt::Debug for Frame {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Frame::Message(m) => m.fmt(f),
-            Frame::Content(c) => write!(f, "content of {} bytes", c.len()),
+            Frame::Content(_) => f.write_str("content"),
         }
     }
 }
@@ -175,7 +175,7 @@ pub(super) fn pack(message: &Message, max: usize) -> Result<Option<Vec<u8>>> {
 }
 
 pub(super) fn send(to: &mut impl Write, message: &Message) -> Result<()> {
-    let frame = pack(message, MAX_FRAME)?.with_context(|| format!("a message `{message:?}` too large to be sent"))?;
+    let frame = pack(message, MAX_FRAME)?.with_context(|| format!("message `{message:?}` trop volumineux pour être envoyé"))?;
     send_packed(to, &frame)
 }
 
@@ -201,26 +201,26 @@ pub(super) fn read(from: &mut impl Read, max: usize) -> Result<Option<Frame>> {
         Err(e) if is_closed(&e) => return Ok(None),
         other => other?,
     }
-    from.read_exact(&mut head[1..]).context("a frame cut at its start")?;
+    from.read_exact(&mut head[1..]).context("trame coupée au début")?;
     let [a, b, c, d, what] = head;
     let len = usize::try_from(u32::from_be_bytes([a, b, c, d]))?;
     if len > max {
-        bail!("a frame of {len} bytes, for {max} at most");
+        bail!("trame de {len} octets, pour {max} au plus");
     }
     // Held as it comes: a length announced costs nothing.
     let mut payload = Vec::new();
     from.take(u64::try_from(len)?).read_to_end(&mut payload)?;
     if payload.len() < len {
-        bail!("a frame cut after {} bytes of {len}", payload.len());
+        bail!("trame coupée après {} octets sur {len}", payload.len());
     }
     let json = match what {
         JSON => payload,
-        DEFLATED => read_bounded(DeflateDecoder::new(&payload[..]), u64::try_from(max)?).context("a deflated message")?,
+        DEFLATED => read_bounded(DeflateDecoder::new(&payload[..]), u64::try_from(max)?).context("message compressé illisible")?,
         CONTENT => return Ok(Some(Frame::Content(payload))),
-        _ => bail!("a frame of an unknown type, {what}"),
+        _ => bail!("trame d'un type inconnu ({what})"),
     };
     // Without serde's own words: they quote what they read.
-    let unreadable = |e: serde_json::Error| anyhow!("a message that cannot be read ({:?} at byte {})", e.classify(), e.column());
+    let unreadable = |e: serde_json::Error| anyhow!("message illisible ({:?} à l'octet {})", e.classify(), e.column());
     serde_json::from_slice(&json).map(|m| Some(Frame::Message(m))).map_err(unreadable)
 }
 
@@ -298,10 +298,10 @@ mod tests {
             let mut head = len.to_be_bytes().to_vec();
             head.push(CONTENT);
             let e = read(&mut Head(head), MAX_FRAME).unwrap_err();
-            assert!(e.to_string().contains(&format!("{len} bytes")), "{e:#}");
+            assert!(e.to_string().contains(&format!("{len} octets")), "{e:#}");
         }
         assert!(read(&mut &frame(JSON, b"\"bye\"")[..], 5).is_ok());
-        assert!(failure(&frame(JSON, b"\"bye\""), 4).contains("5 bytes"));
+        assert!(failure(&frame(JSON, b"\"bye\""), 4).contains("5 octets"));
     }
 
     #[test]
@@ -309,7 +309,7 @@ mod tests {
         let whole = frame(JSON, br#"{"file":{"sha256":"ab"}}"#);
         assert!(read(&mut &whole[..0], MAX_FRAME).unwrap().is_none());
         for end in 1..whole.len() {
-            assert!(failure(&whole[..end], MAX_FRAME).contains("cut"), "{end}");
+            assert!(failure(&whole[..end], MAX_FRAME).contains("trame coupée"), "{end}");
         }
         assert!(matches!(read(&mut &whole[..], MAX_FRAME), Ok(Some(Frame::Message(Message::File { sha256 }))) if sha256 == "ab"));
     }
@@ -327,23 +327,23 @@ mod tests {
         assert!(matches!(read(&mut &deflated(&padded(max))[..], max), Ok(Some(Frame::Message(Message::Bye)))));
         let bomb = deflated(&padded(4 << 20));
         assert!(bomb.len() < max / 8, "{}", bomb.len());
-        assert!(failure(&bomb, max).contains("a deflated message"));
-        assert!(failure(&frame(DEFLATED, b"not deflated"), max).contains("a deflated message"));
+        assert!(failure(&bomb, max).contains("message compressé illisible"));
+        assert!(failure(&frame(DEFLATED, b"not deflated"), max).contains("message compressé illisible"));
     }
 
     #[test]
     fn what_is_not_a_message_is_refused_without_quoting_it() {
         for (frame, says) in [
-            (b"GET / HTTP/1.1\r\n\r\n".to_vec(), "bytes, for"),
-            (frame(9, b""), "unknown type, 9"),
-            (frame(JSON, b""), "cannot be read"),
-            (frame(JSON, br#"{"later": {}}"#), "cannot be read"),
-            (frame(JSON, br#"{"file": {"sha256": "ab"}} and more"#), "cannot be read"),
+            (b"GET / HTTP/1.1\r\n\r\n".to_vec(), "octets, pour"),
+            (frame(9, b""), "type inconnu (9)"),
+            (frame(JSON, b""), "message illisible"),
+            (frame(JSON, br#"{"later": {}}"#), "message illisible"),
+            (frame(JSON, br#"{"file": {"sha256": "ab"}} and more"#), "message illisible"),
         ] {
             assert!(failure(&frame, MAX_FRAME).contains(says), "{}", failure(&frame, MAX_FRAME));
         }
         let quoted = failure(&frame(JSON, br#"{"changes": {"since": "text of a note"}}"#), MAX_FRAME);
-        assert!(quoted.contains("cannot be read") && !quoted.contains("text of a note"), "{quoted}");
+        assert!(quoted.contains("message illisible") && !quoted.contains("text of a note"), "{quoted}");
     }
 
     #[test]
@@ -375,7 +375,7 @@ mod tests {
     fn a_message_only_prints_its_name() {
         let group = Group { id: "ab".repeat(16), key: [7; 32] };
         assert_eq!(format!("{:?}", Frame::Message(Message::Welcome(group))), "welcome");
-        assert_eq!(format!("{:?}", Frame::Content(vec![1, 2])), "content of 2 bytes");
+        assert_eq!(format!("{:?}", Frame::Content(vec![1, 2])), "content");
         // The name is the one it is sent under.
         for m in [wants(1), Message::NoFile, Message::Refused(Refused::Code), Message::Hello { format: 1, read: None }] {
             let sent = serde_json::to_value(&m).unwrap();

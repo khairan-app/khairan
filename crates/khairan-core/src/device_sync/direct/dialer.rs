@@ -4,14 +4,14 @@ use super::addresses::{Target, Via};
 use super::code::{Code, hash_of};
 use super::frame::{self, Frame, Message, Pair};
 use super::listener::named;
-use super::session::{FORMAT, Session, receive};
+use super::session::{FORMAT, Session, no_answer, receive};
 use super::tls::{self, Dialed, Expected};
 use super::{Address, DirectError, Joined, Limits, MAX_ADDRESSES, MAX_NAME, Newcomer, Peer};
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::Identity;
 use crate::device_sync::stamp::DeviceId;
 use crate::inbound::text::single_line;
-use anyhow::{Error, Result, bail};
+use anyhow::{Error, Result};
 use rustls::AlertDescription;
 use std::collections::HashSet;
 use std::io;
@@ -75,7 +75,7 @@ pub(super) fn join_within(limits: Limits, identity: &Identity, code: &Code, me: 
             let host = Peer { id: DeviceId::of_key(&key), key, port: code.port(), addresses: code.addresses().to_vec() };
             Ok(Joined { group, host, via })
         }
-        other => bail!("`{other:?}` instead of the group"),
+        other => Err(no_answer("pair", &other)),
     }
 }
 
@@ -140,7 +140,7 @@ fn race<T: Send + 'static>(
         }
     }
     let why = if newer { DirectError::Version { newer } } else { DirectError::Unreachable };
-    Err(Error::from(why).context(format!("tried in vain ({})", failures.join("; "))))
+    Err(Error::from(why).context(format!("adresses essayées en vain ({})", failures.join("; "))))
 }
 
 /// What a thread of a race has to tell.

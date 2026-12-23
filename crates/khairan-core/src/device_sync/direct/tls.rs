@@ -167,7 +167,7 @@ fn provider() -> Arc<CryptoProvider> {
 /// This device's key, as TLS shows it.
 fn own_key(identity: &Identity) -> Result<Arc<CertifiedKey>> {
     let key = any_eddsa_type(&PrivatePkcs8KeyDer::from(identity.pkcs8()))?;
-    let public = key.public_key().context("this device's key has no public half")?;
+    let public = key.public_key().context("la clé de cet appareil n'a pas de partie publique")?;
     Ok(Arc::new(CertifiedKey::new(vec![CertificateDer::from(public.to_vec())], key)))
 }
 
@@ -233,9 +233,10 @@ where
     }
     // TLS lets through a side that names no protocol.
     if link.conn.alpn_protocol() != Some(PROTOCOL) {
-        bail!("the other side does not speak this protocol");
+        bail!("l'autre appareil ne parle pas ce protocole");
     }
-    let key = link.conn.peer_certificates().and_then(|c| key_in(c.first()?)).ok_or_else(|| anyhow!("the other side proved no key"))?;
+    let key =
+        link.conn.peer_certificates().and_then(|c| key_in(c.first()?)).ok_or_else(|| anyhow!("l'autre appareil n'a prouvé aucune clé"))?;
     Ok((link, key))
 }
 
@@ -278,7 +279,7 @@ impl Socket {
             let left = self.until.map_or(self.idle, |until| until.saturating_duration_since(Instant::now()).min(self.idle));
             if self.over || left.is_zero() {
                 self.over = true;
-                return Err(io::Error::new(ErrorKind::TimedOut, "the other side took too long"));
+                return Err(io::Error::new(ErrorKind::TimedOut, "l'autre appareil a mis trop de temps à répondre"));
             }
             if left != self.set {
                 // Refused by macOS once the other side is gone: the read or the write says so, and the
@@ -321,6 +322,7 @@ impl Write for Socket {
 mod tests {
     use super::super::tests::{identity, sockets};
     use super::*;
+    use crate::i18n_messages::localize;
 
     const IDLE: Duration = Duration::from_secs(20);
 
@@ -470,7 +472,9 @@ mod tests {
     fn a_connection_that_waited_too_long_is_over() {
         let (mut late, far) = sockets();
         let mut socket = Socket::new(far, Duration::from_millis(20), soon()).unwrap();
-        assert_eq!(socket.read(&mut [0; 4]).unwrap_err().kind(), ErrorKind::TimedOut);
+        let e = socket.read(&mut [0; 4]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::TimedOut);
+        assert_eq!(localize("en", &e.to_string()), "the other device took too long to answer");
         late.write_all(b"late").unwrap();
         // Whatever comes afterwards, and however long it may wait from now on.
         socket.end_at(None);

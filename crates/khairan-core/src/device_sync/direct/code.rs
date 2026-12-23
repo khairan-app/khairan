@@ -18,8 +18,8 @@
 
 use super::DirectError;
 use super::addresses::{Address, AddressKind, Target};
-use crate::device_sync::identity::{encode, random};
-use anyhow::{Result, anyhow};
+use crate::device_sync::identity::{encode, no_random, random};
+use anyhow::Result;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::Timestamp;
@@ -215,7 +215,7 @@ pub(super) enum Shown {
 impl Offer {
     /// A code with this `secret`, good for `life`.
     pub(super) fn new(secret: &[u8; SECRET_BYTES], life: Duration) -> Result<Offer> {
-        let key = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new()).map_err(|e| anyhow!("no key could be made: {e}"))?;
+        let key = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new()).map_err(no_random)?;
         let signed = hmac::sign(&key, secret);
         Ok(Offer { key, signed, ends: Instant::now() + life, expires_at: Timestamp::now().checked_add(life)?, wrong: 0 })
     }

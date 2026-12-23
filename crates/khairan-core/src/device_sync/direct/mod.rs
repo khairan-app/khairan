@@ -176,18 +176,21 @@ impl DirectError {
     }
 }
 
+/// What the user reads.
 impl fmt::Display for DirectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            DirectError::CodeUnreadable => "this is not a pairing code, or it was cut",
-            DirectError::CodeOwn => "this pairing code is the one of this device",
-            DirectError::CodeGone => "this pairing code expired or was already used",
-            DirectError::NoAddress => "this pairing code has no address: it is only good in the online space",
-            DirectError::Unreachable => "the other device answers at none of its addresses",
-            DirectError::NotInGroup => "the other device does not know this one, or removed it from the group",
-            DirectError::Version { newer: true } => "the other device has a later version of Khairan: this one is to be updated",
-            DirectError::Version { newer: false } => "the other device has an earlier version of Khairan: it is to be updated",
-            DirectError::OtherFailed => "the other device failed",
+            DirectError::CodeUnreadable => "Ce n'est pas un code de Khairan. Copiez-le à nouveau sur l'autre ordinateur.",
+            DirectError::CodeOwn => "Ce code est celui de cet ordinateur. Collez-le sur l'autre.",
+            DirectError::CodeGone => "Ce code n'est plus valable. Faites-en un nouveau sur l'autre ordinateur.",
+            DirectError::NoAddress => "Ce code ne permet pas de joindre l'autre ordinateur en direct.",
+            DirectError::Unreachable => {
+                "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale."
+            }
+            DirectError::NotInGroup => "L'autre appareil ne reconnaît pas celui-ci : il l'a retiré, ou ne le connaît pas encore.",
+            DirectError::Version { newer: true } => "L'autre appareil a une version plus récente de Khairan. Mettez à jour celui-ci.",
+            DirectError::Version { newer: false } => "L'autre appareil a une version plus ancienne de Khairan. Mettez-le à jour.",
+            DirectError::OtherFailed => "L'autre appareil a rencontré une erreur.",
         })
     }
 }

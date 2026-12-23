@@ -5,10 +5,12 @@
 //! folder copied to another one would otherwise be two devices with one key.
 
 use super::stamp::DeviceId;
+use crate::inbound::version::check_format_version;
 use crate::paths;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Error, Result, anyhow};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ring::error::Unspecified;
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde::de::Error as _;
@@ -137,24 +139,22 @@ impl Identity {
         let text = match std::fs::read(&path) {
             Ok(text) => Zeroizing::new(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e).with_context(|| format!("{} cannot be read", path.display())),
+            Err(e) => return Err(e).with_context(|| format!("impossible de lire {}", path.display())),
         };
         let read = || -> Result<Identity> {
             let mut stored: Stored = serde_json::from_slice(&text)?;
-            if stored.version != VERSION {
-                bail!("format {} is not known to this version of Khairan", stored.version);
-            }
-            let pkcs8 = Zeroizing::new(URL_SAFE_NO_PAD.decode(&stored.key).map_err(|_text| anyhow!("the key is damaged"))?);
+            check_format_version(u64::from(stored.version), VERSION)?;
+            let pkcs8 = Zeroizing::new(URL_SAFE_NO_PAD.decode(&stored.key).map_err(|_text| damaged())?);
             let public = public_of(&pkcs8)?;
             let foreign = stored.machine.as_ref().zip(machine).is_some_and(|(made_on, here)| !made_on.is(here));
             Ok(Identity { path: path.clone(), pkcs8, public, machine: stored.machine.take(), foreign, group: stored.group.take() })
         };
-        read().map(Some).with_context(|| format!("{} cannot be read", path.display()))
+        read().map(Some).with_context(|| format!("impossible de lire {}", path.display()))
     }
 
     /// [`Self::create`] on the computer `machine`.
     pub(super) fn create_on(dir: &Path, machine: Option<&str>) -> Result<Identity> {
-        let made = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|e| anyhow!("no key could be made: {e}"))?;
+        let made = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(no_random)?;
         let pkcs8 = Zeroizing::new(made.as_ref().to_vec());
         let public = public_of(&pkcs8)?;
         let machine = machine.map(Machine::new).transpose()?;
@@ -208,7 +208,7 @@ impl Identity {
         if written.is_err() {
             let _ = std::fs::remove_file(&aside);
         }
-        written.with_context(|| format!("{} cannot be written", self.path.display()))
+        written.with_context(|| format!("impossible d'écrire {}", self.path.display()))
     }
 }
 
@@ -224,14 +224,23 @@ fn file_in(dir: &Path) -> PathBuf {
 
 /// The public key of a key pair in PKCS #8, checked against the private one.
 fn public_of(pkcs8: &[u8]) -> Result<[u8; 32]> {
-    let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|e| anyhow!("the key is damaged: {e}"))?;
+    let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_rejected| damaged())?;
     Ok(pair.public_key().as_ref().try_into()?)
+}
+
+fn damaged() -> Error {
+    anyhow!("la clé est endommagée")
+}
+
+/// `ring` never says why it fails: here, the system gave it no random bytes.
+pub(super) fn no_random(_: Unspecified) -> Error {
+    anyhow!("générateur aléatoire du système indisponible")
 }
 
 /// Random bytes from the system.
 pub(super) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    SystemRandom::new().fill(&mut bytes).map_err(|e| anyhow!("the system gives no random bytes: {e}"))?;
+    SystemRandom::new().fill(&mut bytes).map_err(no_random)?;
     Ok(bytes)
 }
 

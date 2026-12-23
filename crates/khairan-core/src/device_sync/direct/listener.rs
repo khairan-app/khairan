@@ -73,7 +73,8 @@ impl Listener {
         peers: Arc<dyn Peers>,
         events: Events,
     ) -> Result<Listener> {
-        let socket = open(port, Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED).context("no port can be opened for the other devices")?;
+        let socket =
+            open(port, Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED).context("aucun port n'a pu être ouvert pour les autres appareils")?;
         Self::on(socket, identity, engine, peers, events, Limits::default())
     }
 
