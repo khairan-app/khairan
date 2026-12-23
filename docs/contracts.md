@@ -2806,7 +2806,7 @@ Trois postes à revoir, voir [Recette](steno:note/42).
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
 | `steno://memo-sync` | `MemoSyncLink` (#1245): a link was made, changed state, or one of its passes wrote, moved or removed a file or changed a note (the notes changed come as `steno://memos` too). Sent to the desktop app's main window only (it carries the folder's path) and to `khairan serve`'s event stream |
-| `steno://device-sync` | `DeviceSyncStatus`: the sync between the user's own devices changed, whatever changed it: the whole state each time. Sent to the desktop app's main window only (it carries the names and the addresses of the user's devices) |
+| `steno://device-sync` | `DeviceSyncStatus`: the sync between the user's own devices changed, whatever changed it: the whole state each time. Sent to the desktop app's main window only (it carries the names and the addresses of the user's devices) and to `khairan serve`'s event stream (behind its token) |
 | `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); `links_changed` says the write changed what the note cites (an open « Cité dans » reads again only then, on a deletion and for several notes); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `khairan serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
 
 ---
@@ -2847,9 +2847,9 @@ interface on the same origin. Open the address it prints at start,
 - `GET /api/events`: SSE stream; `event:` = name of the §5 event, `data:` = JSON payload.
   The server keeps no backlog: events sent while the stream is down are lost. When the browser
   reconnects (an `error`, then `open` again; never on the first connection), the interface
-  resynchronises: it reads `live_state`, `get_settings` and `get_update_status` again for the
-  events someone listens to and dispatches them as `steno://live`, `steno://settings` and
-  `steno://update`, dispatches `steno://meetings` so the lists reload, dispatches a bulk
+  resynchronises: it reads `live_state`, `get_settings`, `get_update_status` and `device_sync_status`
+  again for the events someone listens to and dispatches them as `steno://live`, `steno://settings`,
+  `steno://update` and `steno://device-sync`, dispatches `steno://meetings` so the lists reload, dispatches a bulk
   `steno://memos` (`id` `null`, `change` `meta`, `memo` and `write_id` `null`, `links_changed` `false`) when someone listens
   to it, so the notes lists reload and an open note is read again, and the screens that
   keep state fed by single events (the Live screen's transcript and requests, a meeting's
