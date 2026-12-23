@@ -18,7 +18,7 @@ export const transcriptOpening = $state<{ byPage: boolean; opener: HTMLElement |
  */
 export function openTranscript(extra: Record<string, string> = {}, opener: HTMLElement | null = null): void {
   const query = router.route.query;
-  if (meetingTarget(query).section || query.request) setQuery({ tab: null, request: null });
+  if (meetingTarget(query).section || query.request) setQuery({ tab: null, request: null, focus: null });
   const { request: _r, segment: _s, sources: _o, at: _a, ...rest } = router.route.query;
   transcriptOpening.byPage = true;
   transcriptOpening.opener = opener;

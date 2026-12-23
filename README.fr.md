@@ -68,7 +68,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
   (celle de l'interface par défaut) : fini le mélange français/anglais du direct.
 - **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables.
 - **Une page de réunion qui est un seul document** : vos notes, le compte rendu, les extraits et les
-  demandes se suivent sur une seule page, et la transcription s’ouvre dans un panneau latéral (à côté
+  demandes se suivent sur une seule page (dès que la réunion a un compte rendu, il passe en premier,
+  vos notes repliées juste en dessous), et la transcription s’ouvre dans un panneau latéral (à côté
   de la page, ou par-dessus si elle est étroite) depuis l’heure d’une note ou une source du compte
   rendu, à la bonne phrase.
 - **Temps de parole** (panneau Transcription) : la part de chaque intervenant et le total, calculés sur

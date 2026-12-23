@@ -45,6 +45,10 @@
     if (focus) pad?.focusEnd();
   });
 
+  export function focusEnd(): void {
+    pad?.focusEnd();
+  }
+
   async function saveExtract(noteId: number) {
     try {
       const e = await api.createExtract(m.id, { noteId });
