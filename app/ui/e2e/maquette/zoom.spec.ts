@@ -137,10 +137,7 @@ test('narrow window: the meeting report is not cut off', async ({ page }) => {
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
   await expect(detail.getByRole('heading', { name: 'Daily CYGNE' })).toBeInViewport();
   // The report scrolls inside its pane: where « En bref » sits depends on the fonts. Scroll to it
-  // instead of expecting it above the fold, once the header has grown: the audio bar and the series
-  // button load after the report, and would push it back down after a scroll that found it visible.
-  await expect(detail.getByRole('button', { name: 'Supprimer l’audio' })).toBeVisible();
-  await expect(detail.getByRole('button', { name: 'Rattacher toute la série' })).toBeVisible();
+  // instead of expecting it above the fold.
   const brief = detail.getByRole('heading', { name: 'En bref' });
   await brief.scrollIntoViewIfNeeded();
   await expect(brief).toBeInViewport({ ratio: 1 });

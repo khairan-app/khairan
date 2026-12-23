@@ -68,21 +68,46 @@
   }
   // Reloads can overlap (`steno://meetings` fires for any meeting): only the latest one is applied.
   let seq = 0;
+  // How long the meeting, once read, waits for the rest of its header (#1343).
+  const HEADER_WAIT_MS = 150;
   async function load() {
     const mine = ++seq;
+    // The audio bar and the series are read with the meeting, so that the page shows once, complete:
+    // arriving later, they would push the summary down. Neither hides the meeting when it fails, nor
+    // holds it back when it is slow: it is then applied on arrival.
+    let shown = false;
+    const ready: (() => void)[] = [];
+    const place = (apply: () => void) => {
+      if (!shown) ready.push(apply);
+      else if (mine === seq) apply();
+    };
+    // (An `async` function: even a call that throws at once stays out of the meeting's way.)
+    const optional = async <T,>(read: () => Promise<T>) => {
+      try {
+        return await read();
+      } catch {
+        return null;
+      }
+    };
+    const header = Promise.all([
+      optional(() => api.getMeetingAudio(id)).then((a) => place(() => setAudio(a))),
+      optional(() => api.getMeetingContext(id)).then((c) => place(() => {
+        resumableUntil = c?.resumable_until ?? null;
+        series = c?.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
+      })),
+    ]);
     try {
       const d = await api.getMeeting(id);
+      if (mine !== seq) return;
+      await Promise.race([header, new Promise((r) => setTimeout(r, HEADER_WAIT_MS))]);
       if (mine !== seq) return;
       if (!detail) summaryFirst = !!d.report;
       detail = d;
       error = null;
-      const a = await api.getMeetingAudio(id).catch(() => null);
-      if (mine !== seq) return;
-      setAudio(a);
-      const c = await api.getMeetingContext(id).catch(() => null);
-      if (mine !== seq) return;
-      resumableUntil = c?.resumable_until ?? null;
-      series = c?.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
+      // In the same pass as the meeting, so that no frame shows one without the other.
+      for (const apply of ready) apply();
+      shown = true;
+      await header;
     } catch (e) {
       if (mine !== seq) return;
       // A failed background reload keeps the meeting the user is reading; only the first load
@@ -105,6 +130,8 @@
       }),
     ];
     return () => {
+      // An answer still on its way is for a page that is gone: the player is another one's.
+      seq++;
       uns.forEach((u) => u());
       player.audio = null;
       player.ask = null;
@@ -359,15 +386,17 @@
           {#if detail.report?.correlated}<span class="badge accent"><Icon name="link2" size={11} /> {t('Corrélée')}</span>{/if}
         </div>
         {#if m.status !== 'planned'}
-          <div class="row tagsrow"><Icon name="tag" size={13} /><MeetingTags meetingId={m.id} tags={detail.tags ?? []} /></div>
-          {#if detail.people?.length}
-            <div class="row peoplerow">
-              <Icon name="users" size={13} />
-              <ul class="people" aria-label={t('Participants')}>
-                {#each detail.people as p (p.key)}<li><a href={personHref(p.key)} title={t('Réunions, actions et décisions de {name}', { name: p.name })}>{p.name}</a></li>{/each}
-              </ul>
-            </div>
-          {/if}
+          <div class="row labels">
+            <div class="row tagsrow"><Icon name="tag" size={13} /><MeetingTags meetingId={m.id} tags={detail.tags ?? []} /></div>
+            {#if detail.people?.length}
+              <div class="row peoplerow">
+                <Icon name="users" size={13} />
+                <ul class="people" aria-label={t('Participants')}>
+                  {#each detail.people as p (p.key)}<li><a href={personHref(p.key)} title={t('Réunions, actions et décisions de {name}', { name: p.name })}>{p.name}</a></li>{/each}
+                </ul>
+              </div>
+            {/if}
+          </div>
         {/if}
         {#if audio}<MeetingAudioBar meeting={m} {audio} changed={setAudio} />{/if}
         {#if update}
@@ -441,7 +470,7 @@
      enough, over it otherwise (`TranscriptPanel`, by the same container query). */
   .detail { position: relative; display: flex; height: 100%; min-height: 0; container: meeting / inline-size; }
   .doc { flex: 1; min-width: 0; min-height: 0; }
-  .dhead { padding: 24px 32px 20px; border-bottom: 1px solid var(--line); }
+  .dhead { padding: 16px 32px 12px; border-bottom: 1px solid var(--line); }
   .titlerow { align-items: flex-start; flex-wrap: wrap; }
   /* Under this width the title takes its line, the buttons the next one, and they wrap in turn:
      at the window's minimum size the meeting is read in a panel narrower than all of them (#1315). */
@@ -450,12 +479,15 @@
   .btn.on { color: var(--warn); background: var(--warn-soft); }
   .tgl { gap: 6px; margin-right: 4px; color: var(--text-2); }
   .tgl[aria-expanded='true'] { color: var(--accent-text); background: var(--accent-soft); }
-  .tagsrow { gap: 6px; margin-top: 6px; color: var(--text-2); align-items: center; }
-  .peoplerow { gap: 6px; margin-top: 6px; color: var(--text-2); align-items: center; }
+  /* Tags and participants share a line when they fit (#1252). */
+  .labels { flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 4px; color: var(--text-2); }
+  .tagsrow, .peoplerow { gap: 6px; min-width: 0; align-items: center; }
   .people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: var(--fs-meta); }
   .people a { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); text-decoration: none; }
   .people a:hover { background: var(--accent-soft); color: var(--accent-text); }
-  .meta { gap: 6px 14px; margin-top: 8px; color: var(--text-2); font-size: 12.5px; }
+  .meta { gap: 4px 14px; margin-top: 6px; color: var(--text-2); font-size: 12.5px; }
+  .meta .btn.sm { height: 24px; }
+  .meta .btn.sm.icon { width: 24px; }
   .imported { display: flex; align-items: center; gap: 6px; margin-top: 4px; overflow-wrap: anywhere; }
   .imported :global(.icon) { color: var(--text-3); flex: none; }
   .update { gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border-radius: var(--radius); background: var(--accent-soft); }
