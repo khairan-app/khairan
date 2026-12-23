@@ -1,0 +1,226 @@
+//! How a device reads what another one has, whatever carries it: what a way of exchanging asks of the
+//! engine ([`Engine`]) and of the other device ([`Remote`]).
+//!
+//! Each device only ever reads: it asks for the objects changed since the last time, then for the
+//! values it lacks, then for the attachments it misses. An exchange both ways is one reading each
+//! way. Cut anywhere, it goes on from the last page read.
+
+use super::stamp::DeviceId;
+use super::wire::{Object, Page, Place, Want, WantedFile};
+use anyhow::{Result, bail};
+use std::collections::HashSet;
+
+/// Objects announced at once.
+pub(crate) const PAGE_OBJECTS: usize = 500;
+/// Bytes of values asked at once: an object larger than that comes alone.
+pub(crate) const ANSWER_BYTES: usize = 4 << 20;
+
+/// What this device knows and holds, for the ways of exchanging. Every method reads or writes the
+/// database: none is called on an async thread.
+pub(crate) trait Engine: Send + Sync {
+    /// How far this device's own numbering goes.
+    fn place(&self) -> Result<Place>;
+
+    /// `peer` says how far it read this device. Further than its numbering goes, the database here is
+    /// an older copy of what `peer` knew: everything is announced again, under another epoch.
+    fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()>;
+
+    /// How far `peer` was read by this device.
+    fn read_so_far(&self, peer: DeviceId) -> Result<Option<Place>>;
+
+    fn set_read(&self, peer: DeviceId, at: &Place) -> Result<()>;
+
+    /// The objects of this device changed after `since`, `limit` at most; all of them, from the first,
+    /// when `since` is of another epoch.
+    fn changes(&self, since: Option<&Place>, limit: usize) -> Result<Page>;
+
+    /// What this device lacks of what `page` announces.
+    fn missing(&self, page: &Page) -> Result<Vec<Want>>;
+
+    /// What is asked by the first ones of `wants`, in their order, about `max_bytes` in all and at
+    /// least one of them. An object that has nothing to give any more (deleted, locked since) is
+    /// there, empty.
+    fn values(&self, wants: &[Want], max_bytes: usize) -> Result<Vec<Object>>;
+
+    /// Merges and writes `objects`.
+    fn apply(&self, objects: &[Object]) -> Result<()>;
+
+    /// Everything a source had was applied: what it deleted goes, unless that is a lot.
+    fn finish(&self) -> Result<()>;
+
+    /// The attachments whose content is not here yet, `limit` at most.
+    fn wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>>;
+
+    /// The content of an attachment, when an object that may leave names it.
+    fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>>;
+
+    /// Stores a content received. Refused when it is not the one `sha256` names.
+    fn store_file(&self, sha256: &str, content: &[u8]) -> Result<()>;
+}
+
+/// The other device, asked over whatever links the two.
+pub(crate) trait Remote {
+    /// [`Engine::changes`] of the other device.
+    fn changes(&mut self, since: Option<&Place>) -> Result<Page>;
+    /// [`Engine::values`] of the other device.
+    fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>>;
+    /// [`Engine::file`] of the other device.
+    fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>>;
+}
+
+/// How far a reading is, in objects and attachments. The total grows when attachments turn out to be
+/// missing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Progress {
+    pub done: u64,
+    pub total: u64,
+}
+
+fn count(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Reads everything `peer` has that this device lacks.
+pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+    let mut at = engine.read_so_far(peer)?;
+    let mut done = Progress::default();
+    loop {
+        let page = remote.changes(at.as_ref())?;
+        let next = Place { epoch: page.epoch.clone(), next: page.next };
+        // A numbering that does not move with more to come would be read for ever.
+        if page.left > 0 && at.as_ref().is_some_and(|a| a.epoch == next.epoch && a.next >= next.next) {
+            bail!("the other device's numbering does not move");
+        }
+        let mut wants = engine.missing(&page)?;
+        while !wants.is_empty() {
+            let objects = remote.values(&wants)?;
+            if objects.is_empty() || objects.len() > wants.len() {
+                bail!("{} objects received for {} asked", objects.len(), wants.len());
+            }
+            if objects.iter().zip(&wants).any(|(o, w)| (o.k, &o.u) != (w.k, &w.u)) {
+                bail!("an object that was not asked for was received");
+            }
+            engine.apply(&objects)?;
+            wants.drain(..objects.len());
+        }
+        engine.set_read(peer, &next)?;
+        at = Some(next);
+        done.done += count(page.objects.len());
+        done.total = done.done + page.left;
+        progress(done);
+        if page.left == 0 {
+            break;
+        }
+    }
+    engine.finish()?;
+    // Those the other device does not have either stay wanted: another one may.
+    let mut asked: HashSet<String> = HashSet::new();
+    loop {
+        let mut files = engine.wanted_files(PAGE_OBJECTS + asked.len())?;
+        files.retain(|f| !asked.contains(&f.sha256));
+        if files.is_empty() {
+            return Ok(());
+        }
+        done.total += count(files.len());
+        for f in files {
+            if let Some(content) = remote.file(&f.sha256)? {
+                engine.store_file(&f.sha256, &content)?;
+            }
+            asked.insert(f.sha256);
+            done.done += 1;
+            progress(done);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::memory::{Direct, Memory};
+    use super::super::state::Kind;
+    use super::*;
+    use serde_json::json;
+
+    fn read(from: &Memory, to: &Memory) -> Vec<Progress> {
+        let mut seen = Vec::new();
+        pull(to, from.id(), &mut Direct(from), &mut |p| seen.push(p)).unwrap();
+        seen
+    }
+
+    #[test]
+    fn a_reading_brings_what_the_other_device_has_once() {
+        let (a, b) = (Memory::new(1), Memory::new(2));
+        for i in 0..1_200 {
+            a.write(Kind::Note, &format!("n{i}"), "title", json!(format!("Note {i}")));
+        }
+        let seen = read(&a, &b);
+        assert_eq!(seen.first(), Some(&Progress { done: 500, total: 1_200 }));
+        assert_eq!(seen.last(), Some(&Progress { done: 1_200, total: 1_200 }));
+        assert_eq!(b.read(Kind::Note, "n7"), a.read(Kind::Note, "n7"));
+        // Nothing new: one empty page, and what came from here is not asked back.
+        assert_eq!(read(&a, &b), [Progress::default()]);
+        read(&b, &a);
+        assert_eq!((a.asked(), b.asked()), (1_200, 0));
+    }
+
+    #[test]
+    fn a_reading_cut_in_the_middle_goes_on_from_its_last_page() {
+        let (a, b) = (Memory::new(1), Memory::new(2));
+        for i in 0..1_200 {
+            a.write(Kind::Note, &format!("n{i}"), "title", json!(i));
+        }
+        struct Cut<'a>(Direct<'a>, usize);
+        impl Remote for Cut<'_> {
+            fn changes(&mut self, since: Option<&Place>) -> Result<Page> {
+                self.1 -= 1;
+                if self.1 == 0 {
+                    bail!("cut");
+                }
+                self.0.changes(since)
+            }
+            fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>> {
+                self.0.values(wants)
+            }
+            fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>> {
+                self.0.file(sha256)
+            }
+        }
+        pull(&b, a.id(), &mut Cut(Direct(&a), 3), &mut |_| {}).unwrap_err();
+        assert_eq!(b.count(), 1_000);
+        assert_eq!(read(&a, &b), [Progress { done: 200, total: 200 }]);
+        assert_eq!(b.count(), 1_200);
+    }
+
+    #[test]
+    fn attachments_come_after_what_names_them_and_a_missing_one_is_asked_of_another_device() {
+        let (a, b, c) = (Memory::new(1), Memory::new(2), Memory::new(3));
+        let kept = a.attach("n1", "files/x", b"a drawing");
+        let lost = a.attach("n1", "files/y", b"lost since");
+        a.forget_file(&lost);
+        c.add_file(b"lost since");
+        read(&a, &b);
+        assert_eq!(b.file(&kept).unwrap().as_deref(), Some(&b"a drawing"[..]));
+        assert_eq!(b.wanted_files(10).unwrap().len(), 1);
+        read(&c, &b);
+        assert!(b.wanted_files(10).unwrap().is_empty());
+        assert!(b.store_file(&kept, b"something else").is_err());
+    }
+
+    #[test]
+    fn a_device_put_back_to_an_older_copy_is_read_again_from_the_start() {
+        let (a, b) = (Memory::new(1), Memory::new(2));
+        a.write(Kind::Note, "n1", "title", json!("Cygne"));
+        let older = a.copy();
+        a.write(Kind::Note, "n2", "title", json!("Hublot"));
+        read(&a, &b);
+        older.met(b.id(), b.read_so_far(a.id()).unwrap().as_ref()).unwrap();
+        assert_ne!(older.place().unwrap().epoch, a.place().unwrap().epoch);
+        older.write(Kind::Note, "n3", "title", json!("Brindille"));
+        read(&older, &b);
+        assert_eq!(b.count(), 3);
+        // Read as far as it goes, or less: nothing changes.
+        let epoch = b.place().unwrap().epoch;
+        b.met(a.id(), Some(&b.place().unwrap())).unwrap();
+        b.met(a.id(), None).unwrap();
+        assert_eq!(b.place().unwrap().epoch, epoch);
+    }
+}

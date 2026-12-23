@@ -1,0 +1,183 @@
+//! What devices send each other about their objects, whatever carries it (a direct connection, the
+//! files of an online space): `docs/contracts.md` §12.
+
+use super::stamp::{DeviceId, Seen, Stamp};
+use super::state::{Kind, ObjectState, Tombstone};
+use super::value::Digest;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// What announces a value: its stamp, and the start of its digest when the stamp alone does not name
+/// one value (two devices may have given different ones before they were linked).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Mark {
+    // The order of the fields is the order of the marks.
+    pub s: Stamp,
+    pub h: Option<String>,
+}
+
+/// Digits of the digest a mark holds.
+const MARK_DIGITS: usize = 8;
+
+impl Mark {
+    pub(crate) fn of(s: Stamp, h: &Digest) -> Mark {
+        let start = || if h.is_none() { "0".repeat(MARK_DIGITS) } else { h.to_string().chars().take(MARK_DIGITS).collect() };
+        Mark { s, h: (s.device == DeviceId::BEFORE).then(start) }
+    }
+
+    fn parse(text: &str) -> Option<Mark> {
+        let (stamp, digest) = text.split_at_checked(24)?;
+        let s = Stamp::parse(stamp)?;
+        let digits = digest.len() == MARK_DIGITS && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        match s.device == DeviceId::BEFORE {
+            true => digits.then(|| Mark { s, h: Some(digest.to_string()) }),
+            false => digest.is_empty().then_some(Mark { s, h: None }),
+        }
+    }
+}
+
+impl fmt::Display for Mark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.s, self.h.as_deref().unwrap_or_default())
+    }
+}
+
+impl Serialize for Mark {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Mark {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Mark, D::Error> {
+        let s = std::borrow::Cow::<'de, str>::deserialize(d)?;
+        Mark::parse(&s).ok_or_else(|| D::Error::custom("not a mark"))
+    }
+}
+
+/// An object as a device announces it: when each of its values was given, without the values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Header {
+    pub k: Kind,
+    pub u: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d: Option<Tombstone>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub f: BTreeMap<String, Mark>,
+}
+
+/// A value, with its stamp. `null`: removed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct FieldValue {
+    pub s: Stamp,
+    #[serde(default)]
+    pub v: Value,
+    /// What whoever gave it had seen (see `Field::b`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<Seen>,
+}
+
+/// An object with some of its values.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Object {
+    pub k: Kind,
+    pub u: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d: Option<Tombstone>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub f: BTreeMap<String, FieldValue>,
+}
+
+/// The values a device asks of an object: these paths, or none for its deletion alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Want {
+    pub k: Kind,
+    pub u: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub p: Vec<String>,
+}
+
+/// A place in a device's numbering: every change of an object it knows takes the next number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Place {
+    /// Names the numbering: another one starts again from the first object.
+    pub epoch: String,
+    /// The last number read (or given, for one's own).
+    pub next: u64,
+}
+
+/// Objects changed since a place in the numbering of the device that announces them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Page {
+    pub epoch: String,
+    pub objects: Vec<Header>,
+    /// Where the next page starts, of the numbering `epoch`.
+    pub next: u64,
+    /// How many more objects are to be announced after `next`; 0: the last page.
+    pub left: u64,
+}
+
+/// The content of an attachment, asked for by its SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WantedFile {
+    pub sha256: String,
+    pub size: u64,
+}
+
+impl ObjectState {
+    /// What announces the values `keep` keeps, but those that stay on this device.
+    pub(crate) fn header(&self, k: Kind, u: &str, keep: impl Fn(&str) -> bool) -> Header {
+        let fields = self.f.iter().filter(|(path, f)| !f.x && !f.p && keep(path));
+        Header { k, u: u.to_string(), d: self.d.clone(), f: fields.map(|(path, f)| (path.clone(), Mark::of(f.s, &f.h))).collect() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_mark_holds_a_digest_only_for_what_was_there_before() {
+        let h = Digest::of(&json!("Budget"));
+        let later = Mark::of(Stamp { clock: 5, device: DeviceId::of_key(b"a key") }, &h);
+        assert_eq!(later.h, None);
+        let before = Mark::of(Stamp { clock: 5, device: DeviceId::BEFORE }, &h);
+        assert!(before.to_string().ends_with(&h.to_string()[..8]));
+        assert_eq!(Mark::of(Stamp { clock: 5, device: DeviceId::BEFORE }, &Digest::none()).to_string(), format!("{:016x}{:016x}", 5, 0));
+        for m in [later, before] {
+            assert_eq!(serde_json::from_value::<Mark>(json!(m.to_string())).unwrap(), m);
+        }
+        for bad in [
+            "",
+            "000000000000000500000000",
+            "0000000000000005000000001234567",
+            "0000000000000005000000ab12345678",
+            "00000000000000050000000012345xyz",
+        ] {
+            assert!(serde_json::from_value::<Mark>(json!(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_object_of_a_later_version_is_read_as_unknown() {
+        let page: Page = serde_json::from_value(json!({
+            "epoch": "e", "next": 3, "left": 0,
+            "objects": [{"k": "habit", "u": "x", "f": {}}, {"k": "note", "u": "y", "f": {"title": "0000000000000005000000ab"}, "later": 1}],
+        }))
+        .unwrap();
+        assert_eq!(page.objects[0].k, Kind::Unknown);
+        assert_eq!(page.objects[1].k, Kind::Note);
+        assert_eq!(Kind::parse("habit"), Kind::Unknown);
+        assert_eq!(serde_json::to_value(Kind::Folder).unwrap(), json!("folder"));
+    }
+
+    #[test]
+    fn a_removed_value_is_null() {
+        let v = FieldValue { s: Stamp { clock: 1, device: DeviceId::BEFORE }, v: Value::Null, b: None };
+        assert_eq!(serde_json::from_str::<FieldValue>(&serde_json::to_string(&v).unwrap()).unwrap(), v);
+    }
+}
