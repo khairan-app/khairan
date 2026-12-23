@@ -12,7 +12,7 @@ use crate::db::memo_versions::{body_edit, keep_replaced};
 use crate::db::memos::{write_body, write_summary};
 use crate::db::privacy::{Withdrawn, memo_has_text, memos_withdrawn, project_flags};
 use crate::db::shares::local_text;
-use crate::device_sync::state::{BODY, SECRET, TRASHED};
+use crate::device_sync::state::{BODY, Kind, SECRET, TRASHED};
 use crate::inbound::tags::MAX_MEETING_TAGS;
 use crate::model::MemoVersionReason;
 use anyhow::Result;
@@ -143,9 +143,8 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, replac
             if !values.has(BODY) {
                 return Ok(());
             }
-            let now = crate::now_iso();
-            t.prepare_cached("INSERT INTO memos (title, created_at, updated_at, uid) VALUES ('', ?1, ?1, ?2)")?
-                .execute([&now, &known.uid])?;
+            t.prepare_cached("INSERT INTO memos (id, title, created_at, updated_at, uid) VALUES (?1, '', ?2, ?2, ?3)")?
+                .execute(params![ids::number_it_had(t, Kind::Note, &known.uid)?, crate::now_iso(), known.uid])?;
             let id = t.last_insert_rowid();
             t.prepare_cached("INSERT INTO memo_bodies (memo_id) VALUES (?1)")?.execute([id])?;
             known.arrived(id.to_string());

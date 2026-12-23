@@ -123,8 +123,11 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
         Some(id) => id,
         None => {
             let Some(name) = values.text("name").filter(|n| !n.is_empty()) else { return Ok(()) };
-            t.prepare_cached("INSERT INTO projects (name, created_at, updated_at) VALUES (?1, ?2, ?2)")?
-                .execute([name, &crate::now_iso()])?;
+            t.prepare_cached("INSERT INTO projects (id, name, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)")?.execute(params![
+                ids::number_it_had(t, Kind::Project, &known.uid)?,
+                name,
+                crate::now_iso()
+            ])?;
             let id = t.last_insert_rowid();
             ids::keep_name(t, Kind::Project, &id.to_string(), &known.uid)?;
             known.arrived(id.to_string());

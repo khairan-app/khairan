@@ -128,3 +128,40 @@ fn a_file_of_another_note_is_not_taken_for_ones_own() {
     assert!(copied.contains("steno:file/~"), "{copied}");
     assert!(local(&db, me, &there).text.contains("steno:file/1"));
 }
+
+#[test]
+fn a_note_brought_back_takes_its_number_again_and_the_links_to_it_lead_to_it() {
+    let (a, b) = pair();
+    let first = note(&b, "Compte rendu", "Une ligne");
+    let m = note(&a, "La cible", "Une ligne");
+    sync(&a, &b);
+    let there = b.same(&a, Kind::Note, m);
+    write(&b, first, &format!("Voir [la cible](steno:note/{there})"));
+    capture(&b);
+    // Deleted there while it changes here; another one comes before it.
+    erase(&b, there);
+    note(&a, "Autre", "Une ligne");
+    write(&a, m, "Changé");
+    sync(&a, &b);
+    assert_eq!(b.same(&a, Kind::Note, m), there);
+    assert_eq!(text_of(&a, a.same(&b, Kind::Note, first)).1, format!("Voir [la cible](steno:note/{m})"));
+    assert_eq!((a.all(), titles(&a).len()), (b.all(), 3));
+}
+
+#[test]
+fn a_project_and_a_folder_brought_back_take_their_numbers_again() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "Un");
+    let f = a.create_memo_folder("Ateliers", None, None).unwrap();
+    let n = note(&a, "Plan", &format!("Voir [le projet](steno:project/{p})"));
+    sync(&a, &b);
+    let (q, g) = (b.same(&a, Kind::Project, p), b.same(&a, Kind::Folder, f));
+    ignore(b.delete_project(q, false).unwrap());
+    ignore(b.delete_memo_folder(g).unwrap());
+    a.update_project(p, "Cygne", Some("Deux"), None, None).unwrap();
+    a.rename_memo_folder(f, "Ateliers de mars").unwrap();
+    sync(&a, &b);
+    assert_eq!((b.same(&a, Kind::Project, p), b.same(&a, Kind::Folder, f)), (q, g));
+    assert_eq!(text_of(&b, b.same(&a, Kind::Note, n)).1, format!("Voir [le projet](steno:project/{q})"));
+    assert_eq!(a.all(), b.all());
+}

@@ -91,10 +91,16 @@ impl Db {
 
     /// What this device lacks of what `page` (checked by `inbound::device_sync`) announces.
     pub(crate) fn sync_missing(&self, page: &Page) -> Result<Vec<Want>> {
-        self.with_sync(|t, _| {
+        self.with_sync(|t, counters| {
             let mut wants = Vec::new();
             for header in page.objects.iter().filter(|h| h.k != Kind::Unknown) {
-                let state = objects::by_uid(t, header.k, &header.u)?.map(|k| k.state).unwrap_or_default();
+                let mut known = objects::by_uid(t, header.k, &header.u)?;
+                // Deleted here since: a change its deletion had not seen brings it back whole.
+                if let Some(gone) = known.as_mut().filter(|k| k.gone) {
+                    let news = capture::take_deletion(counters, gone);
+                    gone.save(t, counters, news)?;
+                }
+                let state = known.map(|k| k.state).unwrap_or_default();
                 let Some(mut want) = state.wants(header) else { continue };
                 // Of a later version: asked for once this one knows what to do with it.
                 want.p.retain(|path| header.k.knows(path));
@@ -149,37 +155,55 @@ fn may_leave(kind: Kind, path: &str, locked: bool) -> bool {
 
 /// What is asked by `want`: what there is to give of it.
 fn object(t: &Connection, counters: &mut Counters, want: &Want) -> Result<Object> {
-    let mut object = Object { k: want.k, u: want.u.clone(), d: None, f: BTreeMap::new() };
-    let marked: Option<(String, bool)> = match objects::by_uid(t, want.k, &want.u)? {
+    let mut object = Object { k: want.k, u: want.u.clone(), all: want.all, d: None, f: BTreeMap::new() };
+    let here = match objects::by_uid(t, want.k, &want.u)? {
         // Deleted here meanwhile: the next page says so.
         Some(known) if known.gone => return Ok(object),
-        Some(known) => match known.here_as() {
-            Some(id) => t
-                .prepare_cached("SELECT id, before FROM sync_dirty WHERE kind=?1 AND id=?2")?
-                .query_row([want.k.as_str(), id], |r| Ok((r.get(0)?, r.get(1)?)))
-                .optional()?,
-            None => None,
-        },
+        Some(known) => known.here_as().map(String::from),
         None => return Ok(object),
     };
-    if let Some((id, before)) = marked {
-        capture::capture(t, counters, want.k, &id, before)?;
+    if let Some(id) = &here {
+        let before: Option<bool> = t
+            .prepare_cached("SELECT before FROM sync_dirty WHERE kind=?1 AND id=?2")?
+            .query_row([want.k.as_str(), id], |r| r.get(0))
+            .optional()?;
+        if let Some(before) = before {
+            capture::capture(t, counters, want.k, id, before)?;
+        }
     }
-    let Some(mut known) = objects::by_uid(t, want.k, &want.u)? else { return Ok(object) };
+    let Some(mut missed) = give(t, counters, want, &mut object)? else { return Ok(object) };
+    if let Some(id) = &here {
+        // Nothing said it was written, and it does not say what it did: taken in as it is now.
+        capture::capture(t, counters, want.k, id, false)?;
+        object.f.clear();
+        match give(t, counters, want, &mut object)? {
+            Some(again) => missed = again,
+            None => return Ok(object),
+        }
+    }
+    tracing::warn!("sync: a {} does not hold the value it is known by ({})", want.k.as_str(), missed.split('/').next().unwrap_or(""));
+    Ok(object)
+}
+
+/// Adds to `object` the values `want` asks for that may leave. The path of one that is not what is known of
+/// it, if any.
+fn give(t: &Connection, counters: &mut Counters, want: &Want, object: &mut Object) -> Result<Option<String>> {
+    let Some(mut known) = objects::by_uid(t, want.k, &want.u)? else { return Ok(None) };
     object.d.clone_from(&known.state.d);
     let locked = holds_back(t, counters, &mut known)?;
-    let held = match known.here_as() {
+    let mut held = match known.here_as() {
         Some(id) => snapshot::read(t, known.kind, id, &known.uid)?.map(|s| s.values).unwrap_or_default(),
         None => BTreeMap::new(),
     };
+    let mut missed = None;
     for path in want.p.iter().filter(|p| may_leave(want.k, p, locked)) {
         let Some(f) = known.state.f.get(path).filter(|f| !f.x && !f.p) else { continue };
-        let value = if f.l.is_some() { f.v.clone() } else { held.get(path).cloned() }.unwrap_or(Value::Null);
-        if Digest::of(&value) == f.h {
-            object.f.insert(path.clone(), FieldValue { s: f.s, v: value, b: f.b.clone(), o: f.o.clone() });
+        let v = if f.l.is_some() { f.v.clone() } else { held.remove(path) }.unwrap_or(Value::Null);
+        if Digest::of(&v) == f.h {
+            object.f.insert(path.clone(), FieldValue { s: f.s, v, b: f.b.clone(), o: f.o.clone() });
         } else {
-            tracing::warn!("sync: a {} does not hold the value it is known by ({})", want.k.as_str(), path.split('/').next().unwrap_or(""));
+            missed = Some(path.clone());
         }
     }
-    Ok(object)
+    Ok(missed)
 }

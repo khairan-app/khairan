@@ -192,7 +192,7 @@ impl Engine for Memory {
         let mut out: Vec<Object> = Vec::new();
         let mut bytes = 0;
         for w in wants {
-            let mut o = Object { k: w.k, u: w.u.clone(), d: None, f: BTreeMap::new() };
+            let mut o = Object { k: w.k, u: w.u.clone(), all: w.all, d: None, f: BTreeMap::new() };
             if let Some(h) = i.objects.get(&(w.k, w.u.clone())) {
                 o.d = h.state.d.clone();
                 for p in &w.p {
@@ -220,6 +220,10 @@ impl Engine for Memory {
             }
             let seq = i.seq + 1;
             let held = i.objects.entry((o.k, o.u.clone())).or_default();
+            if held.state.lacks_the_rest(o) {
+                left_out += 1;
+                continue;
+            }
             let done = held.state.absorb(o);
             for p in done.taken {
                 held.values.insert(p.clone(), o.f[&p].v.clone());

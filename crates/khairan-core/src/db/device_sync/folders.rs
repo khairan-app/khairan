@@ -102,25 +102,26 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
     if spot == Some(Spot::Missing) {
         wait_for(t, values.get("place").unwrap_or(&Value::Null), known)?;
     }
-    let id = match known.number().filter(|_| known.here) {
-        Some(id) => id,
-        None => {
-            let Some(name) = values.text("name").filter(|n| !n.is_empty()) else { return Ok(()) };
-            let (project, parent) = match spot {
-                Some(Spot::Missing) => return Ok(()),
-                Some(Spot::Here { project, folder }) => (project, folder),
-                // What it was in was deleted meanwhile: shown at the root until a device says where it goes.
-                Some(Spot::Gone) | None => (None, None),
-            };
-            t.prepare_cached(
-                "INSERT INTO memo_folders (parent_id, project_id, name, position, created_at, uid) VALUES (?1, ?2, ?3, 0, ?4, ?5)",
+    let id =
+        match known.number().filter(|_| known.here) {
+            Some(id) => id,
+            None => {
+                let Some(name) = values.text("name").filter(|n| !n.is_empty()) else { return Ok(()) };
+                let (project, parent) = match spot {
+                    Some(Spot::Missing) => return Ok(()),
+                    Some(Spot::Here { project, folder }) => (project, folder),
+                    // What it was in was deleted meanwhile: shown at the root until a device says where it goes.
+                    Some(Spot::Gone) | None => (None, None),
+                };
+                t.prepare_cached(
+                "INSERT INTO memo_folders (id, parent_id, project_id, name, position, created_at, uid) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6)",
             )?
-            .execute(params![parent, project, name, crate::now_iso(), known.uid])?;
-            let id = t.last_insert_rowid();
-            known.arrived(id.to_string());
-            id
-        }
-    };
+            .execute(params![ids::number_it_had(t, Kind::Folder, &known.uid)?, parent, project, name, crate::now_iso(), known.uid])?;
+                let id = t.last_insert_rowid();
+                known.arrived(id.to_string());
+                id
+            }
+        };
     w.out.folders = true;
     if let Some(Spot::Here { project, folder }) = spot {
         move_to(w, known, id, project, folder)?;

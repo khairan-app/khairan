@@ -17,7 +17,7 @@ use crate::device_sync::state::{Field, Kind, ObjectState, Side, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
 use crate::model::MemoVersionReason;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use rusqlite::Transaction;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -267,6 +267,9 @@ impl Work<'_> {
             return Ok(());
         }
         let mut met = self.meet(o.k, &o.u, Some(o))?;
+        if met.known.state.lacks_the_rest(o) {
+            bail!("un élément supprimé ici entre-temps est à relire en entier");
+        }
         self.merge(&mut met, o)?;
         self.write(met)
     }
@@ -541,6 +544,7 @@ fn waiting_object(known: &Known) -> Object {
     Object {
         k: known.kind,
         u: known.uid.clone(),
+        all: true,
         d: known.state.d.clone(),
         f: known.state.f.iter().map(|(path, f)| (path.clone(), field(f))).collect(),
     }

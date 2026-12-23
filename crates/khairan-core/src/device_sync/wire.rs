@@ -95,6 +95,9 @@ impl FieldValue {
 pub(crate) struct Object {
     pub k: Kind,
     pub u: String,
+    /// With all it has ([`Want::all`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d: Option<Tombstone>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -106,6 +109,9 @@ pub(crate) struct Object {
 pub(crate) struct Want {
     pub k: Kind,
     pub u: String,
+    /// `p` is all the object has: the device that asks holds nothing of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub p: Vec<String>,
 }

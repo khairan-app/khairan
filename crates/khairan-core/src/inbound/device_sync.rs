@@ -209,7 +209,7 @@ mod tests {
     fn kept(kind: Kind, uid: &str, values: &[(&str, Value)]) -> Vec<String> {
         let s = Stamp { clock: 1, device: DeviceId::of_key(b"another") };
         let f: BTreeMap<String, FieldValue> = values.iter().map(|(path, v)| ((*path).to_string(), FieldValue::new(s, v.clone()))).collect();
-        let checked = objects(&[Object { k: kind, u: uid.into(), d: None, f }]);
+        let checked = objects(&[Object { k: kind, u: uid.into(), all: true, d: None, f }]);
         checked.into_iter().flat_map(|o| o.f.into_keys()).collect()
     }
 
@@ -280,7 +280,7 @@ mod tests {
         let uid = DeviceId::of_key(&key).to_string();
         assert_eq!(kept(Kind::Device, &uid, &[("key", json!(hex)), ("name", json!("iPhone de Camille"))]), ["key", "name"]);
         assert_eq!(kept(Kind::Device, "0000000a", &[("key", json!(hex)), ("port", json!(0))]), Vec::<String>::new());
-        assert!(objects(&[Object { k: Kind::Device, u: "00000000".into(), d: None, f: BTreeMap::new() }]).is_empty());
+        assert!(objects(&[Object { k: Kind::Device, u: "00000000".into(), all: true, d: None, f: BTreeMap::new() }]).is_empty());
     }
 
     #[test]

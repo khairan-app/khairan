@@ -496,7 +496,18 @@ impl ObjectState {
         });
         let newer = |path: &str, mark: &Mark| self.f.get(path).is_none_or(|mine| !mine.x && *mark > Mark::of(mine.s, &mine.h));
         let p: Vec<String> = if dead { Vec::new() } else { theirs.f.iter().filter(|(p, m)| newer(p, m)).map(|(p, _)| p.clone()).collect() };
-        (news || !p.is_empty()).then(|| Want { k: theirs.k, u: theirs.u.clone(), p })
+        (news || !p.is_empty()).then(|| Want { k: theirs.k, u: theirs.u.clone(), all: self.f.is_empty() && !p.is_empty(), p })
+    }
+
+    /// Whether `theirs` brings the object, deleted here, back without all it had: it was deleted after its
+    /// values were asked for. It is to be asked for again, whole.
+    pub(crate) fn lacks_the_rest(&self, theirs: &Object) -> bool {
+        let was_gone = self.d.is_some() && self.f.is_empty();
+        was_gone && !theirs.all && !theirs.f.is_empty() && {
+            let mut merged = self.clone();
+            merged.absorb(theirs);
+            !merged.is_dead()
+        }
     }
 }
 
