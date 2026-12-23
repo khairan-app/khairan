@@ -60,10 +60,11 @@ fn typing_keeps_one_version_every_ten_minutes() {
     assert_eq!(kept(&core, id), [("Les lanternes du quai".to_string(), Edit)]);
     let v = &core.memo_versions(id).unwrap()[0];
     assert_eq!((v.chars, &v.written_at), (21, &before));
-    later(&core, id, 599);
+    // A minute short of the threshold, not a second: the real clock goes on meanwhile.
+    later(&core, id, 540);
     write(&core, id, "Les lanternes du quai nord, à midi pile");
     assert_eq!(kept(&core, id).len(), 1);
-    later(&core, id, 2);
+    later(&core, id, 60);
     write(&core, id, "Les lanternes du quai sud");
     assert_eq!(texts(&core, id), ["Les lanternes du quai nord, à midi pile", "Les lanternes du quai"]);
 }

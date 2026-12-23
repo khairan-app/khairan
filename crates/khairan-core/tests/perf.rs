@@ -105,6 +105,31 @@ fn fill_500_meetings(db: &Db) -> Vec<(String, [i64; 2])> {
     meetings
 }
 
+/// Like [`best_of`], for a write: `prepare` (not timed) gives it something to write again, and the
+/// runs stop at the first one within the budget. A shared CI machine can stall one run (#1342).
+fn best_within(what: &str, budget_ms: u128, runs: usize, mut prepare: impl FnMut(usize), mut f: impl FnMut()) {
+    let mut best = std::time::Duration::MAX;
+    for run in 0..runs {
+        prepare(run);
+        let t = Instant::now();
+        f();
+        let d = t.elapsed();
+        report(format_args!("{what}: {d:?} (budget {budget_ms} ms, run {} of {runs} at most)", run + 1));
+        best = best.min(d);
+        if best.as_millis() < budget_ms {
+            return;
+        }
+    }
+    panic!("{what} too slow: best {best:?} of {runs} runs, budget {budget_ms} ms");
+}
+
+/// Prints a figure even when the test passes (libtest captures `eprintln!`, not the handle), so
+/// that a CI log shows how close it ran to its limit.
+fn report(line: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
 #[test]
 #[ignore]
 fn recherche_sur_500_reunions() {
@@ -1167,7 +1192,25 @@ fn ten_thousand_linked_files_stay_fast() {
     timed("the pass of a rename, 5,000 notes naming the note", 500, || core.sync_memo_notes_now(link.id, &[named]).unwrap());
     timed("renamed note settled: the user is asked about 5,000 notes", 500, || core.settle_renames_now());
     assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_wikilinks.as_ref().map(|p| p.notes), Some(5_000));
-    timed("5,000 notes changed to the new name", 8_000, || core.update_renamed_wikilinks(link.id, true).unwrap());
+    best_within(
+        "5,000 notes changed to the new name",
+        8_000,
+        3,
+        |run| {
+            // Again: the files are written first, then the note is renamed once more.
+            if run > 0 {
+                core.sync_memo_folder_now(link.id).unwrap();
+                let title = Some(format!("Point renommé {run}"));
+                core.update_memo(named, MemoInput { title, ..Default::default() }).unwrap();
+                core.sync_memo_notes_now(link.id, &[named]).unwrap();
+                core.settle_renames_now();
+                assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_wikilinks.as_ref().map(|p| p.notes), Some(5_000));
+            }
+        },
+        || {
+            core.update_renamed_wikilinks(link.id, true).unwrap();
+        },
+    );
     let page = core.list_backlinks(&first, None, None).unwrap();
     assert_eq!(page.total, 5_000, "they still name it");
     best_of("nothing renamed to settle", 5, 3, || core.settle_renames_now());
@@ -1190,19 +1233,26 @@ fn ten_thousand_linked_files_stay_fast() {
     };
     let saved = note_titled("Note 777");
     let before = mtimes();
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    let body = format!("{}Retouche dans Khairan.\n", core.memo(saved).unwrap().body);
-    core.update_memo(saved, MemoInput { body: Some(body), ..Default::default() }).unwrap();
     // Like every pass, a save's walks the folder (~15 ms here) and reads the link's rows (~8 ms);
     // the file it rewrites holds the user's text, so it is flushed to the drive before it replaces
     // the old one (5–15 ms on macOS). About 45 ms here, in the background, 2 s after the last
     // keystroke, with no connection held while it walks or writes.
-    timed("a save's pass: one note written to its file", 100, || core.sync_memo_notes_now(link.id, &[saved]).unwrap());
+    best_within(
+        "a save's pass: one note written to its file",
+        100,
+        3,
+        |run| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let body = format!("{}Retouche {run} dans Khairan.\n", core.memo(saved).unwrap().body);
+            core.update_memo(saved, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+        },
+        || core.sync_memo_notes_now(link.id, &[saved]).unwrap(),
+    );
     let after = mtimes();
     assert_eq!(before.len(), after.len());
     let changed: Vec<_> = before.iter().zip(&after).filter(|(b, a)| b != a).map(|(_, a)| a.0.clone()).collect();
     assert_eq!(changed, vec![vault.join("Carnet 27").join("Note 777.md")]);
-    assert!(std::fs::read_to_string(&changed[0]).unwrap().contains("Retouche dans Khairan."));
+    assert!(std::fs::read_to_string(&changed[0]).unwrap().contains("dans Khairan."));
     best_of("poll of 10,000 linked files after the save", 150, 2, || assert_eq!(core.poll_memo_sync_now(), 0));
 
     // The notes budgets (#1111) hold with the link in place.
@@ -1315,14 +1365,18 @@ fn a_note_typed_for_an_hour_keeps_its_history() {
         kept = now;
     }
     plain.sort();
-    let slowest = keeping.iter().max().unwrap();
-    eprintln!(
-        "a save: {:?} (median of {}), {slowest:?} at most when it keeps a version ({kept} in an hour)",
-        plain[plain.len() / 2],
-        plain.len()
-    );
+    keeping.sort();
     assert_eq!(kept, 6, "one every ten minutes");
-    assert!(slowest.as_millis() < 250, "{slowest:?}");
+    let (usual, typical, slowest) = (plain[plain.len() / 2], keeping[keeping.len() / 2], keeping[keeping.len() - 1]);
+    report(format_args!(
+        "a save: {usual:?} (median of {}); keeping a version: {typical:?} (median of {kept}), {slowest:?} at most",
+        plain.len()
+    ));
+    // The median: a shared CI machine stalls one of the six for 300 to 450 ms now and then (#1342).
+    assert!(typical.as_millis() < 250, "a save that keeps a version: {typical:?}");
+    // And beside an ordinary save, on the same machine: compressing the replaced text about doubles
+    // it, which a limit in milliseconds wide enough for CI would let triple unnoticed.
+    assert!(typical < usual * 4, "keeping a version: {typical:?}, an ordinary save: {usual:?}");
 
     for n in 0..60 {
         body.insert_str(at, &format!("version {n} "));
