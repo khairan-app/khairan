@@ -1,0 +1,385 @@
+//! What goes through a direct connection: frames, each a [`Message`] or the content of an attachment.
+//!
+//! A frame is the length of its payload (`u32`, big-endian), its type (1 byte), then the payload:
+//!
+//! | Type | Payload |
+//! |---|---|
+//! | 1 | a message, in JSON |
+//! | 2 | the same, deflated (RFC 1951) |
+//! | 3 | the content of an attachment, as it is |
+
+use super::addresses::Address;
+use super::code::SECRET_BYTES;
+use crate::device_sync::identity::{self, Group};
+use crate::device_sync::wire::{Object, Page, Place, Want};
+use crate::inbound::bytes::read_bounded;
+use anyhow::{Context, Result, anyhow, bail};
+use flate2::Compression;
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
+use std::io::{ErrorKind, Read, Write};
+
+/// Largest payload, once inflated too. The largest attachment is 20 MiB.
+pub(super) const MAX_FRAME: usize = 32 << 20;
+/// Size from which a message is deflated.
+const DEFLATED_FROM: usize = 1 << 10;
+/// Bytes before the payload.
+const HEAD: usize = 5;
+
+const JSON: u8 = 1;
+const DEFLATED: u8 = 2;
+const CONTENT: u8 = 3;
+
+pub(super) enum Frame {
+    Message(Message),
+    Content(Vec<u8>),
+}
+
+/// What two devices say to each other. See the parent module for who says what, and when.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Message {
+    /// First of each side in an exchange.
+    Hello {
+        /// `FORMAT` of the device that says it.
+        format: u32,
+        /// How far it read the other one.
+        #[serde(default)]
+        read: Option<Place>,
+    },
+    /// `Engine::changes`, answered with [`Message::Page`].
+    Changes {
+        #[serde(default)]
+        since: Option<Place>,
+    },
+    /// `Engine::values`, answered with [`Message::Objects`].
+    Values {
+        wants: Vec<Want>,
+    },
+    /// `Engine::file`, answered with its content or [`Message::NoFile`].
+    File {
+        sha256: String,
+    },
+    /// The device that opened the connection has read the other, which reads it in its turn.
+    Turn,
+    /// Both have read.
+    Bye,
+    Page(Page),
+    Objects(Vec<Object>),
+    NoFile,
+    /// Asks to join the group.
+    Pair(Pair),
+    /// The newcomer is in this group.
+    Welcome(Group),
+    /// No, and nothing more is said.
+    Refused(Refused),
+}
+
+/// A device that asks to join the group. Its key is the one it proved.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Pair {
+    pub format: u32,
+    /// What the code holds.
+    #[serde(with = "identity::text")]
+    pub secret: [u8; SECRET_BYTES],
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "known")]
+    pub addresses: Vec<Address>,
+}
+
+/// The addresses of a kind this version knows.
+fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Address>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(all.into_iter().filter_map(|a| serde_json::from_value(a).ok()).collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub(super) enum Refused {
+    /// The device is not in the group, or not any more.
+    Unknown,
+    /// The secret is not the one of the code on show, if there is one.
+    Code,
+    /// The messages of the device are not those of this one.
+    Format { format: u32 },
+    /// Something failed here.
+    #[serde(other)]
+    Failed,
+}
+
+impl Message {
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            Message::Hello { .. } => "hello",
+            Message::Changes { .. } => "changes",
+            Message::Values { .. } => "values",
+            Message::File { .. } => "file",
+            Message::Turn => "turn",
+            Message::Bye => "bye",
+            Message::Page(_) => "page",
+            Message::Objects(_) => "objects",
+            Message::NoFile => "no_file",
+            Message::Pair(_) => "pair",
+            Message::Welcome(_) => "welcome",
+            Message::Refused(_) => "refused",
+        }
+    }
+}
+
+/// Its name only: a message holds texts of the user, or a secret.
+impl fmt::Debug for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl fmt::Debug for Frame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Frame::Message(m) => m.fmt(f),
+            Frame::Content(c) => write!(f, "content of {} bytes", c.len()),
+        }
+    }
+}
+
+/// Puts before a payload what announces it.
+fn announced(mut frame: Vec<u8>, what: u8) -> Result<Vec<u8>> {
+    let len = u32::try_from(frame.len() - HEAD)?;
+    frame[..4].copy_from_slice(&len.to_be_bytes());
+    frame[4] = what;
+    Ok(frame)
+}
+
+/// `message` as a frame; `None` when its payload would be of more than `max` bytes, once inflated.
+pub(super) fn pack(message: &Message, max: usize) -> Result<Option<Vec<u8>>> {
+    let mut json = vec![0; HEAD];
+    serde_json::to_writer(&mut json, message)?;
+    if json.len() - HEAD > max {
+        return Ok(None);
+    }
+    if json.len() - HEAD >= DEFLATED_FROM {
+        let mut deflater = DeflateEncoder::new(vec![0; HEAD], Compression::fast());
+        deflater.write_all(&json[HEAD..])?;
+        let deflated = deflater.finish()?;
+        if deflated.len() < json.len() {
+            return announced(deflated, DEFLATED).map(Some);
+        }
+    }
+    announced(json, JSON).map(Some)
+}
+
+pub(super) fn send(to: &mut impl Write, message: &Message) -> Result<()> {
+    let frame = pack(message, MAX_FRAME)?.with_context(|| format!("a message `{message:?}` too large to be sent"))?;
+    send_packed(to, &frame)
+}
+
+/// Sends what [`pack`] gave.
+pub(super) fn send_packed(to: &mut impl Write, frame: &[u8]) -> Result<()> {
+    to.write_all(frame)?;
+    Ok(to.flush()?)
+}
+
+/// Sends the content of an attachment, [`MAX_FRAME`] bytes at most.
+pub(super) fn send_content(to: &mut impl Write, content: &[u8]) -> Result<()> {
+    let [a, b, c, d] = u32::try_from(content.len())?.to_be_bytes();
+    to.write_all(&[a, b, c, d, CONTENT])?;
+    to.write_all(content)?;
+    Ok(to.flush()?)
+}
+
+/// The next frame, whose payload is of `max` bytes at most. `None` when the other side closed the
+/// connection instead.
+pub(super) fn read(from: &mut impl Read, max: usize) -> Result<Option<Frame>> {
+    let mut head = [0; HEAD];
+    match from.read_exact(&mut head[..1]) {
+        Err(e) if is_closed(&e) => return Ok(None),
+        other => other?,
+    }
+    from.read_exact(&mut head[1..]).context("a frame cut at its start")?;
+    let [a, b, c, d, what] = head;
+    let len = usize::try_from(u32::from_be_bytes([a, b, c, d]))?;
+    if len > max {
+        bail!("a frame of {len} bytes, for {max} at most");
+    }
+    // Held as it comes: a length announced costs nothing.
+    let mut payload = Vec::new();
+    from.take(u64::try_from(len)?).read_to_end(&mut payload)?;
+    if payload.len() < len {
+        bail!("a frame cut after {} bytes of {len}", payload.len());
+    }
+    let json = match what {
+        JSON => payload,
+        DEFLATED => read_bounded(DeflateDecoder::new(&payload[..]), u64::try_from(max)?).context("a deflated message")?,
+        CONTENT => return Ok(Some(Frame::Content(payload))),
+        _ => bail!("a frame of an unknown type, {what}"),
+    };
+    // Without serde's own words: they quote what they read.
+    let unreadable = |e: serde_json::Error| anyhow!("a message that cannot be read ({:?} at byte {})", e.classify(), e.column());
+    serde_json::from_slice(&json).map(|m| Some(Frame::Message(m))).map_err(unreadable)
+}
+
+/// Whether `e` says that the other side is gone, whichever way it left.
+pub(super) fn is_closed(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        ErrorKind::UnexpectedEof
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+            | ErrorKind::NotConnected
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::addresses::AddressKind;
+    use super::*;
+    use crate::device_sync::state::Kind;
+    use serde_json::json;
+
+    fn wants(n: usize) -> Message {
+        Message::Values { wants: (0..n).map(|i| Want { k: Kind::Note, u: format!("n{i}"), p: vec!["title".into()] }).collect() }
+    }
+
+    fn frame(what: u8, payload: &[u8]) -> Vec<u8> {
+        let mut frame = vec![0; HEAD];
+        frame.extend(payload);
+        announced(frame, what).unwrap()
+    }
+
+    fn failure(mut frame: &[u8], max: usize) -> String {
+        format!("{:#}", read(&mut frame, max).unwrap_err())
+    }
+
+    #[test]
+    fn frames_are_read_back_one_after_the_other() {
+        let mut sent = Vec::new();
+        send(&mut sent, &wants(1)).unwrap();
+        let small = sent.len();
+        send(&mut sent, &wants(500)).unwrap();
+        let large = sent.len() - small;
+        send_content(&mut sent, b"a drawing").unwrap();
+        send_content(&mut sent, b"").unwrap();
+        send(&mut sent, &Message::Turn).unwrap();
+        assert_eq!((sent[4], sent[small + 4], sent[small + large + 4]), (JSON, DEFLATED, CONTENT));
+        assert!(large < serde_json::to_vec(&wants(500)).unwrap().len() / 3, "{large}");
+
+        let mut from = &sent[..];
+        let mut next = || read(&mut from, MAX_FRAME).unwrap();
+        for n in [1, 500] {
+            let Some(Frame::Message(Message::Values { wants: read })) = next() else { panic!("not the values asked") };
+            let Message::Values { wants: asked } = wants(n) else { unreachable!() };
+            assert_eq!(read, asked);
+        }
+        assert!(matches!(next(), Some(Frame::Content(c)) if c == b"a drawing"));
+        assert!(matches!(next(), Some(Frame::Content(c)) if c.is_empty()));
+        assert!(matches!(next(), Some(Frame::Message(Message::Turn))));
+        assert!(next().is_none());
+    }
+
+    #[test]
+    fn a_frame_larger_than_allowed_is_refused_before_it_is_read() {
+        struct Head(Vec<u8>);
+        impl Read for Head {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                assert!(!self.0.is_empty(), "what follows was read");
+                let n = buf.len().min(self.0.len());
+                buf[..n].copy_from_slice(&self.0.drain(..n).collect::<Vec<_>>());
+                Ok(n)
+            }
+        }
+        for len in [u32::try_from(MAX_FRAME).unwrap() + 1, u32::MAX] {
+            let mut head = len.to_be_bytes().to_vec();
+            head.push(CONTENT);
+            let e = read(&mut Head(head), MAX_FRAME).unwrap_err();
+            assert!(e.to_string().contains(&format!("{len} bytes")), "{e:#}");
+        }
+        assert!(read(&mut &frame(JSON, b"\"bye\"")[..], 5).is_ok());
+        assert!(failure(&frame(JSON, b"\"bye\""), 4).contains("5 bytes"));
+    }
+
+    #[test]
+    fn a_frame_cut_anywhere_is_an_error_but_before_its_first_byte() {
+        let whole = frame(JSON, br#"{"file":{"sha256":"ab"}}"#);
+        assert!(read(&mut &whole[..0], MAX_FRAME).unwrap().is_none());
+        for end in 1..whole.len() {
+            assert!(failure(&whole[..end], MAX_FRAME).contains("cut"), "{end}");
+        }
+        assert!(matches!(read(&mut &whole[..], MAX_FRAME), Ok(Some(Frame::Message(Message::File { sha256 }))) if sha256 == "ab"));
+    }
+
+    #[test]
+    fn a_deflated_message_is_not_inflated_past_the_limit() {
+        let deflated = |json: &[u8]| {
+            let mut e = DeflateEncoder::new(Vec::new(), Compression::best());
+            e.write_all(json).unwrap();
+            frame(DEFLATED, &e.finish().unwrap())
+        };
+        let max = 64 << 10;
+        // White space around a message is JSON like any other.
+        let padded = |len: usize| format!("{}\"bye\"", " ".repeat(len - 5)).into_bytes();
+        assert!(matches!(read(&mut &deflated(&padded(max))[..], max), Ok(Some(Frame::Message(Message::Bye)))));
+        let bomb = deflated(&padded(4 << 20));
+        assert!(bomb.len() < max / 8, "{}", bomb.len());
+        assert!(failure(&bomb, max).contains("a deflated message"));
+        assert!(failure(&frame(DEFLATED, b"not deflated"), max).contains("a deflated message"));
+    }
+
+    #[test]
+    fn what_is_not_a_message_is_refused_without_quoting_it() {
+        for (frame, says) in [
+            (b"GET / HTTP/1.1\r\n\r\n".to_vec(), "bytes, for"),
+            (frame(9, b""), "unknown type, 9"),
+            (frame(JSON, b""), "cannot be read"),
+            (frame(JSON, br#"{"later": {}}"#), "cannot be read"),
+            (frame(JSON, br#"{"file": {"sha256": "ab"}} and more"#), "cannot be read"),
+        ] {
+            assert!(failure(&frame, MAX_FRAME).contains(says), "{}", failure(&frame, MAX_FRAME));
+        }
+        let quoted = failure(&frame(JSON, br#"{"changes": {"since": "text of a note"}}"#), MAX_FRAME);
+        assert!(quoted.contains("cannot be read") && !quoted.contains("text of a note"), "{quoted}");
+    }
+
+    #[test]
+    fn a_message_too_large_for_a_frame_is_not_packed() {
+        let len = serde_json::to_vec(&wants(500)).unwrap().len();
+        // Deflated, it would fit: whoever reads it counts what it holds.
+        assert!(pack(&wants(500), len).unwrap().unwrap().len() < len / 3);
+        assert!(pack(&wants(500), len - 1).unwrap().is_none());
+    }
+
+    #[test]
+    fn what_a_later_version_adds_is_left_aside() {
+        let pair = json!({"pair": {
+            "format": 1, "secret": identity::encode(&[7; 16]), "name": "iPhone de Camille", "type": "phone", "colour": "blue",
+            "addresses": [{"kind": "satellite", "value": "x"}, {"kind": "wifi", "value": "192.168.1.50"}, 3]
+        }});
+        let Ok(Some(Frame::Message(Message::Pair(p)))) = read(&mut &frame(JSON, pair.to_string().as_bytes())[..], MAX_FRAME) else {
+            panic!("not read");
+        };
+        assert_eq!((p.secret, p.name.as_str(), p.kind.as_str(), p.port), ([7; 16], "iPhone de Camille", "phone", None));
+        assert_eq!(p.addresses, [Address { kind: AddressKind::Wifi, value: "192.168.1.50".into() }]);
+        let refused = |json: &str| serde_json::from_str::<Refused>(json).unwrap();
+        assert_eq!(refused(r#"{"why": "format", "format": 2}"#), Refused::Format { format: 2 });
+        assert_eq!(refused(r#"{"why": "tired", "until": "Monday"}"#), Refused::Failed);
+        assert_eq!(serde_json::to_string(&Refused::Unknown).unwrap(), r#"{"why":"unknown"}"#);
+    }
+
+    #[test]
+    fn a_message_only_prints_its_name() {
+        let group = Group { id: "ab".repeat(16), key: [7; 32] };
+        assert_eq!(format!("{:?}", Frame::Message(Message::Welcome(group))), "welcome");
+        assert_eq!(format!("{:?}", Frame::Content(vec![1, 2])), "content of 2 bytes");
+        // The name is the one it is sent under.
+        for m in [wants(1), Message::NoFile, Message::Refused(Refused::Code), Message::Hello { format: 1, read: None }] {
+            let sent = serde_json::to_value(&m).unwrap();
+            assert!(sent == json!(m.name()) || sent.get(m.name()).is_some(), "{sent}");
+        }
+    }
+}

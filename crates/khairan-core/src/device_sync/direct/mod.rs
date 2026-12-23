@@ -1,19 +1,150 @@
 //! The direct way: two of the user's devices read each other over a connection of their own, on the
-//! local network or through Tailscale. Here, what a computer shows for another device to find it: its
-//! addresses ([`local_addresses`]), in a pairing code ([`Code`]) drawn as a QR code ([`qr()`]).
+//! local network or through Tailscale.
+//!
+//! A computer listens ([`Listener`], the server); any device goes to it ([`exchange`], the client). When
+//! the connection opens, each proves its key ([`tls`]); then frames go through it ([`frame`]), one side
+//! waiting for the other to answer:
+//!
+//! ```text
+//! client                                 server
+//! hello {format, read}              →
+//!                                   ←    hello {format, read}
+//! changes | values | file           →
+//!                                   ←    page | objects | the content or no_file
+//! … then, once it has read everything:
+//! turn                              →
+//!                                   ←    changes | values | file
+//! page | objects | the content …    →
+//! …                                      then, once it has read everything:
+//!                                   ←    bye
+//! ```
+//!
+//! A device that is not in the group may only say `pair`, once, with the secret of the code it was
+//! shown ([`code`], [`join`]); it hears `welcome`, with the group. Whoever cannot go on says `refused` and
+//! why, then closes.
+//!
+//! Everything blocks, as the engine does: the listener, each connection and each address tried have a
+//! thread of their own. No wait is endless ([`Limits`]).
 
 mod addresses;
 mod code;
+mod dialer;
+mod frame;
+mod listener;
 mod qr;
+mod session;
+#[cfg(test)]
+mod tests;
+mod tls;
 
 #[expect(unused_imports, reason = "used by the settings page, which comes next (#1180)")]
 pub(crate) use {
     addresses::{Address, AddressKind, Via, local_addresses},
     code::{Code, NewCode},
+    dialer::{exchange, join},
+    listener::Listener,
     qr::{Qr, qr},
 };
 
+use super::identity::Group;
+use super::stamp::DeviceId;
+use anyhow::Result;
 use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Most addresses of a device that are kept, or tried.
+const MAX_ADDRESSES: usize = 16;
+/// Most characters of a device's name.
+const MAX_NAME: usize = 100;
+
+/// A device that asks to join the group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Newcomer {
+    /// Its public key: the one it proved, whatever it says.
+    pub key: [u8; 32],
+    /// On one line, never too long; may be empty.
+    pub name: String,
+    /// `computer` or `phone`, or what a later version of Khairan calls itself.
+    pub kind: String,
+    /// Where it listens. A phone does not.
+    pub port: Option<u16>,
+    pub addresses: Vec<Address>,
+}
+
+/// What the direct way asks about the group.
+pub(crate) trait Peers: Send + Sync {
+    /// The device whose public key is `key`, when it is in the group and was not removed.
+    fn known(&self, key: &[u8; 32]) -> Result<Option<DeviceId>>;
+
+    /// `newcomer` showed the secret of the code: it is in the group from now on, even if the connection
+    /// is cut before it hears so. It may already be there.
+    fn welcome(&self, newcomer: &Newcomer) -> Result<Group>;
+}
+
+/// Another device of the group, that listens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Peer {
+    pub id: DeviceId,
+    pub key: [u8; 32],
+    pub port: u16,
+    pub addresses: Vec<Address>,
+}
+
+/// What a device that joined a group knows of it.
+#[derive(Debug)]
+pub(crate) struct Joined {
+    pub group: Group,
+    /// The device that showed the code.
+    pub host: Peer,
+    pub via: Via,
+}
+
+/// What happened on a connection another device opened.
+#[derive(Debug)]
+pub(crate) enum DirectEvent {
+    /// This device and `peer` have read each other.
+    Exchanged { peer: DeviceId, via: Via },
+    /// They have not to the end, or `peer` could not be welcomed. [`DirectError::find`] tells what the
+    /// user can do about it.
+    Failed { peer: DeviceId, error: anyhow::Error },
+    /// `peer` showed the secret of the code, which is used up: it is in the group.
+    Joined { peer: DeviceId },
+    /// The code on show is not good any more, and nobody joined: too many wrong secrets, or a device came
+    /// once its time was over. Not told of a code cancelled or replaced from here.
+    CodeGone,
+}
+
+/// Called on the thread of the connection, once it is closed.
+pub(crate) type Events = Arc<dyn Fn(DirectEvent) + Send + Sync>;
+
+/// How long things may last. Shorter in the tests.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    /// To reach an address.
+    connect: Duration,
+    /// To open TLS, and for the listener to be told why: a device that does neither holds one of the few
+    /// connections there can be.
+    handshake: Duration,
+    /// Without anything coming, or leaving.
+    idle: Duration,
+    /// What the addresses of the local network have before those of Tailscale, which may go through it.
+    head_start: Duration,
+    /// A code is good for.
+    code: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            connect: Duration::from_secs(5),
+            handshake: Duration::from_secs(10),
+            idle: Duration::from_secs(30),
+            head_start: Duration::from_millis(250),
+            code: Duration::from_mins(10),
+        }
+    }
+}
 
 /// Why two devices do not talk, when the user can do something about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

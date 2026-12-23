@@ -1,0 +1,525 @@
+//! Whole conversations between devices, over real connections on this computer's own loopback.
+
+use super::code::Code;
+use super::dialer::{exchange_within, join_within};
+use super::frame::{self, Frame, MAX_FRAME, Message, Pair, Refused};
+use super::listener::Listener;
+use super::session::{FORMAT, receive};
+use super::tls::{self, Dialed, Expected};
+use super::{Address, AddressKind, DirectError, DirectEvent, Limits, Newcomer, Peer, Peers, Via};
+use crate::device_sync::exchange::{Engine, Progress};
+use crate::device_sync::identity::{Group, Identity, encode};
+use crate::device_sync::memory::Memory;
+use crate::device_sync::stamp::DeviceId;
+use crate::device_sync::state::Kind;
+use anyhow::{Result, bail};
+use serde_json::json;
+use std::collections::BTreeSet;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::{Arc, Barrier, Mutex, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Longer than anything takes on a busy computer: only what is broken lasts that long.
+const LONG: Duration = Duration::from_secs(20);
+
+const LIMITS: Limits = Limits { connect: LONG, handshake: LONG, idle: LONG, head_start: Duration::from_millis(5), code: LONG };
+
+/// A new device.
+pub(super) fn identity() -> Identity {
+    Identity::create_on(tempfile::tempdir().unwrap().path(), None).unwrap()
+}
+
+/// The two ends of a connection. A test that would wait for ever fails instead.
+pub(super) fn sockets() -> (TcpStream, TcpStream) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let near = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let far = listener.accept().unwrap().0;
+    for end in [&near, &far] {
+        end.set_read_timeout(Some(LONG)).unwrap();
+    }
+    (near, far)
+}
+
+/// The group, as one of its devices knows it.
+struct Known {
+    group: Group,
+    keys: Mutex<BTreeSet<[u8; 32]>>,
+    welcomed: Mutex<Vec<Newcomer>>,
+    /// Newcomers cannot be written down.
+    full: bool,
+}
+
+impl Peers for Known {
+    fn known(&self, key: &[u8; 32]) -> Result<Option<DeviceId>> {
+        Ok(self.keys.lock().unwrap().contains(key).then(|| DeviceId::of_key(key)))
+    }
+
+    fn welcome(&self, newcomer: &Newcomer) -> Result<Group> {
+        if self.full {
+            bail!("the disk is full");
+        }
+        self.keys.lock().unwrap().insert(newcomer.key);
+        self.welcomed.lock().unwrap().push(newcomer.clone());
+        Ok(self.group.clone())
+    }
+}
+
+struct Device {
+    identity: Arc<Identity>,
+    memory: Arc<Memory>,
+    known: Arc<Known>,
+}
+
+/// A device that listens.
+struct Open {
+    listener: Listener,
+    events: mpsc::Receiver<DirectEvent>,
+}
+
+impl Device {
+    fn new() -> Device {
+        let identity = identity();
+        let memory = Memory::new(u32::from_str_radix(&identity.id().to_string(), 16).unwrap());
+        let known = Known { group: Group::new().unwrap(), keys: Mutex::default(), welcomed: Mutex::default(), full: false };
+        Device { identity: Arc::new(identity), memory: Arc::new(memory), known: Arc::new(known) }
+    }
+
+    fn id(&self) -> DeviceId {
+        self.identity.id()
+    }
+
+    fn knows(&self, other: &Device) {
+        self.known.keys.lock().unwrap().insert(other.identity.public_key());
+    }
+
+    fn listen(&self, limits: Limits) -> Open {
+        self.listen_on(TcpListener::bind("127.0.0.1:0").unwrap(), limits)
+    }
+
+    fn listen_on(&self, socket: TcpListener, limits: Limits) -> Open {
+        let (tell, events) = mpsc::channel();
+        let tell = Arc::new(move |e| drop(tell.send(e)));
+        let listener = Listener::on(socket, self.identity.clone(), self.memory.clone(), self.known.clone(), tell, limits).unwrap();
+        Open { listener, events }
+    }
+
+    /// This device, as another one knows it when it listens on `port`.
+    fn at(&self, port: u16) -> Peer {
+        Peer { id: self.id(), key: self.identity.public_key(), port, addresses: vec![loopback()] }
+    }
+
+    /// One exchange with `peer`, started by this device.
+    fn exchange(&self, peer: &Peer, progress: &mut dyn FnMut(Progress)) -> Result<Via> {
+        let engine: Arc<dyn Engine> = self.memory.clone();
+        exchange_within(LIMITS, &self.identity, peer, &engine, progress)
+    }
+
+    /// A connection to the device `to`, on which nothing is said yet.
+    fn call(&self, to: &Peer) -> Dialed {
+        let stream = TcpStream::connect(("127.0.0.1", to.port)).unwrap();
+        let config = tls::client_config(&self.identity, Expected::Key(to.key)).unwrap();
+        tls::connect(stream, &config, LONG, Instant::now() + LONG).unwrap().0
+    }
+
+    fn join(&self, code: &Code) -> Result<super::Joined> {
+        join_within(LIMITS, &self.identity, code, &phone())
+    }
+
+    fn notes(&self, from: usize, to: usize) {
+        for i in from..to {
+            self.memory.write(Kind::Note, &format!("n{i}"), "title", json!(format!("Note {i}")));
+        }
+    }
+}
+
+impl Open {
+    fn port(&self) -> u16 {
+        self.listener.port()
+    }
+
+    fn event(&self) -> DirectEvent {
+        self.events.recv_timeout(LONG).unwrap()
+    }
+
+    fn code(&self) -> Code {
+        Code::parse(&self.listener.new_code(&[loopback()]).unwrap().code).unwrap()
+    }
+}
+
+/// Two devices of one group.
+fn linked() -> (Device, Device) {
+    let (a, b) = (Device::new(), Device::new());
+    a.knows(&b);
+    b.knows(&a);
+    (a, b)
+}
+
+fn loopback() -> Address {
+    Address { kind: AddressKind::Wifi, value: "127.0.0.1".into() }
+}
+
+fn phone() -> Newcomer {
+    Newcomer { key: [0; 32], name: "iPhone de Camille".into(), kind: "phone".into(), port: None, addresses: Vec::new() }
+}
+
+fn why<T: std::fmt::Debug>(done: Result<T>) -> Option<DirectError> {
+    DirectError::find(&done.unwrap_err())
+}
+
+/// Whether the other side closed the connection, without a word.
+fn is_closed(stream: &mut TcpStream) -> bool {
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    match stream.read(&mut [0; 1]) {
+        Ok(n) => n == 0,
+        Err(e) => frame::is_closed(&e),
+    }
+}
+
+#[test]
+fn two_devices_end_the_same_after_one_exchange() {
+    let (a, b) = linked();
+    let open = b.listen(LIMITS);
+    a.notes(0, 1_200);
+    a.memory.delete(Kind::Note, "n5");
+    // Larger than what TLS sends at once, and nothing deflates.
+    let drawing: Vec<u8> = (0..700_000_u32).flat_map(|i| i.wrapping_mul(2_654_435_761).to_be_bytes()).collect();
+    let drawing = a.memory.attach("n1", "files/x", &drawing);
+    b.memory.write(Kind::Project, "p1", "name", json!("Cygne"));
+    b.memory.write(Kind::Note, "m1", "body", json!("Réunion Hublot. ".repeat(50_000)));
+    let photo = b.memory.attach("m1", "files/y", b"a photo");
+
+    let mut seen = Vec::new();
+    assert_eq!(a.exchange(&b.at(open.port()), &mut |p| seen.push(p)).unwrap(), Via::Wifi);
+    assert!(matches!(open.event(), DirectEvent::Exchanged { peer, via: Via::Wifi } if peer == a.id()));
+    assert_eq!(seen, [Progress { done: 2, total: 2 }, Progress { done: 3, total: 3 }]);
+    assert_eq!((a.memory.count(), b.memory.count()), (1_201, 1_201));
+    for (kind, uid) in [(Kind::Note, "n1"), (Kind::Note, "n1199"), (Kind::Note, "n5"), (Kind::Project, "p1"), (Kind::Note, "m1")] {
+        assert_eq!(a.memory.read(kind, uid), b.memory.read(kind, uid), "{uid}");
+    }
+    for file in [&drawing, &photo] {
+        assert_eq!(a.memory.file(file).unwrap().unwrap(), b.memory.file(file).unwrap().unwrap());
+    }
+    // Nothing new: nothing is asked again.
+    let asked = (a.memory.asked(), b.memory.asked());
+    a.exchange(&b.at(open.port()), &mut |_| {}).unwrap();
+    assert_eq!((a.memory.asked(), b.memory.asked()), asked);
+}
+
+#[test]
+fn a_device_with_another_key_than_the_one_expected_is_not_talked_to() {
+    let (a, b) = linked();
+    let c = Device::new();
+    a.notes(0, 1);
+    let open = c.listen(LIMITS);
+    c.knows(&a);
+    // At the address of `b`, by now, there is `c`.
+    let e = a.exchange(&b.at(open.port()), &mut |_| {}).unwrap_err();
+    assert_eq!(DirectError::find(&e), Some(DirectError::Unreachable));
+    assert!(format!("{e:#}").contains("ApplicationVerificationFailure"), "{e:#}");
+    // Nobody at all.
+    drop(open);
+    let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    assert_eq!(why(a.exchange(&b.at(nobody), &mut |_| {})), Some(DirectError::Unreachable));
+    assert_eq!((a.memory.asked(), c.memory.count()), (0, 0));
+}
+
+#[test]
+fn a_device_that_is_not_in_the_group_gets_nothing() {
+    let (a, stranger) = (Device::new(), Device::new());
+    let content = a.memory.attach("n1", "files/x", b"a drawing");
+    let open = a.listen(LIMITS);
+    let to = a.at(open.port());
+    assert_eq!(why(stranger.exchange(&to, &mut |_| {})), Some(DirectError::NotInGroup));
+    // Whatever it starts with.
+    for said in [Message::Changes { since: None }, Message::Values { wants: Vec::new() }, Message::File { sha256: content }, Message::Turn]
+    {
+        let mut link = stranger.call(&to);
+        frame::send(&mut link, &said).unwrap();
+        assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none(), "{said:?}");
+    }
+    // More than 4 KB is not even read, whatever it says.
+    let pair = json!({"pair": {"format": FORMAT, "secret": encode(&open.code().secret), "name": "", "type": "phone"}}).to_string();
+    let mut link = stranger.call(&to);
+    link.write_all(&[&[0, 0, 0x10, 1, 1], format!("{pair:4097}").as_bytes()].concat()).unwrap();
+    assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
+    assert!(a.known.welcomed.lock().unwrap().is_empty());
+    // Once refused, it is not listened to any more.
+    let mut link = stranger.call(&to);
+    frame::send(&mut link, &Message::Hello { format: FORMAT, read: None }).unwrap();
+    assert!(matches!(frame::read(&mut link, MAX_FRAME), Ok(Some(Frame::Message(Message::Refused(Refused::Unknown))))));
+    let _ = frame::send(&mut link, &Message::Changes { since: None });
+    assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
+    assert_eq!(a.memory.asked(), 0);
+    assert!(open.events.try_recv().is_err());
+}
+
+#[test]
+fn a_device_removed_from_the_group_reads_no_more() {
+    let (a, b) = linked();
+    let open = a.listen(LIMITS);
+    a.notes(0, 2);
+    b.exchange(&a.at(open.port()), &mut |_| {}).unwrap();
+    a.known.keys.lock().unwrap().clear();
+    a.notes(2, 4);
+    b.notes(10, 11);
+    assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::NotInGroup));
+    assert_eq!((a.memory.count(), b.memory.count()), (2 + 2, 2 + 1));
+}
+
+#[test]
+fn a_web_page_does_not_disturb_the_listener() {
+    let (a, b) = linked();
+    let open = a.listen(LIMITS);
+    let mut page = TcpStream::connect(("127.0.0.1", open.port())).unwrap();
+    page.set_read_timeout(Some(LONG)).unwrap();
+    page.write_all(b"POST /changes HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}").unwrap();
+    // At most what TLS says of it, then the connection is closed.
+    let mut answer = Vec::new();
+    let end = page.read_to_end(&mut answer);
+    assert!(end.is_ok() || end.is_err_and(|e| frame::is_closed(&e)));
+    assert!(answer.len() < 10, "{answer:?}");
+    b.exchange(&a.at(open.port()), &mut |_| {}).unwrap();
+}
+
+#[test]
+fn frames_that_make_no_sense_only_end_their_connection() {
+    let (a, b) = linked();
+    let open = a.listen(LIMITS);
+    let to = a.at(open.port());
+    // Too large, cut, deflated into too much: after the hello, of a device of the group.
+    let mut bomb = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    for _ in 0..=MAX_FRAME >> 20 {
+        bomb.write_all(&[b' '; 1 << 20]).unwrap();
+    }
+    let bomb = bomb.finish().unwrap();
+    let head = |len: usize, what: u8| [&u32::try_from(len).unwrap().to_be_bytes()[..], &[what]].concat();
+    for bad in [head(MAX_FRAME + 1, 3), [head(100, 1), vec![b'{'; 10]].concat(), [head(bomb.len(), 2), bomb].concat()] {
+        let mut link = b.call(&to);
+        frame::send(&mut link, &Message::Hello { format: FORMAT, read: None }).unwrap();
+        assert!(matches!(receive(&mut link), Ok(Frame::Message(Message::Hello { .. }))));
+        link.write_all(&bad).unwrap();
+        link.flush().unwrap();
+        link.sock.close();
+        let DirectEvent::Failed { peer, error } = open.event() else { panic!("no failure") };
+        assert_eq!(peer, b.id());
+        assert_eq!(DirectError::find(&error), None, "{error:#}");
+    }
+    b.exchange(&to, &mut |_| {}).unwrap();
+}
+
+/// A way to `port` that can be cut.
+fn relay(port: u16) -> (u16, impl Fn()) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let from = listener.local_addr().unwrap().port();
+    let ends = Arc::new(Mutex::new(Vec::new()));
+    let kept = ends.clone();
+    thread::spawn(move || {
+        let near = listener.accept().unwrap().0;
+        let far = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        for (from, to) in [(&near, &far), (&far, &near)] {
+            let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+            thread::spawn(move || drop(std::io::copy(&mut from, &mut to)));
+        }
+        kept.lock().unwrap().extend([near, far]);
+    });
+    (from, move || ends.lock().unwrap().iter().for_each(|end| end.shutdown(Shutdown::Both).unwrap()))
+}
+
+#[test]
+fn an_exchange_cut_in_the_middle_goes_on_from_there() {
+    let (a, b) = linked();
+    let open = a.listen(LIMITS);
+    a.notes(0, 1_200);
+    let (port, cut) = relay(open.port());
+    // Once the first page is read.
+    b.exchange(&a.at(port), &mut |_| cut()).unwrap_err();
+    assert!(matches!(open.event(), DirectEvent::Failed { peer, .. } if peer == b.id()));
+    assert_eq!((b.memory.count(), a.memory.asked()), (500, 500));
+    let mut seen = Vec::new();
+    b.exchange(&a.at(open.port()), &mut |p| seen.push(p)).unwrap();
+    assert_eq!(seen, [Progress { done: 500, total: 700 }, Progress { done: 700, total: 700 }]);
+    assert_eq!((b.memory.count(), a.memory.asked()), (1_200, 1_200));
+}
+
+#[test]
+fn whoever_says_nothing_is_dropped_at_the_deadline() {
+    let (a, b) = linked();
+    let open = a.listen(Limits { handshake: Duration::from_millis(40), ..LIMITS });
+    // Before TLS, then after it.
+    assert!(is_closed(&mut TcpStream::connect(("127.0.0.1", open.port())).unwrap()));
+    let stream = TcpStream::connect(("127.0.0.1", open.port())).unwrap();
+    let config = tls::client_config(&b.identity, Expected::Key(a.identity.public_key())).unwrap();
+    // On a busy computer the deadline may come before the end of the handshake.
+    if let Ok((mut link, _)) = tls::connect(stream, &config, LONG, Instant::now() + LONG) {
+        assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
+    }
+}
+
+#[test]
+fn a_listener_that_stops_ends_its_connections_and_frees_its_port() {
+    let (a, b) = linked();
+    let open = a.listen(LIMITS);
+    let to = a.at(open.port());
+    let _silent = TcpStream::connect(("127.0.0.1", to.port)).unwrap();
+    let mut link = b.call(&to);
+    frame::send(&mut link, &Message::Hello { format: FORMAT, read: None }).unwrap();
+    assert!(matches!(receive(&mut link), Ok(Frame::Message(Message::Hello { .. }))));
+    let started = Instant::now();
+    let Open { listener, events } = open;
+    drop(listener);
+    // Less than what it waits for a connection that does not end.
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
+    // Stopped on purpose: no failure is told.
+    assert!(events.recv_timeout(LONG).is_err_and(|e| e == mpsc::RecvTimeoutError::Disconnected));
+    assert!(TcpStream::connect(("127.0.0.1", to.port)).is_err());
+    let again = a.listen_on(TcpListener::bind(("127.0.0.1", to.port)).unwrap(), LIMITS);
+    b.exchange(&a.at(again.port()), &mut |_| {}).unwrap();
+}
+
+#[test]
+fn two_devices_can_go_to_each_other_at_the_same_time() {
+    let (a, b) = linked();
+    let (at_a, at_b) = (a.listen(LIMITS), b.listen(LIMITS));
+    a.notes(0, 700);
+    b.notes(1_000, 1_700);
+    let together = Barrier::new(2);
+    thread::scope(|s| {
+        for (from, to) in [(&a, b.at(at_b.port())), (&b, a.at(at_a.port()))] {
+            let together = &together;
+            s.spawn(move || {
+                together.wait();
+                from.exchange(&to, &mut |_| {}).unwrap();
+            });
+        }
+    });
+    assert_eq!((a.memory.count(), b.memory.count()), (1_400, 1_400));
+    // Neither read the same thing twice.
+    assert_eq!((a.memory.asked(), b.memory.asked()), (700, 700));
+}
+
+#[test]
+fn only_so_many_connections_are_served() {
+    let (a, b) = linked();
+    let open = a.listen(LIMITS);
+    let connect = || TcpStream::connect(("127.0.0.1", open.port())).unwrap();
+    let held: Vec<TcpStream> = (0..16).map(|_| connect()).collect();
+    assert!(is_closed(&mut connect()));
+    for mut stream in held {
+        stream.set_nonblocking(true).unwrap();
+        assert_eq!(stream.read(&mut [0; 1]).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+    // Their places are free again, in a moment.
+    let started = Instant::now();
+    while let Err(e) = b.exchange(&a.at(open.port()), &mut |_| {}) {
+        assert!(started.elapsed() < LONG, "{e:#}");
+    }
+}
+
+#[test]
+fn a_device_that_only_speaks_a_later_version_says_so() {
+    let (a, b) = linked();
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let mut later = Arc::unwrap_or_clone(tls::server_config(&b.identity).unwrap());
+    later.alpn_protocols = vec![b"khairan-sync/2".to_vec()];
+    let served = thread::spawn(move || tls::accept(socket.accept().unwrap().0, &Arc::new(later), LONG, Instant::now() + LONG).is_err());
+    let e = a.exchange(&b.at(port), &mut |_| {}).unwrap_err();
+    assert_eq!(DirectError::find(&e), Some(DirectError::Version { newer: true }), "{e:#}");
+    assert!(served.join().unwrap());
+}
+
+#[test]
+fn a_newcomer_joins_with_the_code_and_exchanges_at_once() {
+    let (host, newcomer) = (Device::new(), Device::new());
+    let open = host.listen(LIMITS);
+    host.notes(0, 3);
+    newcomer.notes(10, 12);
+    let addresses = vec![Address { kind: AddressKind::Name, value: "Hublot.local".into() }, loopback()];
+    let me = Newcomer { name: " PC\nde  Camille".into(), kind: "computer".into(), port: Some(4_321), addresses, ..phone() };
+    let joined = join_within(LIMITS, &newcomer.identity, &open.code(), &me).unwrap();
+    assert_eq!((&joined.group, &joined.host, joined.via), (&host.known.group, &host.at(open.port()), Via::Wifi));
+    // Its key is the one it proved.
+    let proved = Newcomer { key: newcomer.identity.public_key(), name: "PC de Camille".into(), ..me };
+    assert_eq!(*host.known.welcomed.lock().unwrap(), [proved]);
+    assert!(matches!(open.event(), DirectEvent::Joined { peer } if peer == newcomer.id()));
+
+    newcomer.exchange(&joined.host, &mut |_| {}).unwrap();
+    assert!(matches!(open.event(), DirectEvent::Exchanged { .. }));
+    assert_eq!((host.memory.count(), newcomer.memory.count()), (5, 5));
+}
+
+#[test]
+fn a_code_is_good_once_for_a_time_and_until_the_next_one() {
+    let (host, first, second) = (Device::new(), Device::new(), Device::new());
+    let open = host.listen(LIMITS);
+    let used = open.code();
+    first.join(&used).unwrap();
+    assert_eq!(why(second.join(&used)), Some(DirectError::CodeGone));
+
+    let replaced = open.code();
+    let cancelled = open.code();
+    assert_eq!(why(second.join(&replaced)), Some(DirectError::CodeGone));
+    open.listener.cancel_code();
+    assert_eq!(why(second.join(&cancelled)), Some(DirectError::CodeGone));
+    // A device of the group may have lost it: it can come back.
+    first.join(&open.code()).unwrap();
+    assert_eq!(why(host.join(&open.code())), Some(DirectError::CodeOwn));
+
+    let short = host.listen(Limits { code: Duration::ZERO, ..LIMITS });
+    assert_eq!(why(second.join(&short.code())), Some(DirectError::CodeGone));
+    assert!(matches!(short.event(), DirectEvent::CodeGone));
+    assert_eq!(host.known.welcomed.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn the_fifth_wrong_secret_ends_the_code() {
+    let (host, stranger) = (Device::new(), Device::new());
+    let open = host.listen(LIMITS);
+    for tries in [4, 5] {
+        let right = open.code();
+        let mut wrong = right.clone();
+        wrong.secret = [0; 16];
+        for _ in 0..tries {
+            assert_eq!(why(stranger.join(&wrong)), Some(DirectError::CodeGone));
+        }
+        assert_eq!(stranger.join(&right).is_ok(), tries < 5);
+    }
+    assert!(matches!(open.event(), DirectEvent::Joined { .. }));
+    assert!(matches!(open.event(), DirectEvent::CodeGone));
+    assert!(open.events.try_recv().is_err());
+}
+
+#[test]
+fn a_newcomer_tries_once_by_connection() {
+    let (host, stranger) = (Device::new(), Device::new());
+    let open = host.listen(LIMITS);
+    let code = open.code();
+    let pair = |secret, format| {
+        let Newcomer { name, kind, port, addresses, .. } = phone();
+        Message::Pair(Pair { format, secret, name, kind, port, addresses })
+    };
+    let mut link = stranger.call(&host.at(open.port()));
+    frame::send(&mut link, &pair([0; 16], FORMAT)).unwrap();
+    assert_eq!(why(receive(&mut link)), Some(DirectError::CodeGone));
+    let _ = frame::send(&mut link, &pair(code.secret, FORMAT));
+    assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
+    // A device of another version does not use the code up.
+    let mut link = stranger.call(&host.at(open.port()));
+    frame::send(&mut link, &pair(code.secret, FORMAT + 1)).unwrap();
+    assert_eq!(why(receive(&mut link)), Some(DirectError::Version { newer: false }));
+    assert!(host.known.welcomed.lock().unwrap().is_empty());
+    stranger.join(&code).unwrap();
+}
+
+#[test]
+fn a_newcomer_that_cannot_be_written_down_is_told() {
+    let (mut host, newcomer) = (Device::new(), Device::new());
+    Arc::get_mut(&mut host.known).unwrap().full = true;
+    let open = host.listen(LIMITS);
+    assert_eq!(why(newcomer.join(&open.code())), Some(DirectError::OtherFailed));
+    assert!(matches!(open.event(), DirectEvent::Failed { peer, error } if peer == newcomer.id() && error.to_string().contains("full")));
+    assert!(matches!(open.event(), DirectEvent::CodeGone));
+}
