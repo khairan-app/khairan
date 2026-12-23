@@ -182,22 +182,26 @@ describe('first launch without an agent (#1309)', () => {
 
   it('does not offer again what is already chosen', async () => {
     mocks.getSettings.mockImplementation(async () => ({ ...structuredClone(settings), agent: { ...structuredClone(settings.agent), provider: 'local' } }));
-    mocks.localModelStatus.mockImplementation(async () => ({ ...structuredClone(status), models: status.models.map((m) => ({ ...m, installed: m.id === 'moyen-8b' })) }));
+    mocks.localModelStatus.mockImplementation(async () => ({ ...structuredClone(status), active: 'moyen-8b', models: status.models.map((m) => ({ ...m, installed: m.id === 'moyen-8b' })) }));
     await open();
+    expect(text()).toContain('Modèle équilibré 8B');
     expect(text()).toContain('L’IA locale rédigera vos comptes rendus.');
     expect(button(/Utiliser pour les comptes rendus/)).toBeUndefined();
   });
 
-  it('suggests the catalogue’s default model, with its size and memory need', async () => {
+  it('suggests the tested model, as Settings does, with its size, memory need and time', async () => {
     await open();
-    expect(text()).toContain('Modèle équilibré 8B');
-    expect(text()).toContain('5,2 Go à télécharger');
-    expect(text()).toContain('12 Go de mémoire');
+    expect(text()).toContain('Petit modèle 3B');
+    expect(text()).toContain('2,1 Go à télécharger');
+    expect(text()).toContain('8 Go de mémoire');
+    expect(text()).toContain('Environ 2 min par réunion de 45 min.');
+    expect(text()).not.toContain('Modèle équilibré 8B');
   });
 
   it('suggests the best model this computer can run when it cannot run the default one', async () => {
     mocks.localModelStatus.mockImplementation(async () => ({
       ...structuredClone(status),
+      recommended: 'petit-3b',
       models: status.models.map((m) => (m.size_class === 'fast' ? m : { ...m, verdict: 'insufficient' as const })),
     }));
     await open();
@@ -205,9 +209,27 @@ describe('first launch without an agent (#1309)', () => {
     expect(text()).not.toContain('Modèle équilibré 8B');
   });
 
+  it('suggests the model the core recommends, as Settings does', async () => {
+    mocks.localModelStatus.mockImplementation(async () => ({ ...structuredClone(status), active: 'autre-4b', recommended: 'autre-4b' }));
+    await open();
+    expect(text()).toContain('Autre modèle 4B');
+  });
+
+  it('with no usable choice, takes the recommended model rather than ranking them itself', async () => {
+    // Nothing chosen and the default does not fit: it stays `active` only while downloaded.
+    mocks.localModelStatus.mockImplementation(async () => ({
+      ...structuredClone(status),
+      recommended: 'autre-4b',
+      models: status.models.map((m) => (m.id === status.active ? { ...m, verdict: 'insufficient' as const } : m)),
+    }));
+    await open();
+    expect(text()).toContain('Autre modèle 4B');
+  });
+
   it('offers no download when this computer can run no model', async () => {
     mocks.localModelStatus.mockImplementation(async () => ({
       ...structuredClone(status),
+      recommended: null,
       models: status.models.map((m) => ({ ...m, verdict: 'insufficient' as const })),
     }));
     await open();
@@ -218,20 +240,20 @@ describe('first launch without an agent (#1309)', () => {
   it('downloads on a click only, shows progress, and « Annuler » puts the settings back', async () => {
     await open();
     await click(/Télécharger et utiliser/);
-    expect(mocks.downloadLocalModel).toHaveBeenCalledWith('moyen-8b');
-    expect(saved.at(-1)!.agent.local_model).toBe('moyen-8b');
+    expect(mocks.downloadLocalModel).toHaveBeenCalledWith('petit-3b');
+    expect(saved.at(-1)!.agent.local_model).toBe('petit-3b');
     expect(saved.at(-1)!.agent.tiers.summary.agent).toBe('local');
     // The default agent stays: the local AI only writes summaries.
     expect(saved.at(-1)!.agent.provider).toBe(settings.agent.provider);
 
-    mocks.events.get('steno://local-model')!({ ...downloading('moyen-8b'), received: 2 });
+    mocks.events.get('steno://local-model')!({ ...downloading('petit-3b'), received: 2 });
     await settle();
     expect(target.querySelector('main progress')).not.toBeNull();
     expect(text()).toContain('50 %');
     expect(text()).toContain('Réglages → Agent IA → IA locale');
 
     await click('Annuler');
-    expect(mocks.deleteLocalModel).toHaveBeenCalledWith('moyen-8b');
+    expect(mocks.deleteLocalModel).toHaveBeenCalledWith('petit-3b');
     expect(saved.at(-1)!.agent).toEqual(settings.agent);
     expect(button(/Télécharger et utiliser/)).toBeTruthy();
   });
@@ -320,7 +342,7 @@ describe('end of the assistant (#1309)', () => {
   it('says the local AI will write them once its model is downloaded', async () => {
     await open();
     await click(/Télécharger et utiliser/);
-    mocks.localModelStatus.mockImplementation(async () => ({ ...structuredClone(status), download: downloading('moyen-8b') }));
+    mocks.localModelStatus.mockImplementation(async () => ({ ...structuredClone(status), download: downloading('petit-3b') }));
     await finish();
     expect(toasts.list[0].text).toContain('une fois le modèle téléchargé');
   });

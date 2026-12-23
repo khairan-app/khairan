@@ -7,8 +7,8 @@ output token cap scaled to the input length (`1.5 * input_tokens + 64`, bounded 
 and handles confidential notes as well as public notes when the `quick` tier uses `local`. The
 models and chips that are not measured yet are said where the measurements are. This page describes how a
 summary is written and how the models of the catalogue
-(`agent/local-models.json`) are measured. The numbers below are published in the catalogue
-(`quality`) and shown in Settings → AI agent → Local AI.
+(`agent/local-models.json`) are measured. The score of a tested model is published in the
+catalogue (`quality`) and shown in Settings → AI agent → Local AI.
 
 ## How a summary is written (`crates/khairan-core/src/local_summary.rs`)
 
@@ -69,27 +69,30 @@ the local AI as the main engine; the saved summary, decisions and actions are co
 | Due accuracy | 10 | found actions with the right due date (none when none was said) |
 | Action precision | 10 | saved actions that are reference actions |
 
-**Threshold**: a model ships in the catalogue only with a score of **70/100 or more** and all of
-these gates: no forbidden fact (the asides: « entretien annuel », « Julie », « réserver la
-salle »), no invented owner (an owner who is not in the meeting), a structured block saved, and
-the summary in the right language (French here).
+**Threshold**: it applies to the models that have been tested. A tested model passes with a score
+of **70/100 or more** and all of these gates: no forbidden fact (the asides: « entretien annuel »,
+« Julie », « réserver la salle »), no invented owner (an owner who is not in the meeting), a
+structured block saved, and the summary in the right language (French here). A model that fails is
+not kept in the built-in catalogue. Models not tested yet are offered too: their `quality` is empty
+and Settings says that Khairan has not tested them.
 
 ## Results
 
-Measured so far (this table is completed before this pull request leaves draft):
+The catalogue's `quality` only publishes a measurement made with the final pipeline. There is one,
+detailed under [Apple Silicon](#apple-silicon-metal-issue-1007):
 
-| Model | Language | Score | Gates | Time for the 45-min daily | Pipeline |
+| Model | Language | Score | Gates | Time for the 45-min daily | Machine |
 |---|---|---|---|---|---|
-| Ministral 3 3B (Q4_K_M) | French | 92.5 / 100 (sections 1, decisions 1, actions 1, owners 0.67, due dates 1, precision 0.75) | passed | about 26 min | earlier revision, before the owner rule of step 4 |
-| Qwen3 4B (Q4_K_M) | French, English | running | | | final |
-| Ministral 3 3B (Q4_K_M) | French, English | queued | | | final |
+| Ministral 3 3B (Q4_K_M) | French | 79.2 / 100 | passed | 0.8 min | Apple M4 Max (2026-12-11) |
 
-The 8B and 14B entries are not measured on this machine (too slow on a shared 4-core CPU; their
-`quality` stays empty and Settings says so). The catalogue's default model is chosen from these
-measurements.
+Not tested: Ministral 3 8B and 14B, Qwen3 4B, 8B and 14B, and any model in English.
 
-Machine: shared Linux x86-64 VM, 4 cores (AVX2), 15 GB, no GPU, other jobs running (load
-average 4 to 7): the times are an upper bound.
+An earlier revision of the pipeline, before the owner rule of step 4, scored Ministral 3 3B 92.5 /
+100 in French (sections 1, decisions 1, actions 1, owners 0.67, due dates 1, precision 0.75; gates
+passed; about 26 min). It is not in the catalogue.
+
+Machine of that earlier run: shared Linux x86-64 VM, 4 cores (AVX2), 15 GB, no GPU, other jobs
+running (load average 4 to 7): its times are an upper bound.
 
 ### Apple Silicon (Metal), issue #1007
 
@@ -106,4 +109,30 @@ the GPU), Ministral 3 3B (Q4_K_M) downloaded from Settings' catalogue (SHA-256 c
 
 `khairan doctor` estimates about 2 minutes for this model: its rates are those of an M1-class GPU
 (`local_model::estimate_minutes`), so on a recent chip with many GPU cores the real time is
-shorter. The 8B and 14B models, and base M1 / M2 chips, are not measured yet.
+shorter. The other models, and base M1 / M2 chips, are not measured yet.
+
+## Default and recommended model
+
+The default of the catalogue, Ministral 3 8B, was **not chosen from a measurement**: it has none.
+It was set when the catalogue was created (#520), before the evaluation existed, as the balanced
+model of the Ministral 3 family, and no measurement has changed it since.
+
+Settings recommends one model for the computer, first in the list, and the first launch without an
+agent offers the same one (`local_model::recommended`). Among the models the computer can run
+(memory, and AVX2 on x86-64):
+
+1. those tested and passed (`quality.passed`) come first: a measured model is better advice than
+   one Khairan has never tried;
+2. then the catalogue's default;
+3. then the best one (size class, then the default's family, then the catalogue's order).
+
+So when no tested model can run (a replaced catalogue, for example), it is the default, else the
+best model that fits; when none can run, none is recommended. **Today it is Ministral 3 3B on
+every computer that can run it.** The default does not change: Ministral 3 8B is recommended again
+by itself once a passing score is added to its catalogue entry, without a code change. With no
+model chosen in the settings, the local AI uses the default if it is downloaded (nothing changes
+for someone who already uses it), else the recommended model.
+
+The 3B's score dates from **2026-12-11**, and the summary instructions have changed since
+(`agent/INSTRUCTIONS.md`, `prompts.rs`): it says the model passed then, not what today's pipeline
+would score. Comparing the 3B with the 8B needs **both to be measured on the same revision**.

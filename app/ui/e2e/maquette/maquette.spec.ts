@@ -2105,7 +2105,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await expect(local.locator('[data-family]')).toHaveText(['Famille A', 'Famille B']);
     const balanced = local.locator('[data-model="moyen-8b"]');
     await expect(balanced).toContainText('5,2 Go à télécharger');
-    await expect(balanced).toContainText('Qualité mesurée : 80/100');
+    await expect(local.locator('[data-model="petit-3b"]')).toContainText('Note à l’essai : 80/100');
     await expect(local.locator('[data-model="grand-14b"]')).toContainText('Trop gros pour cet ordinateur');
     await balanced.getByRole('button', { name: 'Télécharger (5,2 Go)' }).click();
     await expect(balanced.getByText('Téléchargé', { exact: true })).toBeVisible();

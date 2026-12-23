@@ -1006,7 +1006,7 @@ Structure (default values):
     "live_tool_budget": 15,
     "live_context_seconds": 120,
     "quota_backup": "",
-    "local_model": "",           // local model (catalogue id) used by the agent "local"; "" = the catalogue's default
+    "local_model": "",           // local model (catalogue id) used by the agent "local"; "" = none chosen (see below)
     "use_skills": true           // let the agent use the user's skills during searches (Claude Code: `Skill` tool, still read-only)
   },
   "voice": {
@@ -1086,7 +1086,8 @@ Structure (default values):
   agents do not lift this. With a cloud agent for `search` and `quick`, nothing is unavailable;
   the project status is then written by the `search` agent when the summaries are local.
   `agent.local_model`: id of an entry of the catalogue `agent/local-models.json` (`""` = its
-  default; an id it no longer offers is reset on save). The catalogue is data (version 1: id,
+  default when downloaded, else the model recommended for this computer; an id it no longer
+  offers is reset on save). The catalogue is data (version 1: id,
   name, size class, file, https URL, SHA-256, size, license, author, languages, parameters,
   memory needed, context size, measured quality); an `agent/local-models.json` in the data
   folder replaces it. Models are downloaded on demand into `<data>/models/llm/`, never at install.
@@ -1741,7 +1742,7 @@ type LocalModelEntry = { id: string; name: string; size_class: "fast" | "balance
   installed: boolean; verdict: "ok" | "slow" | "insufficient" /* on this machine */; minutes_per_meeting: number | null };
 type LocalDownload = { model: string; received: number; total: number;
   state: "downloading" | "verifying" | "done" | "failed" | "cancelled"; error: string | null };
-type LocalModelStatus = { active: string; models: LocalModelEntry[]; helper: boolean /* khairan-llm found */;
+type LocalModelStatus = { active: string; recommended: string | null /* advised for this machine: among the models it can run, tested and passed first, then the default, then the best; null: none runs */; models: LocalModelEntry[]; helper: boolean /* khairan-llm found */;
   machine: { ram_gb: number | null; cores: number; apple_silicon: boolean; cpu_supported: boolean };
   download: LocalDownload | null };
 // An audio or video file before its import (`inspect_recording`): only its name, size and dates

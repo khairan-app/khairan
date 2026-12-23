@@ -1368,6 +1368,8 @@ export type LocalDownload = {
 export type LocalModelStatus = {
   /** Modèle choisi dans les réglages. */
   active: string;
+  /** Le modèle conseillé pour cette machine ; `null` si aucun ne peut y tourner. */
+  recommended: string | null;
   models: LocalModelEntry[];
   /** Le programme `khairan-llm` (livré avec l'app) est présent. */
   helper: boolean;
