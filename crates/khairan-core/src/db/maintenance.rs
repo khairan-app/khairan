@@ -29,6 +29,7 @@ impl Db {
                 let rows = st.query_map([], |r| r.get(0))?;
                 rows.collect::<rusqlite::Result<Vec<String>>>()?
             };
+            super::device_sync::forget(t)?;
             for table in [
                 "extract_segments",
                 "extracts",

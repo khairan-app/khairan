@@ -1,0 +1,143 @@
+//! The sync between the user's own devices, in the database (D-023, `docs/contracts.md` §12): the only
+//! place that reads the ordinary tables for the other devices, and that writes what they send.
+//!
+//! Nothing here runs, and no table has a row, until the user turns the sync on.
+//!
+//! - [`tracking`]: how a change made here is seen;
+//! - [`ids`], [`links`]: the names things have on every device, alone and in the texts of notes;
+//! - [`objects`]: what is known of each object.
+#![expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)")]
+
+mod ids;
+mod links;
+mod objects;
+mod tracking;
+
+#[cfg(test)]
+mod links_tests;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tracking_tests;
+
+use super::Db;
+use crate::device_sync::stamp::DeviceId;
+use anyhow::Result;
+use objects::{Counters, Mode};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+/// What a device exchanges, raised when a version reads something the ones before it left aside: the
+/// other devices are then read again from the start.
+const FORMAT_LEVEL: i64 = 1;
+
+/// The sync as it is turned on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NewSync<'a> {
+    pub group: &'a str,
+    pub device: DeviceId,
+    /// The device's public key, in hexadecimal.
+    pub key: &'a str,
+    /// What the user reads on the other devices.
+    pub name: &'a str,
+    /// The group is another device's: it is read whole before anything of this one is said.
+    pub joining: bool,
+}
+
+/// The sync, as it is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SyncState {
+    pub group: String,
+    pub device: DeviceId,
+    pub mode: Mode,
+    /// Deletions wait for the user's answer.
+    pub held: bool,
+}
+
+/// Follows the changes made on the connection `c`, when the sync is on. Each time a database is opened.
+pub(super) fn follow(c: &Connection) -> rusqlite::Result<()> {
+    if tracking::is_on(c)? {
+        tracking::start(c)?;
+        tracking::catch_up(c)?;
+    }
+    Ok(())
+}
+
+/// Everything is about to be deleted: no change is followed any more, and nothing is remembered.
+pub(super) fn forget(c: &Connection) -> rusqlite::Result<()> {
+    tracking::stop(c)?;
+    for table in ["sync_state", "sync_objects", "sync_items", "sync_dirty", "sync_waits", "sync_devices", "sync_peers"] {
+        c.execute(&format!("DELETE FROM {table}"), [])?;
+    }
+    Ok(())
+}
+
+/// Leaves the group: what is here stays, with its names (linked again, it is the same thing), and so
+/// do the names of what is gone, that texts still hold.
+fn leave(c: &Connection) -> rusqlite::Result<()> {
+    tracking::stop(c)?;
+    c.execute_batch(
+        "DELETE FROM sync_state; DELETE FROM sync_dirty; DELETE FROM sync_waits; DELETE FROM sync_devices; DELETE FROM sync_peers;
+         DELETE FROM sync_objects WHERE here = 1 OR local_id IS NULL;
+         UPDATE sync_objects SET state = '{}', seq = 0, gone = 0, dying = 0, pending = 0;",
+    )
+}
+
+impl Db {
+    /// Turns the sync on: everything there is, is to be read, and every change from now on is
+    /// followed. A group already joined is left.
+    pub(crate) fn start_device_sync(&self, new: NewSync<'_>) -> Result<()> {
+        // By batches, the database free between two of them.
+        while self.tx(|t| ids::name_after_what_they_are(t))? {}
+        self.tx(|t| {
+            // What was created meanwhile.
+            while ids::name_after_what_they_are(t)? {}
+            leave(t)?;
+            t.execute(
+                "INSERT INTO sync_state (id, group_id, device, epoch, level, mode) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+                params![
+                    new.group,
+                    new.device.to_string(),
+                    new_epoch(),
+                    FORMAT_LEVEL,
+                    if new.joining { Mode::Joining } else { Mode::Steady }.as_str()
+                ],
+            )?;
+            tracking::mark_all(t, true)?;
+            tracking::start(t)?;
+            t.execute(
+                "INSERT INTO sync_devices (id, key, name, added_at) VALUES (?1, ?2, ?3, ?4)",
+                params![new.device.to_string(), new.key, new.name, crate::now_iso()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Turns the sync off. Nothing the user has changes.
+    pub(crate) fn stop_device_sync(&self) -> Result<()> {
+        self.tx(|t| leave(t))
+    }
+
+    /// The sync, `None` when it is off.
+    pub(crate) fn device_sync_state(&self) -> Result<Option<SyncState>> {
+        self.with_sync(|t, counters| {
+            let group = t.query_row("SELECT group_id FROM sync_state", [], |r| r.get(0))?;
+            Ok(SyncState { group, device: counters.device, mode: counters.mode, held: counters.held })
+        })
+    }
+
+    /// Runs `f` in a transaction, with the counters of the sync, saved after it. `None`: the sync is
+    /// off.
+    fn with_sync<R>(&self, f: impl FnOnce(&Transaction<'_>, &mut Counters) -> Result<R>) -> Result<Option<R>> {
+        self.try_tx(|t| {
+            let Some(mut counters) = Counters::load(t)? else { return Ok(None) };
+            let r = f(t, &mut counters)?;
+            counters.save(t)?;
+            Ok(Some(r))
+        })
+    }
+}
+
+/// A new name for the numbering of the objects.
+fn new_epoch() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}

@@ -1,0 +1,192 @@
+use super::testing::*;
+use crate::db::Db;
+use crate::db::memo_files::NewMemoFile;
+use crate::db::memos::MemoChange;
+use crate::model::ProjectSettings;
+
+fn attach(db: &Db, memo_id: i64, name: &str, sha256: &str) -> i64 {
+    let f = NewMemoFile { memo_id, name, mime: "image/png", size: 3, sha256, text: "", truncated: false };
+    db.insert_memo_file(&f, || Ok(())).unwrap().id
+}
+
+fn ignore<T>(_: T) {}
+
+/// What `write` marks.
+fn marks(db: &Db, write: impl FnOnce(&Db)) -> Vec<String> {
+    forget_dirty(db);
+    write(db);
+    dirty(db)
+}
+
+#[test]
+fn nothing_is_followed_while_the_sync_is_off() {
+    let db = Db::open_in_memory().unwrap();
+    let triggers = "SELECT count(*) FROM temp.sqlite_schema WHERE type = 'trigger' AND name LIKE 'steno_sync_%'";
+    let id = note(&db, "Budget", "");
+    db.trash_memo(id).unwrap();
+    assert_eq!(texts(&db, triggers), ["0"]);
+    for table in ["sync_state", "sync_objects", "sync_items", "sync_dirty", "sync_waits", "sync_devices", "sync_peers"] {
+        assert_eq!(count(&db, table), 0, "{table}");
+    }
+    assert_eq!(db.device_sync_state().unwrap(), None);
+    turn_on(&db, 1);
+    assert_ne!(texts(&db, triggers), ["0"]);
+    db.stop_device_sync().unwrap();
+    assert_eq!(texts(&db, triggers), ["0"]);
+    note(&db, "Cygne", "");
+    assert_eq!(count(&db, "sync_dirty"), 0);
+}
+
+#[test]
+fn every_write_of_an_object_marks_it() {
+    let db = synced(1);
+    let p = db.insert_project("Cygne").unwrap();
+    let f = db.create_memo_folder("Lectures", None, Some(p)).unwrap();
+    let n = note(&db, "Budget", "");
+    let (project, folder, me) = (format!("project {p}"), format!("folder {f}"), format!("note {n}"));
+    let change = |c: MemoChange<'static>| {
+        let db = &db;
+        move || ignore(db.update_memo(n, &c).unwrap())
+    };
+    assert_eq!(marks(&db, |_| change(MemoChange { title: Some("Budget 2026"), ..Default::default() })()), [me.clone()]);
+    assert_eq!(marks(&db, |_| change(MemoChange { body: Some("Deux lignes\nen tout"), ..Default::default() })()), [me.clone()]);
+    assert_eq!(marks(&db, |_| change(MemoChange { folder_id: Some(Some(f)), ..Default::default() })()), [me.clone()]);
+    assert_eq!(marks(&db, |_| change(MemoChange { confidential: Some(true), ..Default::default() })()), [me.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.set_memo_tags(n, &["à relire".into()]).unwrap())), [me.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.set_memo_pinned(n, true).unwrap())), [me.clone()]);
+    let file = std::cell::Cell::new(0);
+    assert_eq!(marks(&db, |db| file.set(attach(db, n, "plan.png", "aa"))), [me.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.delete_memo_file(file.get()).unwrap())), [me.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.trash_memo(n).unwrap())), [me.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.restore_memo(n).unwrap())), [me.clone()]);
+
+    assert_eq!(marks(&db, |db| ignore(db.rename_memo_folder(f, "Romans").unwrap())), [folder.clone()]);
+    assert_eq!(marks(&db, |db| db.update_project(p, "Hublot", Some("Un contexte"), None, None).unwrap()), [project.clone()]);
+    assert_eq!(marks(&db, |db| db.set_project_archived(p, true).unwrap()), [project.clone()]);
+    let doc = std::cell::Cell::new(0);
+    assert_eq!(marks(&db, |db| doc.set(db.add_project_file(p, "plan.md", "md", 4, "Plan", false).unwrap())), [project.clone()]);
+    assert_eq!(marks(&db, |db| ignore(db.delete_project_file(doc.get()).unwrap())), [project.clone()]);
+    assert_eq!(marks(&db, |db| db.save_project_status(p, "Tout va bien", None).unwrap()), [project.clone()]);
+    // A lock says something of what is in the project too.
+    let secret = ProjectSettings { confidential: true, ..Default::default() };
+    assert_eq!(marks(&db, |db| ignore(db.set_project_settings(p, &secret).unwrap())), [folder, project.clone()]);
+    assert_eq!(marks(&db, |db| run(db, "UPDATE sync_devices SET name='Bureau'", &[])), ["device 00000001"]);
+}
+
+#[test]
+fn what_is_only_derived_or_the_same_marks_nothing() {
+    let db = synced(1);
+    let n = note(&db, "Budget", "Une ligne");
+    let p = db.insert_project("Cygne").unwrap();
+    for sql in [
+        "UPDATE memos SET first_line='x', excerpt='y', title_key='z', revision=revision+1",
+        "UPDATE memo_bodies SET search_body='x'",
+        "UPDATE projects SET updated_at='2026-12-23T10:00:00+01:00', source_rev=source_rev+1, repo_ids='[]', agent=NULL",
+    ] {
+        assert_eq!(marks(&db, |db| run(db, sql, &[])), Vec::<String>::new(), "{sql}");
+    }
+    assert_eq!(
+        marks(&db, |db| ignore(db.update_memo(n, &MemoChange { title: Some("Budget"), ..Default::default() }).unwrap())),
+        Vec::<String>::new()
+    );
+    assert!(p > 0);
+}
+
+#[test]
+fn a_deleted_object_is_cut_from_its_row_at_once() {
+    let db = synced(1);
+    let top = db.create_memo_folder("Lectures", None, None).unwrap();
+    let sub = db.create_memo_folder("Romans", Some(top), None).unwrap();
+    let n = note_in(&db, "Budget", "", None, Some(sub));
+    for (kind, id) in [("folder", top), ("folder", sub), ("note", n)] {
+        run(&db, "INSERT INTO sync_objects (kind, uid, local_id, here, seq) VALUES (?1, ?1 || ?2, ?2, 1, 1)", &[&kind, &id.to_string()]);
+    }
+    let _ = db.delete_memo_folder(top).unwrap();
+    // Its sub-folder went with it, and its note to the trash.
+    let known = "SELECT group_concat(uid || here || gone, ' ') FROM (SELECT * FROM sync_objects ORDER BY uid)";
+    assert_eq!(texts(&db, known), [format!("folder{top}01 folder{sub}01 note{n}10")]);
+    assert_eq!(dirty(&db), [format!("note {n}")]);
+}
+
+#[test]
+fn turning_the_sync_on_marks_what_is_there_and_names_it() {
+    let db = Db::open_in_memory().unwrap();
+    let p = db.insert_project("Cygne").unwrap();
+    let f = db.create_memo_folder("Lectures", None, Some(p)).unwrap();
+    let n = note(&db, "Budget", "");
+    turn_on(&db, 1);
+    assert_eq!(dirty(&db), ["device 00000001".into(), format!("folder {f}"), format!("note {n}"), format!("project {p}")]);
+    assert_eq!(
+        texts(&db, "SELECT group_concat(kind) FROM (SELECT kind FROM sync_dirty WHERE before = 1 ORDER BY kind)"),
+        ["folder,note,project"]
+    );
+    let state = db.device_sync_state().unwrap().unwrap();
+    assert_eq!((state.group.as_str(), state.device, state.held), (GROUP, device(1), false));
+
+    // Turned off, then on again: everything keeps its name.
+    let names = "SELECT (SELECT uid FROM memos) || (SELECT uid FROM memo_folders) || (SELECT share_id FROM project_shares)";
+    let before = texts(&db, names);
+    db.stop_device_sync().unwrap();
+    turn_on(&db, 1);
+    assert_eq!(texts(&db, names), before);
+}
+
+#[test]
+fn two_copies_of_a_database_name_the_same_things_the_same() {
+    let dir = std::env::temp_dir().join(format!("khairan-sync-copy-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let a = Db::open(&dir.join("a.db")).unwrap();
+    let p = a.insert_project("Cygne").unwrap();
+    a.create_memo_folder("Lectures", None, Some(p)).unwrap();
+    // Two that are the same but for their id.
+    note(&a, "Budget", "");
+    note(&a, "Budget", "");
+    a.backup_to(&dir.join("b.db")).unwrap();
+    let b = Db::open(&dir.join("b.db")).unwrap();
+    turn_on(&a, 1);
+    turn_on(&b, 2);
+    let names = "SELECT (SELECT group_concat(uid) FROM memos) || (SELECT uid FROM memo_folders) || (SELECT share_id FROM project_shares)";
+    assert_eq!(texts(&a, names), texts(&b, names));
+    assert_eq!(texts(&a, "SELECT count(DISTINCT uid) FROM memos"), ["2"]);
+    // Another process of the same computer goes on following the changes.
+    forget_dirty(&a);
+    let again = Db::open(&dir.join("a.db")).unwrap();
+    forget_dirty(&again);
+    let n = note(&again, "Hublot", "");
+    assert_eq!(dirty(&again), [format!("note {n}")]);
+    drop((a, b, again));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn what_was_written_unseen_is_marked_when_the_database_is_opened() {
+    let db = synced(1);
+    let kept = note(&db, "Budget", "");
+    let gone = note(&db, "Hublot", "");
+    for id in [kept, gone] {
+        run(&db, "INSERT INTO sync_objects (kind, uid, local_id, here, seq) VALUES ('note', 'n' || ?1, ?1, 1, 1)", &[&id.to_string()]);
+    }
+    db.with(super::tracking::stop).unwrap();
+    db.delete_memo(gone).unwrap();
+    let new = note(&db, "Brindille", "");
+    forget_dirty(&db);
+    db.with(super::follow).unwrap();
+    assert_eq!(dirty(&db), [format!("note {new}")]);
+    assert_eq!(texts(&db, "SELECT group_concat(uid) FROM sync_objects WHERE gone = 1"), [format!("n{gone}")]);
+}
+
+#[test]
+fn deleting_everything_leaves_nothing_of_the_sync() {
+    let db = synced(1);
+    let p = db.insert_project("Cygne").unwrap();
+    note_in(&db, "Budget", "", Some(p), None);
+    run(&db, "INSERT INTO sync_items (kind, local_id, owner, uid) VALUES ('file', 1, 'a', 'b')", &[]);
+    run(&db, "INSERT INTO sync_waits (for_kind, for_uid, kind, uid) VALUES ('note', 'a', 'project', 'b')", &[]);
+    run(&db, "INSERT INTO sync_peers (device) VALUES ('00000002')", &[]);
+    db.delete_all().unwrap();
+    for table in ["sync_state", "sync_objects", "sync_items", "sync_dirty", "sync_waits", "sync_devices", "sync_peers"] {
+        assert_eq!(count(&db, table), 0, "{table}");
+    }
+    note(&db, "Hublot", "");
+    assert_eq!(count(&db, "sync_dirty"), 0);
+}
