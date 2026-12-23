@@ -266,7 +266,8 @@
         </ul>
       </section>
     {/if}
-    {#if searched}
+    <!-- With no result, the empty state below says it (#1267). -->
+    {#if searched && hits.length}
       <p class="faint small count tnum">{tn(hits.length, '{n} résultat', '{n} résultats')} {inWhat}</p>
       {#if capped}<p class="faint small count">{t('Seuls les {n} résultats les plus pertinents de chaque type sont affichés : affinez la recherche pour voir les autres.', { n: SEARCH_LIMIT })}</p>{/if}
     {/if}
