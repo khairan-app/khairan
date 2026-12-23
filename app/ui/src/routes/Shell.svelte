@@ -22,7 +22,9 @@
   import Icon from '../lib/components/Icon.svelte';
   import CommandPalette from '../lib/components/CommandPalette.svelte';
   import BulkTagDialog from '../lib/components/BulkTagDialog.svelte';
-  import { meetingDialogs } from '../lib/meetingActions.svelte';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
+  import { meetingDialogs, meetingMenu } from '../lib/meetingActions.svelte';
+  import { memoMenu } from '../lib/memoActions';
   import ShareDialog from '../lib/components/ShareDialog.svelte';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ProjectImportDialog from '../lib/components/ProjectImportDialog.svelte';
@@ -397,14 +399,14 @@
             <li>
               {#if it.kind === 'meeting'}
                 {@const m = it.meeting}
-                <a class="subitem" class:active={currentMeeting === m.id} href={href(`/meetings/${m.id}`)} aria-current={currentMeeting === m.id ? 'page' : undefined}>
+                <a class="subitem" class:active={currentMeeting === m.id} href={href(`/meetings/${m.id}`)} aria-current={currentMeeting === m.id ? 'page' : undefined} oncontextmenu={(e) => openContextMenu(e, t('Actions sur « {name} »', { name: m.title ?? t('Sans titre') }), meetingMenu(m))}>
                   <span class="kind" role="img" aria-label={t('Réunion')}><Icon name="meetings" size={12} /></span>
                   <span class="grow ellipsis">{m.title ?? t('Sans titre')}</span>
                   {#if m.status === 'live'}<span class="dot live small-dot" aria-hidden="true"></span><span class="sr-only">{t('Réunion en cours')}</span>{:else}<span class="when tnum">{relDay(m.started_at)}</span>{/if}
                 </a>
               {:else}
                 {@const n = it.memo}
-                <a class="subitem" class:active={currentNote === String(n.id)} href={href(`/notes/${n.id}`)} aria-current={currentNote === String(n.id) ? 'page' : undefined}>
+                <a class="subitem" class:active={currentNote === String(n.id)} href={href(`/notes/${n.id}`)} aria-current={currentNote === String(n.id) ? 'page' : undefined} oncontextmenu={(e) => openContextMenu(e, t('Actions sur « {name} »', { name: memoListLabel(n, i18n.lang) }), memoMenu(n))}>
                   <span class="kind" role="img" aria-label={t('Note')}><Icon name="notes" size={12} /></span>
                   <span class="grow ellipsis">{memoListLabel(n, i18n.lang)}</span>
                   {#if n.confidential}<span class="kind" role="img" aria-label={t('Confidentielle')}><Icon name="lock" size={11} /></span>{/if}
