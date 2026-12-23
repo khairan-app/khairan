@@ -32,6 +32,17 @@
   });
 </script>
 
+<p class="intro muted">{t('Aide l’agent à rédiger les comptes rendus (« Moi » = vous). Le nom n’est jamais exporté.')}</p>
+<SettingsRow label={t('Nom')} for="p-name">
+  <input id="p-name" class="input w" bind:value={settings.profile.name} />
+</SettingsRow>
+<SettingsRow label={t('Rôle')} for="p-role">
+  <input id="p-role" class="input w" bind:value={settings.profile.role} placeholder={t('Ex. développeuse back-end')} />
+</SettingsRow>
+<SettingsRow label={t('Équipe')} for="p-team">
+  <input id="p-team" class="input w" bind:value={settings.profile.team} />
+</SettingsRow>
+
 <SettingsRow label={t('Langue')} hint={t('Interface et comptes rendus. Auto suit la langue du système.')} for="p-lang">
     <select id="p-lang" aria-describedby="p-lang-desc" class="input w" value={settings.profile.language ?? 'auto'} onchange={(e) => (settings.profile.language = e.currentTarget.value as 'auto' | 'fr' | 'en')}>
       <option value="auto">{t('Auto')}</option>
@@ -82,16 +93,6 @@
     <label class="check toggle"><span>{t('Touche « / » pour chercher')}</span><input class="switch" type="checkbox" role="switch" checked={settings.profile.slash_search ?? true} onchange={(e) => (settings.profile.slash_search = e.currentTarget.checked)} /></label>
 </SettingsRow>
 
-<p class="intro muted">{t('Aide l’agent à rédiger les comptes rendus (« Moi » = vous). Le nom n’est jamais exporté.')}</p>
-<SettingsRow label={t('Nom')} for="p-name">
-  <input id="p-name" class="input w" bind:value={settings.profile.name} />
-</SettingsRow>
-<SettingsRow label={t('Rôle')} for="p-role">
-  <input id="p-role" class="input w" bind:value={settings.profile.role} placeholder={t('Ex. développeuse back-end')} />
-</SettingsRow>
-<SettingsRow label={t('Équipe')} for="p-team">
-  <input id="p-team" class="input w" bind:value={settings.profile.team} />
-</SettingsRow>
 <SettingsRow label={t('Motif des clés Jira')} hint={t('Expression régulière.')} for="p-jira">
     <input id="p-jira" aria-describedby="p-jira-desc" class="input w mono" bind:value={settings.profile.jira_key_pattern} aria-invalid={!!patternError} />
     {#if patternError}<p class="small err">{patternError}</p>{/if}

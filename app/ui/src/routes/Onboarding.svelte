@@ -366,6 +366,12 @@
             </div>
             <p class="small faint later"><Icon name="info" size={13} /><span>{t('Modèle et niveau de réflexion se règlent pour les recherches, le compte rendu et les notes.')} <a href="#/settings?section=agent" onclick={modelsLater}>{t('Choisir les modèles plus tard dans Réglages')}</a></span></p>
           {/if}
+          <!-- The name goes to the agent in its instructions, and signs the files shared (#1319). -->
+          <div class="name">
+            <label for="ob-name">{t('Votre nom')}</label>
+            <input id="ob-name" class="input wake" autocomplete="off" bind:value={settings.profile.name} aria-describedby="ob-name-hint" />
+            <p class="small faint" id="ob-name-hint">{t('Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers que vous partagez le portent.')}</p>
+          </div>
 
         {:else if STEPS[step].id === 'repos'}
           <h1>{t('Dépôts lisibles')}</h1>
@@ -527,6 +533,8 @@
   .choice.off { opacity: 0.55; }
   .block { display: block; margin-top: 2px; }
   .wake { width: 260px; font-weight: 600; }
+  .name { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border-top: 1px solid var(--line); padding-top: 16px; }
+  .name label { font-weight: 600; }
   .msgs { display: flex; flex-direction: column; gap: 3px; }
   .res { display: inline-flex; align-items: center; gap: 6px; }
   .okc { color: var(--ok); }

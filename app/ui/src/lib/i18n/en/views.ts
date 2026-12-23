@@ -352,6 +352,8 @@ const en: Record<string, string> = {
   'Modèle et niveau de réflexion se règlent pour les recherches, le compte rendu et les notes.':
     'Model and thinking level can be set for searches, summaries and notes.',
   'Choisir les modèles plus tard dans Réglages': 'Choose models later in Settings',
+  'Votre nom': 'Your name',
+  'Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers que vous partagez le portent.': 'Optional. Your AI agent receives it to know who you are, and the files you share carry it.',
   'Dépôts lisibles': 'Readable repositories',
   'Les dossiers de code que l’agent peut lire (jamais modifier) pour répondre à vos questions.':
     'Code folders the agent can read (never modify) to answer your questions.',
