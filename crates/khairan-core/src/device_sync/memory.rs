@@ -1,0 +1,247 @@
+//! An engine without a database, to test the ways of exchanging: it holds any object as it is.
+
+use super::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Remote};
+use super::stamp::{DeviceId, Stamp, next_clock};
+use super::state::{Kind, ObjectState};
+use super::value::Digest;
+use super::wire::{FieldValue, Object, Page, Place, Want, WantedFile};
+use anyhow::{Result, bail};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Mutex, MutexGuard};
+
+#[derive(Debug, Clone, Default)]
+struct Held {
+    state: ObjectState,
+    values: BTreeMap<String, Value>,
+    seq: u64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Inner {
+    epoch: String,
+    seq: u64,
+    clock: u64,
+    objects: BTreeMap<(Kind, String), Held>,
+    read: HashMap<DeviceId, Place>,
+    files: HashMap<String, Vec<u8>>,
+    /// Values asked of it so far.
+    asked: usize,
+}
+
+pub(crate) struct Memory {
+    id: DeviceId,
+    inner: Mutex<Inner>,
+}
+
+pub(crate) fn sha256(content: &[u8]) -> String {
+    Sha256::digest(content).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl Memory {
+    pub(crate) fn new(n: u32) -> Memory {
+        let id = DeviceId::parse(&format!("{n:08x}")).unwrap();
+        Memory { id, inner: Mutex::new(Inner { epoch: format!("epoch of {n}"), ..Default::default() }) }
+    }
+
+    /// The same device, as it is now.
+    pub(crate) fn copy(&self) -> Memory {
+        Memory { id: self.id, inner: Mutex::new(self.lock().clone()) }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap()
+    }
+
+    pub(crate) fn id(&self) -> DeviceId {
+        self.id
+    }
+
+    pub(crate) fn write(&self, k: Kind, u: &str, path: &str, v: Value) {
+        let mut i = self.lock();
+        i.clock = next_clock(i.clock, 1_766_500_000_000);
+        i.seq += 1;
+        let (s, seq) = (Stamp { clock: i.clock, device: self.id }, i.seq);
+        let held = i.objects.entry((k, u.to_string())).or_default();
+        held.state.set_here(k, [(path.to_string(), Digest::of(&v))], s, false);
+        held.values.insert(path.to_string(), v);
+        held.seq = seq;
+    }
+
+    pub(crate) fn delete(&self, k: Kind, u: &str) {
+        let mut i = self.lock();
+        i.clock = next_clock(i.clock, 1_766_500_000_000);
+        i.seq += 1;
+        let (s, seq) = (Stamp { clock: i.clock, device: self.id }, i.seq);
+        let held = i.objects.get_mut(&(k, u.to_string())).unwrap();
+        held.state.bury(s);
+        held.values.clear();
+        held.seq = seq;
+    }
+
+    /// The values of an object, those removed aside; empty when it is deleted or unknown.
+    pub(crate) fn read(&self, k: Kind, u: &str) -> BTreeMap<String, Value> {
+        let i = self.lock();
+        let Some(held) = i.objects.get(&(k, u.to_string())) else { return BTreeMap::new() };
+        held.values.iter().filter(|(_, v)| !v.is_null()).map(|(p, v)| (p.clone(), v.clone())).collect()
+    }
+
+    /// How many objects it holds, those deleted aside.
+    pub(crate) fn count(&self) -> usize {
+        self.lock().objects.values().filter(|h| !h.state.is_dead()).count()
+    }
+
+    pub(crate) fn asked(&self) -> usize {
+        self.lock().asked
+    }
+
+    pub(crate) fn add_file(&self, content: &[u8]) -> String {
+        let sha = sha256(content);
+        self.lock().files.insert(sha.clone(), content.to_vec());
+        sha
+    }
+
+    pub(crate) fn forget_file(&self, sha: &str) {
+        self.lock().files.remove(sha);
+    }
+
+    /// Adds an attachment to the note `u`. Returns its SHA-256.
+    pub(crate) fn attach(&self, u: &str, path: &str, content: &[u8]) -> String {
+        let sha = self.add_file(content);
+        self.write(Kind::Note, u, path, json!({"sha256": sha, "size": content.len()}));
+        sha
+    }
+}
+
+impl Engine for Memory {
+    fn place(&self) -> Result<Place> {
+        let i = self.lock();
+        Ok(Place { epoch: i.epoch.clone(), next: i.seq })
+    }
+
+    fn met(&self, _peer: DeviceId, read: Option<&Place>) -> Result<()> {
+        let mut i = self.lock();
+        if read.is_some_and(|r| r.epoch == i.epoch && r.next > i.seq) {
+            i.epoch.push('+');
+        }
+        Ok(())
+    }
+
+    fn read_so_far(&self, peer: DeviceId) -> Result<Option<Place>> {
+        Ok(self.lock().read.get(&peer).cloned())
+    }
+
+    fn set_read(&self, peer: DeviceId, at: &Place) -> Result<()> {
+        self.lock().read.insert(peer, at.clone());
+        Ok(())
+    }
+
+    fn changes(&self, since: Option<&Place>, limit: usize) -> Result<Page> {
+        let i = self.lock();
+        let since = since.filter(|s| s.epoch == i.epoch).map_or(0, |s| s.next);
+        let mut changed: Vec<(&(Kind, String), &Held)> = i.objects.iter().filter(|(_, h)| h.seq > since).collect();
+        changed.sort_by_key(|(_, h)| h.seq);
+        let left = changed.len().saturating_sub(limit);
+        changed.truncate(limit);
+        let next = if left == 0 { i.seq } else { changed.last().map_or(since, |(_, h)| h.seq) };
+        let objects = changed.into_iter().map(|((k, u), h)| h.state.header(*k, u, |_| true)).collect();
+        Ok(Page { epoch: i.epoch.clone(), objects, next, left: u64::try_from(left)? })
+    }
+
+    fn missing(&self, page: &Page) -> Result<Vec<Want>> {
+        let i = self.lock();
+        let blank = ObjectState::default();
+        let state = |k: Kind, u: &str| i.objects.get(&(k, u.to_string())).map_or(&blank, |h| &h.state);
+        Ok(page.objects.iter().filter_map(|h| state(h.k, &h.u).wants(h)).collect())
+    }
+
+    fn values(&self, wants: &[Want], max_bytes: usize) -> Result<Vec<Object>> {
+        let mut i = self.lock();
+        i.asked += wants.len();
+        let mut out: Vec<Object> = Vec::new();
+        let mut bytes = 0;
+        for w in wants {
+            let mut o = Object { k: w.k, u: w.u.clone(), d: None, f: BTreeMap::new() };
+            if let Some(h) = i.objects.get(&(w.k, w.u.clone())) {
+                o.d = h.state.d.clone();
+                for p in &w.p {
+                    if let (Some(f), Some(v)) = (h.state.f.get(p), h.values.get(p)) {
+                        o.f.insert(p.clone(), FieldValue { s: f.s, v: v.clone(), b: f.b.clone() });
+                    }
+                }
+            }
+            bytes += serde_json::to_string(&o)?.len();
+            if !out.is_empty() && bytes > max_bytes {
+                break;
+            }
+            out.push(o);
+        }
+        Ok(out)
+    }
+
+    fn apply(&self, objects: &[Object]) -> Result<()> {
+        let mut i = self.lock();
+        for o in objects.iter().filter(|o| o.d.is_some() || !o.f.is_empty()) {
+            let seq = i.seq + 1;
+            let held = i.objects.entry((o.k, o.u.clone())).or_default();
+            let done = held.state.absorb(o);
+            for p in done.taken {
+                held.values.insert(p.clone(), o.f[&p].v.clone());
+            }
+            if held.state.is_dead() {
+                held.state.f.clear();
+                held.values.clear();
+            }
+            if done.changed {
+                held.seq = seq;
+                i.seq = seq;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>> {
+        let i = self.lock();
+        let named = i.objects.values().flat_map(|h| h.values.iter()).filter(|(p, _)| p.starts_with("files/"));
+        let mut out: Vec<WantedFile> = named.filter_map(|(_, v)| serde_json::from_value(v.clone()).ok()).collect();
+        out.retain(|f| !i.files.contains_key(&f.sha256));
+        out.sort_by(|a, b| a.sha256.cmp(&b.sha256));
+        out.dedup();
+        out.truncate(limit);
+        Ok(out)
+    }
+
+    fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self.lock().files.get(sha256).cloned())
+    }
+
+    fn store_file(&self, sha: &str, content: &[u8]) -> Result<()> {
+        if sha256(content) != sha {
+            bail!("not the content asked for");
+        }
+        self.add_file(content);
+        Ok(())
+    }
+}
+
+/// The other device of a test, in the same process.
+pub(crate) struct Direct<'a>(pub &'a dyn Engine);
+
+impl Remote for Direct<'_> {
+    fn changes(&mut self, since: Option<&Place>) -> Result<Page> {
+        self.0.changes(since, PAGE_OBJECTS)
+    }
+
+    fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>> {
+        self.0.values(wants, ANSWER_BYTES)
+    }
+
+    fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>> {
+        self.0.file(sha256)
+    }
+}

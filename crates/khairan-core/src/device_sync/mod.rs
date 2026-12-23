@@ -1,0 +1,22 @@
+//! Sync between the user's own devices (D-023): the projects, note folders, notes and finished
+//! meetings of one person on several computers, directly from one to another or through encrypted
+//! files in a folder of their online space. No account, no server of the project, nothing on by
+//! default.
+//!
+//! What never leaves: audio (attachments included), what is confidential, private or echo sentences,
+//! private lines of the notepad, meetings that are not finished. What is received starts nothing: no
+//! AI call, no notification, no export.
+//!
+//! - [`stamp`], [`value`], [`state`]: what a device knows of each object, and how what two devices know
+//!   is merged. No database, no network.
+//! - [`wire`]: what they send each other.
+//! - [`exchange`]: how one reads the other, whatever links them.
+#![expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)")]
+
+pub(crate) mod exchange;
+#[cfg(test)]
+pub(crate) mod memory;
+pub(crate) mod stamp;
+pub(crate) mod state;
+pub(crate) mod value;
+pub(crate) mod wire;

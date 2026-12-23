@@ -14,6 +14,7 @@ pub mod context;
 pub mod core;
 pub(crate) mod correlate;
 pub mod db;
+pub(crate) mod device_sync;
 pub mod doctor;
 pub(crate) mod echo;
 pub mod events;
