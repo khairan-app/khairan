@@ -157,7 +157,7 @@ fn what_is_deleted_while_it_is_read_comes_back_whole_the_next_time() {
         let n = note(&a, "Budget", "Une ligne");
         sync(&a, &b);
         write(&b, b.same(&a, Kind::Note, n), "Écrit sur le second");
-        let page = b.engine.changes(a.engine.read_so_far(b.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
+        let page = b.engine.changes(a.id, a.engine.read_so_far(b.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
         let wants = a.engine.missing(&page).unwrap();
         assert!(wants.iter().all(|w| !w.p.contains(&"title".to_string())));
         let given = b.engine.values(&wants, ANSWER_BYTES).unwrap();

@@ -8,11 +8,15 @@
 
 use rusqlite::Connection;
 
-/// Marks the object of kind `kind` whose id is the expression `id` as written.
+/// The present instant, in milliseconds.
+const NOW: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
+
+/// Marks the object of kind `kind` whose id is the expression `id` as written now.
 fn mark(kind: &str, id: &str) -> String {
     // Not `ON CONFLICT`: the policy of the statement that fires the trigger would replace it.
     format!(
-        "INSERT INTO sync_dirty (kind, id) SELECT '{kind}', {id} \
+        "UPDATE sync_dirty SET at = {NOW} WHERE kind = '{kind}' AND id = CAST({id} AS TEXT); \
+         INSERT INTO sync_dirty (kind, id, at) SELECT '{kind}', {id}, {NOW} \
          WHERE {id} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sync_dirty WHERE kind = '{kind}' AND id = CAST({id} AS TEXT)); "
     )
 }
@@ -47,9 +51,10 @@ fn triggers() -> Vec<(String, String, String)> {
     add(
         "project_folders",
         "AFTER UPDATE OF confidential ON projects WHEN OLD.confidential IS NOT NEW.confidential",
-        "INSERT INTO sync_dirty (kind, id) SELECT 'folder', f.id FROM memo_folders f \
-         WHERE f.project_id = NEW.id AND NOT EXISTS (SELECT 1 FROM sync_dirty d WHERE d.kind = 'folder' AND d.id = CAST(f.id AS TEXT)); "
-            .into(),
+        format!(
+            "INSERT INTO sync_dirty (kind, id, at) SELECT 'folder', f.id, {NOW} FROM memo_folders f \
+             WHERE f.project_id = NEW.id AND NOT EXISTS (SELECT 1 FROM sync_dirty d WHERE d.kind = 'folder' AND d.id = CAST(f.id AS TEXT)); "
+        ),
     );
 
     // The rows that belong to them, and the columns that count.

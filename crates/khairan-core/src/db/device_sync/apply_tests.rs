@@ -141,6 +141,23 @@ fn a_note_two_computers_wrote_is_kept_twice_once() {
     assert_eq!([titles(&a).len(), titles(&b).len(), titles(&c).len()], [1, 1, 1]);
 }
 
+/// What was typed on a computer that was then left aside does not replace what was written after it, on
+/// another one, the day the two meet.
+#[test]
+fn of_two_values_the_last_written_stays_whichever_is_told_last() {
+    let (a, b) = pair();
+    let n = note(&a, "Budget", "Une ligne");
+    sync(&a, &b);
+    let there = b.same(&a, Kind::Note, n);
+    set(&a, n, MemoChange { title: Some("Écrit d'abord"), ..Default::default() });
+    std::thread::sleep(Duration::from_millis(5));
+    set(&b, there, MemoChange { title: Some("Écrit ensuite"), ..Default::default() });
+    capture(&b);
+    std::thread::sleep(Duration::from_millis(5));
+    sync(&a, &b);
+    assert_eq!((titles(&a), titles(&b)), (vec!["Écrit ensuite".into()], vec!["Écrit ensuite".into()]));
+}
+
 #[test]
 fn a_text_written_from_the_other_one_replaces_it() {
     let (a, b) = pair();

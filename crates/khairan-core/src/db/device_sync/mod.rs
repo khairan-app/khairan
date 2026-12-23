@@ -9,12 +9,14 @@
 //! - [`snapshot`], with [`devices`], [`projects`], [`folders`] and [`notes`]: what the tables hold of it;
 //! - [`capture`]: what was written here, taken in;
 //! - [`reading`]: what this device tells the others;
-//! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here.
+//! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here;
+//! - [`copies`]: a database put back to an older copy.
 #![cfg_attr(not(test), expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)"))]
 
 mod apply;
 mod capture;
 mod conflicts;
+mod copies;
 mod deletions;
 mod devices;
 mod files;
@@ -33,6 +35,8 @@ mod waits;
 mod apply_tests;
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod copies_tests;
 #[cfg(test)]
 mod deletions_tests;
 #[cfg(test)]
@@ -53,12 +57,14 @@ mod testing;
 mod tracking_tests;
 
 pub(crate) use apply::{Applied, SLICE};
+pub(super) use copies::mark_copy;
 
 use super::Db;
 use crate::device_sync::stamp::DeviceId;
 use anyhow::Result;
 use objects::{Counters, Mode};
 use rusqlite::{Connection, Transaction, params};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// What a device exchanges, raised when a version reads something the ones before it left aside: the
@@ -96,9 +102,11 @@ pub(crate) struct SyncState {
     pub held: bool,
 }
 
-/// Follows the changes made on the connection `c`, when the sync is on. Each time a database is opened.
-pub(super) fn follow(c: &Connection) -> rusqlite::Result<()> {
+/// Follows the changes made on the connection `c`, when the sync is on. Each time the database at `path` is
+/// opened.
+pub(super) fn follow(c: &Connection, path: &Path) -> rusqlite::Result<()> {
     if tracking::is_on(c)? {
+        copies::recognize(c, path)?;
         tracking::start(c)?;
         tracking::catch_up(c)?;
         read_again(c)?;
@@ -146,13 +154,14 @@ impl Db {
             while ids::name_after_what_they_are(t)? {}
             leave(t)?;
             t.execute(
-                "INSERT INTO sync_state (id, group_id, device, epoch, level, mode) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO sync_state (id, group_id, device, writer, epoch, level, mode, file) VALUES (1, ?1, ?2, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     new.group,
                     new.device.to_string(),
                     new_epoch(),
                     FORMAT_LEVEL,
-                    if new.joining { Mode::Joining } else { Mode::Steady }.as_str()
+                    if new.joining { Mode::Joining } else { Mode::Steady }.as_str(),
+                    self.path().and_then(copies::identity).unwrap_or_default(),
                 ],
             )?;
             tracking::mark_all(t, true)?;

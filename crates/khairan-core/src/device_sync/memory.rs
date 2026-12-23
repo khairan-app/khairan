@@ -48,6 +48,7 @@ struct Inner {
     clock: u64,
     objects: BTreeMap<(Kind, String), Held>,
     read: HashMap<DeviceId, Place>,
+    told: HashMap<DeviceId, u64>,
     files: HashMap<String, Vec<u8>>,
     /// The name of an object it cannot save.
     refused: Option<String>,
@@ -150,10 +151,12 @@ impl Engine for Memory {
         Ok(Place { epoch: i.epoch.clone(), next: i.seq })
     }
 
-    fn met(&self, _peer: DeviceId, read: Option<&Place>) -> Result<()> {
+    fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
         let mut i = self.lock();
-        if read.is_some_and(|r| r.epoch == i.epoch && r.next > i.seq) {
+        let told = i.told.get(&peer).copied().unwrap_or(0);
+        if read.is_some_and(|r| r.epoch == i.epoch && r.next > told) {
             i.epoch.push('+');
+            i.told.clear();
         }
         Ok(())
     }
@@ -167,8 +170,8 @@ impl Engine for Memory {
         Ok(())
     }
 
-    fn changes(&self, since: Option<&Place>, limit: usize) -> Result<Page> {
-        let i = self.lock();
+    fn changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page> {
+        let mut i = self.lock();
         let since = since.filter(|s| s.epoch == i.epoch).map_or(0, |s| s.next);
         let mut changed: Vec<(&(Kind, String), &Held)> = i.objects.iter().filter(|(_, h)| h.seq > since).collect();
         changed.sort_by_key(|(_, h)| h.seq);
@@ -176,6 +179,8 @@ impl Engine for Memory {
         changed.truncate(limit);
         let next = if left == 0 { i.seq } else { changed.last().map_or(since, |(_, h)| h.seq) };
         let objects = changed.into_iter().map(|((k, u), h)| h.state.header(*k, u, |_| true)).collect();
+        let told = i.told.entry(peer).or_default();
+        *told = (*told).max(next);
         Ok(Page { epoch: i.epoch.clone(), objects, next, left: u64::try_from(left)? })
     }
 
@@ -268,12 +273,12 @@ impl Engine for Memory {
     }
 }
 
-/// The other device of a test, in the same process.
-pub(crate) struct Direct<'a>(pub &'a dyn Engine);
+/// The other device of a test, in the same process, and the one that asks.
+pub(crate) struct Direct<'a>(pub &'a dyn Engine, pub DeviceId);
 
 impl Remote for Direct<'_> {
     fn changes(&mut self, since: Option<&Place>) -> Result<Page> {
-        self.0.changes(since, PAGE_OBJECTS)
+        self.0.changes(self.1, since, PAGE_OBJECTS)
     }
 
     fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>> {

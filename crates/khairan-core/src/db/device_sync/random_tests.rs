@@ -4,7 +4,7 @@
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::pull;
+use crate::device_sync::exchange::{Engine, pull};
 use crate::device_sync::memory::{Dice, Direct};
 use crate::device_sync::state::Kind;
 use serde_json::Value;
@@ -56,7 +56,8 @@ impl World {
     fn read(&mut self, to: usize, from: usize) {
         self.log.push(format!("{to} reads {from}"));
         let (to, from) = (&self.devices[to], &self.devices[from]);
-        pull(&to.engine, from.id, &mut Direct(&from.engine), &mut |_| {}).unwrap();
+        from.engine.met(to.id, to.engine.read_so_far(from.id).unwrap().as_ref()).unwrap();
+        pull(&to.engine, from.id, &mut Direct(&from.engine, to.id), &mut |_| {}).unwrap();
     }
 
     /// Every device reads the others until none has anything new to tell.

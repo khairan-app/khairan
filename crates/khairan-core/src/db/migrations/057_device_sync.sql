@@ -34,7 +34,15 @@ CREATE TABLE sync_state (
   -- '' | joining (the group is read for the first time) | restored (an older copy of the database).
   mode TEXT NOT NULL DEFAULT '',
   -- Deletions wait for the user's answer.
-  held INTEGER NOT NULL DEFAULT 0
+  held INTEGER NOT NULL DEFAULT 0,
+  -- What gives the values written here: `device`, until the database turns out to be an older copy of itself
+  -- (`db::device_sync::copies`).
+  writer TEXT NOT NULL,
+  -- The writer before it: what was written here before `since` (milliseconds) is its own.
+  former TEXT,
+  since INTEGER NOT NULL DEFAULT 0,
+  -- The file the database was in when it was last opened: in another one, it is a copy.
+  file TEXT NOT NULL DEFAULT ''
 );
 
 -- What this device knows of each exchanged object.
@@ -83,6 +91,8 @@ CREATE TABLE sync_dirty (
   id TEXT NOT NULL,
   -- 1: it was there when the sync was turned on, and has not been read since.
   before INTEGER NOT NULL DEFAULT 0,
+  -- When it was last written, in milliseconds. 0: nobody knows.
+  at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (kind, id)
 ) WITHOUT ROWID;
 
@@ -114,11 +124,13 @@ CREATE TABLE sync_devices (
   mirrors TEXT NOT NULL DEFAULT '[]'
 ) WITHOUT ROWID;
 
--- How far each other device was read, and how the last exchange with it went.
+-- How far each other device was read, and this one by it, and how the last exchange with it went.
 CREATE TABLE sync_peers (
   device TEXT PRIMARY KEY,
   epoch TEXT NOT NULL DEFAULT '',
   next INTEGER NOT NULL DEFAULT 0,
+  -- How far the numbering of this device, under its present epoch, was told to it.
+  told INTEGER NOT NULL DEFAULT 0,
   -- wifi | tailscale | space
   via TEXT,
   last_at TEXT,

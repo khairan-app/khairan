@@ -61,6 +61,34 @@ fn a_new_note_is_told_whole_with_one_stamp() {
 }
 
 #[test]
+fn what_is_read_later_was_given_when_it_was_written() {
+    let db = synced(1);
+    let now = || u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap();
+    let pause = || std::thread::sleep(Duration::from_millis(20));
+    let given = |id: i64, path: &str| note_state(&db, id).state.f[path].s.clock >> 16;
+    let (n, other) = (note(&db, "Budget", "Une ligne"), note(&db, "Reste", "Une ligne"));
+    let first = now();
+    pause();
+    write(&db, other, "Deux lignes");
+    let second = now();
+    pause();
+    capture(&db);
+    assert!(given(n, "body") <= first);
+    assert!(first < given(other, "body") && given(other, "body") <= second);
+    // Never before what it replaces, whatever the computer's clock says.
+    let before = note_state(&db, n).state.f["body"].s;
+    write(&db, n, "Trois lignes");
+    run(&db, "UPDATE sync_dirty SET at=1000", &[]);
+    capture(&db);
+    assert_eq!(note_state(&db, n).state.f["body"].s, Stamp { clock: before.clock + 1, ..before });
+    // Nor after now.
+    write(&db, n, "Quatre lignes");
+    run(&db, "UPDATE sync_dirty SET at=at + 86400000", &[]);
+    capture(&db);
+    assert!(given(n, "body") <= now());
+}
+
+#[test]
 fn a_change_gives_again_only_what_it_changed() {
     let db = synced(1);
     let n = note(&db, "Budget", "Une ligne");

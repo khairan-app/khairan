@@ -36,8 +36,8 @@ pub(crate) trait Engine: Send + Sync {
     /// How far this device's own numbering goes.
     fn place(&self) -> Result<Place>;
 
-    /// `peer` says how far it read this device. Further than its numbering goes, the database here is
-    /// an older copy of what `peer` knew: everything is announced again, under another epoch.
+    /// `peer` says how far it read this device. Further than it was told, the database here is an older
+    /// copy of what `peer` knew: everything is announced again, under another epoch.
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()>;
 
     /// How far `peer` was read by this device.
@@ -45,9 +45,9 @@ pub(crate) trait Engine: Send + Sync {
 
     fn set_read(&self, peer: DeviceId, at: &Place) -> Result<()>;
 
-    /// The objects of this device changed after `since`, `limit` at most; all of them, from the first,
-    /// when `since` is of another epoch.
-    fn changes(&self, since: Option<&Place>, limit: usize) -> Result<Page>;
+    /// The objects of this device changed after `since`, `limit` at most, for `peer`; all of them, from the
+    /// first, when `since` is of another epoch.
+    fn changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page>;
 
     /// What this device lacks of what `page` announces.
     fn missing(&self, page: &Page) -> Result<Vec<Want>>;
@@ -190,7 +190,7 @@ mod tests {
 
     fn read(from: &Memory, to: &Memory) -> Vec<Progress> {
         let mut seen = Vec::new();
-        pull(to, from.id(), &mut Direct(from), &mut |p| seen.push(p)).unwrap();
+        pull(to, from.id(), &mut Direct(from, to.id()), &mut |p| seen.push(p)).unwrap();
         seen
     }
 
@@ -232,7 +232,7 @@ mod tests {
                 self.0.file(sha256)
             }
         }
-        pull(&b, a.id(), &mut Cut(Direct(&a), 3), &mut |_| {}).unwrap_err();
+        pull(&b, a.id(), &mut Cut(Direct(&a, b.id()), 3), &mut |_| {}).unwrap_err();
         assert_eq!(b.count(), 1_000);
         assert_eq!(read(&a, &b), [Progress { done: 200, total: 200 }]);
         assert_eq!(b.count(), 1_200);
@@ -246,7 +246,7 @@ mod tests {
         }
         b.refuse(Some("n700"));
         for _ in 0..2 {
-            let e = pull(&b, a.id(), &mut Direct(&a), &mut |_| {}).unwrap_err();
+            let e = pull(&b, a.id(), &mut Direct(&a, b.id()), &mut |_| {}).unwrap_err();
             assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
             assert_eq!(b.count(), 1_199);
             // The page before it is not read again.
@@ -275,7 +275,7 @@ mod tests {
         let (a, b) = (Memory::new(1), Memory::new(2));
         let shas = ["one", "two", "three"].map(|name| a.attach("n1", &format!("files/{name}"), name.as_bytes()));
         for sha in &shas {
-            let e = pull(&b, a.id(), &mut Wrong(Direct(&a), sha.clone()), &mut |_| {}).unwrap_err();
+            let e = pull(&b, a.id(), &mut Wrong(Direct(&a, b.id()), sha.clone()), &mut |_| {}).unwrap_err();
             assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
             assert_eq!(b.wanted_files(10).unwrap().iter().map(|f| &f.sha256).collect::<Vec<_>>(), [sha]);
             for sha in &shas {
@@ -315,10 +315,15 @@ mod tests {
         older.write(Kind::Note, "n3", "title", json!("Brindille"));
         read(&older, &b);
         assert_eq!(b.count(), 3);
-        // Read as far as it goes, or less: nothing changes.
+        // Read as far as it was told, or less: nothing changes.
+        read(&b, &a);
         let epoch = b.place().unwrap().epoch;
         b.met(a.id(), Some(&b.place().unwrap())).unwrap();
         b.met(a.id(), None).unwrap();
         assert_eq!(b.place().unwrap().epoch, epoch);
+        // Not further than its numbering goes, but than this device ever heard: the numbers of the copy went on
+        // with something else.
+        b.met(DeviceId::random(), Some(&b.place().unwrap())).unwrap();
+        assert_ne!(b.place().unwrap().epoch, epoch);
     }
 }

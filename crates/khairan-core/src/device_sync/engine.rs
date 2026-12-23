@@ -41,7 +41,7 @@ impl<H: Host> Engine for Stored<H> {
     }
 
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
-        if self.0.db().sync_met(read)? {
+        if self.0.db().sync_met(peer, read)? {
             tracing::warn!("sync: device {peer} knew a later state of this one, which was put back to an older copy");
         }
         Ok(())
@@ -55,10 +55,10 @@ impl<H: Host> Engine for Stored<H> {
         self.0.db().sync_set_read(peer, at)
     }
 
-    fn changes(&self, since: Option<&Place>, limit: usize) -> Result<Page> {
+    fn changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page> {
         // What was written here until now is told too.
         while self.0.db().capture_changes(SLICE)?.unwrap_or(false) {}
-        self.0.db().sync_changes(since, limit)
+        self.0.db().sync_changes(peer, since, limit)
     }
 
     fn missing(&self, page: &Page) -> Result<Vec<Want>> {

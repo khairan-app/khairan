@@ -139,7 +139,7 @@ fn a_lock_put_while_another_device_reads_and_taken_off_at_once_loses_nothing() {
     let (a, b) = pair();
     let n = note(&a, "Budget", "Trois pages");
     // Announced to `b`; locked when it asks for the text; public again before anything else is read.
-    let page = a.engine.changes(b.engine.read_so_far(a.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
+    let page = a.engine.changes(b.id, b.engine.read_so_far(a.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
     let wants = b.engine.missing(&page).unwrap();
     run(&a, "UPDATE memos SET confidential=1 WHERE id=?1", &[&n]);
     forget_dirty(&a);
