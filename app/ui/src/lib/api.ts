@@ -815,7 +815,8 @@ export const api = {
   listProjects: (includeArchived = false) => call<ProjectSummary[]>('list_projects', includeArchived ? { includeArchived } : {}),
   getProject: (id: number) => call<ProjectDetail>('get_project', { id }),
   createProject: (name: string) => call<ProjectDetail>('create_project', { name }),
-  updateProject: (id: number, name: string, context: string, template: string | null, language: string | null = null) =>
+  /** `context: null` keeps the saved base context. */
+  updateProject: (id: number, name: string, context: string | null, template: string | null, language: string | null = null) =>
     call<ProjectDetail>('update_project', { id, name, context, template, language }),
   /** Dépôts, connecteurs, corrélation, confidentialité et conservation du projet. */
   setProjectSettings: (id: number, settings: ProjectSettings) => call<ProjectDetail>('set_project_settings', { id, settings }),

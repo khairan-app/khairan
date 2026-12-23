@@ -201,6 +201,8 @@ const en: Record<string, string> = {
   '{n} réunions deviendront confidentielles et le resteront si elles en sortent.': '{n} meetings will become confidential and stay so if they leave the project.',
   'Supprimer {n} réunion…': 'Delete {n} meeting…',
   'Supprimer {n} réunions…': 'Delete {n} meetings…',
+  'Supprimer {n} projet…': 'Delete {n} project…',
+  'Supprimer {n} projets…': 'Delete {n} projects…',
   'Réunion marquée confidentielle.': 'Meeting marked confidential.',
   'La réunion n’est plus confidentielle.': 'The meeting is no longer confidential.',
   'Supprimer cette réunion ?': 'Delete this meeting?',

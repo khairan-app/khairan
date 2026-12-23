@@ -76,3 +76,78 @@ test('the menu stays whole in the smallest window', async ({ page }) => {
   expect(box.x + box.width).toBeLessThanOrEqual(852);
   expect(box.y + box.height).toBeLessThanOrEqual(552);
 });
+
+test('projects: renaming from the list keeps the base context being typed', async ({ page }) => {
+  await page.goto('/#/projects/1?tab=context');
+  const list = page.getByRole('region', { name: 'Liste des projets' });
+  const field = page.getByRole('region', { name: 'Détail du projet' }).getByLabel('Contexte de base', { exact: true });
+  await field.fill('Bascule Nova le 12 mars.');
+  await list.getByRole('link', { name: /CYGNE/ }).click({ button: 'right' });
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Renommer…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Renommer le projet' });
+  await dialog.getByRole('textbox').fill('Phare');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(list.getByRole('link', { name: /Phare/ })).toBeVisible();
+  await expect(field).toHaveValue('Bascule Nova le 12 mars.');
+  // Both were saved: another screen, then back.
+  await page.goto('/#/meetings');
+  await page.goto('/#/projects/1?tab=context');
+  await expect(field).toHaveValue('Bascule Nova le 12 mars.');
+  await expect(list.getByRole('link', { name: /Phare/ })).toBeVisible();
+});
+
+test('projects: deleting one that is not checked leaves the others checked', async ({ page }) => {
+  await page.goto('/#/projects');
+  const list = page.getByRole('region', { name: 'Liste des projets' });
+  const menu = page.locator('[data-context-menu]');
+  for (const name of ['Atelier Nova', 'Atelier Phare']) {
+    await list.getByRole('button', { name: 'Nouveau projet' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Nouveau projet' });
+    await dialog.getByRole('textbox').fill(name);
+    await dialog.getByRole('button', { name: 'Créer', exact: true }).click();
+    await expect(list.getByRole('link', { name: new RegExp(name) })).toBeVisible();
+  }
+  await list.getByRole('link', { name: /CYGNE/ }).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Sélectionner', exact: true }).click();
+  await list.getByRole('checkbox', { name: 'Sélectionner « Atelier Nova »', exact: true }).check();
+  const bar = list.getByRole('toolbar', { name: 'Actions sur la sélection' });
+  await expect(bar).toContainText('2 projets sélectionnés');
+
+  await list.getByRole('link', { name: /Atelier Phare/ }).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Supprimer…' }).click();
+  await page.getByRole('dialog', { name: 'Supprimer 1 projet ?' }).getByRole('button', { name: 'Supprimer 1 projet' }).click();
+  await expect(list.getByRole('link', { name: /Atelier Phare/ })).toHaveCount(0);
+  await expect(bar).toContainText('2 projets sélectionnés');
+});
+
+test.describe('« Récents »', () => {
+  const kind = (page: import('@playwright/test').Page, name: 'Réunion' | 'Note') =>
+    page.getByRole('list', { name: 'Récents' }).getByRole('listitem').filter({ has: page.getByRole('img', { name, exact: true }) }).first().getByRole('link');
+
+  test('right-click acts on a recent meeting or note, without opening it', async ({ page }) => {
+    await page.goto('/#/today');
+    const menu = page.locator('[data-context-menu]');
+    await kind(page, 'Réunion').click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Sélectionner' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Renommer…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Renommer la réunion' });
+    await dialog.getByRole('textbox').fill('Point Phare');
+    await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(page.getByRole('list', { name: 'Récents' }).getByRole('link', { name: /Point Phare/ })).toBeVisible();
+
+    await kind(page, 'Note').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Supprimer', exact: true }).click();
+    await expect(page.getByText('Note déplacée dans la corbeille.', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/#\/today$/);
+  });
+
+  test('in a narrow window, the sidebar stays open under the menu, and the tags window opens', async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 700 });
+    await page.goto('/#/today');
+    await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+    await kind(page, 'Réunion').click({ button: 'right' });
+    await expect(page.getByRole('list', { name: 'Récents' })).toBeVisible();
+    await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Étiquettes…' }).click();
+    await expect(page.getByRole('dialog', { name: 'Étiquettes de 1 réunion' })).toBeVisible();
+  });
+});
