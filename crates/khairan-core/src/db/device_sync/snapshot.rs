@@ -81,7 +81,7 @@ pub(super) fn read(t: &Connection, kind: Kind, id: &str, uid: &str) -> rusqlite:
 pub(super) fn is_locked(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<bool> {
     let sql = match kind {
         Kind::Project => "SELECT confidential <> 0 FROM projects WHERE id=?1".to_string(),
-        Kind::Folder => "SELECT coalesce((SELECT p.confidential <> 0 FROM projects p WHERE p.id = f.project_id), 0) \
+        Kind::Folder => "SELECT f.private <> 0 OR coalesce((SELECT p.confidential <> 0 FROM projects p WHERE p.id = f.project_id), 0) \
                          FROM memo_folders f WHERE f.id=?1"
             .to_string(),
         Kind::Note => format!("SELECT {} FROM memos WHERE id=?1", crate::db::links::MEMO_CONFIDENTIAL),

@@ -510,17 +510,21 @@ impl Db {
     }
 }
 
-/// Moves the notes of the folders `sub` (trashed ones included) to `project`: their revision goes
+/// Moves the folders `sub` and their notes (trashed ones included) to `project`: the notes' revision goes
 /// up, and a confidential project makes them confidential (their jobs cancelled, what cites them
-/// flagged: `links::spread`).
+/// flagged: `links::spread`). Taken out of a confidential one, they stay so, and the folders private.
 pub(super) fn move_notes(t: &Transaction<'_>, sub: &[i64], project: Option<i64>) -> Result<Withdrawn> {
     let sub = serde_json::to_string(sub)?;
-    t.prepare_cached("UPDATE memo_folders SET project_id=?2 WHERE id IN (SELECT value FROM json_each(?1))")?
-        .execute(rusqlite::params![sub, project])?;
     let secret = match project {
         Some(p) => project_flags(t, p)?.context("projet introuvable")?.0,
         None => false,
     };
+    t.prepare_cached(
+        "UPDATE memo_folders SET project_id=?2, private=CASE WHEN ?3 THEN private \
+         ELSE max(private, coalesce((SELECT p.confidential <> 0 FROM projects p WHERE p.id = memo_folders.project_id), 0)) END \
+         WHERE id IN (SELECT value FROM json_each(?1))",
+    )?
+    .execute(rusqlite::params![sub, project, secret])?;
     // The notes the project makes confidential, out of the trash or in it.
     let made: Vec<(i64, bool)> = if secret {
         let mut st = t.prepare_cached(

@@ -1,9 +1,9 @@
 //! What was written here, taken in: the objects [`super::tracking`] marked are read, and what differs
 //! from what is known of them was given now, by this device.
 
-use super::ids;
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
+use super::{folders, ids};
 use crate::db::Db;
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::Kind;
@@ -116,12 +116,21 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
     news
 }
 
+/// The object `id`, as the user of this device left it: `None` when it is not there any more.
+pub(super) fn written_here(t: &Connection, kind: Kind, id: &str, uid: &str) -> rusqlite::Result<Option<Snapshot>> {
+    let now = snapshot::read(t, kind, id, uid)?;
+    if now.as_ref().is_some_and(|n| n.worth) {
+        folders::open_around(t, kind, id)?;
+    }
+    Ok(now)
+}
+
 /// Reads the object `id` and takes in what differs from what is known of it. `before`: it was there
 /// before the sync.
 pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &str, before: bool) -> Result<()> {
     unmark(t, kind, id)?;
     let Some(uid) = ids::uid_of(t, kind, id)? else { return Ok(()) };
-    let Some(now) = snapshot::read(t, kind, id, &uid)? else { return Ok(()) };
+    let Some(now) = written_here(t, kind, id, &uid)? else { return Ok(()) };
     let mut known = match objects::by_uid(t, kind, &uid)? {
         Some(known) => known,
         None => Known::new(kind, uid),

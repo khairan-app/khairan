@@ -5,6 +5,19 @@
 ALTER TABLE memo_folders ADD COLUMN uid TEXT;
 CREATE UNIQUE INDEX memo_folders_uid ON memo_folders(uid) WHERE uid IS NOT NULL;
 
+-- 1: it left a confidential project (deleted, or the folder was moved). Its name is not told until the user
+-- puts in it something that is not confidential.
+ALTER TABLE memo_folders ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX memo_folders_private ON memo_folders(id) WHERE private <> 0;
+-- Those a project left before: what they hold is still confidential.
+UPDATE memo_folders SET private = 1 WHERE project_id IS NULL AND id IN (
+  WITH RECURSIVE tree(top, id) AS (
+    SELECT id, id FROM memo_folders UNION ALL SELECT tree.top, f.id FROM memo_folders f JOIN tree ON f.parent_id = tree.id
+  )
+  SELECT tree.top FROM tree JOIN memos m ON m.folder_id = tree.id
+  GROUP BY tree.top HAVING max(m.confidential <> 0) = 1 AND max(m.confidential = 0 AND m.deleted_at IS NULL) = 0
+);
+
 -- One row while the sync is on.
 CREATE TABLE sync_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),

@@ -4,19 +4,20 @@ use super::apply::{Values, Work};
 use super::objects::{self, Known};
 use super::snapshot::{Snapshot, instant, text};
 use super::{ids, waits};
-use crate::db::memo_folders::{MAX_FOLDER_DEPTH, depth, height, move_notes, same_name, siblings, subtree};
+use crate::db::memo_folders::{MAX_FOLDER_DEPTH, depth, height, move_notes, same_name, siblings, subtree, subtree_sql};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::Object;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-/// The folder `id`. It has no lock of its own: under that of its project, nothing of it is told.
+/// The folder `id`. It has no lock of its own: under that of its project, and once it has left it, nothing of
+/// it is told.
 pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot>> {
     type Row = (Option<i64>, Option<i64>, String, i64, String, bool);
     let row: Option<Row> = t
         .prepare_cached(
-            "SELECT f.parent_id, f.project_id, f.name, f.position, f.created_at, coalesce(p.confidential, 0) <> 0 \
+            "SELECT f.parent_id, f.project_id, f.name, f.position, f.created_at, f.private <> 0 OR coalesce(p.confidential, 0) <> 0 \
              FROM memo_folders f LEFT JOIN projects p ON p.id = f.project_id WHERE f.id=?1",
         )?
         .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
@@ -28,6 +29,28 @@ pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot
     s.set("position", Value::from(position));
     s.set("created", instant(&created));
     Ok(Some(s))
+}
+
+/// The user of this device wrote the note `id`, which may be told, or moved the folder `id`: the folders it is
+/// in are told too from now on, were they private. A folder without such a note opens nothing.
+pub(super) fn open_around(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<()> {
+    let private = t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_folders WHERE private <> 0)")?.query_row([], |r| r.get(0))?;
+    let start = match kind {
+        Kind::Note if private => "SELECT folder_id FROM memos WHERE id=?1".to_string(),
+        Kind::Folder if private => format!(
+            "SELECT f.parent_id FROM memo_folders f WHERE f.id=?1 AND EXISTS (SELECT 1 FROM memos m \
+             WHERE m.folder_id IN ({}) AND m.deleted_at IS NULL AND m.confidential = 0)",
+            subtree_sql(1)
+        ),
+        _ => return Ok(()),
+    };
+    let id: i64 = id.parse().unwrap_or(0);
+    t.prepare_cached(&format!(
+        "WITH RECURSIVE up(id) AS ({start} UNION SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id) \
+         UPDATE memo_folders SET private=0 WHERE private <> 0 AND id IN (SELECT id FROM up)"
+    ))?
+    .execute([id])?;
+    Ok(())
 }
 
 /// Where something is: in the folder `folder`, else at the root of `project`. The folder alone is named:

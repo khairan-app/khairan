@@ -34,7 +34,7 @@ fn triggers() -> Vec<(String, String, String)> {
     // The objects themselves, and the columns that are values of theirs.
     let objects = [
         ("project", "projects", "name, context, template, language, archived, created_at, confidential, retention_days"),
-        ("folder", "memo_folders", "parent_id, project_id, name, position, created_at"),
+        ("folder", "memo_folders", "parent_id, project_id, name, position, created_at, private"),
         ("note", "memos", "title, project_id, folder_id, confidential, source, created_at, updated_at, pinned_at, deleted_at"),
         ("device", "sync_devices", "key, name, type, addresses, port, added_at, removed_at, mirrors"),
     ];
