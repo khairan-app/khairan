@@ -82,6 +82,14 @@ const en: Record<string, string> = {
   'Pris en compte à la rédaction du compte rendu, après la réunion.': 'Used when the summary is written, after the meeting.',
   'Ne plus proposer': 'Don’t ask again',
   'Réunion terminée': 'Meeting ended',
+  'Ouvrir Réglages → Agent IA': 'Open Settings → AI agent',
+  'L’écoute est arrêtée.': 'Listening has stopped.',
+  '{agent} n’est pas installé : il ne peut pas rédiger le compte rendu.':
+    '{agent} is not installed: it cannot write the summary.',
+  '{agent} n’est pas installé. Aucun agent IA n’est disponible pour rédiger le compte rendu.':
+    '{agent} is not installed. No AI agent is available to write the summary.',
+  'La transcription est conservée : vous pourrez rédiger le compte rendu plus tard.':
+    'The transcript is kept: you can write the summary later.',
   'Plus tard': 'Later',
   'Arrêt par erreur ? La même réunion continue.': 'Stopped by mistake? The same meeting goes on.',
   'Rédiger maintenant': 'Write now',

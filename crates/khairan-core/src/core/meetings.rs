@@ -200,9 +200,12 @@ impl Core {
         Ok(())
     }
 
-    /// « Utiliser Codex pour ce compte rendu ? », confirmed by the user: the summary (or the
-    /// correlation) waiting for the agent's quota runs now with `agent`, this once. Only an
-    /// installed agent other than the one out of quota (`custom` excepted), never for a
+    /// « Utiliser Codex pour ce compte rendu ? », confirmed by the user, this once:
+    /// - the summary (or the correlation) waiting for the agent's quota runs now with `agent`;
+    /// - or the summary that failed while the agent it would use is not installed is queued again
+    ///   for `agent` (#1310).
+    ///
+    /// Only an installed agent other than the one replaced (`custom` excepted), never for a
     /// confidential meeting or project; the run keeps the read-only policy of any run.
     pub async fn retry_with_agent(&self, id: &str, agent: &str) -> Result<()> {
         let m = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
@@ -213,21 +216,50 @@ impl Core {
         if m.confidential || project_confidential {
             bail!("réunion confidentielle : aucun appel IA");
         }
-        let wait = self.inner.db.quota_wait(id)?.context("rien n'attend le quota de l'agent")?;
+        let unavailable = || anyhow::anyhow!("agent indisponible : {}", crate::prompts::sanitize_inline(agent, 40));
+        let wait = self.inner.db.quota_wait(id)?;
+        let (kind, failing) = match &wait {
+            Some(w) => (w.kind, w.agent.as_str()),
+            None => {
+                if !self.summary_lacks_its_agent(&m).await? {
+                    bail!("rien n'attend le quota de l'agent");
+                }
+                // The missing agent cannot be picked: it is not installed.
+                (JobKind::Report, "")
+            }
+        };
         // The local AI only writes summaries, and only with its chosen model downloaded.
-        if !crate::quota::backup_takes(agent, wait.kind) || (agent == crate::local_model::AGENT_ID && !self.inner.local_ready()) {
-            bail!("agent indisponible : {}", crate::prompts::sanitize_inline(agent, 40));
+        if !crate::quota::backup_takes(agent, kind) || (agent == crate::local_model::AGENT_ID && !self.inner.local_ready()) {
+            return Err(unavailable());
         }
-        if !crate::quota::usable_agent(agent, &wait.agent).await {
-            bail!("agent indisponible : {}", crate::prompts::sanitize_inline(agent, 40));
+        if !crate::quota::usable_agent(agent, failing).await {
+            return Err(unavailable());
         }
-        if !self.inner.db.hand_job_to(wait.kind, id, agent)? {
+        let taken = match wait {
+            Some(_) => self.inner.db.hand_job_to(kind, id, agent)?,
+            None => self.inner.db.queue_summary_for(id, agent)?,
+        };
+        if !taken {
             bail!("rien n'attend le quota de l'agent");
         }
-        tracing::info!(meeting = id, kind = %wait.kind, agent, "waiting job handed to the agent the user chose");
+        tracing::info!(meeting = id, %kind, agent, "job handed to the agent the user chose");
         self.inner.jobs_notify.notify_one();
         self.inner.emit(CoreEvent::MeetingsChanged);
         Ok(())
+    }
+
+    /// The meeting's last summary or correlation is a failed summary, and the agent a summary
+    /// would use now is not installed. The error's text plays no part.
+    async fn summary_lacks_its_agent(&self, meeting: &Meeting) -> Result<bool> {
+        if !matches!(self.inner.db.last_job_failure(&meeting.id)?, Some((JobKind::Report, _))) {
+            return Ok(false);
+        }
+        let configured = crate::report::origin(&self.inner, meeting)?.agent;
+        let custom = self.settings().agent.custom_command;
+        Ok(match agents::adapter_for(&configured, &custom) {
+            Some(adapter) => !adapter.detect().await.installed,
+            None => true,
+        })
     }
 
     // ---------- Contexte et documents ----------
