@@ -146,7 +146,7 @@ test('pin, sort (persisted), and duplicate notes from the list and editor (#1171
 
   // Pin « Atelier du jeudi » via right-click context menu: appears under « Épinglées » at the top.
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Épingler' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Épingler' }).click();
   await expect(list.locator('[data-notes-pinned-heading]')).toBeVisible();
   const pinnedRow = list.locator('[data-pinned-note]').first();
   await expect(pinnedRow).toContainText('Atelier du jeudi');
@@ -167,7 +167,7 @@ test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash
 
   // Delete via right-click context menu: moves to Trash and shows toast with « Annuler ».
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
   await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeHidden();
   await expect(list.locator('[data-notes-trash-count]')).toHaveText('1');
   await expect(page.getByText('Note déplacée dans la corbeille.')).toBeVisible();
@@ -179,7 +179,7 @@ test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash
 
   // Delete again and inspect the « Corbeille » view.
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
   await list.locator('[data-notes-trash-link]').click();
   const trash = main.locator('[data-memo-trash]');
   await expect(trash).toBeVisible();
@@ -192,7 +192,7 @@ test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash
 
   // Delete again and empty trash.
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
   await list.locator('[data-notes-trash-link]').click();
   await trash.locator('[data-empty-trash]').click();
   const confirm = page.getByRole('dialog', { name: 'Vider la corbeille ?' });

@@ -202,6 +202,6 @@ export function extractMenu(
       title: noAudio ?? t('Le passage tel qu’il a été dit, depuis l’audio conservé sur cet ordinateur (sans les apartés).'),
     },
     { label: t('Renommer…'), icon: 'pencil', action: () => renameExtract(e, onChanged), separatorBefore: true },
-    { label: t('Supprimer…'), icon: 'trash', action: () => deleteExtract(e, onChanged) },
+    { label: t('Supprimer…'), icon: 'trash', action: () => deleteExtract(e, onChanged), danger: true },
   ];
 }

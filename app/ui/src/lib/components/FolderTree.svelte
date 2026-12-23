@@ -17,6 +17,7 @@
   import { openMemoImport } from '../memoImport.svelte';
   import { linkBlocker, linkForRow, syncStatus } from '../memoSync';
   import { memoSync, openMemoSync, unlinkMemoSync, useMemoSync } from '../memoSync.svelte';
+  import { openContextMenu } from '../contextMenu.svelte';
   import Icon from './Icon.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
 
@@ -44,11 +45,6 @@
       }),
     ),
   );
-  const currentLink = $derived(current ? (synced.get(current.key)?.link ?? null) : null);
-  const syncBlocker = $derived(
-    current ? linkBlocker({ projectId: current.projectId, folderId: current.folder?.id ?? null }, memoSync.links, memoFolders.tree.folders, projects.list) : null,
-  );
-
   function focusRow(key: string) {
     focusKey = key;
     void tick().then(() => treeEl?.querySelector<HTMLElement>(`[data-tree-key="${key}"]`)?.focus());
@@ -223,31 +219,34 @@
     }
   }
 
-  const menuItems = $derived<MenuItem[]>([
-    {
-      label: current?.folder ? t('Nouveau sous-dossier…') : t('Nouveau dossier…'),
-      icon: 'plus',
-      action: () => create(current),
-    },
-    { label: t('Renommer…'), icon: 'pencil', action: () => (current ? rename(current) : undefined), disabled: !current?.folder, hint: 'F2' },
-    { label: t('Déplacer…'), icon: 'folder', action: () => (current ? move(current) : undefined), disabled: !current?.folder },
-    {
-      label: t('Importer des notes ici…'),
-      icon: 'download',
-      action: () => (current ? openMemoImport({ projectId: current.projectId, folderId: current.folder?.id ?? null }) : undefined),
-      disabled: !current || archivedProject(current.projectId),
-    },
-    currentLink
-      ? { label: t('Délier le dossier…'), icon: 'link2', action: () => void unlinkMemoSync(currentLink), title: currentLink.dir }
-      : {
-          label: t('Synchroniser avec un dossier…'),
-          icon: 'link2',
-          action: () => (current ? openMemoSync({ projectId: current.projectId, folderId: current.folder?.id ?? null, name: rowLabel(current) }) : undefined),
-          disabled: !current || syncBlocker !== null,
-          title: syncBlocker ?? undefined,
-        },
-    { label: t('Supprimer…'), icon: 'trash', action: () => (current ? remove(current) : undefined), disabled: !current?.folder, separatorBefore: true },
-  ]);
+  /** The actions on a row: from the « … » button for the current one, from a right-click for any. */
+  function itemsFor(r: TreeRow | null): MenuItem[] {
+    const link = r ? (synced.get(r.key)?.link ?? null) : null;
+    const place = r ? { projectId: r.projectId, folderId: r.folder?.id ?? null } : null;
+    const blocker = place ? linkBlocker(place, memoSync.links, memoFolders.tree.folders, projects.list) : null;
+    return [
+      { label: r?.folder ? t('Nouveau sous-dossier…') : t('Nouveau dossier…'), icon: 'plus', action: () => create(r) },
+      { label: t('Renommer…'), icon: 'pencil', action: () => (r ? rename(r) : undefined), disabled: !r?.folder, hint: 'F2' },
+      { label: t('Déplacer…'), icon: 'folder', action: () => (r ? move(r) : undefined), disabled: !r?.folder },
+      {
+        label: t('Importer des notes ici…'),
+        icon: 'download',
+        action: () => (place ? openMemoImport(place) : undefined),
+        disabled: !r || archivedProject(r.projectId),
+      },
+      link
+        ? { label: t('Délier le dossier…'), icon: 'link2', action: () => void unlinkMemoSync(link), title: link.dir }
+        : {
+            label: t('Synchroniser avec un dossier…'),
+            icon: 'link2',
+            action: () => (r && place ? openMemoSync({ ...place, name: rowLabel(r) }) : undefined),
+            disabled: !r || blocker !== null,
+            title: blocker ?? undefined,
+          },
+      { label: t('Supprimer…'), icon: 'trash', action: () => (r ? remove(r) : undefined), disabled: !r?.folder, separatorBefore: true, danger: true },
+    ];
+  }
+  const menuItems = $derived(itemsFor(current));
 
   // ---- Drag and drop: a folder onto a folder or a root, a note of the list onto either ----
   const FOLDER_DRAG_TYPE = 'application/x-khairan-folder';
@@ -323,6 +322,10 @@
         data-tree-key={r.key}
         onclick={() => select(r)}
         onfocus={() => (focusKey = r.key)}
+        oncontextmenu={(e) => {
+          focusKey = r.key;
+          openContextMenu(e, t('Actions sur « {name} »', { name: rowLabel(r) }), itemsFor(r));
+        }}
         ondragstart={(e) => ondragstart(e, r)}
         ondragend={ondragend}
         ondragover={(e) => ondragover(e, r)}

@@ -121,9 +121,10 @@
 
   // The overlay closes when the focus or the pointer goes to the content (it would hide what is
   // focused or clicked under it, WCAG 2.4.11). A null `relatedTarget` (another app, the window
-  // losing focus) keeps it open.
+  // losing focus) keeps it open, and so does the right-click menu of one of its rows.
   function onnavfocusout(e: FocusEvent) {
     const to = e.relatedTarget;
+    if (to instanceof Element && to.closest('[data-context-menu]')) return;
     if (overlayOpen && to instanceof Node && !navEl?.contains(to)) ctl.dismiss();
   }
   function oncontentpointerdown() {

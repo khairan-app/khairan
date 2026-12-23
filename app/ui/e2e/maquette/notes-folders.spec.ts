@@ -30,7 +30,7 @@ test('create folders, move notes into them, filter the list, rename and delete (
 
   // A note moved into « Romans » from the list's context menu.
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Déplacer vers…' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Déplacer vers…' }).click();
   dialog = page.getByRole('dialog', { name: 'Déplacer la note' });
   await dialog.getByRole('combobox', { name: 'Destination' }).selectOption({ label: '      Romans' });
   await dialog.getByRole('button', { name: 'Déplacer' }).click();

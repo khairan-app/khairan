@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 // focus ring must be restored by an explicit `.pop button:focus-visible` rule (WCAG 2.4.7).
 describe('Menu keyboard focus', () => {
   it('draws a visible outline on the focused menu item', () => {
-    const source = readFileSync(join(__dirname, '../components/Menu.svelte'), 'utf8');
+    const source = readFileSync(join(__dirname, '../components/MenuList.svelte'), 'utf8');
     const rules = [...source.matchAll(/([^{}]+)\{([^}]*)\}/g)];
     const selectorOf = (m: RegExpMatchArray) => m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim();
     const body = rules.find((m) => selectorOf(m) === '.pop button:focus-visible')?.[2] ?? '';

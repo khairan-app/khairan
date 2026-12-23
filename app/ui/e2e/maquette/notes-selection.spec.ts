@@ -103,3 +103,44 @@ test('« Sélectionner » shows the checkboxes, and the notes checked move into 
   await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
 });
+
+test('right-click: select, then act on every note selected; Escape closes the menu only', async ({ page }) => {
+  await page.goto('/#/notes');
+  const list = page.locator('main').getByRole('region', { name: 'Liste des notes' });
+  const row = (name: RegExp) => list.getByRole('link', { name });
+  const bar = list.getByRole('toolbar', { name: 'Actions sur la sélection' });
+  const menu = page.locator('[data-context-menu]');
+  await row(/Atelier du jeudi/).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Sélectionner', exact: true }).click();
+  await expect(bar).toContainText('1 note sélectionnée');
+  await expect(page).toHaveURL(/#\/notes$/);
+
+  await row(/Idées pour la reprise/).click({ modifiers: ['ControlOrMeta'] });
+  await row(/Idées pour la reprise/).click({ button: 'right' });
+  await expect(menu.getByRole('menuitem', { name: 'Mettre 2 notes à la corbeille', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Renommer…' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(bar).toContainText('2 notes sélectionnées');
+
+  // A note that is not selected: the menu acts on it alone.
+  await row(/Préparer mon point/).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Supprimer', exact: true }).click();
+  await expect(row(/Préparer mon point/)).toBeHidden();
+  await expect(row(/Atelier du jeudi/)).toBeVisible();
+  await expect(bar).toContainText('2 notes sélectionnées');
+});
+
+test('right-click: rename a note without opening it, with the keyboard', async ({ page }) => {
+  await page.goto('/#/notes');
+  const list = page.locator('main').getByRole('region', { name: 'Liste des notes' });
+  await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
+  // Ouvrir, Sélectionner, Renommer….
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Renommer la note' });
+  await dialog.getByLabel('Titre de la note').fill('Atelier Nova');
+  await dialog.getByRole('button', { name: 'Renommer', exact: true }).click();
+  await expect(list.getByRole('link', { name: /Atelier Nova/ })).toBeVisible();
+  await expect(page).toHaveURL(/#\/notes$/);
+});

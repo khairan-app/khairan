@@ -3,6 +3,7 @@
   // sentences, a link to the transcript at its first sentence, and its menu (copy, save, share as a
   // Khairan file, export the audio when the meeting's is kept, rename, delete). Keyboard: the link and the menu button are Tab stops; the menu
   // follows the WAI-ARIA menu button pattern.
+  import { openContextMenu } from '../contextMenu.svelte';
   import type { Extract, Meeting, MeetingAudio } from '../types';
   import { href } from '../router.svelte';
   import { transcriptLinkClick } from '../openTranscript.svelte';
@@ -44,11 +45,14 @@
 
 <ul class="extracts" aria-label={t('Extraits')}>
   {#each extracts as e (e.id)}
+    {@const items = () => extractMenu(e, onchanged, meeting, audioOf?.(e.meeting_id) ?? null)}
+    {@const menuLabel = t('Actions sur l’extrait « {name} »', { name: extractLabel(e) })}
     <li class="extract" data-extract={e.id}>
-      <div class="head row">
+      <!-- svelte-ignore a11y_no_static_element_interactions (the entries of the « … » button beside it) -->
+      <div class="head row" oncontextmenu={(ev) => openContextMenu(ev, menuLabel, items())}>
         <span class="ic" aria-hidden="true"><Icon name="flag" size={13} /></span>
         <a class="title grow ellipsis" href={href(extractRoute(e))} onclick={transcriptLinkClick} title={t('Ouvrir dans la transcription')}>{extractLabel(e)}</a>
-        <Menu icon="dots" items={extractMenu(e, onchanged, meeting, audioOf?.(e.meeting_id) ?? null)} title={t('Actions sur l’extrait « {name} »', { name: extractLabel(e) })} />
+        <Menu icon="dots" items={items()} title={menuLabel} />
       </div>
       <p class="meta faint small tnum">{meta(e)}</p>
       {#if e.sentences.length}
