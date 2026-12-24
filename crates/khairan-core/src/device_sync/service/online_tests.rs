@@ -56,6 +56,11 @@ pub(super) fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// Moves a folder that computers use: Windows refuses to while one of them has a file of it open.
+fn moves(from: &Path, to: &Path) {
+    until("nobody has a file of it open", || std::fs::rename(from, to).is_ok());
+}
+
 impl Computer {
     pub(super) fn shares(&self, drive: &Drive) {
         let space = self.core.device_sync_set_space(Some(drive.dir())).unwrap().space.unwrap();
@@ -245,7 +250,8 @@ fn a_code_of_the_space_needs_its_folder() {
     let own = Drive::new();
     b.shares(&own);
     assert_eq!(refusal(b.core.device_sync_join(&code, None)), said);
-    assert_eq!(refusal(b.core.device_sync_join(&code, Some("/nowhere/at/all"))), SpaceError::Missing.to_string());
+    let nowhere = drive.path().join("nowhere");
+    assert_eq!(refusal(b.core.device_sync_join(&code, nowhere.to_str())), SpaceError::Missing.to_string());
     assert!(b.state().devices.is_empty());
 }
 
@@ -528,14 +534,14 @@ fn the_space_moved_to_another_folder_goes_on_from_there() {
 fn a_folder_that_went_is_said_missing_and_used_again_once_back() {
     let (drive, a, b) = linked();
     let (root, aside) = (drive.0.path().to_path_buf(), drive.0.path().with_extension("aside"));
-    std::fs::rename(&root, &aside).unwrap();
+    moves(&root, &aside);
     until("it is missing", || [&a, &b].iter().all(|c| c.space().state == DeviceSyncSpaceState::Missing));
     assert_eq!(a.space().error, Some(SpaceError::Missing.to_string()));
     assert_eq!(a.device(&b.id()).unwrap().state, DeviceSyncDeviceState::Unreachable);
     // Nobody could come by there.
     assert_eq!(refusal(a.core.device_sync_new_code(true, true)), SpaceError::Missing.to_string());
     a.writes("Cygne");
-    std::fs::rename(&aside, &root).unwrap();
+    moves(&aside, &root);
     until("it is back", || [&a, &b].iter().all(|c| c.space().state == DeviceSyncSpaceState::Active));
     assert_eq!(a.space().error, None);
     b.hears_of("Cygne");
@@ -544,12 +550,13 @@ fn a_folder_that_went_is_said_missing_and_used_again_once_back() {
 #[test]
 fn a_computer_whose_folder_went_leaves_as_any_other_one() {
     let (drive, a, b) = linked_both_ways();
-    std::fs::rename(drive.0.path(), drive.0.path().with_extension("aside")).unwrap();
+    let aside = drive.path().with_extension("aside");
+    moves(drive.path(), &aside);
     until("it is missing", || b.space().state == DeviceSyncSpaceState::Missing);
     b.core.device_sync_leave().unwrap();
     until("it is not in the list any more", || a.state().devices.is_empty());
     assert!(Identity::load(b.dir.path()).unwrap().is_some(), "its key is its own");
-    std::fs::remove_dir_all(drive.0.path().with_extension("aside")).unwrap();
+    std::fs::remove_dir_all(&aside).unwrap();
 }
 
 /// The user deleted the folder.
