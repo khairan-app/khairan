@@ -7,6 +7,7 @@ use crate::db::Db;
 use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::Engine;
 use crate::device_sync::state::Kind;
+use crate::device_sync::wire::Want;
 use crate::model::ProjectSettings;
 use tempfile::TempDir;
 
@@ -108,6 +109,76 @@ fn a_project_and_its_folders_called_the_same_are_joined() {
         assert_eq!(column(d, "SELECT text FROM project_files"), ["Notes du second"]);
     }
     assert_eq!(a.memo(a.same(&b, Kind::Note, n)).unwrap().unwrap().project_id, Some(p));
+    assert_eq!(a.all(), b.all());
+}
+
+/// Two copies of a database: on the second one, notes and a folder that both have were put in a folder and in a
+/// project made since, called as two of the first one.
+#[test]
+fn what_was_put_in_a_folder_or_a_project_called_the_same_is_in_it_on_every_computer() {
+    let before = |db: &Db| {
+        let notes = ["Cite", "Classée", "Du projet", "Déplacée", "Réécrite"].map(|title| note(db, title, "Une ligne"));
+        notes.iter().for_each(|id| written_on(db, *id, 1));
+        (notes, ["Romans", "À trier"].map(|name| db.create_memo_folder(name, None, None).unwrap()))
+    };
+    let make = |db: &Db, since: &str| {
+        let (f, p) = (db.create_memo_folder("Ateliers", None, None).unwrap(), project(db, "Cygne", "Le site du port"));
+        run(db, "UPDATE memo_folders SET created_at=?2 WHERE id=?1", &[&f, &since]);
+        run(db, "UPDATE projects SET created_at=?2 WHERE id=?1", &[&p, &since]);
+        (f, p)
+    };
+    let one = |db: &Db, _: &([i64; 5], [i64; 2])| ignore(make(db, "2026-12-01T09:00:00+01:00"));
+    let two = |db: &Db, ([cites, filed, kept, moved, rewritten], [romans, _]): &([i64; 5], [i64; 2])| {
+        let (f, p) = make(db, "2026-12-02T09:00:00+01:00");
+        for id in [cites, rewritten] {
+            write(db, *id, &format!("Voir [Cygne](steno:project/{p})"));
+            written_on(db, *id, 2);
+        }
+        put_in(db, *filed, Some(f));
+        put_in(db, *moved, Some(f));
+        ignore(db.update_memo(*kept, &MemoChange { project_id: Some(Some(p)), ..Default::default() }).unwrap());
+        db.move_memo_folder(*romans, Some(f), None, None).unwrap();
+    };
+    let (a, b, ([cites, .., moved, rewritten], [romans, to_sort]), _dir) = copied(before, one, two);
+    // Since the link, on a third computer the others do not meet yet.
+    let c = Device::joining(3);
+    sync(&a, &c);
+    let on_c = |kind, id| c.same(&a, kind, id);
+    put_in(&c, on_c(Kind::Note, moved), Some(on_c(Kind::Folder, to_sort)));
+    write(&c, on_c(Kind::Note, rewritten), "Écrit depuis");
+    capture(&c);
+    sync(&a, &b);
+    sync(&a, &c);
+    sync(&a, &b);
+    for d in [&a, &b, &c] {
+        assert_eq!(filed(d)[..4], ["Cite in nothing", "Classée in Ateliers", "Du projet in Cygne", "Déplacée in À trier"]);
+        assert_eq!(folder(d, d.same(&a, Kind::Folder, romans)).1.map(|id| folder(d, id).0), Some("Ateliers".into()));
+        let cited = format!("Voir [Cygne](steno:project/{})", column(d, "SELECT id FROM projects")[0]);
+        assert_eq!(text_of(d, d.same(&a, Kind::Note, cites)).1, cited);
+        // Of two texts neither of which knew the other, the one written since stays.
+        let copy = notes(d)[0];
+        assert_eq!((text_of(d, d.same(&a, Kind::Note, rewritten)).1.as_str(), text_of(d, copy).1), ("Écrit depuis", cited));
+    }
+    assert_eq!((a.all(), b.all()), (c.all(), c.all()));
+}
+
+/// The first reading of the group was cut. What both computers have is told meanwhile, and names a folder that
+/// turns out to be one of the group.
+#[test]
+fn what_was_told_before_a_folder_was_joined_to_one_called_the_same_is_in_it_too() {
+    let make = |db: &Db| db.create_memo_folder("Ateliers", None, None).unwrap();
+    let (a, b, n, _dir) = copied(|db| note(db, "Budget", "Une ligne"), |db, _| ignore(make(db)), |_, _| {});
+    let page = a.engine.changes(b.id, None, 500).unwrap();
+    let its_note = page.objects.iter().find(|h| h.k == Kind::Note).unwrap();
+    let want = Want { k: its_note.k, u: its_note.u.clone(), all: true, p: its_note.f.keys().cloned().collect() };
+    b.sync_apply(&a.engine.values(&[want], usize::MAX).unwrap(), "fr", &mut |_| {}).unwrap();
+    put_in(&b, n, Some(make(&b)));
+    a.read(&b);
+    assert_eq!((folders(&a), filed(&a)), (vec!["Ateliers".into()], vec!["Budget in nothing".into()]));
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!((folders(d), filed(d)), (vec!["Ateliers".into()], vec!["Budget in Ateliers".into()]));
+    }
     assert_eq!(a.all(), b.all());
 }
 
@@ -489,7 +560,7 @@ fn things_called_the_same_are_joined_whatever_is_told_first() {
         }
         // An object at a time, as when each is on a page of its own.
         for (rank, page) in a.engine.changes(b.id, None, 500).unwrap().objects.iter().enumerate() {
-            let want = crate::device_sync::wire::Want { k: page.k, u: page.u.clone(), all: true, p: page.f.keys().cloned().collect() };
+            let want = Want { k: page.k, u: page.u.clone(), all: true, p: page.f.keys().cloned().collect() };
             let objects = a.engine.values(&[want], usize::MAX).unwrap();
             b.sync_apply(&objects, "fr", &mut |_| {}).unwrap_or_else(|e| panic!("object {rank}: {e:#}"));
         }

@@ -16,7 +16,7 @@ use crate::db::memo_versions::had_text;
 use crate::db::privacy::Withdrawn;
 use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::stamp::DeviceId;
-use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, Side, TRASHED};
+use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, Reading, Side, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
 use crate::model::MemoVersionReason;
@@ -326,7 +326,7 @@ impl Work<'_> {
             }
             return Ok(met);
         }
-        let Some((id, since)) = self.same_thing(&met.known, theirs)? else { return Ok(met) };
+        let Some((id, since)) = self.same_thing(&mut met.known, theirs)? else { return Ok(met) };
         let mark = unmark(self.t, kind, &id)?.unwrap_or_default();
         if met.known.state.is_dead() {
             // Deleted, then made again here.
@@ -354,14 +354,13 @@ impl Work<'_> {
     /// The row of this device that is the same thing as `known`, not linked to it yet: one of the same
     /// name (a copied database, the same file imported on both), or, once the group is read for the first
     /// time, a project or a folder called the same.
-    fn same_thing(&mut self, known: &Known, theirs: Option<&Object>) -> Result<Option<(String, Since)>> {
+    fn same_thing(&mut self, known: &mut Known, theirs: Option<&Object>) -> Result<Option<(String, Since)>> {
         let (id, since) = match ids::local_of(self.t, known.kind, &known.uid)? {
             Some(id) => (id, Since::Before),
             None if self.counters.mode == Mode::Matching => {
                 let waiting = |path: &str| known.state.f.get(path).and_then(|f| f.v.as_ref());
                 let value = |path: &str| theirs.and_then(|o| o.f.get(path)).map(|f| &f.v).or_else(|| waiting(path));
                 let Some(id) = joining::called_the_same(self.t, known.kind, &value)?.map(|id| id.to_string()) else { return Ok(None) };
-                ids::take_name(self.t, known.kind, &id, &known.uid)?;
                 (id, Since::Always)
             }
             None => return Ok(None),
@@ -370,12 +369,48 @@ impl Work<'_> {
         if objects::by_local(self.t, known.kind, &id)?.is_some_and(|other| !other.state.is_blank()) {
             return Ok(None);
         }
+        let naming = if since == Since::Always { self.naming(known.kind, &id)? } else { Vec::new() };
         // A name of its own that only links of this device knew.
         self.t
             .prepare_cached("DELETE FROM sync_objects WHERE kind=?1 AND local_id=?2 AND here=1")?
             .execute([known.kind.as_str(), id.as_str()])?;
+        if since == Since::Always {
+            ids::take_name(self.t, known.kind, &id, &known.uid)?;
+            known.arrived(id.clone());
+            known.save(self.t, self.counters, false)?;
+        }
+        for (mut other, before) in naming {
+            let now = self.read(&other)?.unwrap_or_default().reading();
+            let given = other.state.said_anew(other.kind, &before, &now, |clock| self.counters.stamp_after(clock));
+            other.save(self.t, self.counters, given)?;
+        }
         self.again.arrived.push((known.kind, known.uid.clone()));
         Ok(Some((id, since)))
+    }
+
+    /// The objects already read whose values name the folder or the project `id` (what is right in it, the notes
+    /// that cite it), and what they hold.
+    fn naming(&self, kind: Kind, id: &str) -> Result<Vec<(Known, Reading)>> {
+        let (folders, notes) = match kind {
+            Kind::Folder => {
+                ("SELECT CAST(id AS TEXT) FROM memo_folders WHERE parent_id=?1", "SELECT CAST(id AS TEXT) FROM memos WHERE folder_id=?1")
+            }
+            Kind::Project => (
+                "SELECT CAST(id AS TEXT) FROM memo_folders WHERE project_id=?1 AND parent_id IS NULL",
+                "SELECT CAST(id AS TEXT) FROM memos WHERE project_id=?1 AND folder_id IS NULL \
+                 UNION SELECT CAST(memo_id AS TEXT) FROM memo_links WHERE kind='project' AND target=?1",
+            ),
+            Kind::Device | Kind::Note | Kind::Meeting | Kind::Unknown => return Ok(Vec::new()),
+        };
+        let mut all = Vec::new();
+        for (kind, ids) in [(Kind::Folder, folders), (Kind::Note, notes)] {
+            let known = format!("kind='{}' AND here=1 AND state <> '{{}}' AND local_id IN ({ids})", kind.as_str());
+            for known in objects::select(self.t, &known, [id])? {
+                let now = self.read(&known)?.unwrap_or_default().reading();
+                all.push((known, now));
+            }
+        }
+        Ok(all)
     }
 
     /// Merges `o` into what is known.
