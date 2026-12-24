@@ -456,8 +456,8 @@ adapter right before they start (`confidential_meeting_summary_is_local_only`,
 - Playwright test of the ⌘K palette (`maquette.spec.ts`, ↑↓ navigation): an isolated failure was seen once, then it passed more than 30 times. If the failure comes back, look for what closes the palette right after a navigation (focus loss, view transition).
 
 ### P3 — Team and polish
-- ~~Team configuration: write a starter TOML (service vocabulary, verbs, exclusions).~~ Done: `docs/team-settings.example.toml`, checked by `settings::tests::team_settings_example_imports`; README → "Team settings".
-- ~~GDPR consent: information notice for participants.~~ Done (#1009): detailed notice in French and English, copied from Settings → Privacy with the user's retention settings (`app/ui/src/lib/participantNotice.ts`); README → "Telling participants".
+- ~~Team configuration: write a starter TOML (service vocabulary, verbs, exclusions).~~ Done: `docs/team-settings.example.toml`, checked by `settings::tests::team_settings_example_imports`; `docs/guide/usage.md` → "Team settings".
+- ~~GDPR consent: information notice for participants.~~ Done (#1009): detailed notice in French and English, copied from Settings → Privacy with the user's retention settings (`app/ui/src/lib/participantNotice.ts`); `docs/guide/privacy.md` → "Telling participants".
 
 ## 7. Useful commands
 

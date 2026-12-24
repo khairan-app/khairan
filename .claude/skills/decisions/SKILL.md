@@ -13,7 +13,7 @@ maintainer asked for it explicitly (then quote their words in the context).
 ## 1. Does it need an entry?
 
 Yes when it changes a requirement in `PLAN.md`, a non-negotiable rule or a convention in
-`AGENTS.md`, or a guarantee the README or `SECURITY.md` makes (what stays on the computer, what
+`AGENTS.md`, or a guarantee the README, `docs/guide/` or `SECURITY.md` makes (what stays on the computer, what
 is read-only, what a confidential meeting does). No for an ordinary choice about how to build
 something: that goes in the pull request description.
 
@@ -51,8 +51,9 @@ Why the earlier rule or requirement no longer fits. Facts, issues, pull requests
 
 ### Consequences
 
-- Which files and UI texts must change (`AGENTS.md`, `SECURITY.md`, `README.md` **and**
-  `README.fr.md`, `docs/contracts.md`, UI strings) and in which pull request.
+- Which files and UI texts must change (`AGENTS.md`, `SECURITY.md`, the page of `docs/guide/` in
+  both languages, the READMEs when their short list, the installation or the data table changes,
+  `docs/contracts.md`, UI strings) and in which pull request.
 - What users of the old behavior must do, and what the release notes must say.
 
 ### Related
@@ -83,7 +84,8 @@ An entry that only lives in the log leaves the rest of the repository lying. In 
 request, or in the one that implements it (say which in *Consequences*):
 
 - update `AGENTS.md` if a rule or convention changed (the rule text, not a reference to the log);
-- update `README.md` and `README.fr.md` together, `SECURITY.md` and `docs/contracts.md` when
+- update the page of `docs/guide/` in both languages (and the READMEs when their short list, the
+  installation or the data table changes), `SECURITY.md` and `docs/contracts.md` when
   they state the old behavior, and `docs/HANDOFF.md` when a feature's status changes;
 - do not edit `PLAN.md`: it records the original requirements, and the log says which parts
   were replaced;

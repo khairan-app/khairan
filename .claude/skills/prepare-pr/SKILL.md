@@ -46,9 +46,11 @@ description: Checks to run before opening or updating a pull request on Sténo �
      `khairan-app` actions, team and saved settings, export file names and YAML header) → say so in
      the PR description, and keep compatibility: additions only, nothing renamed or removed (mark
      it deprecated instead), files and settings from earlier 1.x versions still read;
-   - user-visible behavior changed → `README.md` and `README.fr.md`; interface changed → `docs/contracts.md`.
-     Both READMEs keep the same `##` / `###` headings in the same order: compare
-     `grep '^##' README.md` with `grep '^##' README.fr.md`.
+   - user-visible behavior changed → the page of its subject in `docs/guide/`, `<page>.md` and
+     `<page>.fr.md`; `README.md` and `README.fr.md` only when their short list of features, the
+     installation or the data table changes; interface changed → `docs/contracts.md`.
+     Both languages keep the same headings in the same order, and every link must lead somewhere:
+     `cd app/ui && npx vitest run src/lib/__tests__/readme-pages.test.ts`.
 7. **Signed commits**: `git log --show-signature origin/main..` (`main` rejects unsigned commits).
 8. **PR**: `gh pr create` with an English, user-facing title and a description with
    *What*, *Why*, *How it was tested* (commands run, manual checks on macOS or Linux), and *Watch out

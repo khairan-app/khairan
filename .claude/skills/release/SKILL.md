@@ -12,7 +12,7 @@ prepares the PR and stops there, unless the maintainer explicitly asks for more.
 2. `scripts/bump-version.sh X.Y.Z` (Cargo workspace including the Linux sidecar, Tauri, UI, Swift
    sidecar, lockfiles; the script works on macOS and Linux). It stops, naming the file, if one copy
    did not take the new number. Check the diff: only version numbers and lockfiles.
-   For 2.0.0, also remove the READMEs' `until-2.0.0` blocks (`RELEASING.md`, step 1).
+   For 2.0.0, also remove the `until-2.0.0` blocks (`RELEASING.md`, step 1, lists the files).
    For 2.0.0, the draft's notes start with the text of `RELEASING.md`, "Bridge releases (1.2.x)",
    step 3 (what an update from 1.2.1 does to the signature).
 3. Signed commit "Version X.Y.Z", then a PR listing the user-visible changes since the

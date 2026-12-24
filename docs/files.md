@@ -28,7 +28,7 @@ is left as it is. They stay out of the roaming `%APPDATA%`.
 | `files/<sha256>` | Files attached to notes outside meetings (#1095), each named by the SHA-256 of its content (one file per content, mode 600). Not in the backups. | No: delete the attachment, or its note, in Sténo; the file goes at once when no other attachment has the same content. "Delete all data" removes the folder. |
 | `models/llm/` | Models of the local AI, downloaded from Settings → AI agent → Local AI. | Delete them from Settings. |
 | `models/` (Linux, Windows) | Speech models of the Linux audio sidecar, and of the future Windows one (`KHAIRAN_MODELS_DIR` to move them). | Yes; they are downloaded again at the next meeting (about 700 MB). |
-| `calendars.txt` (Linux) | Your `.ics` calendar files and addresses, one per line (README, Linux specifics). | Yes. |
+| `calendars.txt` (Linux) | Your `.ics` calendar files and addresses, one per line ([Installation, Linux specifics](guide/installation.md#linux-debian-ubuntu)). | Yes. |
 
 On macOS the speech models are kept by the audio sidecar in FluidAudio's own model cache, not in
 Sténo's folders, unless `KHAIRAN_MODELS_DIR` names a folder.
@@ -57,7 +57,7 @@ version and edit it, rather than starting from an empty file.
 
 ## Outside these folders
 
-- The app and the CLI: see README → Installation.
+- The app and the CLI: see [Installation](guide/installation.md).
 - Starting at login: `~/Library/LaunchAgents/Khairan.plist` (macOS), `~/.config/autostart/Khairan.desktop` (Linux).
 - `khairan skill install` copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and registers the MCP server in your agent CLIs' own configuration ([`docs/adapters.md`](adapters.md#sténo-in-the-users-agent-khairan-skill-install)).
 - The automatic export, when turned on, writes `<meeting id>.md` files to the folder you chose.

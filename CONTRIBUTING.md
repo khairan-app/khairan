@@ -31,7 +31,7 @@ Everyone taking part in the project follows the [code of conduct](CODE_OF_CONDUC
 - **API commands** live in four places that must stay in sync (contract, `api.rs`, Tauri
   commands, UI): see `.claude/skills/api-command/SKILL.md`.
 - **Database changes** go through a new numbered migration; never edit a merged one.
-- **Docs in the same pull request** as the change (README, `docs/contracts.md`).
+- **Docs in the same pull request** as the change (`docs/guide/`, `docs/contracts.md`).
 - **Sidecar protocol** changes land in both sidecars (Swift and Linux) and in
   `docs/contracts.md` §2.
 
