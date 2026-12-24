@@ -4,13 +4,18 @@
 // and as one tight list, one checklist and one fenced code block, without blank lines (#1147), and as
 // hundreds of coloured code blocks (#1177).
 //
-// A shared runner can stop the page for a moment whatever the editor does (seen on GitHub's: one
-// task of 52 ms and one of 58 ms in 838 typings, the longest otherwise well under the budget). So
-// when a time budget is passed, the same text is typed again in a freshly loaded page, and the test
-// fails only if that budget is passed again: what the editor does on a key, on a save or once per
-// page comes back. What this can no longer see is a cost of the editor that does not come back on
-// every load, such as a garbage collection or a race that makes a long task only some of the time;
-// the first typing's numbers stay in the CI logs. Calls and the saved text are checked every time.
+// What a key costs is the time the page's main thread was busy while it was typed (Chromium's
+// `TaskDuration`, over CDP: the key's handlers, the tasks and frames that follow, style, layout and
+// the main thread's part of paint). It is read every KEYS_PER_SAMPLE keys and the median of these
+// readings is budgeted: a cost paid on every key moves it, a single pause does not (#1379).
+//
+// A shared runner can stop the page for a moment, or run slower for a while, whatever the editor
+// does. So when a time budget is passed, the same text is typed again in a freshly loaded page, and
+// the test fails only if that budget is passed again: what the editor does on a key, on a save or
+// once per page comes back. What this can no longer see is a cost of the editor that does not come
+// back on every load, such as a garbage collection or a race that makes a long task only some of the
+// time; the first typing's numbers stay in the CI logs. Calls and the saved text are checked every
+// time.
 import { expect, test, type Page } from '@playwright/test';
 
 // MEMO_SAVE_MAX_WAIT_MS in src/lib/memos.ts: the longest a save waits while typing goes on.
@@ -33,8 +38,24 @@ const TYPED = (
 ).padEnd(200, ' ');
 
 const BIG_BYTES = 1_048_576;
-/** p95 of 200 keys under 16 ms: at most this many keydowns wait 16 ms or more. */
+/**
+ * p95 of 200 keys under 16 ms: at most this many keydowns wait 16 ms or more. Playwright sends a key
+ * once the one before is handled, so this is about work that holds the page between keys, not about
+ * the cost of a key, budgeted below.
+ */
 const MAX_WAITING_KEYS = 10;
+/** Keys in each reading of the main thread's busy time. */
+const KEYS_PER_SAMPLE = 10;
+// Budgets of the median busy time per key, set from typings on GitHub's runners (#1379).
+/** One frame at 60 Hz, for the light shapes. */
+const FRAME_MS = 16;
+/** For the shapes that cost more, some above a frame on a runner, which this budget does not hide. */
+const HEAVY_MS = 32;
+/**
+ * Rust blocks typed in their middle, the dearest shape (close to 29 ms on a runner), with a budget
+ * of its own; with 30 ms added to each key it still goes over.
+ */
+const BLOCKS_MIDDLE_MS = 36;
 /** Code lines in each block of `codeBlocks`. */
 const BLOCK_LINES = 18;
 
@@ -78,14 +99,17 @@ function bigBody(kind: 'list' | 'checklist' | 'fence' | 'blocks'): string {
   return `\`\`\`\n${lines.join('\n')}`.slice(0, BIG_BYTES - close.length) + close;
 }
 
-/** The mock's big note on many lines or on one (`kind` null), or `bigBody(kind)`. */
+/**
+ * The mock's big note on many lines or on one (`kind` null), or `bigBody(kind)`; `maxMsPerKey` when
+ * typed at its start and in its middle.
+ */
 const SHAPES = [
-  { name: 'on many lines', single: false, kind: null },
-  { name: 'on a single line', single: true, kind: null },
-  { name: 'as one tight list', single: false, kind: 'list' },
-  { name: 'as one checklist', single: false, kind: 'checklist' },
-  { name: 'as one fenced code block', single: false, kind: 'fence' },
-  { name: 'as hundreds of rust code blocks', single: false, kind: 'blocks' },
+  { name: 'on many lines', single: false, kind: null, maxMsPerKey: [FRAME_MS, FRAME_MS] },
+  { name: 'on a single line', single: true, kind: null, maxMsPerKey: [HEAVY_MS, HEAVY_MS] },
+  { name: 'as one tight list', single: false, kind: 'list', maxMsPerKey: [HEAVY_MS, HEAVY_MS] },
+  { name: 'as one checklist', single: false, kind: 'checklist', maxMsPerKey: [HEAVY_MS, HEAVY_MS] },
+  { name: 'as one fenced code block', single: false, kind: 'fence', maxMsPerKey: [FRAME_MS, FRAME_MS] },
+  { name: 'as hundreds of rust code blocks', single: false, kind: 'blocks', maxMsPerKey: [FRAME_MS, BLOCKS_MIDDLE_MS] },
 ] as const;
 
 type Shape = (typeof SHAPES)[number];
@@ -152,9 +176,24 @@ async function typeInBigNote(page: Page, big: Shape, middle: boolean, shape: str
   });
   await page.evaluate(() => (window as unknown as { __stenoMock: Mock }).__stenoMock.resetCounts());
 
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Performance.enable');
+  const busyMs = async () => {
+    const { metrics } = await devtools.send('Performance.getMetrics');
+    return metrics.find((m) => m.name === 'TaskDuration')!.value * 1_000;
+  };
+  const samples: number[] = [];
   const typingStart = Date.now();
-  await page.keyboard.type(TYPED, { delay: 15 });
+  let before = await busyMs();
+  for (let i = 0; i < TYPED.length; i += KEYS_PER_SAMPLE) {
+    await page.keyboard.type(TYPED.slice(i, i + KEYS_PER_SAMPLE), { delay: 15 });
+    const after = await busyMs();
+    samples.push((after - before) / KEYS_PER_SAMPLE);
+    before = after;
+  }
   const typingMs = Date.now() - typingStart;
+  samples.sort((a, b) => a - b);
+  const msPerKey = (samples[samples.length / 2 - 1] + samples[samples.length / 2]) / 2;
   // The whole text typed reaches the note (a save waits at most MEMO_SAVE_MAX_WAIT_MS while
   // typing goes on, so a slow machine saves once more on the way).
   await expect
@@ -183,7 +222,8 @@ async function typeInBigNote(page: Page, big: Shape, middle: boolean, shape: str
   });
   // Measured numbers, for the record (CI logs).
   console.log(
-    `[notes-perf ${shape}] long tasks: ${JSON.stringify(perf.long.map(Math.round))}; ` +
+    `[notes-perf ${shape}] busy per key: median ${msPerKey.toFixed(1)} ms, samples ${samples[0].toFixed(1)} to ` +
+      `${samples[samples.length - 1].toFixed(1)} ms; long tasks: ${JSON.stringify(perf.long.map(Math.round))}; ` +
       `keydowns of 16 ms or more: ${perf.keyDelays.length}, waiting 16 ms or more: ${perf.keyDelays.filter((d) => d >= 16).length} ` +
       `(longest wait ${Math.round(Math.max(0, ...perf.keyDelays))} ms); calls: ${JSON.stringify(counts)}; typing ${typingMs} ms`,
   );
@@ -205,7 +245,9 @@ async function typeInBigNote(page: Page, big: Shape, middle: boolean, shape: str
   if (middle) expect(saved.at).toBeGreaterThan(300_000);
   else expect(saved.at).toBeGreaterThanOrEqual(0);
   expect(saved.bytes).toBe(1_048_576);
-  return { long: perf.long.filter((d) => d > 50), waiting: perf.keyDelays.filter((d) => d >= 16).length };
+  // A count that stayed still would pass any budget.
+  expect(msPerKey).toBeGreaterThan(0.2);
+  return { msPerKey, long: perf.long.filter((d) => d > 50), waiting: perf.keyDelays.filter((d) => d >= 16).length };
 }
 
 for (const big of SHAPES)
@@ -215,10 +257,13 @@ for (const big of SHAPES)
       test.setTimeout(120_000);
       expect(TYPED).toHaveLength(200);
       const first = await typeInBigNote(page, big, middle, shape);
-      if (first.long.length === 0 && first.waiting <= MAX_WAITING_KEYS) return;
+      const maxMsPerKey = big.maxMsPerKey[middle ? 1 : 0];
+      if (first.msPerKey <= maxMsPerKey && first.long.length === 0 && first.waiting <= MAX_WAITING_KEYS) return;
       // Over a time budget: the machine's pause or the editor's work? Once more, from a new load.
       await page.goto('about:blank');
       const again = await typeInBigNote(page, big, middle, `${shape}, again`);
+      if (first.msPerKey > maxMsPerKey)
+        expect(again.msPerKey, `median busy time per key, after ${first.msPerKey.toFixed(1)} ms the first time`).toBeLessThanOrEqual(maxMsPerKey);
       if (first.long.length > 0) expect(again.long, `long tasks, after ${JSON.stringify(first.long)} the first time`).toEqual([]);
       if (first.waiting > MAX_WAITING_KEYS)
         expect(again.waiting, `keys waiting, after ${first.waiting} the first time`).toBeLessThanOrEqual(MAX_WAITING_KEYS);
