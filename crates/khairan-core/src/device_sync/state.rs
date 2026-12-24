@@ -158,6 +158,20 @@ impl Kind {
         }
     }
 
+    /// Whether what was said at `path`, whose digest was `was`, says too much now that it is `now`: words that were
+    /// taken away, or a transcript, that changes when a sentence is deleted. Not what is only said otherwise, nor what
+    /// another summary replaced.
+    fn takes_back(self, path: &str, was: &Digest, now: &Digest) -> bool {
+        let is_in = |groups: &[&str]| groups.iter().any(|group| path.starts_with(group));
+        let holds_words = match self {
+            Kind::Project => path == CONTEXT || is_in(&["docs/"]),
+            Kind::Note => is_in(&["files/"]),
+            Kind::Meeting => matches!(path, TRANSCRIPT | SUMMARY | CONTEXT) || is_in(&["docs/", LINES, EXTRACTS]),
+            Kind::Device | Kind::Folder | Kind::Unknown => false,
+        };
+        holds_words && !was.is_none() && was != now && (path == TRANSCRIPT || now.is_none())
+    }
+
     /// Whether the value at `path` quotes sentences of a transcript, or names some by their number: it
     /// says nothing without them.
     pub(crate) fn quotes_the_transcript(self, path: &str) -> bool {
@@ -245,7 +259,7 @@ impl Tombstone {
     /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had given or seen it,
     /// or nothing says when it was given.
     fn covers(&self, path: &str, s: Stamp) -> bool {
-        s.clock == 0 || self.by.covers(s) || self.seen.covers(path, s)
+        s.origin().clock == 0 || self.by.covers(s) || self.seen.covers(path, s)
     }
 
     /// Adds another device's deletion. Whether that said something new.
@@ -295,6 +309,8 @@ pub(crate) struct Absorbed {
     pub lost: Vec<Lost>,
     /// Something another device would see changed: the object is to be announced again.
     pub changed: bool,
+    /// What had been said of it says too much now.
+    pub took_back: bool,
 }
 
 /// What the tables of a device hold of an object, as it is read.
@@ -305,6 +321,9 @@ pub(crate) struct Reading {
     /// The paths whose value may not leave this device (a line that cites something confidential, a
     /// recording attached to a note).
     pub apart: BTreeSet<String>,
+    /// The digests of the values that something else took some of away (a note a summary quoted, since withdrawn), as
+    /// they were before.
+    pub whole: BTreeMap<String, Digest>,
     /// The object is confidential.
     pub locked: bool,
 }
@@ -336,6 +355,10 @@ pub(crate) struct ObjectState {
     /// the database is an older copy): they are, should it delete the meeting or throw it away.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub a: bool,
+    /// Another device was told of a meeting that was not finished here, without what had changed in it since: all of it
+    /// is announced again once it is, and once only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub r: bool,
 }
 
 impl ObjectState {
@@ -380,6 +403,26 @@ impl ObjectState {
             self.q.push(theirs.clone());
             self.a |= ask;
         }
+    }
+
+    /// Whether what had been said of the object says too much, now that the tables hold `read`.
+    pub(crate) fn says_too_much(&self, k: Kind, read: &Reading) -> bool {
+        let was_told = |path: &String, f: &Field| !(f.x || f.p || read.apart.contains(path));
+        self.f.iter().any(|(path, f)| was_told(path, f) && k.takes_back(path, f.l.as_ref().unwrap_or(&f.h), &read.of(path)))
+    }
+
+    /// Takes in what the tables lost of the values known ([`Reading::whole`]): no change of the user's, but what
+    /// follows from them. Whether there is something to announce.
+    pub(crate) fn follow(&mut self, k: Kind, read: &Reading) -> bool {
+        let mut changed = false;
+        for (path, whole) in &read.whole {
+            // What is left of a value was no more typed under a lock than it was.
+            if let Some(f) = self.f.get_mut(path).filter(|f| !f.x && f.h == *whole) {
+                (f.s, f.h, f.l, f.v) = (f.s.follow(), read.of(path), None, None);
+                changed |= !f.p && !stays_private(k, path, &f.h, read.locked);
+            }
+        }
+        changed
     }
 
     /// Takes in what the tables hold now: what differs from what is known was given here, at the
@@ -638,6 +681,7 @@ impl ObjectState {
                 continue;
             }
             done.changed = true;
+            done.took_back |= !(mine.x || mine.p) && theirs.k.takes_back(path, &mine.h, &new.h);
             if new.h == mine.h {
                 // The same value given again: the tables have nothing to write.
                 mine.s = new.s;

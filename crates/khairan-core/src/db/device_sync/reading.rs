@@ -191,9 +191,11 @@ pub(super) fn object(
     }
     let Some(mut missed) = give(t, counters, paths, &mut object)? else { return Ok(object) };
     if busy {
-        // Whoever asked goes on without the rest: it is announced again.
-        if let Some(mut known) = objects::by_uid(t, kind, uid)? {
-            known.save(t, counters, true)?;
+        // Whoever asked goes on without the rest. Announced again now, it would be asked for the same, for as long as the
+        // meeting lasts.
+        if let Some(mut known) = objects::by_uid(t, kind, uid)?.filter(|known| !known.state.r) {
+            known.state.r = true;
+            known.save(t, counters, false)?;
         }
         return Ok(object);
     }

@@ -15,7 +15,7 @@ use crate::db::Db;
 use crate::db::memo_versions::had_text;
 use crate::db::privacy::{TrashedRun, Withdrawn, make_confidential, notes_rev};
 use crate::device_sync::exchange::LeftOut;
-use crate::device_sync::stamp::{DeviceId, Stamp};
+use crate::device_sync::stamp::{DeviceId, STEP, Stamp};
 use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, PROJECT, Reading, SECRET, Side, TRANSCRIPT, TRASHED};
 use crate::device_sync::transcript::{self, Sentence};
 use crate::device_sync::value::Digest;
@@ -608,6 +608,9 @@ impl Work<'_> {
         let before = if mine.is_empty() { BTreeMap::new() } else { met.known.state.f.clone() };
         let mut done = met.known.state.absorb(o);
         met.news |= done.changed;
+        if done.took_back {
+            self.counters.took_back();
+        }
         if let Some(lost) = done.lost.iter().position(|lost| lost.path == BODY) {
             self.ask_the_history(met, o, &before, &mut done, lost)?;
         }
@@ -797,9 +800,13 @@ impl Work<'_> {
         // A folder that is not here is held back by the lock of what it waits for.
         now.locked |= !known.here && folders::waits_for_something_locked(self.t, known)?;
         let typed_under_a_lock = values.stays_locked || known.state.has_private();
+        let left = known.state.follow(known.kind, &now);
+        if left {
+            self.counters.took_back();
+        }
         let other = known.state.settle(&now, |path| values.get(path).cloned());
         // Public again by another device: what little was given under the lock is told.
-        let mut news = known.state.opened(now.locked);
+        let mut news = known.state.opened(now.locked) | left;
         self.counters.gave |= news;
         if other {
             let mut stamp = None;
@@ -851,7 +858,7 @@ impl Work<'_> {
         let now = Digest::of(&place);
         if was.h != now {
             // Two devices may not know the same of it: a project counts for more than none.
-            let s = self.counters.stamp_after(was.s.clock + u64::from(!place.is_null()));
+            let s = self.counters.stamp_after(if place.is_null() { was.s.clock } else { was.s.clock + STEP });
             let locked = snapshot::is_locked(self.t, known.kind, id)?;
             known.state.set_here(known.kind, [(PLACE.to_string(), now)], s, locked);
             known.news = true;

@@ -162,6 +162,30 @@ fn triggers() -> Vec<(String, String, String)> {
         "AFTER UPDATE OF confidential ON meetings WHEN OLD.confidential IS NOT NEW.confidential",
         mark_meetings("SELECT DISTINCT meeting_id AS id FROM decisions WHERE replaced_in = NEW.id"),
     );
+    // A line that cites something confidential stays here until that is public again, or gone.
+    let citing = |what: &str| mark_meetings(&format!("SELECT DISTINCT meeting_id AS id FROM notes WHERE text LIKE '%steno:{what}%'"));
+    let (note, meeting) = (citing("note/' || OLD.id || '"), citing("%/' || OLD.id || '"));
+    let of_a_secret_project = "EXISTS (SELECT 1 FROM projects WHERE id = OLD.project_id AND confidential <> 0)";
+    for (name, when, does) in [
+        ("cited_note", "AFTER UPDATE OF confidential ON memos WHEN OLD.confidential <> 0 AND NEW.confidential = 0".to_string(), &note),
+        (
+            "cited_note_moved",
+            format!("AFTER UPDATE OF project_id ON memos WHEN OLD.project_id IS NOT NEW.project_id AND {of_a_secret_project}"),
+            &note,
+        ),
+        ("cited_note_gone", format!("AFTER DELETE ON memos WHEN OLD.confidential <> 0 OR {of_a_secret_project}"), &note),
+        ("cited_meeting", "AFTER UPDATE OF confidential ON meetings WHEN OLD.confidential <> 0 AND NEW.confidential = 0".into(), &meeting),
+        ("cited_meeting_gone", "AFTER DELETE ON meetings WHEN OLD.confidential <> 0".into(), &meeting),
+        // With all that is in it.
+        (
+            "cited_project",
+            "AFTER UPDATE OF confidential ON projects WHEN OLD.confidential <> 0 AND NEW.confidential = 0".into(),
+            &citing(""),
+        ),
+        ("cited_project_gone", "AFTER DELETE ON projects WHEN OLD.confidential <> 0".into(), &citing("")),
+    ] {
+        add(name, &when, does.clone());
+    }
     // A note withdrawn takes back what the summaries and the checks written before said of the notes.
     for (name, when, rev) in [
         ("notes_rev_i", "AFTER INSERT ON runtime WHEN NEW.key = 'notes_rev'", "0"),
