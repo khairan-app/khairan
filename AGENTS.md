@@ -39,6 +39,7 @@ see *Language* below.
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
+| `crates/khairan-audio-phone` | Rust | the recorder inside the phone app, same protocol through channels: the sound goes to the disk first, the text and the speakers are written from it (`docs/contracts.md` §2) |
 | `crates/khairan-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
 | `crates/khairan-llm` | Rust | local AI helper `khairan-llm` (llama.cpp): writes summaries offline, nothing else |
 | `packaging/linux` | | desktop entries for `make install` and the `.deb` |
@@ -278,6 +279,19 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault. `MainActivity`
   gives the status bar the theme's colours again at each of these changes: what a page asked for
   (`light_clock`) is put back by the plugin after it.
+- Phone app, the speech library: `sherpa-onnx-sys` downloads it into the target folder and `app/mobile/build.rs` copies it
+  to `gen/apple/Externals/speech` and `gen/android/app/src/main/jniLibs` (both ignored by git). `gen/apple/project.yml` is the
+  source of the Xcode project: run `xcodegen` in `gen/apple` after changing it, and commit both.
+- Phone app, Android: swiped out of the recent apps, an activity is destroyed and Tauri ends the process with it.
+  While `RecordingService` runs, `MainActivity` says that it comes back (`isChangingConfigurations`) and the next one takes
+  its id (`__wryActivityId`, a name inside wry): try it again (record, swipe away, « Arrêter » from the notification,
+  open the app) after each update of Tauri or wry.
+- Phone app, iPhone: a system delegate that answers through a function (`withCompletionHandler`) is not written in its
+  `async` form when UIKit is behind it: it then answers from another thread and iOS ends the app
+  (`plugin/ios/Sources/Notices.swift`).
+- Phone app, trying a recording: a simulator's and an emulator's microphone are the computer's. Build with
+  `--features made-up` and put `sound.wav` (16 kHz, mono, 16 bits), `script.json` and, if wanted, `speed` in `made-up/` of
+  the app's data folder. `SpeechAnalyzer` does not run in the simulator.
 - Phone app, trying the sync: the computer is played by `khairan serve` with its own
   `KHAIRAN_HOME`, never the user's data. The iPhone simulator shares the Mac's network and has no camera
   (the code is pasted). The Android emulator goes out but nobody can call it: what the computer writes

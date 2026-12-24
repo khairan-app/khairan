@@ -1159,7 +1159,9 @@ app/src-tauri/       app Tauri 2 (barre de menu, notifications, raccourcis globa
 app/ui/              interface Svelte 5 + Vite
 app/mobile/          app pour iPhone et Android, en développement et pas encore publiée : le même
                      cœur, avec les pages de app/ui/src/mobile ; reliée à un ordinateur, elle échange
-                     avec lui les notes et les réunions terminées, directement, sans serveur
+                     avec lui les notes et les réunions terminées, directement, sans serveur ;
+                     elle enregistre les réunions en présence et en écrit le texte elle-même
+crates/khairan-audio-phone/ l'enregistreur de cette app
 agent/               consignes, procédures et skill de l'agent, politique lecture seule
 fixtures/            réunion synthétique de 45 min, faux CLI d'agent et fichiers de référence du protocole du sidecar pour les tests
 docs/                contrats entre composants, adaptateurs d'agent, spikes, passation

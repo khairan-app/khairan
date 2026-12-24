@@ -850,6 +850,37 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
 - **`play`**: the cue on the given output (`device` id, or the default one).
 - No signal handling: the core stops the sidecar with `shutdown` or by closing stdin.
 
+#### Recorder inside the phone app (`crates/khairan-audio-phone`)
+
+A phone lets an app start no program: the app hands the core a recorder (`CoreOptions.recorder`) that speaks the
+same lines through two channels (`InAppRecorder`). Only in-person meetings (`room: true`); no call, no other
+sound, no title of a window.
+
+- **The sound first.** The system's own code (Swift, Kotlin) adds what the microphone gives at the end of
+  `<audio_dir>/me.wav` (16 kHz, mono, 16 bits) and syncs it every second. It does nothing else. The
+  length in the header is completed at the end and never needed: a file cut anywhere is still read. Everything else reads that file: the time, the
+  level, the text, the speakers. `journal.jsonl` next to it says when each stretch started and which are an aside;
+  `voices.jsonl` holds the voice of each sentence, so that nothing is computed twice.
+- **Times** are seconds of the recording, pauses left out. `start.text_from`: the second its text stands at, for a
+  meeting taken up again.
+- `{"type":"recorded","t":12.5}`: seconds of sound the recording holds.
+- `{"type":"interrupted","reason":"call"}` (`call`, `app`, `microphone`): something else took the microphone, Android
+  silencing it included. What was recorded is kept, the capture is paused, and only `resume` opens it again.
+- `{"type":"space","left":840}`: seconds of sound there is room for, 150 MB being left to the phone. Said under half an
+  hour, and when there is enough again. At 0 the microphone is closed and the meeting ends.
+- `{"cmd":"transcribe_rest","meeting_id":"…","audio_dir":"…","from":0.0,"silence_ms":800,"language":"fr","vocabulary":[]}`:
+  writes the text a stopped meeting still lacks. Answers `rest_segment` (as `segment`, in seconds of the recording),
+  `rest_progress` (`done`, `total`), then `rest_done`, or the error `rest_failed`. A `start` ends it.
+- **After « Arrêter »** the core queues a `diarize` job, the only kind a phone runs: the rest of the text, then who speaks,
+  then the meeting is `done` and goes to the user's other devices. Cut by the system, it starts again from the last
+  sentence written. The sound is then removed, unless the meeting keeps its audio ([§5](#kept-meeting-audio)); it stays while
+  the meeting may be taken up again. An app that was stopped in the middle of a recording ends the meeting at its
+  next start, at the last second kept, and writes its text.
+- **Who writes the text**: Apple's `SpeechAnalyzer` on an iPhone, Parakeet v3 (sherpa-onnx, the file and the sum of the
+  computers) on Android. **Who speaks**: the voice of each sentence (3D-Speaker), gathered at the end.
+- `made-up` (debug builds only): the sound and its text come from files, for simulators, whose microphone is the
+  computer's.
+
 Simulator: `khairan replay <fixture.jsonl> [--speed N] [--exit]` speaks exactly this protocol
 (it replays a sample file). Like the real sidecar, it announces the call (Teams or another) at
 once but only sends the sentences after `start`; `stop` pauses the replay. It lets the app and
@@ -1749,10 +1780,11 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
      on the Live screen and the island until the user stops, closes it, or the call comes back */
   call_ended: boolean;
   keep_audio: boolean /* the meeting being listened to keeps its audio once it ends (D-004): shown while on */;
-  /* the three below: recorder inside the app only (a phone, §2), always null on a computer */
+  /* the four below: recorder inside the app only (a phone, §2), always null on a computer */
   recorded_s: number | null /* seconds of sound recorded so far, pauses left out: the time shown, and the time of a note */;
   interrupted: { reason: "call" | "app" | "microphone"; at_s: number } | null /* paused by something else than the
      user, at this second of the recording; `resume_meeting` only, on the user's tap */;
+  space_left_s: number | null /* seconds of sound the phone has room for, when little is left */;
   writing: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null /* text of a stopped meeting being written; `speakers`: the text is there, who speaks is being told apart */ };
 type AgentInfo = { id: string; name: string; support: "supported" | "experimental" | "generic";
   installed: boolean; version: string | null; error: string | null;
@@ -2016,7 +2048,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `keep_extract_suggestion` | `id: number, title?: string` (empty or absent: the suggestion's title; same bounds as `create_extract`'s) | `Extract`: the suggestion's sentences still in the transcript saved as an extract, as `create_extract` would; the suggestion is gone. Refused, nothing written: an unknown suggestion (« extrait suggéré introuvable »), one whose passage is no longer in the transcript, a confidential meeting. `steno://meetings` follows |
 | `dismiss_extract_suggestion` | `id: number` | `null`: the suggestion is deleted, nothing else changes. Refused for an unknown one. `steno://meetings` follows |
 | `regenerate_report` | `id` | `null` (a summary waiting for the agent's quota starts at once instead of being queued twice) |
-| `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued; `recorded_here`: `RecordedHere {text: "waiting" \| "writing" \| "failed" \| "written", error, cut_at_s}` for a meeting this phone recorded, else `null`: where its text is (`waiting`: for another meeting's, or for what writes it to be there), why it failed, and the last second kept when the app was stopped in the middle of the recording). A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
+| `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued; `recorded_here`: `RecordedHere {text: "waiting" \| "writing" \| "failed" \| "written", error, cut_at_s, no_space}` for a meeting this phone recorded, else `null`: where its text is (`waiting`: for another meeting's, or for what writes it to be there), why it failed, and the last second kept when the recording did not end by the user's hand: `no_space` when the phone was full, else the app was stopped in the middle of it). A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
 | `set_meeting_context` | `id, text, template?` | `MeetingContext` (`template`: a format's id, `null` = the settings' default format) |
 | `add_context_file` | `id, name, data` (content in base64, 20 MB max) | `ContextFile` `{id, meeting_id, name, kind, size, chars, truncated, added_at}`: text extracted when added (PDF — an encrypted one is refused: its size once decompressed cannot be checked —, xlsx/ods (read cell by cell) — legacy binary `.xls` is refused: save it as `.xlsx` —, csv, docx/odt/rtf/html read in Rust — `textutil` first on macOS —, doc through `antiword` or `catdoc` on Linux, md/txt/json…), 60,000 characters kept. Text files and HTML are read as UTF-8 (a byte order mark dropped), UTF-16 with a byte order mark, or Windows-1252 when they are not UTF-8; an HTML file's `charset` declared in its first kilobyte (UTF-8, Windows-1252, ISO-8859-1) is honoured. Bounded memory: a document that would decompress to more than 200 MB (zip archive, or all the streams of a PDF) is refused, and text beyond 16 MB before tidying is cut (`truncated`) |
 | `delete_context_file` | `fileId` | `null` (like any context change: pushes a pending summary back by at least 30 s) |
@@ -4257,8 +4289,8 @@ it cannot be read before the phone is unlocked once after it starts.
 
 ### What a phone does not do
 
-`CoreOptions.device` is `DeviceKind::Phone`: no agent, no local model, no job run or queued, no sidecar, no
-update, no folder of notes on disk. `agent_capabilities` answers `agent_features: false`, and `device_sync`
+`CoreOptions.device` is `DeviceKind::Phone`: no agent, no local model, no sidecar, no update, no folder of notes on
+disk, and no job but the end of the text of a meeting it recorded ([§2](#recorder-inside-the-phone-app-cratessteno-audio-phone)). `agent_capabilities` answers `agent_features: false`, and `device_sync`
 announces the type `phone`.
 
 ### Commands
@@ -4289,6 +4321,16 @@ names. The others ask the system for something:
 | `stop_scan` | none | nothing |
 | `read_code` | `width: number, pixels: string` (grey levels, base64) | Android: the text of the QR code in a picture of the camera, or `null` |
 | `leave_app` | none | nothing: Android's back button with nothing left to go back to |
+| `microphone`, `notifications` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"` |
+| `recording_room` | none | `number \| null`: seconds of sound there is room for |
+| `feel` | none | nothing: a light vibration |
+| `speech_state` | none | `{ state, done, total, any_network, why }`: what writes the text. `state`: `unsupported` (this phone records no meeting), `missing`, `fetching`, `waiting` (for a network it may use), `installing`, `failed` (`why`: `network`, `space` or `damaged`), `ready`; `done` and `total` in bytes. The event `phone://speech` follows it |
+| `speech_fetch`, `speech_cancel` | none | nothing: the download, by the system, which goes on with the app closed and from where it was cut; each file is checked by its sum before it is used |
+| `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
+| `ask_report` | `meeting: string` | nothing: « Générer dès que possible »; refused for a confidential meeting. Only remembered for now: no computer is told yet |
+| `asked_reports` | none | `string[]`: the meetings whose report was asked for and is not there yet |
+| `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification 5 minutes before a meeting of the phone's calendar that is not a call |
+| `take_opened` | none | `{ meeting, reminder } \| null`: the notification touched last, once; the event `phone://opened` says that there is one |
 
 ### Sync on a phone
 
@@ -4310,6 +4352,17 @@ one device to the other: there is no server of Khairan's, and no account.
 - **Out of reach** is said once a device asked did not answer, without waiting for the core to change its `state`.
 - The online space (`device_sync_spaces`, `device_sync_set_space`) is not offered on a phone.
 
-The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), with
+### Outside the app
+
+- The Dynamic Island and the lock screen (iPhone), the notification of the recording (Android) show the time, the
+  real level and « Marquer », « Pause » or « Reprendre », « Arrêter », which go through the same commands as the page. Nothing
+  else starts, resumes or stops a recording.
+- A confidential meeting is « Réunion confidentielle » there, from the second it is made so.
+- Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text.
+- Notifications: a recording paused or stopped by something else than the user, a report asked for from this phone, the
+  reminders. None shows what was said, nor an answer.
+
+The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), and the kept
+sound of a meeting from `stenoaudio://localhost/<meeting id>` (same form on Android, with ranges), with
 the rules of the desktop app. The native side tells the page that the text size changed while it is open
 with a `textsizechange` event on `window`.

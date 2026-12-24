@@ -266,7 +266,7 @@ pub async fn notifications<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<A
 /// Sent to the page for each QR code the camera of an iPhone sees.
 const CODE_SEEN: &str = "phone://code";
 
-/// iPhone: shows the camera behind the page and reads the codes it sees ([`CODE_SEEN`]).
+/// iPhone: shows the camera behind the page and reads the codes it sees (`phone://code`).
 #[tauri::command]
 pub async fn start_scan<R: Runtime>(app: AppHandle<R>) -> Result<Allowed, CallError> {
     let to = app.clone();
@@ -281,7 +281,7 @@ pub async fn stop_scan<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
     app.phone().stop_scan().await.map_err(|e| e.to_string().into())
 }
 
-/// Android: the text of the QR code in a picture of the camera ([`crate::code`]).
+/// Android: the text of the QR code in a picture of the camera (`crate::code`).
 #[tauri::command(async)]
 pub fn read_code(width: usize, pixels: String) -> Option<String> {
     crate::code::read(width, &pixels)
