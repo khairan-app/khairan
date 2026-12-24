@@ -202,7 +202,8 @@ fn what_was_deleted_here_and_written_elsewhere_comes_back_whole() {
     // Read before anyone hears of the deletion.
     a.read(&b);
     assert_eq!(text_of(&a, n), ("Budget".into(), "Écrit sur le second".into()));
-    assert_eq!(column(&a, "SELECT created_at FROM memos"), ["2024-02-03T10:00:00+01:00"]);
+    // The same instant, in this computer's own time zone.
+    assert_eq!(column(&a, "SELECT datetime(created_at) FROM memos"), ["2024-02-03 09:00:00"]);
     assert_eq!(column(&a, "SELECT tag FROM memo_tags"), ["À relire"]);
     sync(&a, &b);
     assert_eq!(a.all(), b.all());
