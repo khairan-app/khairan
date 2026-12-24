@@ -766,6 +766,8 @@ static TABLE: &[(&str, &str)] = &[
         "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions",
         "unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, correlate with the code or check actions",
     ),
+    ("indisponible sur un téléphone", "not available on a phone"),
+    ("calendrier du téléphone invalide", "invalid phone calendar"),
     (
         "l'IA locale ne rédige que les comptes rendus : choisissez un autre agent pour les questions et les recherches",
         "the local AI only writes summaries: choose another agent for questions and searches",

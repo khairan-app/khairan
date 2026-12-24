@@ -52,6 +52,15 @@ impl LocalOnly {
 
 impl Inner {
     pub(crate) fn agent_capabilities(&self) -> AgentCapabilities {
+        if !self.device.runs_jobs() {
+            return AgentCapabilities {
+                local_only: false,
+                agent_features: false,
+                local_summary: false,
+                confidential_summary: false,
+                local_ready: false,
+            };
+        }
         let a = self.settings().agent;
         let local_only = a.local_only();
         AgentCapabilities {
@@ -82,6 +91,7 @@ impl Inner {
 
     /// Refuses an agent feature other than the summary when the local model is the main engine.
     pub(crate) fn require_agent_features(&self) -> Result<()> {
+        self.device.require_agents()?;
         if self.settings().agent.local_only() { Err(LocalOnly.into()) } else { Ok(()) }
     }
 }

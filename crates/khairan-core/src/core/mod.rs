@@ -15,6 +15,7 @@ mod corrections_tests;
 mod day_notes;
 #[cfg(test)]
 mod day_notes_tests;
+mod device;
 mod extracts;
 #[cfg(test)]
 mod extracts_tests;
@@ -76,6 +77,7 @@ pub(crate) use bulk::{checked_meeting_ids, checked_memo_ids, checked_project_ids
 pub(crate) use capabilities::LOCAL_ONLY;
 pub use capabilities::{AgentCapabilities, LocalOnly};
 pub(crate) use day_notes::DayNoteRefusal;
+pub use device::DeviceKind;
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
 pub(crate) use link_match::LinkQuery;
 pub(crate) use links::MAX_TITLE_CHARS;
@@ -113,6 +115,8 @@ pub struct CoreOptions {
     pub hook_exe: Option<PathBuf>,
     /// Sidecar audio à lancer (absent : pas de capture, demandes texte uniquement).
     pub sidecar: Option<SidecarSpec>,
+    /// What the core runs on: a phone does less ([`DeviceKind`]).
+    pub device: DeviceKind,
 }
 
 /// `runtime` key changed on every settings save (see `Inner::reload_settings_if_changed`).
@@ -134,6 +138,7 @@ pub(crate) struct Inner {
     /// `runtime`): another process (the CLI) changing it means the settings must be reloaded.
     pub(super) settings_rev: Mutex<Option<String>>,
     pub hook_exe: Option<PathBuf>,
+    pub(crate) device: DeviceKind,
     pub jobs_notify: Notify,
     /// True while this process owns the heartbeat (`Db::beat_heartbeat`): only the owner
     /// claims jobs, so a second core next to the app leaves the queue to it.
@@ -311,6 +316,7 @@ impl Inner {
     }
 
     pub(crate) fn adapter(&self) -> Result<Arc<dyn AgentAdapter>> {
+        self.device.require_agents()?;
         let s = self.settings();
         agents::adapter_for(&s.agent.provider, &s.agent.custom_command).with_context(|| format!("agent inconnu : {}", s.agent.provider))
     }
@@ -318,6 +324,7 @@ impl Inner {
     /// Agent choisi pour un usage dans ces réglages (Réglages → Agent IA → Modèles et
     /// réflexion, éventuellement remplacés par le projet de la réunion : [`Inner::settings_for`]).
     pub(crate) fn adapter_in(&self, s: &Settings, tier: Tier) -> Result<Arc<dyn AgentAdapter>> {
+        self.device.require_agents()?;
         let id = s.agent.agent_for(tier);
         agents::adapter_for(&id, &s.agent.custom_command).with_context(|| format!("agent inconnu : {id}"))
     }
@@ -570,6 +577,10 @@ impl Core {
         }
         let settings = Settings::load(&db)?;
         let settings_rev = db.get_runtime(SETTINGS_REV)?.map(|(v, _)| v);
+        if !opts.device.runs_jobs() {
+            db.close_job_queue()?;
+        }
+        let update = if opts.device.checks_updates() { crate::updates::initial_status() } else { Default::default() };
         let (tx, _) = broadcast::channel(1024);
         Ok(Core {
             inner: Arc::new(Inner {
@@ -578,6 +589,7 @@ impl Core {
                 settings: RwLock::new(settings),
                 settings_rev: Mutex::new(settings_rev),
                 hook_exe: opts.hook_exe,
+                device: opts.device,
                 jobs_notify: Notify::new(),
                 owns_heartbeat: AtomicBool::new(false),
                 drainer: OnceLock::new(),
@@ -588,7 +600,7 @@ impl Core {
                 post_meeting: Mutex::default(),
                 stop_prompt: Mutex::default(),
                 old_app_later: AtomicBool::new(false),
-                update: Mutex::new(crate::updates::initial_status()),
+                update: Mutex::new(update),
                 calendar_cache: Mutex::new(vec![]),
                 local_download: Mutex::new(None),
                 recording_import: Mutex::new(None),
@@ -651,16 +663,22 @@ impl Core {
         } else {
             tracing::info!("another Khairan process owns the heartbeat and runs the job queue; this one waits until it stops");
         }
-        crate::jobs::spawn_runner(self.inner.clone(), owner);
+        if self.inner.device.runs_jobs() {
+            crate::jobs::spawn_runner(self.inner.clone(), owner);
+        }
         // Before the heartbeat task, which tells the session when to close a meeting left live.
         let handle = crate::live::spawn(self.inner.clone(), !other_alive);
         *self.inner.live.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         // Decoded audio left by an import whose process was killed.
         crate::recording_import::sweep_leftovers();
         crate::maintenance::spawn(self.inner.clone());
-        crate::memo_sync::spawn(self.inner.clone());
+        if self.inner.device.follows_folders() {
+            crate::memo_sync::spawn(self.inner.clone());
+        }
         crate::device_sync::service::spawn(self.inner.clone());
-        crate::updates::spawn(self.inner.clone());
+        if self.inner.device.checks_updates() {
+            crate::updates::spawn(self.inner.clone());
+        }
     }
 
     /// Signals every background task to stop and closes the task tracker, so that a wait ends

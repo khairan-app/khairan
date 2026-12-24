@@ -8,6 +8,15 @@ pub(crate) fn lang_from_code(code: &str) -> &'static str {
     if base == "fr" || base.len() < 2 || base == "posix" { "fr" } else { "en" }
 }
 
+/// The system's language as the app that embeds the core gave it ([`use_system_language`]).
+static GIVEN_LANG: std::sync::RwLock<Option<&'static str>> = std::sync::RwLock::new(None);
+
+/// Tells the core the system's language (`fr-FR`, `en`…): a phone has neither language variables
+/// nor a program to ask, and only the app knows it. Each call replaces the last.
+pub fn use_system_language(code: &str) {
+    *GIVEN_LANG.write().unwrap_or_else(|e| e.into_inner()) = Some(lang_from_code(code));
+}
+
 /// System language, `fr` or `en`: on macOS the `LANGUAGE` variable (never set by Finder or
 /// Terminal: only on purpose), then the user's preferences, then `LANG`; on Windows the language
 /// variables when one is set (on purpose: Windows sets none), then the user's locale
@@ -15,6 +24,9 @@ pub(crate) fn lang_from_code(code: &str) -> &'static str {
 /// `LC_MESSAGES`, `LANG`).
 pub(crate) fn system_lang() -> &'static str {
     static L: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    if let Some(given) = *GIVEN_LANG.read().unwrap_or_else(|e| e.into_inner()) {
+        return given;
+    }
     L.get_or_init(|| {
         #[cfg(target_os = "macos")]
         {

@@ -515,7 +515,7 @@ async fn import_recording(
 fn open_core(sidecar: Option<SidecarSpec>) -> Result<Core> {
     khairan_core::paths::ensure_dirs()?;
     let db = Db::open_default().map_err(|e| anyhow::anyhow!(khairan_core::i18n_messages::localize(saved_lang(), &format!("{e:#}"))))?;
-    Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar })
+    Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar, ..Default::default() })
 }
 
 /// The interface language: the saved one when the database can be read (it may only be too new

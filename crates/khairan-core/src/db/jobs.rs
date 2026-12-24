@@ -120,6 +120,15 @@ fn summary_asked(c: &rusqlite::Connection, meeting_id: &str) -> rusqlite::Result
 impl Db {
     // ---------------------------------------------------------------- tâches
 
+    /// From now on, nothing enters the queue through this connection: on a phone no job runs, and
+    /// one left waiting would run on nothing. A trigger of the connection, never written to the
+    /// file, so that no way of queueing (there are many) can forget it.
+    pub(crate) fn close_job_queue(&self) -> Result<()> {
+        self.with(|c| {
+            c.execute_batch("CREATE TEMP TRIGGER IF NOT EXISTS closed_job_queue BEFORE INSERT ON main.jobs BEGIN SELECT RAISE(IGNORE); END")
+        })
+    }
+
     pub fn enqueue_job(&self, kind: JobKind, meeting_id: Option<&str>, payload: &serde_json::Value) -> Result<i64> {
         self.with(|c| {
             c.execute(

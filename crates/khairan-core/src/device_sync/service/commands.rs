@@ -374,7 +374,7 @@ impl Service {
         let me = Newcomer {
             key: identity.public_key(),
             name: status::own_name(inner.lang()),
-            kind: "computer".into(),
+            kind: inner.device.sync_kind().into(),
             // It does not listen in this group yet: it says where in the first exchange.
             port: None,
             addresses: Vec::new(),

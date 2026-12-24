@@ -283,6 +283,7 @@ pub(crate) fn initial_status() -> UpdateStatus {
 
 /// Vérifie la dernière version publiée ; notifie une seule fois par nouvelle version.
 pub(crate) async fn check(inner: &Inner) -> Result<UpdateStatus> {
+    inner.device.require_updates()?;
     if !start_check(inner) {
         return Ok(inner.update_status());
     }

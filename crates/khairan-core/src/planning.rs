@@ -214,6 +214,9 @@ pub(crate) const CALENDAR_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Événements du calendrier entre deux instants (via le sidecar).
 pub(crate) async fn calendar_events(inner: &Inner, from: Option<String>, to: Option<String>) -> Result<Vec<CalendarEvent>> {
+    if inner.device == crate::core::DeviceKind::Phone {
+        return Ok(phone_events(inner, from.as_deref(), to.as_deref()));
+    }
     let (tx, rx) = oneshot::channel();
     if !inner.send_live(LiveCmd::Calendar { from, to, reply: tx }) {
         bail!("session en direct indisponible");
@@ -222,6 +225,46 @@ pub(crate) async fn calendar_events(inner: &Inner, from: Option<String>, to: Opt
         bail!("calendrier : délai dépassé");
     };
     events.context("calendrier interrompu")?
+}
+
+/// A phone's events between `from` and `to` (RFC 3339), as the app last gave them.
+fn phone_events(inner: &Inner, from: Option<&str>, to: Option<&str>) -> Vec<CalendarEvent> {
+    let at = |s: &str| s.parse::<jiff::Timestamp>().ok();
+    let (from, to) = (from.and_then(at), to.and_then(at));
+    let known = inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());
+    known
+        .iter()
+        .filter(|ev| from.is_none_or(|from| at(&ev.end).is_some_and(|end| end > from)))
+        .filter(|ev| to.is_none_or(|to| at(&ev.start).is_some_and(|start| start < to)))
+        .cloned()
+        .collect()
+}
+
+impl crate::core::Core {
+    /// The calendar of a phone, read by the app itself (there is no sidecar): the state of the
+    /// permission and the events of the coming days, checked as a sidecar's are. They stay in
+    /// memory; without the permission none is kept.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a state that is not one of the protocol's, on a computer, or when the database
+    /// cannot be written.
+    pub fn set_phone_calendar(&self, state: &str, events: Vec<CalendarEvent>) -> Result<()> {
+        if self.inner.device != crate::core::DeviceKind::Phone || !["granted", "denied", "unknown"].contains(&state) {
+            bail!("calendrier du téléphone invalide");
+        }
+        let mut permissions = self
+            .inner
+            .db
+            .get_runtime("permissions")?
+            .and_then(|(v, _)| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&v).ok())
+            .unwrap_or_default();
+        permissions.insert("calendar".into(), state.into());
+        self.inner.db.set_runtime("permissions", &serde_json::Value::Object(permissions).to_string())?;
+        let events = if state == "granted" { checked_events(events) } else { Vec::new() };
+        *self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner()) = events;
+        Ok(())
+    }
 }
 
 /// État de la permission Calendriers (dernier relevé du sidecar).
@@ -241,7 +284,7 @@ pub(crate) async fn upcoming(inner: &Inner, days: i64) -> Result<Upcoming> {
     let mut events = vec![];
     let mut state = perm.clone();
     // Linux and Windows: no system calendar until the sidecar reports one (`granted`).
-    if cfg!(any(target_os = "linux", windows)) && perm != "granted" {
+    if cfg!(any(target_os = "linux", windows)) && inner.device == crate::core::DeviceKind::Computer && perm != "granted" {
         state = "unavailable".into();
     }
     if perm == "granted" {

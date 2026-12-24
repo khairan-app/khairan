@@ -465,7 +465,7 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     // program lookup (see `khairan_core::paths::effective_path`).
     std::thread::spawn(|| tracing::info!("PATH: {} directories", std::env::split_paths(&khairan_core::paths::effective_path()).count()));
     let db = Db::open_default().context("ouverture de la base de données")?;
-    let core = Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar: Some(sidecar_spec()) })
+    let core = Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar: Some(sidecar_spec()), ..Default::default() })
         .context("chargement des réglages")?;
     // L'assistant s'ouvre tant qu'il n'a pas été terminé ou passé (`complete_onboarding`),
     // même si l'app a été relancée entre-temps.
