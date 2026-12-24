@@ -3,9 +3,10 @@
 use super::{Applied, NewSync};
 use super::{ids, objects, snapshot};
 use crate::db::Db;
+use crate::db::links::MEMO_CONFIDENTIAL;
 use crate::db::memos::{MemoChange, NewMemo};
 use crate::device_sync::engine::{Host, Stored};
-use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Remote, pull};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Remote, Source, pull};
 use crate::device_sync::memory::Direct;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
@@ -14,50 +15,61 @@ use crate::device_sync::wire::{Object, Page, Place, Want};
 use crate::model::ProjectSettings;
 use rusqlite::ToSql;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::AssertUnwindSafe;
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-pub(super) const GROUP: &str = "00112233445566778899aabbccddeeff";
+pub(crate) const GROUP: &str = "00112233445566778899aabbccddeeff";
 
 /// The device number `n` of the tests.
-pub(super) fn device(n: u32) -> DeviceId {
+pub(crate) fn device(n: u32) -> DeviceId {
     DeviceId::parse(&format!("{n:08x}")).unwrap()
 }
 
 /// Turns the sync of `db` on, as the device number `n`.
-pub(super) fn turn_on(db: &Db, n: u32) {
+pub(crate) fn turn_on(db: &Db, n: u32) {
     let key = format!("{n:064x}");
-    db.start_device_sync(NewSync { group: GROUP, device: device(n), key: &key, name: "Ordinateur", joining: false, host: None }).unwrap();
+    db.start_device_sync(NewSync {
+        group: GROUP,
+        device: device(n),
+        key: &key,
+        name: "Ordinateur",
+        joining: false,
+        host: None,
+        host_file: None,
+    })
+    .unwrap();
 }
 
 /// An empty database whose sync is on, as the device number `n`, nothing left to read.
-pub(super) fn synced(n: u32) -> Db {
+pub(crate) fn synced(n: u32) -> Db {
     let db = Db::open_in_memory().unwrap();
     turn_on(&db, n);
     forget_dirty(&db);
     db
 }
 
-pub(super) fn note_in(db: &Db, title: &str, body: &str, project: Option<i64>, folder: Option<i64>) -> i64 {
+pub(crate) fn note_in(db: &Db, title: &str, body: &str, project: Option<i64>, folder: Option<i64>) -> i64 {
     db.insert_memo_in(&NewMemo { title, body, project_id: project, confidential: false, source: "typed" }, folder).unwrap().memo.id
 }
 
-pub(super) fn note(db: &Db, title: &str, body: &str) -> i64 {
+pub(crate) fn note(db: &Db, title: &str, body: &str) -> i64 {
     note_in(db, title, body, None, None)
 }
 
-pub(super) fn run(db: &Db, sql: &str, args: &[&dyn ToSql]) {
+pub(crate) fn run(db: &Db, sql: &str, args: &[&dyn ToSql]) {
     db.with(|c| c.execute(sql, args)).unwrap();
 }
 
 /// The first column of the rows `sql` selects, as text.
-pub(super) fn texts(db: &Db, sql: &str) -> Vec<String> {
+pub(crate) fn texts(db: &Db, sql: &str) -> Vec<String> {
     db.with(|c| c.prepare(&format!("SELECT CAST(x AS TEXT) FROM (SELECT ({sql}) AS x)"))?.query_map([], |r| r.get(0))?.collect()).unwrap()
 }
 
 /// What `sql`, which selects one column, finds, as text.
-pub(super) fn column(db: &Db, sql: &str) -> Vec<String> {
+pub(crate) fn column(db: &Db, sql: &str) -> Vec<String> {
     let text = |r: &rusqlite::Row<'_>| {
         Ok(match r.get_ref(0)? {
             rusqlite::types::ValueRef::Integer(n) => n.to_string(),
@@ -68,21 +80,21 @@ pub(super) fn column(db: &Db, sql: &str) -> Vec<String> {
 }
 
 /// The objects written since they were last read, as `note 3`.
-pub(super) fn dirty(db: &Db) -> Vec<String> {
+pub(crate) fn dirty(db: &Db) -> Vec<String> {
     db.with(|c| c.prepare("SELECT kind || ' ' || id FROM sync_dirty ORDER BY 1")?.query_map([], |r| r.get(0))?.collect()).unwrap()
 }
 
-pub(super) fn forget_dirty(db: &Db) {
+pub(crate) fn forget_dirty(db: &Db) {
     run(db, "DELETE FROM sync_dirty", &[]);
 }
 
 /// Takes in everything written here since the last time.
-pub(super) fn capture(db: &Db) {
-    while db.capture_changes(Duration::from_secs(60)).unwrap().unwrap() {}
+pub(crate) fn capture(db: &Db) {
+    while db.capture_changes(Duration::from_secs(60)).unwrap().unwrap().left {}
 }
 
 /// The value at `path` of the object `id` (known by the group), as it is told: `null` for none.
-pub(super) fn value(db: &Db, kind: Kind, id: impl ToString, path: &str) -> Value {
+pub(crate) fn value(db: &Db, kind: Kind, id: impl ToString, path: &str) -> Value {
     let id = id.to_string();
     let read = |c: &rusqlite::Connection| {
         let uid = objects::by_local(c, kind, &id).unwrap().unwrap().uid;
@@ -92,24 +104,25 @@ pub(super) fn value(db: &Db, kind: Kind, id: impl ToString, path: &str) -> Value
 }
 
 /// How many rows the table has.
-pub(super) fn count(db: &Db, table: &str) -> i64 {
+pub(crate) fn count(db: &Db, table: &str) -> i64 {
     db.with(|c| c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))).unwrap()
 }
 
 /// A device of the group, with its own database.
-pub(super) struct Device {
+pub(crate) struct Device {
     pub id: DeviceId,
     pub engine: Stored<Here>,
 }
 
 /// What the engine needs of the core: the database, and somewhere to tell what it did.
-pub(super) struct Here {
+pub(crate) struct Here {
     db: Db,
     told: Mutex<Vec<Applied>>,
 }
 
 impl Host for Here {
     fn db(&self) -> &Db {
+        may_be_killed(0);
         &self.db
     }
 
@@ -134,63 +147,71 @@ impl std::ops::Deref for Device {
 impl Device {
     /// `db`, whose sync is turned on as the device number `n`: the first of its group, or one that joins
     /// it.
-    pub(super) fn of(db: Db, n: u32, joining: bool) -> Device {
+    pub(crate) fn of(db: Db, n: u32, joining: bool) -> Device {
         let mut key = [0; 32];
         key[28..].copy_from_slice(&n.to_be_bytes());
         let (id, key) = (DeviceId::of_key(&key), format!("{n:064x}"));
-        db.start_device_sync(NewSync { group: GROUP, device: id, key: &key, name: &format!("Ordinateur {n}"), joining, host: None })
-            .unwrap();
+        db.start_device_sync(NewSync {
+            group: GROUP,
+            device: id,
+            key: &key,
+            name: &format!("Ordinateur {n}"),
+            joining,
+            host: None,
+            host_file: None,
+        })
+        .unwrap();
         Device::on(db)
     }
 
     /// A device whose sync is on already.
-    pub(super) fn on(db: Db) -> Device {
+    pub(crate) fn on(db: Db) -> Device {
         let id = db.device_sync_state().unwrap().unwrap().device;
         Device { id, engine: Stored::new(Here { db, told: Mutex::default() }) }
     }
 
-    pub(super) fn first(n: u32) -> Device {
+    pub(crate) fn first(n: u32) -> Device {
         Device::of(Db::open_in_memory().unwrap(), n, false)
     }
 
-    pub(super) fn joining(n: u32) -> Device {
+    pub(crate) fn joining(n: u32) -> Device {
         Device::of(Db::open_in_memory().unwrap(), n, true)
     }
 
     /// Reads what `other` has.
-    pub(super) fn read(&self, other: &Device) {
+    pub(crate) fn read(&self, other: &Device) {
         self.try_read(other).unwrap();
     }
 
-    pub(super) fn try_read(&self, other: &Device) -> anyhow::Result<()> {
+    pub(crate) fn try_read(&self, other: &Device) -> anyhow::Result<()> {
         // What is given on the other from now on is later.
         std::thread::sleep(Duration::from_millis(2));
-        other.engine.met(self.id, self.engine.read_so_far(other.id)?.as_ref())?;
-        pull(&self.engine, other.id, &mut Direct(&other.engine, self.id), &mut |_| {})
+        other.engine.met(self.id, self.engine.read_so_far(Source::Direct(other.id))?.as_ref())?;
+        pull(&self.engine, Source::Direct(other.id), &mut Direct(&other.engine, self.id), &mut |_| {})
     }
 
     /// What the transactions told since the last time.
-    pub(super) fn told(&self) -> Vec<Applied> {
+    pub(crate) fn told(&self) -> Vec<Applied> {
         std::mem::take(&mut *self.engine.host.told.lock().unwrap())
     }
 
     /// The name of the object `id` on every device.
-    pub(super) fn uid(&self, kind: Kind, id: i64) -> String {
+    pub(crate) fn uid(&self, kind: Kind, id: i64) -> String {
         self.with(|c| ids::uid_of(c, kind, &id.to_string())).unwrap().unwrap()
     }
 
     /// The object named `uid` here.
-    pub(super) fn find(&self, kind: Kind, uid: &str) -> Option<i64> {
+    pub(crate) fn find(&self, kind: Kind, uid: &str) -> Option<i64> {
         self.with(|c| ids::local_of(c, kind, uid)).unwrap().map(|id| id.parse().unwrap())
     }
 
     /// The object that is `id` on `other`.
-    pub(super) fn same(&self, other: &Device, kind: Kind, id: i64) -> i64 {
+    pub(crate) fn same(&self, other: &Device, kind: Kind, id: i64) -> i64 {
         self.find(kind, &other.uid(kind, id)).unwrap()
     }
 
     /// Every value of the exchanged objects that are here, as this device shows it.
-    pub(super) fn shown(&self) -> BTreeMap<String, Value> {
+    pub(crate) fn shown(&self) -> BTreeMap<String, Value> {
         let named = |c: &rusqlite::Connection| {
             let mut all = BTreeMap::new();
             for k in objects::select(c, "here = 1 AND state <> '{}'", []).unwrap() {
@@ -203,7 +224,7 @@ impl Device {
     }
 
     /// Every value of the exchanged objects that are here, as the group knows it.
-    pub(super) fn all(&self) -> BTreeMap<String, Value> {
+    pub(crate) fn all(&self) -> BTreeMap<String, Value> {
         let known: Vec<objects::Known> = self.with(|c| Ok(objects::select(c, "here = 1 AND state <> '{}'", []).unwrap())).unwrap();
         let mut all = BTreeMap::new();
         for k in known {
@@ -220,14 +241,14 @@ impl Device {
     }
 
     /// How far its numbering goes.
-    pub(super) fn seq(&self) -> u64 {
+    pub(crate) fn seq(&self) -> u64 {
         self.sync_place().unwrap().next
     }
 }
 
 /// Each of the two reads the other, twice: what the first reading made it change is told by the
 /// second.
-pub(super) fn sync(a: &Device, b: &Device) {
+pub(crate) fn sync(a: &Device, b: &Device) {
     for _ in 0..2 {
         b.read(a);
         a.read(b);
@@ -235,14 +256,14 @@ pub(super) fn sync(a: &Device, b: &Device) {
 }
 
 /// A group of two, whose devices have read each other.
-pub(super) fn pair() -> (Device, Device) {
+pub(crate) fn pair() -> (Device, Device) {
     let (a, b) = (Device::first(1), Device::joining(2));
     sync(&a, &b);
     (a, b)
 }
 
 /// The title and the text of the note `id`.
-pub(super) fn text_of(db: &Db, id: i64) -> (String, String) {
+pub(crate) fn text_of(db: &Db, id: i64) -> (String, String) {
     let memo = db.with(|c| {
         c.query_row("SELECT m.title, b.body FROM memos m JOIN memo_bodies b ON b.memo_id = m.id WHERE m.id=?1", [id], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -251,39 +272,42 @@ pub(super) fn text_of(db: &Db, id: i64) -> (String, String) {
     memo.unwrap()
 }
 
-type Asked = Box<dyn FnOnce(&Device) + Send>;
+type Asked<T> = Box<dyn FnOnce(&mut T) + Send>;
 
-/// A device on a thread of its own: its data folder, where the attachments are, is its own too.
-pub(super) struct Apart {
-    ask: mpsc::Sender<Asked>,
+/// A device, or a computer that has one, on a thread of its own: its data folder, where the attachments are, is its
+/// own too.
+pub(crate) struct Apart<T = Device> {
+    ask: mpsc::Sender<Asked<T>>,
 }
 
-impl Apart {
-    pub(super) fn new(make: impl FnOnce() -> Device + Send + 'static) -> Apart {
-        let (ask, asked) = mpsc::channel::<Asked>();
+impl<T: 'static> Apart<T> {
+    pub(crate) fn new(make: impl FnOnce() -> T + Send + 'static) -> Apart<T> {
+        let (ask, asked) = mpsc::channel::<Asked<T>>();
         std::thread::spawn(move || {
-            let device = make();
+            let mut one = make();
             for f in asked {
-                f(&device);
+                f(&mut one);
             }
         });
         Apart { ask }
     }
 
-    /// Runs `f` on the device.
-    pub(super) fn run<R: Send + 'static>(&self, f: impl FnOnce(&Device) -> R + Send + 'static) -> R {
+    /// Runs `f` on it.
+    pub(crate) fn run<R: Send + 'static>(&self, f: impl FnOnce(&mut T) -> R + Send + 'static) -> R {
         let (answer, answered) = mpsc::channel();
-        self.ask.send(Box::new(move |d| answer.send(f(d)).unwrap())).unwrap();
+        self.ask.send(Box::new(move |one| answer.send(f(one)).unwrap())).unwrap();
         answered.recv().expect("the device's thread failed")
     }
+}
 
+impl Apart {
     /// `to` reads what this device has.
-    pub(super) fn read_by(&self, to: &Device) {
+    pub(crate) fn read_by(&self, to: &Device) {
         std::thread::sleep(Duration::from_millis(2));
         let (from, reader) = (self.run(|d| d.id), to.id);
-        let read = to.engine.read_so_far(from).unwrap();
+        let read = to.engine.read_so_far(Source::Direct(from)).unwrap();
         self.run(move |d| d.engine.met(reader, read.as_ref()).unwrap());
-        pull(&to.engine, from, &mut Asking(self, reader), &mut |_| {}).unwrap();
+        pull(&to.engine, Source::Direct(from), &mut Asking(self, reader), &mut |_| {}).unwrap();
     }
 }
 
@@ -308,10 +332,10 @@ impl Remote for Asking<'_> {
 }
 
 /// What the users write, and where it is.
-pub(super) const TABLES: [(Kind, &str); 3] = [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos")];
+pub(crate) const TABLES: [(Kind, &str); 3] = [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos")];
 
 /// What the tables of `d` hold and the sync does not know, once everything was taken in.
-pub(super) fn unnoticed(d: &Db) -> Vec<String> {
+pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
     let look = |c: &rusqlite::Connection| {
         let mut out = Vec::new();
         for (kind, table) in TABLES {
@@ -342,52 +366,105 @@ pub(super) fn unnoticed(d: &Db) -> Vec<String> {
     d.with(look).unwrap()
 }
 
+/// A computer that is to be killed.
+struct Doomed {
+    db: Db,
+    /// After how many more changes, in its database or on the disk.
+    left: usize,
+    /// How many it made on the disk, and in all when it was last looked at.
+    files: u64,
+    seen: u64,
+}
+
+thread_local! {
+    /// The one of this thread.
+    static DOOMED: RefCell<Option<Doomed>> = const { RefCell::new(None) };
+}
+
+/// What stops it.
+struct Killed;
+
+/// Somewhere a computer may be killed: before it uses its database, or makes `files` changes on the disk. It is
+/// when enough was written until now.
+pub(crate) fn may_be_killed(files: u64) {
+    let dies = DOOMED.with_borrow_mut(|doomed| {
+        let Some(it) = doomed else { return false };
+        let made = it.files + it.db.with(|c| Ok(c.total_changes())).unwrap();
+        it.left -= usize::from(std::mem::replace(&mut it.seen, made) != made);
+        it.files += files;
+        it.left == 0
+    });
+    if dies {
+        // Not a panic a test is to hear of.
+        std::panic::resume_unwind(Box::new(Killed));
+    }
+}
+
+/// Runs `f`, the computer whose database is `db` being killed once it has written something `n` times. `None`: it
+/// was; it may do less.
+pub(crate) fn killed_after<R>(n: usize, db: &Db, f: impl FnOnce() -> R) -> Option<R> {
+    let seen = db.with(|c| Ok(c.total_changes())).unwrap();
+    DOOMED.set(Some(Doomed { db: db.clone(), left: n, files: 0, seen }));
+    let done = std::panic::catch_unwind(AssertUnwindSafe(f));
+    DOOMED.set(None);
+    match done {
+        Ok(done) => Some(done),
+        Err(e) if e.is::<Killed>() => None,
+        Err(e) => std::panic::resume_unwind(e),
+    }
+}
+
 /// What a test does with a result it does not look at.
-pub(super) fn ignore<T>(_: T) {}
+pub(crate) fn ignore<T>(_: T) {}
 
 /// The user of `db` writes `body` in the note `id`.
-pub(super) fn write(db: &Db, id: i64, body: &str) {
+pub(crate) fn write(db: &Db, id: i64, body: &str) {
     ignore(db.update_memo(id, &MemoChange { body: Some(body), ..Default::default() }).unwrap());
 }
 
 /// The user makes the note `id` confidential, or public.
-pub(super) fn lock(db: &Db, id: i64, on: bool) {
+pub(crate) fn lock(db: &Db, id: i64, on: bool) {
     ignore(db.update_memo(id, &MemoChange { confidential: Some(on), ..Default::default() }).unwrap());
 }
 
-pub(super) fn lock_project(db: &Db, id: i64, on: bool) {
+pub(crate) fn lock_project(db: &Db, id: i64, on: bool) {
     ignore(db.set_project_settings(id, &ProjectSettings { confidential: on, ..Default::default() }).unwrap());
 }
 
-pub(super) fn is_secret(db: &Db, id: i64) -> bool {
+pub(crate) fn is_secret(db: &Db, id: i64) -> bool {
     db.memo_summary(id).unwrap().unwrap().confidential
 }
 
 /// Deletes the note `id` for good.
-pub(super) fn erase(db: &Db, id: i64) {
+pub(crate) fn erase(db: &Db, id: i64) {
     ignore(db.trash_memo(id).unwrap());
     ignore(db.permanently_delete_memo(id).unwrap());
 }
 
 /// A new project, with its context.
-pub(super) fn project(db: &Db, name: &str, context: &str) -> i64 {
+pub(crate) fn project(db: &Db, name: &str, context: &str) -> i64 {
     let id = db.insert_project(name).unwrap();
     db.update_project(id, name, Some(context), None, None).unwrap();
     id
 }
 
 /// The folder `id`: its name, and the one it is in.
-pub(super) fn folder(db: &Db, id: i64) -> (String, Option<i64>) {
+pub(crate) fn folder(db: &Db, id: i64) -> (String, Option<i64>) {
     let f = db.memo_folder(id).unwrap().unwrap();
     (f.name, f.parent_id)
 }
 
 /// The titles of the notes out of the trash.
-pub(super) fn titles(db: &Db) -> Vec<String> {
+pub(crate) fn titles(db: &Db) -> Vec<String> {
     column(db, "SELECT title FROM memos WHERE deleted_at IS NULL ORDER BY title, id")
 }
 
+/// The same, but those of the notes that are confidential.
+pub(crate) fn open_titles(db: &Db) -> Vec<String> {
+    column(db, &format!("SELECT title FROM memos WHERE deleted_at IS NULL AND NOT {MEMO_CONFIDENTIAL} ORDER BY title, id"))
+}
+
 /// The ids of all the notes, the last ones first.
-pub(super) fn notes(db: &Db) -> Vec<i64> {
+pub(crate) fn notes(db: &Db) -> Vec<i64> {
     column(db, "SELECT id FROM memos ORDER BY id DESC").iter().map(|id| id.parse().unwrap()).collect()
 }

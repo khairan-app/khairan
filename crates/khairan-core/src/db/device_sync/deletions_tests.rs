@@ -1,7 +1,7 @@
 //! What is deleted for good on one device, and what that does on the others.
 
 use super::testing::*;
-use crate::device_sync::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Source};
 use crate::device_sync::state::Kind;
 
 /// Two devices that have the same `n` notes, with their ids on each.
@@ -78,10 +78,12 @@ fn what_waits_to_go_is_told_as_deleted_and_nothing_else() {
     write(&b, there[0], "Une ligne de plus");
     assert_eq!(b.sync_held().unwrap().map(|held| held.notes), Some(25));
     let page = b.engine.changes(a.id, None, PAGE_OBJECTS).unwrap().objects;
+    let file = b.space_batch(0, PAGE_OBJECTS, ANSWER_BYTES).unwrap().objects;
     let given = b.engine.values(&wants, ANSWER_BYTES).unwrap();
     let told = page.iter().filter(|o| o.k == Kind::Note).map(|o| (o.d.is_some(), !o.f.is_empty()));
+    let in_a_file = file.iter().filter(|(o, _)| o.k == Kind::Note).map(|(o, _)| (o.d.is_some(), !o.f.is_empty()));
     let given = given.iter().filter(|o| o.k == Kind::Note).map(|o| (o.d.is_some(), !o.f.is_empty()));
-    for said in [told.collect::<Vec<_>>(), given.collect()] {
+    for said in [told.collect::<Vec<_>>(), in_a_file.collect(), given.collect()] {
         let count = |what| said.iter().filter(|said| **said == what).count();
         // Deleted, deleted and written since, there.
         assert_eq!((count((true, false)), count((true, true)), count((false, true))), (24, 1, 5));
@@ -249,7 +251,7 @@ fn what_is_deleted_while_it_is_read_comes_back_whole_the_next_time() {
         let n = note(&a, "Budget", "Une ligne");
         sync(&a, &b);
         write(&b, b.same(&a, Kind::Note, n), "Écrit sur le second");
-        let page = b.engine.changes(a.id, a.engine.read_so_far(b.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
+        let page = b.engine.changes(a.id, a.engine.read_so_far(Source::Direct(b.id)).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
         let wants = a.engine.missing(&page).unwrap();
         assert!(wants.iter().all(|w| !w.p.contains(&"title".to_string())));
         let given = b.engine.values(&wants, ANSWER_BYTES).unwrap();

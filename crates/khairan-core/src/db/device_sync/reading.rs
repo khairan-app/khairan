@@ -8,8 +8,9 @@
 use super::objects::{self, Counters, Known, integer};
 use super::{OFF, capture, folders, snapshot};
 use crate::db::Db;
+use crate::device_sync::exchange::Source;
 use crate::device_sync::stamp::DeviceId;
-use crate::device_sync::state::{Kind, SECRET, TRASHED};
+use crate::device_sync::state::{Field, Kind, SECRET, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object, Page, Place, Want};
 use anyhow::{Context, Result};
@@ -17,29 +18,54 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// The table of what the devices told each other themselves.
+const PEERS: &str = "sync_peers";
+
+/// The table that remembers how far `from` was read, and the device it is of.
+fn place_of(from: Source) -> (&'static str, DeviceId) {
+    match from {
+        Source::Direct(device) => (PEERS, device),
+        Source::Space(device) => ("sync_space_read", device),
+    }
+}
+
 impl Db {
     /// How far this device's numbering goes.
+    #[cfg(test)]
     pub(crate) fn sync_place(&self) -> Result<Place> {
         self.with_sync(|_, counters| Ok(Place { epoch: counters.epoch.clone(), next: counters.seq }))?.context(OFF)
     }
 
-    /// How far this device read `peer`.
-    pub(crate) fn sync_read_so_far(&self, peer: DeviceId) -> Result<Option<Place>> {
+    /// How far this device read another one. What it was told of the same numbering by the device itself is not
+    /// looked for again in its files; the other way round, the device would take it for more than it told.
+    pub(crate) fn sync_read_so_far(&self, from: Source) -> Result<Option<Place>> {
+        let (table, device) = place_of(from);
         self.with(|c| {
-            c.prepare_cached("SELECT epoch, next FROM sync_peers WHERE device=?1 AND epoch <> ''")?
-                .query_row([peer.to_string()], |r| Ok(Place { epoch: r.get(0)?, next: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0) }))
-                .optional()
+            let read = |table: &str| {
+                c.prepare_cached(&format!("SELECT epoch, next FROM {table} WHERE device=?1 AND epoch <> ''"))?
+                    .query_row([device.to_string()], |r| {
+                        Ok(Place { epoch: r.get(0)?, next: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0) })
+                    })
+                    .optional()
+            };
+            let at = read(table)?;
+            if matches!(from, Source::Direct(_)) {
+                return Ok(at);
+            }
+            let told = read(PEERS)?.filter(|told| at.as_ref().is_none_or(|at| at.epoch == told.epoch && at.next < told.next));
+            Ok(told.or(at))
         })
     }
 
-    pub(crate) fn sync_set_read(&self, peer: DeviceId, at: &Place) -> Result<()> {
+    pub(crate) fn sync_set_read(&self, from: Source, at: &Place) -> Result<()> {
+        let (table, device) = place_of(from);
         self.with(|c| {
-            c.prepare_cached(
-                "INSERT INTO sync_peers (device, epoch, next) VALUES (?1, ?2, ?3) \
+            c.prepare_cached(&format!(
+                "INSERT INTO {table} (device, epoch, next) VALUES (?1, ?2, ?3) \
                  ON CONFLICT(device) DO UPDATE SET epoch=excluded.epoch, next=excluded.next \
                  WHERE (epoch, next) IS NOT (excluded.epoch, excluded.next)",
-            )?
-            .execute(params![peer.to_string(), at.epoch, integer(at.next)])
+            ))?
+            .execute(params![device.to_string(), at.epoch, integer(at.next)])
         })?;
         Ok(())
     }
@@ -99,7 +125,7 @@ impl Db {
             let mut out: Vec<Object> = Vec::new();
             let mut bytes = 0;
             for want in wants {
-                let object = object(t, counters, want)?;
+                let object = object(t, counters, (want.k, &want.u, want.all), Some(&want.p))?;
                 bytes += serde_json::to_string(&object)?.len();
                 if !out.is_empty() && bytes > max_bytes {
                     break;
@@ -134,10 +160,16 @@ fn may_leave(kind: Kind, path: &str, locked: bool) -> bool {
     !locked || (kind != Kind::Folder && (path == SECRET || path == TRASHED))
 }
 
-/// What is asked by `want`: what there is to give of it.
-fn object(t: &Connection, counters: &mut Counters, want: &Want) -> Result<Object> {
-    let mut object = Object { k: want.k, u: want.u.clone(), all: want.all, d: None, f: BTreeMap::new() };
-    let here = match objects::by_uid(t, want.k, &want.u)? {
+/// What there is to give of the object `kind` named `uid`: the values at `paths`, or `None` for all of them. `all`:
+/// whoever gets it knows nothing else of the object.
+pub(super) fn object(
+    t: &Connection,
+    counters: &mut Counters,
+    (kind, uid, all): (Kind, &str, bool),
+    paths: Option<&[String]>,
+) -> Result<Object> {
+    let mut object = Object { k: kind, u: uid.to_string(), all, d: None, f: BTreeMap::new() };
+    let here = match objects::by_uid(t, kind, uid)? {
         // Deleted here meanwhile: the next page says so.
         Some(known) if known.gone => return Ok(object),
         Some(known) => known.here_as().map(String::from),
@@ -146,29 +178,29 @@ fn object(t: &Connection, counters: &mut Counters, want: &Want) -> Result<Object
     if let Some(id) = &here {
         let written: bool = t
             .prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE kind=?1 AND id=?2)")?
-            .query_row([want.k.as_str(), id], |r| r.get(0))?;
+            .query_row([kind.as_str(), id], |r| r.get(0))?;
         if written {
-            capture::capture(t, counters, want.k, id)?;
+            capture::capture(t, counters, kind, id)?;
         }
     }
-    let Some(mut missed) = give(t, counters, want, &mut object)? else { return Ok(object) };
+    let Some(mut missed) = give(t, counters, paths, &mut object)? else { return Ok(object) };
     if let Some(id) = &here {
         // Nothing said it was written, and it does not say what it did: taken in as it is now.
-        capture::capture(t, counters, want.k, id)?;
+        capture::capture(t, counters, kind, id)?;
         object.f.clear();
-        match give(t, counters, want, &mut object)? {
+        match give(t, counters, paths, &mut object)? {
             Some(again) => missed = again,
             None => return Ok(object),
         }
     }
-    tracing::warn!("sync: a {} does not hold the value it is known by ({})", want.k.as_str(), missed.split('/').next().unwrap_or(""));
+    tracing::warn!("sync: a {} does not hold the value it is known by ({})", kind.as_str(), missed.split('/').next().unwrap_or(""));
     Ok(object)
 }
 
-/// Adds to `object` the values `want` asks for that may leave. The path of one that is not what is known of
-/// it, if any.
-fn give(t: &Connection, counters: &mut Counters, want: &Want, object: &mut Object) -> Result<Option<String>> {
-    let Some(mut known) = objects::by_uid(t, want.k, &want.u)? else { return Ok(None) };
+/// Adds to `object` its values at `paths` (`None`: all of them) that may leave. The path of one that is not what
+/// is known of it, if any.
+fn give(t: &Connection, counters: &mut Counters, paths: Option<&[String]>, object: &mut Object) -> Result<Option<String>> {
+    let Some(mut known) = objects::by_uid(t, object.k, &object.u)? else { return Ok(None) };
     object.d.clone_from(&known.state.d);
     if known.state.is_dead() {
         // As in what announces it.
@@ -180,8 +212,11 @@ fn give(t: &Connection, counters: &mut Counters, want: &Want, object: &mut Objec
         None => BTreeMap::new(),
     };
     let mut missed = None;
-    for path in want.p.iter().filter(|p| may_leave(want.k, p, locked)) {
-        let Some(f) = known.state.f.get(path).filter(|f| !f.x && !f.p) else { continue };
+    let given: Vec<(&String, &Field)> = match paths {
+        Some(paths) => paths.iter().filter_map(|path| known.state.f.get_key_value(path)).collect(),
+        None => known.state.f.iter().collect(),
+    };
+    for (path, f) in given.into_iter().filter(|(path, f)| !f.x && !f.p && may_leave(object.k, path, locked)) {
         let v = if f.l.is_some() { f.v.clone() } else { held.remove(path) }.unwrap_or(Value::Null);
         if Digest::of(&v) == f.h {
             object.f.insert(path.clone(), FieldValue { s: f.s, v, b: f.b.clone(), o: f.o.clone() });

@@ -1,7 +1,7 @@
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::{Engine, LeftOut};
+use crate::device_sync::exchange::{Engine, LeftOut, Source};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Want};
 use std::time::Duration;
@@ -522,14 +522,14 @@ fn what_cannot_be_saved_here_holds_nothing_else_back_and_is_asked_again() {
     let refuse =
         "CREATE TRIGGER refused BEFORE UPDATE ON memo_bodies WHEN NEW.body LIKE '%Cygne%' BEGIN SELECT RAISE(ABORT, 'refused'); END";
     run(&b, refuse, &[]);
-    let place = b.sync_read_so_far(a.id).unwrap();
+    let place = b.sync_read_so_far(Source::Direct(a.id)).unwrap();
     for _ in 0..2 {
         let e = b.try_read(&a).unwrap_err();
         assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)), "{e:#}");
         assert_eq!(titles(&b), ["Budget", "Hublot"]);
         // Nothing of it stays, half written.
         assert_eq!(count(&b, "memos"), count(&b, "memo_bodies"));
-        assert_eq!(b.sync_read_so_far(a.id).unwrap(), place);
+        assert_eq!(b.sync_read_so_far(Source::Direct(a.id)).unwrap(), place);
     }
     run(&b, "DROP TRIGGER refused", &[]);
     b.told();

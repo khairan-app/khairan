@@ -17,6 +17,15 @@ const ORDER: [Kind; 4] = [Kind::Device, Kind::Project, Kind::Folder, Kind::Note]
 /// Objects looked up at once.
 const AT_ONCE: i64 = 50;
 
+/// What [`Db::capture_changes`] did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Captured {
+    /// The other devices are to hear of some of it.
+    pub news: bool,
+    /// Some is left to take in.
+    pub left: bool,
+}
+
 /// Something written here since the last time.
 enum Written {
     /// Deleted for good.
@@ -29,19 +38,19 @@ enum Written {
 
 impl Db {
     /// Takes in what was written here since the last time, for about `budget` (one object at least).
-    /// Whether some is left; `None`: the sync is off.
-    pub(crate) fn capture_changes(&self, budget: Duration) -> Result<Option<bool>> {
+    /// `None`: the sync is off.
+    pub(crate) fn capture_changes(&self, budget: Duration) -> Result<Option<Captured>> {
         let start = Instant::now();
         self.with_sync(|t, counters| {
-            let mut read = false;
+            let (before, mut read) = (counters.seq, false);
             loop {
                 let written = written(t, counters.mode)?;
                 if written.is_empty() {
-                    return Ok(false);
+                    return Ok(Captured { news: counters.seq != before, left: false });
                 }
                 for w in written {
                     if read && start.elapsed() >= budget {
-                        return Ok(true);
+                        return Ok(Captured { news: counters.seq != before, left: true });
                     }
                     match w {
                         Written::Gone(mut known) => {

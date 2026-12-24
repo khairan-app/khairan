@@ -2,8 +2,9 @@
 
 use super::group::{Described, DeviceRow};
 use super::testing::*;
-use super::{NewSync, objects::Mode};
+use super::{NewSync, capture::Captured, objects::Mode};
 use crate::db::Db;
+use crate::device_sync::exchange::Source;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use std::time::Duration;
@@ -99,7 +100,7 @@ fn how_the_last_exchange_with_each_device_went_is_kept() {
     a.sync_exchanged(b.id, Err("hors de portée")).unwrap();
     assert_eq!((last(&a), one(&a, b.id).last_at), ((Some("wifi".into()), true, Some("hors de portée".into())), at));
     // How far it was read has not moved: nothing is read twice.
-    assert_eq!(a.sync_read_so_far(b.id).unwrap(), Some(b.sync_place().unwrap()));
+    assert_eq!(a.sync_read_so_far(Source::Direct(b.id)).unwrap(), Some(b.sync_place().unwrap()));
     // One that is not in the group leaves nothing.
     a.sync_remove_device(b.id).unwrap();
     a.sync_exchanged(b.id, Ok("wifi")).unwrap();
@@ -124,13 +125,14 @@ fn a_device_that_joins_knows_its_host_and_leaves_it_to_speak_for_itself() {
         joining: true,
         // As its code gave it: the name is missing, and it was reached by one address only.
         host: Some(Described { id: host, key: &host_key, name: "", kind: "computer", addresses: "[]", port: Some(1) }),
+        host_file: None,
     })
     .unwrap();
     let b = Device::on(db);
     assert_eq!(host, a.id);
     assert_eq!((one(&b, host).port, one(&b, host).removed), (Some(1), false));
     capture(&b);
-    assert_eq!(b.capture_changes(Duration::ZERO).unwrap(), Some(false));
+    assert_eq!(b.capture_changes(Duration::ZERO).unwrap(), Some(Captured::default()));
     assert!(b.sync_changes(a.id, None, 10).unwrap().objects.iter().all(|o| o.u != host.to_string()), "nothing is said for the host");
 
     b.read(&a);

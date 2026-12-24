@@ -3,7 +3,7 @@
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Source};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Place, Want};
 
@@ -130,7 +130,7 @@ fn a_text_typed_while_another_device_was_answered_is_not_taken_for_told() {
     // After what is new was taken in, and before the page that tells it.
     write(&b, m, "Tapé pendant l'échange");
     std::thread::sleep(std::time::Duration::from_millis(5));
-    b.sync_changes(a.id, a.engine.read_so_far(b.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
+    b.sync_changes(a.id, a.engine.read_so_far(Source::Direct(b.id)).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
     capture(&b);
     lock(&b, m, true);
     sync(&a, &b);
@@ -185,10 +185,12 @@ fn a_folder_that_waits_for_a_confidential_project_is_told_to_nobody() {
 
     let said = |since: u64| {
         let since = Place { epoch: b.sync_place().unwrap().epoch, next: since };
-        let page = b.engine.changes(a.id, Some(&since), PAGE_OBJECTS).unwrap();
-        page.objects.iter().filter(|o| o.k == Kind::Folder).count()
+        let page = b.engine.changes(a.id, Some(&since), PAGE_OBJECTS).unwrap().objects;
+        let batch = b.space_batch(since.next, 100, 1 << 20).unwrap().objects;
+        let direct = page.iter().filter(|o| o.k == Kind::Folder).count();
+        (direct, batch.iter().filter(|(o, _)| o.k == Kind::Folder).count())
     };
-    assert_eq!(said(0), 0);
+    assert_eq!(said(0), (0, 0));
     // Held back, they are no news each time what waits is tried again: the devices would never stop reading each other.
     let before = b.seq();
     b.engine.finish().unwrap();
@@ -197,7 +199,7 @@ fn a_folder_that_waits_for_a_confidential_project_is_told_to_nobody() {
     lock_project(&a, p, false);
     sync(&a, &b);
     assert_eq!(folders(&b), ["Ateliers", "Mars"]);
-    assert_eq!(said(before), 2);
+    assert_eq!(said(before), (2, 2));
 }
 
 #[test]
@@ -225,14 +227,14 @@ fn a_lock_put_while_another_device_reads_and_taken_off_at_once_loses_nothing() {
     let (a, b) = pair();
     let n = note(&a, "Budget", "Trois pages");
     // Announced to `b`; locked when it asks for the text; public again before anything else is read.
-    let page = a.engine.changes(b.id, b.engine.read_so_far(a.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
+    let page = a.engine.changes(b.id, b.engine.read_so_far(Source::Direct(a.id)).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
     let wants = b.engine.missing(&page).unwrap();
     run(&a, "UPDATE memos SET confidential=1 WHERE id=?1", &[&n]);
     forget_dirty(&a);
     let given = a.engine.values(&wants, ANSWER_BYTES).unwrap();
     assert!(given.iter().all(|o| !o.f.contains_key("body")));
     b.engine.apply(&given).unwrap();
-    b.engine.set_read(a.id, &Place { epoch: page.epoch, next: page.next }).unwrap();
+    b.engine.set_read(Source::Direct(a.id), &Place { epoch: page.epoch, next: page.next }).unwrap();
     run(&a, "UPDATE memos SET confidential=0 WHERE id=?1", &[&n]);
     sync(&a, &b);
     assert_eq!(titles(&b), ["Budget"]);

@@ -105,6 +105,17 @@ pub(crate) struct Object {
     pub f: BTreeMap<String, FieldValue>,
 }
 
+impl Object {
+    /// What announces it.
+    pub(crate) fn header(&self) -> Header {
+        let mark = |f: &FieldValue| {
+            let is_told_apart = f.s.device == DeviceId::BEFORE;
+            Mark::of(f.s, &if is_told_apart { Digest::of(&f.v) } else { Digest::none() })
+        };
+        Header { k: self.k, u: self.u.clone(), d: self.d.clone(), f: self.f.iter().map(|(path, f)| (path.clone(), mark(f))).collect() }
+    }
+}
+
 /// The values a device asks of an object: these paths, or none for its deletion alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Want {
@@ -124,6 +135,12 @@ pub(crate) struct Place {
     pub epoch: String,
     /// The last number read (or given, for one's own).
     pub next: u64,
+}
+
+/// How the names of the files of the online space write the numbering `epoch`: the start of its name, a number. `None`:
+/// it is not one of ours.
+pub(crate) fn epoch_in_names(epoch: &str) -> Option<u32> {
+    u32::from_str_radix(epoch.get(..8)?, 16).ok()
 }
 
 /// Objects changed since a place in the numbering of the device that announces them.
@@ -192,6 +209,20 @@ mod tests {
         assert_eq!(page.objects[1].k, Kind::Note);
         assert_eq!(Kind::parse("habit"), Kind::Unknown);
         assert_eq!(serde_json::to_value(Kind::Folder).unwrap(), json!("folder"));
+    }
+
+    /// In the online space, a device gives its objects whole: they are announced as over the direct way.
+    #[test]
+    fn an_object_is_announced_by_its_marks() {
+        let (before, later) = (Stamp { clock: 5, device: DeviceId::BEFORE }, Stamp { clock: 7, device: DeviceId::of_key(b"a key") });
+        let mut state = ObjectState::default();
+        let mut object = Object { k: Kind::Note, u: "u".into(), all: true, d: None, f: BTreeMap::new() };
+        for (path, v, s) in [("title", json!("Cygne"), before), ("pinned", Value::Null, before), ("body", json!("Budget"), later)] {
+            state.set_here(Kind::Note, [(path.to_string(), Digest::of(&v))], s, false);
+            object.f.insert(path.to_string(), FieldValue::new(s, v));
+        }
+        assert_eq!(object.header(), state.header(Kind::Note, "u", |_| true));
+        assert_eq!(object.header().f.len(), 3);
     }
 
     #[test]

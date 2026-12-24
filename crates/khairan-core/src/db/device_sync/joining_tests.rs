@@ -5,7 +5,7 @@ use super::objects::Mode;
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::Engine;
+use crate::device_sync::exchange::{Engine, Source};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::Want;
 use crate::model::ProjectSettings;
@@ -270,7 +270,7 @@ fn a_database_put_back_to_an_older_copy_is_read_again_and_deletes_nothing_by_its
 
     let b = Device::on(Db::open(&dir.path().join("older.db")).unwrap());
     let own = note(&b, "Écrite sur la copie", "Une ligne");
-    b.engine.met(a.id, a.engine.read_so_far(b.id).unwrap().as_ref()).unwrap();
+    b.engine.met(a.id, a.engine.read_so_far(Source::Direct(b.id)).unwrap().as_ref()).unwrap();
     assert_eq!(b.device_sync_state().unwrap().unwrap().mode, Mode::Restored);
     sync(&a, &b);
     // What the others had of it came back, what was written on the copy went to them, and what they
@@ -296,7 +296,7 @@ fn a_version_that_knows_more_reads_the_others_again() {
     note(&a, "Budget", "Une ligne");
     let b = Device::of(Db::open(&path).unwrap(), 2, true);
     b.read(&a);
-    let read = |d: &Device| d.engine.read_so_far(a.id).unwrap();
+    let read = |d: &Device| d.engine.read_so_far(Source::Direct(a.id)).unwrap();
     let before = read(&b).unwrap();
     drop(b);
     let b = Device::on(Db::open(&path).unwrap());

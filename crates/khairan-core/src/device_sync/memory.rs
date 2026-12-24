@@ -1,6 +1,6 @@
 //! An engine without a database, to test the ways of exchanging: it holds any object as it is.
 
-use super::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Remote};
+use super::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Remote, Source};
 use super::stamp::{DeviceId, Stamp, next_clock};
 use super::state::{Kind, ObjectState};
 use super::value::Digest;
@@ -47,7 +47,7 @@ struct Inner {
     seq: u64,
     clock: u64,
     objects: BTreeMap<(Kind, String), Held>,
-    read: HashMap<DeviceId, Place>,
+    read: HashMap<Source, Place>,
     told: HashMap<DeviceId, u64>,
     files: HashMap<String, Vec<u8>>,
     /// The name of an object it cannot save.
@@ -118,6 +118,12 @@ impl Memory {
         self.lock().objects.values().filter(|h| !h.state.is_dead()).count()
     }
 
+    /// How far its own numbering goes.
+    pub(crate) fn place(&self) -> Place {
+        let i = self.lock();
+        Place { epoch: i.epoch.clone(), next: i.seq }
+    }
+
     /// It cannot save the object `u` from now on.
     pub(crate) fn refuse(&self, u: Option<&str>) {
         self.lock().refused = u.map(String::from);
@@ -146,11 +152,6 @@ impl Memory {
 }
 
 impl Engine for Memory {
-    fn place(&self) -> Result<Place> {
-        let i = self.lock();
-        Ok(Place { epoch: i.epoch.clone(), next: i.seq })
-    }
-
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
         let mut i = self.lock();
         let told = i.told.get(&peer).copied().unwrap_or(0);
@@ -161,12 +162,12 @@ impl Engine for Memory {
         Ok(())
     }
 
-    fn read_so_far(&self, peer: DeviceId) -> Result<Option<Place>> {
-        Ok(self.lock().read.get(&peer).cloned())
+    fn read_so_far(&self, from: Source) -> Result<Option<Place>> {
+        Ok(self.lock().read.get(&from).cloned())
     }
 
-    fn set_read(&self, peer: DeviceId, at: &Place) -> Result<()> {
-        self.lock().read.insert(peer, at.clone());
+    fn set_read(&self, from: Source, at: &Place) -> Result<()> {
+        self.lock().read.insert(from, at.clone());
         Ok(())
     }
 
