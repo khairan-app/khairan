@@ -30,7 +30,7 @@ export function onActionUndone(reload: (id: number) => unknown): () => void {
  * change, so its message goes. Returns what shows the new one once the status is written, unless the
  * action has been changed again meanwhile.
  */
-export function actionChange(a: Action, done: boolean): () => void {
+export function actionChange(a: Pick<Action, 'id' | 'text'>, done: boolean): () => void {
   const n = (changes.get(a.id) ?? 0) + 1;
   changes.set(a.id, n);
   dismissToast(messages.get(a.id) ?? 0);

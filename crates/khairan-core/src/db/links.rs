@@ -693,6 +693,8 @@ struct Seen {
     meeting_id: Option<String>,
     segment_id: Option<i64>,
     confidential: bool,
+    /// An action's status (#1097).
+    done: Option<bool>,
 }
 
 /// A JSON array to read with `json_each`.
@@ -761,6 +763,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                     meeting_id: None,
                     segment_id: None,
                     confidential: r.get(4)?,
+                    done: None,
                 },
             ))
         })?;
@@ -776,7 +779,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
         let rows = st.query_map([json_of(&ids_of(&projects, false))?], |r| {
             Ok((
                 r.get::<_, i64>(0)?.to_string(),
-                Seen { title: Some(r.get(1)?), date: None, meeting_id: None, segment_id: None, confidential: r.get(2)? },
+                Seen { title: Some(r.get(1)?), date: None, meeting_id: None, segment_id: None, confidential: r.get(2)?, done: None },
             ))
         })?;
         for row in rows {
@@ -809,6 +812,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                 meeting_id: Some(t.to_string()),
                 segment_id: None,
                 confidential: *confidential,
+                done: None,
             };
             seen.insert((LinkKind::Meeting, t.to_string()), s);
         }
@@ -838,6 +842,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                     date: r.get(3)?,
                     confidential: r.get(4)?,
                     segment_id: r.get(5)?,
+                    done: None,
                 },
             ))
         })?;
@@ -851,15 +856,23 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
         if targets.is_empty() {
             continue;
         }
+        let done = if kind == LinkKind::Action { "a.status = 'done'" } else { "NULL" };
         let mut st = c.prepare(&format!(
-            "SELECT a.id, a.meeting_id, a.text, m.started_at, m.confidential <> 0 \
+            "SELECT a.id, a.meeting_id, a.text, m.started_at, m.confidential <> 0, {done} \
              FROM live_{table} a JOIN live_meetings m ON m.id = a.meeting_id WHERE a.id IN (SELECT value FROM json_each(?1))"
         ))?;
         let rows = st.query_map([json_of(&ids_of(targets, true))?], |r| {
             let meeting: String = r.get(1)?;
             Ok((
                 format!("{meeting}/{}", r.get::<_, i64>(0)?),
-                Seen { title: non_empty(r.get(2)?), date: r.get(3)?, meeting_id: Some(meeting), segment_id: None, confidential: r.get(4)? },
+                Seen {
+                    title: non_empty(r.get(2)?),
+                    date: r.get(3)?,
+                    meeting_id: Some(meeting),
+                    segment_id: None,
+                    confidential: r.get(4)?,
+                    done: r.get(5)?,
+                },
             ))
         })?;
         for row in rows {
@@ -899,6 +912,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                 segment_id: None,
                 person_key: None,
                 confidential,
+                done: None,
             };
             let last = last.get(&(r.kind, r.target.as_str())).copied().unwrap_or(false);
             if let Some(s) = seen.get(&(r.kind, r.target.clone())) {
@@ -912,6 +926,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                     segment_id: s.segment_id,
                     person_key: None,
                     confidential: s.confidential,
+                    done: s.done,
                 };
             }
             // An action or a decision a new summary replaced: its meeting is still there.

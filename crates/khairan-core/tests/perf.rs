@@ -5,7 +5,7 @@
 
 use khairan_core::db::Db;
 use khairan_core::db::NewSegment;
-use khairan_core::model::{Meeting, MeetingFilter};
+use khairan_core::model::{Meeting, MeetingFilter, NewAction};
 use std::time::Instant;
 
 /// Set in the child process started by [`run_in_child`].
@@ -171,6 +171,44 @@ fn saving_a_note_with_2000_references() {
         eprintln!("mise à jour d'une note de {} Ko, 2 000 références : {d:?}", body.len() / 1000);
         assert!(d.as_millis() < 200, "enregistrement trop lent : {d:?}");
     }
+}
+
+/// #1097: the boxes' statuses come with the references' one lookup, not one query each.
+#[test]
+fn exporting_a_note_with_500_action_boxes() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let db = core.db();
+    db.insert_meeting(&Meeting {
+        id: "m1".into(),
+        title: Some("Point Cygne".into()),
+        title_source: None,
+        started_at: "2026-03-12T10:00:00+01:00".into(),
+        ended_at: None,
+        status: "done".into(),
+        confidential: false,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    })
+    .unwrap();
+    let new: Vec<NewAction> = (0..500).map(|i| NewAction { text: format!("Action {i}"), ..Default::default() }).collect();
+    db.replace_decisions_actions("m1", &[], &new).unwrap();
+    let actions = db.actions("m1").unwrap();
+    for a in &actions {
+        db.set_action_status(a.id, "done").unwrap();
+    }
+    let body: String = actions.iter().map(|a| format!("- [ ] [Action](steno:action/m1/{})\n", a.id)).collect();
+    let memo = core.create_memo(MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    let t = Instant::now();
+    let md = core.export_memo(memo.id).unwrap();
+    let d = t.elapsed();
+    eprintln!("export of a note with 500 action boxes: {d:?}");
+    assert_eq!(md.matches("- [x] Action").count(), 500);
+    assert!(d.as_millis() < 200, "export too slow: {d:?}");
 }
 
 #[test]

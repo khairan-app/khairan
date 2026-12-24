@@ -379,6 +379,8 @@ export type ResolvedLink = {
   person_key: string | null;
   /** The current flag; the last one seen for a target that is gone. */
   confidential: boolean;
+  /** Whether the action found is done; absent for anything else. */
+  done?: boolean;
 };
 
 /** A person met in meetings (#1035), as a link to their page (`#/people/<key>`). */

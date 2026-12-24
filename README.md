@@ -437,6 +437,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   text, struck through, and a new meeting, planned or imported, never takes its address. "Update
   titles" in the note's menu rewrites the labels to the current titles; nothing else ever rewrites
   them.
+  A checkbox whose line starts with an action is that action's to-do: it shows whether the action is
+  done, wherever you ticked it, and ticking it in the note does the action. Exports, copies and
+  `khairan mcp` write that status; the files of a linked folder keep the text as written. In the `/`
+  menu, "Actions of the meeting…" and "My open actions" insert such lists.
   "Cited in" lists the notes that cite what you are looking at, most recently changed first, with
   the line that cites it: at the bottom of a note, under a meeting's summary (notes citing the
   meeting, its actions, decisions or extracts), on a person's page (under every spelling merged into

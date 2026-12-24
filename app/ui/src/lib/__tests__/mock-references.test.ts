@@ -146,3 +146,17 @@ describe('mock confidentiality of references', () => {
     );
   });
 });
+
+describe('mock exports of a note that cites actions (#1097)', () => {
+  it('writes the live status in the boxes of the items that start with an action', async () => {
+    const b = fresh();
+    const [a, c] = await b.invoke<{ id: number; meeting_id: string; status: string }[]>('list_actions', { filter: { status: 'open' } });
+    const ref = (x: typeof a) => `[x](steno:action/${x.meeting_id}/${x.id})`;
+    const body = `- [ ] ${ref(a)}\n- [x] ${ref(c)}\n- [ ] relire avant ${ref(a)}`;
+    const memo = await b.invoke<Memo>('create_memo', { body });
+    await b.invoke('set_action_status', { id: a.id, status: 'done' });
+    const exported = await b.invoke<string>('export_memo', { id: memo.id });
+    expect(exported).toMatch(/^- \[x\] .*\n- \[ \] .*\n- \[ \] relire avant /m);
+    expect((await b.invoke<Memo>('get_memo', { id: memo.id })).body).toBe(body);
+  });
+});

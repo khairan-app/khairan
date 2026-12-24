@@ -216,6 +216,7 @@ fn resolved_links() -> Value {
         segment_id: Some(12),
         person_key: None,
         confidential: true,
+        done: None,
     };
     let found_person = ResolvedLink {
         kind: LinkKind::Person,
@@ -227,6 +228,7 @@ fn resolved_links() -> Value {
         segment_id: None,
         person_key: Some("ines garnier".into()),
         confidential: false,
+        done: None,
     };
     let deleted = ResolvedLink {
         kind: LinkKind::Meeting,
@@ -238,8 +240,21 @@ fn resolved_links() -> Value {
         segment_id: None,
         person_key: None,
         confidential: false,
+        done: None,
     };
-    json!([found_extract, found_person, deleted])
+    let done_action = ResolvedLink {
+        kind: LinkKind::Action,
+        target: "m1/4".into(),
+        status: LinkStatus::Found,
+        title: Some("Envoyer la maquette".into()),
+        date: Some(AT.into()),
+        meeting_id: Some("m1".into()),
+        segment_id: None,
+        person_key: None,
+        confidential: false,
+        done: Some(true),
+    };
+    json!([found_extract, found_person, deleted, done_action])
 }
 
 fn meeting(full: bool) -> Meeting {

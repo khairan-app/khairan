@@ -1749,4 +1749,7 @@ pub struct ResolvedLink {
     pub person_key: Option<String>,
     /// The current flag; for a target that is gone, the last one seen. Always `false` for a person.
     pub confidential: bool,
+    /// Whether the action found is done (#1097); absent for anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<bool>,
 }

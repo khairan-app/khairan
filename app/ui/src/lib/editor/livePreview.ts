@@ -17,6 +17,7 @@ import type { SyntaxNode } from '@lezer/common';
 import { t } from '../i18n.svelte';
 import { modKey } from '../platform';
 import { plainLine, READ_CHARS } from '../plainLine';
+import { actionBoxShown, actionBoxes, boxAction, tickBoxes } from './actionBoxes';
 import { fileReferencesIn } from './attachments';
 import { isEmbeddedExtractCard } from './extractEmbeds';
 import { chipsIn, chipTheme, referenceChip, referencesChanged } from './references';
@@ -54,11 +55,17 @@ class CheckboxWidget extends WidgetType {
   constructor(
     readonly checked: boolean,
     readonly label: string,
+    /** The box is an action's status (#1097). */
+    readonly action = false,
+    /** Why it cannot be ticked: its action is gone. */
+    readonly reason = '',
   ) {
     super();
   }
   eq(other: CheckboxWidget): boolean {
-    return other.checked === this.checked && other.label === this.label;
+    return (
+      other.checked === this.checked && other.label === this.label && other.action === this.action && other.reason === this.reason
+    );
   }
   toDOM(view: EditorView): HTMLElement {
     const box = document.createElement('input');
@@ -71,12 +78,20 @@ class CheckboxWidget extends WidgetType {
     box.tabIndex = -1;
     box.setAttribute('aria-keyshortcuts', modKey === '⌘' ? 'Meta+Enter' : 'Control+Enter');
     box.title = t('Cocher ou décocher ({key})', { key: `${modKey}↵` });
+    if (this.reason) {
+      box.disabled = true;
+      box.title = this.reason;
+      box.setAttribute('aria-label', `${this.label} — ${this.reason}`);
+      box.removeAttribute('aria-keyshortcuts');
+    }
     // Keep the cursor where it is: the editor never sees the press.
     box.addEventListener('mousedown', (e) => e.preventDefault());
     // A click (or Space on the focused box) edits the text; the box redraws from it.
     box.addEventListener('click', (e) => {
       e.preventDefault();
-      toggleTask(view, view.posAtDOM(box));
+      const at = view.posAtDOM(box) + 1;
+      if (this.action) void tickBoxes(view, [{ at, checked: box.checked }]);
+      else toggleTask(view, at - 1);
     });
     return box;
   }
@@ -254,15 +269,22 @@ export function previewDecorations(
             if (n.node.nextSibling?.firstChild?.name === 'TaskMarker') replace(n.from, withSpace(n.to));
             else replace(n.from, n.to, bullet);
             return;
-          case 'TaskMarker':
-            if (!raw(n.from, n.to)) {
+          case 'TaskMarker': {
+            // An action's box stays on the caret's line too: the raw box could contradict it.
+            const action = boxAction(state, refs, n.to);
+            if (action || !raw(n.from, n.to)) {
               const checked = doc.sliceString(n.from + 1, n.from + 2) !== ' ';
               // Named after its task as read, without marks or addresses; a long line is read in part.
               const end = Math.min(doc.lineAt(n.from).to, n.to + 2 * READ_CHARS);
               const label = plainLine(doc.sliceString(n.to, end));
-              replace(n.from, n.to, Decoration.replace({ widget: new CheckboxWidget(checked, label || t('Tâche')) }));
+              const shown = action && actionBoxShown(state, action.ref, checked);
+              const widget = shown
+                ? new CheckboxWidget(shown.checked, label || t('Tâche'), true, shown.reason)
+                : new CheckboxWidget(checked, label || t('Tâche'));
+              replace(n.from, n.to, Decoration.replace({ widget, actionBox: !!action }));
             }
             return;
+          }
           case 'HorizontalRule':
             if (!raw(n.from, n.to)) replace(n.from, n.to, divider);
             return;
@@ -377,6 +399,11 @@ export function livePreview(openLink: (url: string) => void): Extension {
     },
     {
       decorations: (p) => p.decorations,
+      // The caret never goes into an action's box, which hides its characters on its line too.
+      provide: (p) =>
+        EditorView.atomicRanges.of(
+          (view) => view.plugin(p)?.decorations.update({ filter: (_from, _to, d) => !!d.spec.actionBox }) ?? Decoration.none,
+        ),
       eventHandlers: {
         // On press, before the cursor moves into the line and shows it raw. The webview never
         // navigates: the label is a span, not an anchor.
@@ -396,5 +423,5 @@ export function livePreview(openLink: (url: string) => void): Extension {
       },
     },
   );
-  return [plugin, syntaxHighlighting(highlight), theme, chipTheme];
+  return [plugin, actionBoxes(), syntaxHighlighting(highlight), theme, chipTheme];
 }

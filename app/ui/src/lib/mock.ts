@@ -30,7 +30,7 @@ import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
 import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
-import { LINK_KINDS, referenceText, scanFileReferences, scanReferences } from './references';
+import { LINK_KINDS, referenceText, scanFileReferences, scanReferences, withActionStatuses } from './references';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
 // Skill « Khairan » simulé : pas encore installé.
@@ -2197,7 +2197,8 @@ export function createMockBackend(): Backend {
         if (!s) return gone;
         const item = (r.kind === 'action' ? s.actions : s.decisions).find((x) => x.id === Number(n));
         const here = { date: s.meeting.started_at, meeting_id: s.meeting.id, confidential: meetingConfidential(s) || (!item && gone.confidential) };
-        return item ? found({ ...here, title: item.text }) : { ...gone, ...here, status: 'not_in_report' };
+        if (!item) return { ...gone, ...here, status: 'not_in_report' };
+        return found({ ...here, title: item.text, ...('status' in item ? { done: item.status === 'done' } : {}) });
       }
     }
   };
@@ -2365,7 +2366,7 @@ export function createMockBackend(): Backend {
   };
   /** What `db::links::lookup` reads of a target that is not a person: whether it is there, its own
    * title (no fallback: `null` when it has none) and its flag. */
-  const lookupLink = (ref: LinkRef): { status: ResolvedLink['status']; title: string | null; confidential: boolean } => {
+  const lookupLink = (ref: LinkRef): Pick<ResolvedLink, 'status' | 'title' | 'confidential' | 'done'> => {
     const own = targetConfidential(ref.kind, ref.target);
     const last = () => lastSeen(linkRowKey(ref.kind, ref.target));
     if (own === null) {
@@ -2393,7 +2394,9 @@ export function createMockBackend(): Backend {
         }
       }
     })();
-    return { status: 'found', title, confidential: own };
+    const [meetingId, n] = ref.target.split('/');
+    const action = ref.kind === 'action' ? meetings.find((x) => x.meeting.id === meetingId)?.actions.find((x) => x.id === Number(n)) : undefined;
+    return { status: 'found', title, confidential: own, ...(action ? { done: action.status === 'done' } : {}) };
   };
   /** `links::confidential_labels`: what names each confidential reference of `body` (its rows
    * `rows`), in text order: its label, else its target's own title, else `null` (never its address). */
@@ -2415,6 +2418,10 @@ export function createMockBackend(): Backend {
     const written = (s: string) => (copy ? s.replace(/[!-/:-@[-`{-~]/g, '\\$&') : s);
     const refs = scanReferences(body);
     if (!refs.length) return body;
+    body = withActionStatuses(body, refs, (ref) => {
+      const found = lookupLink(ref);
+      return found.confidential && !m.confidential ? undefined : found.done;
+    });
     const looked = new Map<string, ReturnType<typeof lookupLink>>();
     let out = '';
     let last = 0;

@@ -93,10 +93,20 @@ function filterLabel(choice: FilterChoice): string {
   }
 }
 
-const setFilter = StateEffect.define<{ from: number; choice: FilterChoice } | null>();
+/** A menu opened to pick a meeting for something else than citing it (« Actions de la réunion… »). */
+export type MeetingPick = {
+  /** Said instead of the kind filters. */
+  label: string;
+  /** The meeting picked; its trigger is gone, and `at` is where it was. */
+  run(view: EditorView, target: LinkTarget, at: number): void;
+};
+
+type Filter = { from: number; choice: FilterChoice; pick?: MeetingPick };
+
+const setFilter = StateEffect.define<Filter | null>();
 
 /** The filter chosen for the trigger at `from`; forgotten once the cursor leaves that trigger. */
-export const referenceFilter = StateField.define<{ from: number; choice: FilterChoice } | null>({
+export const referenceFilter = StateField.define<Filter | null>({
   create: () => null,
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setFilter)) return e.value;
@@ -104,7 +114,7 @@ export const referenceFilter = StateField.define<{ from: number; choice: FilterC
     const from = tr.changes.mapPos(value.from, 1);
     const trigger = referenceTrigger(tr.state, tr.state.selection.main.head);
     if (!trigger || trigger.from !== from) return null;
-    return from === value.from ? value : { from, choice: value.choice };
+    return from === value.from ? value : { ...value, from };
   },
 });
 
@@ -117,6 +127,23 @@ function chosenFor(state: EditorState, trigger: Trigger): FilterChoice | null {
 /** The filter in effect for `trigger`: the chosen one, else notes for `[[`, extracts for `!@`, and the rest for `@`. */
 function choiceFor(state: EditorState, trigger: Trigger): FilterChoice {
   return chosenFor(state, trigger) ?? (trigger.mark === '[[' ? 'note' : trigger.mark === '!@' ? 'extract' : 'all');
+}
+
+/** Types the `@` of a menu of meetings at the caret, for `pick`; the caller starts the completion. */
+export function pickMeeting(view: EditorView, pick: MeetingPick): void {
+  const from = view.state.selection.main.head;
+  view.dispatch({
+    changes: { from, insert: '@' },
+    selection: { anchor: from + 1 },
+    effects: setFilter.of({ from, choice: 'meeting', pick }),
+    userEvent: 'input',
+  });
+}
+
+/** Takes back the `@` of [`pickMeeting`] at `from`, when there is nothing to pick. */
+export function dismissPick(view: EditorView, from: number): void {
+  view.dispatch({ changes: { from, to: from + 1 }, effects: setFilter.of(null) });
+  closeCompletion(view);
 }
 
 function chooseFilter(view: EditorView, from: number, choice: FilterChoice): void {
@@ -147,7 +174,7 @@ const dismiss: Command = (view) => {
 function stepFilter(step: number): Command {
   return (view) => {
     const trigger = openTrigger(view.state);
-    if (!trigger) return false;
+    if (!trigger || view.state.field(referenceFilter, false)?.pick) return false;
     const at = FILTERS.indexOf(choiceFor(view.state, trigger));
     chooseFilter(view, trigger.from, FILTERS[(at + step + FILTERS.length) % FILTERS.length]);
     return true;
@@ -160,6 +187,12 @@ function filterBarView(view: EditorView): TooltipView {
   const dom = document.createElement('div');
   dom.className = 'cm-reference-filter';
   dom.setAttribute('role', 'toolbar');
+  const pick = view.state.field(referenceFilter, false)?.pick;
+  if (pick) {
+    dom.setAttribute('role', 'status');
+    dom.textContent = pick.label;
+    return { dom };
+  }
   dom.setAttribute('aria-label', t('Types de référence'));
   const buttons = new Map<FilterChoice, HTMLButtonElement>();
   for (const choice of FILTERS) {
@@ -267,7 +300,7 @@ function detail(target: LinkTarget): string {
   return [day, target.meeting ?? target.project ?? ''].filter(Boolean).join(' · ');
 }
 
-function targetOption(host: ReferenceHost, target: LinkTarget, embed = false): ReferenceCompletion {
+function targetOption(host: ReferenceHost, target: LinkTarget, embed = false, pick?: MeetingPick): ReferenceCompletion {
   const isEmbed = embed && target.kind === 'extract';
   // Between two notes of one linked folder, the link its other tools read too (#1279).
   const refText = target.wikilink ? `[[${target.wikilink}]]` : `${isEmbed ? '!' : ''}[${titleLabel(target.title)}](${formatAddress({ kind: target.kind, target: target.target })})`;
@@ -277,6 +310,11 @@ function targetOption(host: ReferenceHost, target: LinkTarget, embed = false): R
     detail: detail(target) || undefined,
     target,
     apply: (view, completion, from, to) => {
+      if (pick) {
+        view.dispatch({ changes: { from, to }, selection: { anchor: from }, effects: setFilter.of(null), annotations: pickedCompletion.of(completion) });
+        pick.run(view, target, from);
+        return;
+      }
       if (isEmbed) {
         const line = view.state.doc.lineAt(from);
         const needsLead = from > line.from && line.text.slice(0, from - line.from).trim() !== '';
@@ -329,8 +367,9 @@ function referenceResult(
   choice: FilterChoice,
   answer: Answer,
   targets: readonly LinkTarget[],
+  pick?: MeetingPick,
 ): CompletionResult | null {
-  const options = targets.map((target) => targetOption(host, target, trigger.mark === '!@'));
+  const options = targets.map((target) => targetOption(host, target, trigger.mark === '!@', pick));
   const title = creationTitle(trigger, choice, targets);
   if (title) options.push(createOption(host, title));
   if (!options.length) return null;
@@ -342,7 +381,7 @@ function referenceResult(
       const now = referenceTrigger(ctx.state, ctx.pos);
       if (!now || now.mark !== trigger.mark || now.from !== from || choiceFor(ctx.state, now) !== choice) return null;
       const narrowed = narrowTargets(answer, now.query);
-      return narrowed && referenceResult(host, now, choice, answer, narrowed);
+      return narrowed && referenceResult(host, now, choice, answer, narrowed, pick);
     },
   };
 }
@@ -362,7 +401,8 @@ export function referenceSource(host: ReferenceHost): CompletionSource {
     }
     if (ctx.aborted) return null;
     const answer = { query: trigger.query, found, complete: found.length < FIND_LIMIT };
-    return referenceResult(host, trigger, choice, answer, found);
+    const chosen = ctx.state.field(referenceFilter, false);
+    return referenceResult(host, trigger, choice, answer, found, chosen?.from === trigger.from ? chosen.pick : undefined);
   };
 }
 

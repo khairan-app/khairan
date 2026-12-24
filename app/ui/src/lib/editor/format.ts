@@ -336,19 +336,28 @@ export const outdentListItem: StateCommand = ({ state, dispatch }) => {
   return true;
 };
 
-/**
- * Ticks or unticks the task boxes (`- [ ]`, `- [x]`) of the selected lines, in one undoable change:
- * the keyboard's way to the boxes the live preview draws. Several boxes are all ticked when one of
- * them is not, else all unticked. Boxes in code are text. `false` when no selected line has a box.
- */
-export const toggleTasks: StateCommand = ({ state, dispatch }) => {
-  const boxes: { at: number; checked: boolean }[] = [];
+/** A task box of the text: where its character is, and whether it is ticked. */
+export type TaskBox = { at: number; checked: boolean };
+
+/** The task boxes of the selected lines; boxes in code are text. */
+export function selectedBoxes(state: EditorState): TaskBox[] {
+  const boxes: TaskBox[] = [];
   for (const l of selectedLines(state)) {
     const m = TASK.exec(lineHead(state, l));
     if (!m) continue;
     const at = l.from + m[1].length + 1;
     if (!insideNode(state, at, CODE)) boxes.push({ at, checked: m[2] !== ' ' });
   }
+  return boxes;
+}
+
+/**
+ * Ticks or unticks the task boxes (`- [ ]`, `- [x]`) of the selected lines, in one undoable change:
+ * the keyboard's way to the boxes the live preview draws. Several boxes are all ticked when one of
+ * them is not, else all unticked. Boxes in code are text. `false` when no selected line has a box.
+ */
+export const toggleTasks: StateCommand = ({ state, dispatch }) => {
+  const boxes = selectedBoxes(state);
   if (boxes.length === 0) return false;
   const tick = boxes.some((b) => !b.checked) ? 'x' : ' ';
   dispatch(

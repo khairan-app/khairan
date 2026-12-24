@@ -712,3 +712,44 @@ fn a_text_replaced_by_its_file_is_kept_once() {
     assert_eq!(versions[0].reason, MemoVersionReason::Sync);
     assert_eq!(v.core.memo_version(id, versions[0].id).unwrap().body, "Trois postes à revoir.\n");
 }
+
+/// #1097: an action's status is not the note's text. Ticking it rewrites no file, and a box ticked
+/// in the file by another editor changes the note's text, not the action.
+#[test]
+fn an_actions_status_neither_rewrites_a_linked_file_nor_follows_it() {
+    let v = vault();
+    let db = v.core.db();
+    db.insert_meeting(&Meeting {
+        id: "m1".into(),
+        title: Some("Point Cygne".into()),
+        title_source: None,
+        started_at: "2026-03-12T10:00:00+01:00".into(),
+        ended_at: None,
+        status: "done".into(),
+        confidential: false,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    })
+    .unwrap();
+    db.replace_decisions_actions("m1", &[], &[NewAction { text: "Envoyer le devis".into(), ..Default::default() }]).unwrap();
+    let action = db.actions("m1").unwrap()[0].id;
+    let body = format!("- [ ] [Envoyer le devis](steno:action/m1/{action})\n");
+    let id = note(&v.core, "Semaine", &body, v.project);
+    v.pass();
+    let before = v.read("Semaine.md");
+    assert!(before.ends_with(&body), "{before}");
+
+    db.set_action_status(action, "done").unwrap();
+    v.pass();
+    assert_eq!(v.read("Semaine.md"), before);
+    assert_eq!(v.core.memo(id).unwrap().body, body);
+
+    db.set_action_status(action, "open").unwrap();
+    v.edit_body("Semaine.md", &body.replace("[ ]", "[x]"));
+    v.pass();
+    assert_eq!(v.core.memo(id).unwrap().body, body.replace("[ ]", "[x]"));
+    assert_eq!(db.actions("m1").unwrap()[0].status, "open");
+}

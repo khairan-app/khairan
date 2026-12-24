@@ -4,7 +4,7 @@
 // document is never changed here: chips are decorations drawn by the live preview.
 import { sayIfTrashed } from '../meetingTrash';
 import { syntaxTree } from '@codemirror/language';
-import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
+import { Facet, Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -19,7 +19,7 @@ import { toast, toastError } from '../ui.svelte';
 import { refKey, scanLine, scanReferences, scanWikilinkLine, titleLabel, type ScannedReference, type ScannedWikilink } from '../references';
 import { REFERENCE_SCAN } from './linkMatch';
 import { LONG_BLOCK } from './noteMarkdown';
-import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
+import type { Action, LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 
 /** What the editor asks of the screen that hosts it. */
 export type ReferenceHost = {
@@ -43,7 +43,17 @@ export type ReferenceHost = {
   picked(t: LinkTarget): void;
   /** The note being edited, `null` while it is not created yet: its own body saves leave the chips alone. */
   selfId?: () => number | null;
+  /** Writes an action's status. Where given, the box of an item that starts with one is its status (`actionBoxes.ts`). */
+  setActionStatus?: (id: number, done: boolean) => Promise<unknown>;
+  /** Whether the note is confidential now. */
+  confidential?: () => boolean;
+  /** The actions of a meeting's summary, and every open action, for the `/` menu (`actionMenu.ts`). */
+  meetingActions?: (meetingId: string) => Promise<Action[]>;
+  openActions?: () => Promise<Action[]>;
 };
+
+/** The host of the editor's references. */
+export const hostFacet = Facet.define<ReferenceHost, ReferenceHost | undefined>({ combine: (hosts) => hosts[0] });
 
 /** Wait after a change before the visible references are resolved. */
 const RESOLVE_AFTER_MS = 150;
@@ -258,7 +268,8 @@ const sameResolution = (a: ResolvedLink | undefined, b: ResolvedLink | undefined
     a.status === b.status &&
     a.title === b.title &&
     a.date === b.date &&
-    a.confidential === b.confidential);
+    a.confidential === b.confidential &&
+    a.done === b.done);
 
 class ChipWidget extends WidgetType {
   constructor(
@@ -477,6 +488,7 @@ export function references(host: ReferenceHost): Extension {
   };
 
   return [
+    hostFacet.of(host),
     resolvedField,
     wikilinksField,
     resolver,

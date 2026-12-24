@@ -488,6 +488,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   avant qu'elle n'existe. Une cible supprimée reste dans le texte, barrée, et une nouvelle réunion,
   prévue ou importée, ne reprend jamais son adresse. « Mettre à jour les titres », dans le menu de la
   note, réécrit les libellés avec les titres actuels ; rien d'autre ne les réécrit.
+  Une case dont la ligne commence par une action est la tâche de cette action : elle indique si
+  l'action est faite, où que vous l'ayez cochée, et la cocher dans la note la fait. L'export, la
+  copie et `khairan mcp` écrivent cet état ; les fichiers d'un dossier lié gardent le texte tel
+  qu'il est écrit. Dans le menu `/`, « Actions de la réunion… » et « Mes actions ouvertes »
+  insèrent de telles listes.
   « Cité dans » liste les notes qui citent ce que vous consultez, les plus récemment modifiées
   d'abord, avec la ligne qui le cite : en bas d'une note, sous le compte rendu d'une réunion (notes
   citant la réunion, ses actions, décisions ou extraits), sur la page d'une personne (sous toutes
