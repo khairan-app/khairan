@@ -25,6 +25,10 @@ tauri-build = { version = "2", features = [] }
 khairan-core.workspace = true
 khairan-phone = { path = "plugin" }
 anyhow.workspace = true
+base64 = "0.23"
+# Reads the QR code a computer shows in what the camera of an Android phone sees: Android has no reader without
+# Google's services. (MIT OR Apache-2.0) AND ISC, no picture format.
+rqrr = { version = "0.11", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
@@ -38,6 +42,7 @@ zip = { version = "9", default-features = false, optional = true }
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [lints]

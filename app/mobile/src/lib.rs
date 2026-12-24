@@ -4,10 +4,13 @@
 //! in [`commands::ALLOWED`]. What the system does (share sheet, calendar, appearance) goes through
 //! the `khairan-phone` plugin.
 
+mod code;
 pub mod commands;
 #[cfg(all(feature = "demo", any(mobile, test)))]
 mod demo;
 pub mod files;
+#[cfg(any(mobile, test))]
+mod life;
 #[cfg(mobile)]
 mod start;
 pub mod started;

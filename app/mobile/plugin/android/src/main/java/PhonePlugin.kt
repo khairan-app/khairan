@@ -2,6 +2,7 @@
 package app.khairan.phone
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks
@@ -15,6 +16,7 @@ import android.util.Log
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
+import androidx.appcompat.app.AppCompatActivity
 import app.tauri.PermissionState
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -22,6 +24,7 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
@@ -65,9 +68,23 @@ class CalendarArgs {
     var days: Int = 1
 }
 
-@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.READ_CALENDAR], alias = "calendar")])
+@InvokeArg
+class ChannelArgs {
+    lateinit var channel: Channel
+}
+
+/** Android 17: going to the other devices of the local network is the user's choice. */
+private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
+
+@TauriPlugin(
+    permissions = [
+        Permission(strings = [Manifest.permission.READ_CALENDAR], alias = "calendar"),
+        Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork"),
+    ],
+)
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val paper = Paper(activity)
+    private var life: Channel? = null
 
     /** The page follows the size of the system's text itself (`textScale`): Android would only enlarge a part of it. */
     override fun load(webView: WebView) {
@@ -88,6 +105,67 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
         Sharing.forget(activity)
+    }
+
+    /** The user's own name for the phone, and an id of this phone and this app that no backup takes. */
+    @SuppressLint("HardwareIds")
+    @Command
+    fun thisDevice(invoke: Invoke) {
+        val system = activity.contentResolver
+        val name = Settings.Global.getString(system, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        invoke.resolve(JSObject().put("name", name).put("machine", Settings.Secure.getString(system, Settings.Secure.ANDROID_ID)))
+    }
+
+    @Command
+    fun watchLife(invoke: Invoke) {
+        life = invoke.parseArgs(ChannelArgs::class.java).channel
+        invoke.resolve()
+    }
+
+    override fun onStop(activity: AppCompatActivity) {
+        life?.send(JSObject().put("awake", false))
+    }
+
+    /** Also after a question of the system over the app: being awake twice changes nothing. */
+    override fun onResume(activity: AppCompatActivity) {
+        life?.send(JSObject().put("awake", true))
+    }
+
+    /** Android takes no word of it. */
+    @Command
+    fun slept(invoke: Invoke) = invoke.resolve()
+
+    @Command
+    fun keepScreenOn(invoke: Invoke) {
+        val on = invoke.parseArgs(SwitchArgs::class.java).on
+        onScreen(invoke) {
+            val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun localNetwork(invoke: Invoke) {
+        val state = localNetworkState()
+        if (invoke.parseArgs(CalendarArgs::class.java).ask && state != "granted") {
+            requestPermissionForAlias("localNetwork", invoke, "afterLocalNetworkAnswer")
+        } else {
+            answer(invoke, state)
+        }
+    }
+
+    @PermissionCallback
+    fun afterLocalNetworkAnswer(invoke: Invoke) = answer(invoke, localNetworkState())
+
+    private fun localNetworkState() = if (Build.VERSION.SDK_INT < ASKS_FOR_THE_LOCAL_NETWORK) "granted" else stateOf("localNetwork")
+
+    private fun answer(invoke: Invoke, state: String) = invoke.resolve(JSObject().put("state", state))
+
+    private fun stateOf(permission: String) = when (getPermissionState(permission)) {
+        PermissionState.GRANTED -> "granted"
+        PermissionState.DENIED -> "denied"
+        else -> "unknown"
     }
 
     /** The size of the system's text, 1 as the phone was sold. */
@@ -219,11 +297,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun answerCalendar(invoke: Invoke) {
         val days = invoke.parseArgs(CalendarArgs::class.java).days
-        val state = when (getPermissionState("calendar")) {
-            PermissionState.GRANTED -> "granted"
-            PermissionState.DENIED -> "denied"
-            else -> "unknown"
-        }
+        val state = stateOf("calendar")
         aside(invoke) { invoke.resolve(PhoneCalendar.answer(activity, state, days)) }
     }
 }

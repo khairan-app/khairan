@@ -40,15 +40,31 @@ struct CalendarArgs: Decodable {
   let days: Int
 }
 
+struct ChannelArgs: Decodable {
+  let channel: Channel
+}
+
+struct StateAnswer: Encodable {
+  let state: String
+}
+
 class PhonePlugin: Plugin {
   private let viewer = FileViewer()
   private let pdf = PdfMaker()
   private var cover: Cover?
+  private var life: Life?
+  private var camera: CodeCamera?
+  private weak var page: WKWebView?
   private var textSize: (any NSObjectProtocol)?
 
   override func load(webview: WKWebView) {
     PageView.prepare(webview)
-    cover = MainActor.assumeIsolated { Cover() }
+    page = webview
+    MainActor.assumeIsolated {
+      cover = Cover()
+      life = Life()
+      camera = CodeCamera()
+    }
     // Also changed from the Control Centre, over the app: the page is told (`system.svelte.ts`).
     textSize = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak webview] _ in
       webview?.evaluateJavaScript("window.dispatchEvent(new Event('textsizechange'))", completionHandler: nil)
@@ -73,6 +89,52 @@ class PhonePlugin: Plugin {
     let on = try invoke.parseArgs(SwitchArgs.self).on
     DispatchQueue.main.async {
       self.cover?.wanted = on
+      invoke.resolve()
+    }
+  }
+
+  @objc public func thisDevice(_ invoke: Invoke) {
+    DispatchQueue.main.async { invoke.resolve(ThisDevice.read()) }
+  }
+
+  @objc public func watchLife(_ invoke: Invoke) throws {
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    DispatchQueue.main.async {
+      self.life?.changed = { awake in channel.send(["awake": awake] as JsonObject) }
+      invoke.resolve()
+    }
+  }
+
+  @objc public func slept(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.life?.slept()
+      invoke.resolve()
+    }
+  }
+
+  @objc public func keepScreenOn(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(SwitchArgs.self).on
+    DispatchQueue.main.async {
+      UIApplication.shared.isIdleTimerDisabled = on
+      invoke.resolve()
+    }
+  }
+
+  /// iOS asks at the first connection, and tells nobody the answer.
+  @objc public func localNetwork(_ invoke: Invoke) { invoke.resolve(StateAnswer(state: "unknown")) }
+
+  @objc public func startScan(_ invoke: Invoke) throws {
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    Task { @MainActor in
+      guard let camera, let page else { return invoke.reject("no screen") }
+      let state = await camera.start(behind: page) { text in channel.send(["text": text] as JsonObject) }
+      invoke.resolve(StateAnswer(state: state))
+    }
+  }
+
+  @objc public func stopScan(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.camera?.stop()
       invoke.resolve()
     }
   }

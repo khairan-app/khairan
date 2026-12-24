@@ -3,10 +3,10 @@
 use crate::started::Started;
 use khairan_core::api::{self, ApiError};
 use khairan_core::core::Core;
-use khairan_phone::{Appearance, PhoneExt};
+use khairan_phone::{Allowed, Appearance, PhoneExt};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// Days of the calendar read at once: what « À venir » shows.
 const CALENDAR_DAYS: u32 = 14;
@@ -77,8 +77,18 @@ pub const ALLOWED: &[&str] = &[
     "get_settings",
     "save_settings",
     "agent_capabilities",
-    "device_sync_status",
     "log_ui_error",
+    // The sync with the user's computers. Never `device_sync_new_code`: a code is shown by a computer. Never
+    // `device_sync_spaces` and `device_sync_set_space`: the online space of a phone is not there yet.
+    "device_sync_status",
+    "device_sync_join",
+    "device_sync_set_direct",
+    "device_sync_remove_device",
+    "device_sync_now",
+    "device_sync_waiting",
+    "device_sync_held_items",
+    "device_sync_answer_deletions",
+    "device_sync_leave",
 ];
 
 /// A failure as the page reads it (`app/ui/src/lib/errors.ts`): the message, in the language of the
@@ -198,6 +208,42 @@ pub async fn save_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Resul
 #[tauri::command]
 pub async fn hide_in_switcher<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), CallError> {
     app.phone().hide_in_switcher(on).await.map_err(|e| e.to_string().into())
+}
+
+/// The screen stays on while a page asks for it (the first exchange).
+#[tauri::command]
+pub async fn keep_screen_on<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), CallError> {
+    app.phone().keep_screen_on(on).await.map_err(|e| e.to_string().into())
+}
+
+/// Whether the app may reach the computers of the local network ([`khairan_phone::Phone::local_network`]).
+#[tauri::command]
+pub async fn local_network<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<Allowed, CallError> {
+    app.phone().local_network(ask).await.map_err(|e| e.to_string().into())
+}
+
+/// Sent to the page for each QR code the camera of an iPhone sees.
+const CODE_SEEN: &str = "phone://code";
+
+/// iPhone: shows the camera behind the page and reads the codes it sees ([`CODE_SEEN`]).
+#[tauri::command]
+pub async fn start_scan<R: Runtime>(app: AppHandle<R>) -> Result<Allowed, CallError> {
+    let to = app.clone();
+    let seen = move |text: String| {
+        let _ = to.emit(CODE_SEEN, text);
+    };
+    app.phone().start_scan(seen).await.map_err(|e| e.to_string().into())
+}
+
+#[tauri::command]
+pub async fn stop_scan<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
+    app.phone().stop_scan().await.map_err(|e| e.to_string().into())
+}
+
+/// Android: the text of the QR code in a picture of the camera ([`crate::code`]).
+#[tauri::command(async)]
+pub fn read_code(width: usize, pixels: String) -> Option<String> {
+    crate::code::read(width, &pixels)
 }
 
 /// Whether a link may leave the app: a web or mail address, never a file or another app's scheme.

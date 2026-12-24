@@ -6,6 +6,7 @@
 
 use khairan_protocol::CalendarEvent;
 use serde::{Deserialize, Serialize};
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Manager, Runtime};
 
@@ -38,6 +39,41 @@ pub struct PhoneCalendar {
     pub state: String,
     #[serde(default)]
     pub events: Vec<CalendarEvent>,
+}
+
+/// What names this phone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ThisDevice {
+    /// As the system calls it: the user's own name for it on Android, « iPhone » on an iPhone.
+    pub name: Option<String>,
+    /// Told to nobody: it tells a copy of the data on another phone.
+    pub machine: Option<String>,
+}
+
+/// Whether the system lets the app do something: `granted`, `denied`, `unknown` (never asked), or `none`: this phone has
+/// no camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Allowed {
+    Granted,
+    Denied,
+    Unknown,
+    None,
+}
+
+#[derive(Debug, Deserialize)]
+struct State {
+    state: Allowed,
+}
+
+/// Tells `then` what the native side sends, for as long as the app runs.
+fn channel<T: serde::de::DeserializeOwned>(then: impl Fn(T) + Send + Sync + 'static) -> Channel<serde_json::Value> {
+    Channel::new(move |sent| {
+        if let InvokeResponseBody::Json(json) = sent {
+            then(serde_json::from_str(&json)?);
+        }
+        Ok(())
+    })
 }
 
 /// The system could not do it, or there is no phone here.
@@ -138,6 +174,51 @@ impl<R: Runtime> Phone<R> {
         self.ask::<Saved>("saveFile", serde_json::json!({ "path": path })).await.map(|s| s.saved)
     }
 
+    pub async fn this_device(&self) -> Result<ThisDevice, Unavailable> {
+        self.ask("thisDevice", serde_json::json!({})).await
+    }
+
+    /// Tells `then`, whatever the page does, that the app leaves the screen (`false`) or is back (`true`). The system
+    /// leaves it a few seconds to say its last words, until [`Phone::slept`].
+    pub async fn watch_life(&self, then: impl Fn(bool) + Send + Sync + 'static) -> Result<(), Unavailable> {
+        #[derive(Deserialize)]
+        struct Life {
+            awake: bool,
+        }
+        self.tell("watchLife", serde_json::json!({ "channel": channel(move |life: Life| then(life.awake)) })).await
+    }
+
+    /// Nothing is left to do before the system freezes the app.
+    pub async fn slept(&self) -> Result<(), Unavailable> {
+        self.tell("slept", serde_json::json!({})).await
+    }
+
+    /// The screen does not go dark by itself meanwhile.
+    pub async fn keep_screen_on(&self, on: bool) -> Result<(), Unavailable> {
+        self.tell("keepScreenOn", serde_json::json!({ "on": on })).await
+    }
+
+    /// Whether the app may go to the other devices of the local network. `ask`: shows the system's question. Android
+    /// 17 and later; an iPhone asks by itself at the first connection, and never says what the answer was
+    /// ([`Allowed::Unknown`]).
+    pub async fn local_network(&self, ask: bool) -> Result<Allowed, Unavailable> {
+        self.ask::<State>("localNetwork", serde_json::json!({ "ask": ask })).await.map(|s| s.state)
+    }
+
+    /// iPhone: shows what the camera sees behind the page, which lets it through, and tells `seen` the text of each QR
+    /// code. Asks for the camera the first time.
+    pub async fn start_scan(&self, seen: impl Fn(String) + Send + Sync + 'static) -> Result<Allowed, Unavailable> {
+        #[derive(Deserialize)]
+        struct Seen {
+            text: String,
+        }
+        self.ask::<State>("startScan", serde_json::json!({ "channel": channel(move |s: Seen| seen(s.text)) })).await.map(|s| s.state)
+    }
+
+    pub async fn stop_scan(&self) -> Result<(), Unavailable> {
+        self.tell("stopScan", serde_json::json!({})).await
+    }
+
     /// Opens a web or mail address outside the app.
     pub async fn open_url(&self, url: &str) -> Result<(), Unavailable> {
         self.tell("openUrl", serde_json::json!({ "url": url })).await
@@ -190,6 +271,17 @@ mod tests {
         assert_eq!((c.state.as_str(), c.events[0].title.as_str(), c.events[0].all_day), ("granted", "Point Cygne", false));
         let refused: PhoneCalendar = serde_json::from_str(r#"{"state":"denied"}"#).unwrap();
         assert!(refused.events.is_empty());
+    }
+
+    #[test]
+    fn what_the_native_side_sends_is_read() {
+        let device: ThisDevice = serde_json::from_str(r#"{"name":"Pixel de Camille"}"#).unwrap();
+        assert_eq!(device, ThisDevice { name: Some("Pixel de Camille".into()), machine: None });
+        for (word, allowed) in
+            [("granted", Allowed::Granted), ("denied", Allowed::Denied), ("unknown", Allowed::Unknown), ("none", Allowed::None)]
+        {
+            assert_eq!(serde_json::from_str::<State>(&format!(r#"{{"state":"{word}"}}"#)).unwrap().state, allowed);
+        }
     }
 
     #[test]

@@ -412,7 +412,8 @@ impl Service {
             port: None,
             addresses: Vec::new(),
         };
-        let e = match direct::join(&identity, code, &me) {
+        let is_first = inner.db.device_sync_state()?.is_none();
+        let e = match self.answered(is_first, || direct::join(&identity, code, &me)) {
             Ok(joined) => {
                 tracing::info!("device sync: {} let this computer in, by {}", joined.host.id, joined.via.as_str());
                 let direct::Joined { group, host, .. } = joined;

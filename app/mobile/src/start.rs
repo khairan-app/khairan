@@ -9,7 +9,11 @@ use khairan_core::db::Db;
 use khairan_core::paths;
 use khairan_phone::PhoneExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
+
+/// How long the user may take to answer the iPhone's question on the local network.
+const LOCAL_NETWORK_QUESTION: Duration = Duration::from_secs(20);
 
 pub(crate) fn run() {
     let app = tauri::Builder::default()
@@ -29,6 +33,11 @@ pub(crate) fn run() {
             commands::open_attached_file,
             commands::share_attached_file,
             commands::save_attached_file,
+            commands::keep_screen_on,
+            commands::local_network,
+            commands::start_scan,
+            commands::stop_scan,
+            commands::read_code,
             commands::open_url,
             commands::open_app_settings,
             commands::read_calendar,
@@ -72,9 +81,18 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     let core = Core::new(db, CoreOptions { device: DeviceKind::Phone, ..Default::default() }).context("chargement des réglages")?;
     #[cfg(feature = "demo")]
     crate::demo::fill(&core)?;
+    // Before the sync starts.
+    match tauri::async_runtime::block_on(app.phone().this_device()) {
+        Ok(this) => core.set_this_device(this.name.as_deref(), this.machine.as_deref()),
+        Err(e) => tracing::error!("this phone does not say what it is: {e}"),
+    }
+    if cfg!(target_os = "ios") {
+        core.device_sync_waits_for_an_answer(LOCAL_NETWORK_QUESTION);
+    }
     let background = core.clone();
     tauri::async_runtime::spawn(async move { background.start_background() });
     forward_events(app.clone(), &core);
+    crate::life::follow(app, &core);
     Ok(core)
 }
 

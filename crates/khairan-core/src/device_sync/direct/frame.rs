@@ -179,11 +179,16 @@ pub(in crate::device_sync) mod sent {
     }
 }
 
+#[cfg(not(test))]
+mod sent {
+    /// Kept by the tests alone.
+    pub(super) const fn add(_: &[u8]) {}
+}
+
 /// `message` as a frame; `None` when its payload would be of more than `max` bytes, once inflated.
 pub(super) fn pack(message: &Message, max: usize) -> Result<Option<Vec<u8>>> {
     let mut json = vec![0; HEAD];
     serde_json::to_writer(&mut json, message)?;
-    #[cfg(test)]
     sent::add(&json);
     if json.len() - HEAD > max {
         return Ok(None);
@@ -212,7 +217,6 @@ pub(super) fn send_packed(to: &mut impl Write, frame: &[u8]) -> Result<()> {
 
 /// Sends the content of an attachment, [`MAX_FRAME`] bytes at most.
 pub(super) fn send_content(to: &mut impl Write, content: &[u8]) -> Result<()> {
-    #[cfg(test)]
     sent::add(content);
     let [a, b, c, d] = u32::try_from(content.len())?.to_be_bytes();
     to.write_all(&[a, b, c, d, CONTENT])?;

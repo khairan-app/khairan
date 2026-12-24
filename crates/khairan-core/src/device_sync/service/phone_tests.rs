@@ -97,6 +97,32 @@ fn going_to_sleep_does_not_wait_for_a_computer_that_is_not_there() {
 }
 
 #[test]
+fn the_first_link_waits_for_the_user_to_answer_the_system() {
+    let phone = Computer::phone();
+    let service = &phone.core.inner.device_sync;
+    // Refused by the system twice, then allowed.
+    let tried = |is_first| {
+        let mut times = 0;
+        let got = service.answered(is_first, || {
+            times += 1;
+            if times < 3 { Err(DirectError::Unreachable.into()) } else { Ok(()) }
+        });
+        (times, got.is_ok())
+    };
+    assert_eq!(tried(true), (1, false), "a system that asks nothing");
+    phone.core.device_sync_waits_for_an_answer(LONG);
+    assert_eq!(tried(true), (3, true));
+    assert_eq!(tried(false), (1, false), "answered long ago");
+    // Another refusal is said at once.
+    let mut times = 0;
+    let gone = service.answered(true, || -> anyhow::Result<()> {
+        times += 1;
+        Err(DirectError::CodeGone.into())
+    });
+    assert_eq!((times, DirectError::find(&gone.unwrap_err())), (1, Some(DirectError::CodeGone)));
+}
+
+#[test]
 fn a_phone_taken_up_again_at_once_goes_on() {
     let (computer, phone) = linked();
     let asleep = {

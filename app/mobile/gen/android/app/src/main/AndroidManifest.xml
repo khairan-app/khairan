@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 and later: to reach the user's computers. Asked when they link one. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- To read the code a computer shows. Asked when they link one, or when they take the photo of a note: an app that
+         declares it needs it for that too. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
-    <!-- To find the camera's app, which takes the photo of a note: no permission of the camera is asked. -->
+    <!-- To find the camera's app, which takes the photo of a note. -->
     <queries>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />

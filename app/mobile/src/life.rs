@@ -1,0 +1,102 @@
+//! The app leaves the screen, and comes back: the system says so to the native side, whatever the page does. The core
+//! says its last words and closes its connections before the system freezes the app, and listens again on the way back.
+
+use std::sync::{Mutex, PoisonError};
+#[cfg(mobile)]
+use {
+    crate::started::Started,
+    khairan_core::core::Core,
+    khairan_phone::PhoneExt,
+    std::{sync::Arc, time::Duration},
+    tauri::{AppHandle, Manager},
+};
+
+/// What the last words may take. An iPhone leaves the app half a minute; Android freezes one that nothing shows after
+/// about ten seconds.
+#[cfg(mobile)]
+const LAST_WORDS: Duration = if cfg!(target_os = "android") { Duration::from_secs(7) } else { Duration::from_secs(20) };
+
+/// Whether the app is on the screen, and how many times that changed.
+#[derive(Debug, Default)]
+struct Life(Mutex<(u64, bool)>);
+
+impl Life {
+    fn becomes(&self, awake: bool) -> u64 {
+        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *now = (now.0 + 1, awake);
+        now.0
+    }
+
+    /// Falls asleep for the change `turn`, on a thread of its own: the app may have come back before, or meanwhile.
+    fn falls_asleep(&self, turn: u64, sleep: impl FnOnce(), wake: impl FnOnce()) {
+        let now = || *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if now().0 != turn {
+            return;
+        }
+        sleep();
+        if now().1 {
+            wake();
+        }
+    }
+}
+
+/// Follows the app from here on, which is on the screen now.
+#[cfg(mobile)]
+pub(crate) fn follow(app: &AppHandle, core: &Core) {
+    core.device_sync_wake();
+    let life = Arc::new(Life::default());
+    let handle = app.clone();
+    let changed = move |awake: bool| {
+        let turn = life.becomes(awake);
+        let (life, app) = (life.clone(), handle.clone());
+        tauri::async_runtime::spawn(async move {
+            let Ok(core) = app.state::<Started>().core().await else { return };
+            if awake {
+                core.device_sync_wake();
+                return;
+            }
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                life.falls_asleep(turn, || core.device_sync_sleep(LAST_WORDS), || core.device_sync_wake());
+            })
+            .await;
+            let _ = app.phone().slept().await;
+        });
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = app.phone().watch_life(changed).await {
+            tracing::error!("the app does not hear when it leaves the screen: {e}");
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn an_app_that_comes_back_at_once_is_not_left_asleep() {
+        let did = RefCell::new(vec![]);
+        let act = |what: &'static str| did.borrow_mut().push(what);
+        let life = Life::default();
+        let turn = life.becomes(false);
+        life.falls_asleep(turn, || act("sleep"), || act("wake"));
+        assert_eq!(did.take(), ["sleep"]);
+
+        // Back before it started.
+        let turn = life.becomes(false);
+        life.becomes(true);
+        life.falls_asleep(turn, || act("sleep"), || act("wake"));
+        assert!(did.take().is_empty());
+
+        // Back while it was falling asleep: what woke it came too early.
+        let turn = life.becomes(false);
+        let back = || {
+            act("sleep");
+            life.becomes(true);
+        };
+        life.falls_asleep(turn, back, || act("wake"));
+        assert_eq!(did.take(), ["sleep", "wake"]);
+    }
+}

@@ -5,8 +5,10 @@
 use super::passes::Pass;
 use super::{Now, Service};
 use crate::core::{Core, DeviceKind, Inner};
+use crate::device_sync::direct::DirectError;
 use crate::device_sync::{direct, identity};
 use crate::i18n::tr;
+use anyhow::Result;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
@@ -15,6 +17,8 @@ use tokio::time::Instant;
 /// For the exchanges cut by the sleep to close their connections: the other devices hear at once that this one
 /// is gone, and do not wait for it.
 const CUT: Duration = Duration::from_secs(1);
+/// Between two tries while the system asks the user about the local network.
+const AGAIN: Duration = if cfg!(test) { Duration::from_millis(10) } else { Duration::from_secs(2) };
 
 impl Core {
     /// What the system calls this phone, and what names it among all others, which only the app can ask of it.
@@ -27,6 +31,13 @@ impl Core {
         if let Some(name) = name.map(direct::short).filter(|name| !name.is_empty()) {
             self.inner.device_sync.is_called(name);
         }
+    }
+
+    /// The first time an iPhone goes to a device of the local network, its system asks the user whether it may, and
+    /// refuses everything until they answered. A computer that seems not to answer is then gone to again, for `most`
+    /// at most, as long as this phone was never linked.
+    pub fn device_sync_waits_for_an_answer(&self, most: Duration) {
+        *self.inner.device_sync.question.lock().unwrap_or_else(|e| e.into_inner()) = most;
     }
 
     /// The system is about to freeze the app: what was written last is told to the devices that answer, for `most`
@@ -61,6 +72,21 @@ impl Service {
         // The others are told of it.
         self.now().told = None;
         self.wake.notify_one();
+    }
+
+    /// What `go` gives, tried again while it says that nothing answers and the user may not have answered the system
+    /// ([`Core::device_sync_waits_for_an_answer`]).
+    pub(super) fn answered<T>(&self, is_first: bool, mut go: impl FnMut() -> Result<T>) -> Result<T> {
+        let most = *self.question.lock().unwrap_or_else(|e| e.into_inner());
+        let end = Instant::now() + if is_first { most } else { Duration::ZERO };
+        loop {
+            let got = go();
+            let refused = got.as_ref().is_err_and(|e| DirectError::find(e) == Some(DirectError::Unreachable));
+            if !refused || Instant::now() + AGAIN > end {
+                return got;
+            }
+            std::thread::sleep(AGAIN);
+        }
     }
 
     /// Whether nothing may be opened: the app is frozen, or about to be.

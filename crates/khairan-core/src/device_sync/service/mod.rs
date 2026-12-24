@@ -188,6 +188,8 @@ pub(crate) struct Service {
     gone: AtomicUsize,
     /// What the system calls this phone, as the app said.
     name: Mutex<Option<String>>,
+    /// How long the first connection of all is tried again: [`Core::device_sync_waits_for_an_answer`].
+    question: Mutex<Duration>,
     wake: Notify,
 }
 
@@ -218,6 +220,7 @@ impl Service {
             asleep: AtomicBool::new(false),
             gone: AtomicUsize::new(0),
             name: Mutex::default(),
+            question: Mutex::default(),
             wake: Notify::new(),
         }
     }

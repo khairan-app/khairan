@@ -1340,8 +1340,8 @@ const ON_A_PHONE: &[(&str, &str, &str)] = &[
     ),
     (
         "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale.",
-        "L'ordinateur ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que ce téléphone est sur le même Wi-Fi ou sur Tailscale.",
-        "The computer does not answer. Check that it is turned on, that Khairan is open on it, and that this phone is on the same Wi-Fi or on Tailscale.",
+        "L'ordinateur ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, que ce téléphone est sur le même Wi-Fi ou sur Tailscale, et que Khairan a accès au réseau local dans les réglages du téléphone.",
+        "The computer does not answer. Check that it is turned on, that Khairan is open on it, that this phone is on the same Wi-Fi or on Tailscale, and that Khairan may reach the local network in the phone’s settings.",
     ),
     (
         "Cet ordinateur a été retiré du groupe depuis un autre appareil.",
