@@ -335,7 +335,7 @@ impl Shared {
 
     /// Why the device `id`, which the user took out of the group, is not answered.
     fn removed(&self, id: DeviceId) -> Refused {
-        let when = Want { k: Kind::Device, u: id.to_string(), p: vec!["removed".into()] };
+        let when = Want { k: Kind::Device, u: id.to_string(), all: false, p: vec!["removed".into()] };
         match self.engine.values(&[when], 1) {
             Ok(said) => said.into_iter().find(|o| !o.f.is_empty()).map_or(Refused::Unknown, |o| Refused::Removed { last: Box::new(o) }),
             Err(e) => {

@@ -291,7 +291,7 @@ export type DeviceSyncStatus = {
   /** The first link under way: objects done, out of `total`. */
   progress: { done: number; total: number } | null;
   /** Deleted on another device, too many to do the same here without asking (`deviceSyncAnswerDeletions`). */
-  held: { notes: number; meetings: number } | null;
+  held: { notes: number; meetings: number; projects: number; folders: number } | null;
   /** The code made last, until it is cancelled (`deviceSyncCancelCode`). */
   code: DeviceSyncCodeState | null;
   /** Stopped until this computer is linked again: its data was `copied` from another one, or another device `removed` it. */

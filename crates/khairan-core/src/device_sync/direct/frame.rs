@@ -379,7 +379,7 @@ mod tests {
         assert_eq!(refused(r#"{"why": "format", "format": 2}"#), Refused::Format { format: 2 });
         assert_eq!(refused(r#"{"why": "tired", "until": "Monday"}"#), Refused::Failed);
         assert_eq!(serde_json::to_string(&Refused::Unknown).unwrap(), r#"{"why":"unknown"}"#);
-        let last = Box::new(Object { k: Kind::Device, u: "0a1b2c3d".into(), d: None, f: Default::default() });
+        let last = Box::new(Object { k: Kind::Device, u: "0a1b2c3d".into(), all: false, d: None, f: Default::default() });
         assert_eq!(refused(r#"{"why": "removed", "last": {"k": "device", "u": "0a1b2c3d"}}"#), Refused::Removed { last });
     }
 
