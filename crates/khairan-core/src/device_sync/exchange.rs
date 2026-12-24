@@ -24,27 +24,32 @@ pub(crate) struct LeftOut(pub usize);
 
 impl fmt::Display for LeftOut {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "éléments reçus qui n'ont pas pu être enregistrés : {}", self.0)
+        write!(f, "Éléments reçus qui n'ont pas pu être enregistrés : {}", self.0)
     }
 }
 
 impl std::error::Error for LeftOut {}
 
+/// Whose objects are read, and by which way: each way has its own place in the numbering of the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Source {
+    /// The device itself, that answers.
+    Direct(DeviceId),
+    /// What it wrote in the online space.
+    Space(DeviceId),
+}
+
 /// What this device knows and holds, for the ways of exchanging. Every method reads or writes the
 /// database: none is called on an async thread.
 pub(crate) trait Engine: Send + Sync {
-    /// How far this device's own numbering goes.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the files of the online space say it, which comes next (#1180)"))]
-    fn place(&self) -> Result<Place>;
-
     /// `peer` says how far it read this device. Further than it was told, the database here is an older
     /// copy of what `peer` knew: everything is announced again, under another epoch.
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()>;
 
-    /// How far `peer` was read by this device.
-    fn read_so_far(&self, peer: DeviceId) -> Result<Option<Place>>;
+    /// How far a device was read by this one.
+    fn read_so_far(&self, from: Source) -> Result<Option<Place>>;
 
-    fn set_read(&self, peer: DeviceId, at: &Place) -> Result<()>;
+    fn set_read(&self, from: Source, at: &Place) -> Result<()>;
 
     /// The objects of this device changed after `since`, `limit` at most, for `peer`; all of them, from the
     /// first, when `since` is of another epoch.
@@ -93,6 +98,10 @@ pub(crate) trait Remote {
     fn changes(&mut self, since: Option<&Place>) -> Result<Page>;
     /// [`Engine::values`] of the other device.
     fn values(&mut self, wants: &[Want]) -> Result<Vec<Object>>;
+    /// Whether that may give something: a content that is known not to be there is not asked for.
+    fn may_have(&self, _sha256: &str) -> bool {
+        true
+    }
     /// [`Engine::file`] of the other device.
     fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>>;
 }
@@ -120,15 +129,29 @@ pub(crate) fn also_left_out(total: &mut usize, done: Result<()>) -> Result<()> {
     }
 }
 
-/// Reads everything `peer` has that this device lacks.
+/// Reads everything `from` has that this device lacks.
 ///
 /// # Errors
 ///
 /// [`LeftOut`] when all was read but some of it could not be saved: the next reading asks for that
 /// again.
-pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote, progress: &mut dyn FnMut(Progress)) -> Result<()> {
-    let mut at = engine.read_so_far(peer)?;
+pub(crate) fn pull(engine: &dyn Engine, from: Source, remote: &mut dyn Remote, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let mut done = Progress::default();
+    let mut left_out = 0;
+    also_left_out(&mut left_out, pull_objects(engine, from, remote, &mut done, progress))?;
+    also_left_out(&mut left_out, pull_files(engine, remote, &mut done, progress))?;
+    if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
+}
+
+/// The objects of [`pull`], added to what is `done`.
+pub(super) fn pull_objects(
+    engine: &dyn Engine,
+    from: Source,
+    remote: &mut dyn Remote,
+    done: &mut Progress,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    let mut at = engine.read_so_far(from)?;
     let (mut left_out, mut epochs) = (0, 0);
     loop {
         let page = remote.changes(at.as_ref())?;
@@ -141,31 +164,52 @@ pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote,
         if page.left > 0 && (!moved || epochs > 2) {
             bail!("la numérotation de l'autre appareil n'avance pas");
         }
-        let mut wants = engine.missing(&page)?;
-        while !wants.is_empty() {
-            let objects = remote.values(&wants)?;
-            if objects.is_empty() || objects.len() > wants.len() {
-                bail!("{} objets reçus pour {} demandés", objects.len(), wants.len());
-            }
-            if objects.iter().zip(&wants).any(|(o, w)| (o.k, &o.u) != (w.k, &w.u)) {
-                bail!("un objet qui n'était pas demandé a été reçu");
-            }
-            also_left_out(&mut left_out, engine.apply(&objects))?;
-            wants.drain(..objects.len());
+        also_left_out(&mut left_out, take(engine, &page, remote))?;
+        let is_last = page.left == 0;
+        if is_last {
+            also_left_out(&mut left_out, engine.finish())?;
         }
-        // The next reading starts again from the page where something was left out.
+        // The next reading starts again from the page where something was left out. The last one is read once what
+        // was deleted is done: nothing else would say that it was not.
         if left_out == 0 {
-            engine.set_read(peer, &next)?;
+            engine.set_read(from, &next)?;
         }
         at = Some(next);
         done.done += count(page.objects.len());
         done.total = done.done + page.left;
-        progress(done);
-        if page.left == 0 {
-            break;
+        progress(*done);
+        if is_last {
+            return if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) };
         }
     }
-    also_left_out(&mut left_out, engine.finish())?;
+}
+
+/// Asks `remote` for what this device lacks of what `page` announces, and writes it.
+pub(super) fn take(engine: &dyn Engine, page: &Page, remote: &mut dyn Remote) -> Result<()> {
+    let mut left_out = 0;
+    let mut wants = engine.missing(page)?;
+    while !wants.is_empty() {
+        let objects = remote.values(&wants)?;
+        if objects.is_empty() || objects.len() > wants.len() {
+            bail!("{} objets reçus pour {} demandés", objects.len(), wants.len());
+        }
+        if objects.iter().zip(&wants).any(|(o, w)| (o.k, &o.u) != (w.k, &w.u)) {
+            bail!("un objet qui n'était pas demandé a été reçu");
+        }
+        also_left_out(&mut left_out, engine.apply(&objects))?;
+        wants.drain(..objects.len());
+    }
+    if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
+}
+
+/// The attachments of [`pull`]: those that are missing here, whatever named them.
+pub(super) fn pull_files(
+    engine: &dyn Engine,
+    remote: &mut dyn Remote,
+    done: &mut Progress,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    let mut left_out = 0;
     // Those the other device does not have either stay wanted: another one may.
     let mut asked: HashSet<String> = HashSet::new();
     loop {
@@ -174,14 +218,15 @@ pub(crate) fn pull(engine: &dyn Engine, peer: DeviceId, remote: &mut dyn Remote,
         if files.is_empty() {
             return if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) };
         }
+        asked.extend(files.iter().map(|f| f.sha256.clone()));
+        files.retain(|f| remote.may_have(&f.sha256));
         done.total += count(files.len());
         for f in files {
             if let Some(content) = remote.file(&f.sha256)? {
                 also_left_out(&mut left_out, engine.store_file(&f.sha256, &content))?;
             }
-            asked.insert(f.sha256);
             done.done += 1;
-            progress(done);
+            progress(*done);
         }
     }
 }
@@ -195,7 +240,7 @@ mod tests {
 
     fn read(from: &Memory, to: &Memory) -> Vec<Progress> {
         let mut seen = Vec::new();
-        pull(to, from.id(), &mut Direct(from, to.id()), &mut |p| seen.push(p)).unwrap();
+        pull(to, Source::Direct(from.id()), &mut Direct(from, to.id()), &mut |p| seen.push(p)).unwrap();
         seen
     }
 
@@ -237,7 +282,7 @@ mod tests {
                 self.0.file(sha256)
             }
         }
-        pull(&b, a.id(), &mut Cut(Direct(&a, b.id()), 3), &mut |_| {}).unwrap_err();
+        pull(&b, Source::Direct(a.id()), &mut Cut(Direct(&a, b.id()), 3), &mut |_| {}).unwrap_err();
         assert_eq!(b.count(), 1_000);
         assert_eq!(read(&a, &b), [Progress { done: 200, total: 200 }]);
         assert_eq!(b.count(), 1_200);
@@ -251,11 +296,11 @@ mod tests {
         }
         b.refuse(Some("n700"));
         for _ in 0..2 {
-            let e = pull(&b, a.id(), &mut Direct(&a, b.id()), &mut |_| {}).unwrap_err();
+            let e = pull(&b, Source::Direct(a.id()), &mut Direct(&a, b.id()), &mut |_| {}).unwrap_err();
             assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
             assert_eq!(b.count(), 1_199);
             // The page before it is not read again.
-            assert_eq!(b.read_so_far(a.id()).unwrap().unwrap().next, 500);
+            assert_eq!(b.read_so_far(Source::Direct(a.id())).unwrap().unwrap().next, 500);
         }
         b.refuse(None);
         assert_eq!(read(&a, &b).last(), Some(&Progress { done: 700, total: 700 }));
@@ -280,7 +325,7 @@ mod tests {
         let (a, b) = (Memory::new(1), Memory::new(2));
         let shas = ["one", "two", "three"].map(|name| a.attach("n1", &format!("files/{name}"), name.as_bytes()));
         for sha in &shas {
-            let e = pull(&b, a.id(), &mut Wrong(Direct(&a, b.id()), sha.clone()), &mut |_| {}).unwrap_err();
+            let e = pull(&b, Source::Direct(a.id()), &mut Wrong(Direct(&a, b.id()), sha.clone()), &mut |_| {}).unwrap_err();
             assert_eq!(e.downcast_ref::<LeftOut>(), Some(&LeftOut(1)));
             assert_eq!(b.wanted_files(10).unwrap().iter().map(|f| &f.sha256).collect::<Vec<_>>(), [sha]);
             for sha in &shas {
@@ -288,7 +333,7 @@ mod tests {
             }
         }
         // Read to its end all the same: nothing but the attachments is asked for again.
-        assert_eq!(b.read_so_far(a.id()).unwrap(), Some(a.place().unwrap()));
+        assert_eq!(b.read_so_far(Source::Direct(a.id())).unwrap(), Some(a.place()));
         assert_eq!(read(&a, &b).last().map(|p| p.done), Some(3));
         assert!(b.wanted_files(10).unwrap().is_empty());
     }
@@ -324,7 +369,7 @@ mod tests {
                 Ok(None)
             }
         }
-        pull(&Memory::new(1), DeviceId::random(), &mut Renumbered(0), &mut |_| {}).unwrap_err();
+        pull(&Memory::new(1), Source::Direct(DeviceId::random()), &mut Renumbered(0), &mut |_| {}).unwrap_err();
     }
 
     #[test]
@@ -334,20 +379,20 @@ mod tests {
         let older = a.copy();
         a.write(Kind::Note, "n2", "title", json!("Hublot"));
         read(&a, &b);
-        older.met(b.id(), b.read_so_far(a.id()).unwrap().as_ref()).unwrap();
-        assert_ne!(older.place().unwrap().epoch, a.place().unwrap().epoch);
+        older.met(b.id(), b.read_so_far(Source::Direct(a.id())).unwrap().as_ref()).unwrap();
+        assert_ne!(older.place().epoch, a.place().epoch);
         older.write(Kind::Note, "n3", "title", json!("Brindille"));
         read(&older, &b);
         assert_eq!(b.count(), 3);
         // Read as far as it was told, or less: nothing changes.
         read(&b, &a);
-        let epoch = b.place().unwrap().epoch;
-        b.met(a.id(), Some(&b.place().unwrap())).unwrap();
+        let epoch = b.place().epoch;
+        b.met(a.id(), Some(&b.place())).unwrap();
         b.met(a.id(), None).unwrap();
-        assert_eq!(b.place().unwrap().epoch, epoch);
+        assert_eq!(b.place().epoch, epoch);
         // Not further than its numbering goes, but than this device ever heard: the numbers of the copy went on
         // with something else.
-        b.met(DeviceId::random(), Some(&b.place().unwrap())).unwrap();
-        assert_ne!(b.place().unwrap().epoch, epoch);
+        b.met(DeviceId::random(), Some(&b.place())).unwrap();
+        assert_ne!(b.place().epoch, epoch);
     }
 }

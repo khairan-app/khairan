@@ -12,6 +12,7 @@
 //! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here;
 //! - [`joining`]: the first time the group is read;
 //! - [`copies`]: a database put back to an older copy;
+//! - [`space`]: what the online space asks;
 //! - [`group`]: the devices of the group, for what connects them.
 
 mod apply;
@@ -31,6 +32,7 @@ mod objects;
 mod projects;
 mod reading;
 mod snapshot;
+pub(crate) mod space;
 mod tracking;
 mod waits;
 
@@ -45,7 +47,7 @@ mod deletions_tests;
 #[cfg(test)]
 mod documents_tests;
 #[cfg(test)]
-mod files_tests;
+pub(crate) mod files_tests;
 #[cfg(test)]
 mod group_tests;
 #[cfg(test)]
@@ -57,19 +59,20 @@ mod links_tests;
 #[cfg(test)]
 mod locks_tests;
 #[cfg(test)]
-mod perf_tests;
+pub(crate) mod perf_tests;
 #[cfg(test)]
 mod places_tests;
 #[cfg(test)]
-mod random_tests;
+pub(crate) mod random_tests;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 mod tracking_tests;
 #[cfg(test)]
-mod world;
+pub(crate) mod world;
 
 pub(crate) use apply::{Applied, SLICE};
+pub(crate) use copies::OwnFiles;
 pub(super) use copies::mark_copy;
 
 use super::Db;
@@ -90,6 +93,10 @@ const LONG: Duration = Duration::from_millis(10);
 /// Long enough for a thread that waits for the database to wake up and take it.
 const BREATH: Duration = Duration::from_millis(2);
 
+/// What is only true of the group this device is in.
+const OF_THE_GROUP: [&str; 8] =
+    ["sync_state", "sync_dirty", "sync_waits", "sync_devices", "sync_peers", "sync_space_own", "sync_space_read", "sync_space_unnamed"];
+
 /// The sync was turned off while something was exchanged.
 pub(crate) const OFF: &str = "la synchronisation est arrêtée";
 
@@ -106,6 +113,8 @@ pub(crate) struct NewSync<'a> {
     pub joining: bool,
     /// The device that showed the code, when this one joins its group.
     pub host: Option<group::Described<'a>>,
+    /// It joins by the online space: the number of the last file the host wrote there, that is to be read first.
+    pub host_file: Option<u64>,
 }
 
 /// The sync, as it is on.
@@ -141,6 +150,7 @@ pub(super) fn note_name(t: &Connection, id: i64) -> rusqlite::Result<Option<Stri
 fn read_again(c: &Connection) -> rusqlite::Result<()> {
     if c.execute("UPDATE sync_state SET level=?1 WHERE level < ?1", [FORMAT_LEVEL])? > 0 {
         c.execute("UPDATE sync_peers SET epoch='', next=0", [])?;
+        c.execute("UPDATE sync_space_read SET epoch='', next=0", [])?;
     }
     Ok(())
 }
@@ -148,7 +158,7 @@ fn read_again(c: &Connection) -> rusqlite::Result<()> {
 /// Everything is about to be deleted: no change is followed any more, and nothing is remembered.
 pub(super) fn forget(c: &Connection) -> rusqlite::Result<()> {
     tracking::stop(c)?;
-    for table in ["sync_state", "sync_objects", "sync_items", "sync_dirty", "sync_waits", "sync_devices", "sync_peers"] {
+    for table in ["sync_objects", "sync_items"].iter().chain(&OF_THE_GROUP) {
         c.execute(&format!("DELETE FROM {table}"), [])?;
     }
     Ok(())
@@ -158,9 +168,11 @@ pub(super) fn forget(c: &Connection) -> rusqlite::Result<()> {
 /// do the names of what is gone, that texts still hold.
 fn leave(c: &Connection) -> rusqlite::Result<()> {
     tracking::stop(c)?;
+    for table in OF_THE_GROUP {
+        c.execute(&format!("DELETE FROM {table}"), [])?;
+    }
     c.execute_batch(
-        "DELETE FROM sync_state; DELETE FROM sync_dirty; DELETE FROM sync_waits; DELETE FROM sync_devices; DELETE FROM sync_peers;
-         DELETE FROM sync_objects WHERE here = 1 OR local_id IS NULL;
+        "DELETE FROM sync_objects WHERE here = 1 OR local_id IS NULL;
          UPDATE sync_objects SET state = '{}', seq = 0, gone = 0, dying = 0, pending = 0;",
     )
 }
@@ -190,6 +202,7 @@ impl Db {
             // Before the changes are followed: it is for the host itself to say what it is.
             if let Some(host) = &new.host {
                 group::insert(t, host)?;
+                new.host_file.map(|file| space::wait_for(t, host.id, file)).transpose()?;
             }
             tracking::start(t)?;
             t.execute(
