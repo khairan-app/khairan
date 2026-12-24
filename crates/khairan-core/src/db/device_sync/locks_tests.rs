@@ -92,6 +92,33 @@ fn a_text_written_just_before_the_lock_survives_a_deletion_that_never_saw_it() {
 }
 
 #[test]
+fn a_text_nobody_had_read_when_the_lock_came_stays_here_like_one_typed_under_it() {
+    let (a, b) = pair();
+    let n = note(&a, "Budget", "Public");
+    sync(&a, &b);
+    let m = b.same(&a, Kind::Note, n);
+    write(&b, m, "Tapé en clair, lu par personne");
+    capture(&b);
+    lock(&b, m, true);
+    sync(&a, &b);
+    // Made public there: its user has not seen what else there is.
+    lock(&a, n, false);
+    sync(&a, &b);
+    assert_eq!((is_secret(&b, m), text_of(&a, n).1.as_str()), (true, "Public"));
+    lock(&b, m, false);
+    sync(&a, &b);
+    assert_eq!(text_of(&a, n).1, "Tapé en clair, lu par personne");
+    assert_eq!(a.all(), b.all());
+
+    // Read before the lock, there is nothing else.
+    lock(&b, m, true);
+    sync(&a, &b);
+    lock(&a, n, false);
+    sync(&a, &b);
+    assert_eq!((is_secret(&a, n), is_secret(&b, m)), (false, false));
+}
+
+#[test]
 fn a_folder_held_back_by_a_lock_is_told_once_it_is_off() {
     let (a, b) = pair();
     let p = project(&a, "Cygne", "Public");

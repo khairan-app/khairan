@@ -3,7 +3,7 @@
 
 use super::apply::{Applied, Work};
 use super::capture::capture;
-use super::notes::body_of;
+use super::notes::{self, body_of};
 use super::objects::{Counters, Mode};
 use super::{OFF, files, ids, waits};
 use crate::db::Db;
@@ -110,11 +110,11 @@ impl Db {
             let dying = self.sync_named("dying = 1")?;
             self.sync_each(&dying, lang, done, |w, (kind, uid)| {
                 let mut met = w.meet(*kind, uid, None)?;
-                if met.known.here && met.known.dying {
+                if let Some(id) = met.known.number().filter(|_| met.known.here && met.known.dying) {
                     let s = w.counters.stamp();
                     if met.known.state.is_dead() {
                         met.known.state.give_again(*kind, s);
-                    } else {
+                    } else if *kind == Kind::Note && notes::is_live(w.t, id)? {
                         met.known.state.set_here(*kind, [(TRASHED.to_string(), Digest::none())], s, false);
                     }
                     met.news = true;

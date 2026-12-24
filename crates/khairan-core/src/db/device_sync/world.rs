@@ -214,14 +214,18 @@ impl World {
         }
     }
 
-    /// The next computer is linked. What the others deleted meanwhile goes with what was written in it there
-    /// before.
+    /// The next computer is linked.
     pub(super) fn link(&mut self) {
         let at = self.devices.len();
         self.say(format!("{at} joins"));
         self.devices.push(Device::of(self.dbs[at].clone(), u32::try_from(at).unwrap() + 1, at > 0));
-        let gone = self.deleted.iter().flat_map(|(kind, uid)| goes_with(&self.devices[at], *kind, uid));
-        self.given_up.extend(gone);
+        self.give_up_with_what_is_deleted(at);
+    }
+
+    /// What the others deleted goes with what was written in it on the computer `at` before it had read them.
+    fn give_up_with_what_is_deleted(&mut self, at: usize) {
+        let Some(d) = self.devices.get(at) else { return };
+        self.given_up.extend(self.deleted.iter().flat_map(|(kind, uid)| goes_with(d, *kind, uid)));
     }
 
     /// The database of the computer `at` is put back to `copy`. What no other one had read is gone with the
@@ -349,6 +353,7 @@ impl World {
             );
             run(&self.dbs[at], &sql, &[&then, &just_now]);
         }
+        self.give_up_with_what_is_deleted(at);
     }
 }
 
@@ -431,11 +436,11 @@ impl<'a> Act<'a> {
         }
     }
 
-    /// The name of an object on every device, once the sync is on.
+    /// The name of an object on every device, when it has one: looking at it gives it none.
     fn uid(&self, kind: Kind, id: i64) -> Option<String> {
         let name = |c: &rusqlite::Connection| {
-            let on: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM sync_state)", [], |r| r.get(0))?;
-            if on { ids::uid_of(c, kind, &id.to_string()) } else { Ok(None) }
+            let known = objects::by_local(c, kind, &id.to_string()).unwrap();
+            known.map_or_else(|| ids::kept_name(c, kind, &id.to_string()), |k| Ok(Some(k.uid)))
         };
         self.d.with(name).unwrap()
     }

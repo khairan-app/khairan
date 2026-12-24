@@ -65,6 +65,29 @@ fn a_lot_of_deletions_waits_for_the_users_answer() {
 }
 
 #[test]
+fn a_note_of_the_trash_stays_there_when_the_user_keeps_what_was_deleted_elsewhere() {
+    let (a, b, here, _) = with_notes(30);
+    let f = a.create_memo_folder("Ateliers", None, None).unwrap();
+    let n = note_in(&a, "Brouillon", "Une ligne", None, Some(f));
+    sync(&a, &b);
+    ignore(b.trash_memo(b.same(&a, Kind::Note, n)).unwrap());
+    for &id in here[..25].iter().chain([&n]) {
+        erase(&a, id);
+    }
+    b.read(&a);
+    assert_eq!(b.sync_held().unwrap().map(|held| held.notes), Some(25));
+    // It is somewhere else since, which whoever deleted it had not seen.
+    ignore(b.delete_memo_folder(b.same(&a, Kind::Folder, f)).unwrap());
+    b.sync_answer(false, "fr", &mut |_| {}).unwrap();
+    assert!(unnoticed(&b).is_empty(), "{:?}", unnoticed(&b));
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!(titles(d).len(), 30);
+        assert_eq!(column(d, "SELECT title FROM memos WHERE deleted_at IS NOT NULL"), ["Brouillon"]);
+    }
+}
+
+#[test]
 fn a_note_written_elsewhere_survives_its_deletion() {
     let (a, b, here, there) = with_notes(2);
     write(&b, there[0], "Écrit entre-temps");
@@ -206,5 +229,53 @@ fn what_is_deleted_while_it_is_read_comes_back_whole_the_next_time() {
         assert_eq!(count(&a, "memos"), 0);
         a.read(&b);
         assert_eq!(text_of(&a, n), ("Budget".into(), "Écrit sur le second".into()));
+    }
+}
+
+/// Three devices that have the same note and the same project, with their ids on the first and on the last.
+fn three() -> (Device, Device, Device, [i64; 2], [i64; 2]) {
+    let (a, b) = pair();
+    let (n, p) = (note(&a, "Budget", "Une ligne"), project(&a, "Hublot", "Au départ"));
+    sync(&a, &b);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    sync(&b, &c);
+    let there = [c.same(&a, Kind::Note, n), c.same(&a, Kind::Project, p)];
+    (a, b, c, [n, p], there)
+}
+
+/// The texts of the notes, the contexts of the projects and their documents.
+fn all_texts(d: &Device) -> Vec<String> {
+    let mut all = column(d, "SELECT body FROM memo_bodies");
+    all.extend(column(d, "SELECT context FROM projects"));
+    all.extend(column(d, "SELECT text FROM project_files"));
+    all
+}
+
+#[test]
+fn a_text_the_deletion_never_saw_is_kept_when_a_later_one_takes_its_place() {
+    let (a, b, c, [n, p], [note_there, project_there]) = three();
+    write(&c, note_there, "Écrit sur le troisième");
+    c.update_project(project_there, "Hublot", Some("Contexte du troisième"), None, None).unwrap();
+    capture(&c);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    write(&a, n, "Écrit sur le premier");
+    a.update_project(p, "Hublot", Some("Contexte du premier"), None, None).unwrap();
+    b.read(&a);
+    erase(&a, n);
+    ignore(a.delete_project(p, false).unwrap());
+    // The deletion first, then the text it took with it, from a device that has not heard of it.
+    c.read(&a);
+    c.read(&b);
+    for _ in 0..2 {
+        sync(&a, &c);
+        sync(&b, &c);
+        sync(&a, &b);
+    }
+    for d in [&a, &b, &c] {
+        let all = all_texts(d);
+        assert!(all.iter().any(|text| text == "Écrit sur le troisième"), "{all:?}");
+        assert!(all.iter().any(|text| text == "Contexte du troisième"), "{all:?}");
+        assert_eq!((d.all(), d.shown()), (a.all(), a.all()));
     }
 }

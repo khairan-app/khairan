@@ -40,6 +40,8 @@ pub(super) struct Other {
     /// It was typed here under a lock, or its title was: what holds it stays confidential, whatever the
     /// others say of the lock.
     pub private: bool,
+    /// Whoever deleted the object for good had seen it.
+    deleted: bool,
 }
 
 impl Other {
@@ -56,6 +58,7 @@ impl Other {
             title: said("title"),
             written: said("updated"),
             private,
+            deleted: lost.deleted,
         })
     }
 
@@ -64,6 +67,18 @@ impl Other {
     pub(super) fn is_replaced_in(&self, kind: Kind) -> bool {
         kind == Kind::Note && (self.side, self.why) == (Side::Mine, Why::Before)
     }
+}
+
+/// Keeps the texts of `known`, about to be deleted, that whoever deleted it had never seen: a note in a copy
+/// next to it, a project in one of its documents, which brings it back. Whether there were some.
+pub(super) fn keep_unseen(w: &mut Work<'_>, known: &Known, lost: Vec<Other>) -> Result<bool> {
+    let mut some = false;
+    for other in lost.into_iter().filter(|other| !other.deleted) {
+        // Its history goes with the note.
+        keep(w, known, &Other { why: Why::Conflict, ..other })?;
+        some = true;
+    }
+    Ok(some)
 }
 
 /// Keeps `other`, a text of `known`, which has just been written.

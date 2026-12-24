@@ -66,6 +66,8 @@ CREATE TABLE sync_state (
   -- The writer before it: what was written here before `since` (milliseconds) is its own.
   former TEXT,
   since INTEGER NOT NULL DEFAULT 0,
+  -- When another device was last told all there was to tell, in milliseconds.
+  told_at INTEGER NOT NULL DEFAULT 0,
   -- The file the database was in when it was last opened: in another one, it is a copy.
   file TEXT NOT NULL DEFAULT ''
 );
@@ -118,6 +120,8 @@ CREATE TABLE sync_dirty (
   before INTEGER NOT NULL DEFAULT 0,
   -- When it was last written, in milliseconds. 0: nobody knows.
   at INTEGER NOT NULL DEFAULT 0,
+  -- When it was made, in milliseconds: its name comes from it. 0: before the sync was turned on.
+  made INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (kind, id)
 ) WITHOUT ROWID;
 

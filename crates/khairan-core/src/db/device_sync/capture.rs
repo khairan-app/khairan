@@ -104,6 +104,9 @@ pub(super) enum Since {
 /// Takes the row `id` of the object, as the tables hold it (`now`), into what is known. Whether there
 /// is something to tell.
 pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now: &Snapshot, since: Since) -> bool {
+    if now.locked {
+        known.state.keep_back(|s| counters.is_untold(s));
+    }
     let (mut stamp, over) = (None, known.state.latest_clock());
     let news = known.state.notice(known.kind, &now.reading(), |path| match since {
         Since::Written(at) => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
@@ -125,8 +128,10 @@ pub(super) fn written_here(t: &Connection, kind: Kind, id: &str, uid: &str) -> r
 
 /// Reads the object `id` and takes in what differs from what is known of it.
 pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &str) -> Result<()> {
+    // Its name comes from what was noted of it.
+    let uid = ids::uid_of(t, kind, id)?;
     let mark = unmark(t, kind, id)?.unwrap_or_default();
-    let Some(uid) = ids::uid_of(t, kind, id)? else { return Ok(()) };
+    let Some(uid) = uid else { return Ok(()) };
     let Some(now) = written_here(t, kind, id, &uid)? else { return Ok(()) };
     let mut known = match objects::by_uid(t, kind, &uid)? {
         Some(known) => known,
@@ -152,11 +157,13 @@ pub(super) struct Mark {
     pub before: bool,
     /// When it was last written, in milliseconds; 0: nobody knows.
     pub at: i64,
+    /// It was made since the sync was turned on.
+    pub made: bool,
 }
 
 /// The object `id` is read: only what is written from now on counts. What was noted, when it had been written.
 pub(super) fn unmark(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<Mark>> {
-    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2 RETURNING before, at")?
-        .query_row([kind.as_str(), id], |r| Ok(Mark { before: r.get(0)?, at: r.get(1)? }))
+    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2 RETURNING before, at, made > 0")?
+        .query_row([kind.as_str(), id], |r| Ok(Mark { before: r.get(0)?, at: r.get(1)?, made: r.get(2)? }))
         .optional()
 }
