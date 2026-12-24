@@ -1021,7 +1021,7 @@ had a 30-day trash since D-018.
 
 ## D-023 — A person's own devices may exchange their notes and meetings
 
-- **Date**: 2026-12-23
+- **Date**: 2026-12-23; what concerns the phone app (points 4, 6 and 10), 2026-12-24
 - **Status**: accepted
 - **Replaces**: in rule 3 of `AGENTS.md`, "Only text is sent, and only to the agent the user picked";
   in rule 2, the reading that forbids the app itself to send anything but to a company server
@@ -1038,6 +1038,11 @@ pouvoir utiliser tailscale », then « développe toute la partie synchronisatio
 ordinateur » (2026-12-23). The folder of Markdown files (#1245) covers the notes only, in clear text.
 Rules 2 and 3 were written for a single computer: read strictly, they forbid what is asked.
 
+The drawings of the phone app raised three questions, answered on 2026-12-24. May the sound go from the
+phone to the computer, encrypted, while it is recorded? « Non ». May the phone ask the computer to put a
+question to the AI? « Oui ». What becomes of a confidential recording made on the phone? « Pas
+transféré ».
+
 ### Decision
 
 1. Khairan may exchange a user's projects, note folders, notes and finished meetings **between
@@ -1048,19 +1053,24 @@ Rules 2 and 3 were written for a single computer: read strictly, they forbid wha
    has, where Khairan writes **encrypted files only**. The folder of Markdown files stays as it is, and
    Khairan still never runs git.
 3. No account, no server of the project, nothing to pay, no telemetry. The project receives nothing.
-4. What never leaves the computer, whatever the way: audio, kept or not, and the sound or video files
-   attached to a note; the content of a confidential note, meeting or project; asides and echoes; the
-   private lines of the notepad; a meeting that is not finished.
+4. What never leaves the computer, or the phone, whatever the way, not even for another device of the
+   same user: audio, kept or not, and the sound or video files attached to a note; the content of a
+   confidential note, meeting or project; asides and echoes; the private lines of the notepad; a meeting
+   that is not finished, but for the question of point 10.
 5. The direct link is encrypted and each device proves its key to the other. Only a device linked with a
    code gets an answer; a code is good for ten minutes, once. A device can be removed; it keeps what it
    has already received, and the interface says so.
 6. What a linked device sends is written without a question for each thing: it is the user's own data. It
-   starts **no AI call, no notification and no export**.
+   starts **no AI call, no notification and no export**; the question of point 10 is the only exception.
 7. Nothing the user wrote is lost without their word: of two texts written at the same time, both are
    kept, and many deletions at once are asked about first.
 8. What a user locks as confidential on a device is locked on the others. What was typed there under
    the lock is only ever made public on that device.
 9. The agent still only reads, and the company server (D-009) is unchanged.
+10. In the phone app, the user may put a question to the AI, during a meeting or after it: a linked
+    computer runs it, on the user's action each time, as if it had been asked there (its agent, its
+    connectors, its rules), and sends the answer back. The question carries text only, and none is sent
+    about something confidential.
 
 ### Consequences
 
@@ -1070,11 +1080,14 @@ Rules 2 and 3 were written for a single computer: read strictly, they forbid wha
   the app does, until the pull request that lets the user turn it on.
 - Points 4 to 8 each have a test. The direct link opens a port on the computer once turned on: it needs
   its own section in `SECURITY.md` before a release.
+- The phone app is not built yet: nothing of point 10 exists. It has to turn its recordings into text
+  itself, since their sound stays there; #1036 left that to the computer.
 - For the release notes: without a linked device, nothing changes.
 
 ### Related
 
-#1180 (phone app), #1245 (notes kept in a folder), D-009. Decided by the maintainer.
+#1180 (phone app), #1036 (recording away from the computer), #1245 (notes kept in a folder), D-009.
+Decided by the maintainer.
 
 ---
 
