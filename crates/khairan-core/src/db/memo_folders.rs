@@ -156,8 +156,12 @@ fn insert(t: &Connection, parent: Option<i64>, project: Option<i64>, name: &str)
             "SELECT coalesce(max(position) + 1, 0) FROM memo_folders WHERE parent_id IS ?1 AND (?1 IS NOT NULL OR project_id IS ?2)",
         )?
         .query_row(rusqlite::params![parent, project], |r| r.get(0))?;
-    t.prepare_cached("INSERT INTO memo_folders (parent_id, project_id, name, position, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")?
-        .execute(rusqlite::params![parent, project, name, position, now_iso()])?;
+    // As private as the one it is in.
+    t.prepare_cached(
+        "INSERT INTO memo_folders (parent_id, project_id, name, position, created_at, private) \
+         VALUES (?1, ?2, ?3, ?4, ?5, coalesce((SELECT private FROM memo_folders WHERE id=?1), 0))",
+    )?
+    .execute(rusqlite::params![parent, project, name, position, now_iso()])?;
     Ok(t.last_insert_rowid())
 }
 

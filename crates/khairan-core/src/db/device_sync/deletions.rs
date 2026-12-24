@@ -76,6 +76,7 @@ impl Db {
         also_left_out(&mut left_out, self.sync_each(&late, lang, done, |w, wait| w.write_again(wait)))?;
         let waiting = self.sync_named("pending = 1 AND dying = 0 AND kind <> 'meeting'")?;
         let tried = self.sync_each(&waiting, lang, done, |w, (kind, uid)| {
+            w.all_read = true;
             if files::waits_for_contents_alone(w.t, *kind, uid)? { Ok(()) } else { w.retry(*kind, uid) }
         });
         also_left_out(&mut left_out, tried)?;

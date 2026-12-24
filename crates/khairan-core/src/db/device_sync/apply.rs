@@ -154,6 +154,8 @@ pub(super) struct Work<'t> {
     pub out: Applied,
     /// The content of an attachment that has just been stored.
     pub content: Option<Content>,
+    /// All that another device has was read: what is still missing is not about to come.
+    pub all_read: bool,
     again: Again,
     /// How many objects could not be written.
     failed: usize,
@@ -235,7 +237,7 @@ impl Db {
         let (r, out, failed, again) = self
             .with_sync(|t, counters| {
                 let until = Instant::now() + SLICE;
-                let mut w = Work { t, counters, lang, out: Applied::default(), content: None, again, failed: 0 };
+                let mut w = Work { t, counters, lang, out: Applied::default(), content: None, all_read: false, again, failed: 0 };
                 let r = f(&mut w)?;
                 w.wake(until)?;
                 Ok((r, w.out, w.failed, w.again))

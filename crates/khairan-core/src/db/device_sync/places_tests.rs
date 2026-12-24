@@ -100,6 +100,26 @@ fn folders_moved_into_each_other_come_to_a_device_that_has_neither() {
 }
 
 #[test]
+fn a_folder_in_something_the_other_devices_do_not_have_is_at_the_root_until_it_comes() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let ateliers = a.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+    let mars = a.create_memo_folder("Mars", Some(ateliers), Some(p)).unwrap();
+    let n = note_in(&a, "Planning", "Une ligne", Some(p), Some(mars));
+    capture(&a);
+    // Cut before the project came: what is in it waits.
+    let all = [given(&a, Kind::Folder, mars), given(&a, Kind::Folder, ateliers), given(&a, Kind::Note, n)];
+    b.engine.apply(&all).unwrap();
+    assert_eq!(tree(&b), ["Planning < -"]);
+    // Another device is read to its end, and does not have it either.
+    b.engine.finish().unwrap();
+    assert_eq!(tree(&b), ["Ateliers < -", "Mars < Ateliers < -", "Planning < Mars < -"]);
+    sync(&a, &b);
+    agree(&[&a, &b]);
+    assert_eq!(tree(&b), ["Ateliers < Cygne", "Mars < Ateliers < Cygne", "Planning < Mars < Cygne"]);
+}
+
+#[test]
 fn what_was_put_in_a_folder_deleted_elsewhere_is_at_one_place_for_all() {
     let (a, b) = pair();
     let p = project(&a, "Cygne", "");

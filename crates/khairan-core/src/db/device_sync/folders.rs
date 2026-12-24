@@ -33,14 +33,16 @@ pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot
 }
 
 /// The user of this device wrote the note `id`, which may be told, or moved the folder `id`: the folders it is
-/// in are told too from now on, were they private. A folder without such a note opens nothing.
+/// in are told too from now on, were they private. A folder without such a note opens nothing, unless the
+/// others have it: they are to know where it is.
 pub(super) fn open_around(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<()> {
     let private = t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_folders WHERE private <> 0)")?.query_row([], |r| r.get(0))?;
     let start = match kind {
         Kind::Note if private => "SELECT folder_id FROM memos WHERE id=?1".to_string(),
         Kind::Folder if private => format!(
-            "SELECT f.parent_id FROM memo_folders f WHERE f.id=?1 AND EXISTS (SELECT 1 FROM memos m \
-             WHERE m.folder_id IN ({}) AND m.deleted_at IS NULL AND m.confidential = 0)",
+            "SELECT f.parent_id FROM memo_folders f WHERE f.id=?1 AND (EXISTS (SELECT 1 FROM memos m \
+             WHERE m.folder_id IN ({}) AND m.deleted_at IS NULL AND m.confidential = 0) OR EXISTS (SELECT 1 FROM sync_objects o \
+             WHERE o.kind = 'folder' AND o.local_id = CAST(f.id AS TEXT) AND o.here = 1 AND o.state <> '{{}}'))",
             subtree_sql(1)
         ),
         _ => return Ok(()),
@@ -165,6 +167,8 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
                 let (project, parent) = match spot {
                     Some(Spot::Missing) => match in_itself(t, &known.uid, place)? {
                         Some((root, _)) if root == known.uid => (None, None),
+                        // No device read so far has it: at the root until one does.
+                        _ if w.all_read => (None, None),
                         other => {
                             if let Some((_, inside)) = other {
                                 // Another one of them waited for this one, to be at the root.
