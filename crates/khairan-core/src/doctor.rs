@@ -2,6 +2,8 @@
 
 use crate::agents::ToolAccess;
 use crate::core::{AgentCall, Core, Inner};
+use crate::db::process_gone;
+use crate::live::{CAPTURE_KEY, CaptureRecord};
 use crate::model::Tier;
 use crate::policy::{Decision, ReadOnlyPolicy};
 use crate::settings::{Settings, TierChoices};
@@ -503,6 +505,108 @@ fn local_model_items(core: &Core) -> Vec<DoctorItem> {
     v
 }
 
+/// The "audio capture" row. A process with a helper of its own (the app, `khairan daemon
+/// --sidecar`) reads its live session; any other (the command line, `khairan serve`) reads what
+/// the running app recorded in the database (`docs/contracts.md` §1).
+fn capture_item(core: &Core, logs_fix: &str) -> DoctorItem {
+    const NAME: &str = "Capture audio";
+    let inner = &core.inner;
+    let live = core.live_state();
+    // `stopped`: no live session has started its helper here.
+    if inner.sidecar_spec.is_some() && live.sidecar != "stopped" {
+        return sidecar_state_item(&live.sidecar, live.last_error.as_deref(), logs_fix);
+    }
+    let (owner, record, last_helper) = match recorded_capture(&inner.db) {
+        Ok(read) => read,
+        Err(e) => return item(NAME, "warn", format!("état de la capture illisible : {e}"), None),
+    };
+    let helper = record.as_ref().and_then(|r| r.helper.as_deref()).or(last_helper.as_deref());
+    let running_it = record.as_ref().is_some_and(|r| r.helper.is_some() && r.state != "missing");
+    if !helper_on_disk(helper, running_it) {
+        return sidecar_state_item("missing", None, logs_fix);
+    }
+    match (owner, record) {
+        (None, _) => item(NAME, "ok", "Khairan n'est pas lancé : la capture démarre avec l'application", None),
+        (Some(_), Some(r)) if r.state == "none" => item(
+            NAME,
+            "ok",
+            "le Khairan lancé (khairan serve ou daemon) fonctionne sans capture audio : la capture démarre avec l'application",
+            None,
+        ),
+        (Some(_), Some(r)) => sidecar_state_item(&r.state, r.error.as_deref(), logs_fix),
+        (Some(_), None) => item(NAME, "warn", "état inconnu : le Khairan lancé ne l'indique pas", None),
+    }
+}
+
+/// What the database says of the capture: the process of the running app (the heartbeat's owner,
+/// `None` when none runs), its record if it still counts, and the helper last recorded, which
+/// tells where the app is even once it has quit.
+type RecordedCapture = (Option<String>, Option<CaptureRecord>, Option<String>);
+
+fn recorded_capture(db: &crate::Db) -> anyhow::Result<RecordedCapture> {
+    let owner = if db.app_is_running()? { db.get_runtime("app_heartbeat")?.map(|(pid, _)| pid) } else { None };
+    // A record of another shape, written by another version, is no record.
+    let record = db.get_runtime(CAPTURE_KEY)?.and_then(|(v, _)| serde_json::from_str::<CaptureRecord>(&v).ok());
+    let last_helper = record.as_ref().and_then(|r| r.helper.clone());
+    // What a process that is gone left says nothing of what runs now.
+    let record = record
+        .filter(|r| owner.as_ref().is_some_and(|o| *o == r.pid.to_string() || (r.state != "none" && !process_gone(&r.pid.to_string()))));
+    Ok((owner, record, last_helper))
+}
+
+/// The row of a helper in `state` (`LiveState.sidecar`), with its last error.
+fn sidecar_state_item(state: &str, error: Option<&str>, logs_fix: &str) -> DoctorItem {
+    const NAME: &str = "Capture audio";
+    match state {
+        "running" => item(NAME, "ok", "sidecar khairan-audio lancé", None),
+        "missing" => item(
+            NAME,
+            "error",
+            "sidecar khairan-audio introuvable",
+            Some(if cfg!(target_os = "macos") {
+                "Réinstaller Khairan (khairan-audio est embarqué dans Khairan.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
+            } else {
+                "Réinstaller Khairan (khairan-audio doit se trouver à côté de khairan-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
+            }),
+        ),
+        "starting" => item(NAME, "warn", "sidecar en cours de démarrage", None),
+        other => item(NAME, "error", format!("sidecar : {other} {}", error.unwrap_or_default()), Some(logs_fix)),
+    }
+}
+
+/// Whether the audio helper is where the app would run it from: the program the app recorded,
+/// or, with none recorded or the app not running (`running_it` false), `KHAIRAN_SIDECAR`, the
+/// folder of this program, the install folders and the `PATH`.
+fn helper_on_disk(recorded: Option<&str>, running_it: bool) -> bool {
+    let exists = |p: &str| std::path::Path::new(p).is_file() || crate::paths::resolve_program(p).is_ok();
+    if running_it && let Some(p) = recorded {
+        // A bare name was found in the app's `PATH`, which may not be this one.
+        return !std::path::Path::new(p).is_absolute() || exists(p);
+    }
+    if let Some(cmd) = crate::paths::env_var("SIDECAR") {
+        return cmd.split_whitespace().next().is_some_and(exists);
+    }
+    let name = crate::paths::exe_name("khairan-audio");
+    // Through a link (`~/.local/bin/khairan` into the app), the folder of the real program.
+    let mut dirs: Vec<std::path::PathBuf> = std::env::current_exe()
+        .ok()
+        .map(|e| e.canonicalize().unwrap_or(e))
+        .and_then(|e| e.parent().map(std::path::Path::to_path_buf))
+        .into_iter()
+        .collect();
+    if let Some(h) = dirs::home_dir() {
+        dirs.push(h.join(".local/lib/khairan"));
+        dirs.push(h.join("Applications/Khairan.app/Contents/MacOS"));
+    }
+    dirs.push("/Applications/Khairan.app/Contents/MacOS".into());
+    if cfg!(windows)
+        && let Some(local) = dirs::data_local_dir()
+    {
+        dirs.push(local.join("Khairan"));
+    }
+    recorded.is_some_and(exists) || dirs.iter().any(|d| d.join(&name).is_file()) || exists(&name)
+}
+
 /// Daily backups of a database file: failing since when and why (a full disk, a `backups/`
 /// folder that is not writable), as last seen by the maintenance task.
 pub(crate) fn backups_item(db: &crate::Db) -> Option<DoctorItem> {
@@ -809,27 +913,7 @@ pub async fn run(core: &Core, live_policy_test: bool) -> Vec<DoctorItem> {
 
     // Sidecar et permissions
     let logs_fix = format!("Voir les journaux dans {}.", crate::paths::logs_dir().display());
-    let live = core.live_state();
-    v.push(match live.sidecar.as_str() {
-        "running" => item("Capture audio", "ok", "sidecar khairan-audio lancé", None),
-        "missing" => item(
-            "Capture audio",
-            "error",
-            "sidecar khairan-audio introuvable",
-            Some(if cfg!(target_os = "macos") {
-                "Réinstaller Khairan (khairan-audio est embarqué dans Khairan.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
-            } else {
-                "Réinstaller Khairan (khairan-audio doit se trouver à côté de khairan-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
-            }),
-        ),
-        "starting" => item("Capture audio", "warn", "sidecar en cours de démarrage", None),
-        other => item(
-            "Capture audio",
-            "error",
-            format!("sidecar : {other} {}", live.last_error.clone().unwrap_or_default()),
-            Some(logs_fix.as_str()),
-        ),
-    });
+    v.push(capture_item(core, logs_fix.as_str()));
     if let Ok(Some((perms, _))) = inner.db.get_runtime("permissions")
         && let Ok(p) = serde_json::from_str::<serde_json::Value>(&perms)
     {
@@ -1023,6 +1107,48 @@ mod tests {
         };
         assert!(items.iter().any(|i| i.name == system), "{items:?}");
         core.shutdown();
+    }
+
+    async fn capture_row(core: &Core) -> (String, String) {
+        let i = run(core, false).await.into_iter().find(|i| i.name == "Capture audio" || i.name == "Audio capture").unwrap();
+        (i.status, i.message)
+    }
+
+    /// Without a helper of its own (command line, `khairan serve`), the doctor reads what the
+    /// running app recorded (#1396); with one, its live session, as the app's settings do.
+    #[tokio::test]
+    async fn the_capture_row_reads_the_running_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let helper = dir.path().join("khairan-audio");
+        std::fs::write(&helper, "").unwrap();
+        let helper = helper.display().to_string();
+        let absent = dir.path().join("absent").display().to_string();
+        let core = core_in("fr");
+        let me = std::process::id();
+        let record = |state: &str, helper: &str| {
+            let v = serde_json::json!({"pid": me, "state": state, "helper": helper}).to_string();
+            core.db().set_runtime(CAPTURE_KEY, &v).unwrap();
+        };
+        // What a serve's own live session says: no helper here, not a missing one.
+        core.inner.set_live_state(|s| s.sidecar = "missing".into());
+        record("running", &helper);
+        let not_running = ("ok".into(), "Khairan n'est pas lancé : la capture démarre avec l'application".into());
+        assert_eq!(capture_row(&core).await, not_running);
+        assert!(core.db().beat_heartbeat(me).unwrap());
+        assert_eq!(capture_row(&core).await, ("ok".into(), "sidecar khairan-audio lancé".into()));
+        record("missing", &helper);
+        assert_eq!(capture_row(&core).await, ("error".into(), "sidecar khairan-audio introuvable".into()));
+        record("running", &absent);
+        assert_eq!(capture_row(&core).await, ("error".into(), "sidecar khairan-audio introuvable".into()));
+        core.shutdown();
+
+        let spec = crate::live::SidecarSpec { program: helper.clone(), args: vec![] };
+        let app =
+            Core::new(crate::db::Db::open_in_memory().unwrap(), crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() })
+                .unwrap();
+        app.inner.set_live_state(|s| s.sidecar = "starting".into());
+        assert_eq!(capture_row(&app).await.0, "warn");
+        app.shutdown();
     }
 
     #[test]

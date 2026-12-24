@@ -1896,3 +1896,94 @@ async fn ready_releases_held_hotkeys() {
     session.on_sidecar_exit();
     assert_eq!(hotkeys_emitted(&mut events), vec![], "released once");
 }
+
+/// The `runtime.capture` row, once it says `state`.
+async fn capture_record(core: &crate::core::Core, state: &str) -> (serde_json::Value, String) {
+    for _ in 0..300 {
+        if let Some((value, at)) = core.db().get_runtime("capture").unwrap() {
+            let value: serde_json::Value = serde_json::from_str(&value).unwrap();
+            if value["state"] == state {
+                return (value, at);
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("no capture record `{state}`: {:?}", core.db().get_runtime("capture").unwrap());
+}
+
+/// A process with a helper records its capture for the command line (#1396), on changes only.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_capture_state_is_recorded_when_it_changes() {
+    let sidecar = SidecarSpec { program: "sh".into(), args: vec!["-c".into(), "read -r _; sleep 2".into()] };
+    let core = crate::core::Core::new(
+        crate::db::Db::open_in_memory().unwrap(),
+        crate::core::CoreOptions { sidecar: Some(sidecar), ..Default::default() },
+    )
+    .unwrap();
+    let h = spawn(core.inner.clone(), false);
+    *core.inner.live.lock().unwrap() = Some(h);
+    let (running, at) = capture_record(&core, "running").await;
+    assert_eq!(running, serde_json::json!({"pid": std::process::id(), "state": "running", "error": null, "helper": "sh"}));
+    // Ticks and unchanged states write nothing.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(core.db().get_runtime("capture").unwrap().unwrap().1, at);
+    capture_record(&core, "error").await;
+    core.shutdown();
+}
+
+/// A process without a helper says so only when it owns the heartbeat: `khairan serve` next to
+/// the app leaves the app's record.
+#[tokio::test]
+async fn a_process_without_a_helper_records_it_only_as_the_heartbeat_owner() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    core.db().set_runtime("capture", r#"{"state":"app"}"#).unwrap();
+    let h = spawn(core.inner.clone(), false);
+    *core.inner.live.lock().unwrap() = Some(h);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(core.db().get_runtime("capture").unwrap().unwrap().0, r#"{"state":"app"}"#);
+    core.inner.owns_heartbeat.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (record, _) = capture_record(&core, "none").await;
+    assert_eq!(record["helper"], serde_json::Value::Null);
+    core.shutdown();
+}
+
+/// A record that cannot be written (full disk, database held) is not tried again at every
+/// message of the helper: at the next change of state, or a minute later.
+#[test]
+fn a_capture_record_that_fails_is_not_retried_at_once() {
+    let spec = SidecarSpec { program: "sh".into(), args: vec![] };
+    let core = crate::core::Core::new(
+        crate::db::Db::open_in_memory().unwrap(),
+        crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() },
+    )
+    .unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    let written = || core.db().get_runtime("capture").unwrap().is_some();
+    let fail = |on: bool| {
+        let sql = if on {
+            "CREATE TRIGGER full BEFORE INSERT ON runtime WHEN NEW.key='capture' BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+        } else {
+            "DROP TRIGGER full"
+        };
+        core.db().with(|c| c.execute_batch(sql)).unwrap();
+    };
+    fail(true);
+    session.record_capture();
+    fail(false);
+    session.record_capture();
+    assert!(!written(), "retried at once");
+    core.inner.set_live_state(|s| s.sidecar = "running".into());
+    session.record_capture();
+    assert!(written(), "a change of state is written at once");
+
+    core.db().delete_runtime("capture").unwrap();
+    core.inner.set_live_state(|s| s.sidecar = "starting".into());
+    fail(true);
+    session.record_capture();
+    fail(false);
+    let failed = session.capture_write_failed.as_mut().unwrap();
+    failed.1 = failed.1.checked_sub(Duration::from_secs(60)).unwrap();
+    session.record_capture();
+    assert!(written(), "retried a minute later");
+}

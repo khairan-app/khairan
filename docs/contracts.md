@@ -152,6 +152,20 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   database. A core leaves those `running` jobs alone while the lock is held, and recovers them
   once it is free or the file is gone. The CLI claims no further job once another process owns
   a fresh heartbeat.
+- `runtime` key `capture`: the audio capture of a running Khairan, for `khairan doctor` outside
+  it: `{"pid", "state", "error", "helper"}`. `state` is `LiveState.sidecar` (`starting`,
+  `running`, `missing`, `error`), or `none` for a process that runs no helper (`khairan serve`,
+  `khairan daemon` without `--sidecar`), written only by the heartbeat owner; `error` is the
+  last error of the `error` state, `helper` the program run. A process with a helper writes it
+  whether or not it owns the heartbeat. Written when it changes, never on a timer (a failed write
+  is tried again at the next change or a minute later, and logged once), and left in
+  place on exit: it only counts while the heartbeat is fresh and `pid` is the heartbeat's owner,
+  or another process still alive that has a helper. The doctor of a process with a helper (the
+  app) reads its own live session instead. Elsewhere: app not running → information, not an
+  error; running without a record that counts (an older app) → unknown, a warning, never an
+  error. A helper missing from the disk is an error in every case: the recorded path of a
+  running app, otherwise `KHAIRAN_SIDECAR`, the recorded path, the doctor's own folder, the
+  install folders and the `PATH`.
 - `jobs.type = 'control'`: « arrête l'écoute » or « annule » asked from a process that does
   not own the heartbeat (`khairan ask`) while another one does. The request stays `queued`
   and the owner runs it (live session, agents' cancellation tokens). Not an AI job: it

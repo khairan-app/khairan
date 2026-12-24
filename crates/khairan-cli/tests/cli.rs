@@ -2206,3 +2206,83 @@ fn listen_start_refuses_an_over_long_title_or_an_unknown_project() {
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("projet introuvable"));
 }
+
+/// The "audio capture" line of `khairan doctor` on `home`, with `helper` as `KHAIRAN_SIDECAR`.
+fn capture_line(home: &Path, helper: Option<&Path>) -> String {
+    let mut c = steno(home);
+    c.env_remove("KHAIRAN_SIDECAR").env_remove("STENO_SIDECAR").arg("doctor");
+    if let Some(h) = helper {
+        c.env("KHAIRAN_SIDECAR", h);
+    }
+    let out = c.output().unwrap();
+    let out = String::from_utf8_lossy(&out.stdout).to_string();
+    out.lines().find(|l| l.contains("Capture audio") || l.contains("Audio capture")).unwrap_or_else(|| panic!("{out}")).to_string()
+}
+
+/// The command line reads the app's capture from the database (#1396): it starts no helper.
+#[test]
+fn doctor_says_the_capture_the_app_has() {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = tmp.path();
+    let helper = h.join("khairan-audio");
+    std::fs::write(&helper, "").unwrap();
+    let absent = h.join("absent").join("khairan-audio");
+
+    let line = capture_line(h, Some(&helper));
+    assert_eq!(line, "✅ Capture audio : Khairan n'est pas lancé : la capture démarre avec l'application");
+    let line = capture_line(h, Some(&absent));
+    assert_eq!(line, "❌ Capture audio : sidecar khairan-audio introuvable");
+
+    let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
+    let set = |key: &str, value: &str| {
+        db.execute("INSERT OR REPLACE INTO runtime (key, value, updated_at) VALUES (?1, ?2, ?3)", [key, value, &khairan_core::now_iso()])
+            .unwrap();
+    };
+    // The test process stands for the running app.
+    let app = std::process::id();
+    // Renewed with each record: under load, a few runs of `doctor` outlast the 15 s it counts.
+    let beat = |pid: u32| set("app_heartbeat", &pid.to_string());
+    let record = |pid: u32, state: &str, helper: &Path| {
+        beat(app);
+        set("capture", &serde_json::json!({"pid": pid, "state": state, "helper": helper.display().to_string()}).to_string());
+    };
+    beat(app);
+
+    // An older app, which records nothing.
+    let line = capture_line(h, Some(&helper));
+    assert!(line.starts_with("⚠️") && line.contains("état inconnu"), "{line}");
+
+    record(app, "running", &helper);
+    assert_eq!(capture_line(h, None), "✅ Capture audio : sidecar khairan-audio lancé");
+    record(app, "missing", &helper);
+    assert_eq!(capture_line(h, None), "❌ Capture audio : sidecar khairan-audio introuvable");
+    record(app, "running", &absent);
+    assert_eq!(capture_line(h, None), "❌ Capture audio : sidecar khairan-audio introuvable");
+    beat(app);
+    set("capture", &serde_json::json!({"pid": app, "state": "error", "error": "tap_failed", "helper": helper}).to_string());
+    let line = capture_line(h, None);
+    assert!(line.starts_with("❌") && line.contains("tap_failed"), "{line}");
+    // `khairan serve` or `daemon` alone: no helper.
+    beat(app);
+    set("capture", &serde_json::json!({"pid": app, "state": "none"}).to_string());
+    let line = capture_line(h, Some(&helper));
+    assert!(line.starts_with("✅") && line.contains("sans capture audio"), "{line}");
+
+    // The app died without cleaning up: its heartbeat is still recent.
+    let mut child = steno(h).arg("--version").stdout(Stdio::null()).spawn().unwrap();
+    let dead = child.id();
+    child.wait().unwrap();
+    drop(child);
+    record(dead, "error", &helper);
+    beat(dead);
+    assert_eq!(capture_line(h, Some(&helper)), "✅ Capture audio : Khairan n'est pas lancé : la capture démarre avec l'application");
+    // What it left says nothing of an app started since.
+    beat(app);
+    let line = capture_line(h, Some(&helper));
+    assert!(line.starts_with("⚠️") && line.contains("état inconnu"), "{line}");
+
+    db.execute("DELETE FROM runtime WHERE key IN ('app_heartbeat', 'capture')", []).unwrap();
+    let out = steno(h).env("LANGUAGE", "en").env("KHAIRAN_SIDECAR", &helper).arg("doctor").output().unwrap();
+    let out = String::from_utf8_lossy(&out.stdout);
+    assert!(out.contains("✅ Audio capture: Khairan is not running: capture starts with the app"), "{out}");
+}
