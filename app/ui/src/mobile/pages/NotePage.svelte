@@ -191,7 +191,29 @@
   function gone() {
     if (destroyed || saver.gone) return;
     deletedText = { title, body: bodyText() };
+    // The editor goes, and starts again from there if the note comes back.
+    initialBody = deletedText.body;
     saver.lost();
+  }
+  /** The note may be there again: its deletion undone, or restored from the trash. */
+  async function lookForIt() {
+    if (missing) {
+      missing = false;
+      return load();
+    }
+    const id = saver.id;
+    if (!deletedText || id === null) return;
+    const m = await api.getMemo(id).catch(() => null);
+    if (!m || destroyed || !deletedText) return;
+    saver.back();
+    memo = m;
+    const typed = title !== m.title || bodyText() !== m.body;
+    apply(saver.merge(m, { title: false, body: false }, m.revision));
+    deletedText = null;
+    opened(id);
+    if (typed) saver.typed();
+    void explain();
+    void loadFiles(id);
   }
   async function recreate() {
     if (!deletedText) return;
@@ -233,6 +255,7 @@
   }
   const stale = (m: MemoMeta) => memo !== null && m.revision < memo.revision;
   function changed(ev: MemosChanged) {
+    if ((missing || deletedText) && ev.change !== 'deleted' && (ev.id === null || ev.id === first.id || ev.id === saver.id)) return void lookForIt();
     if (ev.id === null) return reload(true);
     if (ev.change === 'deleted') {
       if (ev.id === saver.id) void saver.run(async () => gone());
@@ -487,7 +510,10 @@
     const shown = () => {
       // The system may stop the app without a word once it is hidden: what is typed is saved now.
       if (document.visibilityState === 'hidden') void saver.save();
-      else void saver.run(async () => void (destroyed || apply(saver.parked())));
+      else {
+        void saver.run(async () => void (destroyed || apply(saver.parked())));
+        void lookForIt();
+      }
     };
     document.addEventListener('visibilitychange', shown);
     document.addEventListener('focusin', focused);

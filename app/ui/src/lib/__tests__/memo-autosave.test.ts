@@ -572,4 +572,26 @@ describe('MemoAutosave and the note revision (#1152)', () => {
     expect(s.revision).toBe(3);
     expect(s.knows(3) && s.knows(2) && !s.knows(4)).toBe(true);
   });
+
+  it('goes on with a note that was deleted elsewhere, then restored', async () => {
+    const s = saver(memo({ title: 'Atelier', body: 'Texte' }));
+    text = { title: 'Atelier', body: 'Texte plus long' };
+    s.lost();
+    s.typed();
+    await vi.advanceTimersByTimeAsync(MEMO_SAVE_MAX_WAIT_MS);
+    expect(io.update).not.toHaveBeenCalled();
+    s.back();
+    expect(s.gone).toBe(false);
+    expect(s.merge({ title: 'Atelier', body: 'Texte' }, { title: false, body: false }, 3)).toEqual({});
+    s.typed();
+    await vi.advanceTimersByTimeAsync(MEMO_SAVE_MAX_WAIT_MS);
+    expect(io.update).toHaveBeenCalledWith(4, { body: 'Texte plus long' }, 3);
+    // Another text there: what was typed is still made on the former one, which the core refuses.
+    text = { title: 'Atelier', body: 'Encore plus long' };
+    s.lost();
+    s.back();
+    expect(s.merge({ title: 'Atelier', body: 'Du bureau' }, { title: false, body: false }, 9)).toEqual({});
+    await s.save();
+    expect(io.update).toHaveBeenLastCalledWith(4, { body: 'Encore plus long' }, 1);
+  });
 });

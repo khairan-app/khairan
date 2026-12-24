@@ -328,3 +328,40 @@ test('a note just written is above the line of the present', async ({ page }) =>
   await expect(day.filter({ hasText: 'Affiche' })).toBeVisible();
   await expect(day).toContainText(['Affiche', 'maintenant', 'Point d’équipe']);
 });
+
+test('a note deleted elsewhere while it is open comes back with its restoration, and with what was being typed', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  const id = (await memoOf(page, NOTE))!.id;
+  await shown(page).locator('.cm-line').last().tap();
+  await page.keyboard.press('End');
+  await call(page, 'delete_memo', { id });
+  await expect(shown(page)).toContainText('Cette note a été supprimée ailleurs');
+  await call(page, 'restore_memo', { id });
+  await expect(shown(page).getByLabel('Titre de la note')).toHaveValue(NOTE);
+  await expect(shown(page).locator('.cm-content')).toContainText('contexte');
+
+  // Typed a moment before the deletion: saved once the note is back.
+  await shown(page).locator('.cm-line').last().tap();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Relire.');
+  await call(page, 'delete_memo', { id });
+  await expect(shown(page)).toContainText('Cette note a été supprimée ailleurs');
+  await call(page, 'restore_memo', { id });
+  await saved(page);
+  expect((await call<Memo>(page, 'get_memo', { id })).body).toMatch(/ Relire\.\s*$/);
+  // Written elsewhere before the page hears of the restoration: the user is asked.
+  await shown(page).locator('.cm-line').last().tap();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Encore.');
+  await call(page, 'delete_memo', { id });
+  await expect(shown(page)).toContainText('Cette note a été supprimée ailleurs');
+  await page.evaluate((n) => {
+    const mock = (window as unknown as { __stenoMock: { invokeNow: (cmd: string, args: unknown) => unknown } }).__stenoMock;
+    mock.invokeNow('restore_memo', { id: n });
+    mock.invokeNow('update_memo', { id: n, body: 'Écrit sur l’ordinateur' });
+  }, id);
+  await saved(page);
+  await expect(shown(page).getByRole('alert')).toContainText('Modifiée ailleurs');
+  await expect(shown(page).locator('.cm-content')).toContainText('Relire. Encore.');
+});
