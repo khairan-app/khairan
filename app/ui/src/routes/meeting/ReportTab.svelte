@@ -16,6 +16,7 @@
   import { reportLang } from '../../lib/contentLang.svelte';
   import Markdown from '../../lib/components/Markdown.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import { isReadOnly } from '../../lib/readOnly';
   import Backlinks from '../../lib/components/Backlinks.svelte';
   import AgentLogo from '../../lib/components/AgentLogo.svelte';
   import SourceLinks from '../../lib/components/SourceLinks.svelte';
@@ -41,6 +42,7 @@
   } = $props();
 
   const m = $derived(detail.meeting);
+  const readOnly = isReadOnly();
   let version = $state<number | null>(null);
   let shown = $state<Report | null>(null);
   // Asked here and not yet confirmed by the core: from then on, the core's job state says what runs.
@@ -57,7 +59,7 @@
   const text = $derived((!version && detail.corrected_report) || report?.markdown || '');
   const corrections = new Corrections(() => reload());
   // Listening to the meeting again: nothing to correct until it stops.
-  const canCorrect = $derived(!version && m.status !== 'live');
+  const canCorrect = $derived(!readOnly && !version && m.status !== 'live');
 
   async function pickVersion(v: number) {
     if (!current || v === current.version) {
@@ -453,9 +455,9 @@
   {/if}
 {/snippet}
 
-<div class="wrap">
+<div class="wrap" class:bare={readOnly}>
   {#if report}
-    <div class="toolbar row">
+    {#if !readOnly}<div class="toolbar row">
       {#if editing}
         <span class="grow small muted">{t('Modification du compte rendu')}</span>
         <button class="btn sm" onclick={cancelEdit} disabled={saving}>{t('Annuler')}</button>
@@ -489,7 +491,7 @@
         <button class="btn sm icon ghost" onclick={copy} title={t('Copier le compte rendu mis en forme (Teams, Slack, mail)')} aria-label={t('Copier le compte rendu')}><Icon name="copy" size={15} /></button>
         <Menu icon="share" items={exportItems} title={t('Exporter')} />
       {/if}
-    </div>
+    </div>{/if}
 
     {#if report.correlation_stale && !busy}
       <div class="quota row" role="status" data-correlation-stale>
@@ -613,10 +615,10 @@
                   <ItemEditor kind="action" text={a.text} owner={a.owner ? speakerName(a.owner, detail.speakers) : ''} due={a.due} owners={ownerNames}
                     onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
                 {:else}
-                <label class="check">
+                {#if readOnly}<span class="grow">{a.text}</span>{:else}<label class="check">
                   <input class="tick" type="checkbox" checked={statusOf(a) === 'done'} onchange={(e) => toggleAction(a.id, e.currentTarget.checked)} />
                   <span class="grow">{a.text}</span>
-                </label>
+                </label>{/if}
                 <div class="act-meta">
                 {#if hasSource(a.source)}<SourceLinks meetingId={m.id} source={a.source} label={a.text} mode="here" />{/if}
                 <span class="who small">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(speakerName(a.owner, detail.speakers))}</span>{/if}{a.owner ? speakerName(a.owner, detail.speakers) : '—'}{#if a.due}<span class="due tnum">{shortDate(a.due)}</span>{/if}</span>
@@ -688,7 +690,7 @@
          must act on stays above. -->
     <p class="faint small gen">{#if report.edited}<Icon name="pencil" size={12} />{:else if report.provider}<AgentLogo id={report.provider} name={agentName(report.provider)} size={14} />{:else}<Icon name="ask" size={12} />{/if}<span class="ellipsis">{report.edited ? t('Modifié à la main à') : report.provider ? t('Généré par {agent} à', { agent: agentName(report.provider) }) : t('Généré à')} <span class="tnum">{time(report.generated_at)}</span>{report.model && !report.edited ? ` · ${report.model}` : ''}</span></p>
 
-    {#if !m.confidential}
+    {#if !m.confidential && !readOnly}
       <details class="ctxbox">
         <summary><Icon name="paperclip" size={14} />{t('Contexte, documents et format')}{#if ctxSummary}<span class="faint small">{' — '}{ctxSummary}</span>{/if}</summary>
         <div class="ctxbody">
@@ -764,6 +766,8 @@
 <style>
   .cited { margin-top: 22px; }
   .wrap { padding: 0 32px 56px; max-width: calc(72ch + 64px); font-size: var(--fs-body); }
+  /* No toolbar above the summary: the space it gave. */
+  .wrap.bare { padding-top: 12px; }
   .toolbar {
     /* Wraps when the transcript panel leaves the document narrow. */
     flex-wrap: wrap;

@@ -3,10 +3,11 @@
   // with a « now » line, and a rail with the open actions and the recent notes. Nothing starts on
   // its own, and it never asks for the calendar permission by itself (on the first day, the start
   // card offers it: #1317).
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { actionChange, onActionUndone } from '../lib/actionUndo';
-  import { href, navigate } from '../lib/router.svelte';
+  import { href, navigate, router } from '../lib/router.svelte';
+  import { EXAMPLE_PATH } from '../lib/example/id';
   import type { Action, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
   import { buildDay, msUntilMidnight, sameLocalDay, type DayItem } from '../lib/today';
   import { isOverdue, overdueFirst } from '../lib/group';
@@ -62,6 +63,18 @@
   // --- The first day (#1317) ---
   let startHidden = $state(firstDayHidden());
   const firstDay = $derived(!startHidden && loaded && recentOk && anyMeeting === false && !recent.length && !dayMemos.length);
+  // The example meeting has this screen's address, one level down: no list beside it, and never
+  // among the meetings. Back from it, the focus returns to its button on the start card.
+  const example = $derived(router.route.path === EXAMPLE_PATH);
+  let card: FirstDay | undefined = $state();
+  let leftExample = false;
+  $effect(() => {
+    if (example) leftExample = true;
+    else if (leftExample && card) {
+      leftExample = false;
+      void tick().then(() => card?.focusExample());
+    }
+  });
   function hideStart() {
     hideFirstDay();
     startHidden = true;
@@ -295,6 +308,11 @@
   </span>
 {/snippet}
 
+{#if example}
+  {#await import('../lib/example/ExampleMeeting.svelte') then { default: ExampleMeeting }}
+    <ExampleMeeting />
+  {/await}
+{:else}
 <div class="page scroll">
   <div class="today">
     <header>
@@ -318,7 +336,7 @@
     />
 
     {#if firstDay}
-      <FirstDay {calendar} onwrite={() => captureEl?.focus()} onhide={hideStart} onrecheck={loadMeetings} />
+      <FirstDay bind:this={card} {calendar} onwrite={() => captureEl?.focus()} onhide={hideStart} onrecheck={loadMeetings} />
     {/if}
 
     <div class="cols" class:wide={layout === 'wide'}>
@@ -409,6 +427,7 @@
     </div>
   </div>
 </div>
+{/if}
 
 <style>
   .page { height: 100%; }

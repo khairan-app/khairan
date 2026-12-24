@@ -288,10 +288,22 @@ const backendPromise: Promise<Backend> = isTauri
     ? Promise.resolve(httpBackend())
     : import('./mock').then((m) => m.createMockBackend());
 
+/** A page's own backend, asked first while the page is shown; `undefined` leaves the command to the usual one. */
+export type PageBackend = (cmd: string, args?: Record<string, unknown>) => Promise<unknown> | undefined;
+let pageBackend: PageBackend | undefined;
+/** Returns the function that removes it. */
+export function servePage(backend: PageBackend): () => void {
+  pageBackend = backend;
+  return () => {
+    if (pageBackend === backend) pageBackend = undefined;
+  };
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const b = await backendPromise;
+  const own = pageBackend?.(cmd, args);
+  const b = own ? undefined : await backendPromise;
   try {
-    return await b.invoke<T>(cmd, args);
+    return (await (own ?? b!.invoke<T>(cmd, args))) as T;
   } catch (e) {
     // Les erreurs du backend sont des chaînes dans la langue de l'interface ; certaines ont un code.
     throw apiError(e);
