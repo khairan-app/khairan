@@ -268,6 +268,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   entitlements): do not run `tauri ios init` or `tauri android init` over it. Never commit a signing
   team or a path of your machine there. `--features demo` fills an empty app with made-up notes and
   meetings and does not compile outside a debug build.
+- Phone app, iPhone: with Xcode 27, a release build needs `rustup component add llvm-tools`; without it
+  the link fails on `_init_plugin_phone` (a debug build only warns).
 - Phone app, iPhone: a system sheet (share, PDF) is shown from a window of its own
   (`plugin/ios/Sources/ShareSheet.swift`). Shown from Tao's view controller, iOS 27 gives it the width of
   a phone held sideways.
