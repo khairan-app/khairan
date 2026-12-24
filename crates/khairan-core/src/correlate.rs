@@ -144,7 +144,7 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
     let base_md = crate::report::remove_section(&inner.db.corrected_summary(meeting_id, report.markdown.clone())?, SECTION);
     let prompt = crate::prompts::correlate(&meeting, &base_md, &src) + crate::i18n::answer_language(inner.lang());
     inner.emit(CoreEvent::Notify {
-        title: inner.tr("🔗 Vérification avec le code et les outils en cours", "🔗 Check against the code and tools in progress"),
+        title: inner.tr("🔗 Vérification du code en cours", "🔗 Code check in progress"),
         body: meeting.title.clone().unwrap_or_default(),
         route: None,
     });
@@ -184,7 +184,7 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
     inner.emit(CoreEvent::Report { meeting_id: meeting_id.into(), version });
     inner.emit(CoreEvent::MeetingsChanged);
     inner.emit(CoreEvent::Notify {
-        title: inner.tr("🔗 Vérification avec le code et les outils terminée", "🔗 Check against the code and tools done"),
+        title: inner.tr("🔗 Vérification du code terminée", "🔗 Code check done"),
         body: if inner.lang() == "en" { format!("{} link(s) found", refs.len()) } else { format!("{} lien(s) trouvé(s)", refs.len()) },
         route: Some(format!("/meetings/{meeting_id}?tab=report")),
     });

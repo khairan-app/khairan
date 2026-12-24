@@ -1338,7 +1338,7 @@ async fn correlation_never_restarts_with_wider_sources() {
             assert_eq!(core.db().get_job(job).unwrap().unwrap().status, "error");
             assert_eq!(
                 failures(&mut events),
-                [("⚠️ Vérification avec le code et les outils en échec".to_string(), Some("/meetings/pub".to_string()))],
+                [("⚠️ Vérification du code en échec".to_string(), Some("/meetings/pub".to_string()))],
                 "{how}"
             );
         }
@@ -2156,10 +2156,7 @@ async fn summary_survives_a_correlation_that_cannot_be_queued() {
     agent.run().await.answer("## État\n- fait");
     ended(jobs).await;
     assert_eq!((core.db().get_job(job).unwrap().unwrap().status.as_str(), get(&core, "pub").status.as_str()), ("done", "done"));
-    assert_eq!(
-        failures(&mut events),
-        [("⚠️ Vérification avec le code et les outils en échec".to_string(), Some("/meetings/pub".to_string()))]
-    );
+    assert_eq!(failures(&mut events), [("⚠️ Vérification du code en échec".to_string(), Some("/meetings/pub".to_string()))]);
 }
 
 /// The job and the meeting whose summary will not come end together.

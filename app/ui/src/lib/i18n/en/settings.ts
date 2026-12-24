@@ -15,7 +15,7 @@ const en: Record<string, string> = {
   'Non installé': 'Not installed',
   'Agent de secours si le quota est épuisé': 'Backup agent when the quota is used up',
   'Quand le quota de votre agent est épuisé, le compte rendu, la vérification avec le code et les outils, l’état du projet et la vérification des actions partent vers cet agent au lieu d’attendre. Jamais pour une réunion ou un projet confidentiel ; même politique en lecture seule.':
-    'When your agent’s quota is used up, the summary, check against the code and tools, project status and action check go to this agent instead of waiting. Never for a confidential meeting or project; same read-only policy.',
+    'When your agent’s quota is used up, the summary, the check against the code and tools, project status and action check go to this agent instead of waiting. Never for a confidential meeting or project; same read-only policy.',
   'Aucun : attendre le retour du quota': 'None: wait for the quota to come back',
   'Version {v}': 'Version {v}',
   'ne sait pas bloquer l’écriture des connecteurs': 'cannot block connector writes',
@@ -486,7 +486,7 @@ const en: Record<string, string> = {
   "Télécharger ({size} Go)": "Download ({size} GB)",
   "Choisi dans « IA locale » ci-dessous.": "Chosen in “Local AI” below.",
   "Catalogue des modèles remplacé par agent/local-models.json du dossier des données : vérifiez d’où viennent ces modèles.": "Model catalogue replaced by agent/local-models.json in the data folder: check where these models come from.",
-  'L’IA locale ne prend le relais que pour les comptes rendus : la vérification avec le code et les outils, l’état du projet et la vérification des actions attendent le retour du quota.': "The local AI only takes over the summaries: check against the code and tools, project status and action checks wait for the quota to come back.",
+  'L’IA locale ne prend le relais que pour les comptes rendus : la vérification avec le code et les outils, l’état du projet et la vérification des actions attendent le retour du quota.': "The local AI only takes over the summaries: the check against the code and tools, project status and action checks wait for the quota to come back.",
   "Autres modèles": "Other models",
   "Réunions confidentielles": "Confidential meetings",
   'Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni vérification avec le code et les outils, ni question, ni export automatique.': "No call to an AI that leaves the computer: no AI agent, no backup agent, no check against the code and tools, no question, no automatic export.",

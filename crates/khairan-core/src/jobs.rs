@@ -371,7 +371,7 @@ fn settle_recovered(inner: &Inner, recovered: Result<RecoveredJobs>, abandoned: 
 fn notify_failure(inner: &Inner, job: &Job, msg: &str) {
     let title = match job.kind {
         JobKind::Report => inner.tr("⚠️ Compte rendu en échec", "⚠️ Summary failed"),
-        JobKind::Correlate => inner.tr("⚠️ Vérification avec le code et les outils en échec", "⚠️ Check against the code and tools failed"),
+        JobKind::Correlate => inner.tr("⚠️ Vérification du code en échec", "⚠️ Code check failed"),
         JobKind::CheckActions => inner.tr("⚠️ Vérification des actions en échec", "⚠️ Action check failed"),
         JobKind::ProjectStatus => inner.tr("⚠️ État du projet en échec", "⚠️ Project status failed"),
         JobKind::RewriteMemo => inner.tr("⚠️ Reformulation en échec", "⚠️ Rewrite failed"),

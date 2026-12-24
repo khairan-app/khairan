@@ -364,7 +364,7 @@ static TABLE: &[(&str, &str)] = &[
     ("projet illisible", "unreadable project"),
     ("tâche illisible", "unreadable job"),
     ("réglages du projet {} illisibles", "unreadable settings of project {}"),
-    ("la vérification avec le code et les outils est désactivée", "check against the code and tools is disabled"),
+    ("la vérification avec le code et les outils est désactivée", "the check against the code and tools is disabled"),
     ("le titre contient un mot d'exclusion", "the title contains an exclusion word"),
     ("les réunions utilisées ont changé entre-temps", "the meetings used have changed in the meantime"),
     ("l'agent n'a pas renvoyé de vérification lisible", "the agent returned no readable check"),
@@ -1556,7 +1556,7 @@ pub(crate) mod tests {
             seen.push(fr);
         };
         check(&Meeting { confidential: true, ..m.clone() }, "confidential meeting: no AI calls");
-        check(&Meeting { correlation: Some(CorrelationMode::Off), ..m.clone() }, "check against the code and tools is disabled");
+        check(&Meeting { correlation: Some(CorrelationMode::Off), ..m.clone() }, "the check against the code and tools is disabled");
         check(&Meeting { project_id: Some(9999), ..m.clone() }, "unreadable project");
         let mut s = core.settings();
         s.correlation.mode = CorrelationMode::OnDemand;
