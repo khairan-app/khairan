@@ -221,7 +221,8 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
     devices.iter().flat_map(Device::all).filter(is_out).map(|(path, _)| path).collect()
 }
 
-/// The objects under a lock on `d`, as in [`Device::shown`].
+/// The objects under a lock on `d`, as in [`Device::shown`], and the folders it does not show because what they
+/// are in is locked: one that came before the lock stays where it came.
 fn apart(d: &Device) -> Vec<String> {
     let look = |c: &rusqlite::Connection| {
         let mut out = Vec::new();
@@ -232,6 +233,10 @@ fn apart(d: &Device) -> Vec<String> {
                     out.push(format!("{} {}", kind.as_str(), ids::uid_of(c, kind, &id)?.unwrap()));
                 }
             }
+        }
+        let mut st = c.prepare("SELECT uid FROM sync_objects WHERE kind='folder' AND here=0 AND json_extract(state, '$.w')")?;
+        for uid in st.query_map([], |r| r.get::<_, String>(0))? {
+            out.push(format!("folder {}", uid?));
         }
         Ok(out)
     };
