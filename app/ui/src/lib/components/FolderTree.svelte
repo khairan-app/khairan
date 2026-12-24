@@ -11,8 +11,8 @@
   import { projects } from '../projects.svelte';
   import { router, navigate } from '../router.svelte';
   import { confirmDialog, promptDialog, selectDialog, toast, toastError } from '../ui.svelte';
-  import { folderKey, placeOf, placeOptions, rootKey, subtreeIds, treeRows, type Place, type TreeRow } from '../memoFolders';
-  import { expandedNodes, loadFolders, memoFolders, notesPlace, setExpanded, showFolder, showRoot, useFolders } from '../memoFolders.svelte';
+  import { folderKey, placeOf, rootKey, subtreeIds, treeRows, type Place, type TreeRow } from '../memoFolders';
+  import { expandedNodes, loadFolders, memoFolders, notesPlace, readPlaceOptions, setExpanded, showFolder, showRoot, useFolders } from '../memoFolders.svelte';
   import { NOTE_DRAG_TYPE, draggedNote } from '../noteDrag';
   import { openMemoImport } from '../memoImport.svelte';
   import { linkBlocker, linkForRow, syncStatus } from '../memoSync';
@@ -195,7 +195,7 @@
 
   async function move(r: TreeRow) {
     if (!r.folder) return;
-    const options = placeOptions(memoFolders.tree, projects.list, r.folder.id, r.folder.project_id).map((o) => ({
+    const options = (await readPlaceOptions(r.folder.id, r.folder.project_id)).map((o) => ({
       value: o.value,
       label: `${'   '.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
     }));

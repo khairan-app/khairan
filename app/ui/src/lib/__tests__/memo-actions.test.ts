@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { memoMenu, renameMemo } from '../memoActions';
+import { memoFolders } from '../memoFolders.svelte';
+import { projects } from '../projects.svelte';
 import { router } from '../router.svelte';
-import type { Memo, MemoSummary } from '../types';
+import type { Memo, MemoFolder, MemoSummary, ProjectSummary } from '../types';
 import { dialogs, toasts } from '../ui.svelte';
 
 const memo = (p: Partial<MemoSummary> = {}): MemoSummary => ({
@@ -57,6 +59,23 @@ describe('memoMenu', () => {
     vi.spyOn(api, 'setMemoPinned').mockRejectedValue(new Error('note introuvable'));
     await run(memo(), 'Épingler');
     expect(toasts.list.map((x) => x.kind)).toEqual(['err']);
+  });
+
+  // « Récents » offers it on every screen, and only « Notes » keeps the folders up to date.
+  it('« Déplacer vers… » offers the folders and the projects where no screen has read them', async () => {
+    memoFolders.tree = { folders: [], roots: [] };
+    projects.list = [];
+    vi.spyOn(api, 'listMemoFolders').mockResolvedValue({ folders: [{ id: 7, name: 'Lectures', parent_id: null, project_id: null, position: 0 } as MemoFolder], roots: [] });
+    vi.spyOn(api, 'listProjects').mockResolvedValue([{ id: 2, name: 'Nova', archived: false } as ProjectSummary]);
+    const save = vi.spyOn(api, 'moveMemo').mockResolvedValue({} as never);
+    const done = run(memo({ folder_id: 7 }), 'Déplacer vers…');
+    await vi.waitFor(() => expect(dialogs.current).not.toBeNull());
+    const { options, value } = dialogs.current!.choices!;
+    expect(options.map((o) => o.label.trim())).toEqual(['Sans projet', 'Lectures', 'Nova']);
+    expect(options.find((o) => o.value === value)!.label.trim()).toBe('Lectures');
+    answer(options[2].value);
+    await done;
+    expect(save).toHaveBeenCalledExactlyOnceWith(1, { projectId: 2 });
   });
 
   it('deleting the note shown goes back to the list, another one stays', async () => {

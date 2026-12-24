@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { changeMeetingsProject, deleteMeeting, meetingDialogs, meetingMenu, renameMeeting, toggleMeetingConfidential } from '../meetingActions.svelte';
+import { changeMeetingsProject, deleteMeeting, meetingDialogs, meetingMenu, moveMeetings, renameMeeting, toggleMeetingConfidential } from '../meetingActions.svelte';
 import { projects } from '../projects.svelte';
 import { router } from '../router.svelte';
 import type { Meeting, MeetingContext, MeetingDetail, ProjectSummary } from '../types';
@@ -132,6 +132,42 @@ describe('changeMeetingsProject', () => {
     expect(d.message).toContain('leur audio conservé, leurs extraits et leurs chapitres sont supprimés définitivement');
     expect(await done).toBe(false);
     expect(save).not.toHaveBeenCalled();
+  });
+  // Right after the start, or after a read that failed: the window copies the list when it opens.
+  it('waits for the projects when they are not read yet', async () => {
+    projects.list = [];
+    vi.spyOn(api, 'listProjects').mockResolvedValue([project(1, 'Cygne'), project(2, 'Nova')]);
+    const save = vi.spyOn(api, 'setMeetingsProject').mockResolvedValue(1);
+    const done = changeMeetingsProject([meeting({ project_id: 1 })]);
+    const d = await answer('2');
+    expect(d.choices!.options.map((o) => o.label)).toEqual(['Sans projet', 'Cygne', 'Nova']);
+    expect(await done).toBe(true);
+    expect(save).toHaveBeenCalledExactlyOnceWith(['a'], 2);
+  });
+  it('still asks before a confidential project when the projects are not read yet', async () => {
+    projects.list = [];
+    vi.spyOn(api, 'listProjects').mockResolvedValue([project(3, 'Phare', { confidential: true })]);
+    const save = vi.spyOn(api, 'setMeetingsProject').mockResolvedValue(1);
+    const done = moveMeetings([meeting()], 3);
+    expect((await answer(false)).title).toBe('Mettre dans un projet confidentiel ?');
+    expect(await done).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+  it('reads the projects again for one made since', async () => {
+    vi.spyOn(api, 'listProjects').mockResolvedValue([project(1, 'Cygne'), project(9, 'Brindille', { confidential: true })]);
+    const save = vi.spyOn(api, 'setMeetingsProject').mockResolvedValue(1);
+    const done = moveMeetings([meeting()], 9);
+    expect((await answer(true)).title).toBe('Mettre dans un projet confidentiel ?');
+    expect(await done).toBe(true);
+    expect(save).toHaveBeenCalledExactlyOnceWith(['a'], 9);
+  });
+  it('moves nothing to a project it knows nothing about: it could be confidential', async () => {
+    projects.list = [];
+    vi.spyOn(api, 'listProjects').mockRejectedValue(new Error('base occupée'));
+    const save = vi.spyOn(api, 'setMeetingsProject').mockResolvedValue(1);
+    expect(await moveMeetings([meeting()], 3)).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    expect(toasts.list.map((x) => x.kind)).toEqual(['err']);
   });
   it('says the error, and saves nothing twice', async () => {
     vi.spyOn(api, 'setMeetingsProject').mockRejectedValue(new Error('réunion introuvable'));

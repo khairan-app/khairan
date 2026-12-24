@@ -1,7 +1,8 @@
 // Note folders (#1221): the tree as the core last gave it, and the place the Notes list shows.
 // Read again on `steno://memos` (a move, a deletion, a note created: the counts change).
 import { api, onEvent } from './api';
-import { subtreeIds } from './memoFolders';
+import { placeOptions, subtreeIds, type PlaceOption } from './memoFolders';
+import { projectsReady } from './projects.svelte';
 import type { MemoFolderTree } from './types';
 
 export const memoFolders = $state<{ tree: MemoFolderTree; loaded: boolean }>({ tree: { folders: [], roots: [] }, loaded: false });
@@ -49,6 +50,15 @@ export function useFolders(): () => void {
     off = null;
     clearTimeout(timer);
   };
+}
+
+/**
+ * `placeOptions` for a window that copies the places when it opens. The folders are read now where
+ * no screen keeps them (« Récents » moves a note from any screen), or when they are not read yet.
+ */
+export async function readPlaceOptions(exclude: number | null = null, keep: number | null = null): Promise<PlaceOption[]> {
+  const [list] = await Promise.all([projectsReady(), users === 0 || !memoFolders.loaded ? loadFolders() : undefined]);
+  return placeOptions(memoFolders.tree, list, exclude, keep);
 }
 
 /** Shows the notes of a folder (and its sub-folders) in the Notes list. */

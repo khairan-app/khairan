@@ -9,7 +9,7 @@ import type { MenuItem } from './components/Menu.svelte';
 import { t, tn } from './i18n.svelte';
 import { selectItem, type RowSelect } from './contextMenu.svelte';
 import { restoredMessage } from './meetingTrash';
-import { pickable, projects } from './projects.svelte';
+import { loadProjects, pickable, projects, projectsReady } from './projects.svelte';
 import { navigate, openedId } from './router.svelte';
 import type { Meeting } from './types';
 import { confirmDialog, promptDialog, selectDialog, toast, toastError } from './ui.svelte';
@@ -80,7 +80,7 @@ export async function changeMeetingsProject(ms: MovedMeeting[]): Promise<boolean
     options: [
       ...(mixed ? [{ value: MIXED, label: t('Projets différents'), disabled: true }] : []),
       { value: '', label: t('Sans projet') },
-      ...pickable(projects.list, shared).map((p) => ({ value: String(p.id), label: p.name })),
+      ...pickable(await projectsReady(), shared).map((p) => ({ value: String(p.id), label: p.name })),
     ],
     value: mixed ? MIXED : shared === null ? '' : String(shared),
     confirm: t('Changer de projet'),
@@ -93,7 +93,14 @@ export async function changeMeetingsProject(ms: MovedMeeting[]): Promise<boolean
  * asks for. The message says when summaries already written were made without this change. */
 export async function moveMeetings(ms: MovedMeeting[], to: number | null): Promise<boolean> {
   const exposed = ms.filter((m) => !m.confidential).length;
-  if (exposed && projects.list.find((p) => p.id === to)?.confidential) {
+  // Not read yet, or made since: without it, the confirmation would be skipped.
+  if (to !== null && !projects.list.some((p) => p.id === to)) await loadProjects();
+  const target = to === null ? null : projects.list.find((p) => p.id === to);
+  if (target === undefined) {
+    toastError(t('Projet introuvable.'));
+    return false;
+  }
+  if (exposed && target?.confidential) {
     const ok = await confirmDialog({
       title: t('Mettre dans un projet confidentiel ?'),
       message: tn(exposed, '{n} réunion deviendra confidentielle et le restera si elle en sort. S’ils existent, son audio conservé, ses extraits et ses chapitres sont supprimés définitivement.', '{n} réunions deviendront confidentielles et le resteront si elles en sortent. S’ils existent, leur audio conservé, leurs extraits et leurs chapitres sont supprimés définitivement.'),

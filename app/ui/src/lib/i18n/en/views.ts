@@ -166,6 +166,7 @@ const en: Record<string, string> = {
   'note': 'note',
   'Note copiée.': 'Note copied.',
   'Note introuvable': 'Note not found',
+  'Projet introuvable.': 'Project not found.',
   'Pas enregistrée': 'Not saved',
   'Note presque pleine : {n} % de la taille maximale (1 Mo).': 'Note almost full: {n}% of the maximum size (1 MB).',
   'Note trop longue pour être enregistrée : raccourcissez-la sous 1 Mo.': 'Note too long to be saved: shorten it below 1 MB.',
