@@ -147,6 +147,10 @@ fn a_meeting_table_is_read_directly_only_where_listed() {
         rust_files(&root.join(source), &mut files);
         for path in files {
             let text = std::fs::read_to_string(&path).unwrap();
+            // What only the tests use.
+            if text.lines().any(|line| line == "#![cfg(test)]") {
+                continue;
+            }
             let code = text.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
             let file = path.strip_prefix(root.join(source)).unwrap().to_string_lossy().replace('\\', "/");
             let mut current = "";

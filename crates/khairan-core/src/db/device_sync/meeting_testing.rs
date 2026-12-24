@@ -1,8 +1,8 @@
 #![cfg(test)]
 //! What the tests of the finished meetings share.
 
+use super::objects;
 use super::testing::*;
-use super::{ids, objects};
 use crate::db::shares::local_text;
 use crate::db::{Db, NewChapter, NewNote, NewSegment, NewSummary};
 use crate::device_sync::state::Kind;
@@ -126,6 +126,12 @@ pub(super) fn summarize(db: &Db, id: &str, markdown: &str, decisions: &[&str], a
     .unwrap();
 }
 
+/// The user listens to the meeting `id` again.
+pub(super) fn listen_again(db: &Db, id: &str) {
+    db.reopen_meeting(id).unwrap();
+    assert_eq!(db.get_meeting(id).unwrap().unwrap().status, "live");
+}
+
 /// The actions of the meeting `id` as the user reads them, those done marked with a star.
 pub(super) fn actions(db: &Db, id: &str) -> Vec<String> {
     let shown = |a: &crate::model::Action| {
@@ -178,13 +184,12 @@ pub(super) fn apart(mut acts: [(&Device, &str, Act<'_>); 2], reversed: bool) {
 impl Device {
     /// The name of the meeting `id` on every device.
     pub(super) fn name(&self, id: &str) -> String {
-        self.with(|c| ids::uid_of(c, Kind::Meeting, id)).unwrap().unwrap()
+        self.uid(Kind::Meeting, id)
     }
 
     /// The meeting that is `id` on `other`, `None` when it is not here.
     pub(super) fn try_meeting_of(&self, other: &Device, id: &str) -> Option<String> {
-        let uid = other.name(id);
-        self.with(|c| ids::local_of(c, Kind::Meeting, &uid)).unwrap()
+        self.local(Kind::Meeting, &other.name(id))
     }
 
     /// The meeting that is `id` on `other`.

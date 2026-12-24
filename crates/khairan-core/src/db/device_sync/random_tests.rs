@@ -3,15 +3,16 @@
 
 use super::objects::{self, Known};
 use super::testing::*;
-use super::world::{World, words_in, words_of_histories};
+use super::world::{Meetings, World, words_in, words_of_histories};
 use super::{ids, snapshot};
 use crate::db::Db;
+use crate::device_sync::state::Kind;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The games of each kind played every time: one with each of what [`play`] draws from them.
-const SEEDS: std::ops::Range<u64> = 0..6;
+const SEEDS: std::ops::Range<u64> = 0..12;
 
 /// How the three computers come to share what they hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,8 +25,8 @@ pub(crate) enum Story {
     PutBack,
 }
 
-/// Plays one game to its end. Half of them have locks, and in a third the lines are cut and the databases
-/// refuse to write now and then.
+/// Plays one game to its end. Half of them have locks, half have meetings, and in a third the lines are cut and the
+/// databases refuse to write now and then.
 fn play(story: Story, seed: u64) {
     let (locks, troubled) = (seed % 2 == 1, seed % 3 == 2);
     let dir = tempfile::tempdir().unwrap();
@@ -35,6 +36,7 @@ fn play(story: Story, seed: u64) {
     };
     w.say(format!("{story:?}, seed {seed}"));
     w.troubled = troubled;
+    w.meetings = have_meetings(seed);
     match story {
         Story::Linked => (0..160).for_each(|_| go_on(&mut w, 3, locks)),
         Story::Joined => join(&mut w, locks, dir.path()),
@@ -45,21 +47,23 @@ fn play(story: Story, seed: u64) {
     check_the_end(&w, story);
 }
 
+/// Half of the games have meetings.
+pub(crate) fn have_meetings(seed: u64) -> Option<Meetings> {
+    (seed / 6 % 2 == 1).then(Meetings::default)
+}
+
 /// Once the computers have nothing new to tell each other, they hold the same, and all that was written.
 pub(crate) fn check_the_end(w: &World, story: Story) {
     for (at, d) in w.devices.iter().enumerate() {
         w.check(&format!("broken on {at}"), &broken(d));
         w.check(&format!("not noticed on {at}"), &unnoticed(d));
-        w.check(&format!("never taken in on {at}"), &column(d, "SELECT kind || ' ' || uid FROM sync_objects WHERE gone=1"));
+        let waiting = "SELECT kind || ' ' || uid FROM sync_objects WHERE gone=1 OR state ->> '$.q' IS NOT NULL";
+        w.check(&format!("never taken in on {at}"), &column(d, waiting));
+        w.check(&format!("quoted for another on {at}"), &w.meetings.iter().flat_map(|m| m.quote_another(d)).collect::<Vec<_>>());
     }
     w.check_locks();
-    w.check("they differ", &differences(&w.devices, story));
+    w.check("they differ", &differences(w, story));
     w.check("lost", &lost(w, story));
-}
-
-/// Whether it has not read the whole group yet.
-pub(crate) fn is_new(d: &Device) -> bool {
-    d.device_sync_state().unwrap().unwrap().mode.is_first_reading()
 }
 
 /// One of the first `among` computers reads another one, or its user does something.
@@ -70,13 +74,13 @@ fn go_on(w: &mut World, among: usize, locks: bool) {
         w.read(at, from);
     } else {
         w.act(at, locks);
-        if is_new(&w.devices[at]) {
+        if w.devices[at].is_new() {
             w.let_a_minute_pass(at);
         }
     }
     // Until it has read the group once, a computer tells nothing of what it holds.
     let d = &w.devices[at];
-    if w.dice.one_in(4) && !is_new(d) {
+    if w.dice.one_in(4) && !d.is_new() {
         capture(d);
         w.check(&format!("not noticed on {at}"), &unnoticed(d));
     }
@@ -173,14 +177,29 @@ pub(crate) fn broken(d: &Db) -> Vec<String> {
             "SELECT m.id FROM memos m JOIN projects p ON p.id = m.project_id WHERE p.confidential <> 0 AND m.confidential = 0",
         ),
         ("a note without a text", "SELECT id FROM memos WHERE id NOT IN (SELECT memo_id FROM memo_bodies)"),
+        (
+            "a public meeting in a confidential project",
+            "SELECT m.id FROM meetings m JOIN projects p ON p.id = m.project_id WHERE p.confidential <> 0 AND m.confidential = 0",
+        ),
+        (
+            "a passage of a confidential meeting",
+            "SELECT e.meeting_id FROM extracts e JOIN meetings m ON m.id = e.meeting_id WHERE m.confidential <> 0",
+        ),
         ("a reference to nothing", "SELECT \"table\" FROM pragma_foreign_key_check"),
     ];
     never.into_iter().flat_map(found).collect()
 }
 
 /// What the computers do not hold alike, of what none of them has under a lock.
-fn differences(devices: &[Device], story: Story) -> Vec<String> {
+fn differences(w: &World, story: Story) -> Vec<String> {
+    let devices = &w.devices;
     let apart: BTreeSet<String> = devices.iter().flat_map(apart).collect();
+    let mut kept: BTreeSet<String> = devices.iter().flat_map(kept_apart).collect();
+    let purged: BTreeSet<String> = w.meetings.iter().flat_map(|m| devices.iter().flat_map(|d| m.purged(d))).collect();
+    kept.extend(devices.iter().flat_map(Device::all).map(|(path, _)| path).filter(|path| {
+        let quotes = path.strip_prefix("meeting ").and_then(|path| path.split_once(' '));
+        quotes.is_some_and(|(uid, path)| purged.contains(uid) && Kind::Meeting.quotes_the_transcript(path))
+    }));
     // A folder whose name is taken is shown with a number, but on the computer whose user deleted the
     // project it was in: there, two may be called the same.
     let same_name = |(path, value): (String, Value)| {
@@ -188,7 +207,10 @@ fn differences(devices: &[Device], story: Story) -> Vec<String> {
         let name = value.as_str().filter(|_| is_name).and_then(|n| n.split(" (").next()).map(Value::from);
         (path, name.unwrap_or(value))
     };
-    let is_shared = |(path, _): &(String, Value)| !apart.contains(path.rsplit_once(' ').unwrap().0);
+    let is_shared = |(path, _): &(String, Value)| {
+        let object = path.match_indices(' ').nth(1).map(|(at, _)| &path[..at]).unwrap();
+        !apart.contains(object) && !kept.contains(path)
+    };
     let shared = |all: BTreeMap<String, Value>| all.into_iter().filter(is_shared).map(same_name).collect::<BTreeMap<_, _>>();
     let out_of_sight = out_of_sight(devices, &apart, story);
     let shown = |d: &Device| {
@@ -200,14 +222,28 @@ fn differences(devices: &[Device], story: Story) -> Vec<String> {
     for (at, d) in devices.iter().enumerate().skip(1) {
         for (a, b) in [(shared(devices[0].all()), shared(d.all())), (shown(&devices[0]), shown(d))] {
             let paths: BTreeSet<&String> = a.keys().chain(b.keys()).filter(|path| a.get(*path) != b.get(*path)).collect();
-            out.extend(paths.into_iter().map(|path| format!("{path}: {:?} on 0, {:?} on {at}", a.get(path), b.get(path))));
+            out.extend(paths.into_iter().map(|path| {
+                let known: Vec<String> = devices.iter().map(|d| known_of(d, path)).collect();
+                format!("{path}: {:?} on 0, {:?} on {at}; known as {known:#?}", a.get(path), b.get(path))
+            }));
         }
     }
     out
 }
 
-/// The paths of the places some computer cannot show, where the thing is at its former place or at the root.
-/// - The one that has the folder or the project holds it back under a lock (`apart`).
+/// What `d` knows of the value at `path`, that of an object it is part of.
+fn known_of(d: &Device, path: &str) -> String {
+    let mut parts = path.splitn(3, ' ');
+    let (kind, uid, path) = (Kind::parse(parts.next().unwrap()), parts.next().unwrap(), parts.next().unwrap());
+    let Some(known) = d.with(|c| Ok(objects::by_uid(c, kind, uid).unwrap())).unwrap() else { return "nothing".into() };
+    let field = serde_json::to_string(&known.state.f.get(path)).unwrap();
+    let deleted = serde_json::to_string(&known.state.d).unwrap();
+    format!("{field}, here: {}, held back: {}, deleted: {deleted}", known.here, known.state.w)
+}
+
+/// The paths of the places some computer cannot show, where the thing is at its former place or at the root; and
+/// those of the decisions replaced in a meeting some computer cannot show.
+/// - The one that has the folder, the project or the meeting holds it back (`apart`).
 /// - None has it: an older copy was put back before it was read; or the thing was deleted before what it was in
 ///   was joined to another of its name, and came back since.
 fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> BTreeSet<String> {
@@ -218,9 +254,16 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
     let there: Vec<BTreeSet<String>> = devices.iter().map(|d| named(d, &|k| k.here)).collect();
     let deleted: BTreeSet<String> = devices.iter().flat_map(|d| named(d, &|k| k.state.d.is_some())).collect();
     let is_out = |(path, place): &(String, Value)| {
-        let Some(thing) = path.strip_suffix(" place") else { return false };
-        place.as_object().unwrap().iter().any(|(key, uid)| {
-            let around = format!("{} {}", if key == "in" { "folder" } else { "project" }, uid.as_str().unwrap());
+        let (thing, place) = match (path.strip_suffix(" place"), path.strip_suffix(" project")) {
+            (Some(thing), _) => (thing, place.clone()),
+            (_, Some(meeting)) if meeting.starts_with("meeting ") => (meeting, serde_json::json!({ "project": place })),
+            _ if path.starts_with("meeting ") && path.ends_with("/replaced") => {
+                (path.as_str(), serde_json::json!({ "meeting": place["in"] }))
+            }
+            _ => return false,
+        };
+        place.as_object().unwrap().iter().filter(|(_, uid)| !uid.is_null()).any(|(key, uid)| {
+            let around = format!("{} {}", if key == "in" { "folder" } else { key }, uid.as_str().unwrap());
             let on = there.iter().filter(|names| names.contains(&around)).count();
             match on {
                 0 => apart.contains(&around) || story == Story::PutBack || deleted.contains(thing),
@@ -231,8 +274,24 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
     devices.iter().flat_map(Device::all).filter(is_out).map(|(path, _)| path).collect()
 }
 
-/// The objects under a lock on `d`, as in [`Device::shown`], and the folders it does not show because what they
-/// are in is locked: one that came before the lock stays where it came.
+/// The paths of what `d` keeps to itself in what it exchanges: a line that cites what is under a lock there, whether
+/// that was noticed yet or not.
+fn kept_apart(d: &Device) -> Vec<String> {
+    let look = |c: &rusqlite::Connection| {
+        let mut out = Vec::new();
+        for k in objects::select(c, "here = 1", []).unwrap() {
+            let now = snapshot::read(c, k.here_as().unwrap(), &k)?.unwrap().apart;
+            let known = k.state.f.iter().filter(|(_, f)| f.x).map(|(path, _)| path);
+            out.extend(known.chain(&now).map(|path| format!("{} {} {path}", k.kind.as_str(), k.uid)));
+        }
+        Ok(out)
+    };
+    d.with(look).unwrap()
+}
+
+/// The objects under a lock on `d`, as in [`Device::shown`]; the folders it does not show because what they are in
+/// is locked: one that came before the lock stays where it came; and the meetings thrown away before they were
+/// ever told.
 fn apart(d: &Device) -> Vec<String> {
     let look = |c: &rusqlite::Connection| {
         let mut out = Vec::new();
@@ -248,6 +307,12 @@ fn apart(d: &Device) -> Vec<String> {
         for uid in st.query_map([], |r| r.get::<_, String>(0))? {
             out.push(format!("folder {}", uid?));
         }
+        let mut st = c.prepare("SELECT id FROM meetings WHERE deleted_at IS NOT NULL")?;
+        for id in st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()? {
+            if objects::by_local(c, Kind::Meeting, &id).unwrap().is_none_or(|known| known.state.f.is_empty()) {
+                out.push(format!("meeting {}", ids::uid_of(c, Kind::Meeting, &id)?.unwrap()));
+            }
+        }
         Ok(out)
     };
     d.with(look).unwrap()
@@ -261,7 +326,8 @@ fn lost(w: &World, story: Story) -> Vec<String> {
     if story != Story::Linked {
         there.extend(w.dbs.iter().flat_map(|db| words_of_histories(db, "1")));
     }
-    w.written.keys().filter(|word| !w.given_up.contains(*word) && !there.contains(*word)).cloned().collect()
+    let texts = w.written.keys().filter(|word| !w.given_up.contains(*word) && !there.contains(*word)).cloned();
+    texts.chain(w.meetings.iter().flat_map(|m| m.lost(&there))).collect()
 }
 
 #[test]
