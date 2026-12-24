@@ -66,7 +66,8 @@ impl Core {
         Ok(())
     }
 
-    /// Cancels the translation being written: its run is stopped and nothing of it is kept.
+    /// Cancels the translation being written: its run is stopped and nothing of it is kept. Also
+    /// sets aside the failure of the last one.
     pub fn cancel_report_translation(&self, meeting_id: &str) -> Result<()> {
         let running = self.inner.db.cancel_report_translation(meeting_id)?;
         self.inner.cancel_job_runs(&running);

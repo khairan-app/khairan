@@ -65,6 +65,8 @@ export function transcriptHtml(
 /** Texte brut lisible d'un markdown (repli de la copie mise en forme). */
 export function plainText(markdown: string): string {
   return markdown
+    // The mark that finds a heading's section again (`## Überblick <!-- Summary -->`) is not text.
+    .replace(/^(#{1,6} .*?)[ \t]*<!--.*?-->[ \t]*$/gm, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')

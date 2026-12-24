@@ -328,3 +328,13 @@ fn a_long_summary_is_written_well_under_a_second() {
         assert_valid(&bytes);
     }
 }
+
+/// A translation's headings carry the mark that finds their section again: not text.
+#[test]
+fn the_mark_of_a_translated_heading_is_not_written() {
+    let db = Db::open_in_memory().unwrap();
+    db.insert_meeting(&meeting("m", "Marques")).unwrap();
+    db.save_report("m", "## In brief <!-- Summary -->\n- x\n", None, None, false).unwrap();
+    let text = read_back(&meeting_export_bytes(&db, "m", "docx", "fr").unwrap());
+    assert!(text.contains("In brief") && !text.contains("<!--") && !text.contains("In brief <"), "{text}");
+}

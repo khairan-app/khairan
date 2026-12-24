@@ -104,8 +104,8 @@ impl Db {
         Ok(())
     }
 
-    /// Cancels the meeting's pending and running translation; returns the running jobs, whose runs
-    /// the core stops.
+    /// Cancels the meeting's pending and running translation, and sets aside a failed one, so that
+    /// its failure is no longer shown; returns the running jobs, whose runs the core stops.
     pub(crate) fn cancel_report_translation(&self, meeting_id: &str) -> Result<Vec<i64>> {
         self.try_tx(|t| {
             let running = t
@@ -113,7 +113,7 @@ impl Db {
                 .query_map(params![meeting_id, JobKind::TranslateReport], |r| r.get(0))?
                 .collect::<rusqlite::Result<Vec<i64>>>()?;
             t.execute(
-                "UPDATE jobs SET status='cancelled' WHERE meeting_id=?1 AND type=?2 AND status IN ('pending','running')",
+                "UPDATE jobs SET status='cancelled' WHERE meeting_id=?1 AND type=?2 AND status IN ('pending','running','error')",
                 params![meeting_id, JobKind::TranslateReport],
             )?;
             Ok(running)

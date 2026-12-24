@@ -156,6 +156,12 @@ regex!(ADDRESS, r"(?:https?://|mailto:|khairan:|steno:)[^\s)>\]]*[^\s)>\].,;:!?]
 regex!(TIME, r"[\[(]\d{1,3}:\d{2}(?::\d{2})?[\])]");
 regex!(KEY, r"\b[A-Z][A-Z0-9]+-\d+\b");
 
+/// A quarter or a semester (`T4-2026`, `S1-2027`), whose letter changes with the language
+/// (`Q4-2026`, `H1-2027`): one letter then digits only before the dash, unlike a ticket key.
+fn is_period(key: &str) -> bool {
+    key.split_once('-').is_some_and(|(prefix, _)| prefix.len() > 1 && prefix.bytes().skip(1).all(|b| b.is_ascii_digit()))
+}
+
 /// What a translation must leave as it was.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Shape {
@@ -197,9 +203,10 @@ fn shape(md: &str) -> Shape {
         if t.starts_with('>') {
             s.quotes.push(t.to_string());
         }
-        for (kind, pattern) in [("code", &*CODE), ("time", &*TIME), ("key", &*KEY), ("address", &*ADDRESS)] {
+        for (kind, pattern) in [("code", &*CODE), ("time", &*TIME), ("address", &*ADDRESS)] {
             s.tokens.extend(pattern.find_iter(line).map(|m| format!("{kind} {}", m.as_str())));
         }
+        s.tokens.extend(KEY.find_iter(line).filter(|m| !is_period(m.as_str())).map(|m| format!("key {}", m.as_str())));
         s.tokens.extend(TARGET.captures_iter(line).map(|c| format!("target {}", &c[1])));
     }
     s.tokens.sort_unstable();
@@ -244,19 +251,25 @@ pub(crate) fn source_language(md: &str, project: Option<&str>) -> Option<String>
     project.map(str::to_string)
 }
 
-/// `translated` with, after each heading, the mark that lets Khairan find the section in a language
-/// other than French and English (`## Überblick <!-- Summary -->`): the original's, or the English
-/// name of a standard heading. Both texts have the same headings ([`same_shape`]).
-pub(crate) fn add_markers(original: &str, translated: &str, language: &str) -> String {
+/// The correlation's section: not a heading of the summary's procedure, but one Khairan finds again
+/// to leave it out once it no longer holds.
+const LINKS_SECTION: (&str, &str) = (crate::correlate::SECTION, "Links to code and tools");
+
+/// `translated` with, after a heading Khairan would not know again, the mark that lets it find the
+/// section (`## In brief <!-- Summary -->`), in every language: an agent does not always pick
+/// Khairan's words. The English name of a known section, else the original's own mark. Both texts
+/// have the same headings ([`same_shape`]).
+pub(crate) fn add_markers(original: &str, translated: &str) -> String {
     let mut lines: Vec<String> = translated.split('\n').map(str::to_string).collect();
     for ((_, from), (n, to)) in sections(original).into_iter().zip(sections(translated)) {
         if to.contains("<!--") {
             continue;
         }
-        let mark = from.find("<!--").map(|at| from[at..].to_string()).or_else(|| {
-            let standard = crate::i18n::REPORT_HEADINGS.iter().find(|(fr, _)| crate::report::heading_is(from, fr));
-            standard.filter(|_| !matches!(language, "fr" | "en")).map(|(_, en)| format!("<!-- {en} -->"))
-        });
+        let known = crate::i18n::REPORT_HEADINGS.iter().chain([&LINKS_SECTION]).find(|(fr, _)| crate::report::heading_is(from, fr));
+        let mark = match known {
+            Some((fr, en)) => (!crate::report::heading_is(to, fr)).then(|| format!("<!-- {en} -->")),
+            None => from.find("<!--").map(|at| from[at..].to_string()),
+        };
         if let (Some(mark), Some(line)) = (mark, lines.get_mut(n)) {
             *line = format!("{} {mark}", line.trim_end());
         }
@@ -299,7 +312,7 @@ pub(crate) async fn run(inner: &Inner, job: &Job, meeting_id: &str) -> Result<()
         translated.push(text);
         scope = read;
     }
-    let translated = add_markers(&source, &translated.join("\n\n"), language);
+    let translated = add_markers(&source, &translated.join("\n\n"));
     let checked = checked_block("traduction du compte rendu", &translated, Max::Bytes(MAX_TRANSLATION_BYTES))?;
     inner.db.save_report_translation(job, &scope, language, checked.trim(), &hash(&source), &target.agent)
 }
@@ -417,10 +430,54 @@ mod tests {
 
     #[test]
     fn a_translation_into_another_language_keeps_the_marks_that_find_its_sections() {
-        let out = add_markers("## En bref\nx\n## Décisions\n## Hors format\n", "## Überblick\ny\n## Entscheidungen\n## Sonstiges\n", "de");
+        let out = add_markers("## En bref\nx\n## Décisions\n## Hors format\n", "## Überblick\ny\n## Entscheidungen\n## Sonstiges\n");
         assert_eq!(out, "## Überblick <!-- Summary -->\ny\n## Entscheidungen <!-- Decisions -->\n## Sonstiges\n");
-        // French and English headings are read as they are; a mark already there is never dropped.
-        assert_eq!(add_markers("## En bref\n", "## Summary\n", "en"), "## Summary\n");
-        assert_eq!(add_markers("## Überblick <!-- Summary -->\n", "## Overview\n", "en"), "## Overview <!-- Summary -->\n");
+        // A heading Khairan already knows gets no mark; a mark of an unknown section is never dropped.
+        assert_eq!(add_markers("## En bref\n", "## Summary\n"), "## Summary\n");
+        assert_eq!(add_markers("## Überblick <!-- Summary -->\n", "## Overview\n"), "## Overview <!-- Summary -->\n");
+        assert_eq!(add_markers("## Überblick <!-- Summary -->\n", "## En bref\n"), "## En bref\n");
+        assert_eq!(add_markers("## Hors format <!-- Extra -->\n", "## Extra\n"), "## Extra <!-- Extra -->\n");
+    }
+
+    /// The headings a real agent wrote: French and English are marked too when the words are not
+    /// Khairan's own.
+    #[test]
+    fn a_known_section_under_other_words_is_marked_in_every_language() {
+        let original = "## En bref\n## Changements importants\n## Décisions\n## Liens avec le code et les outils\n";
+        let english = "## In brief\n## Important changes\n## Decisions\n## Links with the code and tools\n";
+        assert_eq!(
+            add_markers(original, english),
+            "## In brief <!-- Summary -->\n## Important changes\n## Decisions\n## Links with the code and tools <!-- Links to code and tools -->\n"
+        );
+        for heading in ["Vínculos con el código y las herramientas", "Bezüge zu Code und Tools", "Liens entre code et outils"] {
+            let out = add_markers("## Liens avec le code et les outils\n", &format!("## {heading}\n"));
+            assert_eq!(out, format!("## {heading} <!-- Links to code and tools -->\n"));
+        }
+        assert_eq!(add_markers(original, original), original);
+        // From an English summary into French.
+        assert_eq!(
+            add_markers("## Links to code and tools\n", "## Liens vers le code\n"),
+            "## Liens vers le code <!-- Links to code and tools -->\n"
+        );
+    }
+
+    #[test]
+    fn a_quarter_or_a_half_year_may_be_written_another_way() {
+        for (from, to) in
+            [("T4-2026", "Q4-2026"), ("S1-2027", "H1-2027"), ("H2-2026", "S2-2026"), ("T4-2026", "Q4 2026"), ("T4 2026", "Q4-2026")]
+        {
+            let original = format!("# Comité Nova\n\nObjectif {from} atteint à 92 %.\n");
+            let translated = format!("# Nova Committee\n\n{to} target 92% achieved.\n");
+            assert!(same_shape(&original, &translated), "{from} -> {to}");
+        }
+    }
+
+    #[test]
+    fn a_ticket_key_is_still_checked() {
+        for key in ["APP-1234", "ISO-27001", "RDV-3", "COVID-19", "COMEX-2", "A1B-7"] {
+            let original = format!("# T\n\nVoir {key}.\n");
+            assert!(same_shape(&original, &format!("# T\n\nSee {key}.\n")), "{key}");
+            assert!(!same_shape(&original, &format!("# T\n\nSee {}.\n", key.replace('-', " "))), "{key}");
+        }
     }
 }

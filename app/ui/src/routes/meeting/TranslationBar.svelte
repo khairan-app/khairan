@@ -4,7 +4,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import { api } from '../../lib/api';
   import { agentName } from '../../lib/agents';
-  import { shortDate, time } from '../../lib/format';
+  import { cap, shortDate, time } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import { languageName } from '../../lib/languages';
   import { confirmDialog, toastError } from '../../lib/ui.svelte';
@@ -96,8 +96,15 @@
     <Icon name="warn" size={15} />
     <div class="grow">
       <p class="small"><strong>{t('La traduction a échoué : {language}.', { language: languageName(job.language) })}</strong></p>
-      {#if job.error}<p class="small why">{job.error}</p>{/if}
+      <!-- The core's reasons start with a small letter. -->
+      {#if job.error}<p class="small why">{cap(job.error)}</p>{/if}
     </div>
+    {#if !readOnly}
+      {#if !translations?.unavailable}
+        <button class="btn sm" onclick={() => run(() => api.translateReport(meetingId, job.language))}>{t('Réessayer')}</button>
+      {/if}
+      <button class="btn sm icon ghost" onclick={() => run(() => api.cancelReportTranslation(meetingId))} title={t('Fermer')} aria-label={t('Fermer')}><Icon name="x" size={14} /></button>
+    {/if}
   </div>
 {/if}
 

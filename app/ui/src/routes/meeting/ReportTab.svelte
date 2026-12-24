@@ -662,7 +662,8 @@
             <span class="rc-ic"><Icon name="checkcircle" size={14} stroke={1.8} /></span>
             {t('Actions')}
           </h3>
-          <div class="rc-body md-actions"><Markdown source={mdActions.body} /></div>
+          <!-- No empty boxes on a translation: they would read as « not done » beside a done action. -->
+          <div class="rc-body" class:md-actions={!translated}><Markdown source={mdActions.body} /></div>
         </section>
       {/if}
 

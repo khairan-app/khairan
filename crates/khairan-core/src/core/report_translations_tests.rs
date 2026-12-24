@@ -180,6 +180,49 @@ async fn it_is_out_of_date_after_every_change_of_the_summary_and_up_to_date_when
     assert!(outdated());
 }
 
+/// The correlation's heading in each language, as a real agent wrote it.
+#[tokio::test]
+async fn a_correlation_that_no_longer_holds_is_left_out_of_every_translation() {
+    let (core, mut agent) = setup();
+    let original = format!("{SUMMARY}\n## Liens avec le code et les outils\n\n- Ticket APP-12 vérifié.\n");
+    core.db().save_report(ID, &original, Some("claude-code"), None, true).unwrap();
+    let headings = [
+        ("en", "Links with the code and tools"),
+        ("es", "Vínculos con el código y las herramientas"),
+        ("de", "Bezüge zum Code und zu den Tools"),
+    ];
+    for (language, heading) in headings {
+        let answer = format!("{ENGLISH}\n## {heading}\n\n- Ticket APP-12 SECRET.\n");
+        translate(&core, &mut agent, language, &answer).await;
+        assert!(core.report_translation(ID, language).unwrap().contains("SECRET"), "{language}");
+    }
+    // A note it may have read turned confidential (`correlation_stale`, #1191).
+    core.db().with(|c| c.execute("UPDATE reports SET correlation_notes_rev=0 WHERE meeting_id=?1", [ID])).unwrap();
+    core.db()
+        .with(|c| c.execute("INSERT INTO runtime (key, value) VALUES ('notes_rev','1') ON CONFLICT(key) DO UPDATE SET value='1'", []))
+        .unwrap();
+    assert!(core.db().get_report(ID).unwrap().unwrap().correlation_stale);
+    for (language, heading) in headings {
+        for text in [core.report_translation(ID, language).unwrap(), core.export_meeting_in(ID, "markdown", Some(language)).unwrap()] {
+            assert!(!text.contains("SECRET") && !text.contains(heading), "{language}: {text}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_failure_can_be_set_aside() {
+    let (core, mut agent) = setup();
+    translate(&core, &mut agent, "en", ENGLISH).await;
+    core.translate_report(ID, "de").unwrap();
+    let task = start(&core);
+    agent.run().await.fail(crate::agents::AgentError::reported("Claude Code", "agent en panne".into()));
+    task.await.unwrap();
+    assert!(translations(&core).job.unwrap().error.is_some());
+    core.cancel_report_translation(ID).unwrap();
+    assert!(translations(&core).job.is_none());
+    assert_eq!(translations(&core).list.len(), 1, "the translations written stay");
+}
+
 #[tokio::test]
 async fn translating_again_replaces_it_once_written_and_a_failure_keeps_the_previous_one() {
     let (core, mut agent) = setup();

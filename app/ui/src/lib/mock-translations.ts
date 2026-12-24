@@ -7,7 +7,7 @@ const params = () => new URLSearchParams(typeof location === 'undefined' ? '' : 
 
 const WORDS: Record<string, [RegExp, string][]> = {
   en: [
-    [/^## En bref$/gm, '## Summary <!-- En bref -->'],
+    [/^## En bref$/gm, '## In brief <!-- Summary -->'],
     [/^## Décisions$/gm, '## Decisions'],
     [/^## Questions ouvertes$/gm, '## Open questions'],
     [/^## Changements importants$/gm, '## Important changes'],

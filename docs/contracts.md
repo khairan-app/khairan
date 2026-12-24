@@ -1866,7 +1866,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `edit_report` | `id: string, markdown: string` | `Report`: the summary's text as the user wrote it (at most 2 MiB, cleaned as a multi-line text; empty refused: « le compte rendu est vide »). It is a new version marked `edited`, from the current one's agent and correlation, next to the versions regeneration keeps; the same text adds nothing. No AI is asked, so a confidential meeting may be edited. Refused while the meeting is being listened to (`live`), and when it has no summary yet. Event `steno://report`; the automatic exports are queued again and, for a meeting of a project whose status is followed, the status is written again, as after a new summary. The decisions and actions are not changed: `update_action`, `update_decision` and `remove_action` correct them |
 | `translate_report` | `meetingId: string, language: string` | `null` (#1028): queues a `translate_report` job that writes the current summary (as read outside its editor) in `language`: `fr`, `en`, `es`, `de`, `it`, `pt` or `nl`; any other code is refused. The summary itself never changes. Written by the agent that writes this meeting's summaries (project settings included), without any tool, connector nor repository; for a confidential meeting or project, by the local AI only, refused with the reason when no local model is ready or when the local summary of confidential meetings is off (checked again when the job runs). Refused without a summary, in the summary's own language when known, and while a translation of this meeting is pending or running. Event `steno://meetings` |
 | `report_translation` | `meetingId: string, language: string` | `string`: the Markdown of the stored translation (`MeetingDetail.translations` lists them without their text) |
-| `cancel_report_translation` | `meetingId: string` | `null`: cancels the waiting or running translation and stops its run; the translations already written stay |
+| `cancel_report_translation` | `meetingId: string` | `null`: cancels the waiting or running translation and stops its run, and sets aside a failed one (`MeetingDetail.translations.job` is then absent); the translations already written stay |
 | `delete_report_translation` | `meetingId: string, language: string` | `null`: removes that translation and marks the database backups outdated |
 | `restore_report_version` | `id: string, version: number` | `Report`: makes an earlier version the current one again, as a copy added as the newest version with its text, agent, date, correlation and `edited` mark, so every version stays in the history; the same text as the current one adds nothing; `version introuvable` for an unknown number. Same refusals and effects as `edit_report` |
 | `rename_meeting` | `id, title` | `null` (an empty title is refused; unknown meeting: "meeting not found") |
@@ -2976,9 +2976,14 @@ The answer of a `translate_report` run (#1028) is data, checked in
 `crates/khairan-core/src/translate.rs` before anything keeps it: at most 2 MiB, cleaned as a
 multi-line text (control characters removed), the data delimiters taken off. It must have the
 summary's shape: the same headings (number and levels), list items and checkboxes, table rows,
-quoted and code lines, code spans, transcript times, ticket keys, links and addresses. One that
-differs is asked for once more, then the job fails and nothing is replaced. A translation is shown
-as Markdown, like a summary.
+quoted and code lines, code spans, transcript times, ticket keys, links and addresses. A key whose
+prefix is one letter followed by digits (`T4-2026`, `S1-2027`: a quarter, a semester) is not
+checked, its letter changing with the language. One that differs is asked for once more, then the
+job fails and nothing is replaced. In every language, a known section (the procedure's headings and
+the correlation's) whose translated heading Khairan would not recognize gets its English name in a
+comment (`## In brief <!-- Summary -->`), so that it is found again: a correlation that no longer
+holds is left out of the translations as of the summary. A translation is shown as Markdown, like a
+summary.
 
 ### Imported recordings
 

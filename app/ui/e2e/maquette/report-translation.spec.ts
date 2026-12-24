@@ -24,6 +24,7 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
     await page.keyboard.press('Enter');
     await expect(english).toHaveAttribute('aria-pressed', 'true');
     await expect(main(page).locator('article.report')).toHaveAttribute('lang', 'en');
+    await expect(main(page).locator('article.report')).not.toContainText('<!--');
     await expect(main(page).getByRole('button', { name: 'Supprimer la traduction' })).toBeVisible();
     expect(await main(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     expect((await measureLayout(page, 'main.content')).defects).toEqual([]);
@@ -47,5 +48,22 @@ test('a translation being written can be cancelled; a failed one says why', asyn
   await page.goto('/?translationError#/meetings/daily-cygne');
   await main(page).getByRole('button', { name: 'Traduire…' }).click();
   await page.getByRole('menuitem', { name: 'Allemand' }).click();
-  await expect(main(page).getByRole('alert')).toContainText('La traduction a échoué : Allemand.');
+  const alert = main(page).getByRole('alert');
+  await expect(alert).toContainText('La traduction a échoué : Allemand.');
+  await alert.getByRole('button', { name: 'Réessayer' }).click();
+  await expect(alert).toContainText('La traduction a échoué : Allemand.');
+  await alert.getByRole('button', { name: 'Fermer' }).click();
+  await expect(alert).toHaveCount(0);
 });
+
+for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) {
+  test(`a failed translation at ${size.width}×${size.height}: its buttons are reachable, nothing cut`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/?translationError#/meetings/daily-cygne');
+    await main(page).getByRole('button', { name: 'Traduire…' }).click();
+    await page.getByRole('menuitem', { name: 'Allemand' }).click();
+    await expect(main(page).getByRole('alert').getByRole('button', { name: 'Fermer' })).toBeVisible();
+    expect((await measureLayout(page, 'main.content')).defects).toEqual([]);
+    expect(await measureTargets(page, 'main.content')).toEqual([]);
+  });
+}

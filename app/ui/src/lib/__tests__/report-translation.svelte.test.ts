@@ -2,6 +2,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeetingDetail, ReportTranslations } from '../types';
 import ReportTab from '../../routes/meeting/ReportTab.svelte';
+import { plainText, reportHtml } from '../exporting';
 
 // A meeting's summary in another language (#1028): asked from the tab, shown beside the original,
 // read-only, and exported as shown.
@@ -14,7 +15,9 @@ const mocks = vi.hoisted(() => ({
   exportMeeting: vi.fn(),
   confirm: vi.fn(),
   copyText: vi.fn(),
+  readOnly: vi.fn(),
 }));
+vi.mock('../readOnly', () => ({ isReadOnly: mocks.readOnly }));
 vi.mock('../api', () => ({
   isTauri: false,
   openExternal: async () => {},
@@ -181,9 +184,51 @@ describe('ReportTab: translation of the summary', () => {
   it('says why a translation failed, and why none can be asked', async () => {
     await show(detail({ job: { language: 'de', error: 'jeton expiré' }, unavailable: 'installez un modèle local' }));
     expect(target.textContent).toContain('La traduction a échoué : Allemand.');
-    expect(target.textContent).toContain('jeton expiré');
+    expect(target.textContent).toContain('Jeton expiré');
     expect(button(/^Traduire…$/)!.disabled).toBe(true);
     expect(target.querySelector('[role="tooltip"]')!.textContent).toBe('installez un modèle local');
+  });
+
+  it('shows the translated actions without the empty boxes of an older summary', async () => {
+    await show(detail({ list: [english] }));
+    button(/^Anglais$/)!.click();
+    await settle();
+    expect(article().textContent).toContain('Review the quote');
+    // `.md-actions` draws an empty box before each item, which would read as « not done ».
+    expect(article().querySelector('.md-actions')).toBeNull();
+  });
+
+  it('offers to try a failed translation again, or to close the failure', async () => {
+    mocks.translateReport.mockResolvedValue(null);
+    mocks.cancelReportTranslation.mockResolvedValue(null);
+    await show(detail({ job: { language: 'de', error: 'la traduction a abîmé la mise en forme' } }));
+    const alert = () => target.querySelector('[role="alert"]')!;
+    expect(alert().textContent).toContain('La traduction a abîmé la mise en forme');
+    button(/^Réessayer$/)!.click();
+    await settle();
+    expect(mocks.translateReport).toHaveBeenCalledWith('synthetic-nova', 'de');
+    document.querySelector<HTMLButtonElement>('[aria-label="Fermer"]')!.click();
+    await settle();
+    expect(mocks.cancelReportTranslation).toHaveBeenCalledWith('synthetic-nova');
+  });
+
+  it('does not offer to try again when the summary cannot be translated any more', async () => {
+    await show(detail({ job: { language: 'de', error: 'jeton expiré' }, unavailable: 'installez un modèle local' }));
+    expect(button(/^Réessayer$/)).toBeUndefined();
+    expect(document.querySelector('[aria-label="Fermer"]')).not.toBeNull();
+  });
+
+  it('shows a failure to a reader without any button', async () => {
+    mocks.readOnly.mockReturnValue(true);
+    await show(detail({ job: { language: 'de', error: 'jeton expiré' } }));
+    expect(target.querySelector('[role="alert"]')!.textContent).toContain('Jeton expiré');
+    expect(target.querySelector('[role="alert"] button')).toBeNull();
+  });
+
+  it('keeps the marks of the headings out of the copy, on screen and in print', async () => {
+    const marked = '## In brief <!-- Summary -->\n- x\n## Links with the code and tools <!-- Links to code and tools -->\n- y\n';
+    expect(plainText(marked)).toBe('In brief\n- x\nLinks with the code and tools\n- y\n');
+    expect(reportHtml('t', 'd', marked)).not.toContain('<!--');
   });
 
   it('deletes the translation after a confirmation and goes back to the original', async () => {
