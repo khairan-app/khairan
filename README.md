@@ -214,9 +214,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   context, which only applies if you accept it. When a meeting takes a decision that replaces an
   earlier one of the project, the summary says so and the old decision shows as replaced (you
   can say it still stands). A recurring calendar meeting's series can be linked to a project:
-  its next occurrences join it on their own. A new project's base context can be prepared with
-  a few questions
-  (goal, people, deadlines, vocabulary, points of attention). Before a meeting, the project page
+  its next occurrences join it on their own. While a project has no meeting, its page offers the
+  next steps: start listening, add meetings, write a note, or prepare its base context with
+  a few optional questions (goal, people, deadlines, vocabulary, points of attention). Before a meeting, the project page
   and the preparation of a planned meeting show a brief: open actions (overdue first, with the
   agent's checks), what the last meeting decided and the questions it left open. When listening
   starts in a project's meeting, a notification reminds you of its overdue actions. The project

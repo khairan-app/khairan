@@ -91,7 +91,9 @@
       const p = await api.importProject(await f.text());
       await loadProjects();
       toast(t('Projet « {name} » créé à partir du modèle.', { name: p.name }));
-      navigate(`/projects/${p.id}?tab=context`);
+      // A template's base context is someone else's text that the agent reads: shown on arrival.
+      // Nothing else of the Context tab comes from a template (never documents).
+      navigate(`/projects/${p.id}${p.context.trim() ? '?tab=context' : ''}`);
     } catch (e) {
       toastError(e);
     } finally {
@@ -111,7 +113,7 @@
     try {
       const p = await api.createProject(name.trim());
       await loadProjects();
-      navigate(`/projects/${p.id}?tab=context`);
+      navigate(`/projects/${p.id}`);
     } catch (e) {
       toastError(e);
     }

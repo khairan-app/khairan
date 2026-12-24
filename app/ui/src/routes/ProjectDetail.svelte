@@ -428,7 +428,8 @@
   ] as const;
   let guideOpen = $state(false);
   let guide = $state<Record<string, string>>({});
-  const showGuide = $derived(guideOpen || (!!project && !project.context.trim() && !contextText.trim()));
+  const noContext = $derived(!!project && !project.context.trim() && !contextText.trim());
+  const showGuide = $derived(guideOpen || noContext);
   const guideFilled = $derived(GUIDE.some((g) => guide[g.key]?.trim()));
   async function applyGuide() {
     const lines = GUIDE.filter((g) => guide[g.key]?.trim()).map((g) => `${t(g.label)} : ${guide[g.key].trim()}`);
@@ -698,6 +699,13 @@
     }
   }
 
+  // The questions replace the step that was clicked: the focus goes to the first one.
+  async function prepareContext() {
+    setQuery({ tab: 'context' });
+    await tick();
+    document.querySelector<HTMLElement>('.guide textarea, .guide input')?.focus();
+  }
+
   async function attached() {
     await load();
     await loadProjects();
@@ -946,7 +954,7 @@
 
     {#key tab}<div class="panel scroll" id="ppanel" role="tabpanel" aria-labelledby="ptab-{tab}">
       {#if tab === 'meetings'}
-        {#if !project.archived && someUnassigned}
+        {#if !project.archived && someUnassigned && meetings.length}
           <div class="row attach">
             <button class="btn sm" onclick={() => (picking = true)} aria-haspopup="dialog"><Icon name="plus" size={13} />{t('Rattacher des réunions…')}</button>
           </div>
@@ -980,8 +988,28 @@
           <button class="btn ghost sm older" onclick={() => loadOlder()} disabled={loadingMore}>{t('Afficher les réunions plus anciennes')}</button>
         {/if}
         {#if !meetings.length}
-          <div class="empty"><Icon name="meetings" size={24} stroke={1.5} /><p>{t('Aucune réunion dans ce projet.')}</p>
-            <p class="small faint">{t('Choisissez le projet en démarrant l’écoute, ou depuis la page d’une réunion.')}</p></div>
+          <div class="empty" data-project-start>
+            <Icon name="meetings" size={24} stroke={1.5} />
+            <p>{t('Aucune réunion dans ce projet.')}</p>
+            <!-- The next steps (#1322), each one an action found elsewhere: none on an archived project. -->
+            {#if !project.archived}
+              <div class="row steps">
+                <button class="btn sm primary" onclick={startHere} disabled={listening} title={listening ? t('Une réunion est déjà en cours') : t('Démarrer l’écoute dans ce projet')}>
+                  <Icon name="play" size={12} stroke={2} />{t('Démarrer l’écoute')}
+                </button>
+                {#if someUnassigned}
+                  <button class="btn sm" onclick={() => (picking = true)} aria-haspopup="dialog"><Icon name="plus" size={13} />{t('Rattacher des réunions…')}</button>
+                {/if}
+                {#if !notesTotal}
+                  <a class="btn sm" href={href(`/notes/new?project=${id}`)}><Icon name="notes" size={14} />{t('Nouvelle note')}</a>
+                {/if}
+              </div>
+              {#if noContext}
+                <button class="btn sm ghost" onclick={prepareContext}><Icon name="pencil" size={13} />{t('Préparer le contexte de base')}</button>
+                <p class="small faint">{t('Cinq questions, facultatives : les comptes rendus du projet s’en servent.')}</p>
+              {/if}
+            {/if}
+          </div>
         {/if}
       {:else if tab === 'notes'}
         <ProjectNotes {id} notes={memos} pinned={pinnedMemos} archived={project.archived} more={notesNext !== null} loading={loadingNotes} onmore={loadOlderNotes} />
@@ -1380,6 +1408,7 @@
   .day { padding: 14px 0 6px; }
   .attach { margin-bottom: 8px; }
   .older { display: flex; margin: 10px auto 0; }
+  .steps { flex-wrap: wrap; justify-content: center; gap: 8px; }
   .mrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; }
   .mrow:hover { background: var(--hover); }
   .mlink { display: flex; flex-direction: column; min-width: 0; text-decoration: none; color: inherit; }

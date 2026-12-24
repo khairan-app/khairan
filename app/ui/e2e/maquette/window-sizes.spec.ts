@@ -175,9 +175,11 @@ const drawnLines = (title: Locator) =>
     return Array.from(range.getClientRects(), (r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
   });
 async function expectTitleClear(page: Page, title: Locator) {
+  // The header's: a project with no meeting offers to start listening in its first tab too.
+  const header = main(page).locator('.dhead');
   const tools = [
-    main(page).getByRole('button', { name: 'Démarrer l’écoute', exact: true }),
-    main(page).getByRole('button', { name: 'Actions du projet', exact: true }),
+    header.getByRole('button', { name: 'Démarrer l’écoute', exact: true }),
+    header.getByRole('button', { name: 'Actions du projet', exact: true }),
   ];
   const toolBoxes = await Promise.all(tools.map(box));
   for (const line of await drawnLines(title)) {
@@ -440,6 +442,17 @@ const SCREENS: Screen[] = [
       // The message of the deletion goes first: it covers the foot of the list until it is closed.
       await p.getByRole('button', { name: /^(Fermer le message|Dismiss message)$/ }).click();
       await content(p).locator('a[data-meetings-trash-link]').click();
+    },
+  },
+  // #1322: the next steps of a project with no meeting.
+  {
+    name: 'project with no meeting',
+    route: '/projects',
+    loaded: (p) => inContent(p, '[data-project-start] a.btn', '[data-project-start] button.ghost'),
+    act: async (p) => {
+      await content(p).getByRole('button', { name: /^(Nouveau projet|New project)$/ }).first().click();
+      await p.getByRole('dialog').getByRole('textbox').fill('Atlas');
+      await p.getByRole('dialog').getByRole('button', { name: /^(Créer|Create)$/ }).click();
     },
   },
   {

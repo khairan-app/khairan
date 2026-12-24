@@ -1744,8 +1744,9 @@ test.describe('projets', () => {
     await page.getByRole('button', { name: 'Nouveau projet' }).click();
     await page.getByRole('dialog').getByLabel('Nom du projet').fill('Atlas');
     await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
-    await expect(page).toHaveURL(/#\/projects\/3\?tab=context/);
+    await expect(page).toHaveURL(/#\/projects\/3$/);
     await expect(detail.getByRole('heading', { name: 'Atlas', exact: true })).toBeVisible();
+    await detail.getByRole('tab', { name: 'Contexte' }).click();
     await detail.getByLabel('Contexte de base').fill('Migration Atlas : bascule prévue le 12 mars.');
     await detail.getByLabel('Format du compte rendu').selectOption('client');
     await expect(detail.getByText('Format : Point client')).toBeVisible();
@@ -1972,6 +1973,7 @@ test.describe('modèles de projet', () => {
     await page.getByRole('dialog').getByLabel('Nom du projet').fill('Atlas');
     await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
     const detail = page.getByRole('region', { name: 'Détail du projet' });
+    await detail.getByRole('button', { name: 'Préparer le contexte de base' }).click();
     const guide = detail.getByRole('region', { name: 'Questions pour démarrer' });
     await expect(guide.getByRole('button', { name: 'Ajouter au contexte' })).toBeDisabled();
     await guide.getByLabel('Objectif', { exact: true }).fill('Migrer la paie vers Atlas.');

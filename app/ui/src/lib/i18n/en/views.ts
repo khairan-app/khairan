@@ -702,7 +702,7 @@ const en: Record<string, string> = {
   'Retirer du projet': 'Remove from project',
   'Retirer « {title} » du projet': 'Remove “{title}” from the project',
   'Aucune réunion dans ce projet.': 'No meetings in this project.',
-  'Choisissez le projet en démarrant l’écoute, ou depuis la page d’une réunion.': 'Choose the project when you start listening, or from a meeting’s page.',
+  'Cinq questions, facultatives : les comptes rendus du projet s’en servent.': 'Five optional questions: the project’s summaries use them.',
   'Aucun compte rendu pour l’instant.': 'No summaries yet.',
   'Aucune décision pour l’instant.': 'No decisions yet.',
   'Contexte de base': 'Base context',
