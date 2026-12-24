@@ -127,7 +127,7 @@
     <button class="btn sm ghost step" onclick={() => skip(-5)} disabled={!src} title={t('Reculer de 5 secondes')}>−5 s</button>
     <button class="btn sm ghost step" onclick={() => skip(5)} disabled={!src} title={t('Avancer de 5 secondes')}>+5 s</button>
     <span class="tnum small time">{clockTime(current)} / {clockTime(audio.duration_s)}</span>
-    <select class="speed" bind:value={speed} aria-label={t('Vitesse de lecture')}>
+    <select class="speed chevron" bind:value={speed} aria-label={t('Vitesse de lecture')}>
       {#each SPEEDS as s (s)}<option value={s}>{new Intl.NumberFormat(i18n.lang === 'en' ? 'en' : 'fr').format(s)}×</option>{/each}
     </select>
     <span class="grow small muted hint">
@@ -152,7 +152,7 @@
   .audiobar :global(.icon) { flex: none; }
   .player { gap: 4px 6px; padding: 6px 10px; border-radius: var(--radius); background: var(--surface-2); container: player / inline-size; }
   .time { min-width: 92px; }
-  .speed { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; font-size: var(--fs-meta); height: 26px; padding: 0 4px; }
+  .speed { border: 1px solid var(--line); border-radius: 6px; background-color: var(--surface); color: inherit; font: inherit; font-size: var(--fs-meta); height: 26px; padding: 0 18px 0 6px; --chevron-inset: 4px; }
   /* Two tight lines of text are no taller than a button: the bar stays one line high. */
   .hint { flex: 1 1 100px; min-width: 100px; line-height: 1.2; }
   .delete { min-width: 28px; }

@@ -233,7 +233,7 @@
     {:else}
       <div class="empty full">
         <Icon name="project" size={26} stroke={1.5} />
-        <h2>{t('Sélectionnez un projet')}</h2>
+        <h2>{t('Choisissez un projet')}</h2>
         <p class="small">{t('Ses réunions, comptes rendus, actions en attente et son contexte de base.')}</p>
       </div>
     {/if}

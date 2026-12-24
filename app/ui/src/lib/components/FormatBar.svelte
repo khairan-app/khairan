@@ -261,7 +261,7 @@
         onmousedown={(e) => e.preventDefault()}
         onclick={() => void toggleAssistMenu()}
       >
-        <span aria-hidden="true">✨</span>
+        <Icon name="agent" size={14} />
         <span class="flabel">{assist.pending ? t('Assistant…') : t('Assistant')}</span>
       </button>
       {#if assistOpen}

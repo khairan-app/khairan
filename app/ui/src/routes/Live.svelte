@@ -437,7 +437,7 @@
             {#if appChip}<span class="chip"><Icon name={inPerson ? 'user' : 'phone'} size={11} />{appChip}</span>{/if}
             {#if projects.list.length && s.state !== 'processing'}
               <span class="chip projchip"><Icon name="project" size={11} />
-                <select value={meeting.project_id ? String(meeting.project_id) : ''} onchange={(e) => changeProject(e.currentTarget.value)} aria-label={t('Projet de la réunion')}>
+                <select class="chevron" value={meeting.project_id ? String(meeting.project_id) : ''} onchange={(e) => changeProject(e.currentTarget.value)} aria-label={t('Projet de la réunion')}>
                   <option value="">{t('Sans projet')}</option>
                   {#each pickable(projects.list, meeting.project_id) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
                 </select>
@@ -678,7 +678,7 @@
 {/if}
 
 <style>
-  .projchip select { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; max-width: 180px; }
+  .projchip select { border: 0; background-color: transparent; color: inherit; font: inherit; cursor: pointer; max-width: 180px; }
   .projpick { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); }
   .projpick .input { width: auto; min-width: 220px; height: 30px; font-size: 12.5px; }
   /* The layout follows the screen's own width, not the window's: the sidebar takes 240 px of it. */

@@ -565,7 +565,7 @@
           {#if callApp}<span class="mi app" title={t('Appel {app}', { app: callApp })}><Icon name="phone" size={13} />{callApp}</span>{/if}
           {#if !readOnly}<span class="mi proj">
             <Icon name="project" size={13} />
-            <select class="projsel" value={m.project_id ? String(m.project_id) : ''} onchange={(e) => changeProject(e.currentTarget.value)} aria-label={t('Projet de la réunion')}>
+            <select class="projsel chevron" value={m.project_id ? String(m.project_id) : ''} onchange={(e) => changeProject(e.currentTarget.value)} aria-label={t('Projet de la réunion')}>
               <option value="">{t('Sans projet')}</option>
               {#each pickable(projects.list, m.project_id) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
             </select>
@@ -712,8 +712,10 @@
   .update > :global(.icon) { color: var(--accent-text); flex: none; }
   .mi { display: inline-flex; align-items: center; gap: 6px; }
   .mi :global(.icon) { color: var(--text-3); }
-  .projsel { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 2px; margin: 0 -2px; border-radius: 5px; cursor: pointer; max-width: 220px; }
-  .projsel:hover { background: var(--hover); }
+  /* A long project name gives way, so that the chevron and the link stay in a narrow column. */
+  .mi.proj { min-width: 0; max-width: 100%; }
+  .projsel { border: 0; background-color: transparent; color: inherit; font: inherit; margin-inline: -2px; border-radius: 5px; cursor: pointer; min-width: 0; max-width: 220px; }
+  .projsel:hover { background-color: var(--hover); }
   .projlink { display: inline-flex; color: var(--text-3); position: relative; }
   .projlink::after { content: ''; position: absolute; inset: -6px -8px -6px -4px; }
   .projlink:hover { color: var(--accent-text); }

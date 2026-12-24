@@ -3,6 +3,7 @@
   // - Edit actions: raw-Markdown tracked changes with per-hunk Accept / Reject + Accept all / Reject all.
   // - Link action: tickable verified public references (`quote` → `steno:<kind>/<target>`).
   // - Extract actions: tickable checklist items (`- [ ] ...`).
+  import Icon from '../../lib/components/Icon.svelte';
   import { untrack } from 'svelte';
   import { t } from '../../lib/i18n.svelte';
   import { buildEditedText, computeEditHunks, type EditHunk } from '../../lib/assistDiff';
@@ -122,7 +123,7 @@
 <aside class="assist-pane" aria-label={t('Proposition de l’assistant')} data-memo-assist-panel>
   <header class="assist-head">
     <div class="row">
-      <span aria-hidden="true">✨</span>
+      <Icon name="agent" size={14} />
       <strong class="grow">{actionTitle(assist.action)}</strong>
       <span class="pill">{assist.selection ? t('Sélection') : t('Note entière')}</span>
       <span class="pill">{assist.agent}</span>
