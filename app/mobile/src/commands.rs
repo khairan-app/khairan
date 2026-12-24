@@ -1,5 +1,6 @@
 //! What the page may ask.
 
+use crate::started::Started;
 use khairan_core::api::{self, ApiError};
 use khairan_core::core::Core;
 use khairan_phone::{Appearance, PhoneExt};
@@ -100,16 +101,9 @@ impl From<String> for CallError {
     }
 }
 
-/// What the app holds once started: the core, or why it could not open.
-#[derive(Debug)]
-pub struct Started(pub Result<Core, String>);
-
-fn core<R: Runtime>(app: &AppHandle<R>) -> Result<Core, CallError> {
-    match app.try_state::<Started>().as_deref() {
-        Some(Started(Ok(core))) => Ok(core.clone()),
-        Some(Started(Err(why))) => Err(why.clone().into()),
-        None => Err(String::from("Khairan is starting").into()),
-    }
+/// The core, once it is open.
+async fn core<R: Runtime>(app: &AppHandle<R>) -> Result<Core, CallError> {
+    app.state::<Started>().core().await.map_err(CallError::from)
 }
 
 /// Runs a command of the core, if a phone may.
@@ -124,7 +118,7 @@ pub async fn call(core: &Core, cmd: &str, args: Value) -> Result<Value, CallErro
 
 #[tauri::command]
 pub async fn core_call<R: Runtime>(app: AppHandle<R>, cmd: String, args: Option<Value>) -> Result<Value, CallError> {
-    call(&core(&app)?, &cmd, args.unwrap_or_else(|| Value::Object(Default::default()))).await
+    call(&core(&app).await?, &cmd, args.unwrap_or_else(|| Value::Object(Default::default()))).await
 }
 
 /// The system's language, which only the page knows (`navigator.language`).
@@ -164,7 +158,7 @@ pub async fn leave_app<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
 /// Shows a file attached to a note with the system's viewer, from a private copy the core removes.
 #[tauri::command]
 pub async fn open_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Result<(), CallError> {
-    let core = core(&app)?;
+    let core = core(&app).await?;
     let copy = tauri::async_runtime::spawn_blocking(move || core.memo_file_copy_to_open(id))
         .await
         .map_err(|e| e.to_string())?
@@ -195,7 +189,7 @@ pub async fn open_app_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), Call
 /// Answers the state of the permission. `ask`: only on the user's tap.
 #[tauri::command]
 pub async fn read_calendar<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<String, CallError> {
-    let core = core(&app)?;
+    let core = core(&app).await?;
     let calendar = app.phone().calendar(ask, CALENDAR_DAYS).await.map_err(|e| e.to_string())?;
     core.set_phone_calendar(&calendar.state, calendar.events).map_err(|e| format!("{e:#}"))?;
     Ok(calendar.state)

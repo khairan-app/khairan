@@ -172,3 +172,40 @@ test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', 
   await page.setViewportSize({ width, height: half });
   await expect(tabs).toBeVisible();
 });
+
+test('while the core opens, the page says it is loading, then that it prepares the notes, and why it could not', async ({ page }) => {
+  await page.clock.install();
+  // The page asks before the fake backend is there: held back until told.
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route(/\/mock[^/]*\.js/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/mobile.html?os=android');
+  const said = page.locator('.start [role="status"]');
+  await page.clock.runFor(300);
+  await expect(said).toHaveText('Chargement…');
+  await page.clock.runFor(2000);
+  await expect(said).toHaveText('Préparation de vos notes…');
+  go();
+  await page.waitForFunction(() => '__stenoMock' in window);
+  await page.clock.runFor(1000);
+  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+  await expect(said).toHaveCount(0);
+
+  await page.addInitScript(() => {
+    Object.defineProperty(window, '__stenoMock', {
+      configurable: true,
+      set(mock: { fail: (cmd: string) => void }) {
+        mock.fail('get_settings');
+        Object.defineProperty(window, '__stenoMock', { value: mock });
+      },
+    });
+  });
+  await page.reload();
+  await page.clock.runFor(1000);
+  await expect(page.locator('.start')).toContainText('Khairan n’a pas pu s’ouvrir');
+  await expect(page.locator('.start')).toContainText('Échec simulé');
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+});

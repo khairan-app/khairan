@@ -10,7 +10,9 @@
   import { toastError } from '../lib/ui.svelte';
   import ActionSheet from './components/ActionSheet.svelte';
   import Dialogs from './components/Dialogs.svelte';
+  import Empty from './components/Empty.svelte';
   import FoldersSheet from './components/FoldersSheet.svelte';
+  import Late from './components/Late.svelte';
   import Later from './components/Later.svelte';
   import MeetingMenu from './components/MeetingMenu.svelte';
   import NoteMenu from './components/NoteMenu.svelte';
@@ -31,6 +33,8 @@
 
   startNavigation();
   let ready = $state(false);
+  /** Why nothing could be opened. */
+  let broken = $state<string | null>(null);
   onMount(() => {
     initProjects();
     const read = () =>
@@ -39,10 +43,11 @@
           setPrefs(s);
           void setAppearance(s.profile.theme === 'light' || s.profile.theme === 'dark' ? s.profile.theme : 'system').catch(() => {});
           ready = true;
+          broken = null;
         },
         (e) => {
-          ready = true;
-          toastError(e);
+          if (ready) toastError(e);
+          else broken = e instanceof Error ? e.message : String(e);
         },
       );
     void read();
@@ -127,9 +132,17 @@
           {/each}
         </div>
       {/each}
+    {:else}
+      <div class="start">
+        {#if broken !== null}
+          <Empty icon="notes" title={t('Khairan n’a pas pu s’ouvrir')} text={broken} />
+        {:else}
+          <Late long={t('Préparation de vos notes…')} />
+        {/if}
+      </div>
     {/if}
   </main>
-  {#if top?.page.kind !== 'search'}<div class="bar" inert={covered}><TabBar /></div>{/if}
+  {#if broken === null && top?.page.kind !== 'search'}<div class="bar" inert={covered}><TabBar /></div>{/if}
   <!-- The bar of the note being written, above the keyboard. -->
   <div id="strip"></div>
   <div id="layers"></div>
@@ -147,6 +160,7 @@
 <style>
   .frame, .pages, .pane { position: absolute; inset: 0; overflow: hidden; }
   .off { visibility: hidden; }
+  .start { display: grid; place-content: center; height: 100%; padding: 0 var(--side); text-align: center; }
   .pg { outline: none; }
   /* A page under another stays until the one above has arrived. */
   .left { visibility: hidden; transition: visibility 0s 360ms; }

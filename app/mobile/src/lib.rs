@@ -10,6 +10,7 @@ mod demo;
 pub mod files;
 #[cfg(mobile)]
 mod start;
+pub mod started;
 
 /// The app, started by the native projects (`gen/apple`, `gen/android`).
 #[cfg(mobile)]

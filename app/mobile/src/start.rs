@@ -1,16 +1,20 @@
 //! The start of the app: its folders, the core inside, and the core's events sent to the page.
 
-use crate::commands::{self, Started};
+use crate::commands;
 use crate::files;
-use anyhow::Context;
+use crate::started::Started;
+use anyhow::{Context, anyhow};
 use khairan_core::core::{Core, CoreOptions, DeviceKind};
 use khairan_core::db::Db;
 use khairan_core::paths;
 use khairan_phone::PhoneExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub(crate) fn run() {
     let app = tauri::Builder::default()
+        // Before the page, which asks as soon as it is there.
+        .manage(Started::default())
         .plugin(khairan_phone::init())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, files::handle)
         .invoke_handler(tauri::generate_handler![
@@ -27,11 +31,17 @@ pub(crate) fn run() {
             commands::read_calendar,
         ])
         .setup(|app| {
-            let started = open_core(app.handle());
-            if let Err(e) = &started {
-                tracing::error!("startup failed: {e:#}");
-            }
-            app.manage(Started(started.map_err(|e| format!("{e:#}"))));
+            // Off the main thread: an older database takes a while to bring up to date, and a system stops an app that
+            // does not answer.
+            let handle = app.handle().clone();
+            std::thread::Builder::new().name("khairan.start".into()).spawn(move || {
+                let opened =
+                    catch_unwind(AssertUnwindSafe(|| open_core(&handle))).unwrap_or_else(|_panic| Err(anyhow!("démarrage interrompu")));
+                if let Err(e) = &opened {
+                    tracing::error!("startup failed: {e:#}");
+                }
+                handle.state::<Started>().over(opened.map_err(|e| format!("{e:#}")));
+            })?;
             Ok(())
         })
         .build(tauri::generate_context!());

@@ -9,7 +9,8 @@
 //! (`khairan_core::memo_files::ServedFile::headers`): an HTML or SVG file never runs as a page with
 //! the app's commands.
 
-use crate::commands::Started;
+use crate::started::Started;
+use khairan_core::core::Core;
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -35,39 +36,43 @@ fn own_origin(origin: &[u8]) -> bool {
 
 /// Handles a request off the main thread: reading the database and the file may wait.
 pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
-    let Some(core) = ctx.app_handle().try_state::<Started>().and_then(|s| s.0.as_ref().ok().cloned()) else {
-        responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE));
+    let started = ctx.app_handle().state::<Started>().inner().clone();
+    tauri::async_runtime::spawn(async move {
+        match started.core().await {
+            Ok(core) => drop(tauri::async_runtime::spawn_blocking(move || answer(&core, &request, responder))),
+            Err(_) => responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE)),
+        }
+    });
+}
+
+fn answer(core: &Core, request: &Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let Some(id) = file_id(request) else {
+        responder.respond(empty(StatusCode::NOT_FOUND));
         return;
     };
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(id) = file_id(&request) else {
-            responder.respond(empty(StatusCode::NOT_FOUND));
-            return;
-        };
-        // The page reads an image it shares or shrinks for a list: its own origin only.
-        let origin = request.headers().get("origin").filter(|o| own_origin(o.as_bytes())).cloned();
-        let response = match core.memo_file_served(id).and_then(|f| f.map(|f| f.read().map(|body| (f, body))).transpose()) {
-            Ok(Some((file, body))) => {
-                let mut b = Response::builder().status(StatusCode::OK);
-                for (name, value) in file.headers() {
-                    // The length is the body's, as read.
-                    if name != "content-length" {
-                        b = b.header(name, value);
-                    }
+    // The page reads an image it shares or shrinks for a list: its own origin only.
+    let origin = request.headers().get("origin").filter(|o| own_origin(o.as_bytes())).cloned();
+    let response = match core.memo_file_served(id).and_then(|f| f.map(|f| f.read().map(|body| (f, body))).transpose()) {
+        Ok(Some((file, body))) => {
+            let mut b = Response::builder().status(StatusCode::OK);
+            for (name, value) in file.headers() {
+                // The length is the body's, as read.
+                if name != "content-length" {
+                    b = b.header(name, value);
                 }
-                if let Some(origin) = origin {
-                    b = b.header("access-control-allow-origin", origin);
-                }
-                b.body(body).unwrap_or_default()
             }
-            Ok(None) => empty(StatusCode::NOT_FOUND),
-            Err(e) => {
-                tracing::warn!(file = id, "attached file not served: {e:#}");
-                empty(StatusCode::INTERNAL_SERVER_ERROR)
+            if let Some(origin) = origin {
+                b = b.header("access-control-allow-origin", origin);
             }
-        };
-        responder.respond(response);
-    });
+            b.body(body).unwrap_or_default()
+        }
+        Ok(None) => empty(StatusCode::NOT_FOUND),
+        Err(e) => {
+            tracing::warn!(file = id, "attached file not served: {e:#}");
+            empty(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    };
+    responder.respond(response);
 }
 
 #[cfg(test)]

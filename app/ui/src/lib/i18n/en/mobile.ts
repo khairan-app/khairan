@@ -150,6 +150,8 @@ const mobile: Record<string, string> = {
   'Mes notes : {text}': 'My notes: {text}',
   'Extrait : {text}': 'Excerpt: {text}',
   'Fichier joint': 'Attached file',
+  'Khairan n’a pas pu s’ouvrir': 'Khairan could not open',
+  'Préparation de vos notes…': 'Preparing your notes…',
   'Ajout de la photo…': 'Adding the photo…',
   'Ajout des photos…': 'Adding the photos…',
   'Ajout du fichier…': 'Adding the file…',
