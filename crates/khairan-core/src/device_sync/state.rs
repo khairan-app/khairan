@@ -407,6 +407,11 @@ impl ObjectState {
         self.f.iter().any(|(path, f)| f.p && path != UPDATED)
     }
 
+    /// Whether the devices say that it is confidential.
+    pub(crate) fn is_secret(&self) -> bool {
+        self.f.get(SECRET).is_some_and(|f| !f.h.is_none())
+    }
+
     /// What the user would miss of the object, as it is.
     fn missed_values(&self, k: Kind) -> SeenValues {
         self.f.iter().filter(|(path, f)| k.is_missed(path) && !f.h.is_none()).map(|(path, f)| (path.clone(), f.seen())).collect()

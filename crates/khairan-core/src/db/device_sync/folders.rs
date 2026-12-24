@@ -3,7 +3,7 @@
 use super::apply::{Values, Work};
 use super::capture::capture;
 use super::objects::{self, Known};
-use super::snapshot::{Snapshot, instant, text};
+use super::snapshot::{Snapshot, instant, is_locked, text};
 use super::{ids, waits};
 use crate::db::memo_folders::{MAX_FOLDER_DEPTH, depth, height, move_notes, same_name, siblings, subtree, subtree_sql};
 use crate::device_sync::state::{Kind, PLACE};
@@ -156,6 +156,30 @@ fn is_known(t: &Connection, place: &Value) -> Result<bool> {
         if let Some(uid) = place.get(key).and_then(Value::as_str) {
             return Ok(objects::by_uid(t, kind, uid)?.is_some_and(|k| !k.state.is_blank()));
         }
+    }
+    Ok(false)
+}
+
+/// Whether `known`, a folder that is not here, is in a project the others say is confidential, or in a folder that is
+/// under a lock here, be it through others that are not here either.
+pub(super) fn waits_for_something_locked(t: &Connection, known: &Known) -> Result<bool> {
+    let place_of = |k: &Known| k.state.f.get(PLACE).and_then(|f| f.v.clone()).filter(|_| k.kind == Kind::Folder);
+    let (mut place, mut seen) = (place_of(known), BTreeSet::new());
+    while let Some(at) = place.filter(|at| seen.insert(at.to_string())) {
+        let mut around = None;
+        for (key, kind) in [("in", Kind::Folder), ("project", Kind::Project)] {
+            if let Some(uid) = at.get(key).and_then(Value::as_str) {
+                around = objects::by_uid(t, kind, uid)?;
+            }
+        }
+        let Some(around) = around else { return Ok(false) };
+        if let Some(id) = around.here_as() {
+            return Ok(is_locked(t, around.kind, id)?);
+        }
+        if around.state.is_secret() {
+            return Ok(true);
+        }
+        place = place_of(&around);
     }
     Ok(false)
 }
