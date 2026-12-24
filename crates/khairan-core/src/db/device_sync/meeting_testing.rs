@@ -14,7 +14,7 @@ pub(super) const START: &str = "2026-12-01T09:30:00+01:00";
 pub(super) const END: &str = "2026-12-01T10:30:00+01:00";
 
 /// A finished meeting called `title`, where `said` was said, a sentence every ten seconds.
-pub(super) fn meeting(db: &Db, title: &str, said: &[&str]) -> String {
+pub(crate) fn meeting(db: &Db, title: &str, said: &[&str]) -> String {
     let start = khairan_protocol::parse_rfc3339(START).unwrap();
     let id = db.new_meeting_id(&start, Some(title)).unwrap();
     ignore(
@@ -59,7 +59,7 @@ pub(super) fn say(db: &Db, id: &str, text: &str) -> i64 {
 }
 
 /// The row of the sentence number `seq` that is to be seen.
-pub(super) fn sentence(db: &Db, id: &str, seq: i64) -> i64 {
+pub(crate) fn sentence(db: &Db, id: &str, seq: i64) -> i64 {
     db.segments(id, false, false).unwrap().iter().find(|s| s.seq == seq).unwrap_or_else(|| panic!("no sentence {seq}")).id
 }
 

@@ -1608,6 +1608,11 @@
   "EventMap['steno://stop-prompt']": [
     null
   ],
+  "EventMap['steno://transcript']": [
+    {
+      "meeting_id": "m1"
+    }
+  ],
   "EventMap['steno://update']": [
     {
       "available": false,

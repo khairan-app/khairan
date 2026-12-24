@@ -1690,6 +1690,7 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         | CoreEvent::LocalModel(_)
         | CoreEvent::RecordingImport(_)
         | CoreEvent::Notes { .. }
+        | CoreEvent::Transcript { .. }
         | CoreEvent::MemoSync(_)
         | CoreEvent::DeviceSync(_)
         // No window here.

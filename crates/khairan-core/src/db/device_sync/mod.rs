@@ -76,7 +76,7 @@ mod meeting_reading_tests;
 #[cfg(test)]
 mod meeting_sentences_tests;
 #[cfg(test)]
-mod meeting_testing;
+pub(crate) mod meeting_testing;
 #[cfg(test)]
 pub(crate) mod perf_tests;
 #[cfg(test)]
