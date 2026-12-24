@@ -369,7 +369,7 @@ fn an_exchange_cut_in_the_middle_goes_on_from_there() {
     // Once the first page is read.
     b.exchange(&a.at(port), &mut |p| {
         if p.done > 0 {
-            cut()
+            cut();
         }
     })
     .unwrap_err();
