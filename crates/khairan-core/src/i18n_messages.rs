@@ -400,6 +400,7 @@ static TABLE: &[(&str, &str)] = &[
     ("impossible d'effacer {}", "cannot erase {}"),
     ("la clé est endommagée", "the key is damaged"),
     ("identifiant d'appareil illisible", "unreadable device id"),
+    ("identifiant illisible", "unreadable id"),
     ("la clé de cet appareil n'a pas de partie publique", "this device's key has no public part"),
     ("aucun port n'a pu être ouvert pour les autres appareils", "no port could be opened for the other devices"),
     ("aucun QR code ne peut contenir {} octets : {}", "no QR code can hold {} bytes: {}"),

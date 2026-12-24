@@ -116,7 +116,7 @@ pub(super) fn share_row(c: &Connection, share_id: &str) -> rusqlite::Result<Opti
 
 /// A time of the file (RFC 3339, checked when it was read) in the local zone, as the user's own
 /// meetings store theirs; now if it cannot be read.
-fn local(t: &str) -> jiff::ZonedDateTime {
+pub(super) fn local(t: &str) -> jiff::ZonedDateTime {
     khairan_protocol::parse_rfc3339(t)
         .map(|t| t.timestamp().to_zoned_datetime(jiff::tz::TimeZone::system()))
         .unwrap_or_else(jiff::ZonedDateTime::now)

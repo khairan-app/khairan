@@ -371,7 +371,7 @@ fn cancel_project_jobs(t: &Transaction<'_>, project_id: i64) -> rusqlite::Result
 /// Makes a meeting confidential: its requests and AI jobs are cancelled, a summary being written
 /// is dropped (the meeting does not stay "in progress"), its extracts, suggested extracts and
 /// chapters are deleted, and its project forgets what it derived.
-fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
+pub(super) fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
     let Some((project, already)) = membership(t, meeting_id)? else { return Ok(()) };
     t.execute(
         "UPDATE meetings SET confidential=1, status=CASE status WHEN 'processing' THEN 'done' ELSE status END WHERE id=?1",
@@ -409,7 +409,7 @@ fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -
 
 /// A meeting stops belonging to its project, if any: it keeps nothing that its project's other
 /// meetings contributed to.
-fn leave_project(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
+pub(super) fn leave_project(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
     if let Some((Some(p), confidential)) = membership(t, meeting_id)? {
         if !confidential && contributed(t, meeting_id)? {
             w.member_lost(p);
@@ -515,7 +515,7 @@ pub(super) fn set_memo_confidential(t: &Transaction<'_>, memo_id: i64, on: bool)
     Ok(links_changed)
 }
 
-fn delete_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
+pub(super) fn delete_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> rusqlite::Result<()> {
     leave_project(t, meeting_id, w)?;
     w.requests.extend(active_requests(t, "meeting_id=?1", &meeting_id)?);
     t.execute("DELETE FROM jobs WHERE meeting_id=?1", [meeting_id])?;

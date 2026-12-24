@@ -5,6 +5,7 @@
 //! arrive: devices that have seen the same changes hold the same objects.
 
 use super::stamp::{DeviceId, Seen, SeenValue, SeenValues, Stamp};
+use super::transcript::Told;
 use super::value::Digest;
 use super::wire::{Header, Mark, Object, Want};
 use serde::{Deserialize, Serialize};
@@ -17,8 +18,28 @@ pub(crate) const BODY: &str = "body";
 pub(crate) const CONTEXT: &str = "context";
 /// The path of the instant an object was made, which nobody changes.
 const CREATED: &str = "created";
+/// The path of a meeting's transcript.
+pub(crate) const TRANSCRIPT: &str = "transcript";
+/// Where the changes of a meeting's sentences are, by number.
+pub(crate) const FIXES: &str = "fixes/";
 /// Where the lines of a meeting's notepad are.
 pub(crate) const LINES: &str = "lines/";
+/// The path of a meeting's summary, and where its actions and its decisions are.
+pub(crate) const SUMMARY: &str = "summary";
+pub(crate) const ACTIONS: &str = "actions/";
+pub(crate) const DECISIONS: &str = "decisions/";
+/// What follows the path of an action or a decision for the sentences it comes from, the one of an action
+/// for what the agent's check says of it, and the one of a decision for the meeting that replaced it.
+pub(crate) const FROM: &str = "/from";
+pub(crate) const CHECK: &str = "/check";
+pub(crate) const REPLACED: &str = "/replaced";
+/// The path of what a project draws from its meetings.
+pub(crate) const STATUS: &str = "status";
+/// The path of the project a meeting is in.
+pub(crate) const PROJECT: &str = "project";
+/// The path of a transcript's chapters, and where the passages kept of it are: a lock deletes both.
+pub(crate) const CHAPTERS: &str = "chapters";
+pub(crate) const EXTRACTS: &str = "extracts/";
 /// The path of what a folder or a note is in.
 pub(crate) const PLACE: &str = "place";
 /// The path of an object's lock: `true` when it is confidential.
@@ -68,7 +89,7 @@ impl Kind {
         match self {
             Kind::Device => matches!(path, "name" | "type" | "key" | "addresses" | "port" | "added" | "removed" | "mirrors"),
             Kind::Project => {
-                matches!(path, "name" | CONTEXT | "template" | "language" | "archived" | "created" | "keep_days" | "status" | SECRET)
+                matches!(path, "name" | CONTEXT | "template" | "language" | "archived" | "created" | "keep_days" | STATUS | SECRET)
                     || member(&["docs/"])
             }
             Kind::Folder => matches!(path, "name" | "place" | "position" | "created"),
@@ -76,8 +97,38 @@ impl Kind {
                 matches!(path, "title" | BODY | "place" | "created" | UPDATED | "source" | "pinned" | TRASHED | SECRET)
                     || member(&["tags/", "files/"])
             }
-            // Meetings come later.
-            Kind::Meeting | Kind::Unknown => false,
+            Kind::Meeting => match path.split_once('/') {
+                None => matches!(
+                    path,
+                    "title"
+                        | "when"
+                        | "app"
+                        | PROJECT
+                        | "people"
+                        | "template"
+                        | CONTEXT
+                        | "origin"
+                        | "import"
+                        | TRANSCRIPT
+                        | SUMMARY
+                        | CHAPTERS
+                        | TRASHED
+                        | SECRET
+                ),
+                // A tag and a speaker's label are texts: they may hold a `/`.
+                Some(("tags" | "speakers", key)) => !key.is_empty(),
+                Some((group, key)) => {
+                    let (key, part) = key.split_once('/').map_or((key, None), |(key, part)| (key, Some(part)));
+                    let known = match group {
+                        "docs" | "lines" | "fixes" | "removed" | "extracts" => part.is_none(),
+                        "actions" => matches!(part, None | Some("status" | "from" | "check")),
+                        "decisions" => matches!(part, None | Some("from" | "replaced")),
+                        _ => false,
+                    };
+                    known && !key.is_empty()
+                }
+            },
+            Kind::Unknown => false,
         }
     }
 
@@ -87,17 +138,44 @@ impl Kind {
         match self {
             Kind::Note => path == BODY,
             Kind::Project => path == CONTEXT,
-            Kind::Meeting => path == CONTEXT || path.starts_with(LINES),
+            Kind::Meeting => path == CONTEXT || path == TRANSCRIPT || path.starts_with(LINES),
             Kind::Device | Kind::Folder | Kind::Unknown => false,
         }
     }
 
-    /// Whether the value at `path` is something the user would miss in the trash.
+    /// Whether the value at `path` is something the user would miss in the trash: what was said, typed or
+    /// written, not what was ticked, checked or filed.
     fn is_missed(self, path: &str) -> bool {
         match self {
             Kind::Note => matches!(path, "title" | BODY),
-            Kind::Meeting => path == "summary" || [LINES, "actions/", "fixes/"].iter().any(|p| path.starts_with(p)),
+            Kind::Meeting => {
+                let is_an_item = |group: &&str| path.strip_prefix(*group).is_some_and(|uid| !uid.contains('/'));
+                matches!(path, TRANSCRIPT | SUMMARY | CONTEXT)
+                    || [LINES, FIXES].iter().any(|p| path.starts_with(p))
+                    || [ACTIONS, DECISIONS].iter().any(is_an_item)
+            }
             Kind::Device | Kind::Project | Kind::Folder | Kind::Unknown => false,
+        }
+    }
+
+    /// Whether the value at `path` quotes sentences of a transcript, or names some by their number: it
+    /// says nothing without them.
+    pub(crate) fn quotes_the_transcript(self, path: &str) -> bool {
+        let is_source = || [ACTIONS, DECISIONS].iter().any(|p| path.starts_with(p)) && path.ends_with(FROM);
+        self == Kind::Meeting
+            && (matches!(path, TRANSCRIPT | CHAPTERS) || path.starts_with(FIXES) || path.starts_with(EXTRACTS) || is_source())
+    }
+
+    /// Whether the end of the value at `path` comes with a lock, and says nothing the lock does not: what
+    /// quotes a meeting, what its project had drawn from it, and what another one had replaced in it.
+    pub(crate) fn ends_with_the_lock(self, path: &str) -> bool {
+        match self {
+            Kind::Project => path == STATUS,
+            Kind::Meeting => {
+                let is_said_of = |group: &str, what: &str| path.starts_with(group) && path.ends_with(what);
+                path == CHAPTERS || path.starts_with(EXTRACTS) || is_said_of(ACTIONS, CHECK) || is_said_of(DECISIONS, REPLACED)
+            }
+            Kind::Device | Kind::Folder | Kind::Note | Kind::Unknown => false,
         }
     }
 }
@@ -153,18 +231,31 @@ impl Field {
     }
 }
 
-/// An object deleted for good, and the values whoever deleted it had seen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// An object deleted for good.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Tombstone {
-    pub s: Stamp,
+    /// The devices that deleted it, and when: what one did before goes with the object, even what it did not
+    /// know of (a lock deletes, in its name, what only another device had).
+    pub by: Seen,
+    /// The values they had seen.
     pub seen: SeenValues,
 }
 
 impl Tombstone {
-    /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had seen it, or
-    /// nothing says when it was given.
+    /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had given or seen it,
+    /// or nothing says when it was given.
     fn covers(&self, path: &str, s: Stamp) -> bool {
-        s.clock == 0 || self.seen.covers(path, s)
+        s.clock == 0 || self.by.covers(s) || self.seen.covers(path, s)
+    }
+
+    /// Adds another device's deletion. Whether that said something new.
+    fn join(&mut self, other: &Tombstone) -> bool {
+        self.by.join(&other.by) | self.seen.join(&other.seen)
+    }
+
+    /// The greatest clock of its stamps.
+    pub(crate) fn latest_clock(&self) -> u64 {
+        self.by.latest_clock().max(self.seen.latest_clock())
     }
 }
 
@@ -235,11 +326,26 @@ pub(crate) struct ObjectState {
     /// was given before, without reading it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub w: bool,
+    /// The sentences of a meeting that were exchanged.
+    #[serde(default, skip_serializing_if = "Told::is_empty")]
+    pub m: Told,
+    /// What arrived for a meeting that was not finished here: merged once it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub q: Vec<Object>,
+    /// Some of it arrived when the user is asked before anything goes (the group was read for the first time, or
+    /// the database is an older copy): they are, should it delete the meeting or throw it away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub a: bool,
 }
 
 impl ObjectState {
     /// Nothing was ever exchanged about it.
     pub(crate) fn is_blank(&self) -> bool {
+        self.is_unread() && self.q.is_empty()
+    }
+
+    /// Nothing was taken in yet, whatever waits for it.
+    pub(crate) fn is_unread(&self) -> bool {
         self.d.is_none() && self.f.is_empty()
     }
 
@@ -257,13 +363,23 @@ impl ObjectState {
 
     /// Whether a value is not what the tables hold: to be tried again when what it waits for changes.
     pub(crate) fn is_pending(&self) -> bool {
-        self.f.values().any(|f| f.l.is_some())
+        !self.q.is_empty() || self.f.values().any(|f| f.l.is_some())
     }
 
     /// The greatest clock of its stamps.
     pub(crate) fn latest_clock(&self) -> u64 {
-        let dead = self.d.as_ref().map_or(0, |d| d.s.clock.max(d.seen.latest()));
-        self.f.values().map(|f| f.s.clock).fold(dead, u64::max)
+        let deleted = self.d.iter().chain(self.q.iter().filter_map(|o| o.d.as_ref()));
+        let dead = deleted.map(Tombstone::latest_clock).fold(0, u64::max);
+        let waiting = self.q.iter().flat_map(|o| o.f.values()).map(|f| f.s.clock);
+        self.f.values().map(|f| f.s.clock).chain(waiting).fold(dead, u64::max)
+    }
+
+    /// Keeps `theirs` until the object is finished here. `ask`: see [`ObjectState::a`].
+    pub(crate) fn put_off(&mut self, theirs: &Object, ask: bool) {
+        if !self.q.contains(theirs) {
+            self.q.push(theirs.clone());
+            self.a |= ask;
+        }
     }
 
     /// Takes in what the tables hold now: what differs from what is known was given here, at the
@@ -289,7 +405,7 @@ impl ObjectState {
                 Some(_) => given.push((path, now)),
             }
         }
-        changed |= given.iter().any(|(path, _)| !stays_private(path, read.locked));
+        changed |= given.iter().any(|(path, now)| !stays_private(k, path, now, read.locked));
         // Last what remembers the others: with their stamps of now.
         given.sort_by_key(|(path, _)| path == TRASHED);
         for (path, h) in given {
@@ -310,13 +426,17 @@ impl ObjectState {
             if f.x || f.h == now {
                 f.l = None;
                 f.v = None;
+                // It may be told again.
+                other |= f.x && !now.is_none();
             } else if let Some(v) = value(path) {
                 f.l = Some(now);
                 f.v = Some(v).filter(|v| !v.is_null());
             } else if f.l.is_some() {
                 f.l = Some(now);
+            } else if read.apart.contains(path) {
+                f.x = true;
             } else {
-                other |= !read.apart.contains(path);
+                other = true;
             }
         }
         other || read.values.keys().any(|path| !self.f.contains_key(path) && !read.apart.contains(path))
@@ -367,7 +487,7 @@ impl ObjectState {
                 known
             });
             thrown_away |= path == TRASHED && !h.is_none();
-            let p = stays_private(&path, locked);
+            let p = stays_private(k, &path, &h, locked);
             self.f.insert(path, Field { b, p, ..Field::new(s, h) });
         }
         if thrown_away {
@@ -378,18 +498,18 @@ impl ObjectState {
             }
             // It had been deleted for good and came back: it goes to the trash as anything else does.
             if let Some(f) = self.f.get_mut(CREATED).filter(|_| self.d.is_some()) {
-                (f.s, f.p) = (s, stays_private(CREATED, locked));
+                (f.s, f.p) = (s, stays_private(k, CREATED, &f.h, locked));
             }
         }
     }
 
     /// The user of this device locked the object: what was given here before and that no other device was told
     /// yet (`untold`) stays here, like what is given from now on.
-    pub(crate) fn keep_back(&mut self, untold: impl Fn(Stamp) -> bool) {
+    pub(crate) fn keep_back(&mut self, k: Kind, untold: impl Fn(Stamp) -> bool) {
         if self.w {
             return;
         }
-        for (_, f) in self.f.iter_mut().filter(|(path, f)| stays_private(path, true) && untold(f.s)) {
+        for (_, f) in self.f.iter_mut().filter(|(path, f)| stays_private(k, path, &f.h, true) && untold(f.s)) {
             f.p = true;
         }
     }
@@ -403,7 +523,7 @@ impl ObjectState {
     }
 
     /// What was given under a lock is no longer private. Whether there was anything.
-    fn unlock(&mut self) -> bool {
+    pub(crate) fn unlock(&mut self) -> bool {
         self.f.values_mut().fold(false, |any, f| std::mem::take(&mut f.p) | any)
     }
 
@@ -442,6 +562,14 @@ impl ObjectState {
         self.f.iter().filter(lost).map(|(_, f)| f)
     }
 
+    /// The value at `path` given again here at `s`, unless it is kept apart: whoever deleted the object for good had
+    /// not seen all of it. Whether that was done.
+    pub(crate) fn say_again(&mut self, k: Kind, path: &str, s: Stamp) -> bool {
+        let Some(h) = self.f.get(path).filter(|f| !f.x).map(|f| f.h.clone()) else { return false };
+        self.set_here(k, [(path.to_string(), h)], s, false);
+        true
+    }
+
     /// Every value given again here at `s`: what brings an object deleted elsewhere back.
     pub(crate) fn give_again(&mut self, k: Kind, s: Stamp) {
         for (path, f) in &mut self.f {
@@ -458,11 +586,21 @@ impl ObjectState {
 
     /// The object was deleted for good here at `s`, everything known of it having been seen.
     pub(crate) fn bury(&mut self, s: Stamp) {
-        let mut seen = self.d.take().map(|d| d.seen).unwrap_or_default();
+        let mut d = self.d.take().unwrap_or_default();
+        d.by.add(s);
         for (path, f) in &self.f {
-            seen.add(path, &f.seen());
+            d.seen.add(path, &f.seen());
         }
-        *self = ObjectState { d: Some(Tombstone { s, seen }), ..Default::default() };
+        *self = ObjectState { d: Some(d), ..Default::default() };
+    }
+
+    /// The sentences of a meeting go, deleted by the retention of this device alone: what quotes them is
+    /// kept apart, and nothing is remembered of them.
+    pub(crate) fn leave_transcript(&mut self, k: Kind) {
+        for f in self.f.iter_mut().filter(|(path, _)| k.quotes_the_transcript(path)).map(|(_, f)| f) {
+            (f.x, f.l, f.v) = (true, None, None);
+        }
+        self.m = Told::default();
     }
 
     /// Merges what another device knows of the object into this.
@@ -532,40 +670,46 @@ impl ObjectState {
         self.d.as_mut().zip(thrown).is_some_and(|(d, seen)| d.seen.add(TRASHED, &seen))
     }
 
-    /// Adds another device's deletion. Whether that said something new.
+    /// The same as [`Tombstone::join`], when it may be the first one heard of.
     fn join_tombstone(&mut self, d: &Tombstone) -> bool {
-        match &mut self.d {
-            None => {
-                self.d = Some(d.clone());
-                true
-            }
-            Some(mine) => {
-                let later = d.s > mine.s;
-                mine.s = mine.s.max(d.s);
-                mine.seen.join(&d.seen) || later
-            }
-        }
+        let first = self.d.is_none();
+        self.d.get_or_insert_default().join(d) | first
     }
 
     /// Whether `theirs` tells of a deletion this device has not heard of whole.
     pub(crate) fn lacks_deletion(&self, theirs: &Header) -> bool {
-        let mut mine = ObjectState { d: self.d.clone(), ..Default::default() };
+        let mut mine = self.deletion();
         theirs.d.as_ref().is_some_and(|d| mine.join_tombstone(d))
+    }
+
+    /// What is known of its deletion alone, what waits included.
+    fn deletion(&self) -> ObjectState {
+        let mut mine = ObjectState { d: self.d.clone(), ..Default::default() };
+        for d in self.q.iter().filter_map(|o| o.d.as_ref()) {
+            mine.join_tombstone(d);
+        }
+        mine
     }
 
     /// What to ask of the device that announces `theirs`: the paths whose value is later there, none
     /// for a deletion alone; `None` when it holds nothing new.
     pub(crate) fn wants(&self, theirs: &Header) -> Option<Want> {
-        let mut merged = ObjectState { d: self.d.clone(), ..Default::default() };
+        let mut merged = self.deletion();
         let news = theirs.d.as_ref().is_some_and(|d| merged.join_tombstone(d));
         let dead = merged.d.as_ref().is_some_and(|d| {
             let mine = self.f.iter().filter(|(_, f)| !f.x).map(|(path, f)| (path, f.s));
             let mut all = mine.chain(theirs.f.iter().map(|(path, mark)| (path, mark.s)));
             all.all(|(path, s)| d.covers(path, s))
         });
-        let newer = |path: &str, mark: &Mark| self.f.get(path).is_none_or(|mine| !mine.x && *mark > Mark::of(mine.s, &mine.h));
+        let waits =
+            |path: &str, mark: &Mark| self.q.iter().filter_map(|o| o.f.get(path)).any(|f| Mark::of(f.s, &Digest::of(&f.v)) >= *mark);
+        let newer = |path: &str, mark: &Mark| {
+            self.f.get(path).is_none_or(|mine| !mine.x && *mark > Mark::of(mine.s, &mine.h)) && !waits(path, mark)
+        };
         let p: Vec<String> = if dead { Vec::new() } else { theirs.f.iter().filter(|(p, m)| newer(p, m)).map(|(p, _)| p.clone()).collect() };
-        (news || !p.is_empty()).then(|| Want { k: theirs.k, u: theirs.u.clone(), all: self.f.is_empty() && !p.is_empty(), p })
+        // What waits is not asked for again: the rest is not all there is.
+        let all = self.f.is_empty() && self.q.is_empty() && !p.is_empty();
+        (news || !p.is_empty()).then(|| Want { k: theirs.k, u: theirs.u.clone(), all, p })
     }
 
     /// Whether `theirs` brings the object, deleted here, back without all it had: it was deleted after its
@@ -580,10 +724,10 @@ impl ObjectState {
     }
 }
 
-/// Whether what is given at `path` stays on this device while the object is `locked`: all but the lock
-/// itself and the trash.
-fn stays_private(path: &str, locked: bool) -> bool {
-    locked && path != SECRET && path != TRASHED
+/// Whether the value given at `path`, whose digest is `h`, stays on this device while the object is
+/// `locked`: all but the lock itself, what it deletes, and the trash.
+fn stays_private(k: Kind, path: &str, h: &Digest, locked: bool) -> bool {
+    locked && path != SECRET && path != TRASHED && !(h.is_none() && k.ends_with_the_lock(path))
 }
 
 /// Why the text `goes`, replaced by `stays`, is to be kept some other way; `None` when `stays` was

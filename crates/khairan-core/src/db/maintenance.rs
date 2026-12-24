@@ -8,11 +8,10 @@ impl Db {
 
     /// Supprime les transcriptions des réunions plus anciennes que la date donnée.
     pub(crate) fn purge_transcripts_before(&self, before: &str) -> Result<usize> {
-        self.with(|c| {
-            c.execute(
-                "DELETE FROM segments WHERE meeting_id IN (SELECT id FROM meetings WHERE unixepoch(started_at) < unixepoch(?1))",
-                [before],
-            )
+        let old = "unixepoch(started_at) < unixepoch(?1)";
+        self.try_tx(|t| {
+            super::device_sync::about_to_purge(t, old, [before])?;
+            Ok(t.execute(&format!("DELETE FROM segments WHERE meeting_id IN (SELECT id FROM meetings WHERE {old})"), [before])?)
         })
     }
 

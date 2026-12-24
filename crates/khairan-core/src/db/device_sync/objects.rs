@@ -1,6 +1,7 @@
 //! The rows of `sync_state` and `sync_objects`: the counters of a transaction, and what is known of
 //! each object.
 
+use super::snapshot::Snapshot;
 use crate::device_sync::stamp::{DeviceId, Stamp, next_clock};
 use crate::device_sync::state::{Kind, ObjectState};
 use anyhow::{Context, Result};
@@ -156,9 +157,14 @@ impl Counters {
         Stamp { clock, device: self.writer }
     }
 
-    /// Whether what was given at `s` was given here, and no other device was told of it.
+    /// Whether what was given at `s` was given here, since the sync is on.
+    pub(super) fn is_ours(&self, s: Stamp) -> bool {
+        s.device == self.writer || Some(s.device) == self.former
+    }
+
+    /// The same, and no other device was told of it.
     pub(super) fn is_untold(&self, s: Stamp) -> bool {
-        (s.device == self.writer || Some(s.device) == self.former) && s.is_since(self.told_at)
+        self.is_ours(s) && s.is_since(self.told_at)
     }
 
     /// `peer` is told how far this device's numbering goes as far as `next`, which is `all` there is, or not.
@@ -272,6 +278,13 @@ impl Known {
         self.gone = false;
     }
 
+    /// What `now`, a reading of its row, says of the sentences that were exchanged.
+    pub(super) fn remember(&mut self, now: &Snapshot) {
+        if let Some(told) = &now.told {
+            self.state.m = told.clone();
+        }
+    }
+
     /// Its row is no longer there.
     pub(super) fn left(&mut self) {
         self.here = false;
@@ -288,6 +301,13 @@ impl Known {
         counters.saw(self.state.latest_clock());
         let pending = self.state.is_pending();
         let state = serde_json::to_string(&self.state)?;
+        if self.row.is_none() {
+            // A text of the object that names it had its name remembered (`ids::linked_uid`).
+            self.row = t
+                .prepare_cached("SELECT id FROM sync_objects WHERE kind=?1 AND uid=?2")?
+                .query_row([self.kind.as_str(), self.uid.as_str()], |r| r.get(0))
+                .optional()?;
+        }
         match self.row {
             Some(row) => {
                 t.prepare_cached(

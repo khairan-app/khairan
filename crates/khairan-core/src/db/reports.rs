@@ -119,18 +119,18 @@ pub(crate) struct NewSummary<'a> {
 }
 
 /// A version of a summary as the tables hold it: `report_versions`, and `reports` for the current one.
-struct StoredReport<'a> {
-    markdown: &'a str,
-    generated_at: &'a str,
-    provider: Option<&'a str>,
-    model: Option<&'a str>,
-    correlated: bool,
-    edited: bool,
-    correlation_notes_rev: Option<i64>,
+pub(super) struct StoredReport<'a> {
+    pub markdown: &'a str,
+    pub generated_at: &'a str,
+    pub provider: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub correlated: bool,
+    pub edited: bool,
+    pub correlation_notes_rev: Option<i64>,
 }
 
 /// Adds a version of the summary after the others and makes it the current one; returns its number.
-fn store_report(t: &Transaction<'_>, meeting_id: &str, s: &StoredReport<'_>) -> rusqlite::Result<i64> {
+pub(super) fn store_report(t: &Transaction<'_>, meeting_id: &str, s: &StoredReport<'_>) -> rusqlite::Result<i64> {
     let version: i64 =
         t.query_row("SELECT COALESCE(MAX(version),0)+1 FROM live_report_versions WHERE meeting_id=?1", [meeting_id], |r| r.get(0))?;
     t.execute(

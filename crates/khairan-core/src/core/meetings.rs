@@ -150,7 +150,7 @@ impl Core {
 
     /// What [`Core::remove_meeting`] removes outside the database, for meetings already deleted
     /// from it: run and cache folders, the agent's session, kept audio. Marks the backups outdated.
-    pub(super) fn forget_deleted_meetings(&self, runs: &[crate::db::TrashedRun]) {
+    pub(crate) fn forget_deleted_meetings(&self, runs: &[crate::db::TrashedRun]) {
         crate::maintenance::backups_outdated(&self.inner.db);
         Self::forget_runs(runs);
     }

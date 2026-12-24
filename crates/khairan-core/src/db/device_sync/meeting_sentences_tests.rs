@@ -1,0 +1,479 @@
+//! The sentences of a meeting, whatever its devices do to them at the same time: none the user keeps is
+//! lost, none they hid comes back. Made-up data only.
+
+use super::meeting_testing::*;
+use super::testing::*;
+use crate::db::{Db, ExtractFilter};
+use crate::device_sync::state::Kind;
+use serde_json::{Value, json};
+
+const SAID: [&str; 3] = ["Bonjour Camille.", "Hublot est prêt.", "On livre mardi."];
+
+/// A meeting that two devices have, and its row on each.
+fn shared() -> (Device, Device, String, String) {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &SAID);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    (a, b, id, there)
+}
+
+/// Both devices read the meeting the same, and know the same of everything: what they read.
+fn alike(a: &Device, id: &str, b: &Device) -> Vec<String> {
+    let (here, there) = (transcript(a, id), transcript(b, &b.meeting_of(a, id)));
+    assert_eq!(here, there);
+    assert_eq!(a.all(), b.all());
+    assert_eq!(a.shown(), b.shown());
+    let (from_a, from_b) = (a.seq(), b.seq());
+    sync(a, b);
+    assert_eq!((a.seq(), b.seq()), (from_a, from_b), "nothing left to say");
+    here
+}
+
+/// Runs what `one` and `other` do at the same time, on two devices that have the same meeting, whichever
+/// is later and whichever is read first: what is read in the end, always the same but for what `differs`.
+fn at_the_same_time(one: impl Fn(&Db, &str), other: impl Fn(&Db, &str)) -> Vec<Vec<String>> {
+    let mut all = Vec::new();
+    for (one_is_first, a_is_read_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (a, b, id, there) = shared();
+        apart([(&a, &id, &one), (&b, &there, &other)], !one_is_first);
+        if a_is_read_first {
+            b.read(&a);
+        } else {
+            a.read(&b);
+        }
+        sync(&a, &b);
+        sync(&a, &b);
+        all.push(alike(&a, &id, &b));
+    }
+    all
+}
+
+/// The same four times.
+fn always(expected: &[&str]) -> Vec<Vec<String>> {
+    vec![expected.iter().map(|s| (*s).to_string()).collect(); 4]
+}
+
+/// The meeting is listened to again, and `said` is said.
+fn resume(db: &Db, id: &str, said: &[&str]) {
+    db.reopen_meeting(id).unwrap();
+    for text in said {
+        say(db, id, text);
+    }
+    db.end_meeting(id, "2026-12-01T10:45:00+01:00").unwrap();
+    db.set_meeting_status(id, "done").unwrap();
+}
+
+/// The re-transcription at the end of a meeting understands the sentence number `seq` otherwise.
+fn understand(db: &Db, id: &str, seq: i64, text: &str) {
+    ignore(db.set_segment_text(sentence(db, id, seq), text).unwrap());
+}
+
+fn delete(db: &Db, id: &str, seq: i64) {
+    ignore(db.delete_segment(sentence(db, id, seq)).unwrap());
+}
+
+#[test]
+fn corrections_of_two_computers_are_put_together() {
+    let both = at_the_same_time(|d, id| correct(d, id, 1, "Bonjour à tous."), |d, id| correct(d, id, 2, "Hublot est livré."));
+    assert_eq!(both, always(&["1 Bonjour à tous.", "2 Hublot est livré.", "3 On livre mardi."]));
+
+    // Of one sentence, the later one, everywhere.
+    let one = at_the_same_time(|d, id| correct(d, id, 2, "Hublot est livré."), |d, id| correct(d, id, 2, "Cygne est livré."));
+    let second = |text: &str| always(&["1 Bonjour Camille.", text, "3 On livre mardi."])[0].clone();
+    assert_eq!(one[..2], [second("2 Cygne est livré."), second("2 Cygne est livré.")]);
+    assert_eq!(one[2..], [second("2 Hublot est livré."), second("2 Hublot est livré.")]);
+}
+
+#[test]
+fn a_correction_taken_back_is_taken_back_everywhere() {
+    let (a, b, id, there) = shared();
+    correct(&a, &id, 2, "Hublot est livré.");
+    sync(&a, &b);
+    let original = |d: &Db, id: &str| d.get_segment(sentence(d, id, 2)).unwrap().unwrap().original_text;
+    assert_eq!(original(&b, &there).as_deref(), Some("Hublot est prêt."));
+    ignore(b.edit_segment_text(sentence(&b, &there, 2), None).unwrap());
+    sync(&a, &b);
+    assert_eq!(alike(&a, &id, &b)[1], "2 Hublot est prêt.");
+    assert_eq!((original(&a, &id), original(&b, &there)), (None, None));
+}
+
+#[test]
+fn an_aside_marked_afterwards_is_one_everywhere() {
+    let (a, b, id, there) = shared();
+    summarize(&b, &there, "# Point", &["Livrer"], &["Camille: Relire"]);
+    ignore(b.create_extract(&there, &[sentence(&b, &there, 2)], Some("Hublot")).unwrap());
+    sync(&a, &b);
+    hide(&a, &id, 2);
+    sync(&a, &b);
+    assert_eq!(alike(&a, &id, &b), ["1 Bonjour Camille.", "3 On livre mardi."]);
+    // It is an aside there too: not deleted, and in nothing that is told.
+    assert_eq!(count(&b, "segments"), 3);
+    for d in [&a, &b] {
+        assert!(!serde_json::to_string(&d.all()).unwrap().contains("Hublot est prêt."));
+    }
+    // An echo as well.
+    a.mark_echo(sentence(&a, &id, 3)).unwrap();
+    sync(&a, &b);
+    assert_eq!(alike(&a, &id, &b), ["1 Bonjour Camille."]);
+    assert_eq!(column(&b, "SELECT text FROM segments WHERE private=1 ORDER BY seq"), ["Hublot est prêt.", "On livre mardi."]);
+}
+
+#[test]
+fn an_aside_stays_one_whatever_another_computer_does_at_the_same_time() {
+    let hide = |d: &Db, id: &str| hide(d, id, 2);
+    let left = ["1 Bonjour Camille.", "3 On livre mardi."];
+    assert_eq!(at_the_same_time(hide, |d, id| correct(d, id, 2, "Hublot est livré.")), always(&left));
+    assert_eq!(at_the_same_time(hide, |d, id| correct(d, id, 1, "Bonsoir.")), always(&["1 Bonsoir.", "3 On livre mardi."]));
+    assert_eq!(at_the_same_time(hide, |d, id| delete(d, id, 1)), always(&["3 On livre mardi."]));
+    assert_eq!(at_the_same_time(hide, |d, id| delete(d, id, 2)), always(&left));
+    assert_eq!(at_the_same_time(hide, |d, id| understand(d, id, 2, "Le hublot est prêt.")), always(&left));
+    // Another sentence understood otherwise is so when that is the later of the two.
+    let read = at_the_same_time(hide, |d, id| understand(d, id, 1, "Bonjour, Camille !"));
+    assert_eq!(read, [["1 Bonjour, Camille !", left[1]], ["1 Bonjour, Camille !", left[1]], left, left]);
+    assert_eq!(at_the_same_time(hide, |d, id| resume(d, id, &["On reprend."])), always(&[left[0], left[1], "4 On reprend."]));
+    assert_eq!(at_the_same_time(hide, hide), always(&left));
+}
+
+#[test]
+fn a_deleted_sentence_comes_back_only_for_what_was_typed_in_it_since() {
+    let left = ["1 Bonjour Camille.", "3 On livre mardi."];
+    let delete_2 = |d: &Db, id: &str| delete(d, id, 2);
+    assert_eq!(at_the_same_time(delete_2, |d, id| delete(d, id, 3)), always(&["1 Bonjour Camille."]));
+    assert_eq!(at_the_same_time(delete_2, |d, id| correct(d, id, 1, "Bonsoir.")), always(&["1 Bonsoir.", "3 On livre mardi."]));
+    assert_eq!(at_the_same_time(delete_2, |d, id| resume(d, id, &["On reprend."])), always(&[left[0], left[1], "4 On reprend."]));
+    assert_eq!(at_the_same_time(delete_2, |d, id| understand(d, id, 2, "Le hublot est prêt.")).len(), 4);
+    // Of a deletion and a correction, the later one.
+    let both = at_the_same_time(delete_2, |d, id| correct(d, id, 2, "Hublot est livré."));
+    let corrected = ["1 Bonjour Camille.", "2 Hublot est livré.", "3 On livre mardi."];
+    assert_eq!(both[..2], [corrected.map(String::from), corrected.map(String::from)]);
+    assert_eq!(both[2..], [left.map(String::from), left.map(String::from)]);
+}
+
+#[test]
+fn a_meeting_resumed_on_two_computers_has_what_was_said_on_both() {
+    let elsewhere = |d: &Db, id: &str| {
+        resume(d, id, &["Un là."]);
+        run(d, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE text='Un là.'", &[]);
+    };
+    let read = at_the_same_time(|d, id| resume(d, id, &["Un ici.", "Deux ici."]), elsewhere);
+    for said in read {
+        let mut texts: Vec<&str> = said.iter().map(|s| s.split_once(' ').unwrap().1).collect();
+        texts.sort_unstable();
+        assert_eq!(texts, ["Bonjour Camille.", "Deux ici.", "Hublot est prêt.", "On livre mardi.", "Un ici.", "Un là."]);
+        let numbers: std::collections::BTreeSet<&str> = said.iter().map(|s| s.split_once(' ').unwrap().0).collect();
+        assert_eq!(numbers.len(), 6);
+    }
+}
+
+#[test]
+fn a_correction_stays_on_a_sentence_understood_otherwise_since() {
+    let read = at_the_same_time(|d, id| correct(d, id, 2, "Hublot est livré."), |d, id| understand(d, id, 2, "Le hublot est prêt."));
+    assert_eq!(read, always(&["1 Bonjour Camille.", "2 Hublot est livré.", "3 On livre mardi."]));
+
+    // Known already when the transcript is made again.
+    let (a, b, id, there) = shared();
+    correct(&a, &id, 2, "Hublot est livré.");
+    correct(&a, &id, 3, "On livre jeudi.");
+    sync(&a, &b);
+    understand(&b, &there, 1, "Bonjour, Camille !");
+    understand(&b, &there, 2, "Le hublot est prêt.");
+    sync(&a, &b);
+    assert_eq!(alike(&a, &id, &b), ["1 Bonjour, Camille !", "2 Hublot est livré.", "3 On livre jeudi."]);
+}
+
+/// Three computers that have the same meeting, and its row on each.
+fn shared_by_three() -> [(Device, String); 3] {
+    let (a, b, id, there) = shared();
+    let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+    sync(&a, &c);
+    let third = c.meeting_of(&a, &id);
+    [(a, id), (b, there), (c, third)]
+}
+
+/// The three read each other until none has anything left to say: how they read the meeting.
+fn all_alike(devices: &[(Device, String); 3]) -> Vec<String> {
+    for round in 0.. {
+        let before = devices.each_ref().map(|(d, _)| d.seq());
+        for (to, from) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)] {
+            devices[to].0.read(&devices[from].0);
+        }
+        if devices.each_ref().map(|(d, _)| d.seq()) == before {
+            break;
+        }
+        assert!(round < 8, "they never agree");
+    }
+    let [first, second, third] = devices.each_ref().map(|(d, id)| (transcript(d, id), d.all()));
+    assert_eq!(first, second);
+    assert_eq!(first, third);
+    first.0
+}
+
+#[test]
+fn a_sentence_understood_otherwise_then_hidden_is_hidden_where_it_was_corrected() {
+    for case in 0..8 {
+        let [hidden_last, put_together_first, first_text_stays] = [1, 2, 4].map(|bit| case & bit != 0);
+        let devices = shared_by_three();
+        let [(a, id), (b, there), (c, third)] = &devices;
+        let correct_it = || {
+            correct(a, id, 2, "Hublot est livré.");
+            capture(a);
+            later();
+        };
+        if hidden_last {
+            correct_it();
+        }
+        understand(b, there, 2, "Le hublot est prêt.");
+        c.read(b);
+        if first_text_stays {
+            // The transcript that has it as it was understood first is the later one.
+            delete(a, id, 1);
+        }
+        if put_together_first {
+            b.read(a);
+            a.read(b);
+        }
+        hide(c, third, 2);
+        capture(c);
+        later();
+        if !hidden_last {
+            correct_it();
+        }
+        let left = if first_text_stays { &["3 On livre mardi."][..] } else { &["1 Bonjour Camille.", "3 On livre mardi."] };
+        assert_eq!(all_alike(&devices), left, "case {case}");
+        // The one who hid it still has it as it was read there.
+        assert_eq!(column(c, "SELECT text FROM segments WHERE private=1"), ["Le hublot est prêt."], "case {case}");
+    }
+}
+
+/// The sentences each passage and each action of the meeting quote.
+fn quoted(db: &Db, id: &str) -> Vec<String> {
+    let extracts = db.extracts(&ExtractFilter { meeting_id: Some(id), ..Default::default() }).unwrap();
+    let mut all: Vec<String> = extracts.iter().flat_map(|e| e.sentences.iter().map(|s| s.text.clone())).collect();
+    let sql = "SELECT s.text FROM action_sources x JOIN segments s ON s.id = x.segment_id \
+               UNION ALL SELECT s.text FROM chapters c JOIN segments s ON s.id = c.segment_id";
+    all.extend(column(db, sql));
+    all
+}
+
+/// The passages kept of the meeting: their title, and the sentences they show.
+fn passages(db: &Db, id: &str) -> Vec<String> {
+    let all = db.extracts(&ExtractFilter { meeting_id: Some(id), ..Default::default() }).unwrap();
+    let text = |e: &crate::model::Extract| e.sentences.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+    let mut passages: Vec<_> = all.iter().map(|e| format!("{}: {}", e.title.as_deref().unwrap_or_default(), text(e))).collect();
+    passages.sort();
+    passages
+}
+
+#[test]
+fn a_passage_whose_sentences_went_shows_no_other() {
+    let (a, b, id, there) = shared();
+    for (seq, title) in [(2, "Le hublot"), (3, "La livraison")] {
+        ignore(a.create_extract(&id, &[sentence(&a, &id, seq)], Some(title)).unwrap());
+    }
+    capture(&a);
+    // Meanwhile, they go on the other computer. A third one never had them: when the meeting is listened to
+    // again there, what is said takes their numbers.
+    hide(&b, &there, 2);
+    delete(&b, &there, 3);
+    let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+    c.read(&b);
+    let third = c.meeting_of(&b, &there);
+    resume(&c, &third, &["On reprend.", "On termine."]);
+    run(&c, "UPDATE segments SET t0=t0+300, t1=t1+300 WHERE seq > 1", &[]);
+    let devices = [(a, id), (b, there), (c, third)];
+    assert_eq!(all_alike(&devices), ["1 Bonjour Camille.", "2 On reprend.", "3 On termine."]);
+    for (d, id) in &devices {
+        assert_eq!(passages(d, id), ["La livraison: ", "Le hublot: "]);
+    }
+}
+
+#[test]
+fn a_passage_does_not_follow_the_number_of_its_sentence_to_another_one() {
+    // The last sentence is deleted on one computer, and what is said there once the meeting is listened to
+    // again takes its number. Meanwhile the other one made a passage of it, and a chapter.
+    let quote = |db: &Db, id: &str| {
+        ignore(db.create_extract(id, &[sentence(db, id, 3)], Some("La livraison")).unwrap());
+        run(db, "INSERT INTO chapters (meeting_id, segment_id, title) VALUES (?1, ?2, 'Livrer')", &[&id, &sentence(db, id, 3)]);
+    };
+    let resume_without = |db: &Db, id: &str| {
+        delete(db, id, 3);
+        resume(db, id, &["On reprend."]);
+        run(db, "UPDATE segments SET ts='2026-12-01T09:42:00+01:00', t0=t0+60, t1=t1+60 WHERE text='On reprend.'", &[]);
+    };
+    for quoted_first in [true, false] {
+        let (a, b, id, there) = shared();
+        apart([(&a, &id, &quote), (&b, &there, &resume_without)], !quoted_first);
+        sync(&a, &b);
+        sync(&a, &b);
+        assert_eq!(alike(&a, &id, &b), ["1 Bonjour Camille.", "2 Hublot est prêt.", "3 On reprend."]);
+        for (d, id) in [(&a, &id), (&b, &there)] {
+            assert_eq!(passages(d, id), ["La livraison: "]);
+            assert_eq!(count(d, "chapters"), 0);
+        }
+    }
+}
+
+#[test]
+fn a_passage_goes_and_comes_back_with_its_sentence() {
+    let (a, b, id, there) = shared();
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 2)], Some("Le hublot")).unwrap());
+    sync(&a, &b);
+    // Deleted on one computer, then corrected on the other, which does not know.
+    delete(&b, &there, 2);
+    capture(&b);
+    assert_eq!(passages(&b, &there), ["Le hublot: "]);
+    later();
+    correct(&a, &id, 2, "Hublot est livré.");
+    sync(&a, &b);
+    alike(&a, &id, &b);
+    for (d, id) in [(&a, &id), (&b, &there)] {
+        assert_eq!(passages(d, id), ["Le hublot: Hublot est livré."]);
+    }
+    // It is one passage for both again.
+    let extract = b.extracts(&ExtractFilter::default()).unwrap()[0].id;
+    ignore(b.rename_extract(extract, Some("Livraison")).unwrap());
+    sync(&a, &b);
+    assert_eq!(passages(&a, &id), ["Livraison: Hublot est livré."]);
+    alike(&a, &id, &b);
+}
+
+#[test]
+fn a_file_imported_again_renumbers_its_sentences_and_what_quotes_them_follows() {
+    let (a, b, id, there) = shared();
+    summarize(&a, &id, "# Point", &[], &["Camille: Relire"]);
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 3)], None).unwrap());
+    correct(&a, &id, 3, "On livre jeudi.");
+    correct(&b, &there, 2, "Hublot est livré.");
+    sync(&a, &b);
+    let expected = ["On livre jeudi.", "Bonjour Camille.", "Bonjour Camille."];
+    assert_eq!((quoted(&a, &id), quoted(&b, &there)), (expected.map(String::from).into(), expected.map(String::from).into()));
+    let rows = |d: &Db| column(d, "SELECT id || ' ' || text FROM segments ORDER BY id");
+    let before = rows(&b);
+
+    // A sentence more at the start: the others are numbered one further, in new rows.
+    run(&a, "UPDATE segments SET seq=seq+1", &[]);
+    run(
+        &a,
+        "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text) \
+         VALUES (?1, 1, '2026-12-01T09:29:50+01:00', 0.0, 0.1, 'me', 'Moi', 'On se retrouve.')",
+        &[&id],
+    );
+    sync(&a, &b);
+    let read = alike(&a, &id, &b);
+    assert_eq!(read, ["1 On se retrouve.", "2 Bonjour Camille.", "3 Hublot est livré.", "4 On livre jeudi."]);
+    // Those that were there kept their rows.
+    assert_eq!(rows(&b)[..3], before);
+    assert_eq!((quoted(&a, &id), quoted(&b, &there)), (expected.map(String::from).into(), expected.map(String::from).into()));
+}
+
+/// The retention of `db` deletes the sentences of every meeting.
+fn purge(db: &Db) {
+    assert!(db.purge_transcripts_before("2027-01-01T00:00:00+01:00").unwrap() > 0);
+}
+
+#[test]
+fn a_retention_deletes_nothing_elsewhere() {
+    let (a, b, id, there) = shared();
+    summarize(&a, &id, "# Point", &["Livrer"], &["Camille: Relire"]);
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 2)], None).unwrap());
+    correct(&a, &id, 1, "Bonjour à tous.");
+    line(&a, &id, "Une ligne");
+    sync(&a, &b);
+    let whole = ["1 Bonjour à tous.", "2 Hublot est prêt.", "3 On livre mardi."];
+    purge(&a);
+    sync(&a, &b);
+    assert_eq!((transcript(&a, &id), transcript(&b, &there)), (vec![], whole.map(String::from).into()));
+    assert_eq!((quoted(&a, &id), quoted(&b, &there).len()), (vec![], 3));
+
+    // What each does next goes to the other, but for the sentences.
+    correct(&b, &there, 3, "On livre jeudi.");
+    summarize(&b, &there, "# Point\n\nRelire, prévenir.", &["Livrer"], &["Camille: Relire", "Paul: Prévenir"]);
+    let relire = action(&a, &id, "Relire");
+    a.set_action_status(relire, "done").unwrap();
+    a.rename_meeting(&id, "Point du port").unwrap();
+    sync(&a, &b);
+    assert_eq!((transcript(&a, &id), transcript(&b, &there)[2].as_str()), (vec![], "3 On livre jeudi."));
+    for (d, id) in [(&a, &id), (&b, &there)] {
+        assert_eq!(actions(d, id), ["*Camille: Relire", "Paul: Prévenir"]);
+        assert_eq!(d.get_meeting(id).unwrap().unwrap().title.as_deref(), Some("Point du port"));
+        assert_eq!(lines(d, id), ["Une ligne"]);
+    }
+    assert_eq!(quoted(&b, &there).len(), 4);
+    let (from_a, from_b) = (a.seq(), b.seq());
+    sync(&a, &b);
+    assert_eq!((a.seq(), b.seq()), (from_a, from_b));
+
+    // A third computer has it whole, whichever it reads first.
+    for first in [&a, &b] {
+        let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+        c.read(first);
+        c.read(&a);
+        c.read(&b);
+        assert_eq!(transcript(&c, &c.meeting_of(&a, &id)), ["1 Bonjour à tous.", "2 Hublot est prêt.", "3 On livre jeudi."]);
+        assert_eq!(quoted(&c, &c.meeting_of(&a, &id)).len(), 4);
+    }
+}
+
+#[test]
+fn what_is_said_once_the_retention_has_passed_stays_on_its_computer() {
+    let (a, b, id, there) = shared();
+    summarize(&a, &id, "# Point", &["Livrer"], &["Camille: Relire"]);
+    sync(&a, &b);
+    let quoted_there = quoted(&b, &there);
+    purge(&a);
+    sync(&a, &b);
+    // Listened to again, or its file imported again: the others keep what they have.
+    resume(&a, &id, &["Une phrase de plus.", "Et une autre."]);
+    correct(&a, &id, 2, "Et une dernière.");
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 1)], Some("Ici")).unwrap());
+    summarize(&a, &id, "# Point\n\nRelire.", &["Livrer"], &["Camille: Relire"]);
+    sync(&a, &b);
+    assert_eq!(transcript(&a, &id), ["1 Une phrase de plus.", "2 Et une dernière."]);
+    assert_eq!(transcript(&b, &there), ["1 Bonjour Camille.", "2 Hublot est prêt.", "3 On livre mardi."]);
+    assert_eq!(quoted(&b, &there), quoted_there);
+    assert_eq!(b.get_report(&there).unwrap().unwrap().markdown, "# Point\n\nRelire.");
+    let told = serde_json::to_string(&a.all()).unwrap();
+    assert!(!told.contains("Une phrase de plus.") && !told.contains("Et une"));
+    let known = a.with(|c| Ok(super::objects::by_local(c, Kind::Meeting, &id).unwrap())).unwrap().unwrap();
+    assert!(known.state.m.is_empty(), "nothing is remembered of them");
+    // What is changed there still comes, but for the sentences.
+    correct(&b, &there, 1, "Bonsoir.");
+    b.rename_meeting(&there, "Point du port").unwrap();
+    sync(&a, &b);
+    assert_eq!(transcript(&a, &id), ["1 Une phrase de plus.", "2 Et une dernière."]);
+    assert_eq!(a.get_meeting(&id).unwrap().unwrap().title.as_deref(), Some("Point du port"));
+}
+
+#[test]
+fn a_transcript_that_arrives_past_the_retention_goes_with_the_next_purge() {
+    let (a, b, id, there) = shared();
+    // The retention of this computer runs every six hours.
+    purge(&b);
+    sync(&a, &b);
+    assert_eq!((transcript(&a, &id).len(), transcript(&b, &there)), (3, vec![]));
+    assert_eq!(column(&b, "SELECT count(*) FROM segments"), ["0"]);
+    correct(&a, &id, 1, "Bonsoir.");
+    hide(&a, &id, 2);
+    sync(&a, &b);
+    assert_eq!(transcript(&b, &there), Vec::<String>::new());
+    assert_eq!(transcript(&a, &id), ["1 Bonsoir.", "3 On livre mardi."]);
+}
+
+#[test]
+fn a_transcript_without_times_is_put_together_all_the_same() {
+    // As some imported files have it.
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Oui.", "Oui.", "Non."]);
+    run(&a, "UPDATE segments SET t0=NULL, t1=NULL, ts='2026-12-01T09:30:00+01:00'", &[]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    correct(&a, &id, 2, "Oui, oui.");
+    capture(&a);
+    later();
+    delete(&b, &there, 1);
+    sync(&a, &b);
+    assert_eq!(alike(&a, &id, &b), ["2 Oui, oui.", "3 Non."]);
+    assert_eq!(value(&b, Kind::Meeting, &there, "fixes/1")["cut"], json!(true));
+    assert_eq!(value(&b, Kind::Meeting, &there, "fixes/3"), Value::Null);
+}
