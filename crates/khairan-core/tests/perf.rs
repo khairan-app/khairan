@@ -1477,3 +1477,30 @@ fn ten_thousand_meetings_with_a_trash_stay_fast() {
     let back: Vec<String> = (0..1000).map(|m| id(m * 2)).collect();
     timed("1,000 meetings restored", 5000, || core.restore_meetings(&back).unwrap());
 }
+
+/// The note of the day (#1178) at its largest: the home screen's card, and a line added to it.
+#[test]
+#[ignore]
+fn a_note_of_the_day_of_one_mebibyte() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let id = core.add_day_note_line("Première", None).unwrap().id;
+    let mut body = String::new();
+    while body.len() < 1_000_000 {
+        body.push_str("- **09:10** Vérifier le [plan](steno:meeting/m1) des **balises** avant jeudi.\n");
+    }
+    core.update_memo(id, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    best_of("card of a 1 MiB note of the day", 100, 3, || core.day_note().unwrap());
+    let mut line = 0;
+    best_within(
+        "a line added to a 1 MiB note of the day",
+        200,
+        3,
+        |_| {},
+        || {
+            line += 1;
+            core.add_day_note_line(&format!("Ligne {line}"), None).unwrap();
+        },
+    );
+}

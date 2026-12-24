@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The home screen (« Aujourd’hui »): a capture field, the day's meetings and notes in time order
+  // The home screen (« Aujourd’hui »): a capture field that fills the note of the day or writes a new
+  // note (#1178), the note of the day's last lines, the day's meetings and notes in time order
   // with a « now » line, and a rail with the open actions and the recent notes. Nothing starts on
   // its own, and it never asks for the calendar permission by itself (on the first day, the start
   // card offers it: #1317).
@@ -8,7 +9,7 @@
   import { actionChange, onActionUndone } from '../lib/actionUndo';
   import { href, navigate, router } from '../lib/router.svelte';
   import { EXAMPLE_PATH } from '../lib/example/id';
-  import type { Action, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
+  import type { Action, DayNote, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
   import { buildDay, msUntilMidnight, sameLocalDay, type DayItem } from '../lib/today';
   import { isOverdue, overdueFirst } from '../lib/group';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../lib/memos';
@@ -24,7 +25,10 @@
   import { firstDayHidden, hideFirstDay } from '../lib/firstDay';
   import Icon from '../lib/components/Icon.svelte';
   import OldAppNotice from '../lib/components/OldAppNotice.svelte';
-  import { i18n, t, tn } from '../lib/i18n.svelte';
+  import { i18n, locale, t, tn } from '../lib/i18n.svelte';
+  import { roving } from '../lib/roving';
+  import DayNoteCard from '../lib/components/DayNoteCard.svelte';
+  import { isOwnLine, saveCaptureChoice, savedCaptureChoice, sendDayLine, type CaptureChoice } from '../lib/dayNote.svelte';
 
   const RAIL_ITEMS = 5;
   /** The day's notes asked for at most: below it, the day's list holds every note created today. */
@@ -46,7 +50,16 @@
   let captureEl: HTMLInputElement | undefined = $state();
 
   const nowLabel = $derived(t('maintenant · {time}', { time: time(now.toISOString()) }));
-  const day = $derived(buildDay({ now, meetings, planned, events, memos: dayMemos }));
+  // --- The note of the day (#1178) ---
+  let choice = $state<CaptureChoice>(savedCaptureChoice());
+  let dayNote = $state.raw<DayNote | null>(null);
+  /** The card was asked for at least once: until then, a list could show its note a second time. */
+  let dayNoteRead = $state(false);
+  /** The note of the day shows once, in its card. */
+  const others = (list: MemoSummary[]) => list.filter((m) => m.id !== dayNote?.id);
+  const recentShown = $derived(others(recent).slice(0, RAIL_ITEMS));
+  const day = $derived(buildDay({ now, meetings, planned, events, memos: others(dayMemos) }));
+  const longDay = $derived(new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now));
 
   // A newer load replaces an older one still in flight (meetings and notes each have their own).
   // Each source keeps what it last loaded when another fails; the timeline only claims the day is
@@ -56,13 +69,13 @@
   let meetingsOk = $state<boolean | null>(null);
   let memosOk = $state<boolean | null>(null);
   const timelineFailed = $derived(meetingsOk === false || memosOk === false);
-  const loaded = $derived(meetingsOk === true && memosOk === true);
+  const loaded = $derived(meetingsOk === true && memosOk === true && dayNoteRead);
   /** The rail's own read of the notes: their latest ones, whatever their date. */
   let recentOk = $state(false);
 
   // --- The first day (#1317) ---
   let startHidden = $state(firstDayHidden());
-  const firstDay = $derived(!startHidden && loaded && recentOk && anyMeeting === false && !recent.length && !dayMemos.length);
+  const firstDay = $derived(!startHidden && loaded && recentOk && anyMeeting === false && !recent.length && !dayMemos.length && !dayNote);
   // The example meeting has this screen's address, one level down: no list beside it, and never
   // among the meetings. Back from it, the focus returns to its button on the start card.
   const example = $derived(router.route.path === EXAMPLE_PATH);
@@ -86,15 +99,15 @@
   // later goes below the day rather than narrowing it under the pointer.
   let layout = $state<'rail' | 'wide' | null>(null);
   $effect(() => {
-    if (layout === null && meetingsOk !== null && memosOk !== null) {
-      layout = untrack(() => (openActions.length || recent.length ? 'rail' : 'wide'));
+    if (layout === null && meetingsOk !== null && memosOk !== null && dayNoteRead) {
+      layout = untrack(() => (openActions.length || recentShown.length ? 'rail' : 'wide'));
     }
   });
   let toasted = false;
 
   /** Everything: on opening, on focus and at midnight. */
   async function load() {
-    await Promise.all([loadMeetings(), loadMemos()]);
+    await Promise.all([loadMeetings(), loadMemos(), loadDayNote()]);
   }
 
   /** The meetings, the calendar and the open actions: what meetings and reports change. */
@@ -128,6 +141,37 @@
     }
   }
 
+  let dayNoteSeq = 0;
+  let dayNoteTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What the card shows. A failed read keeps what it showed: the day does not depend on it. */
+  async function loadDayNote() {
+    clearTimeout(dayNoteTimer);
+    const my = ++dayNoteSeq;
+    try {
+      const note = await api.getDayNote();
+      if (my === dayNoteSeq) dayNote = note;
+    } catch {
+      // Nothing to say: the lists and the timeline tell their own failures.
+    }
+    dayNoteRead = true;
+  }
+  /** Reads the card again only for what can change it: its note, several notes at once, or a note
+   * new to today while there is no card (another client may have just created it). */
+  function dayNoteChanged(ev: MemosChanged) {
+    if (isOwnLine(ev.write_id)) return;
+    const shown = dayNote;
+    const isShown = shown !== null && ev.id === shown.id;
+    const appeared =
+      shown === null && ev.memo !== null && sameLocalDay(ev.memo.created_at, now) && !dayMemos.some((m) => m.id === ev.id);
+    if (ev.id !== null && !isShown && !appeared) return;
+    // Its text leaves the screen at once, before the core is asked again.
+    if (isShown && ev.change === 'deleted') dayNote = null;
+    else if (isShown && ev.memo?.confidential) dayNote = { ...shown, confidential: true, lines: [], line_count: 0 };
+    dayNoteSeq++;
+    clearTimeout(dayNoteTimer);
+    dayNoteTimer = setTimeout(() => void loadDayNote(), RELOAD_DELAY_MS);
+  }
+
   /** The notes changed while the day or the rail is being read: a late read never undoes them. */
   const reads = new MemoReads();
   /** The notes created today (local day), and apart the most recently changed for the rail. */
@@ -146,7 +190,8 @@
         if (my === memosSeq) dayMemos = p.memos;
       }),
       // On purpose, the rail fails silently: it keeps what it last showed, and the timeline does not depend on it.
-      reads.read(api.listMemoSummaries({ limit: RAIL_ITEMS }), { limit: RAIL_ITEMS }).then((p) => {
+      // One more than shown: the note of the day is left out of the rail.
+      reads.read(api.listMemoSummaries({ limit: RAIL_ITEMS + 1 }), { limit: RAIL_ITEMS + 1 }).then((p) => {
         if (my === memosSeq) recent = p.memos;
       }),
     ]);
@@ -161,9 +206,10 @@
   /** One note changed: its row is patched in the day and in the rail, without asking the core. */
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
+    dayNoteChanged(ev);
     const inDay = applyMemoChange(dayMemos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: dayMemos.length < DAY_MEMOS });
     // The rail never pages: shorter than its cap, it holds every note.
-    const inRail = applyMemoChange(recent, ev, { limit: RAIL_ITEMS, complete: recent.length < RAIL_ITEMS });
+    const inRail = applyMemoChange(recent, ev, { limit: RAIL_ITEMS + 1, complete: recent.length < RAIL_ITEMS + 1 });
     if (!inDay || !inRail) {
       clearTimeout(memosTimer);
       memosTimer = setTimeout(() => void loadMemos(), RELOAD_DELAY_MS);
@@ -187,6 +233,7 @@
   function armMidnight() {
     clearTimeout(midnight);
     midnight = setTimeout(() => {
+      dayNote = null; // yesterday's: today's, if there is one, comes with the load
       void load();
       armMidnight();
     }, msUntilMidnight(new Date()) + 50);
@@ -212,11 +259,28 @@
       clearInterval(ticker);
       clearTimeout(midnight);
       clearTimeout(memosTimer);
+      clearTimeout(dayNoteTimer);
     };
   });
 
   // --- Capture field --- (its draft outlives the page: `homeDraft`)
   let busy = false;
+  /** What a screen reader hears once a line is in the note of the day. */
+  let added = $state('');
+  async function addLine(text: string) {
+    added = '';
+    clearHomeDraft();
+    const note = await sendDayLine(text);
+    if (!note) return;
+    dayNoteSeq++;
+    dayNote = note;
+    now = new Date();
+    added = t('Ligne ajoutée à la note du jour.');
+  }
+  function choose(next: CaptureChoice) {
+    choice = next;
+    saveCaptureChoice(next);
+  }
   async function captureKeydown(e: KeyboardEvent) {
     // Enter or Escape that ends an input method's composition only confirms or cancels it.
     if (composing(e)) return;
@@ -227,6 +291,10 @@
     if (e.key !== 'Enter' || busy) return;
     e.preventDefault();
     const body = homeDraft.text.trim();
+    if (choice === 'day') {
+      if (body) void addLine(body);
+      return;
+    }
     if (!body) {
       navigate('/notes/new');
       return;
@@ -323,17 +391,29 @@
     <!-- macOS: Sténo 1.x's app still installed next to Khairan (nothing elsewhere). -->
     <OldAppNotice onclosed={() => captureEl?.focus()} />
 
-    <input
-      bind:this={captureEl}
-      class="capture"
-      type="text"
-      placeholder={t('Écrire une note…')}
-      aria-label={t('Écrire une note…')}
-      autocomplete="off"
-      bind:value={homeDraft.text}
-      oninput={homeDraftTyped}
-      onkeydown={captureKeydown}
-    />
+    <div class="capbox">
+      <input
+        bind:this={captureEl}
+        class="capture"
+        type="text"
+        placeholder={choice === 'day' ? t('Ajouter à la note du jour…') : t('Écrire une nouvelle note…')}
+        aria-label={choice === 'day' ? t('Ajouter à la note du jour…') : t('Écrire une nouvelle note…')}
+        aria-describedby="capture-hint"
+        autocomplete="off"
+        bind:value={homeDraft.text}
+        oninput={homeDraftTyped}
+        onkeydown={captureKeydown}
+      />
+      <div class="seg-ctl" role="radiogroup" aria-label={t('Où écrire')} use:roving>
+        <button type="button" role="radio" aria-checked={choice === 'day'} onclick={() => choose('day')}>{t('Note du jour')}</button>
+        <button type="button" role="radio" aria-checked={choice === 'new'} onclick={() => choose('new')}>{t('Nouvelle note')}</button>
+      </div>
+    </div>
+    <p class="hint faint small" id="capture-hint">
+      <kbd>{t('Entrée')}</kbd>
+      {choice === 'day' ? t('ajoute une ligne, avec l’heure, à la note du {date}.', { date: longDay }) : t('crée une note séparée et l’ouvre.')}
+    </p>
+    <p class="sr-only" role="status">{added}</p>
 
     {#if firstDay}
       <FirstDay bind:this={card} {calendar} onwrite={() => captureEl?.focus()} onhide={hideStart} onrecheck={loadMeetings} />
@@ -348,9 +428,10 @@
             {#each day.allDay as e (e.id)}<span class="pill">{e.title}</span>{/each}
           </p>
         {/if}
+        {#if dayNote}<DayNoteCard note={dayNote} />{/if}
         {#if timelineFailed}
           <p class="empty faint" role="alert">{t('La journée n’a pas pu être chargée.')}</p>
-        {:else if loaded && !day.items.length}
+        {:else if loaded && !day.items.length && !dayNote}
           <p class="empty faint">{t('Rien encore aujourd’hui.')}</p>
         {/if}
         <ol class="tl" aria-labelledby="day-h">
@@ -375,7 +456,7 @@
         </ol>
       </section>
 
-      {#if layout && (openActions.length || recent.length)}
+      {#if layout && (openActions.length || recentShown.length)}
         <aside class="rail">
           {#if openActions.length}
             <section aria-labelledby="act-h">
@@ -400,14 +481,14 @@
             </section>
           {/if}
 
-          {#if recent.length}
+          {#if recentShown.length}
             <section aria-labelledby="rec-h">
               <div class="sec">
                 <h2 id="rec-h">{t('Notes récentes')}</h2>
                 <a href={href('/notes')}>{t('Toutes les notes')}</a>
               </div>
               <ul class="card">
-                {#each recent as m (m.id)}
+                {#each recentShown as m (m.id)}
                   <li class="nt">
                     <a href={href(`/notes/${m.id}`)}>
                       <span class="row">
@@ -433,19 +514,34 @@
   .page { height: 100%; }
   .today { container-type: inline-size; padding: 24px 28px 32px; max-width: 1100px; margin: 0 auto; }
   h1 { font-size: var(--fs-h2); margin: 2px 0 14px; }
-  .capture {
-    width: 100%;
+  /* The field and its two choices look like one box; its ring shows where the typing goes. */
+  .capbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     height: 44px;
-    padding: 0 14px;
+    padding-right: 5px;
     border-radius: 10px;
     background: var(--surface);
     border: 1px solid var(--field-border);
     box-shadow: var(--shadow-xs);
+  }
+  .capbox:has(.capture:focus-visible) { border-color: var(--focus); box-shadow: var(--field-ring); }
+  .capture {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 0 0 14px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
     color: var(--text);
     font: inherit;
     font-size: 14px;
   }
-  .capture:focus-visible { border-color: var(--focus); box-shadow: var(--field-ring); outline: none; }
+  .capture:focus-visible { outline: none; }
+  .capbox .seg-ctl { flex: none; align-self: center; white-space: nowrap; }
+  .hint { margin: 6px 2px 0; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; align-items: start; }
   .cols.wide { grid-template-columns: minmax(0, 1fr); }
   @container (max-width: 900px) {

@@ -12,6 +12,9 @@ mod chapters_tests;
 mod corrections;
 #[cfg(test)]
 mod corrections_tests;
+mod day_notes;
+#[cfg(test)]
+mod day_notes_tests;
 mod extracts;
 #[cfg(test)]
 mod extracts_tests;
@@ -71,6 +74,7 @@ pub use bulk::{BulkOutcome, MAX_BULK_IDS, SkipReason, Skipped};
 pub(crate) use bulk::{checked_meeting_ids, checked_memo_ids, checked_project_ids};
 pub(crate) use capabilities::LOCAL_ONLY;
 pub use capabilities::{AgentCapabilities, LocalOnly};
+pub(crate) use day_notes::DayNoteRefusal;
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
 pub(crate) use link_match::LinkQuery;
 pub(crate) use links::MAX_TITLE_CHARS;

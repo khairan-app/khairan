@@ -1,9 +1,9 @@
-// The text typed in the home's capture field (« Écrire une note… ») and not yet saved. Kept here,
+// The text typed in the home's capture field and not yet saved. Kept here,
 // outside the page, so that leaving « Aujourd’hui » (« Démarrer l’écoute » moves to « En direct »)
 // does not lose it: it is back when the user returns. It is also kept in `localStorage` (#1155):
 // the main window is destroyed after a while hidden (`app/src-tauri/src/windows.rs`) and quitting
-// ends it, and the draft is back when the window or the app opens again. It becomes a note only
-// when the user presses Enter; Escape clears it, with a toast that brings it back.
+// ends it, and the draft is back when the window or the app opens again. It becomes a note, or a
+// line of the note of the day (#1178), only when the user presses Enter; Escape clears it, with a toast that brings it back.
 //
 // A draft is not a note yet: it has no confidential flag, and it stays on this computer only, in
 // the webview's own storage (as the language and the theme), until it is sent or cleared.
@@ -75,6 +75,13 @@ export function clearHomeDraft(): void {
   write();
 }
 
+/** `was` is the draft again, put before what was typed since, if anything. */
+export function restoreHomeDraft(was: string): void {
+  const now = homeDraft.text;
+  homeDraft.text = now.trim() ? `${was} ${now}` : was;
+  write();
+}
+
 let undoToast: number | undefined;
 
 /**
@@ -92,9 +99,7 @@ export function discardHomeDraft(): void {
     action: {
       label: t('Rétablir le brouillon'),
       run: () => {
-        const now = homeDraft.text;
-        homeDraft.text = now.trim() ? `${was} ${now}` : was;
-        write();
+        restoreHomeDraft(was);
         document.querySelector<HTMLInputElement>('input.capture')?.focus();
       },
     },

@@ -1349,6 +1349,27 @@ pub struct MemoSummary {
     pub folder_id: Option<i64>,
 }
 
+/// One line of the note of the day as the home screen shows it (#1178), as plain text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DayNoteLine {
+    /// `HH:MM` for a line added from the home screen, `None` for any other text of the note.
+    pub time: Option<String>,
+    pub text: String,
+}
+
+/// What the home screen shows of today's note (#1178): never its whole text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DayNote {
+    pub id: i64,
+    /// Its day, `YYYY-MM-DD`.
+    pub day: String,
+    /// The note or its project is confidential: `lines` is empty and `line_count` 0.
+    pub confidential: bool,
+    /// Its last three lines, oldest first.
+    pub lines: Vec<DayNoteLine>,
+    pub line_count: i64,
+}
+
 /// What [`crate::core::Core::delete_memo`] did with a note (#1169).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct MemoDeletion {

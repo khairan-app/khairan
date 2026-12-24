@@ -83,7 +83,7 @@ describe('Today: recent notes rail', () => {
     window.dispatchEvent(new Event('focus'));
     await settle();
 
-    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ limit: 5 });
+    expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ limit: 6 });
     expect(target.querySelector('[role="alert"]')).toBeNull();
     expect(day()).toContain('Note de midi');
     expect(rail()).toContain('Plan de la semaine');

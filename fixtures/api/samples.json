@@ -678,6 +678,30 @@
       "name": "Démo"
     }
   ],
+  "DayNote": [
+    {
+      "confidential": false,
+      "day": "2026-03-12",
+      "id": 3,
+      "line_count": 4,
+      "lines": [
+        {
+          "text": "Relire le plan",
+          "time": "09:10"
+        }
+      ]
+    }
+  ],
+  "DayNoteLine": [
+    {
+      "text": "Relire le plan",
+      "time": "09:10"
+    },
+    {
+      "text": "Relire le plan",
+      "time": null
+    }
+  ],
   "Decision": [
     {
       "created_at": "2026-03-02T09:00:00+01:00",

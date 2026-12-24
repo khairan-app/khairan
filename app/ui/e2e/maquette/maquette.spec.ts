@@ -32,7 +32,7 @@ test.describe('navigation', () => {
 
   test('⌘N does nothing while typing', async ({ page }) => {
     await open(page, '/today');
-    const field = main(page).getByLabel('Écrire une note…');
+    const field = main(page).getByLabel('Ajouter à la note du jour…');
     await field.click();
     await field.press('ControlOrMeta+n');
     await expect(page).toHaveURL(/#\/today$/);

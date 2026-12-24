@@ -2,6 +2,7 @@
 // Il imite les commandes et les événements de docs/contracts.md §5.
 
 import { mockNoteTemplates } from './mock-note-templates';
+import { mockDayNotes } from './mock-day-note';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
@@ -2507,7 +2508,16 @@ export function createMockBackend(): Backend {
     files: (body) => scanFileReferences(body),
     tagKey: (tag) => tagKey(tag),
   });
+  const dayNotes = mockDayNotes({
+    memos: () => memos,
+    project: (id) => projects.find((p) => p.id === id),
+    english: () => settings.profile.language === 'en',
+    create: (a) => handlers.create_memo(a) as Memo,
+    update: (a) => handlers.update_memo(a),
+  });
   const handlers: Record<string, (a: Args) => unknown> = {
+    get_day_note: () => dayNotes.get(),
+    add_day_note_line: (a) => dayNotes.add(a),
     list_note_templates: () => noteTemplates.list(),
     get_note_template: (a) => noteTemplates.get(a),
     save_note_template: (a) => noteTemplates.save(a),
@@ -5254,6 +5264,7 @@ export function createMockBackend(): Backend {
       searchIndex.clear();
       memoFiles = [];
       noteTemplates.clear();
+      dayNotes.clear();
       extracts = [];
       historyRequests = [];
       repos = [];

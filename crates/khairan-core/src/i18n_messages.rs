@@ -237,6 +237,8 @@ static TABLE: &[(&str, &str)] = &[
     ("le nom du projet est vide", "the project name is empty"),
     ("modèle de projet trop volumineux (plus de {} Ko)", "project template too large (over {} KB)"),
     ("ce projet est archivé", "this project is archived"),
+    ("le projet de la note du jour est archivé", "the project of today’s note is archived"),
+    ("la note du jour est pleine (1 Mio au plus)", "today’s note is full (1 MiB at most)"),
     // ------------------------------------------------------------ recording_import
     ("chemin de l'enregistrement invalide", "invalid recording path"),
     ("enregistrement introuvable", "recording not found"),

@@ -150,6 +150,10 @@ fn memo_sync_link(full: bool) -> MemoSyncLink {
     }
 }
 
+fn day_note_line(full: bool) -> DayNoteLine {
+    DayNoteLine { time: full.then(|| "09:10".into()), text: "Relire le plan".into() }
+}
+
 fn memo_summary(full: bool) -> MemoSummary {
     MemoSummary {
         id: 1,
@@ -1309,6 +1313,14 @@ fn nested_samples() -> Value {
             MemoPage { memos: vec![memo_summary(true)], pinned: vec![memo_summary(true)], next: Some(memo_cursor(true)), total: 2 },
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
         ),
+        "DayNoteLine": pair(day_note_line(true), day_note_line(false)),
+        "DayNote": json!([DayNote {
+            id: 3,
+            day: "2026-03-12".into(),
+            confidential: false,
+            lines: vec![day_note_line(true)],
+            line_count: 4,
+        }]),
         "MemoDeletion": pair(MemoDeletion { trashed: true }, MemoDeletion { trashed: false }),
         "MemosDeletion": pair(
             MemosDeletion { trashed: vec![1, 2], removed: vec![3], not_found: vec![4] },
