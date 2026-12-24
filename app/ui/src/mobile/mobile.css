@@ -12,6 +12,9 @@
   --fs-meta: 1.45rem;
   --fs-micro: 1.3rem;
 
+  /* A title is never larger: its longest word (« Synchronisation ») keeps to one line. */
+  --one-word: 11.2vw;
+
   --side: 20px;
   --touch: 44px;
   --safe-t: max(env(safe-area-inset-top), var(--sim-t, 0px));
@@ -129,10 +132,10 @@ html[data-app='phone'] #app {
 }
 [data-app='phone'] .rb.full { background: linear-gradient(180deg, var(--start-1), var(--start-2)); color: #fff; border-color: transparent; }
 .android .rb:not(.full) { background: none; border-color: transparent; box-shadow: none; color: var(--text-2); }
-.t1 { padding: 0 var(--side); font: 700 3.3rem / 1.18 var(--font-display); letter-spacing: -0.022em; overflow-wrap: anywhere; }
+.t1 { padding: 0 var(--side); font: 700 min(3.3rem, var(--one-word)) / 1.18 var(--font-display); letter-spacing: -0.022em; overflow-wrap: anywhere; }
 .pg-top .t1 { padding: 0; }
-.t1.inner { font-size: 2.9rem; line-height: 1.24; }
-.android .t1 { font-size: 3rem; line-height: 1.27; font-weight: 600; letter-spacing: -0.01em; }
+.t1.inner { font-size: min(2.9rem, var(--one-word)); line-height: 1.24; }
+.android .t1 { font-size: min(3rem, var(--one-word)); line-height: 1.27; font-weight: 600; letter-spacing: -0.01em; }
 [data-app='phone'] .sync-line { display: flex; align-items: center; gap: 7px; margin-top: 3px; padding: 0 var(--side); font-size: 1.4rem; color: var(--text-2); }
 .xl .sync-line { align-items: baseline; }
 .sync-line > span { min-width: 0; overflow-wrap: anywhere; }

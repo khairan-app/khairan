@@ -220,3 +220,17 @@ test('many deletions wait for an answer', async ({ page }) => {
   await expect(page.locator('.toast')).toContainText('Tout est gardé');
   await expect(shown(page)).toContainText('Aucune suppression n’attend votre réponse.');
 });
+
+test('a page title of one word is not broken in two by large text', async ({ page }) => {
+  await openPhone(page, { scale: 2, sync: 'linked' });
+  await shown(page).getByRole('button', { name: /MacBook de Camille/ }).first().click();
+  await page.clock.runFor(700);
+  const title = shown(page).getByRole('heading', { name: 'Synchronisation', exact: true });
+  await expect(title).toBeVisible();
+  const lines = await title.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  });
+  expect(lines).toBe(1);
+});
