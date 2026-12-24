@@ -1,4 +1,4 @@
-// A new project opens on its meetings, and a project with no meeting offers the next steps
+// A new project opens on its overview, and a project with no meeting offers the next steps
 // (#1322), against the fake backend (mock.ts).
 import { expect, test, type Page } from '@playwright/test';
 
@@ -20,10 +20,10 @@ const steps = (page: Page) => ({
   context: start(page).getByRole('button', { name: 'Préparer le contexte de base' }),
 });
 
-test('a new project opens on its meetings, with the next steps', async ({ page }) => {
+test('a new project opens on its overview, with the next steps', async ({ page }) => {
   await create(page);
   await expect(page).toHaveURL(/#\/projects\/3$/);
-  await expect(detail(page).getByRole('tab', { name: 'Réunions' })).toHaveAttribute('aria-selected', 'true');
+  await expect(detail(page).getByRole('tab', { name: 'Vue d’ensemble' })).toHaveAttribute('aria-selected', 'true');
   for (const step of Object.values(steps(page))) await expect(step).toBeVisible();
   await expect(start(page).getByText('Cinq questions, facultatives : les comptes rendus du projet s’en servent.')).toBeVisible();
   // One way to add meetings, not two.
@@ -37,7 +37,7 @@ test('the steps do what the header and the tabs do', async ({ page }) => {
   await expect(page).toHaveURL(/\?tab=context/);
   await expect(detail(page).getByRole('region', { name: 'Questions pour démarrer' }).getByLabel('Objectif', { exact: true })).toBeFocused();
 
-  await detail(page).getByRole('tab', { name: 'Réunions' }).click();
+  await detail(page).getByRole('tab', { name: 'Vue d’ensemble' }).click();
   await steps(page).note.click();
   await expect(page).toHaveURL(/#\/notes\/new\?project=3$/);
 });
@@ -56,8 +56,9 @@ test('the first meeting of the project takes the place of the steps', async ({ p
   const dialog = page.getByRole('dialog', { name: 'Rattacher des réunions sans projet' });
   await dialog.getByRole('checkbox').first().check();
   await dialog.getByRole('button', { name: 'Rattacher 1 réunion' }).click();
-  await expect(detail(page).locator('a.mlink')).toHaveCount(1);
   await expect(start(page)).toHaveCount(0);
+  await detail(page).getByRole('tab', { name: /^Réunions/ }).click();
+  await expect(detail(page).locator('a.mlink')).toHaveCount(1);
 });
 
 test('a project with a note and no meeting no longer offers to write one', async ({ page }) => {
@@ -66,7 +67,9 @@ test('a project with a note and no meeting no longer offers to write one', async
   await page.getByRole('textbox', { name: 'Titre de la note' }).fill('Cadrage');
   await expect(page).toHaveURL(/#\/notes\/\d+/);
   await page.evaluate(() => (location.hash = '#/projects/3'));
-  await expect(detail(page).getByRole('tab', { name: /Notes/ })).toContainText('1');
+  await detail(page).getByRole('tab', { name: /Notes/ }).click();
+  await expect(detail(page).getByRole('heading', { name: 'Notes 1', exact: true })).toBeVisible();
+  await detail(page).getByRole('tab', { name: 'Vue d’ensemble' }).click();
   await expect(steps(page).listen).toBeVisible();
   await expect(steps(page).context).toBeVisible();
   await expect(steps(page).note).toHaveCount(0);
@@ -92,7 +95,7 @@ test('a template that brings a base context opens on it', async ({ page }) => {
   await expect(detail(page).getByLabel('Contexte de base', { exact: true })).toHaveValue('Refondre l’export de Brindille.');
 });
 
-test('a template with nothing to read opens on the meetings', async ({ page }) => {
+test('a template with nothing to read opens on the overview', async ({ page }) => {
   await page.goto('/#/projects');
   await importTemplate(page, 'name = "Atlas"\ncontext = ""\nlanguage = "en"\n');
   await expect(page).toHaveURL(/#\/projects\/3$/);

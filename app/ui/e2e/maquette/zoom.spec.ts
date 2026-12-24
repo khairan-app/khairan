@@ -148,7 +148,7 @@ test('narrow window: the project page is not cut off', async ({ page }) => {
   await open(page, '/projects/1');
   const detail = page.getByRole('region', { name: 'Détail du projet' });
   await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeInViewport();
-  await expect(detail.getByRole('link', { name: /Daily CYGNE/ })).toBeInViewport();
+  await expect(detail.getByRole('heading', { name: 'État du projet', exact: true })).toBeInViewport();
 });
 
 /** Neither the content area nor the given scrolling box scrolls sideways: everything is in the
@@ -161,8 +161,8 @@ async function noSideScroll(page: Page, box = main(page)) {
 test('narrow window: every tab of the project page is in the window', async ({ page }) => {
   await open(page, '/projects/1');
   const tabs = page.getByRole('tablist', { name: 'Sections du projet' });
-  await expect(tabs.getByRole('tab', { name: /Réglages/ })).toBeInViewport();
-  await tabs.getByRole('tab', { name: /Réglages/ }).click();
+  await expect(tabs.getByRole('tab', { name: /réglages/ })).toBeInViewport();
+  await tabs.getByRole('tab', { name: /réglages/ }).click();
   await noSideScroll(page);
 });
 

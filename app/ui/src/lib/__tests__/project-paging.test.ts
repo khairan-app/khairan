@@ -171,7 +171,7 @@ describe('ProjectDetail: note paging', () => {
     await open();
     expect(notes()).toHaveLength(100);
     expect(mocks.listMemoSummaries).toHaveBeenCalledWith({ projectId: 1, limit: 100, pinsFirst: true });
-    expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('150');
+    expect(target.querySelector('#psec-notes .cnt')?.textContent).toBe('150');
 
     button('Show older notes')!.click();
     await settle();

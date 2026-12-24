@@ -138,7 +138,7 @@ menu, "Actions of the meeting…" and "My open actions" insert such lists.
 "Cited in" lists the notes that cite what you are looking at, most recently changed first, with the
 line that cites it: at the bottom of a note, under a meeting's summary (notes citing the meeting,
 its actions, decisions or extracts), on a person's page (under every spelling merged into them) and
-in a project's Notes tab; each extract of a meeting shows how many notes cite it. A confidential
+in a project's "Notes and extracts" tab; each extract of a meeting shows how many notes cite it. A confidential
 note is listed by its title only. The list stays on this computer: neither `khairan mcp` nor the
 agent sees it.
 
@@ -209,7 +209,7 @@ and the footer shows the word and character count (for the selection when text i
 
 ### Pinning, sorting and the Trash
 
-Notes can be **pinned** at the top of the Notes list and of their project's Notes tab (local
+Notes can be **pinned** at the top of the Notes list and of their project's "Notes and extracts" tab (local
 presentation only, never sent to MCP), **sorted** by last edited, creation date or title (choice
 remembered on this computer), and **duplicated** (keeping text, tags, project, confidentiality and
 attachments). Deleted notes move to a **30-day Trash** at the bottom of Notes (with an Undo toast —

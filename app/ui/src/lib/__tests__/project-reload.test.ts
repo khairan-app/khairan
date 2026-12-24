@@ -191,7 +191,7 @@ describe('project page reloads', () => {
     open('notes');
     await settle();
     const rows = () => [...target.querySelectorAll('a.nrow')].map((a) => a.getAttribute('href'));
-    const tabCount = () => target.querySelector('#ptab-notes .cnt')?.textContent;
+    const tabCount = () => target.querySelector('#psec-notes .cnt')?.textContent;
     expect(rows()).toEqual(['#/notes/1']);
     expect(tabCount()).toBe('1');
     mocks.calls.length = 0;
@@ -259,7 +259,7 @@ describe('project page reloads', () => {
     emit('steno://memos', { id: 9, change: 'meta', memo: memo(9, 'Récente', 4, '2026-11-26T11:00:00Z'), write_id: null, links_changed: false } satisfies MemosChanged);
     await afterReloadDelay();
     expect(rows()).toEqual(['#/notes/8']);
-    expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('1');
+    expect(target.querySelector('#psec-notes .cnt')?.textContent).toBe('1');
   });
 
   it('a failed older-notes read is not reported once a reload has replaced the list', async () => {

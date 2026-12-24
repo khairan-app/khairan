@@ -14,39 +14,52 @@ const box = async (l: Locator): Promise<Box> => (await l.boundingBox())!;
 const overlap = (a: Box, b: Box) =>
   Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
 
-for (const size of [DEFAULT, MINIMUM]) {
-  test(`project at ${size.width}×${size.height}: the mouse reaches every tab (#1248)`, async ({ page }) => {
-    await page.setViewportSize(size);
-    await page.goto('/#/projects/1');
-    const tabs = main(page).getByRole('tablist', { name: 'Sections du projet' });
-    const settings = tabs.getByRole('tab', { name: 'Réglages', exact: true });
-    const next = main(page).getByRole('button', { name: 'Sections suivantes' });
-    const previous = main(page).getByRole('button', { name: 'Sections précédentes' });
-    await expect(next).toBeVisible();
-    await expect(previous).toHaveCount(0);
-    // The arrow goes away once the last tab is shown.
-    await expect(async () => {
-      if (await next.count()) await next.click({ timeout: 1000 });
-      await expect(next).toHaveCount(0, { timeout: 500 });
-    }).toPass();
-    await expect(settings).toBeInViewport({ ratio: 0.99 });
-    await settings.click();
-    await expect(settings).toHaveAttribute('aria-selected', 'true');
-    await expect(previous).toBeVisible();
-  });
+const PROJECT_TAB_NAMES = [/^Vue d’ensemble$/, /^Réunions/, /^Notes et extraits$/, /^Actions et décisions$/, /^Contexte et réglages$/];
 
-  test(`project at ${size.width}×${size.height}: the arrow keys do not shift the screen (#1248)`, async ({ page }) => {
+test('project at 1200×780: the five tabs are there, none behind an arrow (#1295)', async ({ page }) => {
+  await page.setViewportSize(DEFAULT);
+  await page.goto('/#/projects/1');
+  const tabs = main(page).getByRole('tablist', { name: 'Sections du projet' });
+  await expect(tabs.getByRole('tab')).toHaveText(PROJECT_TAB_NAMES);
+  for (const tab of await tabs.getByRole('tab').all()) await expect(tab).toBeInViewport({ ratio: 0.99 });
+  await expect(main(page).getByRole('button', { name: /^Sections (précédentes|suivantes)$/ })).toHaveCount(0);
+});
+
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`project at ${size.width}×${size.height}: the arrow keys reach every tab without shifting the screen (#1248)`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto('/#/projects/1');
     const tabs = main(page).getByRole('tablist', { name: 'Sections du projet' });
-    await tabs.getByRole('tab', { name: /^Réunions/ }).focus();
-    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
-    const settings = tabs.getByRole('tab', { name: 'Réglages', exact: true });
-    await expect(settings).toBeFocused();
-    await expect(settings).toBeInViewport({ ratio: 0.99 });
+    await tabs.getByRole('tab', { name: /^Vue d’ensemble/ }).focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    const last = tabs.getByRole('tab', { name: 'Contexte et réglages', exact: true });
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 0.99 });
     expect(await main(page).evaluate((el) => el.scrollLeft)).toBe(0);
   });
+}
 
+test('project at 860×560: the mouse reaches every tab (#1248)', async ({ page }) => {
+  await page.setViewportSize(MINIMUM);
+  await page.goto('/#/projects/1');
+  const tabs = main(page).getByRole('tablist', { name: 'Sections du projet' });
+  const last = tabs.getByRole('tab', { name: 'Contexte et réglages', exact: true });
+  const next = main(page).getByRole('button', { name: 'Sections suivantes' });
+  const previous = main(page).getByRole('button', { name: 'Sections précédentes' });
+  await expect(next).toBeVisible();
+  await expect(previous).toHaveCount(0);
+  // The arrow goes away once the last tab is shown.
+  await expect(async () => {
+    if (await next.count()) await next.click({ timeout: 1000 });
+    await expect(next).toHaveCount(0, { timeout: 500 });
+  }).toPass();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  await last.click();
+  await expect(last).toHaveAttribute('aria-selected', 'true');
+  await expect(previous).toBeVisible();
+});
+
+for (const size of [DEFAULT, MINIMUM]) {
   test(`summary at ${size.width}×${size.height}: the « Exporter » menu shows whole in its panel (#1249)`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto('/#/meetings');
@@ -307,16 +320,17 @@ const meetingPage = (p: Page) => [
 ];
 const projectPage = (p: Page, tab: string) => inContent(p, '.sugg button', `#ptab-${tab}[aria-selected="true"]`);
 
-const PROJECT_TABS: Record<string, string[]> = {
-  meetings: ['#ppanel a.grow'],
-  notes: ['#ppanel a.nrow'],
-  status: ['#ppanel form.ask input', '#ppanel a[href^="#/meetings/"]'],
-  reports: ['#ppanel a.rtitle'],
-  actions: ['#ppanel input.tick'],
-  decisions: ['#ppanel a[href^="#/meetings/"]'],
-  extracts: ['#ppanel .empty'],
-  context: ['#ppanel textarea'],
-  settings: ['#ppanel .tiers select'],
+// Every tab, and the old addresses of the second sections (#1295).
+const PROJECT_TABS: Record<string, { tab: string; loaded: string[] }> = {
+  overview: { tab: 'overview', loaded: ['#ppanel form.ask input', '#ppanel a[href^="#/meetings/"]', '#ppanel a[href$="tab=actions"]'] },
+  meetings: { tab: 'meetings', loaded: ['#ppanel a.grow'] },
+  reports: { tab: 'meetings', loaded: ['#ppanel article.rcard'] },
+  notes: { tab: 'notes', loaded: ['#ppanel a.nrow', '#psec-extracts'] },
+  extracts: { tab: 'notes', loaded: ['#ppanel a.nrow', '#psec-extracts'] },
+  actions: { tab: 'actions', loaded: ['#ppanel input.tick'] },
+  decisions: { tab: 'actions', loaded: ['#ppanel input.tick', '#psec-decisions'] },
+  context: { tab: 'context', loaded: ['#ppanel textarea', '#ppanel .tiers select'] },
+  settings: { tab: 'context', loaded: ['#ppanel textarea', '#ppanel .tiers select'] },
 };
 // A control of each section.
 const SETTINGS: Record<string, string> = {
@@ -376,9 +390,9 @@ const SCREENS: Screen[] = [
   { name: 'notes', route: '/notes', loaded: (p) => inContent(p, 'a.mitem') },
   { name: 'note editor', route: '/notes/1', loaded: (p) => [...inContent(p, 'a.mitem'), content(p).locator('.cm-content .cm-line').filter({ hasText: /\S/ }).first()] },
   { name: 'projects', route: '/projects', loaded: (p) => inContent(p, 'a.pitem', '.sugg button') },
-  ...Object.entries(PROJECT_TABS).map(([tab, loaded]): Screen => ({
-    name: `project, ${tab} tab`,
-    route: `/projects/1?tab=${tab}`,
+  ...Object.entries(PROJECT_TABS).map(([query, { tab, loaded }]): Screen => ({
+    name: `project, ?tab=${query}`,
+    route: `/projects/1?tab=${query}`,
     loaded: (p) => [...projectPage(p, tab), ...inContent(p, ...loaded)],
   })),
   { name: 'actions', route: '/actions', loaded: (p) => inContent(p, '#apanel input.tick') },
@@ -418,7 +432,7 @@ const SCREENS: Screen[] = [
   },
   {
     name: 'meetings to add to a project',
-    route: '/projects/1',
+    route: '/projects/1?tab=meetings',
     loaded: (p) => [p.locator('dialog[open] .choices label').first()],
     act: (p) => content(p).getByRole('button', { name: /^(Rattacher des réunions…|Add meetings…)$/ }).click(),
     root: 'dialog[open]',

@@ -95,7 +95,7 @@ ticked, Escape leaves); type an optional title or comment and "Save as an extrac
 A marked moment of the notepad becomes one too (its button in the Notes section: the sentences said
 30 s before and after it, its label as the title). Asides can never be chosen.
 
-Extracts are listed in the meeting's "Extracts" section and in the project's "Extracts" tab, and
+Extracts are listed in the meeting's "Extracts" section and in the project's "Notes and extracts" tab, and
 Search finds them by title.
 
 Each one can be copied or saved as text with its context line ("Weekly committee, 12 March 2026,

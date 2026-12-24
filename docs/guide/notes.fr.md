@@ -156,7 +156,7 @@ listes.
 « Cité dans » liste les notes qui citent ce que vous consultez, les plus récemment modifiées
 d'abord, avec la ligne qui le cite : en bas d'une note, sous le compte rendu d'une réunion (notes
 citant la réunion, ses actions, décisions ou extraits), sur la page d'une personne (sous toutes les
-graphies fusionnées) et dans l'onglet Notes d'un projet ; chaque extrait d'une réunion indique
+graphies fusionnées) et dans l'onglet « Notes et extraits » d'un projet ; chaque extrait d'une réunion indique
 combien de notes le citent. Une note confidentielle n'y figure que par son titre. Cette liste reste
 sur cet ordinateur : ni `khairan mcp` ni l'agent ne la voient.
 
@@ -236,7 +236,7 @@ nombre de mots et de caractères (ou celui de la sélection).
 
 ### Épingler, trier et corbeille
 
-Les notes peuvent être **épinglées** en haut de la liste Notes et de l'onglet Notes de leur projet
+Les notes peuvent être **épinglées** en haut de la liste Notes et de l'onglet « Notes et extraits » de leur projet
 (présentation locale uniquement, jamais envoyée au serveur MCP), **triées** par dernière
 modification, date de création ou titre (choix conservé sur cet ordinateur) et **dupliquées** (en
 conservant texte, étiquettes, projet, confidentialité et pièces jointes). Les notes supprimées

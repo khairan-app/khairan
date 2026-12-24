@@ -13,6 +13,11 @@ and filter meetings and actions by project.
 Recurring meetings already in your history are suggested as projects, to review before anything is
 attached.
 
+A project opens on an **Overview**: its status, the open actions (late ones first), the next meeting
+and the latest decisions, with the question to the AI. Four other tabs hold the rest: **Meetings**
+(each one with a summary unfolds it in place, and one switch unfolds them all), **Notes and
+extracts**, **Actions and decisions**, and **Context and settings**.
+
 ### Summaries, language and settings
 
 A project can set its meetings' language (an English-speaking client, for example): transcription,
@@ -60,9 +65,9 @@ While a project has no meeting, its page offers the next steps: start listening,
 a note, or prepare its base context with a few optional questions (goal, people, deadlines,
 vocabulary, points of attention).
 
-Before a meeting, the project page and the preparation of a planned meeting show a brief: open
-actions (overdue first, with the agent's checks), what the last meeting decided and the questions it
-left open. When listening starts in a project's meeting, a notification reminds you of its overdue
+Before a meeting, the preparation of a planned meeting shows a brief: open actions (overdue first,
+with the agent's checks), what the last meeting decided and the questions it left open. The project's
+overview shows the same things, with the next planned meeting. When listening starts in a project's meeting, a notification reminds you of its overdue
 actions. The project page also takes questions to the AI about its meetings only ("what did we
 decide about the export?").
 
