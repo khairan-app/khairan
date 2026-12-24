@@ -365,6 +365,11 @@ mod tests {
         };
         assert_eq!((p.secret, p.name.as_str(), p.kind.as_str(), p.port), ([7; 16], "iPhone de Camille", "phone", None));
         assert_eq!(p.addresses, [Address { kind: AddressKind::Wifi, value: "192.168.1.50".into() }]);
+        let hello = br#"{"hello":{"format":1,"knows":["ask"]}}"#;
+        assert!(matches!(
+            read(&mut &frame(JSON, hello)[..], MAX_FRAME),
+            Ok(Some(Frame::Message(Message::Hello { format: 1, read: None })))
+        ));
         let refused = |json: &str| serde_json::from_str::<Refused>(json).unwrap();
         assert_eq!(refused(r#"{"why": "format", "format": 2}"#), Refused::Format { format: 2 });
         assert_eq!(refused(r#"{"why": "tired", "until": "Monday"}"#), Refused::Failed);

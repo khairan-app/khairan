@@ -3969,11 +3969,12 @@ comes from the code that linked the two, or from the `device` objects.
 ### Between versions
 
 A kind, a path or a field of a message this version does not know is ignored, never sent back as removed. A
-version that starts reading something it left aside raises `FORMAT_LEVEL` (`db/device_sync/mod.rs`), and
-reads the other devices again from the first object. A kind, a path or the shape of a value never changes
-its meaning: a new shape takes a new path. A deletion says nothing of the paths its author did not know: a
-version that adds one must also write in `d` the level of whoever deletes (none: 1), or what an older version
-deletes would come back.
+message it does not know ends the exchange: a version that adds one says so in its `hello`, and sends it
+only to the devices whose own `hello` says they know it. A version that starts reading something it left
+aside raises `FORMAT_LEVEL` (`db/device_sync/mod.rs`), and reads the other devices again from the first
+object. A kind, a path or the shape of a value never changes its meaning: a new shape takes a new path. A
+deletion says nothing of the paths its author did not know: a version that adds one must also write in `d`
+the level of whoever deletes (none: 1), or what an older version deletes would come back.
 
 ### Known limits
 
