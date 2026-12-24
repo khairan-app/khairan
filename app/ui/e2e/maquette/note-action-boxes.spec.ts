@@ -153,3 +153,103 @@ test('typing in a note of 500 such boxes asks the core nothing per key', async (
   await page.waitForTimeout(500);
   expect(await mock(page, (m) => m.callCount('resolve_links'))).toBe(0);
 });
+
+const LONG = 'Vérifier le quota de l’API des stations avec l’équipe plateforme avant la réunion de jeudi, puis prévenir Camille et Sacha si la limite est trop basse pour la mise en service';
+const ADDRESS = 'https://exemple.fr/un/chemin/vraiment/tres/long/sans/aucune/espace/du/tout/jusqu-au-bout-de-la-ligne-et-encore-plus-loin-que-la-fin';
+
+/** The note's widths, and where each item's box and chip are. */
+const layout = (page: Page) =>
+  editor(page).evaluate((content) => {
+    // The column the note is shown in: a too wide note grows its own scroller with it.
+    const pane = content.closest('main')!.getBoundingClientRect();
+    return {
+      overflow: Math.round(content.getBoundingClientRect().right - Math.min(pane.right, innerWidth)),
+      items: [...content.querySelectorAll('.cm-line')].flatMap((line) => {
+        const box = line.querySelector('.cm-task')?.getBoundingClientRect();
+        const chip = line.querySelector('.cm-ref');
+        if (!box || !chip) return [];
+        const rects = [...chip.getClientRects()];
+        return [
+          {
+            sameLine: Math.abs((rects[0].top + rects[0].bottom) / 2 - (box.top + box.bottom) / 2) < 8,
+            lines: rects.length,
+            out: Math.round(Math.max(...rects.map((r) => r.right)) - Math.min(pane.right, innerWidth)),
+          },
+        ];
+      }),
+    };
+  });
+
+for (const size of [
+  { width: 1200, height: 780 },
+  { width: 860, height: 560 },
+])
+  test(`long titles wrap inside the note, after their box, at ${size.width}×${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openApp(page);
+    const [a, b] = await actions(page);
+    const item = (id: number, meeting: string, title: string) => `- [ ] [${title}](steno:action/${meeting}/${id})`;
+    // Gone actions show the written label, with their status after it.
+    const body = [
+      item(9001, a.meeting_id, LONG),
+      item(9002, a.meeting_id, ADDRESS),
+      `- [ ] voir d’abord les notes puis [${LONG}](steno:action/${b.meeting_id}/9003)`,
+      '- [ ] une case ordinaire avec un texte vraiment très long qui passe à la ligne comme on s’y attend dans une note',
+      'fin',
+    ].join('\n');
+    const id = await mock(page, (m, text) => m.createMemo('Longs titres', text), body);
+    await page.goto(`/#/notes/${id}`);
+    await expect(editor(page).locator('.cm-ref-status').first()).toBeVisible();
+    const seen = await layout(page);
+    expect(seen.overflow).toBeLessThanOrEqual(0);
+    expect(seen.items.map((i) => i.out <= 0)).toEqual([true, true, true]);
+    expect(seen.items.slice(0, 2).map((i) => i.sameLine)).toEqual([true, true]);
+    expect(seen.items[0].lines).toBeGreaterThan(1);
+  });
+
+test('arrows and a click on an item whose title takes several lines', async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 560 });
+  await openApp(page);
+  const [a] = await actions(page);
+  const chipLine = `- [ ] [${LONG}](steno:action/${a.meeting_id}/9001) après`;
+  const id = await mock(page, (m, text) => m.createMemo('Flèches', text), `avant\n${chipLine}\nfin`);
+  await page.goto(`/#/notes/${id}`);
+  const chip = editor(page).locator('.cm-ref');
+  await expect(chip).toBeVisible();
+  /** The number of the line the caret is on, from 1. */
+  const caretLine = () =>
+    editor(page).evaluate((content) => {
+      const node = getSelection()!.anchorNode!;
+      return [...content.querySelectorAll('.cm-line')].findIndex((l) => l.contains(node)) + 1;
+    });
+  // Down from the first line, one press per visual line of the item, then out of it; up again.
+  await editor(page).locator('.cm-line', { hasText: 'avant' }).first().click();
+  const walk = async (key: string, to: number) => {
+    const seen = [await caretLine()];
+    for (let i = 0; i < 12 && seen.at(-1) !== to; i++) {
+      await page.keyboard.press(key);
+      seen.push(await caretLine());
+    }
+    return seen;
+  };
+  const down = await walk('ArrowDown', 3);
+  expect(down.at(-1)).toBe(3);
+  expect(down).toEqual([...down].sort());
+  expect(down).toContain(2);
+  const up = await walk('ArrowUp', 1);
+  expect(up.at(-1)).toBe(1);
+  expect(up).toEqual([...up].sort().reverse());
+  expect(up).toContain(2);
+  // A click at the right of the line's last letter, after the chip, puts the caret at the line's
+  // end. How the title wraps depends on the fonts: the place is read, not assumed.
+  const end = await chip.evaluate((e) => {
+    const range = document.createRange();
+    range.selectNodeContents(e.closest('.cm-line')!.lastChild!);
+    e.closest('.cm-line')!.scrollIntoView({ block: 'end' });
+    const last = [...range.getClientRects()].at(-1)!;
+    return { x: last.right - 1, y: (last.top + last.bottom) / 2 };
+  });
+  await page.mouse.click(end.x, end.y);
+  await page.keyboard.type('!');
+  await expect.poll(() => bodyOf(page, id)).toContain(`/9001) après!\nfin`);
+});

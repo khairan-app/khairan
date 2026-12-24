@@ -304,6 +304,7 @@ class ChipWidget extends WidgetType {
     const title = document.createElement('span');
     title.className = 'cm-ref-title';
     title.textContent = this.typed ?? (resolved?.status === 'found' ? (resolved.title ?? label) : label);
+    if (/^\S{24}/.test(title.textContent)) title.classList.add('cm-ref-title-unbroken');
     span.appendChild(title);
     const parts = [title.textContent];
     const after = (cls: string, text: string) => {
@@ -343,12 +344,11 @@ export function referenceChip(state: EditorState, { ref, label, typed }: Pick<Ch
 
 /** The chips' look, in the app's colors. */
 export const chipTheme = EditorView.baseTheme({
+  // Inline, so that a long title wraps in the note's width: as one box it would push every line
+  // out of the pane. The kind's icon sits in the left padding, so no line break parts it from the title.
   '.cm-ref': {
-    display: 'inline-flex',
-    alignItems: 'baseline',
-    gap: '4px',
-    maxWidth: '100%',
-    padding: '0 6px',
+    position: 'relative',
+    padding: '0 6px 0 21px',
     border: '1px solid var(--line)',
     borderRadius: '6px',
     backgroundColor: 'var(--accent-soft-2)',
@@ -356,8 +356,11 @@ export const chipTheme = EditorView.baseTheme({
     cursor: 'pointer',
     lineHeight: '1.45',
   },
-  '.cm-ref svg': { flex: 'none', alignSelf: 'center', color: 'var(--text-2)' },
-  '.cm-ref-title': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  '.cm-ref svg': { display: 'inline-block', verticalAlign: '-2px', color: 'var(--text-2)' },
+  '.cm-ref .cm-ref-icon': { position: 'absolute', left: '5px', top: '0.22em' },
+  '.cm-ref .cm-ref-lock': { marginLeft: '4px' },
+  // A title that opens with a long address starts after the box, not on the line below.
+  '.cm-ref-title-unbroken': { wordBreak: 'break-all' },
   '.cm-ref-date, .cm-ref-status': { color: 'var(--text-2)', whiteSpace: 'nowrap' },
   '.cm-ref-pending': { backgroundColor: 'transparent', color: 'var(--text-2)' },
   '.cm-ref-deleted': { backgroundColor: 'transparent' },

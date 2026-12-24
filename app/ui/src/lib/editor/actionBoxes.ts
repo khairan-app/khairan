@@ -3,7 +3,17 @@
 // the text holds; ticking it writes the status, then the character. The character stays out of the
 // undo history, or ⌘Z would restore it and not the status. Without a host that writes statuses (a
 // meeting's notepad), these items are ordinary ones.
-import { MapMode, Prec, StateEffect, StateField, Transaction, type EditorState, type Extension } from '@codemirror/state';
+import {
+  MapMode,
+  Prec,
+  StateEffect,
+  StateField,
+  Transaction,
+  type ChangeSet,
+  type EditorState,
+  type Extension,
+  type Text,
+} from '@codemirror/state';
 import { EditorView, ViewPlugin, keymap, type Command, type ViewUpdate } from '@codemirror/view';
 import { actionChange, onActionUndone } from '../actionUndo';
 import { t } from '../i18n.svelte';
@@ -45,21 +55,41 @@ export function actionBoxShown(state: EditorState, ref: LinkRef, written: boolea
 
 /**
  * The boxes a tick wrote, or is about to write: their character's position and their action. Kept
- * to give the character back on « Annuler », and to clean up after an undo.
+ * to give the character back on « Annuler », and to find it when an undo removes the box around it.
  */
 type Ticked = { at: number; target: string; gesture?: number };
 let gestures = 0;
 const follow = StateEffect.define<Ticked>();
+
+/** Where the character at `at` is after `changes`; null when it is removed, not written over. */
+function charAfter(changes: ChangeSet, at: number): number | null {
+  let removed = false;
+  changes.iterChangedRanges((from, to, fromB, toB) => {
+    if (from <= at && at < to && !(to - from === 1 && toB - fromB === 1)) removed = true;
+  }, true);
+  return removed ? null : changes.mapPos(at, 1);
+}
+
 const ticked = StateField.define<readonly Ticked[]>({
   create: () => [],
   update(value, tr) {
     let next = value;
     if (tr.docChanged && value.length)
       next = value.flatMap((x) => {
-        const at = tr.changes.mapPos(x.at, -1, MapMode.TrackDel);
+        const at = charAfter(tr.changes, x.at);
         return at === null ? [] : [{ ...x, at }];
       });
     for (const e of tr.effects) if (e.is(follow)) next = [...next.filter((x) => x.at !== e.value.at), e.value];
+    return next;
+  },
+});
+
+/** The actions whose boxes were ticked here, kept after their lines are removed. */
+const tickedActions = StateField.define<ReadonlySet<string>>({
+  create: () => new Set(),
+  update(value, tr) {
+    let next = value;
+    for (const e of tr.effects) if (e.is(follow) && !next.has(e.value.target)) next = new Set([...next, e.value.target]);
     return next;
   },
 });
@@ -193,46 +223,93 @@ const undone = ViewPlugin.define((view) => {
   return { destroy: off };
 });
 
-const EMPTY_BOX = /^((?: {0,3}> ?)*\s*(?:[-*+]|\d{1,9}[.)]) +\[)\] +\[.*\]\(steno:action\//;
+/** A task item, up to its box's character, and the action it starts with if it starts with one. */
+const BOX = /^((?: {0,3}> ?)*\s*(?:[-*+]|\d{1,9}[.)]) +\[)([ xX]?)(?:\](?:[ \t]+\[.*?\]\(steno:action\/([^)\s]+)\))?|$)/;
+
+/** The box of the item on the line of `pos`: its character's place, what it holds, its action. */
+function boxLine(doc: Text, pos: number) {
+  const line = doc.lineAt(pos);
+  const m = BOX.exec(line.text);
+  return m ? { at: line.from + m[1].length, mark: m[2], target: m[3] } : null;
+}
 
 /**
- * The character a tick wrote is not in the history: undoing the text around it would leave it
- * alone on its line, and redoing that text would give back `[]`. Both are put right.
+ * The characters that undo or redo left without their box. A tick writes a box's character outside
+ * the history, so removing the text around it keeps it, and it would stay as text nobody typed.
+ * Only a character a tick wrote: followed, or in the box of an action ticked here.
+ */
+function strays(tr: Transaction): number[] {
+  const before = tr.startState.doc;
+  const followed = new Set(tr.startState.field(ticked).map((x) => x.at));
+  const actions = tr.startState.field(tickedActions);
+  const found = new Set<number>();
+  const check = (at: number) => {
+    const now = charAfter(tr.changes, at);
+    if (now === null || !/^[ xX]$/.test(before.sliceString(at, at + 1))) return;
+    const box = boxLine(before, at);
+    if (!followed.has(at) && !(box?.at === at && box.target && actions.has(box.target))) return;
+    const doc = tr.newDoc;
+    if (doc.sliceString(Math.max(0, now - 1), now) !== '[' || doc.sliceString(now + 1, now + 2) !== ']') found.add(now);
+  };
+  // The characters next to a removed bracket.
+  tr.changes.iterChangedRanges((from, to) => {
+    if (to > from && before.sliceString(to - 1, to) === '[' && to < before.length) check(to);
+    if (to > from && before.sliceString(from, from + 1) === ']' && from > 0) check(from - 1);
+  }, true);
+  return [...found];
+}
+
+/**
+ * After undo or redo: a character left without its box goes, a box of a ticked action put back
+ * empty gets one, and every box a tick wrote says its action's status again.
  */
 function mend(u: ViewUpdate): void {
   for (const tr of u.transactions) {
-    const changes: { from: number; to?: number; insert?: string }[] = [];
-    const filled: Ticked[] = [];
-    const doc = u.state.doc;
-    if (tr.isUserEvent('undo'))
-      for (const x of tr.startState.field(ticked)) {
-        const at = tr.changes.mapPos(x.at, -1);
-        const touched = tr.changes.touchesRange(x.at - 1) || tr.changes.touchesRange(x.at + 2);
-        const boxed = doc.sliceString(Math.max(0, at - 1), at) === '[' && doc.sliceString(at + 1, at + 2) === ']';
-        if (touched && !boxed && /^[ xX]$/.test(doc.sliceString(at, at + 1))) changes.push({ from: at, to: at + 1 });
+    if (!tr.isUserEvent('undo') && !tr.isUserEvent('redo')) continue;
+    const state = u.state;
+    const actions = state.field(tickedActions);
+    if (!actions.size) continue;
+    const status = (target: string) => state.field(resolvedField, false)?.get(refKey({ kind: 'action', target }))?.done;
+    const changes: { from: number; to?: number; insert: string }[] = strays(tr).map((at) => ({ from: at, to: at + 1, insert: '' }));
+    const boxes = new Map(state.field(ticked).map((x) => [x.at, x.target]));
+    const back: Ticked[] = [];
+    let seen = 0;
+    tr.changes.iterChangedRanges((_fromA, _toA, from, to) => {
+      for (let pos = from; pos <= to; ) {
+        const line = state.doc.lineAt(pos);
+        pos = line.to + 1;
+        if (line.number <= seen) continue;
+        seen = line.number;
+        const box = boxLine(state.doc, line.from);
+        if (!box?.target || !actions.has(box.target)) continue;
+        if (!box.mark) changes.push({ from: box.at, insert: status(box.target) ? 'x' : ' ' });
+        // A box this undo or redo brought back is followed again.
+        else if (from <= box.at && box.at < to) boxes.set(box.at, box.target);
+        else continue;
+        back.push({ at: box.at, target: box.target });
       }
-    if (tr.isUserEvent('redo') && u.state.facet(hostFacet)?.setActionStatus) {
-      let done = -1;
-      tr.changes.iterChangedRanges((_a, _b, from, to) => {
-        for (let pos = from; pos <= to; ) {
-          const line = doc.lineAt(pos);
-          const m = line.from > done ? EMPTY_BOX.exec(line.text) : null;
-          done = line.from;
-          if (m) {
-            const at = line.from + m[1].length;
-            changes.push({ from: at, insert: ' ' });
-            const target = /steno:action\/([^)]+)\)/.exec(line.text)![1];
-            filled.push({ at: at + changes.length - 1, target });
-          }
-          pos = line.to + 1;
-        }
-      });
+    });
+    for (const [at, target] of boxes) {
+      const done = status(target);
+      const change = done === undefined ? null : characterChange(state, at, target, done);
+      if (change) changes.push(change);
     }
-    if (changes.length)
-      u.view.dispatch({ changes, effects: filled.map((x) => follow.of(x)), annotations: Transaction.addToHistory.of(false) });
+    if (!changes.length && !back.length) continue;
+    const set = state.changes(changes);
+    u.view.dispatch({
+      changes: set,
+      effects: back.map((x) => follow.of({ ...x, at: set.mapPos(x.at, -1) })),
+      annotations: Transaction.addToHistory.of(false),
+    });
   }
 }
 
 export function actionBoxes(): Extension {
-  return [ticked, undone, Prec.high(keymap.of([{ key: 'Mod-Enter', run: toggle }])), EditorView.updateListener.of(mend)];
+  return [
+    ticked,
+    tickedActions,
+    undone,
+    Prec.high(keymap.of([{ key: 'Mod-Enter', run: toggle }])),
+    EditorView.updateListener.of(mend),
+  ];
 }

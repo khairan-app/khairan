@@ -3340,7 +3340,8 @@ to another task, and its box stays an ordinary one; so does an embed (`![…]`) 
   action's status (`resolve_links`, `done`), whatever character the text holds, also on the line of
   the caret. Ticking it calls `set_action_status`, reads the action again, then writes the
   character; a refusal changes nothing. That character is not in the undo history: ⌘Z never
-  reopens an action. An action that is gone (`deleted`, `not_in_report`) shows the character as
+  reopens an action. After ⌘Z or redo, the boxes ticked in this editor say their action's status
+  again, and no character of a tick stays outside a box. An action that is gone (`deleted`, `not_in_report`) shows the character as
   written, in a disabled box that says why.
 - **At reading** (`export_memo`, `render_memo_copy`, the notes archive, `khairan mcp`'s `get_note`):
   the `[ ]` or `[x]` says the status, from the same lookup as the references' titles. A gone action,

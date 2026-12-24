@@ -1,6 +1,7 @@
 // #1097: the box of an item that starts with a reference to an action is that action's status.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { redo, undo } from '@codemirror/commands';
+import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+import { Transaction } from '@codemirror/state';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
 import { references, setResolved, type ReferenceHost } from '../editor/references';
@@ -150,7 +151,7 @@ describe('ticking', () => {
     undo(v);
     expect(text()).toBe('');
     redo(v);
-    expect(text()).toBe(`${item(' ', 1)}\nfin`);
+    expect(text()).toBe(`${item('x', 1)}\nfin`);
     undo(v);
     expect(text()).toBe('');
   });
@@ -278,5 +279,126 @@ describe('without a host that writes statuses (a meeting’s notepad)', () => {
     expect(boxes()[0].checked).toBe(false);
     boxes()[0].click();
     expect(text().startsWith('- [x]')).toBe(true);
+  });
+});
+
+/** A tick has been answered and written. */
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await flush();
+};
+const undoAll = () => {
+  for (let i = 0; undoDepth(view!.state) && i < 400; i++) undo(view!);
+};
+const redoAll = () => {
+  for (let i = 0; redoDepth(view!.state) && i < 400; i++) redo(view!);
+};
+
+/**
+ * `now` is `then`, except for the characters in the boxes of actions, where a change says the
+ * action's status.
+ */
+function expectSameBut(now: string, then: string, c: ReturnType<typeof core>, context = ''): void {
+  const bare = (s: string) => s.replace(/\[[ x](?=\] \[a\d\])/g, '[?');
+  expect(bare(now), context).toBe(bare(then));
+  for (const m of now.matchAll(/\[([ x])\] \[a(\d)\]/g))
+    if (then[m.index + 1] !== m[1]) expect(m[1], context).toBe(c.state.get(Number(m[2])) ? 'x' : ' ');
+}
+
+/** A typed or deleted line, apart from the one before in the history. */
+let clock = 0;
+const edit = (v: EditorView, from: number, to: number, insert: string, userEvent = 'input.type', after = 1000) =>
+  v.dispatch({ changes: { from, to, insert }, userEvent, annotations: Transaction.time.of((clock += after)) });
+
+describe('undo and redo after ticks', () => {
+  it('leaves no character of a tick behind when the ticked line was deleted, then brought back', async () => {
+    const c = core({ 1: false, 3: false });
+    const start = [item(' ', 1), 'mot', '- [ ] ordinaire', 'fin'].join('\n');
+    const v = make(start, c, start.length);
+    await resolve(v, c, 1, 3);
+    const line = (text: string) => v.state.doc.line(v.state.doc.toString().split('\n').findIndex((l) => l.includes(text)) + 1);
+    const remove = (text: string) => edit(v, line(text).from, line(text).to + 1, '', 'delete');
+
+    edit(v, line('ordinaire').to, line('ordinaire').to, `\n${item(' ', 3)}`);
+    remove('mot');
+    v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
+    modEnter();
+    await settle();
+    remove('[a3]');
+    v.dispatch({ selection: { anchor: line('ordinaire').to } });
+    modEnter();
+    await settle();
+    const top = text();
+
+    undoAll();
+    expectSameBut(text(), start, c);
+    redoAll();
+    expectSameBut(text(), top, c);
+  });
+
+  // A random play of the gestures, the same at every run.
+  const rng = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  /** A whole line as the gestures leave it: any character astray breaks it. */
+  const LINE = /^(?:(?:- |> 1\. )\[[ x]\] (?:\[a\d\]\(steno:action\/m1\/\d\)|ordinaire)(?: mot)*|\w*(?: mot)*)$/;
+
+  it.each(Array.from({ length: 12 }, (_, i) => i))('random gestures, seed %i', async (seed) => {
+    const random = rng(seed);
+    const upTo = (n: number) => Math.floor(random() * n);
+    const c = core({ 1: false, 2: true, 3: false, 4: false });
+    const start = [item(' ', 1), item('x', 2), 'mot', '- [ ] ordinaire', item(' ', 9), '> 1. [ ] [a3](steno:action/m1/3)', 'fin'].join('\n');
+    const v = make(start, c, start.length);
+    await resolve(v, c, 1, 2, 3, 4, 9);
+    const log: string[] = [];
+    const check = () => {
+      for (const l of text().split('\n')) expect(l, log.join('\n')).toMatch(LINE);
+    };
+    const gestures = ['item', 'item', 'delete', 'word', 'tick', 'tick', 'tick', 'all', 'undo', 'undo', 'redo', 'redo', 'live', 'annuler', 'fast'];
+    for (let k = 0; k < 40; k++) {
+      const line = v.state.doc.line(1 + upTo(v.state.doc.lines));
+      const gesture = gestures[upTo(gestures.length)];
+      // Some edits join the one before in the history, as quick typing does.
+      const after = random() < 0.3 ? 100 : 1000;
+      log.push(`${gesture} line ${line.number}`);
+      // Mod-Enter on a line without a box inserts a line instead.
+      const boxed = line.text.includes('[');
+      if (gesture === 'item') {
+        const added = [item(random() < 0.5 ? ' ' : 'x', 1 + upTo(4)), '- [ ] ordinaire', 'mot'][upTo(3)];
+        edit(v, line.to, line.to, `\n${added}`, 'input.type', after);
+      } else if (gesture === 'delete') edit(v, line.from, Math.min(v.state.doc.length, line.to + 1), '', 'delete', after);
+      else if (gesture === 'word' && !line.text.startsWith('>')) edit(v, line.to, line.to, ' mot', 'input.type', after);
+      else if ((gesture === 'tick' || gesture === 'fast') && boxed) {
+        v.dispatch({ selection: { anchor: line.to } });
+        modEnter();
+        // Typing, sometimes undone, before the tick is answered.
+        if (gesture === 'fast') {
+          edit(v, 0, 0, 'mot\n', 'input.type', after);
+          if (random() < 0.5) undo(v);
+        }
+      } else if (gesture === 'all') {
+        v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
+        if (v.state.doc.toString().includes('[')) modEnter();
+      } else if (gesture === 'undo') undo(v);
+      else if (gesture === 'redo') redo(v);
+      else if (gesture === 'live') {
+        const id = 1 + upTo(4);
+        c.state.set(id, !c.state.get(id));
+        await resolve(v, c, id);
+      } else if (gesture === 'annuler') toasts.list.find((t) => t.action)?.action?.run();
+      await settle();
+      check();
+    }
+    redoAll();
+    check();
+    const top = text();
+    undoAll();
+    check();
+    expectSameBut(text(), start, c, log.join('\n'));
+    redoAll();
+    check();
+    expectSameBut(text(), top, c, log.join('\n'));
   });
 });
