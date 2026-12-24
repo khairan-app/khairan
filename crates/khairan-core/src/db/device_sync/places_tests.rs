@@ -145,6 +145,38 @@ fn what_was_put_in_a_folder_deleted_elsewhere_is_at_one_place_for_all() {
 }
 
 #[test]
+fn a_note_that_comes_back_in_a_folder_nobody_has_any_more_is_at_one_place_for_all() {
+    let (a, b) = pair();
+    let [ateliers, avril] = ["Ateliers", "Avril"].map(|name| a.create_memo_folder(name, None, None).unwrap());
+    let n = note_in(&a, "Budget", "Une ligne", None, Some(avril));
+    sync(&a, &b);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    // Put in a folder that is deleted elsewhere, and thrown away by a third device.
+    put_in(&b, b.same(&a, Kind::Note, n), b.same(&a, Kind::Folder, ateliers));
+    ignore(c.delete_memo_folder(c.same(&a, Kind::Folder, ateliers)).unwrap());
+    ignore(a.trash_memo(n).unwrap());
+    a.read(&c);
+    a.read(&b);
+    c.read(&a);
+    // It is deleted for good while it is taken out of the trash. The one that had put it there hears of both
+    // ends at once: it has nothing to take out of the folder.
+    ignore(c.permanently_delete_memo(c.same(&a, Kind::Note, n)).unwrap());
+    ignore(a.restore_memo(n).unwrap());
+    b.read(&c);
+    for _ in 0..2 {
+        sync(&a, &b);
+        sync(&a, &c);
+        sync(&b, &c);
+    }
+    let d = Device::joining(4);
+    d.read(&a);
+    for device in [&a, &b, &c, &d] {
+        assert_eq!(tree(device), ["Avril < -", "Budget < -"]);
+    }
+}
+
+#[test]
 fn what_was_put_in_a_project_deleted_elsewhere_is_in_none_for_all() {
     let (a, b) = pair();
     let p = project(&a, "Cygne", "");

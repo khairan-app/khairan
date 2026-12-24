@@ -165,8 +165,8 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, replac
         match folders::find(t, place)? {
             Spot::Here { project: p, folder: f } => (project, folder) = (p, f),
             Spot::Missing => folders::wait_for(t, place, known)?,
-            // It stays where it is, until a device says where it goes.
-            Spot::Gone => {}
+            // Until a device that had it there says where it goes, if one did.
+            Spot::Gone => (project, folder) = (None, None),
         }
     }
     let in_secret_project = match project {
