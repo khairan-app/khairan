@@ -158,3 +158,41 @@ test('the interface language changes at once, and the field keeps the focus', as
   await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
   await expect(language).toBeFocused();
 });
+
+test('privacy: a number emptied then left keeps the value saved meanwhile, and asks nothing', async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'privacy');
+  await page.getByRole('switch', { name: 'Conserver indéfiniment' }).uncheck();
+  const days = page.locator('#transcript-ret');
+  const audio = page.locator('#audio-ret');
+  const ask = dialog(page, 'Conserver moins longtemps ?');
+  await days.fill('90');
+  await days.press('Enter');
+  await ask.getByRole('button', { name: 'Raccourcir' }).click();
+  await expect(status(page)).toHaveText('Enregistré');
+
+  for (const [field, value] of [[days, '365'], [audio, '20']] as const) {
+    await field.fill(value);
+    // Saved by the pause, the field still focused.
+    await expect.poll(() => page.evaluate(() => Object.values(JSON.parse(sessionStorage.getItem('steno-mock-settings') ?? '{}').privacy ?? {}))).toContain(Number(value));
+    await field.press('ControlOrMeta+a');
+    await field.press('Backspace');
+    await field.press('Escape');
+    await field.press('Tab');
+    await expect(field).toHaveValue(value);
+    await expect(ask).toHaveCount(0);
+  }
+
+  // Emptied before any pause: nothing saved changes. The clock is stopped, so that no pause
+  // can slip between the two on a busy machine.
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await days.fill('500');
+  await days.fill('');
+  await days.press('Tab');
+  await page.clock.resume();
+  await expect(days).toHaveValue('365');
+  await expect(ask).toHaveCount(0);
+  await leaveAndComeBack(page, 'privacy');
+  await expect(days).toHaveValue('365');
+  await expect(audio).toHaveValue('20');
+});

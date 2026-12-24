@@ -93,6 +93,7 @@
     on('input', (e) => typedIn(e.target) && autosave.typed(e.target));
     on('click', (e) => autosave.elsewhere(e.target));
     on('change', (e) => {
+      if (e.target instanceof Element) autosave.emptied(e.target, true);
       // A slider let go: nothing more is coming.
       if (typedIn(e.target) && e.target.type === 'range') void autosave.commit();
       else autosave.elsewhere(e.target);

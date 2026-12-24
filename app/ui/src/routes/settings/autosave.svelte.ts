@@ -86,6 +86,8 @@ export class Autosave {
   private shownTimer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | null = null;
   private pending: Settings | null = null;
+  /** The save in flight. */
+  private sending: Settings | null = null;
   /** What could not be sent: not tried again until it changes, or the user asks. */
   private failedPayload: Settings | null = null;
 
@@ -143,6 +145,24 @@ export class Autosave {
     if (this.typing?.el !== el) this.typing = { el, paths: new Set(), settled: false, committed: false };
     this.typing.settled = false;
     this.typing.committed = false;
+    this.emptied(el);
+  }
+
+  /**
+   * A number field emptied stands for the value saved (or being saved): nothing changes. While it
+   * is still being typed in, « forever » is not given back, as that would take the field away.
+   */
+  emptied(el: Element, leaving = false) {
+    if (this.typing?.el !== el || !(el instanceof HTMLInputElement) || el.dataset.empty !== 'saved' || el.value !== '') return;
+    const saved = this.sending ?? this.core;
+    for (const p of this.typing.paths) {
+      const value = getPath(saved, p);
+      if (value === null && !leaving) continue;
+      // Not `base`: while that save is in flight, the core still holds the value before it.
+      setPath(this.draft!, p, value);
+      setPath(this.last!, p, value);
+    }
+    this.check();
   }
 
   /** A value just put in a field that the user is meant to check: it counts as typed there. */
@@ -166,6 +186,7 @@ export class Autosave {
   async commit(): Promise<void> {
     clearTimeout(this.timer);
     if (this.typing) {
+      this.emptied(this.typing.el, true);
       this.typing.settled = true;
       this.typing.committed = true;
     }
@@ -270,6 +291,7 @@ export class Autosave {
 
     const slow = setTimeout(() => (this.status = 'saving'), SLOW);
     try {
+      this.sending = payload;
       const response = await api.saveSettings(payload);
       this.failed = null;
       this.failedPayload = null;
@@ -280,6 +302,7 @@ export class Autosave {
     } catch (e) {
       return await this.isolate(payload, base, e);
     } finally {
+      this.sending = null;
       clearTimeout(slow);
       if (this.status === 'saving') this.status = '';
     }

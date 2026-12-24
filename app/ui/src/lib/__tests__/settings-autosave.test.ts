@@ -601,3 +601,66 @@ describe('« Annuler » in the toast', () => {
     expect(stored.privacy.excluded_titles).toEqual(['RH', 'médical']);
   });
 });
+
+describe('a number emptied then left', () => {
+  /** Tab away: the browser reports the change, then the focus goes. */
+  async function tabAway(el: HTMLInputElement) {
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    await leave(el);
+  }
+
+  for (const [id, path, from, to] of [
+    ['transcript-ret', 'transcript_retention_days', 90, 365],
+    ['audio-ret', 'audio_retention_days', 7, 30],
+  ] as const) {
+    it(`${id}: keeps the value saved since the field was entered`, async () => {
+      stored.privacy[path] = from;
+      await open('privacy');
+      await key(input(id), String(to), 1000);
+      expect(stored.privacy[path]).toBe(to);
+      await key(input(id), '');
+      await tabAway(input(id));
+      expect(input(id).value).toBe(String(to));
+      expect(stored.privacy[path]).toBe(to);
+      expect(dialog()).toBeNull();
+    });
+
+    it(`${id}: emptied without a pause, nothing saved changes`, async () => {
+      stored.privacy[path] = from;
+      await open('privacy');
+      await key(input(id), String(to));
+      await key(input(id), '', 1000);
+      input(id).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await tabAway(input(id));
+      expect(input(id).value).toBe(String(from));
+      expect(saves()).toBe(0);
+      expect(dialog()).toBeNull();
+    });
+  }
+
+  it('emptied while the number is still being saved, that number stays', async () => {
+    stored.privacy.transcript_retention_days = 90;
+    await open('privacy');
+    const answerSave = slowSaves();
+    await key(input('transcript-ret'), '365', 1000);
+    await key(input('transcript-ret'), '');
+    await tabAway(input('transcript-ret'));
+    await answerSave();
+    expect(input('transcript-ret').value).toBe('365');
+    expect(stored.privacy.transcript_retention_days).toBe(365);
+    expect(saves()).toBe(1);
+    expect(dialog()).toBeNull();
+  });
+
+  it('after « Conserver indéfiniment » is turned off, leaving the field empty keeps forever', async () => {
+    stored.privacy.transcript_retention_days = null;
+    await open('privacy');
+    await click(toggle('Conserver indéfiniment'));
+    await key(input('transcript-ret'), '', 1000);
+    await tabAway(input('transcript-ret'));
+    expect(toggle('Conserver indéfiniment').checked).toBe(true);
+    expect(saves()).toBe(0);
+    expect(dialog()).toBeNull();
+  });
+});
