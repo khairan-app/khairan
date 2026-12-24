@@ -59,7 +59,7 @@ pub(super) struct Counters {
     /// The one that gave those written before `since`, in milliseconds.
     former: Option<DeviceId>,
     since: i64,
-    /// When another device was last told all there was, in milliseconds.
+    /// All that was written here before that instant, in milliseconds, was told to another device.
     told_at: i64,
     pub epoch: String,
     pub mode: Mode,
@@ -164,7 +164,9 @@ impl Counters {
             )?
             .execute(params![peer.to_string(), integer(next)])?;
         if all && further > 0 {
-            t.prepare_cached("UPDATE sync_state SET told_at=?1")?.execute([self.now_ms])?;
+            // What was written meanwhile, and is not taken in yet, is not in it.
+            t.prepare_cached("UPDATE sync_state SET told_at=(SELECT coalesce(min(?1, min(at)), ?1) FROM sync_dirty WHERE at > 0)")?
+                .execute([self.now_ms])?;
         }
         Ok(())
     }
