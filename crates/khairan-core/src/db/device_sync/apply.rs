@@ -4,7 +4,7 @@
 //! stamp first. What the tables cannot hold (a folder whose name is taken, a project not here yet, a
 //! lock kept here) is recorded next to the value, so that reading it again is no change of the user's.
 
-use super::capture::{self, Since, take_in, unmark};
+use super::capture::{self, Mark, Since, take_in, unmark};
 use super::conflicts::{self, Other};
 use super::ids;
 use super::objects::{self, Counters, Known, Mode};
@@ -318,8 +318,7 @@ impl Work<'_> {
         }
         if let Some(id) = met.known.here_as().map(String::from) {
             let mark = unmark(self.t, kind, &id)?;
-            // One whose name alone was remembered was there before the others spoke of it.
-            let since = if met.known.state.is_blank() { Some(Since::Before) } else { mark.map(|m| Since::Written(m.at)) };
+            let since = if met.known.state.is_blank() { Some(untold_since(mark)) } else { mark.map(|m| Since::Written(m.at)) };
             if let Some(since) = since {
                 met.first = since == Since::Before;
                 self.take(&mut met, &id, since)?;
@@ -327,10 +326,11 @@ impl Work<'_> {
             return Ok(met);
         }
         let Some((id, since)) = self.same_thing(&mut met.known, theirs)? else { return Ok(met) };
-        let mark = unmark(self.t, kind, &id)?.unwrap_or_default();
+        let mark = unmark(self.t, kind, &id)?;
+        let since = if since == Since::Before { untold_since(mark) } else { since };
         if met.known.state.is_dead() {
             // Deleted, then made again here.
-            self.take(&mut met, &id, Since::Written(mark.at))?;
+            self.take(&mut met, &id, Since::Written(mark.unwrap_or_default().at))?;
             return Ok(met);
         }
         let waiting = waiting_object(&met.known);
@@ -511,13 +511,16 @@ impl Work<'_> {
     /// Writes what is to be written to the object, with what waits, and records what the tables hold
     /// instead of a value.
     pub(super) fn write(&mut self, met: Met) -> Result<()> {
-        let Met { mut known, mut values, mut news, agreed, lost, .. } = met;
+        let Met { mut known, mut values, mut news, agreed, mut lost, .. } = met;
+        if known.here && known.state.is_dead() {
+            // Deleted elsewhere: it goes once the whole reading is done (`deletions`), unless something kept in it
+            // is not known there. Until then its row stays as it is.
+            let kept = conflicts::keep_unseen(self, &known, std::mem::take(&mut lost))?;
+            news |= (kept || !values.is_empty()) && self.settle(&mut known, &values)?;
+        }
         if known.state.is_dead() {
             if known.here {
-                // Deleted elsewhere: it goes once the whole reading is done (`deletions`). Until then its
-                // row stays as it is.
                 known.dying = true;
-                news |= !values.is_empty() && self.settle(&mut known, &values)?;
             } else {
                 known.state.f.clear();
                 waits::forget(self.t, known.kind, &known.uid)?;
@@ -695,6 +698,16 @@ impl Work<'_> {
             let Some((kind, uid)) = self.again.arrived.pop() else { return Ok(()) };
             self.again.waits = waits::of(self.t, kind.as_str(), &uid)?;
         }
+    }
+}
+
+/// Since when the row of an object that was never told holds what it does. Another device speaks of it: it was
+/// there before, or it was made since the sync is on (the same file was imported on both, or this database is
+/// an older copy, taken before the object was told).
+fn untold_since(mark: Option<Mark>) -> Since {
+    match mark {
+        Some(Mark { made: true, at, .. }) => Since::Written(at),
+        _ => Since::Before,
     }
 }
 

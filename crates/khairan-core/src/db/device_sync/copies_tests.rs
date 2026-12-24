@@ -68,6 +68,30 @@ fn what_was_written_after_a_backup_stays_once_it_is_put_back() {
 }
 
 #[test]
+fn what_had_just_been_made_when_a_backup_was_taken_is_the_same_thing_once_it_is_put_back() {
+    for reads_first in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, ..) = a_note_on_two(&dir);
+        let p = project(&b, "Cygne", "Un");
+        let f = b.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+        let plan = note_in(&b, "Plan", "Une ligne", Some(p), Some(f));
+        note(&b, "Ordre du jour", &format!("[le plan](steno:note/{plan})"));
+        back_up(&b, &dir);
+        sync(&a, &b);
+        write(&b, plan, "Deux lignes");
+        sync(&a, &b);
+        let told = a.all();
+        let b = put_back(b, &dir);
+        if reads_first {
+            b.read(&a);
+        }
+        sync(&a, &b);
+        assert_eq!((titles(&a).len(), count(&a, "projects"), count(&a, "memo_folders")), (3, 1, 1));
+        assert_eq!((a.all(), b.all()), (told.clone(), told));
+    }
+}
+
+#[test]
 fn the_context_of_a_project_written_after_a_backup_stays_too() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = (Device::first(1), Device::of(open(&dir, "2.db"), 2, true));
@@ -150,6 +174,29 @@ fn a_text_typed_under_a_lock_before_a_backup_is_kept_aside_again() {
     assert_eq!(
         column(&b, "SELECT b.body FROM memo_bodies b JOIN memos m ON m.id = b.memo_id WHERE m.confidential = 1"),
         ["Sous le verrou"]
+    );
+}
+
+/// The same, typed just before the lock.
+#[test]
+fn a_text_nobody_had_read_when_its_note_was_locked_is_kept_aside_again_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, n, there) = a_note_on_two(&dir);
+    write(&b, there, "Juste avant le verrou");
+    capture(&b);
+    lock(&b, there, true);
+    back_up(&b, &dir);
+    write(&a, n, "Deux");
+    sync(&a, &b);
+    lock(&b, there, false);
+    write(&b, there, "Deux, puis trois");
+    sync(&a, &b);
+    assert_eq!(bodies(&a), ["Deux, puis trois"]);
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    assert_eq!(
+        (bodies(&a), bodies(&b)),
+        (vec!["Deux, puis trois".into()], vec!["Deux, puis trois".into(), "Juste avant le verrou".into()])
     );
 }
 

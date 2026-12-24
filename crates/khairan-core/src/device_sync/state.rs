@@ -122,7 +122,8 @@ pub(crate) struct Field {
     /// may not leave (a line that cites something confidential).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub x: bool,
-    /// Given here while the object was locked: not announced until the user unlocks it here.
+    /// Given here while the object was locked, or not told yet when it was: not announced until the user unlocks
+    /// it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub p: bool,
     /// Of a text ([`Kind::is_text`]): the texts it was written from, itself included.
@@ -186,6 +187,8 @@ pub(crate) struct Lost {
     /// Whose it was.
     pub side: Side,
     pub why: Why,
+    /// Whoever deleted the object for good had seen it.
+    pub deleted: bool,
 }
 
 /// Whose value stays.
@@ -377,6 +380,17 @@ impl ObjectState {
         }
     }
 
+    /// The user of this device locked the object: what was given here before and that no other device was told
+    /// yet (`untold`) stays here, like what is given from now on.
+    pub(crate) fn keep_back(&mut self, untold: impl Fn(Stamp) -> bool) {
+        if self.w {
+            return;
+        }
+        for (_, f) in self.f.iter_mut().filter(|(path, f)| stays_private(path, true) && untold(f.s)) {
+            f.p = true;
+        }
+    }
+
     /// The object was read, `locked` or not. Whether that opened it: the user unlocked it here, or
     /// another device did. What was given under the lock is announced from now on, with what was given
     /// before it.
@@ -467,7 +481,8 @@ impl ObjectState {
             let side = if (new.s, &new.h) > (mine.s, &mine.h) { Side::Theirs } else { Side::Mine };
             if text {
                 let (stays, goes, whose) = if side == Side::Theirs { (&new, &*mine, Side::Mine) } else { (&*mine, &new, Side::Theirs) };
-                done.lost.extend(why_lost(stays, goes).map(|why| Lost { path: path.clone(), side: whose, why }));
+                let deleted = self.d.as_ref().is_some_and(|d| d.covers(path, goes.s));
+                done.lost.extend(why_lost(stays, goes).map(|why| Lost { path: path.clone(), side: whose, why, deleted }));
                 // Whichever stays, both are known from now on: the same conflict is settled once.
                 let mut known = mine.known();
                 known.join(&new.known());

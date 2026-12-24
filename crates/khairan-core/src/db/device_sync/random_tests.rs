@@ -1,12 +1,11 @@
 //! Three computers whose users do anything, in any order, reading each other now and then: they end the
 //! same, nothing that was written is lost, and nothing that was locked leaves.
 
+use super::objects::{self, Known};
 use super::testing::*;
 use super::world::{World, words_in, words_of_histories};
-use super::{ids, objects, snapshot};
+use super::{ids, snapshot};
 use crate::db::Db;
-use crate::device_sync::state::Kind;
-use crate::device_sync::value::Digest;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -147,38 +146,6 @@ fn put_back(w: &mut World, at: usize, copy: &Path, locks: bool) {
     }
 }
 
-/// What the tables of `d` hold and the sync does not know, once everything was taken in.
-fn unnoticed(d: &Db) -> Vec<String> {
-    let look = |c: &rusqlite::Connection| {
-        let mut out = Vec::new();
-        for (kind, table) in [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos")] {
-            let mut st = c.prepare(&format!("SELECT CAST(id AS TEXT) FROM {table}"))?;
-            for id in st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()? {
-                let name = format!("{} {id}", kind.as_str());
-                let now = snapshot::read(c, kind, &id, &ids::uid_of(c, kind, &id)?.unwrap())?.unwrap();
-                let Some(known) = objects::by_local(c, kind, &id).unwrap().filter(|k| !k.state.is_blank()) else {
-                    out.extend(now.worth.then(|| format!("{name}: never told")));
-                    continue;
-                };
-                if known.state.is_dead() {
-                    continue;
-                }
-                let (now, known) = (now.reading(), known.state.f);
-                for path in now.values.keys().chain(known.keys()).collect::<BTreeSet<_>>() {
-                    let f = known.get(path);
-                    let here = now.values.get(path).cloned().unwrap_or_else(Digest::none);
-                    let told = f.map_or_else(Digest::none, |f| f.l.clone().unwrap_or_else(|| f.h.clone()));
-                    if here != told && !now.apart.contains(path) && f.is_none_or(|f| !f.x) {
-                        out.push(format!("{name} {path}"));
-                    }
-                }
-            }
-        }
-        Ok(out)
-    };
-    d.with(look).unwrap()
-}
-
 /// What nothing done on one computer would leave in its tables.
 fn broken(d: &Db) -> Vec<String> {
     let found = |(what, sql): (&str, &str)| column(d, sql).into_iter().map(|id| format!("{what}: {id}")).collect::<Vec<_>>();
@@ -213,10 +180,10 @@ fn differences(devices: &[Device], story: Story) -> Vec<String> {
     };
     let is_shared = |(path, _): &(String, Value)| !apart.contains(path.rsplit_once(' ').unwrap().0);
     let shared = |all: BTreeMap<String, Value>| all.into_iter().filter(is_shared).map(same_name).collect::<BTreeMap<_, _>>();
-    let nowhere = if story == Story::PutBack { nowhere(devices) } else { BTreeSet::new() };
+    let out_of_sight = out_of_sight(devices, &apart, story);
     let shown = |d: &Device| {
         let mut all = shared(d.shown());
-        all.retain(|path, _| !nowhere.contains(path));
+        all.retain(|path, _| !out_of_sight.contains(path));
         all
     };
     let mut out = Vec::new();
@@ -229,22 +196,41 @@ fn differences(devices: &[Device], story: Story) -> Vec<String> {
     out
 }
 
-/// The paths of the places that no computer has: something was put there, and an older copy was put back
-/// before the place itself was read. Each shows the thing where it was, or at the root.
-fn nowhere(devices: &[Device]) -> BTreeSet<String> {
-    let there: BTreeSet<String> = devices.iter().flat_map(|d| column(d, "SELECT uid FROM sync_objects WHERE here=1")).collect();
-    let is_there = |place: &Value| place.as_object().unwrap().values().all(|uid| there.contains(uid.as_str().unwrap()));
-    let places = devices.iter().flat_map(Device::all).filter(|(path, _)| path.ends_with(" place"));
-    places.filter(|(_, place)| !is_there(place)).map(|(path, _)| path).collect()
+/// The paths of the places some computer cannot show, where the thing is at its former place or at the root.
+/// - The one that has the folder or the project holds it back under a lock (`apart`).
+/// - None has it: an older copy was put back before it was read; or the thing was deleted before what it was in
+///   was joined to another of its name, and came back since.
+fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> BTreeSet<String> {
+    let named = |d: &Device, filter: &dyn Fn(&Known) -> bool| -> BTreeSet<String> {
+        let all = d.with(|c| Ok(objects::select(c, "1", []).unwrap())).unwrap();
+        all.iter().filter(|k| filter(k)).map(|k| format!("{} {}", k.kind.as_str(), k.uid)).collect()
+    };
+    let there: Vec<BTreeSet<String>> = devices.iter().map(|d| named(d, &|k| k.here)).collect();
+    let deleted: BTreeSet<String> = devices.iter().flat_map(|d| named(d, &|k| k.state.d.is_some())).collect();
+    let is_out = |(path, place): &(String, Value)| {
+        let Some(thing) = path.strip_suffix(" place") else { return false };
+        place.as_object().unwrap().iter().any(|(key, uid)| {
+            let around = format!("{} {}", if key == "in" { "folder" } else { "project" }, uid.as_str().unwrap());
+            let on = there.iter().filter(|names| names.contains(&around)).count();
+            match on {
+                0 => apart.contains(&around) || story == Story::PutBack || deleted.contains(thing),
+                _ => on < devices.len() && apart.contains(&around),
+            }
+        })
+    };
+    devices.iter().flat_map(Device::all).filter(is_out).map(|(path, _)| path).collect()
 }
 
 /// The objects under a lock on `d`, as in [`Device::shown`].
 fn apart(d: &Device) -> Vec<String> {
     let look = |c: &rusqlite::Connection| {
         let mut out = Vec::new();
-        for k in objects::select(c, "here=1", []).unwrap() {
-            if snapshot::is_locked(c, k.kind, k.here_as().unwrap())? {
-                out.push(format!("{} {}", k.kind.as_str(), k.uid));
+        for (kind, table) in TABLES {
+            let mut st = c.prepare(&format!("SELECT CAST(id AS TEXT) FROM {table}"))?;
+            for id in st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()? {
+                if snapshot::is_locked(c, kind, &id)? {
+                    out.push(format!("{} {}", kind.as_str(), ids::uid_of(c, kind, &id)?.unwrap()));
+                }
             }
         }
         Ok(out)

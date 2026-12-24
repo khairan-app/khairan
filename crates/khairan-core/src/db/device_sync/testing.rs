@@ -9,11 +9,12 @@ use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Remote, p
 use crate::device_sync::memory::Direct;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
+use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{Object, Page, Place, Want};
 use crate::model::ProjectSettings;
 use rusqlite::ToSql;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
@@ -303,6 +304,41 @@ impl Remote for Asking<'_> {
         let sha256 = sha256.to_string();
         self.0.run(move |d| d.engine.file(&sha256))
     }
+}
+
+/// What the users write, and where it is.
+pub(super) const TABLES: [(Kind, &str); 3] = [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos")];
+
+/// What the tables of `d` hold and the sync does not know, once everything was taken in.
+pub(super) fn unnoticed(d: &Db) -> Vec<String> {
+    let look = |c: &rusqlite::Connection| {
+        let mut out = Vec::new();
+        for (kind, table) in TABLES {
+            let mut st = c.prepare(&format!("SELECT CAST(id AS TEXT) FROM {table}"))?;
+            for id in st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()? {
+                let name = format!("{} {id}", kind.as_str());
+                let now = snapshot::read(c, kind, &id, &ids::uid_of(c, kind, &id)?.unwrap())?.unwrap();
+                let Some(known) = objects::by_local(c, kind, &id).unwrap().filter(|k| !k.state.is_blank()) else {
+                    out.extend(now.worth.then(|| format!("{name}: never told")));
+                    continue;
+                };
+                if known.state.is_dead() {
+                    continue;
+                }
+                let (now, known) = (now.reading(), known.state.f);
+                for path in now.values.keys().chain(known.keys()).collect::<BTreeSet<_>>() {
+                    let f = known.get(path);
+                    let here = now.values.get(path).cloned().unwrap_or_else(Digest::none);
+                    let told = f.map_or_else(Digest::none, |f| f.l.clone().unwrap_or_else(|| f.h.clone()));
+                    if here != told && !now.apart.contains(path) && f.is_none_or(|f| !f.x) {
+                        out.push(format!("{name} {path}"));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    };
+    d.with(look).unwrap()
 }
 
 /// What a test does with a result it does not look at.

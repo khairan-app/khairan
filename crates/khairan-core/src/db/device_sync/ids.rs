@@ -53,7 +53,7 @@ pub(super) fn exists(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<b
 }
 
 /// The name kept with the object `id`.
-fn kept_name(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn kept_name(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<String>> {
     let Some(h) = home(kind) else { return Ok(None) };
     let name = t
         .prepare_cached(&format!("SELECT {} FROM {} WHERE {}=?1", h.name, h.names, h.object))?
@@ -102,7 +102,15 @@ pub(super) fn uid_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<O
     if let Some(uid) = kept_name(t, kind, id)? {
         return Ok(Some(uid));
     }
-    let uid = uuid::Uuid::new_v4().to_string();
+    let made: Option<(String, i64)> = t
+        .prepare_cached("SELECT s.device, d.made FROM sync_dirty d JOIN sync_state s WHERE d.kind=?1 AND d.id=?2 AND d.made > 0")?
+        .query_row([kind.as_str(), id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let uid = match made {
+        // The same in a copy of the database taken before it had one: put back, it holds the same thing.
+        Some((device, made)) => derived(&["made", &device, kind.as_str(), id, &made.to_string()]),
+        None => uuid::Uuid::new_v4().to_string(),
+    };
     keep_name(t, kind, id, &uid)?;
     Ok(Some(uid))
 }

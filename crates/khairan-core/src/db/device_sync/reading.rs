@@ -6,7 +6,7 @@
 //! made confidential a moment before.
 
 use super::objects::{self, Counters, Known, integer};
-use super::{OFF, capture, copies, snapshot};
+use super::{OFF, capture, snapshot};
 use crate::db::Db;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{Kind, SECRET, TRASHED};
@@ -63,7 +63,7 @@ impl Db {
                     headers.push(header);
                 }
             }
-            copies::told(t, peer, next)?;
+            counters.tells(t, peer, next, left == 0)?;
             Ok(Page { epoch: counters.epoch.clone(), objects: headers, next, left: u64::try_from(left)? })
         })?
         .context(OFF)
@@ -121,6 +121,7 @@ fn holds_back(t: &Connection, counters: &mut Counters, known: &mut Known) -> Res
         None => known.state.f.get(SECRET).is_some_and(|f| !f.h.is_none()),
     };
     if locked && known.here && !known.state.w {
+        known.state.keep_back(|s| counters.is_untold(s));
         known.state.w = true;
         known.save(t, counters, false)?;
     }

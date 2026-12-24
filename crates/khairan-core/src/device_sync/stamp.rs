@@ -82,6 +82,11 @@ impl Stamp {
         Stamp { clock: clock_at(unix_ms) | u64::from(rank), device: DeviceId::BEFORE }
     }
 
+    /// Whether it was given at `unix_ms` or later.
+    pub(crate) fn is_since(self, unix_ms: i64) -> bool {
+        self.clock >= clock_at(unix_ms)
+    }
+
     /// Whether no computer in use can have given it.
     pub(crate) fn is_centuries_away(self) -> bool {
         self.clock >= CENTURIES_AWAY

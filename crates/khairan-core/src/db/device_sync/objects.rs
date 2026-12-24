@@ -59,6 +59,8 @@ pub(super) struct Counters {
     /// The one that gave those written before `since`, in milliseconds.
     former: Option<DeviceId>,
     since: i64,
+    /// When another device was last told all there was, in milliseconds.
+    told_at: i64,
     pub epoch: String,
     pub mode: Mode,
     /// Deletions wait for the user's answer.
@@ -79,6 +81,7 @@ impl Counters {
             writer: String,
             former: Option<String>,
             since: i64,
+            told_at: i64,
             epoch: String,
             mode: Mode,
             held: bool,
@@ -86,28 +89,30 @@ impl Counters {
             clock: u64,
         }
         let row = t
-            .prepare_cached("SELECT device, writer, former, since, epoch, mode, held, seq, clock FROM sync_state")?
+            .prepare_cached("SELECT device, writer, former, since, told_at, epoch, mode, held, seq, clock FROM sync_state")?
             .query_row([], |r| {
                 Ok(Row {
                     device: r.get(0)?,
                     writer: r.get(1)?,
                     former: r.get(2)?,
                     since: r.get(3)?,
-                    epoch: r.get(4)?,
-                    mode: Mode::parse(r.get_ref(5)?.as_str()?),
-                    held: r.get(6)?,
-                    seq: count(r.get(7)?),
-                    clock: count(r.get(8)?),
+                    told_at: r.get(4)?,
+                    epoch: r.get(5)?,
+                    mode: Mode::parse(r.get_ref(6)?.as_str()?),
+                    held: r.get(7)?,
+                    seq: count(r.get(8)?),
+                    clock: count(r.get(9)?),
                 })
             })
             .optional()?;
-        let Some(Row { device, writer, former, since, epoch, mode, held, seq, clock }) = row else { return Ok(None) };
+        let Some(Row { device, writer, former, since, told_at, epoch, mode, held, seq, clock }) = row else { return Ok(None) };
         let id = |s: &str| DeviceId::parse(s).context("état de la synchronisation illisible");
         Ok(Some(Counters {
             device: id(&device)?,
             writer: id(&writer)?,
             former: former.as_deref().map(id).transpose()?,
             since,
+            told_at,
             epoch,
             mode,
             held,
@@ -143,6 +148,25 @@ impl Counters {
         let clock = next_clock(over, 0);
         self.saw(clock);
         Stamp { clock, device: self.writer }
+    }
+
+    /// Whether what was given at `s` was given here, and no other device was told of it.
+    pub(super) fn is_untold(&self, s: Stamp) -> bool {
+        (s.device == self.writer || Some(s.device) == self.former) && s.is_since(self.told_at)
+    }
+
+    /// `peer` is told how far this device's numbering goes as far as `next`, which is `all` there is, or not.
+    pub(super) fn tells(&self, t: &Connection, peer: DeviceId, next: u64, all: bool) -> rusqlite::Result<()> {
+        let further = t
+            .prepare_cached(
+                "INSERT INTO sync_peers (device, told) VALUES (?1, ?2) \
+                 ON CONFLICT(device) DO UPDATE SET told=excluded.told WHERE told < excluded.told",
+            )?
+            .execute(params![peer.to_string(), integer(next)])?;
+        if all && further > 0 {
+            t.prepare_cached("UPDATE sync_state SET told_at=?1")?.execute([self.now_ms])?;
+        }
+        Ok(())
     }
 
     /// Another device's clock was seen: what is given here from now on comes after it.

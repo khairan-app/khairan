@@ -28,7 +28,7 @@ fn give(state: &mut ObjectState, path: &str, v: Value, s: Stamp) {
 
 /// The text lost at [`BODY`].
 fn lost_body(side: Side, why: Why) -> Vec<Lost> {
-    vec![Lost { path: BODY.into(), side, why }]
+    vec![Lost { path: BODY.into(), side, why, deleted: false }]
 }
 
 fn object(d: Option<Tombstone>, f: impl IntoIterator<Item = (&'static str, FieldValue)>) -> Object {
@@ -332,7 +332,7 @@ fn a_lost_text_is_told_apart_by_its_path_and_a_blank_one_is_no_loss() {
     let mut mine = ObjectState::default();
     mine.set_here(Kind::Meeting, [("lines/a".to_string(), Digest::of(&json!("call back")))], at(5, 1), false);
     let done = mine.absorb(&line(at(6, 2), json!("call back on Monday")));
-    assert_eq!(done.lost, [Lost { path: "lines/a".into(), side: Side::Mine, why: Why::Conflict }]);
+    assert_eq!(done.lost, [Lost { path: "lines/a".into(), side: Side::Mine, why: Why::Conflict, deleted: false }]);
     // A line removed there while it was never touched here leaves nothing to keep, and neither does
     // the removal of a line rewritten since.
     let mut mine = ObjectState::default();

@@ -21,6 +21,11 @@ fn mark(kind: &str, id: &str) -> String {
     )
 }
 
+/// Marks the object `NEW.id`, just made, as [`mark`] does.
+fn mark_new(kind: &str) -> String {
+    format!("{} UPDATE sync_dirty SET made = at WHERE kind = '{kind}' AND id = CAST(NEW.id AS TEXT); ", mark(kind, "NEW.id"))
+}
+
 /// The object `OLD.id` is gone: cut from its row at once, whose id may be given again (a meeting's
 /// is). Its deletion is told later (`capture::take_deletion`).
 fn cut(kind: &str) -> String {
@@ -43,7 +48,7 @@ fn triggers() -> Vec<(String, String, String)> {
         ("device", "sync_devices", "key, name, type, addresses, port, added_at, removed_at, mirrors"),
     ];
     for (kind, table, columns) in objects {
-        add(&format!("{kind}_i"), &format!("AFTER INSERT ON {table}"), mark(kind, "NEW.id"));
+        add(&format!("{kind}_i"), &format!("AFTER INSERT ON {table}"), mark_new(kind));
         add(&format!("{kind}_u"), &format!("AFTER UPDATE OF {columns} ON {table}"), mark(kind, "NEW.id"));
         add(&format!("{kind}_d"), &format!("AFTER DELETE ON {table}"), cut(kind));
     }

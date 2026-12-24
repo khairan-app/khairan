@@ -5,10 +5,11 @@
 //! then on, all is told again under another numbering, and what is written here is given by another writer:
 //! no text of the other devices is taken for an earlier one of the same.
 
-use super::OFF;
 use super::objects::integer;
+use super::{OFF, ids};
 use crate::db::Db;
 use crate::device_sync::stamp::DeviceId;
+use crate::device_sync::state::Kind;
 use crate::device_sync::wire::Place;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -74,16 +75,14 @@ fn put_back(t: &Connection, since: i64) -> rusqlite::Result<()> {
         params![super::new_epoch(), DeviceId::random().to_string(), since],
     )?;
     t.execute("UPDATE sync_peers SET told=0", [])?;
-    Ok(())
-}
-
-/// This device's numbering is told to `peer` as far as `next`.
-pub(super) fn told(t: &Connection, peer: DeviceId, next: u64) -> rusqlite::Result<()> {
-    t.prepare_cached(
-        "INSERT INTO sync_peers (device, told) VALUES (?1, ?2) \
-         ON CONFLICT(device) DO UPDATE SET told=excluded.told WHERE told < excluded.told",
-    )?
-    .execute(params![peer.to_string(), integer(next)])?;
+    // What had just been made was told since: it goes by the same name.
+    let made: Vec<(Kind, String)> = t
+        .prepare("SELECT kind, id FROM sync_dirty WHERE made > 0")?
+        .query_map([], |r| Ok((Kind::parse(r.get_ref(0)?.as_str()?), r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (kind, id) in made {
+        ids::uid_of(t, kind, &id)?;
+    }
     Ok(())
 }
 
