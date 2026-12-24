@@ -1098,5 +1098,23 @@ const en: Record<string, string> = {
   'Action corrigée.': 'Action corrected.',
   'Décision corrigée.': 'Decision corrected.',
   'Action supprimée.': 'Action deleted.',
+
+  // Points to raise at a planned meeting (#1098)
+  'Points prévus': 'Points to raise',
+  'Abordé': 'Covered',
+  'Pas abordé': 'Not covered',
+  'Non vérifié': 'Not checked',
+  'Reporter': 'Carry over',
+  'Reporté · réunion supprimée': 'Carried over · meeting deleted',
+  'Reporté · {meeting}': 'Carried over · {meeting}',
+  'État du point « {point} »': 'State of the point “{point}”',
+  'Aucune réunion à venir': 'No coming meeting',
+  'Prévoyez-en une dans Réunions.': 'Plan one in Meetings.',
+  'Pas confidentielle : impossible depuis une réunion confidentielle': 'Not confidential: not possible from a confidential meeting',
+  '{n} point reporté sur « {title} »': '{n} point carried over to “{title}”',
+  '{n} points reportés sur « {title} »': '{n} points carried over to “{title}”',
+  '{n} point sur {total} abordé': '{n} of {total} points covered',
+  '{n} points sur {total} abordés': '{n} of {total} points covered',
+  'Une case à cocher (- [ ]) marque un point à aborder.': 'A check box (- [ ]) marks a point to raise.',
 };
 export default en;

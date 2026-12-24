@@ -5,8 +5,12 @@ import { mockNoteTemplates } from './mock-note-templates';
 import { daysAgo, mockDayNotes } from './mock-day-note';
 import { createMockTranslations } from './mock-translations';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
+import { canCarry, plannedPoints } from './points';
 import type { Backend, Unlisten } from './api';
 import type {
+  CarriedPoint,
+  NotePoint,
+  PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
   MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
@@ -863,6 +867,37 @@ export function createMockBackend(): Backend {
   /** Rédactions en attente (délai laissé pour ajouter du contexte), comme la file du cœur. */
   const pendingReports = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
 
+  /** Points to raise (#1098): what is kept about each, by the id of its line. */
+  const pointStates = new Map<number, { state: PointState | null; by: 'summary' | 'user' | null; at_s: number | null; carried_to: string | null }>();
+  const pointOf = (noteId: number) => {
+    let p = pointStates.get(noteId);
+    if (!p) pointStates.set(noteId, (p = { state: null, by: null, at_s: null, carried_to: null }));
+    return p;
+  };
+  /** As a summary would answer: the first point covered, the second not, nothing about the others. */
+  function summaryPoints(s: MeetingStore) {
+    plannedPoints(s.notes, s.meeting).forEach((point, i) => {
+      const kept = pointOf(point.noteId);
+      if (kept.by === 'user') return;
+      kept.state = i === 0 ? 'covered' : i === 1 ? 'not_covered' : null;
+      kept.by = kept.state ? 'summary' : null;
+      kept.at_s = i === 0 ? (s.segments.find((x) => !x.private && !x.is_echo)?.t0 ?? null) : null;
+    });
+  }
+  function notePoints(s: MeetingStore): NotePoint[] {
+    return s.notes.flatMap((n) => {
+      const p = pointStates.get(n.id);
+      if (!p || (!p.by && !p.carried_to)) return [];
+      const to = meetings.find((x) => x.meeting.id === p.carried_to)?.meeting;
+      const at = p.at_s;
+      return [{
+        note_id: n.id, state: p.state, by: p.by, at_s: at,
+        segment_id: at == null ? null : (s.segments.find((x) => !x.private && !x.is_echo && x.t0 != null && x.t0 >= at)?.id ?? null),
+        carried: p.carried_to ? { meeting_id: p.carried_to, title: to?.title ?? null, started_at: to?.started_at ?? null } : null,
+      }];
+    });
+  }
+
   function writeReport(store: MeetingStore) {
     pendingReports.delete(store.meeting.id);
     store.meeting.status = 'done';
@@ -873,6 +908,7 @@ export function createMockBackend(): Backend {
     });
     store.decisions.push({ id: nextIds.decision(), meeting_id: store.meeting.id, text: 'APP-1260 estimé à 3 points, avec la table de référence des modèles de vélos.', created_at: iso(new Date()) });
     store.actions.push({ id: nextIds.action(), meeting_id: store.meeting.id, owner: 'Moi', text: 'Analyser APP-1262 (doublons de comptes)', due: null, status: 'open' });
+    summaryPoints(store);
     emit('steno://report', { meeting_id: store.meeting.id, version: store.reports.length });
     emit('steno://meetings', null);
   }
@@ -3583,6 +3619,7 @@ export function createMockBackend(): Backend {
           const people = meetingPeople(s.meeting.id);
           return people.length ? { people } : {};
         })(),
+        ...(notePoints(s).length ? { point_states: notePoints(s) } : {}),
       };
       return clone(detail);
     },
@@ -3835,6 +3872,55 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
+    set_point_state: (a) => {
+      const s = meetings.find((x) => x.notes.some((n) => n.id === a.noteId));
+      const note = s?.notes.find((n) => n.id === a.noteId);
+      const point = s && plannedPoints(s.notes, s.meeting).find((p) => p.noteId === a.noteId);
+      if (!s || !note || !point) throw 'Cette ligne n’est pas un point à aborder.';
+      if (point.ticked && a.state !== 'covered') {
+        note.text = note.text.replace(/\[[xX]\]/, '[ ]');
+        emit('steno://notes', { meeting_id: s.meeting.id });
+      }
+      Object.assign(pointOf(note.id), { state: a.state as PointState, by: 'user' });
+      emit('steno://meetings', null);
+      return null;
+    },
+    carry_points: (a) => {
+      const from = find(String(a.meetingId));
+      const to = find(String(a.targetId));
+      if (to.meeting.status !== 'planned' || to === from) throw 'Cette réunion n’est pas une réunion prévue.';
+      if (from.meeting.confidential && !to.meeting.confidential) throw 'Les points d’une réunion confidentielle ne se reportent que vers une réunion confidentielle.';
+      const kept = new Map(notePoints(from).map((p) => [p.note_id, p]));
+      const carried = plannedPoints(from.notes, from.meeting).filter((p) => canCarry(p, kept.get(p.noteId))).map((p) => {
+        const add = (text: string) => {
+          const n: Note = { id: nextIds.note(), meeting_id: to.meeting.id, ts: iso(new Date()), text, source: 'user', at_s: null, kind: 'text', private: false };
+          to.notes.push(n);
+          return n.id;
+        };
+        const copy_id = add(`- [ ] ${p.text}`);
+        const detail_ids = p.details.map((l) => add(/^\s/.test(l) ? l : `  ${l}`));
+        pointOf(p.noteId).carried_to = to.meeting.id;
+        return { note_id: p.noteId, copy_id, detail_ids };
+      });
+      if (carried.length) {
+        emit('steno://notes', { meeting_id: to.meeting.id });
+        emit('steno://meetings', null);
+      }
+      return carried;
+    },
+    undo_carry_points: (a) => {
+      for (const c of a.carried as CarriedPoint[]) {
+        const p = pointStates.get(c.note_id);
+        const to = meetings.find((x) => x.meeting.id === p?.carried_to);
+        if (!p?.carried_to) continue;
+        p.carried_to = null;
+        if (!to) continue;
+        to.notes = to.notes.filter((n) => n.id !== c.copy_id && !c.detail_ids.includes(n.id));
+        emit('steno://notes', { meeting_id: to.meeting.id });
+      }
+      emit('steno://meetings', null);
+      return null;
+    },
     list_extracts: (a) =>
       extracts
         .map((x) => extractView(x))
@@ -3973,6 +4059,7 @@ export function createMockBackend(): Backend {
         const md = last ? last.markdown.split('\n## Liens avec le code')[0] : `# ${s.meeting.title}\n\n## En bref\n- Compte rendu régénéré.`;
         s.reports.push({ meeting_id: s.meeting.id, markdown: md, generated_at: iso(new Date()), provider: s.meeting.confidential ? 'local' : settings.agent.provider, model: settings.agent.models.summary || null, correlated: false, edited: false, version: s.reports.length + 1 });
         s.meeting.status = prevStatus === 'processing' ? 'done' : prevStatus === 'ended' ? 'done' : prevStatus;
+        summaryPoints(s);
         emit('steno://report', { meeting_id: s.meeting.id, version: s.reports.length });
         emit('steno://meetings', null);
       }, 2500);

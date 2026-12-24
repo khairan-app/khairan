@@ -104,6 +104,9 @@ export function buildNotepadDoc(notes: readonly Note[], trailingBlank = true): {
   return { doc: lines.join('\n'), metas };
 }
 
+/** Redraws the decorations when what they show outside the document changed (#1098). */
+export const redrawNotepad = StateEffect.define<null>();
+
 /** Marks a programmatic remote sync so `sync` and `invertedEffects` ignore it. */
 export const remoteSyncAnnotation = Annotation.define<boolean>();
 
@@ -515,6 +518,22 @@ class MarkPlaceholderWidget extends WidgetType {
   }
 }
 
+class PointLabelWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: PointLabelWidget): boolean {
+    return this.text === other.text;
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'cm-np-point';
+    span.contentEditable = 'false';
+    span.textContent = this.text;
+    return span;
+  }
+}
+
 class ExtractButtonWidget extends WidgetType {
   constructor(
     readonly noteId: number,
@@ -560,6 +579,8 @@ export type NotepadDecorationOptions = {
   isConfidential: () => boolean;
   onOpenTranscript?: (ts: string, el: HTMLElement) => void;
   onSaveExtract?: (noteId: number) => void;
+  /** What a line that is a planned point shows after its text (#1098). */
+  pointLabel?: (noteId: number) => string | undefined;
 };
 
 const markLineDeco = Decoration.line({ class: 'cm-np-mark' });
@@ -597,6 +618,8 @@ export function notepadDecorations(opts: NotepadDecorationOptions): Extension {
       if (meta.kind === 'mark' && !meta.continuation && line.length === 0) {
         out.push(Decoration.widget({ widget: new MarkPlaceholderWidget(phText), side: 1 }).range(line.from));
       }
+      const point = meta.id !== null && !meta.continuation ? opts.pointLabel?.(meta.id) : undefined;
+      if (point) out.push(Decoration.widget({ widget: new PointLabelWidget(point), side: 1 }).range(line.to));
       if (
         opts.mode === 'meeting' &&
         opts.onSaveExtract &&
@@ -622,7 +645,8 @@ export function notepadDecorations(opts: NotepadDecorationOptions): Extension {
       }
       update(u: ViewUpdate) {
         if (opts.mode === 'meeting') u.view.dom.querySelector('.cm-gutters')?.removeAttribute('aria-hidden');
-        if (u.docChanged || u.startState.field(opts.field) !== u.state.field(opts.field)) {
+        const redraw = u.transactions.some((tr) => tr.effects.some((e) => e.is(redrawNotepad)));
+        if (redraw || u.docChanged || u.startState.field(opts.field) !== u.state.field(opts.field)) {
           this.decorations = build(u.state);
         }
       }
@@ -665,6 +689,7 @@ export function notepadDecorations(opts: NotepadDecorationOptions): Extension {
     '.cm-np-flag-mark': { color: 'var(--accent-text)' },
     '.cm-line.cm-np-mark': { color: 'var(--accent-text)' },
     '.cm-line.cm-np-private': { color: 'var(--text-2)', fontStyle: 'italic' },
+    '.cm-np-point': { marginLeft: '8px', fontSize: 'var(--fs-micro)', color: 'var(--text-2)', fontStyle: 'normal', userSelect: 'none' },
     '.cm-np-mark-ph': { color: 'var(--text-3)' },
     '.cm-np-mark-ph::before': { content: 'attr(data-placeholder)' },
     '.cm-np-extract': {

@@ -626,6 +626,8 @@ export type MeetingDetail = {
   tags?: string[];
   /** The people of the meeting (#1035), links to their page, in reading order; absent when none. */
   people?: PersonRef[];
+  /** What is kept about its points to raise (#1098); absent when nothing is. */
+  point_states?: NotePoint[];
 };
 
 /**
@@ -647,6 +649,14 @@ export type TranslationJob = {
   quota_until?: string;
   waiting_local?: boolean;
 };
+/** A point's state: covered, not covered, or not checked. */
+export type PointState = 'covered' | 'not_covered' | 'unverified';
+/** The planned meeting a point was carried over to; `started_at` is null once it is deleted. */
+export type CarriedTo = { meeting_id: string; title: string | null; started_at: string | null };
+/** What is kept about a point to raise, on its line of the notepad. */
+export type NotePoint = { note_id: number; state: PointState | null; by: 'summary' | 'user' | null; at_s: number | null; segment_id: number | null; carried: CarriedTo | null };
+/** A point just carried over: its line, and the lines added to the other meeting. */
+export type CarriedPoint = { note_id: number; copy_id: number; detail_ids: number[] };
 
 /** Where a meeting imported from another tool's file comes from. */
 export type MeetingOrigin = {

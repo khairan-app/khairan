@@ -297,6 +297,29 @@ pub(crate) fn restore_note(
 }
 
 #[tauri::command(async)]
+pub(crate) fn set_point_state(window: tauri::WebviewWindow, st: State<'_, AppState>, note_id: i64, state: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.set_point_state(note_id, &state).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn carry_points(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    target_id: String,
+) -> R<Vec<CarriedPoint>> {
+    main_window_only(&window)?;
+    st.core.carry_points(&meeting_id, &target_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn undo_carry_points(window: tauri::WebviewWindow, st: State<'_, AppState>, carried: Vec<CarriedPoint>) -> R<()> {
+    main_window_only(&window)?;
+    st.core.undo_carry_points(&carried).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn delete_note(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
     main_window_only(&window)?;
     st.core.delete_note(id).map_err(er)

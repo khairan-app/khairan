@@ -6,6 +6,8 @@
 //  - sinon (navigateur seul) : le faux backend en mémoire `mock.ts`.
 
 import type {
+  CarriedPoint,
+  PointState,
   NoteTemplate,
   NoteTemplateText,
   Action, ActionFilter, AgentInfo, AudioDevices, Connector, Decision, DictationStatus, DoctorItem, EventMap, EventName,
@@ -644,6 +646,11 @@ export const api = {
   /** Puts back a notepad line removed then brought back by Undo, with its time, kind and source. */
   restoreNote: (meetingId: string, n: Pick<Note, 'text' | 'ts' | 'at_s' | 'kind' | 'private' | 'source'>) =>
     call<Note>('restore_note', { meetingId, text: n.text, ts: n.ts, atS: n.at_s, kind: n.kind, private: n.private, source: n.source }),
+  /** A planned point's state set by hand (#1098); a summary written again keeps it. */
+  setPointState: (noteId: number, state: PointState) => call<null>('set_point_state', { noteId, state }),
+  /** Carries the points not covered over to the end of the planned meeting `targetId`'s notes. */
+  carryPoints: (meetingId: string, targetId: string) => call<CarriedPoint[]>('carry_points', { meetingId, targetId }),
+  undoCarryPoints: (carried: CarriedPoint[]) => call<null>('undo_carry_points', { carried }),
   /** "Mark this moment" in the meeting being listened to (`meetingId`: the live meeting by default). */
   markMoment: (meetingId?: string) => call<Note>('mark_moment', { meetingId: meetingId ?? null }),
   // Extracts (issue #947): saved passages of a transcript.

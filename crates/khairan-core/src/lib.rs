@@ -36,6 +36,7 @@ pub mod old_app;
 pub mod paths;
 pub mod permissions;
 pub mod planning;
+pub(crate) mod points;
 pub mod policy;
 pub(crate) mod project_status;
 pub(crate) mod prompts;

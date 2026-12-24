@@ -6,6 +6,7 @@
   import AgentGate from '../../lib/components/AgentGate.svelte';
   import TranslateMenu from './TranslateMenu.svelte';
   import TranslationBar from './TranslationBar.svelte';
+  import PlannedPoints from './PlannedPoints.svelte';
   import { Translation } from '../../lib/translation.svelte';
   import { api, openExternal } from '../../lib/api';
   import type { MeetingDetail, Report } from '../../lib/types';
@@ -474,6 +475,7 @@
 {/snippet}
 
 <div class="wrap" class:bare={readOnly}>
+  <PlannedPoints {detail} />
   {#if report}
     {#if !readOnly}<div class="toolbar row">
       {#if editing}

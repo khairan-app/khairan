@@ -19,6 +19,7 @@ impl Core {
         d.requests = d.requests.into_iter().map(|r| self.inner.localized_request(r)).collect();
         d.people = self.meeting_people(id)?;
         d.translations = super::report_translations::of(&self.inner, &d)?;
+        d.point_states = self.inner.db.note_points(id)?;
         Ok(Some(d))
     }
 

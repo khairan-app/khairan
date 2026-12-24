@@ -22,6 +22,7 @@
     buildNotepadDoc,
     createNotepadLinesField,
     notepadDecorations,
+    redrawNotepad,
     notepadUndoExtension,
   } from '../editor/meetingNotepad';
 
@@ -35,6 +36,7 @@
     startedAt = null,
     notes,
     reloadOnMount = false,
+    pointLabels,
     label,
     placeholder,
     onOpenTranscript,
@@ -54,6 +56,8 @@
     notes: Note[];
     /** Reads the notes again right after showing them (the copy given may be older than the core's). */
     reloadOnMount?: boolean;
+    /** What to show next to a line that is a planned point (#1098), by note id. */
+    pointLabels?: ReadonlyMap<number, string>;
     label: string;
     placeholder: string;
     onOpenTranscript?: (ts: string, el: HTMLElement) => void;
@@ -120,6 +124,7 @@
           isConfidential: () => confidential,
           onOpenTranscript,
           onSaveExtract,
+          pointLabel: (id) => pointLabels?.get(id),
         }),
         compactTheme,
         Prec.high(keymap.of(formatKeymap)),
@@ -178,6 +183,11 @@
       if (!host || id === mountedFor) return;
       mountEditor(id, notes);
     });
+  });
+
+  $effect(() => {
+    void pointLabels;
+    untrack(() => view?.dispatch({ effects: redrawNotepad.of(null) }));
   });
 
   onDestroy(() => {

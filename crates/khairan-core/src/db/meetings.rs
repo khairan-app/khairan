@@ -33,6 +33,8 @@ pub(super) fn new_meeting_id(c: &Connection, start: &jiff::ZonedDateTime, title:
     let taken = |id: &str| -> rusqlite::Result<bool> {
         Ok(c.query_row("SELECT 1 FROM meetings WHERE id=?1", [id], |_| Ok(())).optional()?.is_some()
             || c.query_row("SELECT 1 FROM memo_links WHERE kind='meeting' AND target=?1 LIMIT 1", [id], |_| Ok(())).optional()?.is_some()
+            // Nor one a point was carried over to (#1098): it would say it went to the new meeting.
+            || c.query_row("SELECT 1 FROM notes WHERE carried_to=?1 LIMIT 1", [id], |_| Ok(())).optional()?.is_some()
             || c.query_row(
                 "SELECT 1 FROM memo_links WHERE kind IN ('action','decision') AND target >= ?1 || '/' AND target < ?1 || '0' LIMIT 1",
                 [id],

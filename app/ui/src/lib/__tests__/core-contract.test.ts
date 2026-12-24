@@ -124,6 +124,7 @@ function typeErrors(samples: Record<string, unknown[]>): string[] {
 /** Exported types of `types.ts` without a sample, and why. */
 const NOT_SAMPLED: Record<string, string> = {
   RequestStatus: 'a plain string in the core, with no type to list its values from',
+  PointState: 'a plain string in the core, as RequestStatus',
   EventName: '`keyof EventMap`: every event is sampled',
   EventMap: 'sampled event by event',
 };
