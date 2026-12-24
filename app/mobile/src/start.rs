@@ -67,7 +67,7 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
             tracing::error!("the data folder keeps the system's own protection: {e}");
         }
     });
-    let db = Db::open_default().context("ouverture de la base de données")?;
+    let db = Db::open_on(&paths::db_path(), DeviceKind::Phone).context("ouverture de la base de données")?;
     let core = Core::new(db, CoreOptions { device: DeviceKind::Phone, ..Default::default() }).context("chargement des réglages")?;
     #[cfg(feature = "demo")]
     crate::demo::fill(&core)?;

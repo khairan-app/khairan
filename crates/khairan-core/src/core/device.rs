@@ -33,6 +33,11 @@ impl DeviceKind {
         matches!(self, DeviceKind::Computer)
     }
 
+    /// Copies of the database are made every day and before a migration. Nothing on a phone could restore them.
+    pub(crate) const fn keeps_copies(self) -> bool {
+        matches!(self, DeviceKind::Computer)
+    }
+
     /// The type this device gives itself to the user's other devices.
     pub(crate) const fn sync_kind(self) -> &'static str {
         match self {

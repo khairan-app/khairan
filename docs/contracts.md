@@ -367,7 +367,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
 - Backups, in `backups/` next to the database (mode `0600`): `steno-YYYY-MM-DD.db` taken by the
   maintenance task, at most 7, none older than 7 days or than `transcript_retention_days` if
   shorter; `avant-migration-v{N}-{YYYYmmdd-HHMMSS}.db`, the last 2 (none older than the
-  retention either). `runtime` key `backups_outdated` (new random value): set when meetings
+  retention either). A phone makes neither, and removes those it finds when it opens the database.
+  `runtime` key `backups_outdated` (new random value): set when meetings
   are deleted (`delete_meeting`, `delete_project` with its meetings), a note is deleted
   (`delete_memo`, also used when an emptied note is left), or a retention purge deletes
   transcripts. Within a minute (or at the next start), the maintenance task takes
