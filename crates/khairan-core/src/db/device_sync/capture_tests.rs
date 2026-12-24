@@ -128,9 +128,10 @@ fn what_was_there_before_keeps_its_own_instant() {
     capture(&db);
     let before = |at: &str| Stamp::before(khairan_protocol::parse_rfc3339(at).unwrap().timestamp().as_millisecond(), 0);
     let updated = before("2026-03-04T05:06:07+01:00");
+    let state = note_state(&db, n);
     assert_eq!(
-        stamps(&note_state(&db, n), &["title", "body", "updated", "created", "pinned"]),
-        [updated, updated, updated, before("2026-01-02T03:04:05+01:00"), before("2026-02-03T04:05:06Z")]
+        stamps(&state, &["title", "body", "updated", "created", "pinned"]),
+        [updated, updated.of_text(&state.state.f["body"].h), updated, before("2026-01-02T03:04:05+01:00"), before("2026-02-03T04:05:06Z")]
     );
     let project = known(&db, Kind::Project, p).unwrap();
     assert_eq!(stamps(&project, &["name", "created"]), [before("2025-02-02T00:00:00Z"), before("2025-01-01T00:00:00Z")]);

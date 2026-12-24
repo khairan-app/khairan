@@ -361,7 +361,9 @@ pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
                     out.extend(now.worth.then(|| format!("{name}: never told")));
                     continue;
                 }
-                if known.state.is_dead() {
+                // What came of it while it was listened to, before it was ever told, is merged first: at the next exchange.
+                let waits = known.state.is_unread() && !known.state.q.is_empty();
+                if waits || known.state.is_dead() {
                     continue;
                 }
                 let (now, known) = (now.reading(), known.state.f);

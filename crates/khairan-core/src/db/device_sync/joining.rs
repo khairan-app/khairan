@@ -34,11 +34,11 @@ fn is_undated(kind: Kind, path: &str) -> bool {
 /// another: readies it for their merge. `values`: what is to be written to it.
 pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Values) {
     for (path, f) in &mut known.state.f {
-        let same_instant = theirs.f.get(path).is_some_and(|t| t.s == f.s);
+        let as_old = theirs.f.get(path).map(|t| t.s).filter(|t| t.is_as_old_as(f.s));
         if is_undated(known.kind, path) {
             f.s.clock = 0;
-        } else if same_instant {
-            f.s.clock = f.s.clock.saturating_sub(STEP);
+        } else if let Some(theirs) = as_old {
+            f.s.clock = theirs.clock.saturating_sub(STEP);
         }
         if f.b.is_some() {
             f.b = Some(Seen::of([f.s]));

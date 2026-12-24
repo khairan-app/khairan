@@ -17,6 +17,8 @@ use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{BODY, CONTEXT, FIXES, Kind};
 use crate::device_sync::transcript::Print;
 use crate::device_sync::wire::{Object, Page, Place, Want};
+use crate::inbound::links::references;
+use crate::model::{LinkKind, LinkRef};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -223,9 +225,22 @@ impl World {
     pub(crate) fn check_locks(&self) {
         for (at, db) in self.dbs.iter().enumerate() {
             let there = words_in(db);
-            let leaked = self.private.iter().filter(|(word, on)| !on.contains(&at) && there.contains(*word));
+            let private = self.private.iter().filter(|(word, on)| !on.contains(&at) && there.contains(*word));
+            let leaked = private.filter(|(word, on)| !on.iter().any(|on| self.cited_what_is_deleted(&self.dbs[*on], word)));
             self.check(&format!("leaked on {at}"), &leaked.map(|(word, _)| word.clone()).collect::<Vec<_>>());
         }
+    }
+
+    /// Whether `word` is in a line of a notepad that may leave `db` now that a user, of another computer maybe, deleted for
+    /// good what it cites.
+    fn cited_what_is_deleted(&self, db: &Db, word: &str) -> bool {
+        let lines = column(db, &format!("SELECT text FROM notes WHERE instr(text, '{word}') > 0"));
+        let is_deleted = |link: &LinkRef| {
+            let kind = if link.kind == LinkKind::Note { Kind::Note } else { Kind::Meeting };
+            let had = |uid: &str| db.with(|c| ids::gone_id(c, kind, uid)).unwrap();
+            self.deleted.iter().any(|(k, uid)| *k == kind && had(uid).as_ref() == Some(&link.target))
+        };
+        lines.iter().flat_map(|text| references(text)).any(|r| is_deleted(&r.link)) && words_held(db, false).get(word) == Some(&true)
     }
 
     /// The device `to` reads the device `from`, as they do when they meet. Its user answers at once.

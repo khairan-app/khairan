@@ -1,5 +1,6 @@
 //! When a value was written, and by which device: what orders the changes of several devices.
 
+use super::value::Digest;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest as _, Sha256};
@@ -13,6 +14,12 @@ const COUNTER_BITS: u32 = 16;
 const FOLLOWS: u64 = 1;
 /// From one change of a millisecond to the next.
 pub(crate) const STEP: u64 = 2;
+/// Bits of the counter that say which text it is, for one given before the link ([`Stamp::of_text`]): above the
+/// last one, and under the rank.
+const TEXT_BITS: u32 = 13;
+const TEXT: u64 = ((1 << TEXT_BITS) - 1) * STEP;
+/// The greatest rank there is room for ([`Stamp::before`]).
+const MOST: u16 = 3;
 /// First clock refused: it would not fit SQLite's signed integers.
 const CLOCK_END: u64 = 1 << 63;
 /// The clock of the first instant of 2200.
@@ -88,7 +95,19 @@ impl Stamp {
     /// give the same one to different values: `rank` says which matters most (what the user typed over
     /// what was guessed).
     pub(crate) fn before(unix_ms: i64, rank: u16) -> Stamp {
-        Stamp { clock: clock_at(unix_ms) | (u64::from(rank) * STEP), device: DeviceId::BEFORE }
+        Stamp { clock: clock_at(unix_ms) | ((u64::from(rank.min(MOST)) * STEP) << TEXT_BITS), device: DeviceId::BEFORE }
+    }
+
+    /// The stamp, one of before the link, of the text whose digest is `h`. Nothing says when some texts were last
+    /// written: two that two copies of a database made of the same one would have the same, and whoever wrote a third one
+    /// from either would be taken to know both.
+    pub(crate) fn of_text(self, h: &Digest) -> Stamp {
+        Stamp { clock: self.clock & !TEXT | (h.start() * STEP) & TEXT, ..self }
+    }
+
+    /// Whether nothing says which of the two values was given first: of the same instant, before the link.
+    pub(crate) fn is_as_old_as(self, other: Stamp) -> bool {
+        [self.device, other.device] == [DeviceId::BEFORE; 2] && self.clock | TEXT == other.clock | TEXT
     }
 
     /// The stamp of what is left of the value given at this one, when something else took some of it away (a note
@@ -386,6 +405,23 @@ mod tests {
         // Two devices may write in the same instant: one did not see the other's.
         let other = Stamp { device: DeviceId(8), ..given };
         assert!(!SeenValue::Value(given).covers(other) && !SeenValue::Value(given).covers(other.follow()));
+    }
+
+    #[test]
+    fn the_stamp_of_a_text_of_before_the_link_says_which_one_it_is() {
+        let given = Stamp::before(1_766_500_000_000, 0);
+        let [one, other] = ["Une ligne", "Une autre ligne"].map(|text| given.of_text(&Digest::of(&text.into())));
+        assert!(one != other && one.is_as_old_as(other) && one.is_as_old_as(given));
+        assert_eq!(one, other.of_text(&Digest::of(&"Une ligne".into())));
+        assert_eq!((one.origin(), given.of_text(&Digest::none())), (one, given));
+        // Neither a later instant, nor what matters more or less, nor what a device gave then.
+        let next = Stamp::before(1_766_500_000_001, 0);
+        let (typed, of_a_device) = (Stamp::before(1_766_500_000_000, 1), Stamp { device: DeviceId(7), ..given });
+        for (earlier, later) in [(one, next), (one, typed), (typed, next), (one, Stamp::before(1_766_500_000_000, 3))] {
+            assert!(earlier < later && !earlier.is_as_old_as(later) && !later.is_as_old_as(earlier));
+        }
+        assert!(!of_a_device.is_as_old_as(given) && !given.is_as_old_as(of_a_device) && !of_a_device.is_as_old_as(of_a_device));
+        assert!(Stamp::before(1_766_500_000_000, 3).of_text(&Digest::of(&"Une ligne".into())) < next);
     }
 
     #[test]

@@ -567,6 +567,20 @@ fn what_a_project_drew_since_a_meeting_was_withdrawn_stays() {
     }
 }
 
+/// A project deleted on one computer stays on the other for the status that one had just written of it. That status came
+/// from its meetings: once they are out of the project, nothing is left to stay for.
+#[test]
+fn a_project_deleted_elsewhere_does_not_stay_for_a_status_that_is_over() {
+    let (a, b, [(p, _), (there, _)]) = checked_on_both();
+    b.save_project_status(there, "Tout est prêt", None).unwrap();
+    capture(&b);
+    later();
+    ignore(a.delete_project(p, false).unwrap());
+    sync(&a, &b);
+    assert_eq!((count(&a, "projects"), count(&b, "projects")), (0, 0));
+    assert_eq!(a.all(), b.all());
+}
+
 #[test]
 fn a_meeting_deleted_after_another_of_its_project_was_withdrawn_does_not_come_back() {
     for withdrawn in [0, 1] {
@@ -826,6 +840,32 @@ fn what_arrives_for_a_meeting_listened_to_waits_until_it_ends() {
     assert_eq!(a.all(), b.all());
     assert_eq!(a.shown(), b.shown());
     assert_eq!(b.with(|c| c.query_row("SELECT count(*) FROM sync_objects WHERE pending=1", [], |r| r.get::<_, i64>(0))).unwrap(), 0);
+}
+
+/// Another computer asks for the meeting meanwhile, and goes on without what changed in it: it has no end, for one.
+#[test]
+fn a_meeting_asked_for_while_it_is_listened_to_is_told_whole_once_it_ends() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    listen_again(&a, &id);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    assert_eq!(c.try_meeting_of(&a, &id), None);
+    let seq = a.seq();
+    sync(&a, &c);
+    sync(&a, &b);
+    assert_eq!(a.seq(), seq, "nothing more until it ends");
+    // It ends as it was: no change of the user's says that the other one misses something.
+    a.end_meeting(&id, END).unwrap();
+    a.set_meeting_status(&id, "done").unwrap();
+    sync(&a, &c);
+    assert_eq!(transcript(&c, &c.meeting_of(&a, &id)), ["1 Bonjour."]);
+    sync(&a, &b);
+    assert_eq!((a.all(), a.all()), (b.all(), c.all()));
+    let seq = a.seq();
+    sync(&a, &c);
+    assert_eq!(a.seq(), seq, "said once");
 }
 
 #[test]

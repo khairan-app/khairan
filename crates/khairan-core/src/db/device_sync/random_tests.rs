@@ -267,7 +267,8 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
             let on = there.iter().filter(|names| names.contains(&around)).count();
             match on {
                 0 => apart.contains(&around) || story == Story::PutBack || deleted.contains(thing),
-                _ => on < devices.len() && apart.contains(&around),
+                // Where the meeting is under a lock, the decision is not told to be replaced in it.
+                _ => apart.contains(&around) && (on < devices.len() || key == "meeting"),
             }
         })
     };

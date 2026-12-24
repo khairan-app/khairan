@@ -1,6 +1,7 @@
 //! A computer that reads the group for the first time, or was put back to an older copy.
 
 use super::deletions::Held;
+use super::meeting_testing::{action, decision, decisions, line, lines, listen_again, meeting, summarize};
 use super::objects::Mode;
 use super::testing::*;
 use crate::db::Db;
@@ -162,6 +163,57 @@ fn what_was_put_in_a_folder_or_a_project_called_the_same_is_in_it_on_every_compu
     assert_eq!((a.all(), b.all()), (c.all(), c.all()));
 }
 
+/// The same of the meetings: two that were put in the project, and two where a line cites it. That is no change of now:
+/// what a third computer did since the link stays.
+#[test]
+fn the_meetings_of_a_project_called_the_same_are_in_it_on_every_computer() {
+    let before = |db: &Db| {
+        let all = ["Point", "Suite", "Bilan", "Retour"].map(|title| meeting(db, title, &["Bonjour."]));
+        let typed = line(db, &all[2], "Une ligne");
+        (all, typed)
+    };
+    let one = |db: &Db, _: &([String; 4], i64)| ignore(project(db, "Cygne", "Le site du port"));
+    let two = |db: &Db, ([filed, moved, _, cites], typed): &([String; 4], i64)| {
+        // Its numbers are not those of the first one.
+        let [_, p] = ["Hublot", "Cygne"].map(|name| project(db, name, "Le site du port"));
+        run(db, "UPDATE projects SET created_at='2026-12-02T09:00:00+01:00'", &[]);
+        for id in [filed, moved] {
+            ignore(db.attach_meeting(id, Some(p)).unwrap());
+        }
+        db.update_note(*typed, &format!("Voir [Cygne](steno:project/{p})")).unwrap();
+        line(db, cites, &format!("Dans [Cygne](steno:project/{p})"));
+    };
+    let (a, b, ([filed, moved, rewritten, cites], typed), _dir) = copied(before, one, two);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    let [moved_on_c, rewritten_on_c] = [&moved, &rewritten].map(|id| c.meeting_of(&a, id));
+    let elsewhere = project(&c, "Brindille", "");
+    ignore(c.attach_meeting(&moved_on_c, Some(elsewhere)).unwrap());
+    let typed_on_c = c.notes(&rewritten_on_c).unwrap()[0].id;
+    c.update_note(typed_on_c, "Écrite depuis").unwrap();
+    capture(&c);
+    b.read(&a);
+    capture(&b);
+    assert_eq!(unnoticed(&b), Vec::<String>::new());
+    sync(&a, &b);
+    sync(&a, &c);
+    sync(&a, &b);
+    for (d, typed) in [(&a, typed), (&b, typed), (&c, typed_on_c)] {
+        let project_of = |id: &str| {
+            let p = d.get_meeting(&d.meeting_of(&a, id)).unwrap().unwrap().project_id;
+            p.map(|p| d.get_project(p).unwrap().unwrap().name)
+        };
+        assert_eq!([&filed, &moved].map(|id| project_of(id)), [Some("Cygne".into()), Some("Brindille".into())]);
+        let cited = |word: &str| format!("{word} [Cygne](steno:project/{})", column(d, "SELECT id FROM projects WHERE name='Cygne'")[0]);
+        assert_eq!(lines(d, &d.meeting_of(&a, &cites)), [cited("Dans")]);
+        // Of two texts neither of which knew the other, the one written since stays, and the other is another line.
+        let there = d.notes(&d.meeting_of(&a, &rewritten)).unwrap();
+        let (itself, others): (Vec<_>, Vec<_>) = there.into_iter().partition(|n| n.id == typed);
+        assert_eq!([itself, others].map(|n| n[0].text.clone()), ["Écrite depuis".to_string(), cited("Voir")]);
+    }
+    assert_eq!((a.all(), b.all()), (c.all(), c.all()));
+}
+
 /// The first reading of the group was cut. What both computers have is told meanwhile, and names a folder that
 /// turns out to be one of the group.
 #[test]
@@ -249,6 +301,32 @@ fn joining_deletes_nothing_without_the_users_word() {
     sync(&a, &b);
     sync(&a, &c);
     assert_eq!((titles(&a), titles(&c)), (titles(&b), titles(&b)));
+}
+
+/// A meeting that went on the first computer is being listened to on the copy when it reads the group: asked about
+/// as any other, once it ends.
+#[test]
+fn nor_does_what_was_heard_while_a_meeting_was_listened_to() {
+    let goes: [fn(&Db, &str); 2] = [|d, id| ignore(d.trash_meeting(id).unwrap()), |d, id| ignore(d.delete_meeting(id).unwrap())];
+    for (for_good, go) in goes.into_iter().enumerate() {
+        for delete in [true, false] {
+            let (a, b, id, _dir) = copied(|db| meeting(db, "Point", &["Bonjour."]), |_, _| {}, |_, _| {});
+            capture(&a);
+            go(&a, &id);
+            listen_again(&b, &id);
+            sync(&a, &b);
+            assert_eq!((count(&b, "live_meetings"), b.sync_held().unwrap()), (1, None));
+            b.set_meeting_status(&id, "done").unwrap();
+            sync(&a, &b);
+            let one = Some(Held { meetings: 1, ..Held::default() });
+            assert_eq!((count(&b, "live_meetings"), b.sync_held().unwrap()), (1, one), "{for_good} {delete}");
+            b.sync_answer(delete, "fr", &mut |_| {}).unwrap();
+            sync(&a, &b);
+            let left = i64::from(!delete);
+            assert_eq!((count(&a, "live_meetings"), count(&b, "live_meetings")), (left, left), "{for_good} {delete}");
+            assert_eq!(a.all(), b.all());
+        }
+    }
 }
 
 #[test]
@@ -429,6 +507,64 @@ fn two_texts_neither_of_which_comes_from_the_other_are_both_kept() {
         assert_eq!((count(d, "memos"), text_of(d, n).1.as_str()), (1, "Deux pages"));
         let earlier: Vec<String> = d.memo_versions(n).unwrap().iter().map(|v| d.memo_version(n, v.id).unwrap().body).collect();
         assert!(earlier.iter().any(|text| text == "Trois pages"), "{earlier:?}");
+    }
+}
+
+/// Nothing in the tables says when a line of a meeting or its context was last written. The group wrote both again
+/// since it started; a copy where they had been written otherwise before joins it.
+#[test]
+fn a_line_or_a_context_the_group_wrote_since_does_not_hide_the_one_of_a_copy() {
+    let write = |db: &Db, (id, typed): &(String, i64), text: &str| {
+        db.update_note(*typed, text).unwrap();
+        db.set_meeting_context(id, text, None).unwrap();
+    };
+    let before = |db: &Db| {
+        let id = meeting(db, "Point", &["Bonjour."]);
+        let typed = line(db, &id, "Une ligne");
+        db.set_meeting_context(&id, "Une ligne", None).unwrap();
+        (id, typed)
+    };
+    // The text both had is known to whoever wrote the next one: it is no other version.
+    for (on_the_copy, others) in [("Sur la copie", &["Sur la copie"][..]), ("Une autre encore", &["Une autre encore"]), ("Une ligne", &[])]
+    {
+        let (a, b, at, _dir) = copied(before, |_, _| {}, |db, at| write(db, at, on_the_copy));
+        capture(&a);
+        write(&a, &at, "Depuis la liaison");
+        sync(&a, &b);
+        for d in [&a, &b] {
+            let (itself, other_lines): (Vec<_>, Vec<_>) = d.notes(&at.0).unwrap().into_iter().partition(|n| n.id == at.1);
+            assert_eq!(itself[0].text, "Depuis la liaison");
+            assert_eq!(other_lines.into_iter().map(|n| n.text).collect::<Vec<_>>(), others);
+            assert_eq!(column(d, "SELECT text FROM meeting_context"), ["Depuis la liaison"]);
+            assert_eq!(column(d, "SELECT text FROM context_files"), others);
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// Nothing says when a user corrected what a summary had written, and the summary of the other copy may be a later one: what
+/// an agent wrote never takes the place of what a user did.
+#[test]
+fn what_a_user_corrected_is_not_undone_by_a_later_summary_of_a_copy() {
+    let summary = |db: &Db, id: &String| summarize(db, id, "# Résumé", &["Livrer"], &["Camille: Relire"]);
+    let before = |db: &Db| {
+        let id = meeting(db, "Point", &["Bonjour."]);
+        summary(db, &id);
+        run(db, "UPDATE reports SET generated_at='2026-12-01T10:40:00+01:00'", &[]);
+        run(db, "UPDATE decisions SET created_at='2026-12-01T10:40:00+01:00'", &[]);
+        id
+    };
+    let corrected = |db: &Db, id: &String| {
+        ignore(db.update_action(action(db, id, "Relire"), Some("Relire le plan"), None, None).unwrap());
+        ignore(db.update_decision(decision(db, id, "Livrer"), "Livrer mardi").unwrap());
+    };
+    for (a, b, id, _dir) in [copied(before, corrected, summary), copied(before, summary, corrected)] {
+        sync(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!(column(d, "SELECT text FROM actions"), ["Relire le plan"]);
+            assert_eq!(decisions(d, &id), ["Livrer mardi"]);
+        }
+        assert_eq!(a.all(), b.all());
     }
 }
 
