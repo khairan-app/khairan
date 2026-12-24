@@ -134,18 +134,18 @@ fn daily(now: &Zoned) -> anyhow::Result<Value> {
         "decisions": [{ "text": "Importer les stations par paquets de 500, et repartir du dernier paquet réussi." }],
         "actions": [
             { "owner": "Moi", "text": "Ajouter la reprise en cas d’erreur", "due": due(now, 3)?, "status": "open" },
-            { "owner": "Inès", "text": "Prévenir le support de la date", "due": due(now, 2)?, "status": "done" },
+            { "owner": "Eux-1", "text": "Prévenir le support de la date", "due": due(now, 2)?, "status": "done" },
             { "owner": "Moi", "text": "Vérifier le quota avec l’équipe plateforme", "status": "open" },
         ],
-        "speakers": [],
+        "speakers": [{ "label": "Eux-1", "display_name": "Inès" }, { "label": "Eux-2", "display_name": "Thomas" }],
         "participants": [{ "name": "Inès" }, { "name": "Thomas" }],
         "segments": said(&start, &[
-            ("Inès", "Bonjour à tous, on commence. Je partage le tableau de la semaine."),
+            ("Eux-1", "Bonjour à tous, on commence. Je partage le tableau de la semaine."),
             ("Moi", "La nouvelle page de réservation est prête, elle est en relecture."),
-            ("Thomas", "L’import échoue encore quand le réseau est lent. On charge tout d’un coup."),
+            ("Eux-2", "L’import échoue encore quand le réseau est lent. On charge tout d’un coup."),
             ("Moi", "On peut importer par paquets de 500, et repartir du dernier paquet réussi."),
-            ("Inès", "D’accord, on part là-dessus pour la mise en service de mardi."),
-            ("Thomas", "Il faudra vérifier le quota avec l’équipe plateforme. Je peux préparer la demande."),
+            ("Eux-1", "D’accord, on part là-dessus pour la mise en service de mardi."),
+            ("Eux-2", "Il faudra vérifier le quota avec l’équipe plateforme. Je peux préparer la demande."),
             ("Moi", "Je m’en occupe cet après-midi."),
         ])?,
         "chapters": [{ "segment": 0, "title": "Tour de table" }, { "segment": 2, "title": "Import des stations" }],
@@ -161,11 +161,11 @@ fn review(now: &Zoned) -> anyhow::Result<Value> {
         "ended_at": iso(&start.checked_add(62.minutes())?),
         "summary": { "markdown": "## En bref\n- Un fichier par jour suffit pour démarrer.\n- Le partenaire veut un accès en lecture.\n" },
         "decisions": [{ "text": "L’export part en CSV, un fichier par jour." }],
-        "actions": [{ "owner": "Sophie", "text": "Rédiger la fiche de l’export", "due": due(now, 2)?, "status": "open" }],
-        "speakers": [],
+        "actions": [{ "owner": "Eux-3", "text": "Rédiger la fiche de l’export", "due": due(now, 2)?, "status": "open" }],
+        "speakers": [{ "label": "Eux-3", "display_name": "Sophie" }],
         "participants": [{ "name": "Sophie" }],
         "segments": said(&start, &[
-            ("Sophie", "On garde l’export en CSV pour la première version, on verra le reste ensuite."),
+            ("Eux-3", "On garde l’export en CSV pour la première version, on verra le reste ensuite."),
             ("Moi", "Le partenaire doit pouvoir lire, sans rien modifier."),
         ])?,
     }))
@@ -181,12 +181,12 @@ fn fleet(now: &Zoned) -> anyhow::Result<Value> {
         "summary": null,
         "decisions": [],
         "actions": [
-            { "owner": "Karim", "text": "Réserver la salle du séminaire", "status": "open" },
+            { "owner": "Eux-4", "text": "Réserver la salle du séminaire", "status": "open" },
             { "owner": "Moi", "text": "Envoyer les photos de la visite", "due": due(now, -1)?, "status": "open" },
         ],
-        "speakers": [],
+        "speakers": [{ "label": "Eux-4", "display_name": "Karim" }],
         "participants": [{ "name": "Karim" }],
-        "segments": said(&start, &[("Karim", "Je réserve la salle du séminaire dès que la date est fixée.")])?,
+        "segments": said(&start, &[("Eux-4", "Je réserve la salle du séminaire dès que la date est fixée.")])?,
         "tags": ["incident"],
     }))
 }
@@ -198,7 +198,7 @@ fn long(now: &Zoned) -> anyhow::Result<Value> {
     let segments = (0..2160_u32)
         .map(|n| {
             let from = f64::from(n) * 5.0;
-            let who = ["Inès", "Moi", "Thomas"][(n % 3) as usize];
+            let who = ["Eux-1", "Moi", "Eux-2"][(n % 3) as usize];
             Ok(json!({
                 "ts": iso(&start.checked_add((i64::from(n) * 5).seconds())?),
                 "t0": from,
@@ -213,7 +213,7 @@ fn long(now: &Zoned) -> anyhow::Result<Value> {
         "title": "Séminaire de trois heures",
         "started_at": iso(&start),
         "ended_at": iso(&start.checked_add(180.minutes())?),
-        "speakers": [],
+        "speakers": [{ "label": "Eux-1", "display_name": "Inès" }, { "label": "Eux-2", "display_name": "Thomas" }],
         "participants": [{ "name": "Inès" }],
         "segments": segments,
     }))

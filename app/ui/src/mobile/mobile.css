@@ -193,7 +193,7 @@ html[data-app='phone'] #app {
 [data-app='phone'] .bt.gh { background: none; border-color: transparent; box-shadow: none; color: var(--live-text); }
 [data-app='phone'] .bt.wide { width: calc(100% - 2 * var(--side)); margin: 13px var(--side) 0; }
 .android .bt { border-radius: 99px !important; font-weight: 500 !important; }
-.av { --c: var(--sp-1); display: grid; flex: none; place-items: center; width: 27px; height: 27px; border-radius: 50%; font-size: 12px; font-style: normal; font-weight: 600; color: color-mix(in srgb, var(--c) 78%, var(--text)); background: color-mix(in srgb, var(--c) 14%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+.av { --k: var(--c, var(--sp-1)); display: grid; flex: none; place-items: center; width: 27px; height: 27px; border-radius: 50%; font-size: 12px; font-style: normal; font-weight: 600; color: color-mix(in srgb, var(--k) 78%, var(--text)); background: color-mix(in srgb, var(--k) 14%, transparent); border: 1px solid color-mix(in srgb, var(--k) 40%, transparent); }
 .bx { display: grid; place-items: center; width: 23px; height: 23px; border: 1.6px solid var(--text-3); border-radius: 7px; background: var(--surface); }
 .bx.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
@@ -260,7 +260,7 @@ html[data-app='phone'] #app {
 .rw > i:first-child { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); }
 .rw b { display: block; font-weight: 500; font-size: 1.65rem; line-height: 1.3; }
 .rw small { display: block; font-size: 1.4rem; line-height: 1.36; color: var(--text-2); }
-.rw > .v { display: flex; align-items: center; gap: 5px; max-width: 42vw; font-size: 1.55rem; color: var(--text-3); }
+.rw > .v { display: flex; align-items: center; gap: 5px; max-width: 48vw; font-size: 1.55rem; color: var(--text-3); }
 .rw > .v > span { text-align: right; overflow-wrap: anywhere; }
 .rw.noic { grid-template-columns: minmax(0, 1fr) auto; }
 .rw.dgr b { color: var(--live-text); }

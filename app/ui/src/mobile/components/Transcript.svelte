@@ -34,7 +34,8 @@
   let box: HTMLElement | undefined = $state();
 
   const said = $derived((segments ?? []).filter((s) => !s.is_echo && !s.private));
-  const labels = $derived([...new Set(said.map((s) => s.speaker))]);
+  /** « Moi » first, the others as they come into the talk. */
+  const labels = $derived([...new Set(said.map((s) => s.speaker))].sort((a, b) => Number(b === 'Moi') - Number(a === 'Moi')));
   const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   /** Folded once: a search goes through hours of words at every key. */
   const folded = $derived(searching ? said.map((s) => fold(s.text)) : []);
@@ -122,7 +123,7 @@
   .on:global(.rb) { background: var(--accent-soft-2) !important; }
   .found { margin-top: 10px; font-size: 1.4rem; }
   .who { padding-left: 6px !important; gap: 7px !important; }
-  .who .av { width: 24px; height: 24px; font-size: 11px; background-color: color-mix(in srgb, var(--c) 14%, var(--surface)); }
+  .who .av { width: 24px; height: 24px; font-size: 11px; background-color: color-mix(in srgb, var(--k) 14%, var(--surface)); }
   .ch { margin: 15px 20px 3px !important; font-size: 1.7rem; line-height: 1.3; font-weight: 650; scroll-margin-top: 12px; }
   /* Hours of sentences: only those in view are laid out. */
   .said { display: grid !important; grid-template-columns: 31px minmax(0, 1fr); gap: 11px; width: 100%; padding: 8px 20px !important; content-visibility: auto; contain-intrinsic-size: auto 76px; }

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { call, longPress, openPhone, sheet, shown, slide, tab } from './phone';
 
 test('a meeting is read, and its transcript opened at the passage of a decision', async ({ page }) => {
@@ -93,4 +93,22 @@ test('the search answers as it is typed, for one kind or for all', async ({ page
   await expect(shown(page)).toContainText('Aucun résultat pour « zzz ».');
   await shown(page).getByRole('button', { name: 'Annuler' }).tap();
   await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+});
+
+test('each speaker has a colour, the same in the chips and in the words, and « Moi » comes first', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  await shown(page).locator('.ln').first().tap();
+  await shown(page).getByRole('button', { name: 'Transcription', exact: true }).tap();
+  const ink = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color);
+  const chips = sheet(page).locator('.who');
+  await expect(chips.first()).toContainText('Moi');
+  const seen = new Set<string>();
+  for (const chip of await chips.all()) {
+    const name = (await chip.innerText()).split('\n').pop()!.trim();
+    const colour = await ink(chip.locator('.av'));
+    expect(await ink(sheet(page).locator('.said', { hasText: name }).first().locator('.av'))).toBe(colour);
+    seen.add(colour);
+  }
+  expect(seen.size).toBeGreaterThan(2);
 });

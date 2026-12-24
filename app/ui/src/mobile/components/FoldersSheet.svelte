@@ -105,7 +105,7 @@
 
 {#snippet row(r: TreeRow)}
   <div class="tr" class:on={isOn(r)} use:line={r.folder ? { onHold: () => void change(r) } : {}}>
-    <button type="button" class="to" style:padding-left="{14 + 33 * (r.level - 1)}px" aria-current={isOn(r) ? 'true' : undefined} onclick={() => show(() => (r.folder ? showFolder(r.folder.id) : showRoot(r.projectId)))}>
+    <button type="button" class="to" style:--in="{14 + 33 * (r.level - 1)}px" aria-current={isOn(r) ? 'true' : undefined} onclick={() => show(() => (r.folder ? showFolder(r.folder.id) : showRoot(r.projectId)))}>
       <Ico name={r.folder ? 'folder' : r.projectId === null ? 'note' : 'project'} size={20} />
       <span>{r.label ?? t('Sans projet')}</span>
       <em>{r.total}</em>
@@ -143,7 +143,7 @@
 
 <style>
   .tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; }
-  .to { display: grid !important; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: max(45px, var(--touch)); padding: 6px 14px !important; font-size: 1.65rem !important; line-height: 1.3 !important; }
+  .to { display: grid !important; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 11px; align-items: center; min-height: max(45px, var(--touch)); padding: 6px 14px 6px var(--in, 14px) !important; font-size: 1.65rem !important; line-height: 1.3 !important; }
   .to :global(.icon) { color: var(--accent-text); }
   .to span { overflow-wrap: anywhere; }
   .to em { font-style: normal; font-size: 1.45rem; color: var(--text-3); }

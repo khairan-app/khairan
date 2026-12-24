@@ -233,3 +233,14 @@ test('Android asks whether to take the photo or to choose it', async ({ page }) 
   expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(48);
   if (process.env.PHONE_SHOTS) await page.screenshot({ path: `${process.env.PHONE_SHOTS}/photo.png` });
 });
+
+test('a folder is set in from its project', async ({ page }) => {
+  await openNotes(page);
+  const { id } = await call<{ id: number }>(page, 'create_memo_folder', { name: 'Fiches', projectId: 1 });
+  await call(page, 'create_memo_folder', { name: 'Anciennes', parentId: id });
+  await shown(page).getByRole('button', { name: 'Dossiers' }).tap();
+  const left = async (name: string) => (await sheet(page).locator('.to', { hasText: name }).locator('.icon').boundingBox())!.x;
+  await expect(sheet(page).locator('.to', { hasText: 'Anciennes' })).toBeVisible();
+  expect((await left('Fiches')) - (await left('CYGNE'))).toBeGreaterThan(20);
+  expect((await left('Anciennes')) - (await left('Fiches'))).toBeGreaterThan(20);
+});
