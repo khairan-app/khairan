@@ -275,7 +275,13 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   a phone held sideways.
 - Phone app, Android: the page is kept when the system changes its language, text size or colours
   (`configChanges`), so the page itself listens (`languagechange`, `textsizechange`). An emulator without
-  the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault.
+  the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault. `MainActivity`
+  gives the status bar the theme's colours again at each of these changes: what a page asked for
+  (`light_clock`) is put back by the plugin after it.
+- Phone app, trying the sync: the computer is played by `khairan serve` with its own
+  `KHAIRAN_HOME`, never the user's data. The iPhone simulator shares the Mac's network and has no camera
+  (the code is pasted). The Android emulator goes out but nobody can call it: what the computer writes
+  arrives at the phone's next turn, about a minute later, and not at once.
 
 ## Skills
 

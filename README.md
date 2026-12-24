@@ -1054,7 +1054,8 @@ crates/khairan-cli/   `khairan` CLI: ask, doctor, init, export, mcp, serve, repl
 app/src-tauri/       Tauri 2 app (menu bar, notifications, global shortcuts)
 app/ui/              Svelte 5 + Vite UI
 app/mobile/          phone app for iOS and Android, in development and not published: the same
-                     core, with the pages of app/ui/src/mobile
+                     core, with the pages of app/ui/src/mobile; linked to a computer, it exchanges
+                     notes and finished meetings with it directly, without any server
 agent/               the agent's instructions, playbooks and skill, read-only policy
 fixtures/            45-minute synthetic meeting, fake agent CLIs and sidecar protocol golden files for tests
 docs/                component contracts, agent adapters, spikes, handoff

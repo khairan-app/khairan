@@ -4273,7 +4273,36 @@ names. The others ask the system for something:
 | `open_url` | `url: string` | nothing; refused unless `https:`, `http:` or `mailto:` |
 | `open_app_settings` | none | nothing: the app's page in the system's settings |
 | `read_calendar` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"`; the events of the next 14 days go to the core and stay in memory |
+| `light_clock` | `on: boolean` | nothing: the clock and the icons at the top drawn light, over a page that is dark there |
+| `hide_in_switcher` | `on: boolean` | nothing: what is on screen is left out of the list of open apps |
+| `share_attached_file` | `id: number` | nothing: the share sheet on an attached file |
+| `save_attached_file` | `id: number` | Android: `boolean`, `false` when the user changed their mind |
+| `keep_screen_on` | `on: boolean` | nothing: the screen stays on, during a first exchange shown |
+| `local_network` | `ask: boolean` (true only as the user links a computer) | `"granted" \| "denied" \| "unknown"`: Android 17 asks, and refused once is `denied`; an iPhone asks by itself at the first connection and never says the answer |
+| `start_scan` | none | iPhone: `"granted" \| "denied" \| "unknown"`; the camera shows behind the page, and each QR code seen is sent as the event `phone://code` (its text) |
+| `stop_scan` | none | nothing |
+| `read_code` | `width: number, pixels: string` (grey levels, base64) | Android: the text of the QR code in a picture of the camera, or `null` |
 | `leave_app` | none | nothing: Android's back button with nothing left to go back to |
+
+### Sync on a phone
+
+The sync of [§10](#10-sync-between-the-users-devices), with what a phone changes. Everything goes directly from
+one device to the other: there is no server of Khairan's, and no account.
+
+- **Linking**: `device_sync_join` with the code read by the camera or pasted. No address scheme is registered:
+  a `khairan://` link opened elsewhere does nothing. A code links the phone to the devices of the one that
+  shows it, and leaves those it had.
+- **Asleep**: when the app leaves the screen, it says what was just written in the seconds the system gives,
+  then closes its connections and stops listening. Back on the screen it exchanges at once. A phone that
+  sleeps is out of reach for the others, never an error.
+- **First exchange**: cut by a lock, another app or the network, it goes on from the last page received. The
+  core then counts what is left; the page keeps the count it had.
+- **Identity**: the app gives the core the phone's name and an id of this installation that no backup and no
+  move to another phone takes.
+- **Addresses given to the others**: the Wi-Fi's, Tailscale's, and those of a connection the phone shares;
+  never the mobile network's.
+- **Out of reach** is said once a device asked did not answer, without waiting for the core to change its `state`.
+- The online space (`device_sync_spaces`, `device_sync_set_space`) is not offered on a phone.
 
 The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), with
 the rules of the desktop app. The native side tells the page that the text size changed while it is open
