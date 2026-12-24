@@ -8,10 +8,11 @@
   import { i18n, locale, t, tn } from '../../lib/i18n.svelte';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../../lib/memos';
   import { MemoReads } from '../../lib/memoReads';
-  import { buildDay, msUntilMidnight, sameLocalDay } from '../../lib/today';
+  import { buildDay, sameLocalDay } from '../../lib/today';
   import type { Action, Meeting, MeetingSummary, MemosChanged, MemoSummary, UpcomingEvent } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import { onActions, ticked } from '../actionChanges';
+  import { readClock, thisMoment, today } from '../clock.svelte';
   import ActionLine from '../components/ActionLine.svelte';
   import FirstSteps from '../components/FirstSteps.svelte';
   import Ico from '../components/Ico.svelte';
@@ -27,7 +28,7 @@
   const ACTIONS = 5;
   const DAY_MEMOS = 200;
 
-  let now = $state(new Date());
+  const now = $derived(thisMoment());
   let meetings = $state.raw<MeetingSummary[]>([]);
   let planned = $state.raw<Meeting[]>([]);
   let events = $state.raw<UpcomingEvent[]>([]);
@@ -46,7 +47,7 @@
   let seq = 0;
   async function loadMeetings() {
     const my = ++seq;
-    now = new Date();
+    const now = readClock();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const [held, coming, open] = await Promise.allSettled([api.listMeetings({ from: isoDate(yesterday), planned: false }), api.upcoming(1), api.listActions({ status: 'open' })]);
     if (my !== seq) return;
@@ -61,7 +62,7 @@
   let memoSeq = 0;
   async function loadMemos() {
     const my = ++memoSeq;
-    now = new Date();
+    const now = readClock();
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const page = await reads.read(api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }), { keep: (m) => sameLocalDay(m.created_at, now), limit: DAY_MEMOS });
     if (my === memoSeq) memos = page.memos;
@@ -84,7 +85,7 @@
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
     // A note just written is behind us, not after the « now » line until its next move.
-    now = new Date();
+    const now = readClock();
     const next = applyMemoChange(memos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: memos.length < DAY_MEMOS });
     if (next) memos = next;
     if (next && ev.change !== 'deleted' && ev.memo) {
@@ -97,15 +98,6 @@
 
   onMount(() => {
     void load();
-    let midnight: ReturnType<typeof setTimeout>;
-    const arm = () => {
-      midnight = setTimeout(() => {
-        void load();
-        arm();
-      }, msUntilMidnight(new Date()) + 50);
-    };
-    arm();
-    const minute = setInterval(() => (now = new Date()), 30_000);
     const shown = () => document.visibilityState === 'visible' && void load();
     document.addEventListener('visibilitychange', shown);
     const offs = [
@@ -120,11 +112,16 @@
     ];
     return () => {
       for (const off of offs) off();
-      clearTimeout(midnight);
-      clearInterval(minute);
       clearTimeout(soon);
       document.removeEventListener('visibilitychange', shown);
     };
+  });
+  // Another day: read again.
+  let read = today();
+  $effect(() => {
+    if (today() === read) return;
+    read = today();
+    untrack(() => void load());
   });
   // The calendar arrives after the core has started: its events are read again then.
   $effect(() => {

@@ -1,11 +1,11 @@
 <script lang="ts">
   // A meeting to come, planned in Khairan or read in the calendar: recorded here when it takes place
   // around the phone, listened to on the computer when it is a call.
-  import { time, upcomingDay } from '../../lib/format';
+  import { time } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import type { Meeting, UpcomingEvent } from '../../lib/types';
   import { callAppName, callName } from '../calls';
-  import { dayName } from '../days';
+  import { comingDay, dayName } from '../days';
   import { line } from '../gestures';
   import { meetingTitle } from '../meetingActions';
   import { push } from '../nav.svelte';
@@ -21,7 +21,7 @@
 </script>
 
 {#snippet what()}
-  {#if !allDay}<time datetime={at}>{#if !today}<span class="d">{upcomingDay(at)}</span>{/if}{time(at)}</time>{/if}
+  {#if !allDay}<time datetime={at}>{#if !today}<span class="d">{comingDay(at)}</span>{/if}{time(at)}</time>{/if}
   <span><b>{title}</b><small><Ico name={call ? 'laptop' : 'calendar'} size={16} /><span>{allDay ? t('Toute la journée') : where}</span></small></span>
 {/snippet}
 

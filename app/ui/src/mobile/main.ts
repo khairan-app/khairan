@@ -3,12 +3,14 @@ import { isTauri } from '../lib/api';
 import { applyRememberedTheme } from '../lib/themes';
 import '../app.css';
 import './mobile.css';
+import { startClock } from './clock.svelte';
 import { startSystem } from './system.svelte';
 import Mobile from './Mobile.svelte';
 
 // The colour theme last saved on this phone, before the settings arrive.
 applyRememberedTheme();
 startSystem();
+startClock();
 
 if (isTauri) {
   // The errors of the page go to the app's log, as on a computer.

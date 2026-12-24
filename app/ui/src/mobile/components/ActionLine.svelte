@@ -9,6 +9,7 @@
   import type { Action } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import { announceActions } from '../actionChanges';
+  import { today } from '../clock.svelte';
   import { dueWord } from '../due';
   import { line } from '../gestures';
   import { sheets } from '../sheets.svelte';
@@ -29,7 +30,7 @@
   } = $props();
   // Shown at once, and kept in place struck through until the list is read again.
   let done = $derived(action.status === 'done');
-  const late = $derived(!done && isOverdue(action));
+  const late = $derived(!done && isOverdue(action, today()));
   const who = $derived(ownerName(action));
 
   async function tick() {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { drag, openPhone, sheet, shown, tab } from './phone';
+import { call, drag, openPhone, sheet, shown, tab } from './phone';
 
 test('each tab keeps its place, and its pages, while another is shown', async ({ page }) => {
   await openPhone(page);
@@ -114,4 +114,30 @@ test('an empty phone says where to start, and its lists say what they are for', 
   await tab(page, 'notes').tap();
   await shown(page).getByRole('button', { name: 'Écrire une note' }).tap();
   await expect(shown(page).getByLabel('Titre de la note')).toBeVisible();
+});
+
+test('the words of the lists follow the day, past midnight and when the app comes back', async ({ page }) => {
+  await openPhone(page, { at: '2026-11-26T23:58:00+01:00' });
+  const [action] = await call<{ id: number }[]>(page, 'list_actions', { filter: { status: 'open' } });
+  await call(page, 'update_action', { id: action.id, due: '2026-11-27' });
+  await call(page, 'create_memo', { title: 'Affiche', body: 'Rouge' });
+  await tab(page, 'actions').tap();
+  const line = shown(page).locator('.act', { has: page.locator(`[data-action="${action.id}"]`) });
+  await expect(line).toContainText('demain');
+  await tab(page, 'notes').tap();
+  await expect(shown(page).locator('h2').filter({ hasText: 'Aujourd’hui' })).toHaveCount(1);
+  await tab(page, 'today').tap();
+  await expect(shown(page).locator('.date')).toHaveText('Jeudi 26 novembre');
+  await page.clock.runFor(3 * 60_000);
+  await expect(shown(page).locator('.date')).toHaveText('Vendredi 27 novembre');
+  await tab(page, 'actions').tap();
+  await expect(line).toContainText('aujourd’hui');
+  await tab(page, 'notes').tap();
+  await expect(shown(page).locator('h2').filter({ hasText: 'Aujourd’hui' })).toHaveCount(0);
+  await expect(shown(page).locator('h2').filter({ hasText: 'Hier' })).toHaveCount(1);
+  // The phone slept: no timer ran, and the page is shown again two days later.
+  await page.clock.setSystemTime(new Date('2026-11-29T09:00:00+01:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await tab(page, 'actions').tap();
+  await expect(line.locator('em')).toHaveText('vendredi');
 });

@@ -2,7 +2,7 @@
   // The search: in the meetings, the notes and the actions of this phone.
   import { onMount, untrack } from 'svelte';
   import { api } from '../../lib/api';
-  import { highlight, relDay } from '../../lib/format';
+  import { highlight } from '../../lib/format';
   import { hitPath, SEARCH_LIMIT, searchCapped } from '../../lib/group';
   import { i18n, t, tn } from '../../lib/i18n.svelte';
   import { navigate } from '../../lib/router.svelte';
@@ -12,6 +12,7 @@
   import ActionLine from '../components/ActionLine.svelte';
   import Empty from '../components/Empty.svelte';
   import Ico from '../components/Ico.svelte';
+  import { nearDay } from '../days';
   import { back, type Entry, type Page } from '../nav.svelte';
   import { actionsWith, resultsOf, type Result } from '../results';
 
@@ -82,7 +83,7 @@
     {#each list as r (r.key)}
       <li class="ln">
         <button type="button" data-slide onclick={() => open(r)}>
-          <span class="it"><b>{@html highlight(r.title, asked)}</b><time datetime={r.at}>{relDay(r.at)}</time><p class="wide">{@html highlight(r.text, asked)}</p></span>
+          <span class="it"><b>{@html highlight(r.title, asked)}</b><time datetime={r.at}>{nearDay(r.at)}</time><p class="wide">{@html highlight(r.text, asked)}</p></span>
         </button>
       </li>
     {/each}
