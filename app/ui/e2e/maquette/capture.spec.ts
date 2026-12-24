@@ -17,7 +17,6 @@ async function open(page: Page, query = '') {
   if (await page.evaluate(() => navigator.language === 'en-US')) {
     await page.goto('/#/settings?section=profile');
     await page.getByLabel('Langue').selectOption('en');
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   }
   await page.goto(`/capture.html${query}`);
