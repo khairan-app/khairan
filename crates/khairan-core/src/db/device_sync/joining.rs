@@ -23,7 +23,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 /// The path that says a project is archived.
-const ARCHIVED: &str = "archived";
+pub(super) const ARCHIVED: &str = "archived";
 
 /// Whether nothing in the tables says when the value at `path` was given.
 fn is_undated(kind: Kind, path: &str) -> bool {

@@ -142,6 +142,9 @@ impl std::ops::Deref for Device {
     }
 }
 
+/// What [`Device::all`] adds to the path of a value that waits.
+pub(crate) const NOT_HERE: &str = " is not written here";
+
 impl Device {
     /// `db`, whose sync is turned on as the device number `n`: the first of its group, or one that joins
     /// it.
@@ -223,8 +226,10 @@ impl Device {
         let named = |c: &rusqlite::Connection| {
             let mut all = BTreeMap::new();
             for k in objects::select(c, "here = 1 AND state <> '{}'", []).unwrap() {
-                let values = snapshot::read(c, k.here_as().unwrap(), &k)?.unwrap().values;
-                all.extend(values.into_iter().map(|(path, v)| (format!("{} {} {path}", k.kind.as_str(), k.uid), v)));
+                for (path, value) in snapshot::read(c, k.here_as().unwrap(), &k)?.unwrap().values {
+                    let told = k.state.f.get(&path).map(|f| as_told(c, &value, &f.h)).transpose()?.flatten();
+                    all.insert(format!("{} {} {path}", k.kind.as_str(), k.uid), told.unwrap_or(value));
+                }
             }
             Ok(all)
         };
@@ -239,13 +244,23 @@ impl Device {
             let id = k.local_id.clone().unwrap();
             let mut here = self.with(|c| snapshot::read(c, &id, &k)).unwrap().unwrap().values;
             for (path, f) in &k.state.f {
+                if f.l.is_some() && !f.x && path != super::projects::KEEP_DAYS {
+                    all.insert(format!("{} {} {path}{NOT_HERE}", k.kind.as_str(), k.uid), Value::Bool(true));
+                }
                 let value = if f.l.is_some() { f.v.clone() } else { here.remove(path) };
                 if let Some(value) = value.filter(|_| !f.x && !f.p) {
+                    let told = self.with(|c| as_told(c, &value, &f.h)).unwrap();
+                    let value = told.unwrap_or(value);
                     all.insert(format!("{} {} {path}", k.kind.as_str(), k.uid), value);
                 }
             }
         }
         all
+    }
+
+    /// The paths of the values this device knows and its tables do not hold: they wait for something.
+    pub(crate) fn waiting(&self) -> Vec<String> {
+        self.all().keys().filter_map(|path| path.strip_suffix(NOT_HERE)).map(String::from).collect()
     }
 
     /// How far its numbering goes.
@@ -343,6 +358,45 @@ impl Remote for Asking<'_> {
 pub(crate) const TABLES: [(Kind, &str); 4] =
     [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos"), (Kind::Meeting, "meetings")];
 
+/// What is known of the row `id`, by the name it has everywhere.
+fn known_as(c: &rusqlite::Connection, kind: Kind, id: &str) -> rusqlite::Result<Known> {
+    let uid = ids::uid_of(c, kind, id)?.unwrap();
+    Ok(objects::by_uid(c, kind, &uid).unwrap().unwrap_or_else(|| Known::new(kind, uid)))
+}
+
+/// Whether some of the same thing had come, not all of it: the two meet at the end of the next exchange.
+fn is_unmet(known: &Known) -> bool {
+    !known.here && !known.state.is_blank() && !known.state.is_dead()
+}
+
+/// What `d` holds, and had received some of, when the two have not met.
+pub(crate) fn unmet(d: &Db) -> Vec<String> {
+    let look = |c: &rusqlite::Connection| {
+        let mut out = Vec::new();
+        for (kind, table) in TABLES {
+            let mut st = c.prepare(&format!("SELECT CAST(id AS TEXT) FROM {table}"))?;
+            for id in st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()? {
+                out.extend(is_unmet(&known_as(c, kind, &id)?).then(|| format!("{} {id}", kind.as_str())));
+            }
+        }
+        Ok(out)
+    };
+    d.with(look).unwrap()
+}
+
+/// `value`, that a text reads as here, as the group knows it by `told`: a meeting that was deleted elsewhere and stays here
+/// alone goes by another name, that a text which links to it gives when it is next told.
+fn as_told(c: &rusqlite::Connection, value: &Value, told: &Digest) -> rusqlite::Result<Option<Value>> {
+    let mut names = c.prepare(
+        "SELECT n.uid, o.uid FROM sync_objects n JOIN sync_objects o ON o.local_id = n.local_id AND o.id < n.id \
+         WHERE n.kind='meeting' AND n.here=1 AND o.kind='meeting' AND o.here=0",
+    )?;
+    let names = names.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    let text = names.iter().fold(value.to_string(), |text, (now, then)| text.replace(now, then));
+    let value = serde_json::from_str(&text).unwrap();
+    Ok((Digest::of(&value) == *told).then_some(value))
+}
+
 /// What the tables of `d` hold and the sync does not know, once everything was taken in.
 pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
     let look = |c: &rusqlite::Connection| {
@@ -354,8 +408,10 @@ pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
                     continue;
                 }
                 let name = format!("{} {id}", kind.as_str());
-                let known = objects::by_local(c, kind, &id).unwrap();
-                let known = known.map_or_else(|| Ok(Known::new(kind, ids::uid_of(c, kind, &id)?.unwrap())), Ok::<_, rusqlite::Error>)?;
+                let known = known_as(c, kind, &id)?;
+                if is_unmet(&known) {
+                    continue;
+                }
                 let now = snapshot::read(c, &id, &known)?.unwrap();
                 if known.state.is_blank() {
                     out.extend(now.worth.then(|| format!("{name}: never told")));
@@ -366,12 +422,16 @@ pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
                 if waits || known.state.is_dead() {
                     continue;
                 }
+                let values = now.values.clone();
+                let is_told = |path: &String, told: &Digest| {
+                    values.get(path).map_or(Ok(false), |value| Ok::<_, rusqlite::Error>(as_told(c, value, told)?.is_some()))
+                };
                 let (now, known) = (now.reading(), known.state.f);
                 for path in now.values.keys().chain(known.keys()).collect::<BTreeSet<_>>() {
                     let f = known.get(path);
                     let here = now.values.get(path).cloned().unwrap_or_else(Digest::none);
                     let told = f.map_or_else(Digest::none, |f| f.l.clone().unwrap_or_else(|| f.h.clone()));
-                    if here != told && !now.apart.contains(path) && f.is_none_or(|f| !f.x) {
+                    if here != told && !now.apart.contains(path) && f.is_none_or(|f| !f.x) && !is_told(path, &told)? {
                         out.push(format!("{name} {path}"));
                     }
                 }

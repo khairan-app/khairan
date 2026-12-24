@@ -1,7 +1,7 @@
 //! What was written here, taken in: the objects [`super::tracking`] marked are read, and what differs
 //! from what is known of them was given now, by this device.
 
-use super::derived::end_of;
+use super::derived::following;
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
 use super::{folders, ids, meetings};
@@ -9,8 +9,7 @@ use crate::db::Db;
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::Kind;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, Row};
-use std::collections::HashMap;
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use std::time::{Duration, Instant};
 
 /// The kinds in the order they are read: an object comes after those it may be in.
@@ -65,6 +64,22 @@ impl Db {
                 }
             }
         })
+    }
+
+    /// What was just imported from a file is read at once, as old as the file ([`Snapshot::of_the_file`]): read with
+    /// what the user changes in it, that would be as old.
+    pub(in crate::db) fn read_what_was_imported(&self, project: Option<i64>, meetings: &[&str]) {
+        let project = project.map(|id| (Kind::Project, id.to_string()));
+        for (kind, id) in project.into_iter().chain(meetings.iter().map(|id| (Kind::Meeting, id.to_string()))) {
+            let read = self.with_sync(|t, counters| {
+                // See [`written`].
+                if counters.mode.is_first_reading() { Ok(()) } else { note(t, counters, kind, &id) }
+            });
+            if let Err(e) = read {
+                // It is here all the same, and read later.
+                tracing::error!("sync: what was imported could not be read: {e:#}");
+            }
+        }
     }
 }
 
@@ -134,22 +149,16 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
     if took_back || left {
         counters.took_back();
     }
-    let (mut stamp, over) = (None, known.state.latest_clock());
+    let (mut stamp, over, is_new) = (None, known.state.latest_clock(), known.state.is_unread());
     let of_the_text = |path: &str, s: Stamp| if kind.is_text(path) { s.of_text(&read.of(path)) } else { s };
-    let was: HashMap<String, Stamp> = match since {
-        Since::With(_) => known.state.f.iter().map(|(path, f)| (path.clone(), f.s)).collect(),
-        Since::Written(_) | Since::Before | Since::Always => HashMap::new(),
-    };
-    let news = known.state.notice(kind, &read, |path| match since {
-        // As old as that is. Later, it would undo what was given there since, or bring back a meeting deleted since.
-        Since::With(at) if !kind.is_text(path) => match was.get(path) {
-            // What is there instead depends on what was, which may not be the same on every device.
-            Some(s) if now.values.contains_key(path) => s.follow(),
-            Some(s) => end_of(*s, counters, Some(at)),
-            None => at.follow(),
-        },
+    let news = known.state.notice(kind, &read, |path, was| match since {
+        Since::With(at) if !kind.is_text(path) => following(at, was, counters),
         Since::With(_) => *stamp.get_or_insert_with(|| counters.stamp()),
-        Since::Written(at) => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
+        // The same file may be imported on another computer, and what it says be changed there meanwhile.
+        Since::Written(at) => match now.of_the_file(path).filter(|_| is_new) {
+            Some(s) => of_the_text(path, s),
+            None => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
+        },
         Since::Before => of_the_text(path, now.before(path)),
         Since::Always => of_the_text(path, Stamp::before(0, 0)),
     });
@@ -193,13 +202,54 @@ pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &
     if !known.here && !known.state.is_blank() && !known.state.is_dead() {
         return Ok(());
     }
-    let since = match known.state.is_unread() {
-        true if mark.before => Since::Before,
-        true => Since::Written(mark.at),
-        false => mark.since(),
-    };
+    let since = if known.state.is_unread() { mark.untold_since() } else { mark.since() };
     let news = take_in(counters, &mut known, id, &now, since);
     known.save(t, counters, news)
+}
+
+/// The database that `c` opened is an older copy of itself: what had just been written in it is read at once. Read with
+/// what is written from now on, all of it would be as new, and take the place of what the other devices wrote since.
+pub(super) fn read_an_older_copy(c: &Connection) -> Result<()> {
+    // Another process may be writing.
+    let t = Transaction::new_unchecked(c, TransactionBehavior::Immediate)?;
+    let Some(mut counters) = Counters::load(&t)? else { return Ok(()) };
+    if counters.mode.is_first_reading() {
+        // See [`written`].
+        return Ok(());
+    }
+    for kind in ORDER {
+        let marked = t
+            .prepare("SELECT id FROM sync_dirty WHERE kind=?1 AND before=0")?
+            .query_map([kind.as_str()], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        for id in marked {
+            if kind == Kind::Meeting && meetings::is_busy(&t, &id)? {
+                note(&t, &mut counters, kind, &id)?;
+            } else {
+                capture(&t, &mut counters, kind, &id)?;
+            }
+        }
+    }
+    counters.save(&t)?;
+    Ok(t.commit()?)
+}
+
+/// Remembers what the object `id` holds, when it was never read: it is told the next time it is read, with what is
+/// written in it until then, and only that is of then.
+fn note(t: &Connection, counters: &mut Counters, kind: Kind, id: &str) -> Result<()> {
+    let Some(uid) = ids::uid_of(t, kind, id)? else { return Ok(()) };
+    let mut known = objects::by_uid(t, kind, &uid)?.unwrap_or_else(|| Known::new(kind, uid));
+    if !known.state.is_unread() {
+        return Ok(());
+    }
+    let (Some(mark), Some(now)) = (mark_of(t, kind, id)?, written_here(t, id, &known)?) else { return Ok(()) };
+    if !now.worth {
+        // Confidential, for one: nobody hears that there is such a thing.
+        return Ok(());
+    }
+    take_in(counters, &mut known, id, &now, mark.untold_since());
+    known.state.r = true;
+    known.save(t, counters, false)
 }
 
 /// What [`super::tracking`] noted of an object written here.
@@ -225,6 +275,18 @@ impl Mark {
     pub(super) fn since(self) -> Since {
         self.follows.map_or(Since::Written(self.at), Since::With)
     }
+
+    /// Since when one that was not holds what it does.
+    fn untold_since(self) -> Since {
+        if self.before { Since::Before } else { Since::Written(self.at) }
+    }
+}
+
+/// What was noted of the object `id`, written since it was last read.
+fn mark_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<Mark>> {
+    t.prepare_cached("SELECT before, at, made > 0, follows FROM sync_dirty WHERE kind=?1 AND id=?2")?
+        .query_row([kind.as_str(), id], Mark::of)
+        .optional()
 }
 
 /// The object `id` is read: only what is written from now on counts. What was noted, when it had been written.

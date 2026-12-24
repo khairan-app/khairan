@@ -3,10 +3,14 @@
 
 use super::objects;
 use super::testing::*;
-use crate::db::shares::local_text;
+use crate::db::shares::{ImportedMeeting, local_text};
 use crate::db::{Db, NewChapter, NewNote, NewSegment, NewSummary};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
 use crate::device_sync::state::Kind;
-use crate::model::{Meeting, NewAction};
+use crate::device_sync::wire::Want;
+use crate::model::{CorrelationMode, Meeting, NewAction};
+use crate::share::{FORMAT, ImportOptions, ImportOutcome, KIND_MEETING};
+use serde_json::{Value, from_value, json};
 use std::time::Duration;
 
 /// When the meetings of the tests start and end.
@@ -38,6 +42,23 @@ pub(crate) fn meeting(db: &Db, title: &str, said: &[&str]) -> String {
         say(db, &id, text);
     }
     id
+}
+
+/// Imports the file of `meeting` that a colleague wrote at `exported`.
+pub(super) fn import_file(db: &Db, exported: &str, meeting: &Value, options: &ImportOptions) -> anyhow::Result<ImportOutcome> {
+    let manifest = json!({
+        "format": FORMAT, "version": 1, "kind": KIND_MEETING, "exported_at": exported, "sender": "Inès", "transcript": true,
+        "meetings": [meeting["share_id"]],
+    });
+    let imported = ImportedMeeting {
+        manifest: &from_value(manifest)?,
+        meeting: &from_value(meeting.clone())?,
+        options,
+        confidential: options.confidential,
+        fallback_title: "Réunion importée",
+        correlation: CorrelationMode::default(),
+    };
+    Ok(db.import_shared_meeting(&imported)?.0)
 }
 
 /// One more sentence of the meeting `id`: its row.
@@ -185,6 +206,20 @@ impl Device {
     /// The name of the meeting `id` on every device.
     pub(super) fn name(&self, id: &str) -> String {
         self.uid(Kind::Meeting, id)
+    }
+
+    /// Reads from `other` the objects that are `wanted`: the rest is in its next answer.
+    pub(super) fn take(&self, other: &Device, wanted: impl Fn(&Want) -> bool) {
+        let page = other.engine.changes(self.id, None, PAGE_OBJECTS).unwrap();
+        let wants: Vec<_> = self.engine.missing(&page).unwrap().into_iter().filter(wanted).collect();
+        self.engine.apply(&other.engine.values(&wants, ANSWER_BYTES).unwrap()).unwrap();
+        later();
+    }
+
+    /// The same, as if there was nothing else.
+    pub(super) fn read_only(&self, other: &Device, wanted: impl Fn(&Want) -> bool) {
+        self.take(other, wanted);
+        self.engine.finish().unwrap();
     }
 
     /// The meeting that is `id` on `other`, `None` when it is not here.

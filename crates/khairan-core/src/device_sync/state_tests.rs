@@ -262,6 +262,43 @@ fn a_change_the_deletion_had_not_seen_brings_the_object_back() {
 }
 
 #[test]
+fn what_went_with_the_object_does_not_take_the_place_of_what_brings_it_back() {
+    let (first, unseen, later) = (at(5, 1), at(6, 3), at(8, 1));
+    let written = |s, v| object(None, [("title", value(first, json!("Cygne"))), (BODY, text(s, v, &[first, s]))]);
+    let header = |s: &ObjectState| s.header(Kind::Note, "u", |_| true);
+    // Whoever deleted it had written the later text, and had not seen the other.
+    let deleted_one = absorbing(&[&written(later, "by who deleted it")]);
+    let mut gone = deleted_one.clone();
+    gone.bury(at(9, 1));
+
+    let mut back = absorbing(&[&written(unseen, "never seen")]);
+    back.absorb(&grave(&gone));
+    assert!(!back.is_dead());
+    // A device that has not heard of the deletion still has the other text.
+    assert_eq!(back.wants(&header(&deleted_one)), None);
+    let was = header(&back);
+    let done = back.absorb(&written(later, "by who deleted it"));
+    assert!(!done.changed && done.taken.is_empty() && done.lost.iter().all(|lost| lost.deleted), "{done:?}");
+    assert_eq!(header(&back), was);
+
+    // It takes the one that brings the object back, though it is earlier.
+    let mut other = deleted_one;
+    let want = other.wants(&header(&back)).unwrap();
+    assert_eq!((want.all, want.p), (false, vec![BODY.to_string()]));
+    let done = other.absorb(&object(back.d.clone(), [(BODY, text(unseen, "never seen", &[first, unseen]))]));
+    assert_eq!(
+        (done.taken, done.lost),
+        (vec![BODY.to_string()], vec![Lost { deleted: true, ..lost_body(Side::Mine, Why::Conflict).remove(0) }])
+    );
+    assert_eq!((other.is_dead(), header(&other)), (false, was));
+
+    // So does one where the other text waits for the end of a meeting.
+    let mut busy = ObjectState::default();
+    busy.put_off(&written(later, "by who deleted it"), false);
+    assert!(busy.wants(&header(&back)).unwrap().p.contains(&BODY.to_string()));
+}
+
+#[test]
 fn who_threw_an_object_away_does_not_miss_it() {
     let mut kept = ObjectState::default();
     give(&mut kept, "created", json!("2026-03-01"), at(5, 1));
@@ -475,11 +512,11 @@ fn reading(values: &[(&str, Value)]) -> Reading {
 fn what_the_tables_hold_is_a_change_when_it_is_neither_the_value_nor_what_stands_for_it() {
     let mut mine = ObjectState::default();
     let first = reading(&[("title", json!("Cygne")), (BODY, json!("text"))]);
-    assert!(mine.notice(Kind::Note, &first, |_| at(5, 1)));
-    assert!(!mine.notice(Kind::Note, &first, |_| at(6, 1)));
+    assert!(mine.notice(Kind::Note, &first, |_, _| at(5, 1)));
+    assert!(!mine.notice(Kind::Note, &first, |_, _| at(6, 1)));
     assert_eq!(mine.f["title"].s, at(5, 1));
     // A title taken away, a tag given.
-    assert!(mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("tags/x", json!("x"))]), |_| at(7, 1)));
+    assert!(mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("tags/x", json!("x"))]), |_, _| at(7, 1)));
     assert!(mine.f["title"].h.is_none());
     assert_eq!([mine.f["title"].s, mine.f["tags/x"].s, mine.f[BODY].s], [at(7, 1), at(7, 1), at(5, 1)]);
 
@@ -487,12 +524,14 @@ fn what_the_tables_hold_is_a_change_when_it_is_neither_the_value_nor_what_stands
     mine.absorb(&object(None, [("title", value(at(8, 2), json!("Hublot")))]));
     let shown = reading(&[("title", json!("Hublot (2)")), (BODY, json!("text")), ("tags/x", json!("x"))]);
     assert!(!mine.settle(&shown, |path| (path == "title").then(|| json!("Hublot"))));
-    assert!(mine.is_pending() && !mine.notice(Kind::Note, &shown, |_| at(9, 1)));
+    assert!(mine.is_pending() && !mine.notice(Kind::Note, &shown, |_, _| at(9, 1)));
     assert_eq!((&mine.f["title"].h, &mine.f["title"].v), (&Digest::of(&json!("Hublot")), &Some(json!("Hublot"))));
     let free = reading(&[("title", json!("Hublot")), (BODY, json!("text")), ("tags/x", json!("x"))]);
-    assert!(!mine.notice(Kind::Note, &free, |_| at(9, 1)) && !mine.is_pending());
+    assert!(!mine.notice(Kind::Note, &free, |_, _| at(9, 1)) && !mine.is_pending());
     assert!(
-        mine.notice(Kind::Note, &reading(&[("title", json!("Brindille")), (BODY, json!("text")), ("tags/x", json!("x"))]), |_| at(10, 1))
+        mine.notice(Kind::Note, &reading(&[("title", json!("Brindille")), (BODY, json!("text")), ("tags/x", json!("x"))]), |_, _| at(
+            10, 1
+        ))
     );
     assert_eq!((mine.f["title"].s, mine.is_pending()), (at(10, 1), false));
 
@@ -504,14 +543,14 @@ fn what_the_tables_hold_is_a_change_when_it_is_neither_the_value_nor_what_stands
 fn what_may_not_leave_is_never_told_and_its_absence_is_no_deletion() {
     let mut mine = ObjectState::default();
     let apart = |paths: &[&str]| Reading { apart: paths.iter().map(|p| (*p).to_string()).collect(), ..reading(&[(BODY, json!("text"))]) };
-    mine.notice(Kind::Note, &apart(&["files/a"]), |_| at(5, 1));
+    mine.notice(Kind::Note, &apart(&["files/a"]), |_, _| at(5, 1));
     assert!(!mine.f.contains_key("files/a"));
     // Told once, then withheld: kept apart, not taken away from the others.
-    mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("files/a", json!({"name": "a"}))]), |_| at(6, 1));
-    assert!(!mine.notice(Kind::Note, &apart(&["files/a"]), |_| at(7, 1)));
+    mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("files/a", json!({"name": "a"}))]), |_, _| at(6, 1));
+    assert!(!mine.notice(Kind::Note, &apart(&["files/a"]), |_, _| at(7, 1)));
     assert!(mine.f["files/a"].x && !mine.f["files/a"].h.is_none());
     assert!(!mine.header(Kind::Note, "u", |_| true).f.contains_key("files/a"));
-    assert!(mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("files/a", json!({"name": "a"}))]), |_| at(8, 1)));
+    assert!(mine.notice(Kind::Note, &reading(&[(BODY, json!("text")), ("files/a", json!({"name": "a"}))]), |_, _| at(8, 1)));
     assert_eq!((mine.f["files/a"].x, mine.f["files/a"].s), (false, at(6, 1)));
 }
 
@@ -520,12 +559,12 @@ fn what_a_lock_held_back_is_told_again_once_it_is_off() {
     let mut mine = ObjectState::default();
     let open = reading(&[("name", json!("Ateliers"))]);
     let locked = Reading { locked: true, ..open.clone() };
-    assert!(mine.notice(Kind::Folder, &open, |_| at(5, 1)));
+    assert!(mine.notice(Kind::Folder, &open, |_, _| at(5, 1)));
     // Nothing of it changed: another device that read this one meanwhile was told nothing of it.
-    assert!(!mine.notice(Kind::Folder, &locked, |_| at(6, 1)));
-    assert!(!mine.notice(Kind::Folder, &locked, |_| at(7, 1)));
-    assert!(mine.notice(Kind::Folder, &open, |_| at(8, 1)));
-    assert!(!mine.notice(Kind::Folder, &open, |_| at(9, 1)));
+    assert!(!mine.notice(Kind::Folder, &locked, |_, _| at(6, 1)));
+    assert!(!mine.notice(Kind::Folder, &locked, |_, _| at(7, 1)));
+    assert!(mine.notice(Kind::Folder, &open, |_, _| at(8, 1)));
+    assert!(!mine.notice(Kind::Folder, &open, |_, _| at(9, 1)));
     assert_eq!(mine.f["name"].s, at(5, 1));
 }
 
@@ -534,7 +573,7 @@ fn a_value_held_is_the_groups_while_the_tables_keep_theirs() {
     let mut mine = ObjectState::default();
     mine.hold("keep_days", at(5, 0), &json!(30), Digest::of(&json!(7)));
     assert_eq!((&mine.f["keep_days"].h, &mine.f["keep_days"].l), (&Digest::of(&json!(30)), &Some(Digest::of(&json!(7)))));
-    assert!(!mine.notice(Kind::Project, &reading(&[("keep_days", json!(7))]), |_| at(6, 1)));
+    assert!(!mine.notice(Kind::Project, &reading(&[("keep_days", json!(7))]), |_, _| at(6, 1)));
     // The same on both sides: nothing to hold.
     mine.hold("keep_days", at(5, 0), &json!(7), Digest::of(&json!(7)));
     assert!(!mine.is_pending());
@@ -597,10 +636,10 @@ fn give_meeting(state: &mut ObjectState, values: &[(&str, Value)], s: Stamp, loc
 #[test]
 fn what_a_lock_deletes_is_told_with_it() {
     let mut mine = ObjectState::default();
-    let all = [(CHAPTERS, json!([1])), ("actions/a/check", json!({"status": "done"})), ("extracts/a", json!({"seqs": [1]}))];
+    let all = [(CHAPTERS, json!([1])), ("actions/a/check", json!({"status": "done"})), ("extracts/a", json!({"title": "Hublot"}))];
     give_meeting(&mut mine, &[&all[..], &[(SUMMARY, json!("s"))]].concat(), at(5, 1), false);
     let locked = Reading { locked: true, ..reading(&[(SECRET, json!(true)), (SUMMARY, json!("rewritten"))]) };
-    assert!(mine.notice(Kind::Meeting, &locked, |_| at(6, 1)));
+    assert!(mine.notice(Kind::Meeting, &locked, |_, _| at(6, 1)));
     let told = mine.header(Kind::Meeting, "u", |_| true).f;
     assert_eq!(told.keys().collect::<Vec<_>>(), ["actions/a/check", CHAPTERS, "extracts/a", SECRET]);
     assert!(mine.has_private(), "the summary written under the lock stays here");
@@ -608,13 +647,13 @@ fn what_a_lock_deletes_is_told_with_it() {
     let locked = Reading { locked: true, ..reading(&[(SECRET, json!(true)), (SUMMARY, json!("s"))]) };
     let mut other = ObjectState::default();
     give_meeting(&mut other, &[(CHAPTERS, json!([1])), (SUMMARY, json!("s"))], at(5, 1), false);
-    other.notice(Kind::Meeting, &locked, |_| at(6, 1));
+    other.notice(Kind::Meeting, &locked, |_, _| at(6, 1));
     assert!(!other.has_private());
     // Nor does the status of a project, which goes with its lock.
     let mut project = ObjectState::default();
     project.set_here(Kind::Project, [(STATUS.to_string(), Digest::of(&json!({"markdown": "ok"})))], at(5, 1), false);
     let locked = Reading { locked: true, ..reading(&[(SECRET, json!(true))]) };
-    assert!(project.notice(Kind::Project, &locked, |_| at(6, 1)) && !project.has_private());
+    assert!(project.notice(Kind::Project, &locked, |_, _| at(6, 1)) && !project.has_private());
 }
 
 #[test]
@@ -654,6 +693,60 @@ fn a_deletion_knows_all_its_device_did_before() {
     assert!(mine.is_dead());
     mine.absorb(&object(None, [("title", value(at(10, 1), json!("Hublot")))]));
     assert!(!mine.is_dead());
+}
+
+/// Someone deleted a meeting for good, without what another device had given of it: some of that brings it back.
+#[test]
+fn nobody_misses_what_the_agent_drew_nor_what_a_lock_deleted() {
+    let (given, only_follows) = (at(6, 2), at(6, 2).follow());
+    for (path, v, s, comes_back) in [
+        (STATUS, json!("x"), given, false),
+        (CHAPTERS, json!("x"), given, false),
+        ("actions/a/check", json!("x"), given, false),
+        ("actions/a/status", json!("x"), given, true),
+        ("actions/a", json!("x"), given, true),
+        ("decisions/a/replaced", json!("x"), given, true),
+        ("extracts/a", json!("x"), given, true),
+        // Its user took it away, not a lock.
+        ("extracts/a", Value::Null, given, true),
+        ("extracts/a", Value::Null, only_follows, false),
+        ("decisions/a/replaced", Value::Null, only_follows, false),
+        ("decisions/a", Value::Null, only_follows, true),
+    ] {
+        let mut there = ObjectState::default();
+        give_meeting(&mut there, &[("title", json!("Point"))], at(4, 1), false);
+        let mut gone = there.clone();
+        gone.bury(at(5, 1));
+        give_meeting(&mut there, &[(path, v.clone())], s, false);
+        assert_eq!(gone.wants(&there.header(Kind::Meeting, "m", |_| true)).is_some(), comes_back, "{path} {v}");
+        assert!(there.absorb(&grave(&gone)).changed);
+        assert_eq!(there.is_dead(), !comes_back, "{path} {v}");
+    }
+}
+
+#[test]
+fn a_deletion_tells_what_went_with_the_object_since() {
+    let mut there = ObjectState::default();
+    give_meeting(&mut there, &[("title", json!("Point"))], at(4, 1), false);
+    let mut gone = there.clone();
+    gone.bury(at(9, 1));
+    give_meeting(&mut there, &[("extracts/a", json!("x"))], at(6, 2), false);
+    // One device still has the passage when it hears of the deletion, the lock deleted it on the other.
+    let mut third = there.clone();
+    assert!(third.absorb(&grave(&gone)).changed && !third.is_dead() && !third.take_along());
+    give_meeting(&mut there, &[("extracts/a", Value::Null)], at(6, 2).follow(), false);
+    // What only this device knows of, or nobody can date, is not told.
+    give_meeting(&mut there, &[(CHAPTERS, json!("x"))], at(7, 2), true);
+    give_meeting(&mut there, &[("app", json!("x"))], Stamp::before(0, 0), false);
+    give_meeting(&mut there, &[("lines/a", json!("x"))], at(8, 2), false);
+    there.f.get_mut("lines/a").unwrap().x = true;
+    assert!(there.absorb(&grave(&gone)).changed && there.is_dead());
+    assert!(there.take_along() && !there.take_along());
+    let more: SeenValues = [("extracts/a".to_string(), SeenValue::Value(at(6, 2).follow()))].into_iter().collect();
+    let mut told = gone.d.clone().unwrap();
+    assert!(told.seen.join(&more));
+    assert_eq!(there.d, Some(told));
+    assert!(third.absorb(&grave(&there)).changed && third.is_dead());
 }
 
 #[test]

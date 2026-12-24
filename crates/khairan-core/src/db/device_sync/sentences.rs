@@ -5,8 +5,8 @@ use super::apply::{LostTranscript, Values};
 use super::objects::{self, Counters, Known};
 use super::snapshot::{Snapshot, instant, line};
 use crate::db::shares::local_text;
-use crate::device_sync::state::{FIXES, Side, TRANSCRIPT};
-use crate::device_sync::transcript::{Fix, Print, Sentence, from_value, to_value, union};
+use crate::device_sync::state::{FIXES, TRANSCRIPT};
+use crate::device_sync::transcript::{Fix, Print, Quoted, Sentence, from_value, to_value, union};
 use crate::device_sync::value::Digest;
 use crate::inbound::device_sync::MAX_WORD_CHARS;
 use crate::share::{MAX_NAME, MAX_SEGMENT_TEXT};
@@ -125,23 +125,23 @@ fn changes(rows: &[Row], known: &Known) -> Changes {
     all
 }
 
-/// Adds to `s` the sentences of the meeting `id`, and the names of its speakers. The numbers of its
-/// sentences, by the ids of their rows.
-pub(super) fn read(t: &Connection, id: &str, known: &Known, s: &mut Snapshot) -> rusqlite::Result<HashMap<i64, i64>> {
+/// Adds to `s` the sentences of the meeting `id`, and the names of its speakers. What names its sentences, by the ids of
+/// their rows.
+pub(super) fn read(t: &Connection, id: &str, known: &Known, s: &mut Snapshot) -> rusqlite::Result<HashMap<i64, Quoted>> {
     let rows = rows(t, id)?;
     for (seq, (fix, of)) in changes(&rows, known) {
         s.set(format!("{FIXES}{seq}"), fix.to_value(of));
     }
     let shown: Vec<Row> = rows.into_iter().filter(|r| !r.hidden).collect();
+    let quoted: HashMap<i64, Quoted> = shown.iter().map(|r| (r.id, r.sentence.quoted())).collect();
     // What is written under a lock is not exchanged.
     if !s.locked {
         let mut told = known.state.m.clone();
-        for r in &shown {
-            told.insert(r.sentence.seq, r.sentence.print());
+        for Quoted { seq, of } in quoted.values() {
+            told.insert(*seq, *of);
         }
         s.told = Some(told);
     }
-    let ids = shown.iter().map(|r| (r.id, r.sentence.seq)).collect();
     s.set(TRANSCRIPT, to_value(&shown.into_iter().map(|r| r.sentence).collect::<Vec<_>>()));
 
     let names = t
@@ -153,13 +153,16 @@ pub(super) fn read(t: &Connection, id: &str, known: &Known, s: &mut Snapshot) ->
             s.set(format!("{SPEAKERS}{label}"), line(name, MAX_NAME));
         }
     }
-    Ok(ids)
+    Ok(quoted)
 }
 
-/// The ids of the sentences of the meeting `id` that are to be seen, by their number.
-pub(super) fn seen(t: &Connection, id: &str) -> rusqlite::Result<HashMap<i64, i64>> {
-    t.prepare_cached("SELECT seq, id FROM segments WHERE meeting_id=?1 AND private=0 AND is_echo=0")?
-        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+/// The ids of the sentences of the meeting `id` that are to be seen, by what names them.
+pub(super) fn seen(t: &Connection, id: &str) -> rusqlite::Result<HashMap<Quoted, i64>> {
+    t.prepare_cached("SELECT id, seq, coalesce(original_text, text) FROM segments WHERE meeting_id=?1 AND private=0 AND is_echo=0")?
+        .query_map([id], |r| {
+            let of = Print::of(&cut(r.get(2)?, MAX_SEGMENT_TEXT));
+            Ok((Quoted { seq: r.get(1)?, of }, r.get(0)?))
+        })?
         .collect()
 }
 
@@ -255,7 +258,6 @@ struct Shown {
 impl Shown {
     /// Its text is `text` from now on, the one it was transcribed with when there is none.
     fn correct(&self, t: &Connection, text: Option<&str>) -> rusqlite::Result<()> {
-        let text = text.filter(|text| *text != self.said);
         if text != self.corrected.as_deref() {
             t.prepare_cached("UPDATE segments SET text=?2, original_text=?3 WHERE id=?1")?.execute(params![
                 self.id,
@@ -323,52 +325,40 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
     }
     all.retain(|s| !withdrawn(s));
 
-    let theirs = others.iter().filter(|other| other.side == Side::Theirs).map(|other| &other.sentences).chain(&received);
-    let theirs: HashSet<Print> = theirs.flatten().map(Sentence::print).collect();
     let places = places(&all, &rows, withdrawn);
 
     // What goes, first: its number may be another's now.
     let used: HashSet<usize> = places.iter().filter_map(|place| place.row()).collect();
     for (_, r) in rows.iter().enumerate().filter(|(i, r)| !r.hidden && !used.contains(i)) {
-        let (seq, of) = (r.sentence.seq, r.sentence.print());
-        let change = change_of(&r.sentence);
-        if change == Some(&Fix::Gone) {
+        if change_of(&r.sentence) == Some(&Fix::Gone) {
             t.prepare_cached("UPDATE segments SET private=1 WHERE id=?1")?.execute([r.id])?;
         } else {
             t.prepare_cached("DELETE FROM segments WHERE id=?1")?.execute([r.id])?;
         }
-        if change.is_some() {
-            known.state.m.insert(seq, of);
-        } else {
-            known.state.m.forget(seq, of);
-        }
     }
-    let mut hidden: HashSet<Print> = rows.iter().filter(|r| r.hidden).map(|r| r.sentence.print()).collect();
+    let hidden: HashSet<Print> = rows.iter().filter(|r| r.hidden).map(|r| r.sentence.print()).collect();
     let mut shown: HashMap<i64, Shown> = HashMap::with_capacity(all.len());
     for (s, place) in all.into_iter().zip(places) {
         let of = s.print();
-        if theirs.contains(&of) {
-            known.state.m.insert(s.seq, of);
-        }
         let (row, corrected) = match place {
             Place::Own(i) if rows[i].hidden => {
-                // The others understood it otherwise, and are to hear of theirs. Its words stay here.
+                // The others see it, perhaps understood otherwise: they are to hear of it. Its words stay here.
                 let r = &rows[i];
                 rewrite(t, r, &s, Some(r.corrected.as_ref().unwrap_or(&r.sentence.text)))?;
-                hidden.insert(of);
+                known.state.m.insert(s.seq, of);
                 continue;
             }
             Place::Own(i) => {
                 let r = &rows[i];
-                if r.sentence.seq != s.seq {
-                    renumbered(known, values, r, s.seq);
+                let former = format!("{FIXES}{}", r.sentence.seq);
+                if let Some(text) = r.corrected.as_ref().filter(|_| r.sentence.seq != s.seq && !values.has(&former)) {
+                    // Its correction is told under its new number, and stays under the former one: the sentence
+                    // may have that one again.
+                    values.insert(former, Fix::Text(text.clone()).to_value(r.sentence.print()));
                 }
                 (r.id, rewrite(t, r, &s, r.corrected.as_deref())?)
             }
-            Place::Numbered(i) => {
-                known.state.m.forget(s.seq, rows[i].sentence.print());
-                (rows[i].id, rewrite(t, &rows[i], &s, None)?)
-            }
+            Place::Numbered(i) => (rows[i].id, rewrite(t, &rows[i], &s, None)?),
             Place::New => (add(t, id, &s)?, None),
         };
         shown.insert(s.seq, Shown { id: row, of, said: s.text, corrected });
@@ -388,20 +378,6 @@ fn add(t: &Connection, id: &str, s: &Sentence) -> rusqlite::Result<i64> {
     )?
     .execute(params![id, s.seq, local_text(&s.ts), seconds(s.start), seconds(s.end), s.channel, s.speaker, s.text])?;
     Ok(t.last_insert_rowid())
-}
-
-/// The sentence of the row `r` has the number `seq` now. Its correction is told there; under its former
-/// number it stays what it was: the sentence may have that one again.
-fn renumbered(known: &mut Known, values: &mut Values, r: &Row, seq: i64) {
-    let (was, of) = (r.sentence.seq, r.sentence.print());
-    if known.state.m.has(was, of) {
-        known.state.m.forget(was, of);
-        known.state.m.insert(seq, of);
-    }
-    let path = format!("{FIXES}{was}");
-    if let Some(text) = r.corrected.as_ref().filter(|_| !values.has(&path)) {
-        values.insert(path, Fix::Text(text.clone()).to_value(of));
-    }
 }
 
 /// Writes the sentence `s` to the row `r`, `corrected` being the text the user gave it, if it is still that

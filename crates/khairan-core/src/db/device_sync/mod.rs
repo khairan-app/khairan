@@ -68,6 +68,8 @@ mod locks_tests;
 #[cfg(test)]
 mod meeting_apply_tests;
 #[cfg(test)]
+mod meeting_import_tests;
+#[cfg(test)]
 mod meeting_lock_tests;
 #[cfg(test)]
 mod meeting_merge_tests;
@@ -151,11 +153,15 @@ pub(crate) struct SyncState {
 /// opened.
 pub(super) fn follow(c: &Connection, path: &Path) -> rusqlite::Result<()> {
     if tracking::is_on(c)? {
-        copies::recognize(c, path)?;
+        let is_older = copies::recognize(c, path)?;
         copies::name_what_was_made(c)?;
         tracking::start(c)?;
         tracking::catch_up(c)?;
         read_again(c)?;
+        if is_older && let Err(e) = capture::read_an_older_copy(c) {
+            // The user has all there is all the same: what was written last is read later.
+            tracing::error!("sync: what an older copy of the database holds could not be read: {e:#}");
+        }
     }
     Ok(())
 }

@@ -4,7 +4,7 @@
 use super::{MAX_WORD_CHARS, chars, instant, line, members, optional};
 use crate::context::MAX_CONTEXT_CHARS;
 use crate::device_sync::state::{CHAPTERS, CONTEXT, SUMMARY, TRANSCRIPT};
-use crate::device_sync::transcript::Print;
+use crate::device_sync::transcript::{Print, Quoted};
 use crate::inbound::links::valid_uid;
 use crate::inbound::url::checked_url;
 use crate::share::{
@@ -41,8 +41,8 @@ pub(super) fn fits(path: &str, v: &Value) -> bool {
         TRANSCRIPT => list(v, MAX_SEGMENTS, sentence),
         SUMMARY => summary(v),
         CHAPTERS => list(v, MAX_CHAPTERS, |v| {
-            members(v, &["seq", "title"])
-                .is_some_and(|m| m.get("seq").is_some_and(number) && m.get("title").is_some_and(|v| line(v, MAX_CHAPTER_TITLE)))
+            members(v, &["seq", "of", "title"])
+                .is_some_and(|m| names_a_sentence(v) && m.get("title").is_some_and(|v| line(v, MAX_CHAPTER_TITLE)))
         }),
         _ => false,
     }
@@ -60,7 +60,7 @@ pub(super) fn part_fits(group: &str, key: &str, v: &Value) -> bool {
         ("actions", None) => valid_uid(key) && action(v, &[]),
         ("actions", Some("status")) => valid_uid(key) && line(v, MAX_WORD_CHARS),
         ("actions", Some("check")) => valid_uid(key) && check(v),
-        ("actions" | "decisions", Some("from")) => valid_uid(key) && list(v, MAX_SEGMENTS, number),
+        ("actions" | "decisions", Some("from")) => valid_uid(key) && list(v, MAX_SEGMENTS, quoted),
         ("removed", None) => valid_uid(key) && action(v, &["removed"]),
         ("decisions", None) => valid_uid(key) && decision(v),
         ("decisions", Some("replaced")) => valid_uid(key) && replaced(v),
@@ -80,6 +80,16 @@ fn uid(v: &Value) -> bool {
 /// The number of a sentence.
 fn number(v: &Value) -> bool {
     v.as_i64().is_some_and(|seq| (1..=i64::from(i32::MAX)).contains(&seq))
+}
+
+/// Whether `v`, which may say more, names a sentence.
+fn names_a_sentence(v: &Value) -> bool {
+    v.get("seq").is_some_and(number) && Quoted::from_value(v).is_some()
+}
+
+/// A sentence that is quoted, `{"seq", "of"}`.
+fn quoted(v: &Value) -> bool {
+    members(v, &["seq", "of"]).is_some() && names_a_sentence(v)
 }
 
 /// A place in the recording, in milliseconds.
@@ -132,13 +142,14 @@ fn notepad_line(v: &Value) -> bool {
 }
 
 fn summary(v: &Value) -> bool {
-    let known = ["markdown", "generated", "provider", "model", "correlated", "edited", "refs"];
+    let known = ["markdown", "generated", "provider", "model", "correlated", "notes", "edited", "refs"];
     members(v, &known).is_some_and(|m| {
         m.get("markdown").and_then(Value::as_str).is_some_and(|s| s.len() <= MAX_SUMMARY_BYTES)
             && optional(m, "generated", instant)
             && optional(m, "provider", |v| line(v, MAX_NAME))
             && optional(m, "model", |v| line(v, MAX_NAME))
             && optional(m, "correlated", Value::is_boolean)
+            && optional(m, "notes", Value::is_boolean)
             && optional(m, "edited", Value::is_boolean)
             && optional(m, "refs", |v| list(v, MAX_REFS, reference))
     })
@@ -183,11 +194,12 @@ fn action(v: &Value, more: &[&str]) -> bool {
 }
 
 fn check(v: &Value) -> bool {
-    members(v, &["status", "evidence", "url", "at"]).is_some_and(|m| {
+    members(v, &["status", "evidence", "url", "at", "notes"]).is_some_and(|m| {
         m.get("status").is_some_and(|v| line(v, MAX_WORD_CHARS))
             && optional(m, "evidence", |v| chars(v, MAX_NOTE))
             && optional(m, "url", link)
             && optional(m, "at", instant)
+            && optional(m, "notes", Value::is_boolean)
     })
 }
 
@@ -207,9 +219,9 @@ fn replaced(v: &Value) -> bool {
 }
 
 fn extract(v: &Value) -> bool {
-    members(v, &["title", "seqs", "created"]).is_some_and(|m| {
+    members(v, &["title", "from", "created"]).is_some_and(|m| {
         optional(m, "title", |v| line(v, crate::db::MAX_EXTRACT_TITLE))
-            && optional(m, "seqs", |v| list(v, crate::db::MAX_EXTRACT_SENTENCES, number))
+            && optional(m, "from", |v| list(v, crate::db::MAX_EXTRACT_SENTENCES, quoted))
             && optional(m, "created", instant)
     })
 }
@@ -247,11 +259,11 @@ mod tests {
                 "summary",
                 json!({
                     "markdown": "## Décisions\n\n- Livrer Cygne", "generated": AT, "provider": "claude", "model": "un modèle",
-                    "correlated": true, "edited": false,
+                    "correlated": true, "notes": true, "edited": false,
                     "refs": [{"kind": "ticket", "ref": "CYG-12", "title": "Livrer", "url": "https://tickets.example.test/CYG-12", "verified": true, "note": "ouvert"}],
                 }),
             ),
-            ("chapters", json!([{"seq": 1, "title": "Le démarrage"}])),
+            ("chapters", json!([{"seq": 1, "of": "0123abcd", "title": "Le démarrage"}])),
             ("secret", json!(true)),
             ("trashed", json!(AT)),
             ("tags/à relire", json!("À relire")),
@@ -273,16 +285,16 @@ mod tests {
                 }),
             ),
             (&*format!("actions/{UID}/status"), json!("done")),
-            (&*format!("actions/{UID}/from"), json!([1, 2])),
+            (&*format!("actions/{UID}/from"), json!([{"seq": 1, "of": "0123abcd"}, {"seq": 2, "of": "4567cdef"}])),
             (
                 &*format!("actions/{UID}/check"),
-                json!({"status": "in_progress", "evidence": "une branche", "url": "https://code.example.test/1", "at": AT}),
+                json!({"status": "in_progress", "evidence": "une branche", "url": "https://code.example.test/1", "at": AT, "notes": true}),
             ),
             (&*format!("removed/{UID}"), json!({"text": "Relire le plan", "source": "summary", "removed": AT})),
             (&*format!("decisions/{UID}"), json!({"text": "Livrer Cygne", "created": AT, "summary_text": "Livrer", "merged": UID})),
-            (&*format!("decisions/{UID}/from"), json!([2])),
+            (&*format!("decisions/{UID}/from"), json!([{"seq": 2, "of": "4567cdef"}])),
             (&*format!("decisions/{UID}/replaced"), json!({"in": UID, "by": "Livrer Hublot", "at": AT})),
-            (&*format!("extracts/{UID}"), json!({"title": "Le démarrage", "seqs": [1, 2], "created": AT})),
+            (&*format!("extracts/{UID}"), json!({"title": "Le démarrage", "from": [{"seq": 1, "of": "0123abcd"}], "created": AT})),
             // Its sentences went since.
             (&*format!("extracts/{SECOND}"), json!({"title": "La livraison", "created": AT})),
         ];
@@ -318,7 +330,8 @@ mod tests {
             ("summary", json!({"markdown": "x".repeat(2 * 1024 * 1024 + 1)})),
             ("summary", json!({"markdown": "", "refs": [{"url": "http://tickets.example.test"}]})),
             ("summary", json!({"markdown": "", "refs": [{"url": "javascript:alert(1)"}]})),
-            ("chapters", json!([{"seq": 1}])),
+            ("chapters", json!([{"seq": 1, "of": "0123abcd"}])),
+            ("chapters", json!([{"seq": 1, "title": "Le démarrage"}])),
             ("fixes/1", json!({"text": "x"})),
             ("fixes/1", json!({"gone": false, "of": "0123abcd"})),
             ("fixes/1", json!({"gone": true, "text": "x", "of": "0123abcd"})),
@@ -333,10 +346,15 @@ mod tests {
             (&*format!("actions/{UID}"), json!({"text": "Relire", "removed": AT})),
             (&*format!("actions/{UID}/check"), json!({"status": "done", "url": "file:///etc/hosts"})),
             (&*format!("actions/{UID}/later"), json!("of a later version")),
+            (&*format!("actions/{UID}/from"), json!([1])),
+            (&*format!("actions/{UID}/from"), json!([{"seq": 1}])),
+            (&*format!("actions/{UID}/from"), json!([{"seq": 1, "of": "0123ABCD"}])),
+            (&*format!("actions/{UID}/from"), json!([{"seq": 1, "of": "0123abcd", "text": "Bonjour."}])),
             (&*format!("removed/{UID}"), json!({"text": "Relire"})),
             (&*format!("decisions/{UID}"), json!({"text": "Livrer", "replaced": {"in": UID}})),
             (&*format!("decisions/{UID}/replaced"), json!({"in": "la suivante"})),
-            (&*format!("extracts/{UID}"), json!({"seqs": ["1"]})),
+            (&*format!("extracts/{UID}"), json!({"from": [1]})),
+            (&*format!("extracts/{UID}"), json!({"from": [{"seq": 0, "of": "0123abcd"}]})),
             ("calendar", json!("of a later version")),
         ] {
             assert!(!fits_at(Kind::Meeting, path, v.clone()), "{path}: {v}");

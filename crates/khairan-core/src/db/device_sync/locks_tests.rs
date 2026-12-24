@@ -403,3 +403,33 @@ fn the_folders_a_confidential_project_left_before_the_sync_existed_stay_here() {
     let db = Db::open(&path).unwrap();
     assert_eq!(column(&db, "SELECT name FROM memo_folders WHERE private <> 0 ORDER BY id"), ["Rachat", "Offres"]);
 }
+
+#[test]
+fn nobody_hears_of_the_copy_that_a_conflict_makes_under_a_lock() {
+    let (a, b) = pair();
+    let n = note(&a, "Budget", "Une ligne");
+    sync(&a, &b);
+    let there = b.same(&a, Kind::Note, n);
+    // The text that goes to the copy names a note that comes after it: it is written again then.
+    let named = note(&a, "Cygne", "Le site du port");
+    write(&a, n, &format!("Voir [Cygne](steno:note/{named})"));
+    capture(&a);
+    std::thread::sleep(Duration::from_millis(2));
+    write(&b, there, "Écrit sur le second");
+    lock(&b, there, true);
+    b.read(&a);
+    let copy: i64 = column(&b, "SELECT id FROM memos WHERE title LIKE '%conflit%'")[0].parse().unwrap();
+    assert!(is_secret(&b, copy));
+    assert_eq!(text_of(&b, copy).1, format!("Voir [Cygne](steno:note/{})", b.same(&a, Kind::Note, named)));
+    let of_the_copy = |d: &Device| {
+        let uid = format!("note {} ", b.uid(Kind::Note, copy));
+        d.all().into_keys().filter(|path| path.starts_with(&uid)).collect::<Vec<_>>()
+    };
+    sync(&a, &b);
+    assert_eq!((of_the_copy(&a), of_the_copy(&b)), (Vec::<String>::new(), Vec::<String>::new()));
+    // Until it is made public.
+    lock(&b, copy, false);
+    sync(&a, &b);
+    assert_eq!(titles(&a).len(), 3);
+    assert_eq!(of_the_copy(&a), of_the_copy(&b));
+}

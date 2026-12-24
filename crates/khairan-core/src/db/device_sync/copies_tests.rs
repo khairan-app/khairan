@@ -1,5 +1,6 @@
 //! A database put back to an older copy of itself: a backup, or the file as it was.
 
+use super::meeting_testing::*;
 use super::objects::Mode;
 use super::testing::*;
 use crate::db::Db;
@@ -335,4 +336,84 @@ fn what_had_just_been_made_is_the_same_thing_on_a_copy_that_nothing_tells_so() {
     sync(&b, &c);
     assert_eq!((titles(&b).len(), count(&b, "projects"), count(&b, "memo_folders")), (3, 1, 1));
     assert_eq!((b.all(), c.all()), (told.clone(), told));
+}
+
+/// Of what was made a moment before a backup, only what is written once it is put back is new: the rest does not
+/// replace what the other devices wrote since.
+#[test]
+fn what_is_added_to_an_older_copy_leaves_what_the_others_changed_in_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, ..) = a_note_on_two(&dir);
+    let plan = note(&b, "Plan", "Une ligne");
+    let id = meeting(&b, "Point", &["Bonjour.", "On livre mardi."]);
+    summarize(&b, &id, "# Point", &["Livrer mardi"], &["Camille: Relire"]);
+    back_up(&b, &dir);
+    sync(&a, &b);
+    let (n, there) = (a.same(&b, Kind::Note, plan), a.meeting_of(&b, &id));
+    run(&a, "UPDATE memos SET title='Plan Cygne' WHERE id=?1", &[&n]);
+    a.rename_meeting(&there, "Point Cygne").unwrap();
+    a.update_decision(decision(&a, &there, "Livrer mardi"), "Livrer jeudi").unwrap();
+    a.set_action_status(action(&a, &there, "Relire"), "done").unwrap();
+    sync(&a, &b);
+    let b = put_back(b, &dir);
+    write(&b, plan, "Deux lignes");
+    line(&b, &id, "Rappeler Camille");
+    sync(&a, &b);
+    for (d, id) in [(&a, &there), (&b, &id)] {
+        assert_eq!(
+            column(d, "SELECT title || ': ' || body FROM memos JOIN memo_bodies ON memo_id=id ORDER BY 1"),
+            ["Budget: Un", "Plan Cygne: Deux lignes"]
+        );
+        assert_eq!(d.get_meeting(id).unwrap().unwrap().title.as_deref(), Some("Point Cygne"));
+        assert_eq!((decisions(d, id), actions(d, id)), (vec!["Livrer jeudi".into()], vec!["*Camille: Relire".into()]));
+        assert_eq!(lines(d, id), ["Rappeler Camille"]);
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+/// The backup was taken while the user listened to a meeting: it is finished on the copy, and says nothing of it before.
+#[test]
+fn a_meeting_that_was_listened_to_during_a_backup_takes_nothing_from_what_became_of_it() {
+    for known in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, ..) = a_note_on_two(&dir);
+        let id = meeting(&b, "Point", &["Bonjour."]);
+        run(&b, "UPDATE meetings SET status='live', ended_at=NULL WHERE id=?1", &[&id]);
+        line(&b, &id, "Rappeler Camille");
+        capture(&b);
+        back_up(&b, &dir);
+        if known {
+            say(&b, &id, "On livre mardi.");
+            run(&b, "UPDATE meetings SET status='done', ended_at=?2 WHERE id=?1", &[&id, &END]);
+            sync(&a, &b);
+            a.rename_meeting(&a.meeting_of(&b, &id), "Point Cygne").unwrap();
+            sync(&a, &b);
+        }
+        let b = put_back(b, &dir);
+        sync(&a, &b);
+        assert_eq!(a.try_meeting_of(&b, &id).is_some(), known);
+        run(&b, "UPDATE meetings SET status='done', ended_at='2026-12-01T09:31:00+01:00' WHERE id=?1", &[&id]);
+        sync(&a, &b);
+        let there = a.meeting_of(&b, &id);
+        for (d, id) in [(&a, &there), (&b, &id)] {
+            assert_eq!(d.get_meeting(id).unwrap().unwrap().title.as_deref(), Some(if known { "Point Cygne" } else { "Point" }));
+            assert_eq!(lines(d, id), ["Rappeler Camille"]);
+            assert_eq!(transcript(d, id), ["1 Bonjour.", "2 On livre mardi."][..if known { 2 } else { 1 }]);
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+#[test]
+fn nobody_hears_of_a_confidential_meeting_that_was_listened_to_during_a_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, ..) = a_note_on_two(&dir);
+    let id = meeting(&b, "Paie", &["Un montant."]);
+    run(&b, "UPDATE meetings SET status='live', ended_at=NULL, confidential=1 WHERE id=?1", &[&id]);
+    capture(&b);
+    back_up(&b, &dir);
+    let b = put_back(b, &dir);
+    run(&b, "UPDATE meetings SET status='done', ended_at=?2 WHERE id=?1", &[&id, &END]);
+    sync(&a, &b);
+    assert!(b.all().keys().chain(a.all().keys()).all(|path| !path.starts_with("meeting ")));
 }

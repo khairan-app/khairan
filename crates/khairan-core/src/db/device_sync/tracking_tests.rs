@@ -142,6 +142,7 @@ fn what_a_line_cites_marks_its_meeting_once_it_is_not_confidential_any_more() {
     assert_eq!(marked(&|db| erase(db, n)), [by_note]);
     db.set_confidential(&cited, true).unwrap();
     assert_eq!(marked(&|db| run(db, "DELETE FROM meetings WHERE id=?1", &[&cited])), [by_meeting]);
+    assert!(marked(&|db| ignore(db.delete_project(p, false).unwrap())).contains(&by_project));
 }
 
 /// What a change received does to the other meetings is no change of the user's, and does not hide one.

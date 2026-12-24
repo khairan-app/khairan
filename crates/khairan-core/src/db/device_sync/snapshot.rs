@@ -1,10 +1,12 @@
 //! What the tables of this device hold of an object: its values, read the same way to see what
 //! changed here, to check what was just written, and to send.
 
+use super::joining::ARCHIVED;
 use super::objects::Known;
+use super::projects::KEEP_DAYS;
 use super::{devices, folders, meetings, notes, projects};
 use crate::device_sync::stamp::Stamp;
-use crate::device_sync::state::{Kind, Reading};
+use crate::device_sync::state::{IMPORT, Kind, PROJECT, Reading, SECRET, TRASHED};
 use crate::device_sync::transcript::Told;
 use crate::device_sync::value::Digest;
 use crate::inbound::text::fitted_line;
@@ -33,6 +35,8 @@ pub(super) struct Snapshot {
     instants: BTreeMap<String, i64>,
     /// The values that matter more than others given at the same instant, and how much.
     ranks: BTreeMap<String, u16>,
+    /// Of what was imported from a file: when that was written, and when it was imported here, in milliseconds.
+    file: Option<(i64, i64)>,
 }
 
 impl Snapshot {
@@ -63,6 +67,12 @@ impl Snapshot {
         self.whole.insert(path.into(), Digest::of(whole));
     }
 
+    /// It was imported at `imported` from a file written at `exported`.
+    pub(super) fn came_from_a_file(&mut self, exported: &str, imported: &str) {
+        // By another computer's clock.
+        self.file = millis(exported).zip(millis(imported)).map(|(exported, imported)| (exported.min(imported), imported));
+    }
+
     /// What `withheld` selects does not leave this device.
     pub(super) fn keep_apart(&mut self, withheld: impl Fn(&str) -> bool) {
         self.apart.extend(self.values.extract_if(.., |path, _| withheld(path)).map(|(path, _)| path));
@@ -76,9 +86,19 @@ impl Snapshot {
 
     /// The stamp of the value at `path`, given before the sync was turned on.
     pub(super) fn before(&self, path: &str) -> Stamp {
-        let s = Stamp::before(self.instants.get(path).copied().unwrap_or(self.at), self.ranks.get(path).copied().unwrap_or(0));
+        let at = self.instants.get(path).copied().unwrap_or(self.at);
+        // It was not here between the two: what seems to be of then was in the file.
+        let at = self.file.filter(|(exported, imported)| (exported..=imported).contains(&&at)).map_or(at, |(exported, _)| exported);
+        let s = Stamp::before(at, self.ranks.get(path).copied().unwrap_or(0));
         // Another device may still have it whole.
         if self.whole.contains_key(path) { s.follow() } else { s }
+    }
+
+    /// The stamp of what a file says at `path`: as old as the file, wherever and whenever it is imported. `None`:
+    /// nothing was imported, or whoever did said it (where it goes, whether it is confidential).
+    pub(super) fn of_the_file(&self, path: &str) -> Option<Stamp> {
+        let is_the_users = matches!(path, IMPORT | PROJECT | SECRET | TRASHED | ARCHIVED | KEEP_DAYS);
+        self.file.filter(|_| !is_the_users).map(|_| self.before(path))
     }
 
     /// What tells whether something changed.

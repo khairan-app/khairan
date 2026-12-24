@@ -128,6 +128,11 @@ fn an_aside_stays_one_whatever_another_computer_does_at_the_same_time() {
     assert_eq!(at_the_same_time(hide, |d, id| delete(d, id, 1)), always(&["3 On livre mardi."]));
     assert_eq!(at_the_same_time(hide, |d, id| delete(d, id, 2)), always(&left));
     assert_eq!(at_the_same_time(hide, |d, id| understand(d, id, 2, "Le hublot est prêt.")), always(&left));
+    let understood_and_corrected = |d: &Db, id: &str| {
+        understand(d, id, 2, "Le hublot est prêt.");
+        correct(d, id, 2, "Le hublot est livré.");
+    };
+    assert_eq!(at_the_same_time(hide, understood_and_corrected), always(&left));
     // Another sentence understood otherwise is so when that is the later of the two.
     let read = at_the_same_time(hide, |d, id| understand(d, id, 1, "Bonjour, Camille !"));
     assert_eq!(read, [["1 Bonjour, Camille !", left[1]], ["1 Bonjour, Camille !", left[1]], left, left]);
@@ -277,6 +282,28 @@ fn what_was_said_where_nobody_had_read_it_brings_a_deleted_meeting_back() {
     }
 }
 
+/// The three go on with the meeting at the same time, and each corrects what it heard: it has the same number everywhere.
+#[test]
+fn what_three_computers_corrected_in_what_each_heard_stays() {
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let devices = shared_by_three();
+        for i in order {
+            let (d, id) = &devices[i];
+            resume(d, id, &[&format!("Entendu par {i}.")]);
+            run(d, &format!("UPDATE segments SET t0=t0+{i}, t1=t1+{i} WHERE seq=4"), &[]);
+            correct(d, id, 4, &format!("Celle de {i}."));
+            capture(d);
+            later();
+        }
+        // Two of them put theirs together before the third hears of it.
+        devices[order[1]].0.read(&devices[order[0]].0);
+        let read = all_alike(&devices);
+        let mut texts: Vec<&str> = read.iter().skip(3).map(|s| s.split_once(' ').unwrap().1).collect();
+        texts.sort_unstable();
+        assert_eq!(texts, ["Celle de 0.", "Celle de 1.", "Celle de 2."], "{order:?}");
+    }
+}
+
 #[test]
 fn a_sentence_understood_otherwise_then_hidden_is_hidden_where_it_was_corrected() {
     for case in 0..8 {
@@ -399,6 +426,120 @@ fn a_passage_does_not_show_what_was_said_right_after_its_sentence_was_deleted() 
 }
 
 #[test]
+fn a_passage_of_a_sentence_that_is_not_here_yet_waits_for_it() {
+    // Both went on with the meeting; one of them made a passage of what was said there.
+    let kept = |db: &Db, id: &str| {
+        resume(db, id, &["Hublot part lundi."]);
+        run(db, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=4", &[]);
+        ignore(db.create_extract(id, &[sentence(db, id, 4)], Some("Le départ")).unwrap());
+    };
+    for reversed in [false, true] {
+        let (a, b, id, there) = shared();
+        apart([(&a, &id, &kept), (&b, &there, &|db, id| resume(db, id, &["Tout est dit."]))], reversed);
+        b.read(&a);
+        // Not one that shows nothing, nor what was said there under the same number.
+        assert!(passages(&b, &there).iter().all(|p| p == "Le départ: Hublot part lundi."), "{:?}", passages(&b, &there));
+        sync(&a, &b);
+        sync(&a, &b);
+        alike(&a, &id, &b);
+        for (d, id) in [(&a, &id), (&b, &there)] {
+            assert_eq!(passages(d, id), ["Le départ: Hublot part lundi."], "{reversed}");
+        }
+    }
+}
+
+/// Both went on with the meeting, and one of them quotes what was said there, whose number is that of another sentence
+/// on the other.
+#[test]
+fn what_quotes_a_sentence_never_shows_what_was_said_elsewhere_under_its_number() {
+    let quote = |db: &Db, id: &str| {
+        resume(db, id, &["Hublot part lundi."]);
+        run(db, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=4", &[]);
+        let it = sentence(db, id, 4);
+        summarize(db, id, "# Point", &[], &["Camille: Partir"]);
+        run(db, "UPDATE action_sources SET segment_id=?1", &[&it]);
+        run(db, "UPDATE chapters SET segment_id=?1", &[&it]);
+        ignore(db.create_extract(id, &[it], Some("Le départ")).unwrap());
+    };
+    let other = |db: &Db, id: &str| resume(db, id, &["Tout est dit."]);
+    let right = ["Hublot part lundi."; 3];
+    let only_right = |d: &Device, id: &str, when: &str| {
+        let shown = quoted(d, id);
+        assert!(shown.iter().all(|text| text == right[0]), "{when}: {shown:?}");
+    };
+    let finish = |db: &Db, id: &str| {
+        db.end_meeting(id, "2026-12-01T10:50:00+01:00").unwrap();
+        db.set_meeting_status(id, "done").unwrap();
+    };
+
+    // It is listened to again where it is quoted, and what was said is not told yet.
+    let (a, b, id, there) = shared();
+    apart([(&b, &there, &other), (&a, &id, &quote)], false);
+    listen_again(&a, &id);
+    say(&a, &id, "Autre chose.");
+    b.read(&a);
+    only_right(&b, &there, "told by one that listens");
+    finish(&a, &id);
+    sync(&a, &b);
+    sync(&a, &b);
+    alike(&a, &id, &b);
+    assert_eq!(quoted(&b, &there), right);
+
+    // It is listened to where the quotes arrive, with the transcript they were made in: that one gives way.
+    let (a, b, id, there) = shared();
+    quote(&a, &id);
+    listen_again(&b, &there);
+    say(&b, &there, "Tout est dit.");
+    b.read(&a);
+    finish(&b, &there);
+    b.read(&a);
+    only_right(&b, &there, "read by one that listens");
+    sync(&a, &b);
+    alike(&a, &id, &b);
+    assert_eq!(quoted(&b, &there), right);
+
+    // A third computer has them from the one where it is not that sentence, then reads the first, listened to since.
+    let devices = shared_by_three();
+    let [(a, id), (b, there), (c, third)] = &devices;
+    apart([(a, id, &quote), (b, there, &other)], false);
+    b.read(a);
+    c.read(b);
+    only_right(c, third, "told by another");
+    later();
+    resume(a, id, &["Et voilà."]);
+    c.read(a);
+    only_right(c, third, "once both are put together");
+    all_alike(&devices);
+    assert_eq!(quoted(c, third), right);
+}
+
+#[test]
+fn a_very_long_sentence_is_quoted_as_any_other() {
+    // Longer than what is told of one.
+    let long = "Hublot est prêt. ".repeat(1_500);
+    let a = Db::open_in_memory().unwrap();
+    let id = meeting(&a, "Point", &["Bonjour Camille.", &long]);
+    let (a, b) = (Device::of(a, 1, false), Device::of(Db::open_in_memory().unwrap(), 2, true));
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 2)], Some("Le hublot")).unwrap());
+    sync(&a, &b);
+    ignore(b.rename_extract(column(&b, "SELECT id FROM extracts")[0].parse().unwrap(), Some("Tout prêt")).unwrap());
+    sync(&a, &b);
+    assert_eq!((passages(&a, &id), a.waiting()), (vec![format!("Tout prêt: {long}")], Vec::new()));
+}
+
+#[test]
+fn a_passage_of_an_aside_does_not_show_until_its_computer_says_what_is_left_of_it() {
+    let (a, b, id, there) = shared();
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 2)], Some("Le hublot")).unwrap());
+    hide(&b, &there, 2);
+    b.read(&a);
+    assert_eq!(passages(&b, &there), Vec::<String>::new());
+    sync(&a, &b);
+    alike(&a, &id, &b);
+    assert_eq!((passages(&a, &id), passages(&b, &there)), (vec!["Le hublot: ".into()], vec!["Le hublot: ".into()]));
+}
+
+#[test]
 fn a_passage_goes_and_comes_back_with_its_sentence() {
     let (a, b, id, there) = shared();
     ignore(a.create_extract(&id, &[sentence(&a, &id, 2)], Some("Le hublot")).unwrap());
@@ -453,6 +594,26 @@ fn a_file_imported_again_renumbers_its_sentences_and_what_quotes_them_follows() 
     // Those that were there kept their rows.
     assert_eq!(rows(&b)[..3], before);
     assert_eq!((quoted(&a, &id), quoted(&b, &there)), (expected.map(String::from).into(), expected.map(String::from).into()));
+}
+
+#[test]
+fn a_file_imported_again_while_the_meeting_goes_on_elsewhere_loses_no_correction() {
+    for reversed in [false, true] {
+        let (a, b, id, there) = shared();
+        correct(&a, &id, 2, "Hublot est livré.");
+        sync(&a, &b);
+        let resumed = |db: &Db, id: &str| {
+            resume(db, id, &["Un là."]);
+            run(db, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE text='Un là.'", &[]);
+        };
+        apart([(&a, &id, &one_more_at_the_start), (&b, &there, &resumed)], reversed);
+        sync(&a, &b);
+        sync(&a, &b);
+        let read = alike(&a, &id, &b);
+        let mut texts: Vec<&str> = read.iter().map(|s| s.split_once(' ').unwrap().1).collect();
+        texts.sort_unstable();
+        assert_eq!(texts, ["Bonjour Camille.", "Hublot est livré.", "On livre mardi.", "On se retrouve.", "Un là."], "{reversed}");
+    }
 }
 
 #[test]
@@ -519,6 +680,7 @@ fn a_retention_deletes_nothing_elsewhere() {
     a.rename_meeting(&id, "Point du port").unwrap();
     sync(&a, &b);
     assert_eq!((transcript(&a, &id), transcript(&b, &there)[2].as_str()), (vec![], "3 On livre jeudi."));
+    assert_eq!(column(&a, "SELECT count(*) FROM sync_objects WHERE pending=1"), ["0"], "nothing waits for them");
     for (d, id) in [(&a, &id), (&b, &there)] {
         assert_eq!(actions(d, id), ["*Camille: Relire", "Paul: Prévenir"]);
         assert_eq!(d.get_meeting(id).unwrap().unwrap().title.as_deref(), Some("Point du port"));
@@ -640,6 +802,23 @@ fn what_is_said_since_is_not_hidden_with_the_aside_whose_number_it_has() {
         assert_eq!(alike(&a, &id, &b), ["1 Oui.", "2 Peut-être.", "3 On verra."], "{aside_first}");
         assert_eq!(column(&b, "SELECT text FROM segments WHERE private=1"), ["Non."], "{aside_first}");
     }
+}
+
+#[test]
+fn what_is_said_elsewhere_is_not_hidden_with_an_aside_nobody_knows_of() {
+    let (b, a) = pair();
+    let there = meeting(&b, "Point", &["Oui.", "Peut-être.", "Non."]);
+    without_times(&b);
+    hide(&b, &there, 3);
+    sync(&b, &a);
+    let id = a.meeting_of(&b, &there);
+    assert_eq!(transcript(&a, &id), ["1 Oui.", "2 Peut-être."]);
+    // The next one said there has the number of the aside.
+    resume(&a, &id, &["On verra."]);
+    without_times(&a);
+    sync(&a, &b);
+    assert_eq!(alike(&a, &id, &b), ["1 Oui.", "2 Peut-être.", "3 On verra."]);
+    assert_eq!(column(&b, "SELECT text FROM segments WHERE private=1"), ["Non."]);
 }
 
 /// The transcript on screen is read again when a sentence of it changed elsewhere, and only then.
