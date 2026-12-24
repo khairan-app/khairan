@@ -131,7 +131,7 @@ impl<L: Read + Write> Session<'_, L> {
         loop {
             match receive(self.link)? {
                 Frame::Message(Message::Changes { since }) => {
-                    let page = pack_page(self.engine, since.as_ref(), MAX_FRAME)?;
+                    let page = pack_page(self.engine, self.peer, since.as_ref(), MAX_FRAME)?;
                     frame::send_packed(self.link, &page)?;
                 }
                 Frame::Message(Message::Values { wants }) => {
@@ -157,11 +157,11 @@ impl<L: Read + Write> Session<'_, L> {
     }
 }
 
-/// The page of changes after `since`, as a frame: with fewer objects when all of them do not fit.
-fn pack_page(engine: &dyn Engine, since: Option<&Place>, max: usize) -> Result<Vec<u8>> {
+/// The page of changes after `since` for `peer`, as a frame: with fewer objects when all of them do not fit.
+fn pack_page(engine: &dyn Engine, peer: DeviceId, since: Option<&Place>, max: usize) -> Result<Vec<u8>> {
     let mut limit = PAGE_OBJECTS;
     loop {
-        if let Some(frame) = frame::pack(&Message::Page(engine.changes(since, limit)?), max)? {
+        if let Some(frame) = frame::pack(&Message::Page(engine.changes(peer, since, limit)?), max)? {
             return Ok(frame);
         }
         limit /= 2;
@@ -274,6 +274,11 @@ mod tests {
         })
     }
 
+    /// Whoever reads.
+    fn reader() -> DeviceId {
+        Memory::new(0xf1).id()
+    }
+
     fn notes(of: &Memory, from: usize, to: usize) {
         for i in from..to {
             of.write(Kind::Note, &format!("n{i}"), "title", json!(format!("Note {i}")));
@@ -304,7 +309,7 @@ mod tests {
         loop {
             match receive(link).unwrap() {
                 Frame::Message(Message::Changes { since }) => {
-                    frame::send_packed(link, &pack_page(b, since.as_ref(), MAX_FRAME).unwrap()).unwrap();
+                    frame::send_packed(link, &pack_page(b, reader(), since.as_ref(), MAX_FRAME).unwrap()).unwrap();
                 }
                 Frame::Message(Message::Values { wants }) => {
                     frame::send(link, &Message::Objects(b.values(&wants, ANSWER_BYTES).unwrap())).unwrap();
@@ -359,20 +364,21 @@ mod tests {
             Ok(Some(Frame::Message(Message::Page(p)))) => p,
             other => panic!("{other:?}"),
         };
-        let whole = read(pack_page(&a, None, MAX_FRAME).unwrap());
+        let whole = read(pack_page(&a, reader(), None, MAX_FRAME).unwrap());
         assert_eq!((whole.objects.len(), whole.left), (500, 100));
         let size = serde_json::to_vec(&whole).unwrap().len();
-        let part = read(pack_page(&a, None, size / 3).unwrap());
+        let part = read(pack_page(&a, reader(), None, size / 3).unwrap());
         assert_eq!((part.objects.len(), part.left), (125, 475));
         // The next one starts where this one ends.
         let since = Place { epoch: part.epoch, next: part.next };
-        assert_eq!(read(pack_page(&a, Some(&since), size / 3).unwrap()).objects[0], whole.objects[125]);
-        assert!(pack_page(&a, None, 50).unwrap_err().to_string().contains("trop volumineux"));
+        assert_eq!(read(pack_page(&a, reader(), Some(&since), size / 3).unwrap()).objects[0], whole.objects[125]);
+        assert!(pack_page(&a, reader(), None, 50).unwrap_err().to_string().contains("trop volumineux"));
     }
 
     #[test]
     fn a_question_is_cut_but_never_empty() {
-        let want = |paths: usize| Want { k: Kind::Meeting, u: "m1".into(), p: (0..paths).map(|i| format!("fixes/{i:05}")).collect() };
+        let want =
+            |paths: usize| Want { k: Kind::Meeting, u: "m1".into(), all: true, p: (0..paths).map(|i| format!("fixes/{i:05}")).collect() };
         let few = vec![want(10); 30];
         assert_eq!(first_ones(&few).len(), 30);
         let many = vec![want(5_000); 30];

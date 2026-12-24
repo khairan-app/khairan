@@ -244,7 +244,7 @@ mod tests {
     use serde_json::json;
 
     fn wants(n: usize) -> Message {
-        Message::Values { wants: (0..n).map(|i| Want { k: Kind::Note, u: format!("n{i}"), p: vec!["title".into()] }).collect() }
+        Message::Values { wants: (0..n).map(|i| Want { k: Kind::Note, u: format!("n{i}"), all: false, p: vec!["title".into()] }).collect() }
     }
 
     fn frame(what: u8, payload: &[u8]) -> Vec<u8> {
