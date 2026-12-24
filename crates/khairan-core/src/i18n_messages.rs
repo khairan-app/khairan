@@ -1319,6 +1319,50 @@ pub fn localize(lang: &str, msg: &str) -> String {
     to_english(msg)
 }
 
+/// What a phone says instead of a message that speaks of the computer it is on, or of the other one: the
+/// message in French, then what a phone says, in French and in English.
+const ON_A_PHONE: &[(&str, &str, &str)] = &[
+    (
+        "Ce n'est pas un code de Khairan. Copiez-le à nouveau sur l'autre ordinateur.",
+        "Ce n'est pas un code de Khairan. Copiez-le à nouveau sur l'ordinateur.",
+        "This is not a Khairan code. Copy it again on the computer.",
+    ),
+    ("Ce code est celui de cet ordinateur. Collez-le sur l'autre.", "Ce code est celui de ce téléphone.", "This code is this phone's own."),
+    (
+        "Ce code n'est plus valable. Faites-en un nouveau sur l'autre ordinateur.",
+        "Ce code n'est plus valable. Faites-en un nouveau sur l'ordinateur.",
+        "This code is no longer valid. Make a new one on the computer.",
+    ),
+    (
+        "Ce code passe par l'espace en ligne de l'autre ordinateur. Choisissez d'abord le même dossier ici.",
+        "Ce code ne passe que par un espace en ligne. Sur l'ordinateur, activez « En direct entre vos appareils », puis faites un nouveau code.",
+        "This code only goes through an online space. On the computer, turn on “Directly between your devices”, then make a new code.",
+    ),
+    (
+        "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale.",
+        "L'ordinateur ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que ce téléphone est sur le même Wi-Fi ou sur Tailscale.",
+        "The computer does not answer. Check that it is turned on, that Khairan is open on it, and that this phone is on the same Wi-Fi or on Tailscale.",
+    ),
+    (
+        "Cet ordinateur a été retiré du groupe depuis un autre appareil.",
+        "Ce téléphone a été retiré depuis un autre appareil.",
+        "This phone was removed from another device.",
+    ),
+    (
+        "l'audio de cette réunion n'est pas conservé sur cet ordinateur",
+        "le son de cette réunion n'est pas sur ce téléphone",
+        "this meeting's audio is not on this phone",
+    ),
+];
+
+/// [`localize`] on a phone.
+pub(crate) fn localize_on_a_phone(lang: &str, msg: &str) -> String {
+    match ON_A_PHONE.iter().find(|(said, ..)| *said == msg) {
+        Some((_, fr, en)) => if lang == "en" { *en } else { *fr }.to_string(),
+        None => localize(lang, msg),
+    }
+}
+
 /// A core message as it may be written to the log: what it quotes between « and » (a title, a
 /// label, a name: the user's content, maybe confidential) left out as `«…»`, the rest kept, so the
 /// log tells the kind of error without the content (#1154). A quote left open runs to the end.
@@ -1352,6 +1396,22 @@ pub fn for_log(msg: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_phone_never_calls_itself_a_computer() {
+        for (said, fr, en) in ON_A_PHONE {
+            assert_eq!((localize_on_a_phone("fr", said).as_str(), localize_on_a_phone("en", said).as_str()), (*fr, *en));
+            // The computer still says it: a message reworded there would never be found here.
+            assert_ne!(localize("en", said), *said, "unknown to the table: {said}");
+            for text in [fr, en] {
+                assert!(
+                    !["cet ordinateur", "autre ordinateur", "this computer", "other computer"].iter().any(|w| text.contains(w)),
+                    "{text}"
+                );
+            }
+        }
+        assert_eq!(localize_on_a_phone("en", "Appareil introuvable."), "Device not found.");
+    }
 
     #[test]
     fn a_message_for_the_log_leaves_out_what_it_quotes() {

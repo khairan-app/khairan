@@ -9,7 +9,6 @@ use crate::device_sync::direct::{self, AddressKind, Listener};
 use crate::device_sync::space::{self, SpaceError};
 use crate::events::CoreEvent;
 use crate::i18n::tr;
-use crate::i18n_messages::localize;
 use crate::model::{
     DeviceSyncAddress, DeviceSyncAddressKind, DeviceSyncDevice, DeviceSyncDeviceKind, DeviceSyncDeviceState, DeviceSyncDirect,
     DeviceSyncHeld, DeviceSyncProgress, DeviceSyncSpace, DeviceSyncSpaceState, DeviceSyncStatus,
@@ -47,7 +46,7 @@ impl Service {
             state.paused = Some(why);
         }
         let Some(stored) = stored.filter(|_| state.paused.is_none()) else {
-            state.name = own_name(lang);
+            state.name = self.own_name(inner);
             return Ok(state);
         };
         let (ways, rows, held) = (Ways::load(db)?, db.sync_devices()?, db.sync_held()?);
@@ -55,12 +54,12 @@ impl Service {
         let now = self.now();
         let told = now.told.as_ref();
         let name = told.map(|(name, _)| name.clone()).or_else(|| rows.iter().find(|d| d.id == stored.device).map(|d| d.name.clone()));
-        state.name = named(name.unwrap_or_default(), lang);
+        state.name = name.filter(|name| !name.is_empty()).unwrap_or_else(|| self.own_name(inner));
         state.direct = DeviceSyncDirect {
             on: ways.direct,
             port: now.open.as_ref().and_then(|o| o.listener.as_ref()).map(Listener::port),
             addresses: told.map(|(_, addresses)| addresses.iter().filter_map(shown_address).collect()).unwrap_or_default(),
-            error: now.error.as_deref().map(|e| localize(lang, e)),
+            error: now.error.as_deref().map(|e| inner.device.says(lang, e)),
         };
         let (online, trouble) = (now.online.as_ref(), now.online.as_ref().and_then(|online| online.trouble.as_ref()));
         state.space = ways.space.zip(service).map(|(dir, service)| DeviceSyncSpace {
@@ -72,10 +71,10 @@ impl Service {
                 Some(_) => DeviceSyncSpaceState::Error,
             },
             last_at: online.and_then(|online| online.last_at.as_ref()).map(|(_, at)| at.clone()),
-            error: trouble.and_then(|trouble| trouble.said.as_deref()).map(|e| localize(lang, e)),
+            error: trouble.and_then(|trouble| trouble.said.as_deref()).map(|e| inner.device.says(lang, e)),
         });
         let others: Vec<&DeviceRow> = rows.iter().filter(|d| !d.removed && d.id != stored.device).collect();
-        state.devices = others.iter().map(|d| self.device(&now, d, lang)).collect();
+        state.devices = others.iter().map(|d| self.device(inner, &now, d)).collect();
         // Only the first reading of a device is long enough to be counted.
         let mut first = others.iter().filter(|d| d.last_at.is_none()).peekable();
         let by_space = online.and_then(|online| online.reading).filter(|_| first.peek().is_some());
@@ -88,7 +87,8 @@ impl Service {
         Ok(state)
     }
 
-    fn device(&self, now: &Now, d: &DeviceRow, lang: &str) -> DeviceSyncDevice {
+    fn device(&self, inner: &Inner, now: &Now, d: &DeviceRow) -> DeviceSyncDevice {
+        let lang = inner.lang();
         // Trying to reach a device is not to be at it.
         let since = now.visits.get(&d.id).copied().or_else(|| now.reading.contains_key(&d.id).then(|| now.turns.running(d.id)).flatten());
         let first = d.last_at.is_none();
@@ -119,13 +119,13 @@ impl Service {
             state,
             via: via.map(str::to_string),
             last_at: d.last_at.clone(),
-            error: error.map(|e| localize(lang, e)),
+            error: error.map(|e| inner.device.says(lang, e)),
         }
     }
 }
 
 /// What this computer is called on the other devices.
-pub(super) fn own_name(lang: &str) -> String {
+pub(super) fn computer_name(lang: &str) -> String {
     named(direct::computer_name().unwrap_or_default(), lang)
 }
 

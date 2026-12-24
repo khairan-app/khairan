@@ -1,6 +1,7 @@
 //! What the core runs on. A phone reads and writes the same data as a computer, and does less with
 //! it: everything it does not do is said here, and nowhere else.
 
+use crate::i18n_messages::{localize, localize_on_a_phone};
 use anyhow::{Result, bail};
 
 /// The kind of device the app embeds the core on.
@@ -37,6 +38,14 @@ impl DeviceKind {
         match self {
             DeviceKind::Computer => "computer",
             DeviceKind::Phone => "phone",
+        }
+    }
+
+    /// A message of the core, in the language `lang` and in the words of this device.
+    pub(crate) fn says(self, lang: &str, message: &str) -> String {
+        match self {
+            DeviceKind::Computer => localize(lang, message),
+            DeviceKind::Phone => localize_on_a_phone(lang, message),
         }
     }
 

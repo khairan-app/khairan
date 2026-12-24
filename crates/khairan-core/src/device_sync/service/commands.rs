@@ -2,7 +2,7 @@
 //! it, and leaving a group as long as telling the others.
 
 use super::passes::Pass;
-use super::{Now, Service, Standing, Ways, status};
+use super::{Now, Service, Standing, Ways};
 use crate::core::{Core, Inner};
 use crate::db::Db;
 use crate::db::device_sync::NewSync;
@@ -373,7 +373,7 @@ impl Service {
         let identity = self.own_identity()?;
         let me = Newcomer {
             key: identity.public_key(),
-            name: status::own_name(inner.lang()),
+            name: self.own_name(inner),
             kind: inner.device.sync_kind().into(),
             // It does not listen in this group yet: it says where in the first exchange.
             port: None,
@@ -513,11 +513,12 @@ impl Service {
             group: &id,
             device: identity.id(),
             key: &hex(&identity.public_key()),
-            name: &status::own_name(inner.lang()),
+            name: &self.own_name(inner),
             joining: host.is_some(),
             host,
             host_file: file,
-        })
+        })?;
+        inner.db.sync_is_a(inner.device.sync_kind())
     }
 
     /// The key of this computer, a new one when there is none, or none that is its own.

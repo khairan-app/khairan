@@ -580,6 +580,12 @@ impl Core {
         if !opts.device.runs_jobs() {
             db.close_job_queue()?;
         }
+        if opts.device == DeviceKind::Phone {
+            device_sync.waits_for_the_app();
+            // One process at a time has this folder. The one before may have been stopped a second ago, and its
+            // number says nothing here: iOS tells nobody whether another process is there.
+            db.forget_heartbeat()?;
+        }
         let update = if opts.device.checks_updates() { crate::updates::initial_status() } else { Default::default() };
         let (tx, _) = broadcast::channel(1024);
         Ok(Core {

@@ -61,7 +61,7 @@ const MAX_ADDRESSES: usize = 16;
 const MAX_NAME: usize = 60;
 
 /// The name of a device, or its type, as the group may be told it.
-fn short(text: &str) -> String {
+pub(in crate::device_sync) fn short(text: &str) -> String {
     // `…` comes on top of what is kept.
     single_line(text, MAX_NAME - 1)
 }
@@ -209,6 +209,21 @@ pub(crate) enum DirectError {
 }
 
 impl DirectError {
+    #[cfg(test)]
+    pub(crate) const ALL: [DirectError; 11] = [
+        DirectError::CodeUnreadable,
+        DirectError::CodeOwn,
+        DirectError::CodeGone,
+        DirectError::NoAddress,
+        DirectError::Unreachable,
+        DirectError::NotInGroup,
+        DirectError::Removed,
+        DirectError::Version { newer: true },
+        DirectError::Version { newer: false },
+        DirectError::Busy,
+        DirectError::OtherFailed,
+    ];
+
     /// The one behind `err`, if any.
     pub(crate) fn find(err: &anyhow::Error) -> Option<DirectError> {
         err.chain().find_map(|cause| cause.downcast_ref::<DirectError>()).copied()

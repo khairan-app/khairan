@@ -164,6 +164,11 @@ impl Db {
         Ok(self.get_runtime(HEARTBEAT)?.map(|(owner, _)| owner).filter(|owner| *owner != own && owner != STOPPED))
     }
 
+    /// Whoever had the heartbeat is gone, for sure.
+    pub(crate) fn forget_heartbeat(&self) -> Result<()> {
+        self.delete_runtime(HEARTBEAT)
+    }
+
     /// True if another process (not this one) signalled its presence less than 15 s ago.
     pub(crate) fn other_process_running(&self) -> Result<bool> {
         let own = std::process::id().to_string();

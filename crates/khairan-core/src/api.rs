@@ -338,8 +338,10 @@ impl ApiError {
         }
     }
 
-    fn localized(self, lang: &str) -> ApiError {
-        let tr = |m: &str| crate::i18n_messages::localize(lang, m);
+    /// In the language of the settings and the words of the device.
+    fn said_by(self, core: &Core) -> ApiError {
+        let settings = core.settings();
+        let tr = |m: &str| core.inner.device.says(settings.lang(), m);
         match self {
             ApiError::UnknownCommand { command, message } => ApiError::UnknownCommand { message: tr(&message), command },
             ApiError::InvalidArgument(m) => ApiError::InvalidArgument(tr(&m)),
@@ -490,7 +492,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 /// since the revision `update_memo` was made on, [`ApiError::Failed`] when the command itself
 /// fails.
 pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
-    run(core, cmd, args).await.map_err(|err| err.localized(core.settings().lang()))
+    run(core, cmd, args).await.map_err(|err| err.said_by(core))
 }
 
 async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
