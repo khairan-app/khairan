@@ -27,6 +27,8 @@
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Khairan shows your meetings of the day. It never writes in your calendar.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The sound of the video you add to a note.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Khairan adds the photo you take to your note.</string>
 	<key>UILaunchStoryboardName</key>

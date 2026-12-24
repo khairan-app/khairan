@@ -56,6 +56,8 @@ targets:
         CFBundleLocalizations: [fr, en]
         NSCalendarsFullAccessUsageDescription: Khairan shows your meetings of the day. It never writes in your calendar.
         NSCameraUsageDescription: Khairan adds the photo you take to your note.
+        # The menu of « Joindre un fichier » offers to film: iOS stops an app that does without this sentence.
+        NSMicrophoneUsageDescription: The sound of the video you add to a note.
         CFBundleShortVersionString: 1.0.0
         CFBundleVersion: "1.0.0"
     entitlements:

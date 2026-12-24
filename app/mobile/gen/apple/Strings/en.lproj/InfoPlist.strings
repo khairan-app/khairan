@@ -1,2 +1,3 @@
 "NSCalendarsFullAccessUsageDescription" = "Khairan shows your meetings of the day. It never writes in your calendar.";
 "NSCameraUsageDescription" = "Khairan adds the photo you take to your note.";
+"NSMicrophoneUsageDescription" = "The sound of the video you add to a note.";
