@@ -21,7 +21,7 @@ async function settle() {
 
 const HINT = 'Appliqué avec Claude Code seulement';
 /** The correlation budget row's own hint, always read with the field (#300). */
-const ROW_HINT = 'Appels d’outils au maximum par corrélation.';
+const ROW_HINT = 'Appels d’outils au maximum par vérification.';
 
 /** Settings whose default agent is `provider`, with `search` as the agent of "Searches and correlation". */
 function settingsWith(provider: string, search = ''): Settings {

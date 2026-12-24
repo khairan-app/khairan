@@ -824,7 +824,9 @@ test.describe('réglages', () => {
     for (const name of ['Microsoft Teams', 'Slack', 'Zoom', 'Webex', 'Discord', 'FaceTime', 'Navigateur (Google Meet…)']) {
       await expect(apps.getByText(name, { exact: true })).toBeVisible();
     }
-    await expect(apps.getByText('com.tinyspeck.slackmacgap')).toBeVisible();
+    await expect(apps.getByText('com.tinyspeck.slackmacgap')).toBeHidden();
+    await apps.getByRole('button', { name: 'Identifiants de Slack' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('com.tinyspeck.slackmacgap');
     await expect(page.getByLabel('Proposer de démarrer l’écoute quand un appel commence')).toBeChecked();
     // Le navigateur est désactivé par défaut, avec un avertissement clair.
     await expect(page.getByLabel('Surveiller Navigateur (Google Meet…)')).not.toBeChecked();
@@ -849,7 +851,12 @@ test.describe('réglages', () => {
     await expect(form.getByText('google-chat')).toBeVisible();
     await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
     await expect(apps.getByText('Google Chat', { exact: true })).toBeVisible();
-    await expect(apps.getByText('com.google.chat')).toBeVisible();
+    // Its identifier is not under the name: in a tooltip that opens with the keyboard (#1287).
+    await expect(apps.getByText('com.google.chat')).toBeHidden();
+    await apps.getByRole('button', { name: 'Identifiants de Google Chat' }).focus();
+    await expect(apps.getByRole('tooltip')).toHaveText('com.google.chat');
+    await page.keyboard.press('Escape');
+    await expect(apps.getByRole('tooltip')).toHaveCount(0);
     await expect(page.getByLabel('Surveiller Google Chat')).toBeChecked();
 
     await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
@@ -882,7 +889,7 @@ test.describe('réglages', () => {
     const card = page.getByRole('group', { name: 'Modèles et réflexion' });
     const rows = card.locator('[data-tier]');
     await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0)).toHaveAttribute('aria-label', 'Recherches et corrélation');
+    await expect(rows.nth(0)).toHaveAttribute('aria-label', 'Recherches et vérification du code');
     await expect(rows.nth(1)).toHaveAttribute('aria-label', 'Compte rendu');
     await expect(rows.nth(2)).toHaveAttribute('aria-label', 'Notes et récapitulatifs');
     await expect(card.getByText(/Les recherches consomment le plus/)).toBeVisible();
@@ -906,7 +913,7 @@ test.describe('réglages', () => {
     await expect(summary.getByRole('status')).toContainText('(1.2 s)');
 
     // Recherches : Grok / grok-4.7 / Moyenne (Grok liste ses modèles : liste déroulante).
-    const search = card.getByRole('group', { name: 'Recherches et corrélation' });
+    const search = card.getByRole('group', { name: 'Recherches et vérification du code' });
     await pickAgent(search, 'Grok Build');
     await sendTo(page, 'Grok Build');
     const model = search.getByLabel('Modèle', { exact: true });
@@ -1006,7 +1013,7 @@ test.describe('réglages', () => {
       await page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name, exact: true }).click();
       await expect(row.getByRole('button', { name: `Agent : ${name}` })).toBeVisible();
     };
-    const search = card.getByRole('group', { name: 'Recherches et corrélation' });
+    const search = card.getByRole('group', { name: 'Recherches et vérification du code' });
 
     // Antigravity : modèle de sa liste et réflexion « Maximale ».
     await pickAgent(search, 'Antigravity');
@@ -1207,7 +1214,7 @@ test('assistant de premier lancement', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
   await expect(page.getByText(/arrête l’écoute/)).toBeVisible();
   await page.getByRole('button', { name: 'Suivant' }).click();
-  await expect(page.getByRole('heading', { name: 'Corrélation' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vérification avec le code et les outils' })).toBeVisible();
   await page.getByRole('button', { name: 'Précédent' }).click();
   await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
   await page.getByRole('button', { name: 'Suivant' }).click();
@@ -1566,13 +1573,15 @@ test.describe('Linux', () => {
   test('réglages : apps de visio par programme, sans FaceTime ; section Son et raccourcis', async ({ page }) => {
     await page.goto('/?platform=linux#/settings?section=audio');
     const apps = page.getByRole('group', { name: 'Apps de visio' });
-    await expect(apps.getByText(/teams-for-linux/)).toBeVisible();
+    await apps.getByRole('button', { name: 'Identifiants de Microsoft Teams' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('teams-for-linux');
     await expect(apps.getByText('FaceTime')).toHaveCount(0);
     await apps.getByRole('button', { name: 'Ajouter une app' }).click();
     await apps.getByLabel('Nom').fill('Jitsi');
     await apps.getByLabel('Programme ou identifiant Flatpak').fill('jitsi-meet, org.jitsi.jitsi-meet');
     await apps.getByRole('button', { name: 'Ajouter', exact: true }).click();
-    await expect(apps.getByText('jitsi-meet · org.jitsi.jitsi-meet')).toBeVisible();
+    await apps.getByRole('button', { name: 'Identifiants de Jitsi' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('org.jitsi.jitsi-meet');
     await expect(page.getByText('/usr/bin/khairan-app --toggle')).toBeVisible();
 
     await page.goto('/?platform=linux#/settings?section=permissions');
@@ -1631,13 +1640,15 @@ test.describe('Windows', () => {
 
     await page.goto('/?platform=windows#/settings?section=audio');
     const apps = page.getByRole('group', { name: 'Apps de visio' });
-    await expect(apps.getByText(/ms-teams/)).toBeVisible();
+    await apps.getByRole('button', { name: 'Identifiants de Microsoft Teams' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('ms-teams');
     await expect(apps.getByText('FaceTime')).toHaveCount(0);
     await apps.getByRole('button', { name: 'Ajouter une app' }).click();
     await apps.getByLabel('Nom').fill('Jitsi');
     await apps.getByLabel('Programme', { exact: true }).fill('jitsi-meet.exe');
     await apps.getByRole('button', { name: 'Ajouter', exact: true }).click();
-    await expect(apps.getByText('jitsi-meet.exe', { exact: true })).toBeVisible();
+    await apps.getByRole('button', { name: 'Identifiants de Jitsi' }).focus();
+    await expect(apps.getByRole('tooltip')).toHaveText('jitsi-meet.exe');
     // The end-of-meeting model only takes French, English, Spanish and German, as on Linux.
     await expect(page.locator('#final-tr option', { hasText: 'Italien' })).toHaveCount(0);
   });
@@ -1693,7 +1704,7 @@ test.describe('projets', () => {
   test('agent du projet qui peut lire le disque : avertissement', async ({ page }) => {
     await open(page, '/projects/1?tab=settings');
     const detail = page.getByRole('region', { name: 'Détail du projet' });
-    const agent = detail.getByRole('combobox', { name: 'Agent : Recherches et corrélation' });
+    const agent = detail.getByRole('combobox', { name: 'Agent : Recherches et vérification du code' });
     const warning = detail.locator('[data-disk-warning]');
     await agent.selectOption('claude-code');
     await expect(warning).toHaveCount(0);
@@ -1845,14 +1856,14 @@ test.describe('réglages d’un projet', () => {
     await expect(detail.getByRole('checkbox', { name: 'atlassian' })).toBeVisible();
     await expect(detail.getByRole('checkbox', { name: 'slack' })).toHaveCount(0);
     // Agent per use: Codex for searches, with its own model and reasoning.
-    await detail.getByLabel('Agent : Recherches et corrélation').selectOption('codex');
-    await detail.getByLabel('Modèle : Recherches et corrélation').fill('gpt-5.5');
-    await detail.getByLabel('Modèle : Recherches et corrélation').press('Tab');
-    await detail.getByLabel('Réflexion : Recherches et corrélation').selectOption('high');
-    await expect(detail.getByLabel('Agent : Recherches et corrélation')).toHaveValue('codex');
-    await expect(detail.getByLabel('Modèle : Recherches et corrélation')).toHaveValue('gpt-5.5');
+    await detail.getByLabel('Agent : Recherches et vérification du code').selectOption('codex');
+    await detail.getByLabel('Modèle : Recherches et vérification du code').fill('gpt-5.5');
+    await detail.getByLabel('Modèle : Recherches et vérification du code').press('Tab');
+    await detail.getByLabel('Réflexion : Recherches et vérification du code').selectOption('high');
+    await expect(detail.getByLabel('Agent : Recherches et vérification du code')).toHaveValue('codex');
+    await expect(detail.getByLabel('Modèle : Recherches et vérification du code')).toHaveValue('gpt-5.5');
     await expect(detail.getByLabel('Agent : Compte rendu')).toHaveValue('');
-    await detail.getByLabel('Corrélation', { exact: true }).selectOption('off');
+    await detail.getByLabel('Vérification avec le code et les outils', { exact: true }).selectOption('off');
     await detail.getByLabel('Conservation des transcriptions').selectOption('30');
     await expect(detail.getByLabel('Conservation des transcriptions')).toHaveValue('30');
 
@@ -1861,10 +1872,10 @@ test.describe('réglages d’un projet', () => {
     // Saved by the core (the text follows the saved project, not the box just ticked).
     await expect(detail.getByText(/Les réunions du projet sont confidentielles/)).toBeVisible();
     // Every change was kept, in order.
-    await expect(detail.getByLabel('Modèle : Recherches et corrélation')).toHaveValue('gpt-5.5');
-    await expect(detail.getByLabel('Réflexion : Recherches et corrélation')).toHaveValue('high');
+    await expect(detail.getByLabel('Modèle : Recherches et vérification du code')).toHaveValue('gpt-5.5');
+    await expect(detail.getByLabel('Réflexion : Recherches et vérification du code')).toHaveValue('high');
     await expect(detail.getByLabel('Conservation des transcriptions')).toHaveValue('30');
-    await expect(detail.getByLabel('Corrélation', { exact: true })).toHaveValue('off');
+    await expect(detail.getByLabel('Vérification avec le code et les outils', { exact: true })).toHaveValue('off');
     await expect(detail.getByRole('checkbox', { name: 'ms-pricing' })).not.toBeChecked();
     await open(page, '/meetings/daily-cygne');
     await expect(page.getByRole('region', { name: 'Détail de la réunion' }).getByText('Confidentielle', { exact: true })).toBeVisible();
@@ -2093,7 +2104,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await page.getByText(/^Autres agents/).click();
     await page.locator('label[data-agent="local"]').click();
     await expect(page.locator('[data-local-only]')).toBeVisible();
-    const search = page.getByRole('group', { name: 'Recherches et corrélation' });
+    const search = page.getByRole('group', { name: 'Recherches et vérification du code' });
     await search.getByRole('button', { name: /^Agent : / }).click();
     await expect(page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'IA locale (comptes rendus)', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -2101,7 +2112,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
 
     // Correlation: greyed out, the reason on hover and on keyboard focus (read by screen readers).
     await page.goto('/#/meetings/daily-cygne');
-    const correlate = page.getByRole('button', { name: 'Corréler' });
+    const correlate = page.getByRole('button', { name: 'Vérifier avec le code et les outils' });
     await expect(correlate).toBeDisabled();
     const gate = page.locator('[data-unavailable="local-ai"]').filter({ has: correlate });
     const tip = gate.getByRole('tooltip');
@@ -2131,7 +2142,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     await detail.getByRole('button', { name: 'Réunion confidentielle' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText('ni compte rendu, ni corrélation, ni demande');
+    await expect(dialog).toContainText('ni compte rendu, ni vérification avec le code et les outils, ni demande');
     await dialog.getByRole('button', { name: 'Marquer confidentielle' }).click();
     await expect(page.getByRole('button', { name: 'Régénérer' })).toBeDisabled();
     await detail.getByRole('button', { name: 'Réunion confidentielle' }).click();
@@ -2148,7 +2159,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     // Its summary was written by the cloud agent before: said so; a new version is the local AI's.
     await expect(dialog).toContainText('déjà rédigé par votre agent IA, reste consultable');
     await dialog.getByRole('button', { name: 'Marquer confidentielle' }).click();
-    await expect(page.getByRole('button', { name: 'Corréler' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Vérifier avec le code et les outils' })).toBeDisabled();
     await page.getByRole('button', { name: 'Régénérer' }).click();
     await expect(detail.getByText(/Généré par IA locale/)).toBeVisible({ timeout: 8000 });
   });

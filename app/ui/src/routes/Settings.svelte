@@ -140,7 +140,7 @@
 <div class="settings">
   <header class="shead row">
     <span class="sic"><Icon name={section.icon} size={18} /></span>
-    <h1 class="grow">{t(section.label)}</h1>
+    <h1 class="grow">{t(('title' in section && section.title) || section.label)}</h1>
     <select class="input secsel" value={section.id} onchange={(e) => setQuery({ section: e.currentTarget.value })} aria-label={t('Section des réglages')}>
       {#each SETTINGS_SECTIONS as s (s.id)}<option value={s.id}>{t(s.label)}</option>{/each}
     </select>

@@ -93,10 +93,10 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await expect(page.locator('#transcript-panel')).toHaveCount(0);
 
   // Corrélation → version 2.
-  await detail.getByRole('button', { name: 'Corréler' }).click();
+  await detail.getByRole('button', { name: 'Vérifier avec le code et les outils' }).click();
   await expect(detail.getByRole('heading', { name: 'Liens avec le code et les outils' }).first()).toBeVisible({ timeout: 90_000 });
-  await expect(detail.getByLabel('Version du compte rendu')).toContainText('Version 2 · corrélée');
-  await expect(detail.getByText('Corrélée').first()).toBeVisible();
+  await expect(detail.getByLabel('Version du compte rendu')).toContainText('Version 2 · code vérifié');
+  await expect(detail.getByText('Vérifié avec le code').first()).toBeVisible();
 
   // Actions du projet vérifiées par l'agent (lecture seule) : une proposition par action, que
   // l'on confirme ou écarte ; aucune action n'est fermée sans nous.

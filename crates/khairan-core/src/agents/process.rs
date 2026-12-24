@@ -433,7 +433,7 @@ fn spawn_error(program: &std::ffi::OsStr, e: std::io::Error) -> anyhow::Error {
     if cfg!(windows) && e.kind() == std::io::ErrorKind::InvalidInput && is_batch_script(std::path::Path::new(program)) {
         let name = std::path::Path::new(program).file_name().unwrap_or(program).to_string_lossy().into_owned();
         return anyhow::Error::new(e).context(format!(
-            "« {name} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de ce CLI"
+            "« {name} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de cet agent"
         ));
     }
     anyhow::Error::new(e).context("impossible de lancer l'agent")

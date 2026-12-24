@@ -47,10 +47,10 @@ test('voice: a variant and the strict mode are saved', async ({ page }) => {
 test('correlation: the mode and the budget are saved', async ({ page }) => {
   await open(page, 'correlation');
   await page.getByRole('radio', { name: /Automatique/ }).check();
-  await page.getByLabel('Budget').fill('42');
+  await page.getByLabel('Nombre maximal de recherches').fill('42');
   await leaveAndComeBack(page, 'correlation');
   await expect(page.getByRole('radio', { name: /Automatique/ })).toBeChecked();
-  await expect(page.getByLabel('Budget')).toHaveValue('42');
+  await expect(page.getByLabel('Nombre maximal de recherches')).toHaveValue('42');
 });
 
 test('reports: a format deleted, then given back by « Annuler »', async ({ page }) => {

@@ -217,7 +217,7 @@ const en: Record<string, string> = {
   '{n} en retard': '{n} overdue',
   'Décidé la dernière fois': 'Decided last time',
   'Questions restées ouvertes': 'Questions left open',
-  "Indisponible avec l’IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions.": "Unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, correlate with the code or check actions.",
+  'Indisponible avec l’IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, vérifier un compte rendu avec le code ou vérifier les actions.': 'Unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, check a summary against the code or check actions.',
   // `.steno` files: sharing a meeting and opening one.
   'Réunion confidentielle : partage impossible.': 'Confidential meeting: it cannot be shared.',
   'Cette réunion n’a pas encore eu lieu.': 'This meeting has not taken place yet.',
@@ -355,13 +355,13 @@ const en: Record<string, string> = {
   'Réunion déplacée dans la corbeille.': 'Meeting moved to the trash.',
   'Réunion déplacée dans la corbeille. Son compte rendu en cours est abandonné : « Annuler » le relance.':
     'Meeting moved to the trash. Its summary under way is dropped: “Undo” asks for it again.',
-  'Réunion déplacée dans la corbeille. Sa corrélation en cours est abandonnée : « Annuler » la relance.':
-    'Meeting moved to the trash. Its correlation under way is dropped: “Undo” starts it again.',
+  'Réunion déplacée dans la corbeille. Sa vérification avec le code et les outils, en cours, est abandonnée : « Annuler » la relance.':
+    'Meeting moved to the trash. Its check against the code and tools under way is dropped: “Undo” starts it again.',
   'Réunion restaurée.': 'Meeting restored.',
   'Réunion restaurée, sans projet.': 'Meeting restored, without a project.',
   'Réunion restaurée, sans projet : le sien a été supprimé.': 'Meeting restored without a project: its project was deleted.',
   'Son compte rendu est relancé.': 'Its summary was asked for again.',
-  'Sa corrélation est relancée.': 'Its correlation was started again.',
+  'La vérification avec le code et les outils est relancée.': 'The check against the code and tools was started again.',
   'Cette réunion est dans la corbeille': 'This meeting is in the trash',
   'Cette réunion est dans la corbeille.': 'This meeting is in the trash.',
   'Ouvrir la corbeille': 'Open the trash',
@@ -916,5 +916,6 @@ const en: Record<string, string> = {
   '{n} note confidentielle non écrite': '{n} confidential note not written',
   '{n} notes confidentielles non écrites': '{n} confidential notes not written',
   'Appel terminé': 'Call ended',
+  'Identifiants de {name}': 'Identifiers of {name}',
 };
 export default en;

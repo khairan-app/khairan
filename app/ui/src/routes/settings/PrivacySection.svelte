@@ -151,7 +151,7 @@
 <SettingsRow label={t('Réunions exclues')} hint={t('Transcrites, mais marquées confidentielles si le titre contient l’un de ces mots.')}>
   <TagInput bind:values={() => settings.privacy.excluded_titles, setExcluded} label={t('Titres exclus')} placeholder={t('Ex. RH, médical…')} />
 </SettingsRow>
-<SettingsRow label={t('Réunions confidentielles')} hint={t('Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni corrélation, ni question, ni export automatique.')}>
+<SettingsRow label={t('Réunions confidentielles')} hint={t('Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni vérification avec le code et les outils, ni question, ni export automatique.')}>
     <label class="check toggle"><span>{t('Compte rendu local pour les réunions confidentielles')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.privacy.confidential_local_summary} /></label>
     <p class="small faint">{t('Rédigé sur cet ordinateur par l’IA locale, jamais par l’agent IA choisi. Il faut un modèle téléchargé (Réglages → Agent IA → IA locale) ; sinon, pas de compte rendu.')}</p>
 </SettingsRow>

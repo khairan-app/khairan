@@ -36,10 +36,10 @@ export async function toggleMeetingConfidential(m: Pick<Meeting, 'id' | 'confide
     if (on) {
       const report = hasReport ?? !!(await api.getMeeting(m.id)).report;
       const calls = !capabilities.confidential_summary
-        ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni compte rendu, ni corrélation, ni demande.')
+        ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni compte rendu, ni vérification avec le code et les outils, ni demande.')
         : report
-          ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande. Le compte rendu existant, déjà rédigé par votre agent IA, reste consultable ; une nouvelle version ne pourra l’être que par l’IA locale.')
-          : t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni corrélation, ni demande ; son compte rendu ne sera rédigé que par l’IA locale.');
+          ? t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni vérification avec le code et les outils, ni demande. Le compte rendu existant, déjà rédigé par votre agent IA, reste consultable ; une nouvelle version ne pourra l’être que par l’IA locale.')
+          : t('Plus aucun appel à une IA qui quitte l’ordinateur pour cette réunion : ni vérification avec le code et les outils, ni demande ; son compte rendu ne sera rédigé que par l’IA locale.');
       const ok = await confirmDialog({
         title: t('Marquer comme confidentielle ?'),
         message: `${calls} ${t('S’ils existent, son audio conservé, ses extraits et ses chapitres sont supprimés définitivement.')}`,
@@ -173,7 +173,7 @@ export async function deleteMeeting(m: Pick<Meeting, 'id' | 'project_id'>): Prom
         toast(`${said} ${t('Son compte rendu est relancé.')}`, 'ok');
       } else if (writing === 'correlate') {
         await api.correlate(m.id);
-        toast(`${said} ${t('Sa corrélation est relancée.')}`, 'ok');
+        toast(`${said} ${t('La vérification avec le code et les outils est relancée.')}`, 'ok');
       } else toast(said, 'ok');
     } catch (e) {
       toastError(e);
@@ -183,7 +183,7 @@ export async function deleteMeeting(m: Pick<Meeting, 'id' | 'project_id'>): Prom
     writing === 'report'
       ? t('Réunion déplacée dans la corbeille. Son compte rendu en cours est abandonné : « Annuler » le relance.')
       : writing === 'correlate'
-        ? t('Réunion déplacée dans la corbeille. Sa corrélation en cours est abandonnée : « Annuler » la relance.')
+        ? t('Réunion déplacée dans la corbeille. Sa vérification avec le code et les outils, en cours, est abandonnée : « Annuler » la relance.')
         : t('Réunion déplacée dans la corbeille.');
   toast(said, 'info', { action: { label: t('Annuler'), run: () => void undo() }, duration: 10_000 });
   return true;

@@ -177,7 +177,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   pour cet ordinateur vient en premier : un modèle que Khairan a testé, quand cet ordinateur peut le
   faire tourner, car un modèle mesuré est un meilleur conseil qu’un modèle jamais essayé. Un modèle
   pas encore testé est signalé comme tel ; téléchargez celui que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez. Elle
-  ne fait que rédiger et traduire les comptes rendus et reformuler les notes : comme agent par défaut, questions, corrélation,
+  ne fait que rédiger et traduire les comptes rendus et reformuler les notes : comme agent par défaut, questions, vérification avec le code et les outils,
   vérification des actions, état des projets et préparation des réunions sont grisés (choisissez
   un agent IA pour « Recherches » et « Notes » pour les garder). Elle tourne après la réunion,
   avec une priorité plus basse que la transcription.
@@ -216,7 +216,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   rendu garde votre avancement sur ses actions : celles cochées faites (même reformulées), celles
   notées pendant l'écoute, et une échéance qu'une réunion suivante a déplacée. Un projet peut
   aussi restreindre les réglages de Khairan pour ses réunions : dossiers lisibles et connecteurs,
-  corrélation, conservation plus courte des transcriptions, ou toutes confidentielles. Il peut
+  vérification avec le code et les outils, conservation plus courte des transcriptions, ou toutes confidentielles. Il peut
   aussi utiliser un autre agent, modèle ou niveau de réflexion par usage (recherches, compte
   rendu, notes). Un projet s'exporte en modèle TOML et s'importe sur un autre ordinateur ou chez
   un collègue (sans dépôts, connecteurs ni documents ; l'import ne change jamais l'agent utilisé), et tout un projet s'exporte en un seul
@@ -252,10 +252,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
   message Slack/Teams, et vos propres formats enregistrés sur l'ordinateur, écrits à la main
   ou déduits d'un compte rendu que vous aimez. Une réunion récurrente reprend le format choisi
   la dernière fois.
-- **Corrélation** (désactivée, à la demande ou automatique) : le compte rendu est croisé avec
-  vos dépôts et connecteurs.
+- **Vérification avec le code et les outils** (la « corrélation » dans le code ; désactivée, à la
+  demande ou automatique) : le compte rendu est croisé avec vos dépôts et connecteurs.
 - **Quota de l'IA épuisé** : quand la limite de votre abonnement est atteinte, le compte rendu (et
-  la corrélation, l'état du projet, la vérification des actions) n'est pas perdu : il attend,
+  la vérification avec le code et les outils, l'état du projet, la vérification des actions) n'est pas perdu : il attend,
   toujours « en préparation », et repart seul à l'heure de réinitialisation donnée par l'agent
   (sinon après 15 min, 30 min, 1 h, puis toutes les 2 h), avec une notification claire et
   « Réessayer maintenant » sur la page de la réunion. Une question posée pendant une réunion échoue
@@ -982,7 +982,7 @@ configuration un serveur MCP local qui lance `khairan mcp` ([docs/adapters.md](d
 ### Réglages d'équipe
 
 Une équipe peut partager une configuration de départ : vocabulaire de transcription, verbes de
-la voix, mots qui tiennent une réunion à l'écart de la corrélation, titres de réunion exclus,
+la voix, mots qui tiennent une réunion à l'écart de la vérification avec le code, titres de réunion exclus,
 conservation plus courte. Partez de
 [`docs/team-settings.example.toml`](docs/team-settings.example.toml) (valeurs inventées), ou
 exportez les vôtres : Réglages → Import / export → « Générer le TOML », ou
@@ -993,9 +993,9 @@ exportez les vôtres : Réglages → Import / export → « Générer le TOML »
 Le fichier ne contient ni chemin ni donnée personnelle. Un import ne change jamais votre nom,
 votre rôle, votre apparence, votre thème, votre icône d'app, vos périphériques, vos raccourcis, votre dossier d'export, votre commande
 d'agent personnalisée ni vos agents choisis, pas plus que vos choix de clé d'API, de mise à jour
-automatique et de rappel du consentement. Le vocabulaire, les exclusions de corrélation et les
+automatique et de rappel du consentement. Le vocabulaire, les mots qui écartent de la vérification avec le code et les
 titres exclus s'ajoutent aux vôtres, sans rien retirer ; la conservation ne peut que raccourcir et
-les budgets d'appels d'outils que baisser ; la corrélation automatique n'est jamais activée ; une
+les budgets d'appels d'outils que baisser ; la vérification automatique avec le code n'est jamais activée ; une
 app de visio ajoutée par le fichier arrive désactivée. La langue de l'interface et le message de
 consentement sont partagés quand le fichier les contient. Toutes les règles :
 [`docs/contracts.md`](docs/contracts.md) §4 (en anglais).
@@ -1052,7 +1052,7 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   dans leur propre historique (`~/.claude/projects/`, `~/.codex/sessions/`) ; l'historique des
   autres agents n'est pas nettoyé (voir `SECURITY.md`).
 - **Seul du texte est envoyé, et seulement à l'agent IA que vous avez choisi** : à votre
-  demande, en fin de réunion pour le compte rendu, et pour la corrélation si vous l'activez.
+  demande, en fin de réunion pour le compte rendu, et pour la vérification avec le code et les outils si vous l'activez.
   Il est traité selon les conditions de l'éditeur de cet agent. Avec l'**IA locale**, le
   compte rendu est rédigé sur votre ordinateur : rien n'est envoyé. Son modèle n'est téléchargé
   depuis Hugging Face que si vous le demandez (somme de contrôle vérifiée) ; elle n'a aucun
@@ -1061,9 +1061,9 @@ consentement sont partagés quand le fichier les contient. Toutes les règles :
   est exclue des questions sur l'historique et de `khairan mcp`. Avec un modèle local téléchargé,
   son compte rendu est rédigé sur votre ordinateur par l'IA locale seulement (Réglages →
   Confidentialité, « Compte rendu local pour les réunions confidentielles », activé par défaut ;
-  désactivez-le pour n'avoir aucun compte rendu) ; jamais de corrélation, de question ni d'export
+  désactivez-le pour n'avoir aucun compte rendu) ; jamais de vérification avec le code, de question ni d'export
   automatique. Les réunions dont le titre contient « 1:1 », « RH »,
-  « entretien » ou « perso » ne sont jamais corrélées (réglable). Cela porte sur ce que Khairan
+  « entretien » ou « perso » ne sont jamais vérifiées avec le code (réglable). Cela porte sur ce que Khairan
   envoie, pas sur ce qu'un agent peut lire de lui-même : pendant une exécution pour une **autre**
   réunion, Codex, OpenCode, Grok Build, Antigravity ou une commande personnalisée peuvent lire la
   base de Khairan sur votre disque, et un texte glissé dans cette réunion peut les y pousser. Si cela

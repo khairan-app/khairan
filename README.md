@@ -170,7 +170,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   Khairan has tested, when this computer can run it, since a measured model is better advice than an
   untried one. A model not tested yet is marked as such; download the one you want (nothing is downloaded at install
   time), delete it any time. It only writes and translates summaries and rewrites notes: as the default agent, questions,
-  correlation, action checks, project status and meeting preparation are greyed out (choose an
+  the check against the code and tools, action checks, project status and meeting preparation are greyed out (choose an
   AI agent for "Searches" and "Notes" to keep them). It runs after the meeting, at a lower
   priority than transcription.
 - **Context and documents**: free text and attached documents (PDF, Excel, CSV, Word,
@@ -204,7 +204,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   (an action restated in the meeting is not duplicated). Regenerating a summary keeps your
   progress on its actions: the ones ticked done (even reworded), the ones you noted while listening,
   and a due date a later meeting moved. A project can also narrow Khairan's
-  settings for its meetings: readable folders and connectors, correlation, a shorter transcript
+  settings for its meetings: readable folders and connectors, check against the code and tools, a shorter transcript
   retention, or make them all confidential. It can also use another agent, model or reasoning
   level per use (searches, summary, notes). A project can be exported as a TOML template and
   imported on another computer or by a teammate (no repositories, connectors or documents; the
@@ -236,9 +236,9 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - **Output formats**: standard, daily, client meeting, workshop, decision meeting, summary
   email, Slack/Teams message, and your own formats saved on your computer, written by hand or
   derived from a summary you like. A recurring meeting reuses the format chosen last time.
-- **Correlation** (off, on demand or automatic): the summary is cross-checked against your
-  repositories and connectors.
-- **AI quota used up**: when your plan's limit is reached, the summary (and correlation, project
+- **Check against the code and tools** ("correlation" in the code; off, on demand or automatic):
+  the summary is cross-checked against your repositories and connectors.
+- **AI quota used up**: when your plan's limit is reached, the summary (and the check against the code and tools, project
   status, action check) is not lost: it waits, still "in preparation", and is tried again on its
   own at the reset time the agent gives (else after 15 min, 30 min, 1 h, then every 2 h), with a
   clear notification and "Try again now" on the meeting page. A question asked during a meeting
@@ -892,7 +892,7 @@ running it again repairs a registration that still points to a former `steno` (a
 ### Team settings
 
 A team can share a starter configuration: transcription vocabulary, voice verbs, words that
-keep a meeting out of correlation, excluded meeting titles, shorter retention. Start from
+keep a meeting out of the check against the code, excluded meeting titles, shorter retention. Start from
 [`docs/team-settings.example.toml`](docs/team-settings.example.toml) (made-up values), or
 export your own: Settings → Import / export → "Generate TOML", or
 `khairan settings export team-settings.toml`. Each member imports it from the same screen (choose
@@ -901,9 +901,9 @@ prints the result.
 
 The file holds no path and no personal data. An import never changes your name, role, appearance, theme, app icon,
 devices, shortcuts, export folder, custom agent command or chosen agents, nor your API key,
-automatic update and consent reminder choices. Vocabulary, correlation exclusions and excluded
+automatic update and consent reminder choices. Vocabulary, code check exclusions and excluded
 titles are added to yours, never removed; retention can only get shorter and tool-call budgets
-only smaller; automatic correlation is never turned on; a call app the file adds comes disabled.
+only smaller; the automatic check against the code is never turned on; a call app the file adds comes disabled.
 The interface language and the consent message are shared when the file has them. Full rules:
 [`docs/contracts.md`](docs/contracts.md) §4.
 
@@ -953,7 +953,7 @@ The interface language and the consent message are shared when the file has them
   history (`~/.claude/projects/`, `~/.codex/sessions/`); the other agents' history is not cleaned
   (see `SECURITY.md`).
 - **Only text is sent, and only to the AI agent you chose**: when you ask, at the end of the
-  meeting for the summary, and for correlation if you enable it. It is processed under that
+  meeting for the summary, and for the check against the code and tools if you enable it. It is processed under that
   agent vendor's terms. With the **local AI**, the summary is written on your computer: nothing
   is sent at all. Its model is downloaded from Hugging Face only when you ask for it (checksum
   verified); it has no tool, no network access and runs in a separate process.
@@ -961,8 +961,8 @@ The interface language and the consent message are shared when the file has them
   of questions about past meetings and of `khairan mcp`. With a local model downloaded, its summary
   is written on your computer by the local AI only (Settings → Privacy, « Local summary for
   confidential meetings », on by default; turn it off to keep no summary at all); never
-  correlation, questions or automatic export. Meetings whose title contains "1:1", "RH", "entretien" or
-  "perso" are never correlated (configurable). This covers what Khairan sends, not what an agent
+  check against the code, questions or automatic export. Meetings whose title contains "1:1", "RH", "entretien" or
+  "perso" are never checked against the code (configurable). This covers what Khairan sends, not what an agent
   can read by itself: during a run for **another** meeting, Codex, OpenCode, Grok Build,
   Antigravity or a custom command can read Khairan's database on your disk, and text planted in
   that meeting could lead it to. If that matters, use Claude Code (and the local AI for

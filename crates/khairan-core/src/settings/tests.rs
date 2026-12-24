@@ -1062,8 +1062,11 @@ fn unknown_saved_correlation_mode_keeps_the_other_settings() {
 #[test]
 fn unknown_correlation_mode_is_refused() {
     let err = Settings::default().merge_team_toml("[correlation]\nmode = \"souvent\"\n").unwrap_err();
-    assert_eq!(format!("{err:#}"), "réglages importés invalides: mode de corrélation inconnu : souvent");
-    assert_eq!(crate::i18n_messages::localize("en", &format!("{err:#}")), "invalid imported settings: unknown correlation mode: souvent");
+    assert_eq!(format!("{err:#}"), "réglages importés invalides: mode inconnu de vérification avec le code et les outils : souvent");
+    assert_eq!(
+        crate::i18n_messages::localize("en", &format!("{err:#}")),
+        "invalid imported settings: unknown mode for the check against the code and tools: souvent"
+    );
     let mut json = serde_json::to_value(Settings::default()).unwrap();
     assert_eq!(json["correlation"]["mode"], "on_demand");
     json["correlation"]["mode"] = "souvent".into();

@@ -673,7 +673,7 @@ export function createMockBackend(): Backend {
 
   // --- IA locale (comme le cœur : `AgentSettings::local_only`, `local_model.rs`) ---
   const LOCAL_ONLY =
-    "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions";
+    "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, vérifier un compte rendu avec le code ou vérifier les actions";
   const tierAgent = (tier: 'quick' | 'search' | 'summary') => settings.agent.tiers[tier].agent.trim() || settings.agent.provider;
   const localOnly = () => tierAgent('quick') === 'local' || tierAgent('search') === 'local';
   const requireAgentFeatures = () => {
@@ -4068,11 +4068,11 @@ export function createMockBackend(): Backend {
     correlate: (a) => {
       requireAgentFeatures();
       const s = find(a.id as string);
-      if (s.meeting.confidential) throw 'Réunion confidentielle : corrélation impossible.';
-      if (s.meeting.correlation === 'off') throw 'Corrélation désactivée pour cette réunion.';
+      if (s.meeting.confidential) throw 'Vérification avec le code et les outils impossible : réunion confidentielle : aucun appel IA';
+      if (s.meeting.correlation === 'off') throw 'Vérification avec le code et les outils impossible : la vérification avec le code et les outils est désactivée';
       const last = s.reports.at(-1);
-      if (!last) throw 'Aucun compte rendu à corréler.';
-      if (runningJobs.get(s.meeting.id)?.has('correlate')) throw 'Une corrélation est déjà en cours.';
+      if (!last) throw 'aucun compte rendu à vérifier avec le code';
+      if (runningJobs.get(s.meeting.id)?.has('correlate')) throw 'une vérification avec le code et les outils est déjà en cours';
       jobRuns(s.meeting.id, 'correlate', true);
       emit('steno://meetings', null);
       setTimeout(() => {
@@ -4649,7 +4649,7 @@ export function createMockBackend(): Backend {
         if (c.agent && !agents.some((x) => x.id === c.agent)) throw `Agent inconnu : ${c.agent}`;
       }
       const blank = (c?: { agent: string; model: string; effort: string }) => !c || (!c.agent && !c.model && !c.effort);
-      if (s.correlation && !['off', 'on_demand', 'auto'].includes(s.correlation)) throw `Mode de corrélation inconnu : ${s.correlation}`;
+      if (s.correlation && !['off', 'on_demand', 'auto'].includes(s.correlation)) throw `mode inconnu de vérification avec le code et les outils : ${s.correlation}`;
       const global = settings.privacy.transcript_retention_days;
       if (s.retentionDays != null && (s.retentionDays <= 0 || (global && s.retentionDays > global)))
         throw `La conservation d’un projet ne peut pas dépasser celle des réglages (${global} jours).`;
@@ -4754,7 +4754,7 @@ export function createMockBackend(): Backend {
       requireAgentFeatures();
       const p = findProject(a.id);
       if (p.confidential) throw 'Vérification des actions impossible : projet confidentiel, aucun appel IA.';
-      if (settings.correlation.mode === 'off' || p.correlation === 'off') throw 'Vérification des actions impossible : la corrélation est désactivée.';
+      if (settings.correlation.mode === 'off' || p.correlation === 'off') throw 'Vérification des actions impossible : la vérification avec le code et les outils est désactivée';
       const open = meetings.filter((m) => m.meeting.project_id === p.id && !m.meeting.confidential).flatMap((m) => m.actions).filter((x) => x.status === 'open');
       if (!open.length) throw 'Aucune action en attente à vérifier.';
       if (p.check_job && p.check_job.state !== 'error') throw 'Une vérification des actions est déjà en cours.';

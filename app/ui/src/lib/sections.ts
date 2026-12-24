@@ -7,7 +7,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'agent', label: tk('Agent IA'), icon: 'agent' },
   { id: 'repos', label: tk('Dépôts'), icon: 'folder' },
   { id: 'connectors', label: tk('Connecteurs'), icon: 'plug' },
-  { id: 'correlation', label: tk('Corrélation'), icon: 'link2' },
+  { id: 'correlation', label: tk('Vérification du code'), title: tk('Vérification avec le code et les outils'), icon: 'link2' },
   { id: 'reports', label: tk('Comptes rendus'), icon: 'note' },
   { id: 'voice', label: tk('Voix'), icon: 'mic' },
   { id: 'audio', label: tk('Audio & transcription'), icon: 'wave' },

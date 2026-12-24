@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 
 pub(crate) const SECTION: &str = "Liens avec le code et les outils";
 /// Reasons shown to the user, translated by `i18n_messages`.
-pub(crate) const DISABLED: &str = "la corrélation est désactivée";
+pub(crate) const DISABLED: &str = "la vérification avec le code et les outils est désactivée";
 pub(crate) const UNREADABLE: &str = "projet illisible";
 
 /// Most references a correlation saves: the first ones.
@@ -128,9 +128,9 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
         return Ok(());
     }
     if let Some(r) = blocked_reason(inner, &meeting) {
-        bail!("corrélation impossible : {r}");
+        bail!("vérification avec le code et les outils impossible : {r}");
     }
-    let report = inner.db.get_report(meeting_id)?.context("aucun compte rendu à corréler")?;
+    let report = inner.db.get_report(meeting_id)?.context("aucun compte rendu à vérifier avec le code")?;
     let sources = inner.sources_for(false, Some(&meeting))?;
     let origin = origin_of(inner, &meeting, &sources)?;
     if let Some(limit) = limit.filter(|l| l.project != origin.project && !origin.within(l)) {
@@ -144,7 +144,7 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
     let base_md = crate::report::remove_section(&inner.db.corrected_summary(meeting_id, report.markdown.clone())?, SECTION);
     let prompt = crate::prompts::correlate(&meeting, &base_md, &src) + crate::i18n::answer_language(inner.lang());
     inner.emit(CoreEvent::Notify {
-        title: inner.tr("🔗 Corrélation en cours", "🔗 Correlating"),
+        title: inner.tr("🔗 Vérification avec le code et les outils en cours", "🔗 Check against the code and tools in progress"),
         body: meeting.title.clone().unwrap_or_default(),
         route: None,
     });
@@ -184,7 +184,7 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
     inner.emit(CoreEvent::Report { meeting_id: meeting_id.into(), version });
     inner.emit(CoreEvent::MeetingsChanged);
     inner.emit(CoreEvent::Notify {
-        title: inner.tr("🔗 Corrélation terminée", "🔗 Correlation done"),
+        title: inner.tr("🔗 Vérification avec le code et les outils terminée", "🔗 Check against the code and tools done"),
         body: if inner.lang() == "en" { format!("{} link(s) found", refs.len()) } else { format!("{} lien(s) trouvé(s)", refs.len()) },
         route: Some(format!("/meetings/{meeting_id}?tab=report")),
     });

@@ -49,7 +49,7 @@
 
 <table class="tbl">
   <thead>
-    <tr><th>{t('Connecteur')}</th><th>{t('État')}</th><th class="c">{t('En direct')}</th><th class="c">{t('Corrélation')}</th></tr>
+    <tr><th>{t('Connecteur')}</th><th>{t('État')}</th><th class="c">{t('En direct')}</th><th class="c">{t('Vérification du code')}</th></tr>
   </thead>
   <tbody>
     {#each shown as c (c.id)}
@@ -68,7 +68,7 @@
           <input class="switch" type="checkbox" role="switch" checked={c.use_live} disabled={!c.write_blockable} onchange={(e) => update(c, e.currentTarget.checked, c.use_correlation)} aria-label={t('{name} en direct', { name: c.name })} />
         </td>
         <td class="c">
-          <input class="switch" type="checkbox" role="switch" checked={c.use_correlation} disabled={!c.write_blockable} onchange={(e) => update(c, c.use_live, e.currentTarget.checked)} aria-label={t('{name} pour la corrélation', { name: c.name })} />
+          <input class="switch" type="checkbox" role="switch" checked={c.use_correlation} disabled={!c.write_blockable} onchange={(e) => update(c, c.use_live, e.currentTarget.checked)} aria-label={t('{name} pour la vérification avec le code et les outils', { name: c.name })} />
         </td>
       </tr>
     {:else}

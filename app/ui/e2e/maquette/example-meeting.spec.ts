@@ -85,7 +85,7 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
 
     test('nothing to write with, and nothing about it reaches the backend', async ({ page }) => {
       await expect(main(page).locator('select, input, textarea, [contenteditable="true"]')).toHaveCount(0);
-      await expect(main(page).getByRole('button', { name: /Renommer|Supprimer|Régénérer|Corréler|Modifier|confidentielle|Exporter|Corriger/ })).toHaveCount(0);
+      await expect(main(page).getByRole('button', { name: /Renommer|Supprimer|Régénérer|Vérifier avec le code|Modifier|confidentielle|Exporter|Corriger/ })).toHaveCount(0);
       await main(page).locator('#notes').getByRole('button', { name: /Mes notes/ }).click();
       await main(page).getByRole('button', { name: /voir ce moment/ }).nth(1).click();
       await expect(panel(page).locator('li.seg:focus')).toContainText('Parfait, on garde ces trois-là.');

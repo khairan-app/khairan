@@ -89,7 +89,7 @@
 
 <section class="way">
   <h2>{t('Utiliser l’IA locale')}</h2>
-  <p class="small">{t('Elle rédige les comptes rendus sur cet ordinateur, sans abonnement. Elle ne répond à aucune question et ne compare pas les comptes rendus avec votre code ou vos outils (corrélation).')}</p>
+  <p class="small">{t('Elle rédige les comptes rendus sur cet ordinateur, sans abonnement. Elle ne répond à aucune question et ne compare pas les comptes rendus avec votre code ou vos outils.')}</p>
   {#if !local.status}
     <p class="faint small">{t('Vérification…')}</p>
   {:else if !local.status.helper}

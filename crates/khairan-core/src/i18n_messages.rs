@@ -223,12 +223,15 @@ static TABLE: &[(&str, &str)] = &[
     ("exemple trop court : collez un compte rendu complet", "example too short: paste a complete summary"),
     ("l'agent n'a pas proposé de format", "the agent did not suggest a format"),
     (
-        "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-        "“khairan” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
+        "application en ligne de commande « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+        "“khairan” command-line app not found: reinstall Khairan (install script, or “make install” if it is built from source)",
     ),
     ("aucun agent compatible trouvé (Claude Code, Codex…)", "no compatible agent found (Claude Code, Codex…)"),
     ("disponible sur macOS uniquement", "only available on macOS"),
-    ("pas de CLI « khairan » dans l'app : réinstallez Khairan", "no “khairan” CLI in the app: reinstall Khairan"),
+    (
+        "pas d'application en ligne de commande « khairan » dans l'app : réinstallez Khairan",
+        "no “khairan” command-line app in the app: reinstall Khairan",
+    ),
     (
         "Khairan tourne depuis l'image disque : glissez-le dans Applications, ouvrez-le de là, puis réessayez",
         "Khairan runs from the disk image: drag it to Applications, open it from there, then try again",
@@ -236,10 +239,10 @@ static TABLE: &[(&str, &str)] = &[
     ("nom de fichier manquant", "missing file name"),
     ("contenu du fichier illisible (base64 attendu)", "unreadable file content (base64 expected)"),
     ("document introuvable", "document not found"),
-    ("Corrélation impossible : {}", "Cannot correlate: {}"),
-    ("corrélation impossible : {}", "cannot correlate: {}"),
-    ("aucun compte rendu à corréler", "no summary to correlate"),
-    ("une corrélation est déjà en cours", "a correlation is already in progress"),
+    ("Vérification avec le code et les outils impossible : {}", "Cannot check against the code and tools: {}"),
+    ("vérification avec le code et les outils impossible : {}", "cannot check against the code and tools: {}"),
+    ("aucun compte rendu à vérifier avec le code", "no summary to check against the code"),
+    ("une vérification avec le code et les outils est déjà en cours", "a check against the code and tools is already in progress"),
     ("un compte rendu est déjà en cours de rédaction", "a summary is already being written"),
     ("écriture de {}", "writing {}"),
     ("aucune réunion en cours pour cette note", "no meeting in progress for this note"),
@@ -361,7 +364,7 @@ static TABLE: &[(&str, &str)] = &[
     ("projet illisible", "unreadable project"),
     ("tâche illisible", "unreadable job"),
     ("réglages du projet {} illisibles", "unreadable settings of project {}"),
-    ("la corrélation est désactivée", "correlation is disabled"),
+    ("la vérification avec le code et les outils est désactivée", "check against the code and tools is disabled"),
     ("le titre contient un mot d'exclusion", "the title contains an exclusion word"),
     ("les réunions utilisées ont changé entre-temps", "the meetings used have changed in the meantime"),
     ("l'agent n'a pas renvoyé de vérification lisible", "the agent returned no readable check"),
@@ -377,7 +380,7 @@ static TABLE: &[(&str, &str)] = &[
     ("les documents fusionnés dépasseraient {} caractères", "the merged documents would exceed {} characters"),
     ("suggestions de projets écartées illisibles", "unreadable dismissed project suggestions"),
     ("langue inconnue : {}", "unknown language: {}"),
-    ("mode de corrélation inconnu : {}", "unknown correlation mode: {}"),
+    ("mode inconnu de vérification avec le code et les outils : {}", "unknown mode for the check against the code and tools: {}"),
     ("durée de conservation invalide", "invalid retention period"),
     (
         "la conservation d'un projet ne peut pas dépasser celle des réglages ({} jours)",
@@ -673,13 +676,13 @@ static TABLE: &[(&str, &str)] = &[
         "unreadable Claude Code version: on Windows, Khairan needs version {} or later to enforce its policy",
     ),
     (
-        "« {} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de ce CLI",
-        "“{}” is a .cmd or .bat script (installed by npm): Windows cannot pass Khairan's arguments to it safely; install the native (.exe) version of this CLI",
+        "« {} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de cet agent",
+        "“{}” is a .cmd or .bat script (installed by npm): Windows cannot pass Khairan's arguments to it safely; install the native (.exe) version of this agent",
     ),
     // ------------------------------------------------------------ local model (local_model.rs, agents/local.rs)
     (
-        "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions",
-        "unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, correlate with the code or check actions",
+        "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, vérifier un compte rendu avec le code ou vérifier les actions",
+        "unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, check a summary against the code or check actions",
     ),
     (
         "l'IA locale ne rédige que les comptes rendus : choisissez un autre agent pour les questions et les recherches",
@@ -1006,12 +1009,12 @@ static TABLE: &[(&str, &str)] = &[
         "System Settings → Privacy & Security → Accessibility → turn on Khairan (Teams meeting title).",
     ),
     (
-        "Installer le CLI de l'agent et s'y connecter, ou en choisir un autre dans Réglages → Agent IA.",
-        "Install the agent's CLI and sign in, or choose another one in Settings → AI agent.",
+        "Installer l'agent et s'y connecter, ou en choisir un autre dans Réglages → Agent IA.",
+        "Install the agent and sign in, or choose another one in Settings → AI agent.",
     ),
     (
-        "Le CLI de l'agent ne démarre pas : le réinstaller ou le mettre à jour (et Node.js s'il en dépend), ou en choisir un autre dans Réglages → Agent IA.",
-        "The agent's CLI does not start: reinstall or update it (and Node.js if it needs it), or choose another one in Settings → AI agent.",
+        "L'agent ne démarre pas : le réinstaller ou le mettre à jour (et Node.js s'il en dépend), ou en choisir un autre dans Réglages → Agent IA.",
+        "The agent does not start: reinstall or update it (and Node.js if it needs it), or choose another one in Settings → AI agent.",
     ),
     ("Réglages → Connecteurs → Rafraîchir.", "Settings → Connectors → Refresh."),
     ("Vérifier {}.", "Check {}."),
@@ -1366,8 +1369,8 @@ pub(crate) mod tests {
         assert_eq!(localize("en", "session en direct arrêtée: channel closed"), "live session stopped: channel closed");
         // Message imbriqué traduit lui aussi.
         assert_eq!(
-            localize("en", "Corrélation impossible : réunion confidentielle : aucun appel IA"),
-            "Cannot correlate: confidential meeting: no AI calls"
+            localize("en", "Vérification avec le code et les outils impossible : réunion confidentielle : aucun appel IA"),
+            "Cannot check against the code and tools: confidential meeting: no AI calls"
         );
         // Erreur du sidecar : « code : message ».
         assert_eq!(
@@ -1546,11 +1549,14 @@ pub(crate) mod tests {
         let mut check = |m: &Meeting, en: &str| {
             let fr = crate::correlate::blocked_reason(&core.inner, m).unwrap();
             assert_eq!(localize("en", &fr), en);
-            assert_eq!(localize("en", &format!("Corrélation impossible : {fr}")), format!("Cannot correlate: {en}"));
+            assert_eq!(
+                localize("en", &format!("Vérification avec le code et les outils impossible : {fr}")),
+                format!("Cannot check against the code and tools: {en}")
+            );
             seen.push(fr);
         };
         check(&Meeting { confidential: true, ..m.clone() }, "confidential meeting: no AI calls");
-        check(&Meeting { correlation: Some(CorrelationMode::Off), ..m.clone() }, "correlation is disabled");
+        check(&Meeting { correlation: Some(CorrelationMode::Off), ..m.clone() }, "check against the code and tools is disabled");
         check(&Meeting { project_id: Some(9999), ..m.clone() }, "unreadable project");
         let mut s = core.settings();
         s.correlation.mode = CorrelationMode::OnDemand;
@@ -1650,8 +1656,8 @@ pub(crate) mod tests {
                 "Reinstall Khairan (khairan-audio must be next to khairan-app): run the install script again, or `make install` if Khairan is built from source.",
             ),
             (
-                "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-                "“khairan” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
+                "application en ligne de commande « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+                "“khairan” command-line app not found: reinstall Khairan (install script, or “make install” if it is built from source)",
             ),
         ] {
             assert_eq!(localize("en", fr), en);

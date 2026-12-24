@@ -182,7 +182,7 @@ export const ORIGIN_LABEL: Record<string, string> = {
   voice: tk('à la voix'),
   text: tk('tapée'),
   hotkey: tk('raccourci'),
-  cli: tk('CLI'),
+  cli: tk('en ligne de commande'),
 };
 export const MEETING_STATUS: Record<string, string> = {
   planned: tk('Prévue'),

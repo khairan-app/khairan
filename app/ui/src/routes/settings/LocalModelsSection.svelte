@@ -91,7 +91,7 @@
 <h2 class="group-title" id="local-ai">{t('IA locale (comptes rendus)')}</h2>
 <div class="card-group" data-section="local-models">
   <p class="lead small">
-    {t('Un modèle qui tourne sur cet ordinateur rédige les comptes rendus, sans connexion ni abonnement : rien ne sort de l’ordinateur. Il ne répond à aucune question, ne corrèle pas avec le code et ne vérifie pas les actions : ces usages restent à votre agent IA.')}
+    {t('Un modèle qui tourne sur cet ordinateur rédige les comptes rendus, sans connexion ni abonnement : rien ne sort de l’ordinateur. Il ne répond à aucune question, ne compare pas les comptes rendus avec le code et ne vérifie pas les actions : ces usages restent à votre agent IA.')}
   </p>
   <p class="faint small">
     {t('Pour l’utiliser : choisissez « IA locale » comme agent par défaut, ou pour l’usage « Compte rendu » dans Modèles et réflexion. Rien n’est téléchargé tant que vous ne le demandez pas.')}

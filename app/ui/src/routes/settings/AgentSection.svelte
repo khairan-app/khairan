@@ -125,7 +125,7 @@
           title={a.capabilities.may_write_files
             ? t('Peut écrire des fichiers sur l’ordinateur : les réglages de lecture seule de Khairan ne l’en empêchent pas')
             : a.support === 'experimental'
-              ? t('Pas encore vérifié de bout en bout avec une vraie installation de ce CLI : sa lecture seule n’est pas garantie')
+              ? t('Pas encore vérifié de bout en bout avec une vraie installation de cet agent : sa lecture seule n’est pas garantie')
               : undefined}
           >{SUPPORT[a.support] ? t(SUPPORT[a.support][0]) : a.support}</span
         >
@@ -141,7 +141,7 @@
 
 <h2 class="group-title first">{t('Agent par défaut')}</h2>
 <div class="card-group">
-  <p class="lead small faint">{t('CLI officiel utilisé avec votre abonnement, pour tout usage sans réglage particulier. Aucun appel d’API payante.')}</p>
+  <p class="lead small faint">{t('Agent officiel utilisé avec votre abonnement, pour tout usage sans réglage particulier. Aucun appel d’API payante.')}</p>
   <div class="agents" role="radiogroup" aria-label={t('Agent par défaut')}>
     {#each featured as a (a.id)}{@render agentRow(a)}{/each}
     {#if others.length}
@@ -166,7 +166,7 @@
 
 {#if localOnly}
   <p class="notice small" role="note" data-local-only>
-    <Icon name="info" size={13} />{t('Avec l’IA locale comme agent par défaut, Khairan ne rédige que les comptes rendus : questions, recherches, corrélation, vérification des actions, état des projets et préparation des réunions sont indisponibles. Choisissez un agent IA pour « Recherches et corrélation » et « Notes et récapitulatifs » ci-dessous pour les garder.')}
+    <Icon name="info" size={13} />{t('Avec l’IA locale comme agent par défaut, Khairan ne rédige que les comptes rendus : questions, recherches, vérification avec le code et les outils, vérification des actions, état des projets et préparation des réunions sont indisponibles. Choisissez un agent IA pour « Recherches et vérification du code » et « Notes et récapitulatifs » ci-dessous pour les garder.')}
   </p>
 {/if}
 
@@ -199,7 +199,7 @@
     <label><span class="small muted">{t('Contexte envoyé (secondes)')}</span><input class="input" type="number" min="10" max="900" step="10" bind:value={settings.agent.live_context_seconds} /><FieldError path="agent.live_context_seconds" /></label>
 </SettingsRow>
 
-<SettingsRow label={t('Agent de secours si le quota est épuisé')} hint={t('Quand le quota de votre agent est épuisé, le compte rendu, la corrélation, l’état du projet et la vérification des actions partent vers cet agent au lieu d’attendre. Jamais pour une réunion ou un projet confidentiel ; même politique en lecture seule.')} for="quota-backup">
+<SettingsRow label={t('Agent de secours si le quota est épuisé')} hint={t('Quand le quota de votre agent est épuisé, le compte rendu, la vérification avec le code et les outils, l’état du projet et la vérification des actions partent vers cet agent au lieu d’attendre. Jamais pour une réunion ou un projet confidentiel ; même politique en lecture seule.')} for="quota-backup">
     <select id="quota-backup" aria-describedby="quota-backup-desc" class="input" value={settings.agent.quota_backup ?? ''} onchange={(e) => (settings.agent.quota_backup = e.currentTarget.value)}>
       <option value="">{t('Aucun : attendre le retour du quota')}</option>
       {#each sorted.filter((a) => (a.installed && a.id !== 'custom') || a.id === settings.agent.quota_backup) as a (a.id)}
@@ -208,7 +208,7 @@
     </select>
     <DiskReadWarning agent={settings.agent.quota_backup} {agents} />
     {#if settings.agent.quota_backup === 'local'}
-      <p class="faint small" data-local-backup>{t('L’IA locale ne prend le relais que pour les comptes rendus : la corrélation, l’état du projet et la vérification des actions attendent le retour du quota.')}</p>
+      <p class="faint small" data-local-backup>{t('L’IA locale ne prend le relais que pour les comptes rendus : la vérification avec le code et les outils, l’état du projet et la vérification des actions attendent le retour du quota.')}</p>
     {/if}
 </SettingsRow>
 
@@ -236,7 +236,7 @@
           {#each skill.manual as agent (agent)}
             <li>
               <span class="muted">{t('Serveur MCP « khairan » dans {agent}', { agent })}</span> · {t('à ajouter à la main')}
-              <p class="faint small">{t('Son CLI ne sait pas encore le déclarer pour Khairan : ajoutez un serveur MCP local qui lance « {cmd} » à sa configuration.', { cmd: `${skill.cli ?? 'khairan'} mcp` })}</p>
+              <p class="faint small">{t('Cet agent ne sait pas encore le déclarer pour Khairan : ajoutez un serveur MCP local qui lance « {cmd} » à sa configuration.', { cmd: `${skill.cli ?? 'khairan'} mcp` })}</p>
             </li>
           {/each}
         </ul>
@@ -274,7 +274,7 @@
 
 <SettingsRow label={t('Clé API')}>
     <label class="check toggle"><span>{t('Autoriser l’utilisation d’une clé API')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.agent.allow_api_key} /></label>
-    <p class="faint small">{t('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans le CLI. Une clé API peut entraîner une facturation.')}</p>
+    <p class="faint small">{t('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans l’agent. Une clé API peut entraîner une facturation.')}</p>
 </SettingsRow>
 
 <style>

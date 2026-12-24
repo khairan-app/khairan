@@ -587,7 +587,7 @@
           {#if m.status === 'live'}<span class="badge live"><span class="dot live" style="width:6px;height:6px"></span>{t('En direct')}</span>
           {:else if m.status !== 'done'}<span class="badge">{t(MEETING_STATUS[m.status])}</span>{/if}
           {#if m.confidential}<span class="badge warn"><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
-          {#if detail.report?.correlated}<span class="badge accent"><Icon name="link2" size={11} /> {t('Corrélée')}</span>{/if}
+          {#if detail.report?.correlated}<span class="badge accent"><Icon name="link2" size={11} /> {t('Vérifié avec le code')}</span>{/if}
         </div>
         {#if m.status !== 'planned' && !readOnly}
           <div class="row labels">
