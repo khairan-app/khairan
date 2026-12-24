@@ -8,6 +8,10 @@ struct NoticeArgs: Decodable {
   let meeting: String
 }
 
+struct MeetingArgs: Decodable {
+  let meeting: String
+}
+
 struct ReminderArgs: Decodable {
   let id: String
   /// Milliseconds since 1970.
@@ -50,6 +54,10 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
 
   func tell(_ what: NoticeArgs) async throws {
     try await center.add(UNNotificationRequest(identifier: "now \(what.meeting)", content: content(what.title, what.body, what.meeting, false), trigger: nil))
+  }
+
+  func takeBack(_ meeting: String) {
+    center.removeDeliveredNotifications(withIdentifiers: ["now \(meeting)"])
   }
 
   /// The reminders to come: these, and no other.

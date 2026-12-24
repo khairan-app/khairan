@@ -252,6 +252,11 @@ class PhonePlugin: Plugin {
     }
   }
 
+  @objc public func takeBack(_ invoke: Invoke) throws {
+    notices.takeBack(try invoke.parseArgs(MeetingArgs.self).meeting)
+    invoke.resolve()
+  }
+
   @objc public func remind(_ invoke: Invoke) throws {
     let all = try invoke.parseArgs(RemindersArgs.self).all
     Task {

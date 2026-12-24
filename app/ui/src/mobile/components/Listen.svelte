@@ -86,7 +86,7 @@
 {/if}
 
 <style>
-  .player { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr) auto; align-items: center; gap: 4px 11px; width: 100%; margin-top: 9px; padding: 8px 14px 8px 8px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+  .player { display: grid; grid-template-columns: var(--touch) minmax(0, 1fr) auto; align-items: center; gap: 4px 11px; width: 100%; padding: 8px 14px 8px 8px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
   .play { display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
   .time { font-size: 1.35rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .off { grid-column: 2 / -1; justify-self: start; min-height: 32px; font-size: 1.4rem; color: var(--live-text); }

@@ -20,6 +20,11 @@ class NoticeArgs {
 }
 
 @InvokeArg
+class MeetingArgs {
+    lateinit var meeting: String
+}
+
+@InvokeArg
 class ReminderArgs {
     lateinit var id: String
     var at: Long = 0
@@ -36,7 +41,8 @@ internal const val MEETING = "khairan.meeting"
 internal const val REMINDER = "khairan.reminder"
 
 internal object Notices {
-    fun tell(context: Context, title: String, body: String, meeting: String, reminder: Boolean = false) {
+    /** `leaves`: for how long it may stay, in milliseconds. */
+    fun tell(context: Context, title: String, body: String, meeting: String, reminder: Boolean = false, leaves: Long = 0) {
         val system = context.getSystemService(NotificationManager::class.java)
         system.createNotificationChannel(NotificationChannel("notices", context.getString(R.string.khairan_notices), NotificationManager.IMPORTANCE_HIGH))
         val touched = openApp(context, { putExtra(MEETING, meeting).putExtra(REMINDER, reminder) }, meeting.hashCode())
@@ -47,10 +53,13 @@ internal object Notices {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setTimeoutAfter(leaves)
             .setContentIntent(touched)
             .build()
         system.notify(meeting, 2, notification)
     }
+
+    fun takeBack(context: Context, meeting: String) = context.getSystemService(NotificationManager::class.java).cancel(meeting, 2)
 
     /** The reminders to come: these, and no other. */
     fun remind(context: Context, all: List<ReminderArgs>) {
@@ -76,9 +85,10 @@ internal object Notices {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val left = TimeUnit.MILLISECONDS.toMinutes(intent.getLongExtra("at", 0) - System.currentTimeMillis() + 30_000)
+        val until = intent.getLongExtra("at", 0) - System.currentTimeMillis()
+        val left = TimeUnit.MILLISECONDS.toMinutes(until + 30_000)
         val (title, body, id) = Triple(intent.getStringExtra("title"), intent.getStringExtra("body"), intent.action)
         if (left < 1 || title == null || body == null || id == null) return
-        Notices.tell(context, title.replace("{n}", left.toString()), body, id, true)
+        Notices.tell(context, title.replace("{n}", left.toString()), body, id, true, until + TimeUnit.MINUTES.toMillis(10))
     }
 }

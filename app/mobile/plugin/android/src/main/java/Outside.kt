@@ -30,7 +30,7 @@ class OutsideArgs {
     lateinit var stop: String
 }
 
-private const val CHANNEL = "recording"
+private const val CHANNEL = "recordings"
 private const val ONE = 1
 private const val GREEN = 0xFF1D6B4F.toInt()
 private const val RED = 0xFFC8303A.toInt()
@@ -132,7 +132,10 @@ class RecordingService : Service() {
     }
 
     private fun channel(): String {
-        val channel = NotificationChannel(CHANNEL, getString(R.string.khairan_recordings), NotificationManager.IMPORTANCE_LOW)
+        // Lower than this, a locked phone hides it and its buttons.
+        val channel = NotificationChannel(CHANNEL, getString(R.string.khairan_recordings), NotificationManager.IMPORTANCE_DEFAULT)
+        channel.setSound(null, null)
+        channel.enableVibration(false)
         channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         channel.setShowBadge(false)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

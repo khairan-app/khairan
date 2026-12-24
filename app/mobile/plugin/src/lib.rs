@@ -387,6 +387,11 @@ impl<R: Runtime> Phone<R> {
         self.tell("notify", serde_json::json!({ "title": title, "body": body, "meeting": meeting })).await
     }
 
+    /// The notification about `meeting`, if it still shows, is no longer true.
+    pub async fn take_back(&self, meeting: &str) -> Result<(), Unavailable> {
+        self.tell("takeBack", serde_json::json!({ "meeting": meeting })).await
+    }
+
     /// The notifications to come: these, and no other.
     pub async fn remind(&self, all: &[Reminder]) -> Result<(), Unavailable> {
         self.tell("remind", serde_json::json!({ "all": all })).await

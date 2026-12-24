@@ -28,6 +28,10 @@ pub(crate) enum Order {
         body: String,
         meeting: String,
     },
+    /// What was told of it is no longer true.
+    TakeBack {
+        meeting: String,
+    },
 }
 
 /// What the follower needs to know of a meeting.
@@ -75,7 +79,12 @@ impl Follower {
                 orders.extend(self.interruption(s, m, lang));
                 Some(self.recording(s, m, lang))
             }
-            _ => self.writing(s, knows, lang),
+            _ => {
+                if std::mem::take(&mut self.interrupted) {
+                    orders.extend(self.meeting.clone().map(|meeting| Order::TakeBack { meeting }));
+                }
+                self.writing(s, knows, lang)
+            }
         };
         orders.extend(self.becomes(next, now));
         orders
@@ -133,7 +142,10 @@ impl Follower {
     /// Something else took the microphone: the wrist is told, once.
     fn interruption(&mut self, s: &LiveState, m: &Meeting, lang: &str) -> Option<Order> {
         let was = std::mem::replace(&mut self.interrupted, s.interrupted.is_some());
-        let cut = s.interrupted.as_ref().filter(|_| !was)?;
+        let Some(cut) = &s.interrupted else { return was.then(|| Order::TakeBack { meeting: m.id.clone() }) };
+        if was {
+            return None;
+        }
         let body = match cut.reason.as_str() {
             "call" => tr(lang, "Un appel a pris le micro. Reprenez sur le téléphone.", "A call took the microphone. Resume on the phone."),
             "microphone" => tr(lang, "Le micro s’est arrêté. Reprenez sur le téléphone.", "The microphone stopped. Resume on the phone."),
@@ -311,6 +323,7 @@ pub(crate) mod phone {
                             phone.hide_outside().await
                         }
                         Order::Tell { title, body, meeting } => phone.notify(title, body, meeting).await,
+                        Order::TakeBack { meeting } => phone.take_back(meeting).await,
                     };
                     if let Err(e) = done {
                         tracing::warn!("the phone does not show how the recording stands: {e}");
@@ -414,6 +427,13 @@ mod tests {
         assert_eq!((title.as_str(), body.as_str()), ("Enregistrement en pause", "Un appel a pris le micro. Reprenez sur le téléphone."));
         assert_eq!((o.title.as_str(), o.line.as_str()), ("Un appel est en cours", "En pause, tout est gardé"));
         assert_eq!(f.live(&cut, &p, "fr", t), []);
+        let back = f.live(&live(&p, "listening", 1.0), &p, "fr", t);
+        let gone = Order::TakeBack { meeting: p.meeting.id.clone() };
+        assert_eq!(back[0], gone, "no longer true");
+        assert_eq!(shown(&back[1..]).line, "Enregistrement");
+        f.live(&cut, &p, "fr", t);
+        let over = LiveState { meeting: None, state: "idle".into(), interrupted: None, ..live(&p, "idle", 0.0) };
+        assert_eq!(f.live(&over, &p, "fr", t)[0], gone, "stopped without being resumed");
     }
 
     /// From the second it is made so, wherever it shows, to the end of its text.

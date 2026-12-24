@@ -7,9 +7,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
-import android.content.ComponentCallbacks
 import android.content.Intent
-import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -31,6 +29,7 @@ import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 import java.io.File
 
 @InvokeArg
@@ -107,29 +106,16 @@ private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
         Permission(strings = ["android.permission.POST_NOTIFICATIONS"], alias = "notifications"),
     ],
 )
-class PhonePlugin(private val activity: Activity) : Plugin(activity) {
-    private val paper = Paper(activity)
+class PhonePlugin(private val first: Activity) : Plugin(first) {
+    /** The one on the screen: a recording outlives the first (`MainActivity`). */
+    private val activity: Activity get() = PluginManager.activity ?: first
+    private var paper: Paper? = null
     private var life: Channel? = null
     private var opened: Channel? = null
     private val files by lazy { FileFetch(activity.applicationContext) }
     private val microphone = Microphones.make(activity.applicationContext)
 
-    /** The page follows the size of the system's text itself (`textScale`): Android would only enlarge a part of it. */
     override fun load(webView: WebView) {
-        webView.settings.textZoom = 100
-        var scale = activity.resources.configuration.fontScale
-        // Also changed from the quick settings, over the app: the page is told (`system.svelte.ts`).
-        activity.registerComponentCallbacks(object : ComponentCallbacks {
-            override fun onConfigurationChanged(config: Configuration) {
-                Appearance.afterChange(activity)
-                if (config.fontScale == scale) return
-                scale = config.fontScale
-                webView.post { webView.evaluateJavascript("window.dispatchEvent(new Event('textsizechange'))", null) }
-            }
-
-            @Deprecated("Android no longer calls it")
-            override fun onLowMemory() = Unit
-        })
         // The photos taken from a note went through this folder (`file_paths.xml`): the note has its
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
@@ -186,6 +172,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     override fun onResume(activity: AppCompatActivity) {
         shown = true
         life?.send(JSObject().put("awake", true))
+        opens(activity.intent)
     }
 
     /** Android takes no word of it. */
@@ -323,6 +310,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun takeBack(invoke: Invoke) {
+        Notices.takeBack(activity.applicationContext, invoke.parseArgs(MeetingArgs::class.java).meeting)
+        invoke.resolve()
+    }
+
+    @Command
     fun remind(invoke: Invoke) {
         val all = invoke.parseArgs(RemindersArgs::class.java).all
         aside(invoke) {
@@ -342,6 +335,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** A notification was touched. Told once. */
     private fun opens(intent: Intent) {
+        // Opened again from the recent apps, it comes with what opened it the first time.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val meeting = intent.getStringExtra(MEETING) ?: return
         opened?.send(JSObject().put("meeting", meeting).put("reminder", intent.getBooleanExtra(REMINDER, false)))
         if (opened != null) intent.removeExtra(MEETING)
@@ -362,6 +357,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun sharePdf(invoke: Invoke) {
         val args = invoke.parseArgs(PdfArgs::class.java)
         onScreen(invoke) {
+            val paper = Paper(activity).also { paper = it }
             paper.print(args.title, args.html) { shown -> if (shown) invoke.resolve() else invoke.reject("no print service") }
         }
     }
