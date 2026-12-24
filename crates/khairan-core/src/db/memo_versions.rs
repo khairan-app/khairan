@@ -140,7 +140,7 @@ fn pack(text: &str) -> std::io::Result<Vec<u8>> {
     z.finish()
 }
 
-fn unpack(packed: &[u8]) -> std::io::Result<String> {
+pub(super) fn unpack(packed: &[u8]) -> std::io::Result<String> {
     let mut text = String::new();
     flate2::read::ZlibDecoder::new(packed).take(MAX_TEXT_BYTES).read_to_string(&mut text)?;
     Ok(text)

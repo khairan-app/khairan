@@ -63,6 +63,8 @@ mod random_tests;
 mod testing;
 #[cfg(test)]
 mod tracking_tests;
+#[cfg(test)]
+mod world;
 
 pub(crate) use apply::{Applied, SLICE};
 pub(super) use copies::mark_copy;
