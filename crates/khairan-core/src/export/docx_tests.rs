@@ -302,30 +302,31 @@ fn a_word_file_follows_the_rules_of_the_markdown_export() {
     assert_eq!(refused("docx"), refused("markdown"));
 }
 
+/// Marks never closed cost no more than any other: 200 KiB of them take well under a second.
 #[test]
-fn a_long_summary_is_written_well_under_a_second() {
+fn a_long_summary_is_written_in_linear_time_whatever_it_holds() {
     let db = Db::open_in_memory().unwrap();
     db.insert_meeting(&meeting("m", "Long")).unwrap();
     let section = "## Point\nUn **texte** avec *des* marques, `du code` et [un lien](https://nova.example/p).\n- a\n  1. b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n";
-    let summaries = [
-        section.repeat(200 * 1024 / section.len()),
-        "*a_ ".repeat(50 * 1024),
-        "[".repeat(200 * 1024),
-        "`a``".repeat(50 * 1024),
-        "<!--".repeat(50 * 1024),
-        "[a](".repeat(50 * 1024),
-        "[a](()".repeat(30 * 1024),
-        "http://".repeat(30 * 1024),
-        "![".repeat(100 * 1024),
-        format!("http://a{}", ")".repeat(200 * 1024)),
-    ];
-    for md in summaries {
-        db.save_report("m", &md, None, None, false).unwrap();
+    let summaries = |size: usize| {
+        [section, "*a_ ", "[", "`a``", "<!--", "[a](", "[a](()", "http://", "![", ")"]
+            .map(|unit| format!("{}{}", if unit == ")" { "http://a" } else { "" }, unit.repeat(size / unit.len())))
+    };
+    let time = |md: &str| {
+        db.save_report("m", md, None, None, false).unwrap();
         let started = std::time::Instant::now();
         let bytes = meeting_export_bytes(&db, "m", "docx", "fr").unwrap();
         let took = started.elapsed();
-        assert!(took < std::time::Duration::from_secs(1), "{took:?} for {}…", &md[..20]);
         assert_valid(&bytes);
+        took
+    };
+    let size = 200 * 1024;
+    for (short, long) in summaries(size / 8).iter().zip(&summaries(size)) {
+        // A slow debug build on a CI runner is told apart by what 8 times less takes there: a
+        // quadratic read takes 64 times longer, not 8.
+        let limit = std::time::Duration::from_secs(1).max(time(short) * 24);
+        let took = time(long);
+        assert!(took < limit, "{took:?} (limit {limit:?}) for {}…", &long[..20]);
     }
 }
 
