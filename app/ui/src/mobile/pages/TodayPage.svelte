@@ -83,6 +83,8 @@
   let soon: ReturnType<typeof setTimeout> | undefined;
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
+    // A note just written is behind us, not after the « now » line until its next move.
+    now = new Date();
     const next = applyMemoChange(memos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: memos.length < DAY_MEMOS });
     if (next) memos = next;
     if (next && ev.change !== 'deleted' && ev.memo) {

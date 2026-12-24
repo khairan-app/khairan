@@ -244,3 +244,12 @@ test('a folder is set in from its project', async ({ page }) => {
   expect((await left('Fiches')) - (await left('CYGNE'))).toBeGreaterThan(20);
   expect((await left('Anciennes')) - (await left('Fiches'))).toBeGreaterThan(20);
 });
+
+test('a note just written is above the line of the present', async ({ page }) => {
+  await openPhone(page, { empty: true });
+  await page.clock.runFor(10_000);
+  await call(page, 'create_memo', { title: 'Affiche', body: '' });
+  const day = shown(page).locator('.day > *');
+  await expect(day.filter({ hasText: 'Affiche' })).toBeVisible();
+  await expect(day).toContainText(['Affiche', 'maintenant', 'Point d’équipe']);
+});
