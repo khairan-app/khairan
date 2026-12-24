@@ -273,7 +273,9 @@ impl Shown {
 /// The rows of the sentences that stay keep their ids: chapters, passages and actions point to them. A
 /// sentence hidden here stays hidden, whatever the others say; one corrected stays, whoever deleted it
 /// without knowing. What the tables then hold instead of what was received is given to the others.
-pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Values, others: &[LostTranscript]) -> Result<()> {
+///
+/// Whether a sentence is not what it was.
+pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Values, others: &[LostTranscript]) -> Result<bool> {
     if known.state.f.get(TRANSCRIPT).is_some_and(|f| f.x) {
         // Deleted by the retention of this computer, for good: what quotes it is not kept either.
         for path in values.paths(|path| known.kind.quotes_the_transcript(path)) {
@@ -282,12 +284,13 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
                 (f.x, f.l, f.v) = (true, None, None);
             }
         }
-        return Ok(());
+        return Ok(false);
     }
     if !values.has(TRANSCRIPT) && others.is_empty() && values.members(FIXES).next().is_none() {
-        return Ok(());
+        return Ok(false);
     }
 
+    let before = t.total_changes();
     let rows = rows(t, id)?;
     let mut changes = changes(&rows, known);
     for (key, value) in values.members(FIXES) {
@@ -374,7 +377,7 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
     write_changes(t, known, values, &shown, &hidden)?;
     // What is there now is given again when it is not what was received.
     values.keep_ours(known, TRANSCRIPT);
-    Ok(())
+    Ok(t.total_changes() != before)
 }
 
 /// Adds the sentence `s` to the meeting `id`: its row.

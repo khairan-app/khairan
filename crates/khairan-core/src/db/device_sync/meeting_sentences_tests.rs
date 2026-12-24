@@ -501,3 +501,34 @@ fn a_transcript_without_times_is_put_together_all_the_same() {
     assert_eq!(value(&b, Kind::Meeting, &there, "fixes/1")["cut"], json!(true));
     assert_eq!(value(&b, Kind::Meeting, &there, "fixes/3"), Value::Null);
 }
+
+/// The transcript on screen is read again when a sentence of it changed elsewhere, and only then.
+#[test]
+fn a_transcript_whose_sentences_changed_is_told() {
+    let (a, b, id, there) = shared();
+    let told = || b.told().into_iter().flat_map(|done| done.transcripts).collect::<Vec<_>>();
+    assert!(told().is_empty(), "a meeting that has just come is on no screen");
+    let changes: [(&str, Act<'_>); 5] = [
+        ("corrected", &|d, id| correct(d, id, 2, "Hublot est livré.")),
+        ("as it was transcribed", &|d, id| ignore(d.edit_segment_text(sentence(d, id, 2), None).unwrap())),
+        ("an aside", &|d, id| hide(d, id, 1)),
+        ("deleted", &|d, id| delete(d, id, 2)),
+        ("listened to again", &|d, id| resume(d, id, &["On livre jeudi."])),
+    ];
+    for (what, change) in changes {
+        change(&a, &id);
+        sync(&a, &b);
+        assert_eq!(told(), std::slice::from_ref(&there), "{what}");
+    }
+    let others: [(&str, Act<'_>); 3] = [
+        ("renamed", &|d, id| d.rename_meeting(id, "Point de mai").unwrap()),
+        ("a line of the notepad", &|d, id| ignore(line(d, id, "Prévenir Inès"))),
+        ("summarized", &|d, id| summarize(d, id, "# Point", &["Livrer"], &["Camille: Relire"])),
+    ];
+    for (what, other) in others {
+        other(&a, &id);
+        sync(&a, &b);
+        assert!(told().is_empty(), "{what}");
+    }
+    assert_eq!(alike(&a, &id, &b), ["3 On livre mardi.", "4 On livre jeudi."]);
+}

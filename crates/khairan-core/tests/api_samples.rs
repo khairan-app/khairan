@@ -1581,6 +1581,7 @@ fn event_samples() -> serde_json::Map<String, Value> {
         CoreEvent::LocalModel(download(true)),
         CoreEvent::RecordingImport(recording_import(true)),
         CoreEvent::Notes { meeting_id: "m1".into() },
+        CoreEvent::Transcript { meeting_id: "m1".into() },
         CoreEvent::MemoSync(memo_sync_link(true)),
         CoreEvent::DeviceSync(Box::new(device_sync_status(true))),
     ];
