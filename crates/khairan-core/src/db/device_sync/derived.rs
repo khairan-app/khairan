@@ -73,10 +73,16 @@ fn is_since(s: Stamp, counters: &Counters, at: Option<Stamp>) -> bool {
     !counters.is_ours(s) && s.device != DeviceId::BEFORE && at.is_some_and(|at| s > at)
 }
 
-/// The stamp of the end of a value given at `s`: the one of the change that ends it, the same on every
-/// device that hears of it and known to whoever made it. What was derived here since, not knowing, ends now.
-pub(super) fn end_of(s: Stamp, counters: &mut Counters, at: Option<Stamp>) -> Stamp {
-    at.filter(|at| *at > s).unwrap_or_else(|| counters.stamp_after(s.clock))
+/// The stamp of the end of a value given at `s`, that a change made elsewhere `at` ends: it only follows from it, the same on
+/// every device that hears of it and known to whoever made it. What was given since, not knowing, is over as soon as it was.
+fn end_of(s: Stamp, counters: &mut Counters, at: Option<Stamp>) -> Stamp {
+    at.map(|at| at.max(s).follow()).filter(|end| *end > s).unwrap_or_else(|| counters.stamp_after(s.clock))
+}
+
+/// The stamp of a value that only follows from what another device did `at`, and takes the place of the one given at `was`:
+/// it is as old as that is. Later, it would undo what was given there since, or bring back a meeting deleted since.
+pub(super) fn following(at: Stamp, was: Option<Stamp>, counters: &mut Counters) -> Stamp {
+    was.map_or(at.follow(), |s| end_of(s, counters, Some(at)))
 }
 
 /// Says of what `project` derived what will be true of it, but for what is `kept`. What was written here

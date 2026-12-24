@@ -29,8 +29,7 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str, s: &mut Snapshot) -> rus
     for (row, ts, text, source, at, is_mark) in lines {
         if !s.locked && cites_confidential(t, &text)? {
             // Without a name, it was never told: another device's of the same second is another line.
-            let known = ids::known_part(t, Part::Line, row)?.filter(|(_, owner)| owner == uid);
-            s.apart.extend(known.map(|(uid, _)| format!("{LINES}{uid}")));
+            s.apart.extend(ids::known_part(t, Part::Line, row)?.map(|(uid, _)| format!("{LINES}{uid}")));
             continue;
         }
         let when = instant(&ts);

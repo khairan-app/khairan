@@ -6,7 +6,7 @@ use super::objects::Mode;
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::{Engine, Source};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, Source};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::Want;
 use crate::model::ProjectSettings;
@@ -214,6 +214,28 @@ fn the_meetings_of_a_project_called_the_same_are_in_it_on_every_computer() {
     assert_eq!((a.all(), b.all()), (c.all(), c.all()));
 }
 
+/// Nothing says which was written first, and those who joined before knew nothing of it: each stays.
+#[test]
+fn the_context_of_each_project_called_the_same_is_kept_whoever_joined_before() {
+    let a = Device::first(1);
+    ignore(project(&a, "Cygne", "Du premier"));
+    let joins = |n: u32, context: &str| {
+        let db = Db::open_in_memory().unwrap();
+        let p = project(&db, "Cygne", context);
+        run(&db, "UPDATE projects SET created_at=?2 WHERE id=?1", &[&p, &format!("2026-12-0{n}T09:00:00+01:00")]);
+        Device::of(db, n, true)
+    };
+    let (b, c) = (joins(2, "Du deuxième"), joins(3, "Du troisième"));
+    sync(&a, &b);
+    sync(&a, &c);
+    sync(&a, &b);
+    for d in [&a, &b, &c] {
+        assert_eq!(column(d, "SELECT context FROM projects"), ["Du premier"]);
+        assert_eq!(column(d, "SELECT text FROM project_files ORDER BY text"), ["Du deuxième", "Du troisième"]);
+    }
+    assert_eq!((a.all(), b.all()), (c.all(), c.all()));
+}
+
 /// The first reading of the group was cut. What both computers have is told meanwhile, and names a folder that
 /// turns out to be one of the group.
 #[test]
@@ -327,6 +349,24 @@ fn nor_does_what_was_heard_while_a_meeting_was_listened_to() {
             assert_eq!(a.all(), b.all());
         }
     }
+}
+
+/// What the group says of a meeting that is listened to waits. Nothing is told of the one that is here until the two
+/// have met, not even to whoever asks for it.
+#[test]
+fn a_meeting_is_not_given_before_it_met_the_one_of_the_group() {
+    let before = |db: &Db| meeting(db, "Point", &["Bonjour."]);
+    let (a, b, id, _dir) = copied(before, |db, id| ignore(line(db, id, "Une ligne")), |_, _| {});
+    listen_again(&b, &id);
+    sync(&a, &b);
+    b.set_meeting_status(&id, "done").unwrap();
+    capture(&b);
+    let want = Want { k: Kind::Meeting, u: b.name(&id), all: true, p: vec!["title".into(), "transcript".into()] };
+    assert!(b.engine.values(&[want], ANSWER_BYTES).unwrap()[0].f.is_empty());
+    assert_eq!(lines(&b, &id), Vec::<String>::new());
+    sync(&a, &b);
+    assert_eq!(lines(&b, &id), ["Une ligne"]);
+    assert_eq!(a.all(), b.all());
 }
 
 #[test]
@@ -525,9 +565,11 @@ fn a_line_or_a_context_the_group_wrote_since_does_not_hide_the_one_of_a_copy() {
         (id, typed)
     };
     // The text both had is known to whoever wrote the next one: it is no other version.
-    for (on_the_copy, others) in [("Sur la copie", &["Sur la copie"][..]), ("Une autre encore", &["Une autre encore"]), ("Une ligne", &[])]
+    for (on_the_copy, others) in
+        [(Some("Sur la copie"), &["Sur la copie"][..]), (Some("Une autre encore"), &["Une autre encore"]), (None, &[])]
     {
-        let (a, b, at, _dir) = copied(before, |_, _| {}, |db, at| write(db, at, on_the_copy));
+        let written = |db: &Db, at: &(String, i64)| on_the_copy.into_iter().for_each(|text| write(db, at, text));
+        let (a, b, at, _dir) = copied(before, |_, _| {}, written);
         capture(&a);
         write(&a, &at, "Depuis la liaison");
         sync(&a, &b);

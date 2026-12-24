@@ -41,6 +41,15 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Opti
         })
         .optional()?;
     let Some(mut s) = found else { return Ok(None) };
+    let file: Option<(String, String)> = t
+        .prepare_cached(
+            "SELECT exported_at, imported_at FROM project_shares WHERE project_id=?1 AND exported_at <> '' AND imported_at <> ''",
+        )?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    if let Some((exported, imported)) = file {
+        s.came_from_a_file(&exported, &imported);
+    }
 
     let status: Option<(String, String)> = t
         .prepare_cached("SELECT markdown, updated_at FROM project_status WHERE project_id=?1 AND trim(markdown) <> ''")?

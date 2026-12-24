@@ -3,10 +3,11 @@
 
 use super::objects::{self, Known};
 use super::testing::*;
-use super::world::{Meetings, World, words_in, words_of_histories};
+use super::world::{Meetings, World, name_of, words_in, words_of_histories};
 use super::{ids, snapshot};
 use crate::db::Db;
 use crate::device_sync::state::Kind;
+use crate::device_sync::transcript::{Print, Quoted};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -44,7 +45,7 @@ fn play(story: Story, seed: u64) {
     }
     w.troubled = false;
     w.settle();
-    check_the_end(&w, story);
+    check_the_end(&mut w, story);
 }
 
 /// Half of the games have meetings.
@@ -53,13 +54,14 @@ pub(crate) fn have_meetings(seed: u64) -> Option<Meetings> {
 }
 
 /// Once the computers have nothing new to tell each other, they hold the same, and all that was written.
-pub(crate) fn check_the_end(w: &World, story: Story) {
+pub(crate) fn check_the_end(w: &mut World, story: Story) {
     for (at, d) in w.devices.iter().enumerate() {
         w.check(&format!("broken on {at}"), &broken(d));
         w.check(&format!("not noticed on {at}"), &unnoticed(d));
+        w.check(&format!("never met on {at}"), &unmet(d));
         let waiting = "SELECT kind || ' ' || uid FROM sync_objects WHERE gone=1 OR state ->> '$.q' IS NOT NULL";
         w.check(&format!("never taken in on {at}"), &column(d, waiting));
-        w.check(&format!("quoted for another on {at}"), &w.meetings.iter().flat_map(|m| m.quote_another(d)).collect::<Vec<_>>());
+        w.check(&format!("quoted for another on {at}"), &quoted_for_another(w, d));
     }
     w.check_locks();
     w.check("they differ", &differences(w, story));
@@ -85,7 +87,13 @@ fn go_on(w: &mut World, among: usize, locks: bool) {
         w.check(&format!("not noticed on {at}"), &unnoticed(d));
     }
     w.check(&format!("broken on {at}"), &broken(&w.dbs[at]));
+    w.check(&format!("quoted for another on {at}"), &quoted_for_another(w, &w.dbs[at]));
     w.check_locks();
+}
+
+/// The passages of the meetings of `d` that show something else than what they were made of.
+fn quoted_for_another(w: &World, d: &Db) -> Vec<String> {
+    w.meetings.iter().flat_map(|m| m.quote_another(d)).collect()
 }
 
 /// The first computer is used, then the others, copies of it or not, before they are linked, one after
@@ -207,18 +215,29 @@ fn differences(w: &World, story: Story) -> Vec<String> {
         let name = value.as_str().filter(|_| is_name).and_then(|n| n.split(" (").next()).map(Value::from);
         (path, name.unwrap_or(value))
     };
-    let is_shared = |(path, _): &(String, Value)| {
+    let is_shared = |path: &String| {
         let object = path.match_indices(' ').nth(1).map(|(at, _)| &path[..at]).unwrap();
-        !apart.contains(object) && !kept.contains(path)
+        !apart.contains(object) && !kept.contains(path) && !path.ends_with(NOT_HERE)
     };
-    let shared = |all: BTreeMap<String, Value>| all.into_iter().filter(is_shared).map(same_name).collect::<BTreeMap<_, _>>();
+    let shared = |all: BTreeMap<String, Value>| {
+        let all = all.into_iter().filter(|(path, _)| is_shared(path));
+        all.map(same_name).collect::<BTreeMap<_, _>>()
+    };
     let out_of_sight = out_of_sight(devices, &apart, story);
     let shown = |d: &Device| {
         let mut all = shared(d.shown());
         all.retain(|path, _| !out_of_sight.contains(path));
         all
     };
+    // Nothing else is known and not written: the name of a folder is, when another has it there; and the correction of
+    // a sentence, at the number it had before two transcripts were put together.
+    let in_reserve = |path: &String| path.starts_with("folder ") && path.ends_with(" name") || path.contains(" fixes/");
+    let of_nothing = quotes_what_is_gone(devices, story);
+    let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path) && !of_nothing.contains(path);
     let mut out = Vec::new();
+    for (at, d) in devices.iter().enumerate() {
+        out.extend(d.waiting().into_iter().filter(waits).map(|path| format!("{path}: waits on {at}, {}", known_of(d, &path))));
+    }
     for (at, d) in devices.iter().enumerate().skip(1) {
         for (a, b) in [(shared(devices[0].all()), shared(d.all())), (shown(&devices[0]), shown(d))] {
             let paths: BTreeSet<&String> = a.keys().chain(b.keys()).filter(|path| a.get(*path) != b.get(*path)).collect();
@@ -273,6 +292,47 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
         })
     };
     devices.iter().flat_map(Device::all).filter(is_out).map(|(path, _)| path).collect()
+}
+
+/// The paths of what quotes a sentence that no computer shows any more. When a meeting is listened to again, or when a
+/// sentence is deleted, the one that shows a quotation tells what it became; that one was put back to a copy made before
+/// the quotation, or had deleted the meeting, that came back.
+fn quotes_what_is_gone(devices: &[Device], story: Story) -> BTreeSet<String> {
+    let sentences = "SELECT meeting_id || ' ' || seq || ' ' || coalesce(original_text, text) FROM segments \
+                     WHERE private = 0 AND is_echo = 0";
+    let said = |d: &Device| -> Vec<(String, Quoted)> {
+        let quoted = |row: String| {
+            let [id, seq, text] = row.splitn(3, ' ').collect::<Vec<_>>().try_into().unwrap();
+            Some((name_of(d, Kind::Meeting, id)?, Quoted { seq: seq.parse().unwrap(), of: Print::of(text) }))
+        };
+        column(d, sentences).into_iter().filter_map(quoted).collect()
+    };
+    let said: BTreeSet<(String, Quoted)> = devices.iter().flat_map(said).collect();
+    let deleted = "SELECT uid FROM sync_objects WHERE kind = 'meeting' AND state ->> '$.d' IS NOT NULL";
+    let deleted: BTreeSet<String> = devices.iter().flat_map(|d| column(d, deleted)).collect();
+    let of_nothing = |d: &Device| {
+        let all = d.all();
+        let is_of_nothing = |path: &String| {
+            let meeting = path.strip_prefix("meeting ").and_then(|path| path.split_once(' '));
+            let missing = |q: &Quoted, uid: &str| !said.contains(&(uid.to_string(), *q));
+            let quotes = |uid: &str| all.get(path).is_some_and(|value| quoted_in(value).iter().any(|q| missing(q, uid)));
+            meeting.is_some_and(|(uid, _)| (story == Story::PutBack || deleted.contains(uid)) && quotes(uid))
+        };
+        d.waiting().into_iter().filter(is_of_nothing).collect::<Vec<_>>()
+    };
+    devices.iter().flat_map(of_nothing).collect()
+}
+
+/// The sentences `value` names, wherever it does.
+fn quoted_in(value: &Value) -> Vec<Quoted> {
+    match value {
+        Value::Array(all) => all.iter().flat_map(quoted_in).collect(),
+        Value::Object(all) => match Quoted::from_value(value) {
+            Some(quoted) => vec![quoted],
+            None => all.values().flat_map(quoted_in).collect(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 /// The paths of what `d` keeps to itself in what it exchanges: a line that cites what is under a lock there, whether

@@ -5,7 +5,6 @@ use super::meeting_testing::*;
 use super::testing::*;
 use super::{ids, meetings};
 use crate::db::{Db, ExtractFilter};
-use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
 use crate::device_sync::state::Kind;
 use crate::model::{CheckStatus, JobKind, ReplacedDecision, ReportRef};
 use crate::planning::Participant;
@@ -13,7 +12,7 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 /// A meeting with something of everything.
-fn full(db: &Db) -> String {
+pub(super) fn full(db: &Db) -> String {
     let p = project(db, "Cygne", "Le site du port");
     let id = meeting(db, "Point Cygne", &["Bonjour Camille.", "Hublot est prêt.", "On livre mardi."]);
     ignore(db.attach_meeting(&id, Some(p)).unwrap());
@@ -270,6 +269,30 @@ fn a_summary_that_comes_is_one_more_version_and_starts_nothing() {
 }
 
 #[test]
+fn the_translation_of_a_summary_stays_where_it_was_asked_for() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point Cygne", &["Bonjour."]);
+    summarize(&a, &id, "# Point", &[], &[]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    let seq = b.seq();
+    run(
+        &b,
+        "INSERT INTO report_translations (meeting_id, language, markdown, source_hash, agent, created_at) \
+         VALUES (?1, 'en', '# Meeting', 'of the first summary', 'claude', '2026-12-01T09:40:00Z')",
+        &[&there],
+    );
+    capture(&b);
+    assert_eq!(b.seq(), seq, "the others have nothing to read");
+    // Another summary comes: its hash tells that the translation is of an earlier one.
+    summarize(&a, &id, "# Point\n\nRelire.", &[], &[]);
+    sync(&a, &b);
+    same(&a, &id, &b);
+    assert_eq!(count(&a, "report_translations"), 0);
+    assert_eq!(column(&b, "SELECT markdown || ', ' || source_hash FROM report_translations"), ["# Meeting, of the first summary"]);
+}
+
+#[test]
 fn a_summary_that_comes_spares_the_one_that_waits_for_its_quota() {
     let (a, b) = pair();
     let id = meeting(&a, "Point Cygne", &["Bonjour."]);
@@ -300,14 +323,27 @@ fn a_decision_waits_for_the_meeting_that_replaced_it() {
     let replaced = |d: &Db, id: &str| d.decisions(id).unwrap()[0].replaced_by.clone();
     assert_eq!((replaced(&b, &there), b.try_meeting_of(&a, &next)), (None, None));
     a.set_confidential(&next, false).unwrap();
-    // The one that names it is read first.
-    run(&a, "DELETE FROM sync_dirty WHERE id=?1", &[&next]);
-    b.read(&a);
+    // The one that names it is read first, and alone; then the other.
+    let named = a.name(&next);
+    b.read_only(&a, |want| want.u != named);
     assert_eq!(replaced(&b, &there), None);
-    run(&a, "INSERT INTO sync_dirty (kind, id) VALUES ('meeting', ?1)", &[&next]);
-    sync(&a, &b);
+    b.read_only(&a, |want| want.u == named);
     assert_eq!(replaced(&b, &there).as_deref(), Some("Livrer vendredi"));
+    sync(&a, &b);
     same(&a, &old, &b);
+}
+
+#[test]
+fn a_check_whose_word_is_of_a_later_version_leaves_the_one_that_is_here() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    summarize(&a, &id, "# Point", &[], &["Camille: Relire"]);
+    ignore(a.set_action_check(action(&a, &id, "Relire"), Some((CheckStatus::InProgress, "En cours", None))).unwrap());
+    sync(&a, &b);
+    run(&a, "UPDATE actions SET check_status='blocked', check_evidence='En attente'", &[]);
+    sync(&a, &b);
+    let checks = |d: &Db| column(d, "SELECT check_status || ' ' || check_evidence FROM actions");
+    assert_eq!((checks(&a), checks(&b)), (vec!["blocked En attente".into()], vec!["in_progress En cours".into()]));
 }
 
 #[test]
@@ -352,22 +388,26 @@ fn a_recording_or_a_file_imported_on_one_is_known_on_the_other() {
 
 #[test]
 fn a_planned_meeting_of_a_copied_database_becomes_the_one_that_took_place() {
-    let a = Device::first(1);
+    let [a, b] = [(); 2].map(|()| Db::open_in_memory().unwrap());
     let id = meeting(&a, "Point Cygne", &["Bonjour.", "On commence."]);
     line(&a, &id, "Rappeler Camille");
-    let b = Db::open_in_memory().unwrap();
     let there = meeting(&b, "Point Cygne", &[]);
     b.meeting_share_id(&there).unwrap();
     run(&b, "UPDATE meetings SET status='planned', started_at='2026-12-01T09:00:00+01:00', ended_at='2026-12-01T23:00:00+01:00'", &[]);
-    run(&b, "UPDATE meeting_shares SET share_id=?1", &[&a.name(&id)]);
+    run(&b, "UPDATE meeting_shares SET share_id=?1", &[&a.meeting_share_id(&id).unwrap()]);
     b.set_meeting_context(&there, "Préparé avant", None).unwrap();
-    let b = Device::of(b, 2, true);
+    let (a, b) = (Device::of(a, 1, false), Device::of(b, 2, true));
     sync(&a, &b);
     assert_eq!(b.meeting_of(&a, &id), there);
     assert_eq!(b.get_meeting(&there).unwrap().unwrap().status, "done");
     assert_eq!(transcript(&b, &there), ["1 Bonjour.", "2 On commence."]);
     same(&a, &id, &b);
     assert_eq!(column(&a, "SELECT text FROM meeting_context"), ["Préparé avant"]);
+    // When it took place, not when it was to.
+    for (d, id) in [(&a, &id), (&b, &there)] {
+        let took_place = json!({ "start": "2026-12-01T08:30:00Z", "end": "2026-12-01T09:30:00Z" });
+        assert_eq!(value(d, Kind::Meeting, id, "when"), took_place);
+    }
 }
 
 #[test]
@@ -398,8 +438,18 @@ fn lines_and_items_come_in_their_order() {
     sync(&a, &b);
     let there = b.meeting_of(&a, &id);
     assert_eq!(lines(&b, &there), said);
-    assert_eq!((actions(&b, &there), decisions(&b, &there)), (tasks, decided));
+    assert_eq!((actions(&b, &there), decisions(&b, &there)), (tasks.clone(), decided));
     assert_eq!(column(&b, "SELECT name FROM context_files ORDER BY id"), docs);
+    // Those the summary does not name come in the order they were given.
+    let typed: Vec<String> = (0..6).map(|i| format!("Noé: Course {i}.")).collect();
+    for task in &typed {
+        let (owner, text) = task.split_once(": ").unwrap();
+        ignore(a.add_action(&id, Some(owner), text, None).unwrap());
+        capture(&a);
+        later();
+    }
+    sync(&a, &b);
+    assert_eq!(actions(&b, &there), [tasks, typed].concat());
 }
 
 #[test]
@@ -408,16 +458,14 @@ fn a_meeting_that_comes_before_its_project_goes_there_once_it_is_here() {
     let p = project(&a, "Cygne", "");
     let id = meeting(&a, "Point", &["Bonjour."]);
     ignore(a.attach_meeting(&id, Some(p)).unwrap());
-    // As when the project is in the next answer.
-    let page = a.engine.changes(b.id, None, PAGE_OBJECTS).unwrap();
-    let wants: Vec<_> = b.engine.missing(&page).unwrap().into_iter().filter(|want| want.k == Kind::Meeting).collect();
-    b.engine.apply(&a.engine.values(&wants, ANSWER_BYTES).unwrap()).unwrap();
-    b.engine.finish().unwrap();
+    b.read_only(&a, |want| want.k == Kind::Meeting);
     let there = b.meeting_of(&a, &id);
     let project_of = || b.get_meeting(&there).unwrap().unwrap().project_id;
     assert_eq!((project_of(), count(&b, "projects")), (None, 0));
-    sync(&a, &b);
+    // As soon as it comes: the rest of the group may take a while.
+    b.take(&a, |want| want.k == Kind::Project);
     assert_eq!(project_of(), Some(b.same(&a, Kind::Project, p)));
+    sync(&a, &b);
     assert_eq!(a.all(), b.all());
 }
 
@@ -472,13 +520,9 @@ fn an_item_a_note_names_is_a_link_once_its_meeting_is_here() {
     );
     let n = note(&a, "Suivi", &body);
     // The note comes first.
-    capture(&a);
-    run(&a, "UPDATE sync_objects SET seq = 0 WHERE kind = 'meeting'", &[]);
-    b.read(&a);
+    b.read_only(&a, |want| want.k == Kind::Note);
     let there = b.same(&a, Kind::Note, n);
     assert_eq!(text_of(&b, there).1.matches("/~").count(), 4);
-    run(&a, "UPDATE sync_objects SET seq = (SELECT seq + 1 FROM sync_state) WHERE kind = 'meeting'", &[]);
-    run(&a, "UPDATE sync_state SET seq = seq + 1", &[]);
     sync(&a, &b);
     let m = b.meeting_of(&a, &id);
     let (act, dec) = (action(&b, &m, "Relire"), decision(&b, &m, "Livrer mardi"));
@@ -494,6 +538,26 @@ fn an_item_a_note_names_is_a_link_once_its_meeting_is_here() {
 }
 
 #[test]
+fn an_item_a_note_names_is_a_link_once_it_comes_in_a_meeting_that_was_here() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    summarize(&a, &id, "# Point", &["Livrer"], &["Camille: Relire"]);
+    let extract = a.create_extract(&id, &[sentence(&a, &id, 1)], None).unwrap();
+    let (act, dec) = (action(&a, &id, "Relire"), decision(&a, &id, "Livrer"));
+    let links = [format!("action/{id}/{act}"), format!("decision/{id}/{dec}"), format!("extract/{extract}")];
+    let notes = links.map(|link| note(&a, "Suivi", &format!("[Ceci](steno:{link})")));
+    b.read_only(&a, |want| want.k == Kind::Note);
+    let there = notes.map(|n| b.same(&a, Kind::Note, n));
+    let m = b.meeting_of(&a, &id);
+    assert!(there.iter().all(|n| text_of(&b, *n).1.contains("/~")));
+    b.read_only(&a, |want| want.k == Kind::Meeting);
+    let (act, dec, extract) = (action(&b, &m, "Relire"), decision(&b, &m, "Livrer"), column(&b, "SELECT id FROM extracts")[0].clone());
+    let links = [format!("action/{m}/{act}"), format!("decision/{m}/{dec}"), format!("extract/{extract}")];
+    assert_eq!(there.map(|n| text_of(&b, n).1), links.map(|link| format!("[Ceci](steno:{link})")));
+}
+
+#[test]
 fn a_line_names_the_same_things_everywhere() {
     let (a, b) = pair();
     note(&b, "Déjà là", "");
@@ -501,12 +565,9 @@ fn a_line_names_the_same_things_everywhere() {
     let id = meeting(&a, "Point Cygne", &["Bonjour."]);
     line(&a, &id, &format!("Voir [le plan](steno:note/{n})"));
     // The meeting comes first.
-    capture(&a);
-    run(&a, "UPDATE sync_objects SET seq = 0 WHERE kind = 'note'", &[]);
-    b.read(&a);
+    b.read_only(&a, |want| want.k == Kind::Meeting);
     let there = b.meeting_of(&a, &id);
     assert!(lines(&b, &there)[0].contains("steno:note/~"));
-    run(&a, "UPDATE sync_objects SET seq = (SELECT seq + 1 FROM sync_state) WHERE kind = 'note'", &[]);
     run(&a, "UPDATE sync_state SET seq = seq + 1", &[]);
     sync(&a, &b);
     let plan = b.same(&a, Kind::Note, n);

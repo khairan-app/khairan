@@ -1,8 +1,9 @@
 #![cfg(test)]
 //! The meetings of the random games: what their users do to them, and what has to stay of it.
 
-use super::super::meeting_testing::{meeting, say, summarize};
-use super::super::testing::{Device, column, ignore, run, text_of};
+use super::super::meeting_testing::{import_file, meeting, say, summarize};
+use super::super::outcomes::BY_HAND;
+use super::super::testing::{Device, column, count, ignore, run, text_of};
 use super::super::{notepad, objects, snapshot};
 use super::{World, all_of_a_project, name_of, numbers, word, words_of};
 use crate::core::RunScope;
@@ -15,13 +16,15 @@ use crate::device_sync::memory::Dice;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{Field, Kind};
 use crate::device_sync::value::Digest;
+use crate::device_sync::wire::Object;
 use crate::model::{CheckStatus, ReplacedDecision};
 use crate::planning::Participant;
-use serde_json::Value;
+use crate::share::ImportOptions;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What users do to the meetings without a lock; past that, they lock and unlock them.
-const ACTS: u64 = 24;
+const ACTS: u64 = 26;
 const LOCKS: u64 = 3;
 
 /// Where the words of a meeting are, but its title and its summary: a table, its column, and when what is there may
@@ -86,6 +89,28 @@ pub(super) fn words_when(db: &Db, id: Option<&str>, earlier: bool) -> Vec<(Strin
     .unwrap()
 }
 
+/// The words of the sentences that are not to be seen on `db`: echoes and asides.
+pub(super) fn hidden_sentences(db: &Db) -> BTreeSet<String> {
+    let hidden = column(db, "SELECT text || ' ' || coalesce(original_text, '') FROM segments WHERE private <> 0 OR is_echo <> 0");
+    hidden.iter().flat_map(|text| words_of(text)).collect()
+}
+
+/// The words of the actions and the decisions that a user worded or corrected, on `db` or in what is on its way there: a
+/// summary written again leaves them. Those an agent wrote may go with it.
+pub(super) fn worded_by_hand(dbs: &[Db], on_its_way: &[Object]) -> BTreeSet<String> {
+    let by_hand = "SELECT text FROM actions \
+                   WHERE source <> 'summary' OR summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL \
+                   UNION ALL SELECT text FROM removed_actions UNION ALL SELECT text FROM decisions WHERE summary_text IS NOT NULL";
+    let there = dbs.iter().flat_map(|db| column(db, by_hand));
+    let is_by_hand = |v: &Value| {
+        ["summary_text", "owner_edited", "due_edited", "removed"].iter().any(|key| v.get(key).is_some())
+            || v.get("source").is_some_and(|source| source != "summary")
+    };
+    let values = on_its_way.iter().filter(|o| o.k == Kind::Meeting).flat_map(|o| o.f.values()).map(|f| &f.v);
+    let coming = values.filter(|v| is_by_hand(v)).filter_map(|v| Some(v.get("text")?.as_str()?.to_string()));
+    there.chain(coming).flat_map(|text| words_of(&text).collect::<Vec<_>>()).collect()
+}
+
 /// The words of the meeting named `uid` that go with it whoever deletes it on another computer: what no other one was
 /// ever told of (what was said during an aside, the earlier summaries), and what was there before the computers were
 /// linked, unless it was replaced since. None when a line of its notepad never left: it stays for it, in the trash.
@@ -134,11 +159,44 @@ fn speak(db: &Db, id: &str, text: &str, at: u32) -> i64 {
     row
 }
 
+/// The meeting number `n` of a colleague, who sent its file: its words are its title's, what was said, typed and summed
+/// up, what was decided and what is to be done.
+#[derive(Clone)]
+struct Sent {
+    n: u32,
+    day: u64,
+    words: [String; 6],
+}
+
+impl Sent {
+    fn meeting(&self) -> Value {
+        let Sent { n, day, words: [title, said, typed, summary, decision, action] } = self;
+        let at = |hour| format!("2026-11-{day:02}T{hour:02}:{:02}:{:02}Z", n / 60, n % 60);
+        let start: jiff::Timestamp = "2026-11-01T08:00:00Z".parse().unwrap();
+        let ts = start.checked_add(jiff::SignedDuration::from_secs((10 * n).into())).unwrap().to_string();
+        json!({
+            "share_id": format!("{n:08}-0000-4000-8000-000000000001"), "title": format!("Réunion {title}"),
+            "started_at": at(8), "ended_at": at(9),
+            "summary": { "markdown": summary, "provider": "claude" },
+            "decisions": [{ "text": decision }],
+            "actions": [{ "owner": "Camille", "text": action, "status": "open" }],
+            "segments": [{ "ts": ts, "t0": f64::from(10 * n), "t1": f64::from(10 * n + 4), "speaker": "Camille", "text": said }],
+            "notes": [{ "ts": ts, "text": typed }],
+            "chapters": [{ "segment": 0, "title": "Ouverture" }],
+        })
+    }
+}
+
 /// What has to stay of the meetings, beyond the texts [`World`] knows of.
 #[derive(Default)]
 pub(crate) struct Meetings {
+    /// The files that were imported, on one computer or more.
+    sent: Vec<Sent>,
     /// The words given to one thing (the title of a meeting, the correction of a sentence): one of them stays.
     given: BTreeMap<String, BTreeSet<String>>,
+    /// What the things that were removed were called then: that is kept with them, and stays instead of the name another
+    /// user gave, when the one who removed them had not seen it.
+    removed: BTreeMap<String, BTreeSet<String>>,
     /// The things of which nothing has to stay.
     let_go: BTreeSet<String>,
     /// What the sentences that were heard again are heard as, and what they were first.
@@ -161,12 +219,24 @@ impl Meetings {
         self.given.entry(self.named(what, thing)).or_default().extend(words_of(text));
     }
 
-    /// The `what` of `thing` is removed as `text`, which is kept with what was removed: one of the two stays, when
-    /// another user had called it otherwise and this one had not seen it.
-    fn removed(&mut self, what: &str, thing: &str, text: &str) {
+    /// Of the words given as the `what` of `thing`, nothing but those that are `left` has to stay.
+    fn leaves(&mut self, what: &str, thing: &str, left: impl Fn(&String) -> bool) {
         if let Some(words) = self.given.get_mut(&self.named(what, thing)) {
-            words.extend(words_of(text));
+            words.retain(|word| left(word));
         }
+    }
+
+    /// The user gave the `what` of `thing`: what a file says of it, imported here or elsewhere, does not count any more.
+    fn no_file_says(&mut self, what: &str, thing: &str) {
+        let said: BTreeSet<String> = self.sent.iter().flat_map(|file| file.words.clone()).collect();
+        self.leaves(what, thing, |word| !said.contains(word));
+    }
+
+    /// The `what` of `thing` is `text` as it is removed: its user does not need that any more.
+    fn removed(&mut self, what: &str, thing: &str, text: &str) {
+        let words: BTreeSet<String> = words_of(text).collect();
+        self.leaves(what, thing, |word| !words.contains(word));
+        self.removed.entry(self.named(what, thing)).or_default().extend(words);
     }
 
     /// Nothing has to stay of what was given as the `what` of `thing`.
@@ -191,15 +261,21 @@ impl Meetings {
         self.let_go.extend(with_it.collect::<Vec<_>>());
     }
 
-    /// A database was put back to an older copy: the words that are `left`.
-    pub(super) fn put_back(&mut self, left: &BTreeSet<String>) {
-        let lost = self.given.iter().filter(|(_, words)| words.is_disjoint(left)).map(|(thing, _)| thing.clone());
+    /// A database was put back to an older copy: the words that are `left`, and those a user worded ([`worded_by_hand`]).
+    pub(super) fn put_back(&mut self, left: &BTreeSet<String>, by_hand: &BTreeSet<String>) {
+        let is_lost = |thing: &str, words: &BTreeSet<String>| {
+            words.is_disjoint(left) || (thing.starts_with("the wording of ") && words.is_disjoint(by_hand))
+        };
+        let lost = self.given.iter().filter(|(thing, words)| is_lost(thing, words)).map(|(thing, _)| thing.clone());
         self.let_go.extend(lost.collect::<Vec<_>>());
     }
 
     /// The things of which no word is `there`, and one should be.
     pub(crate) fn lost(&self, there: &BTreeSet<String>) -> Vec<String> {
-        let lost = self.given.iter().filter(|(thing, words)| !self.let_go.contains(*thing) && words.is_disjoint(there));
+        let is_there = |thing: &str, words: &BTreeSet<String>| {
+            words.is_empty() || !words.is_disjoint(there) || self.removed.get(thing).is_some_and(|words| !words.is_disjoint(there))
+        };
+        let lost = self.given.iter().filter(|(thing, words)| !self.let_go.contains(*thing) && !is_there(thing, words));
         lost.map(|(thing, words)| format!("{thing}: {words:?}")).collect()
     }
 
@@ -241,8 +317,10 @@ impl World {
     fn does_to_a_meeting(&mut self, at: usize, what: impl FnOnce(&mut Act<'_>)) {
         let before = self.made;
         let Some(kept) = &mut self.meetings else { return };
+        let (d, others) = (&self.dbs[at], self.dbs.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, db)| db).collect());
         let mut act = Act {
-            d: &self.dbs[at],
+            d,
+            others,
             dice: &mut self.dice,
             made: &mut self.made,
             kept,
@@ -251,12 +329,15 @@ impl World {
             heard: Vec::new(),
             gone: BTreeSet::new(),
             deleted: Vec::new(),
+            imported: Vec::new(),
         };
         what(&mut act);
-        let Act { said, wrote, heard, gone, deleted, .. } = act;
+        let Act { said, wrote, heard, gone, deleted, imported, .. } = act;
         if said.is_empty() {
             return;
         }
+        // It is there because of its user.
+        self.private.iter_mut().filter(|(word, _)| imported.contains(word)).for_each(|(_, on)| ignore(on.insert(at)));
         self.say(format!("{at}: {said}"));
         self.took_place(gone, deleted);
         self.written.extend(wrote.into_iter().map(|word| (word, at)));
@@ -270,6 +351,8 @@ impl World {
 /// Something a user does to a meeting.
 struct Act<'a> {
     d: &'a Db,
+    /// Those of the other computers.
+    others: Vec<&'a Db>,
     dice: &'a mut Dice,
     /// The words made so far.
     made: &'a mut u32,
@@ -282,6 +365,8 @@ struct Act<'a> {
     gone: BTreeSet<String>,
     /// The meetings and the projects deleted for good.
     deleted: Vec<(Kind, String)>,
+    /// The words of the file that was imported.
+    imported: Vec<String>,
 }
 
 impl Act<'_> {
@@ -356,7 +441,8 @@ impl Act<'_> {
                 2 => self.delete_a_project(),
                 _ => {}
             },
-            (24.., Some(id)) => {
+            (24 | 25, _) => self.imports(locks),
+            (26.., Some(id)) => {
                 let on = column(self.d, &format!("SELECT confidential FROM meetings WHERE id='{id}'")) == ["0"];
                 self.does(if on { "locks" } else { "unlocks" }, &id);
                 // Refused in a confidential project.
@@ -387,6 +473,45 @@ impl Act<'_> {
         self.does(what, &id);
         self.kept.gave("title", &start_of(d, &id), &title);
         self.wrote.push(said);
+    }
+
+    /// A file a colleague sent is imported: a new one, or one that was imported before, here or elsewhere.
+    fn imports(&mut self, locks: bool) {
+        let d = self.d;
+        let known = self.dice.pick(&self.kept.sent.iter().collect::<Vec<_>>()).filter(|_| self.dice.one_in(2)).cloned();
+        let is_new = known.is_none();
+        let file = known.unwrap_or_else(|| Sent { words: [(); 6].map(|()| self.word()), n: *self.made, day: 1 + self.dice.below(28) });
+        let options = ImportOptions {
+            project_id: self.a_project().filter(|_| self.dice.one_in(3)),
+            confidential: locks && self.dice.one_in(4),
+            ..Default::default()
+        };
+        // Refused into a project of the archives.
+        let Ok(done) = import_file(d, "2026-11-30T18:00:00Z", &file.meeting(), &options) else { return };
+        let id = &done.meeting_id;
+        self.does(format_args!("imports {:?} into {:?}, confidential: {}", file.words, options.project_id, options.confidential), id);
+        self.imported = file.words.to_vec();
+        if is_new {
+            let [title, said, typed, summary, ..] = file.words.clone();
+            self.kept.gave("title", &start_of(d, id), &title);
+            self.wrote.extend([said, typed, summary]);
+            self.kept.sent.push(file);
+        }
+    }
+
+    /// Whether what is written in the meeting `id` from now on has its own age: it was read before.
+    fn is_followed(&self, id: &str) -> bool {
+        self.d.with(|c| Ok(objects::by_local(c, Kind::Meeting, id).unwrap().is_some_and(|known| !known.state.is_unread()))).unwrap()
+    }
+
+    /// The user gives the `what` of `thing`, in the meeting `id`: it is `text`, after they saw that it `was` something else.
+    fn gives(&mut self, id: &str, what: &str, thing: &str, was: &str, text: &str) {
+        if self.is_followed(id) {
+            self.kept.no_file_says(what, thing);
+            let was: BTreeSet<String> = words_of(was).collect();
+            self.kept.leaves(what, thing, |word| !was.contains(word));
+        }
+        self.kept.gave(what, thing, text);
     }
 
     /// The user goes on listening, stops, or listens again to `other`, which was over.
@@ -453,7 +578,7 @@ impl Act<'_> {
             }
             _ => {
                 let word = self.word();
-                self.kept.gave("correction", &first, &word);
+                self.gives(id, "correction", &first, &text, &word);
                 self.does(format_args!("{word} is the sentence {text} ({first})"), id);
                 ignore(d.edit_segment_text(s, Some(&word)).unwrap());
             }
@@ -533,7 +658,7 @@ impl Act<'_> {
             self.does(format_args!("gives the action {first} to {word}"), id);
             ignore(d.update_action(a, None, Some(Some(&word)), None).unwrap());
         } else {
-            self.kept.gave("wording", &first, &word);
+            self.gives(id, "wording", &first, &self.cell("actions", "text", a), &word);
             self.does(format_args!("{word} is the action {first}"), id);
             ignore(d.update_action(a, Some(&word), None, None).unwrap());
         }
@@ -542,13 +667,25 @@ impl Act<'_> {
     fn on_the_state_of_an_action(&mut self, id: &str) {
         let d = self.d;
         if let Some(a) = self.dice.pick(&self.rows("removed_actions", id)).filter(|_| self.dice.one_in(2)) {
-            self.does(format_args!("restores the action {}", self.cell("removed_actions", "text", a)), id);
+            let text = self.cell("removed_actions", "text", a);
+            if count(d, &format!("removed_actions WHERE id={a} AND ({BY_HAND})")) == 1 {
+                // Another one goes with the next summary that does not say it.
+                self.kept.gave("wording", &self.cell("removed_actions", "summary_text, text", a), &text);
+            }
+            self.does(format_args!("restores the action {text}"), id);
             return d.restore_action(a).unwrap();
         }
         let Some(a) = self.dice.pick(&self.rows("actions", id)) else { return };
         let text = self.cell("actions", "text", a);
         if self.dice.one_in(3) {
-            self.kept.removed("wording", &self.cell("actions", "summary_text, text", a), &text);
+            let first = self.cell("actions", "summary_text, text", a);
+            self.kept.removed("wording", &first, &text);
+            if !self.is_followed(id) {
+                // It may come back from another computer, as it is there.
+                let texts = self.others.iter().flat_map(|db| column(db, "SELECT text FROM actions"));
+                let there: BTreeSet<String> = texts.flat_map(|text| words_of(&text).collect::<Vec<_>>()).collect();
+                self.kept.leaves("wording", &first, |word| there.contains(word));
+            }
             self.does(format_args!("removes the action {text}"), id);
             d.remove_action(a).unwrap();
         } else {
@@ -580,7 +717,7 @@ impl Act<'_> {
     fn on_a_decision(&mut self, id: &str) {
         let Some(decision) = self.dice.pick(&self.rows("decisions", id)) else { return };
         let (first, word) = (self.cell("decisions", "summary_text, text", decision), self.word());
-        self.kept.gave("wording", &first, &word);
+        self.gives(id, "wording", &first, &self.cell("decisions", "text", decision), &word);
         self.does(format_args!("{word} is the decision {first}"), id);
         ignore(self.d.update_decision(decision, &word).unwrap());
     }
@@ -656,7 +793,8 @@ impl Act<'_> {
         match self.dice.below(4) {
             0 => {
                 self.does(format_args!("{word} is the title"), id);
-                self.kept.gave("title", &start_of(d, id), &word);
+                let was = column(d, &format!("SELECT title FROM meetings WHERE id='{id}'")).concat();
+                self.gives(id, "title", &start_of(d, id), &was, &word);
                 d.rename_meeting(id, &format!("Réunion {word}")).unwrap();
             }
             1 => {

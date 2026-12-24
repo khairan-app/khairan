@@ -6,7 +6,6 @@ use super::ids::{self, Part};
 use super::objects::Known;
 use super::sentences::{cut, seen};
 use super::snapshot::{Snapshot, flag, instant, line, object, text};
-use super::waits;
 use crate::db::corrections::{remove_action, restore_action};
 use crate::db::extracts::RANGE_SLACK_S;
 use crate::db::item_sources::{SourceTable, replace_item_sources};
@@ -15,6 +14,7 @@ use crate::db::reports::{StoredReport, store_report};
 use crate::db::shares::local_text;
 use crate::db::{MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
 use crate::device_sync::state::{ACTIONS, CHAPTERS, CHECK, DECISIONS, EXTRACTS, FROM, Kind, REPLACED, SUMMARY};
+use crate::device_sync::transcript::Quoted;
 use crate::inbound::device_sync::MAX_WORD_CHARS;
 use crate::inbound::url::checked_url;
 use crate::model::CheckStatus;
@@ -45,37 +45,39 @@ fn moment(at: Option<String>) -> Value {
     at.map_or(Value::Null, |at| instant(&at))
 }
 
-/// Numbers of sentences, in order.
-fn numbers(seqs: impl IntoIterator<Item = i64>, max: usize) -> Value {
-    let seqs: BTreeSet<i64> = seqs.into_iter().collect();
-    if seqs.is_empty() { Value::Null } else { seqs.into_iter().take(max).collect() }
+/// What names the sentences `quoted`, in order.
+fn quotes(quoted: impl IntoIterator<Item = Quoted>, max: usize) -> Value {
+    let quoted: BTreeSet<Quoted> = quoted.into_iter().collect();
+    if quoted.is_empty() { Value::Null } else { quoted.into_iter().take(max).map(Quoted::to_value).collect() }
 }
 
-/// Adds to `s` what came out of the meeting `known`, whose row is `id`. `seqs`: the numbers of its
-/// sentences, by their ids; what comes from others is not told.
-pub(super) fn read(t: &Connection, id: &str, known: &Known, seqs: &HashMap<i64, i64>, s: &mut Snapshot) -> rusqlite::Result<()> {
+/// Adds to `s` what came out of the meeting `known`, whose row is `id`. `told`: what names its sentences, by
+/// their ids; what comes from others is not told.
+pub(super) fn read(t: &Connection, id: &str, known: &Known, told: &HashMap<i64, Quoted>, s: &mut Snapshot) -> rusqlite::Result<()> {
     let uid = known.uid.as_str();
     let rev = notes_rev(t)?;
     let written = read_summary(t, id, rev, s)?;
-    read_actions(t, id, uid, rev, seqs, &written, s)?;
-    read_decisions(t, id, uid, seqs, s)?;
+    read_actions(t, id, uid, rev, told, &written, s)?;
+    read_decisions(t, id, uid, told, s)?;
 
     let chapters = t
         .prepare_cached("SELECT segment_id, title FROM chapters WHERE meeting_id=?1 ORDER BY id")?
         .query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut chapters: Vec<(i64, Value)> = chapters
+    let mut chapters: Vec<(Quoted, Value)> = chapters
         .into_iter()
-        .filter_map(|(sentence, title)| Some((*seqs.get(&sentence)?, line(Some(title), MAX_CHAPTER_TITLE))))
+        .filter_map(|(sentence, title)| Some((*told.get(&sentence)?, line(Some(title), MAX_CHAPTER_TITLE))))
         .filter(|(_, title)| !title.is_null())
         .collect();
-    chapters.sort_by_key(|(seq, _)| *seq);
+    chapters.sort_by_key(|(first, _)| *first);
     chapters.truncate(MAX_CHAPTERS);
     if !chapters.is_empty() {
-        let chapters = chapters.into_iter().map(|(seq, title)| object([("seq", seq.into()), ("title", title)])).collect();
-        s.set_at(CHAPTERS, chapters, &written);
+        let chapters = chapters
+            .into_iter()
+            .map(|(first, title)| object([("seq", first.seq.into()), ("of", first.of.to_string().into()), ("title", title)]));
+        s.set_at(CHAPTERS, chapters.collect(), &written);
     }
-    read_extracts(t, id, known, seqs, s)
+    read_extracts(t, id, known, told, s)
 }
 
 /// The summary, without what a note since withdrawn gave it. When it was written.
@@ -92,7 +94,7 @@ fn read_summary(t: &Connection, id: &str, rev: i64, s: &mut Snapshot) -> rusqlit
     let stale = correlation_rev.is_some_and(|r| r != rev);
     let refs = read_refs(t, id)?;
     // As it was written, or as it is told once a note was withdrawn.
-    let say = |mut markdown: String, correlated: bool, refs: Vec<Value>| {
+    let say = |mut markdown: String, correlated: bool, notes: bool, refs: Vec<Value>| {
         if markdown.len() > MAX_SUMMARY_BYTES {
             markdown.truncate(markdown.floor_char_boundary(MAX_SUMMARY_BYTES));
         }
@@ -105,16 +107,17 @@ fn read_summary(t: &Connection, id: &str, rev: i64, s: &mut Snapshot) -> rusqlit
             ("provider", line(provider.clone(), MAX_NAME)),
             ("model", line(model.clone(), MAX_NAME)),
             ("correlated", flag(correlated)),
+            ("notes", flag(notes)),
             ("edited", flag(edited)),
             ("refs", if refs.is_empty() { Value::Null } else { Value::Array(refs) }),
         ])
     };
     let value = if stale {
         let left = crate::report::remove_section(&markdown, crate::correlate::SECTION);
-        s.is_left_of(SUMMARY, &say(markdown, correlated, refs));
-        say(left, false, Vec::new())
+        s.is_left_of(SUMMARY, &say(markdown, correlated, true, refs));
+        say(left, false, false, Vec::new())
     } else {
-        say(markdown, correlated, refs)
+        say(markdown, correlated, correlation_rev.is_some(), refs)
     };
     if !value.is_null() {
         s.set_at(SUMMARY, value, &generated);
@@ -194,12 +197,12 @@ fn read_actions(
     id: &str,
     uid: &str,
     rev: i64,
-    seqs: &HashMap<i64, i64>,
+    told: &HashMap<i64, Quoted>,
     written: &str,
     s: &mut Snapshot,
 ) -> rusqlite::Result<()> {
     let sql = "SELECT x.action_id, x.segment_id FROM action_sources x JOIN actions a ON a.id = x.action_id WHERE a.meeting_id=?1";
-    let mut sources = sources(t, sql, id, seqs)?;
+    let mut sources = sources(t, sql, id, told)?;
     let listed = t
         .prepare_cached(&format!(
             "SELECT {ACTION_COLUMNS}, check_status, check_evidence, check_url, checked_at, check_notes_rev FROM actions \
@@ -207,7 +210,8 @@ fn read_actions(
         ))?
         .query_map([id], |r| {
             // What it says may come from a note withdrawn since.
-            let stale = r.get::<_, Option<i64>>(16)?.is_some_and(|r| r != rev);
+            let read_at: Option<i64> = r.get(16)?;
+            let stale = read_at.is_some_and(|r| r != rev);
             let checked: Option<String> = r.get(15)?;
             let check = match r.get::<_, Option<String>>(12)?.filter(|_| !stale) {
                 Some(status) => object([
@@ -215,6 +219,7 @@ fn read_actions(
                     ("evidence", cut_text(r.get(13)?, MAX_NOTE)),
                     ("url", link(r.get(14)?)),
                     ("at", moment(checked.clone())),
+                    ("notes", flag(read_at.is_some())),
                 ]),
                 None => Value::Null,
             };
@@ -223,7 +228,7 @@ fn read_actions(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (action, check, checked) in listed {
         let name = ids::part_uid(t, Part::Action, action.id, uid, &[&action.seed[0], &action.seed[1]])?;
-        let (own, from) = (format!("{ACTIONS}{name}"), numbers(sources.remove(&action.id).unwrap_or_default(), usize::MAX));
+        let (own, from) = (format!("{ACTIONS}{name}"), quotes(sources.remove(&action.id).unwrap_or_default(), usize::MAX));
         s.set_at(format!("{own}{CHECK}"), check, &checked);
         action.tell(s, own.clone(), &own, from, written);
     }
@@ -235,7 +240,7 @@ fn read_actions(
     for (action, sentences, removed) in removed {
         let name = ids::part_uid(t, Part::Action, action.id, uid, &[&action.seed[0], &action.seed[1]])?;
         let sentences: Vec<i64> = serde_json::from_str(&sentences).unwrap_or_default();
-        let from = numbers(sentences.iter().filter_map(|id| seqs.get(id).copied()), usize::MAX);
+        let from = quotes(sentences.iter().filter_map(|id| told.get(id).copied()), usize::MAX);
         let (path, own) = (format!("{REMOVED}{name}"), format!("{ACTIONS}{name}"));
         action.tell(s, path.clone(), &own, from, written);
         if let Some(Value::Object(members)) = s.values.get_mut(&path) {
@@ -246,21 +251,21 @@ fn read_actions(
 }
 
 /// The sentences each item comes from, by its id: `sql` selects the ids of both for a meeting.
-fn sources(t: &Connection, sql: &str, id: &str, seqs: &HashMap<i64, i64>) -> rusqlite::Result<HashMap<i64, Vec<i64>>> {
-    let mut all: HashMap<i64, Vec<i64>> = HashMap::new();
+fn sources(t: &Connection, sql: &str, id: &str, told: &HashMap<i64, Quoted>) -> rusqlite::Result<HashMap<i64, Vec<Quoted>>> {
+    let mut all: HashMap<i64, Vec<Quoted>> = HashMap::new();
     let mut st = t.prepare_cached(sql)?;
     for row in st.query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
         let (item, sentence) = row?;
-        if let Some(seq) = seqs.get(&sentence) {
-            all.entry(item).or_default().push(*seq);
+        if let Some(quoted) = told.get(&sentence) {
+            all.entry(item).or_default().push(*quoted);
         }
     }
     Ok(all)
 }
 
-fn read_decisions(t: &Connection, id: &str, uid: &str, seqs: &HashMap<i64, i64>, s: &mut Snapshot) -> rusqlite::Result<()> {
+fn read_decisions(t: &Connection, id: &str, uid: &str, told: &HashMap<i64, Quoted>, s: &mut Snapshot) -> rusqlite::Result<()> {
     let sql = "SELECT x.decision_id, x.segment_id FROM decision_sources x JOIN decisions d ON d.id = x.decision_id WHERE d.meeting_id=?1";
-    let mut sources = sources(t, sql, id, seqs)?;
+    let mut sources = sources(t, sql, id, told)?;
     type Decision = (i64, String, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
     let decisions: Vec<Decision> = t
         .prepare_cached(
@@ -289,7 +294,7 @@ fn read_decisions(t: &Connection, id: &str, uid: &str, seqs: &HashMap<i64, i64>,
             ("summary_text", cut_text(summary_text, MAX_ITEM_TEXT)),
             ("merged", line(merged, MAX_NAME)),
         ]);
-        s.set_at(format!("{path}{FROM}"), numbers(sources.remove(&row).unwrap_or_default(), usize::MAX), &created);
+        s.set_at(format!("{path}{FROM}"), quotes(sources.remove(&row).unwrap_or_default(), usize::MAX), &created);
         set_by_hand(s, path, value, &created, by_hand);
     }
     Ok(())
@@ -307,18 +312,16 @@ fn set_by_hand(s: &mut Snapshot, path: String, value: Value, written: &str, by_h
     }
 }
 
-/// The numbers of the sentences that a passage from `t0` to `t1` shows, as `db::extracts` finds them.
+/// The ids of the sentences that a passage from `t0` to `t1` shows, as `db::extracts` finds them.
 fn said_between(t: &Connection, id: &str, t0: f64, t1: f64) -> rusqlite::Result<Vec<i64>> {
-    t.prepare_cached(
-        "SELECT seq FROM segments WHERE meeting_id=?1 AND private=0 AND is_echo=0 AND t0 >= ?2 AND coalesce(t1, t0) <= ?3 ORDER BY seq",
-    )?
-    .query_map(params![id, t0 - RANGE_SLACK_S, t1 + RANGE_SLACK_S], |r| r.get(0))?
-    .collect()
+    t.prepare_cached("SELECT id FROM segments WHERE meeting_id=?1 AND private=0 AND is_echo=0 AND t0 >= ?2 AND coalesce(t1, t0) <= ?3")?
+        .query_map(params![id, t0 - RANGE_SLACK_S, t1 + RANGE_SLACK_S], |r| r.get(0))?
+        .collect()
 }
 
-fn read_extracts(t: &Connection, id: &str, known: &Known, seqs: &HashMap<i64, i64>, s: &mut Snapshot) -> rusqlite::Result<()> {
+fn read_extracts(t: &Connection, id: &str, known: &Known, told: &HashMap<i64, Quoted>, s: &mut Snapshot) -> rusqlite::Result<()> {
     let sql = "SELECT x.extract_id, x.segment_id FROM extract_segments x JOIN extracts e ON e.id = x.extract_id WHERE e.meeting_id=?1";
-    let mut sentences = sources(t, sql, id, seqs)?;
+    let mut sentences = sources(t, sql, id, told)?;
     type Extract = (i64, Option<String>, String, String, Option<f64>, Option<f64>);
     let extracts: Vec<Extract> = t
         .prepare_cached(
@@ -332,15 +335,15 @@ fn read_extracts(t: &Connection, id: &str, known: &Known, seqs: &HashMap<i64, i6
         let name = ids::part_uid(t, Part::Extract, row, &known.uid, &[&created, title.as_deref().unwrap_or_default()])?;
         let path = format!("{EXTRACTS}{name}");
         let quoted = match (t0, t1) {
-            (Some(t0), Some(t1)) => said_between(t, id, t0, t1)?,
+            (Some(t0), Some(t1)) => said_between(t, id, t0, t1)?.iter().filter_map(|id| told.get(id).copied()).collect(),
             _ => sentences.remove(&row).unwrap_or_default(),
         };
-        let seqs = numbers(quoted, MAX_EXTRACT_SENTENCES);
-        if seqs.is_null() && known.state.f.get(&path).is_none_or(|f| f.h.is_none()) {
+        let quoted = quotes(quoted, MAX_EXTRACT_SENTENCES);
+        if quoted.is_null() && known.state.f.get(&path).is_none_or(|f| f.h.is_none()) {
             // Its sentences went, or were hidden, before it was told: it is not.
             s.apart.insert(path);
         } else {
-            let value = object([("title", line(title, MAX_EXTRACT_TITLE)), ("seqs", seqs), ("created", instant(&created))]);
+            let value = object([("title", line(title, MAX_EXTRACT_TITLE)), ("from", quoted), ("created", instant(&created))]);
             s.set_at(path, value, &updated);
         }
     }
@@ -382,10 +385,10 @@ fn time(value: &Value, key: &str) -> Option<String> {
     word(value, key).map(local_text)
 }
 
-/// The rows of the sentences whose numbers are in `seqs`, but those that are not here.
-fn rows(seqs: Option<&Value>, seen: &HashMap<i64, i64>) -> Vec<i64> {
-    let seqs = seqs.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64);
-    seqs.filter_map(|seq| seen.get(&seq).copied()).collect()
+/// The rows of the sentences that `from` names, but those that are not here.
+fn rows(from: Option<&Value>, seen: &HashMap<Quoted, i64>) -> Vec<i64> {
+    let quoted = from.and_then(Value::as_array).into_iter().flatten().filter_map(Quoted::from_value);
+    quoted.filter_map(|quoted| seen.get(&quoted).copied()).collect()
 }
 
 /// The names of what `values` say something of in `groups`: in the order of the summary for what is not
@@ -425,16 +428,15 @@ fn write_summary(t: &Transaction<'_>, id: &str, summary: &Value, rev: i64) -> ru
     if summary.is_null() {
         t.prepare_cached("DELETE FROM reports WHERE meeting_id=?1")?.execute([id])?;
     } else if without_refs(&now) != without_refs(summary) {
-        let correlated = is_set(summary, "correlated");
         let stored = StoredReport {
             markdown: word(summary, "markdown").unwrap_or_default(),
             generated_at: &time(summary, "generated").unwrap_or_default(),
             provider: word(summary, "provider"),
             model: word(summary, "model"),
-            correlated,
+            correlated: is_set(summary, "correlated"),
             edited: is_set(summary, "edited"),
-            // A note withdrawn here from now on makes it stale, as it does the ones written here.
-            correlation_notes_rev: correlated.then_some(rev),
+            // A note withdrawn here from now on makes it stale, as it does the ones written here that read the notes.
+            correlation_notes_rev: is_set(summary, "notes").then_some(rev),
         };
         store_report(t, id, &stored)?;
     }
@@ -459,10 +461,10 @@ fn write_summary(t: &Transaction<'_>, id: &str, summary: &Value, rev: i64) -> ru
     Ok(())
 }
 
-fn write_chapters(t: &Connection, id: &str, chapters: &Value, seen: &HashMap<i64, i64>) -> rusqlite::Result<()> {
+fn write_chapters(t: &Connection, id: &str, chapters: &Value, seen: &HashMap<Quoted, i64>) -> rusqlite::Result<()> {
     t.prepare_cached("DELETE FROM chapters WHERE meeting_id=?1")?.execute([id])?;
     for chapter in chapters.as_array().into_iter().flatten() {
-        let sentence = chapter.get("seq").and_then(Value::as_i64).and_then(|seq| seen.get(&seq));
+        let sentence = Quoted::from_value(chapter).and_then(|first| seen.get(&first));
         if let (Some(sentence), Some(title)) = (sentence, word(chapter, "title")) {
             t.prepare_cached("INSERT INTO chapters (meeting_id, segment_id, title) VALUES (?1, ?2, ?3)")?
                 .execute(params![id, sentence, title])?;
@@ -482,7 +484,7 @@ struct Here {
 }
 
 /// Whether the user typed an action, or changed it.
-const BY_HAND: &str = "source = 'user' OR summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL";
+pub(super) const BY_HAND: &str = "source = 'user' OR summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL";
 
 /// The row of the action of the meeting `id` named `uid`.
 fn action_here(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Option<Here>> {
@@ -508,7 +510,7 @@ fn write_action(
     id: &str,
     values: &mut Values,
     uid: &str,
-    seen: &HashMap<i64, i64>,
+    seen: &HashMap<Quoted, i64>,
     rev: i64,
 ) -> rusqlite::Result<()> {
     let t = w.t;
@@ -521,11 +523,7 @@ fn write_action(
     if !listed && !removed {
         match here {
             // A summary written again elsewhere left it out, without knowing what the user made of it here.
-            Some(Here { by_hand: true, removed: false, .. }) => {
-                for path in [&own, &status, &from, &check] {
-                    values.keep_ours(known, path);
-                }
-            }
+            Some(Here { by_hand: true, removed: false, .. }) => values.keep_ours(known, &own),
             Some(Here { id: row, removed, .. }) => {
                 let table = if removed { "removed_actions" } else { "actions" };
                 t.prepare_cached(&format!("DELETE FROM {table} WHERE id=?1"))?.execute([row])?;
@@ -617,11 +615,12 @@ fn write_action(
 /// What an agent's check says of the action `row`; one whose word is a later version's is not written.
 fn write_check(t: &Connection, row: i64, check: &Value, rev: i64) -> rusqlite::Result<()> {
     let status = word(check, "status").and_then(CheckStatus::parse);
+    let rev = status.filter(|_| is_set(check, "notes")).map(|_| rev);
     if status.is_some() || check.is_null() {
         t.prepare_cached(
             "UPDATE actions SET check_status=?2, check_evidence=?3, check_url=?4, checked_at=?5, check_notes_rev=?6 WHERE id=?1",
         )?
-        .execute(params![row, status, word(check, "evidence"), word(check, "url"), time(check, "at"), status.map(|_| rev)])?;
+        .execute(params![row, status, word(check, "evidence"), word(check, "url"), time(check, "at"), rev])?;
     }
     Ok(())
 }
@@ -633,7 +632,7 @@ fn write_decision(
     id: &str,
     values: &mut Values,
     uid: &str,
-    seen: &HashMap<i64, i64>,
+    seen: &HashMap<Quoted, i64>,
 ) -> rusqlite::Result<()> {
     let t = w.t;
     let own = format!("{DECISIONS}{uid}");
@@ -645,25 +644,23 @@ fn write_decision(
             .optional()?,
         None => None,
     };
-    let row = match (here, values.get(&own)) {
-        // As an action: left out by a summary that did not know it was corrected.
-        (Some((_, true)), Some(Value::Null)) => {
-            [&own, &from, &replaced].iter().for_each(|path| values.keep_ours(known, path));
-            return Ok(());
-        }
-        (Some((row, _)), Some(Value::Null)) => {
-            t.prepare_cached("DELETE FROM decisions WHERE id=?1")?.execute([row])?;
-            [&from, &replaced].iter().for_each(|path| values.keep_ours(known, path));
-            return Ok(());
-        }
-        (Some((row, _)), _) => row,
-        (None, None | Some(Value::Null)) => {
-            if is_over(known, &own) {
-                [&from, &replaced].iter().for_each(|path| values.keep_ours(known, path));
+    if values.get(&own).map_or(here.is_none(), Value::is_null) {
+        match here {
+            // As an action: left out by a summary that did not know it was corrected.
+            Some((_, true)) => values.keep_ours(known, &own),
+            Some((row, _)) => {
+                t.prepare_cached("DELETE FROM decisions WHERE id=?1")?.execute([row])?;
             }
-            return Ok(());
+            None => {}
         }
-        (None, Some(_)) => {
+        if is_over(known, &own) {
+            [&from, &replaced].iter().for_each(|path| values.keep_ours(known, path));
+        }
+        return Ok(());
+    }
+    let row = match here {
+        Some((row, _)) => row,
+        None => {
             t.prepare_cached("INSERT INTO decisions (id, meeting_id, text) VALUES (?1, ?2, '')")?
                 .execute(params![ids::part_it_had(t, Part::Decision, uid)?, id])?;
             let row = t.last_insert_rowid();
@@ -682,23 +679,15 @@ fn write_decision(
         ])?;
     }
     if let Some(replaced) = values.get(&replaced) {
-        let by = match word(replaced, "in") {
-            Some(meeting) => {
-                let by = ids::local_of(t, Kind::Meeting, meeting)?;
-                if by.is_none() {
-                    waits::add(t, Kind::Meeting.as_str(), meeting, known)?;
-                }
-                by
-            }
-            None => None,
-        };
+        // In a meeting that is not here yet: tried again at the end of the reading.
+        let by = word(replaced, "in").map(|meeting| ids::local_of(t, Kind::Meeting, meeting)).transpose()?.flatten();
         let replaced = by.is_some().then_some(replaced);
-        t.prepare_cached(
-            // Replaced in a meeting confidential here, which the others are not told: it stays so here.
-            "UPDATE decisions SET replaced_in=?2, replaced_by=?3, replaced_at=?4 WHERE id=?1 AND (?2 IS NOT NULL OR replaced_in IS NULL \
-             OR NOT EXISTS (SELECT 1 FROM meetings m WHERE m.id = replaced_in AND m.confidential <> 0))",
-        )?
-        .execute(params![row, by, replaced.and_then(|r| word(r, "by")), replaced.and_then(|r| time(r, "at"))])?;
+        t.prepare_cached("UPDATE decisions SET replaced_in=?2, replaced_by=?3, replaced_at=?4 WHERE id=?1")?.execute(params![
+            row,
+            by,
+            replaced.and_then(|r| word(r, "by")),
+            replaced.and_then(|r| time(r, "at"))
+        ])?;
     }
     if let Some(from) = values.get(&from) {
         replace_item_sources(t, id, SourceTable::Decisions, row, &rows(Some(from), seen))?;
@@ -724,13 +713,13 @@ pub(super) fn write_extracts(w: &mut Work<'_>, known: &Known, id: &str, values: 
                 .optional()?,
             None => None,
         };
-        let sentences = rows(extract.get("seqs"), &seen);
+        let sentences = rows(extract.get("from"), &seen);
         match here {
             Some(row) if extract.is_null() => {
                 t.prepare_cached("DELETE FROM extracts WHERE id=?1")?.execute([row])?;
             }
             None if extract.is_null() => {}
-            Some(_) | None if sentences.is_empty() && extract.get("seqs").is_some() => {}
+            Some(_) | None if sentences.is_empty() && extract.get("from").is_some() => {}
             Some(row) => write_extract(t, row, extract, &sentences)?,
             None => new.push((word(extract, "created"), uid, extract, sentences)),
         }

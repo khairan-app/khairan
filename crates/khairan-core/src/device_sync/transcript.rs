@@ -37,6 +37,25 @@ impl fmt::Display for Print {
     }
 }
 
+/// A sentence, as what is said of it names it: by its number, and by what it is of. Another that took its number, or that
+/// had it on another device, is not the one that is quoted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct Quoted {
+    pub seq: i64,
+    pub of: Print,
+}
+
+impl Quoted {
+    pub(crate) fn to_value(self) -> Value {
+        json!({"seq": self.seq, "of": self.of.to_string()})
+    }
+
+    /// The sentence `value` names, whatever else it says.
+    pub(crate) fn from_value(value: &Value) -> Option<Quoted> {
+        Some(Quoted { seq: value.get("seq")?.as_i64()?, of: Print::parse(value.get("of")?.as_str()?)? })
+    }
+}
+
 /// A sentence, with the text it was transcribed with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Sentence {
@@ -56,6 +75,10 @@ pub(crate) struct Sentence {
 impl Sentence {
     pub(crate) fn print(&self) -> Print {
         Print::of(&self.text)
+    }
+
+    pub(crate) fn quoted(&self) -> Quoted {
+        Quoted { seq: self.seq, of: self.print() }
     }
 
     /// What tells it from the others whatever its number.
@@ -183,20 +206,8 @@ impl Told {
         self.0.is_empty()
     }
 
-    /// Whether the sentence `of` was exchanged under the number `seq`.
-    pub(crate) fn has(&self, seq: i64, of: Print) -> bool {
-        self.0.get(&seq) == Some(&of)
-    }
-
     pub(crate) fn insert(&mut self, seq: i64, of: Print) {
         self.0.insert(seq, of);
-    }
-
-    /// The sentence `of` has another number now.
-    pub(crate) fn forget(&mut self, seq: i64, of: Print) {
-        if self.has(seq, of) {
-            self.0.remove(&seq);
-        }
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (i64, Print)> + '_ {
@@ -369,6 +380,5 @@ mod tests {
         for bad in ["\"1\"", "\"1:abc\"", "\"x:0123abcd\"", "\"1:0123ABCD\"", "3"] {
             assert!(serde_json::from_str::<Told>(bad).is_err(), "{bad}");
         }
-        assert!(told.has(7, Print::of("Sept.")) && !told.has(7, Print::of("Huit.")) && !told.has(3, Print::of("Sept.")));
     }
 }

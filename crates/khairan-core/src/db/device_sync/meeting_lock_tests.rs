@@ -1,12 +1,17 @@
 //! What takes a meeting away, from one device to the others: its lock, the trash, its deletion, and what its
 //! project had drawn from it. Made-up data only.
 
+use super::apply::Applied;
 use super::capture::Captured;
 use super::deletions::Held;
+use super::meeting_apply_tests::full;
 use super::meeting_testing::*;
 use super::testing::*;
+use crate::db::memos::MemoChange;
 use crate::db::{Db, ExtractFilter, FromTrash, Withdrawn};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
 use crate::device_sync::state::Kind;
+use crate::device_sync::wire::Want;
 use crate::model::{CheckStatus, JobKind, ReplacedDecision};
 use serde_json::json;
 use std::time::Duration;
@@ -100,6 +105,49 @@ fn a_lock_that_took_away_what_a_project_drew_comes_off_from_any_device() {
     }
 }
 
+#[test]
+fn a_decision_stays_replaced_where_the_meeting_that_replaced_it_is_locked_too() {
+    // The meeting that replaced it is read before the other, or after.
+    for made_first in [false, true] {
+        let (a, b) = pair();
+        let mut meetings = ["Point", "Suite"].map(|title| meeting(&a, title, &["Bonjour."]));
+        if made_first {
+            meetings.reverse();
+        }
+        let [old, next] = &meetings;
+        summarize(&a, old, "# Point", &["Livrer mardi"], &[]);
+        let replaced = ReplacedDecision { id: decision(&a, old, "Livrer mardi"), by: "Livrer vendredi".into() };
+        a.set_replaced_decisions(next, &[replaced]).unwrap();
+        sync(&a, &b);
+        let there = b.meeting_of(&a, old);
+        let by = |d: &Db, id: &str| d.decisions(id).unwrap()[0].replaced_by.clone();
+        for confidential in [true, false] {
+            a.set_confidential(next, confidential).unwrap();
+            sync(&a, &b);
+            assert_eq!(is_confidential(&b, &b.meeting_of(&a, next)), confidential);
+            let both = [by(&a, old), by(&b, &there)];
+            assert_eq!(both, [Some("Livrer vendredi".to_string()), Some("Livrer vendredi".into())], "{made_first} {confidential}");
+        }
+    }
+}
+
+/// What follows from the lock of a meeting is as old as it is, not what the user does next.
+#[test]
+fn what_is_written_after_a_lock_came_was_not_written_with_it() {
+    let (a, b) = pair();
+    let [locked, id] = ["Paie", "Point"].map(|title| meeting(&a, title, &["Bonjour."]));
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    a.set_confidential(&locked, true).unwrap();
+    sync(&a, &b);
+    let rename = |title: &'static str| move |d: &Db, id: &str| d.rename_meeting(id, title).unwrap();
+    apart([(&a, &id, &rename("Bilan")), (&b, &there, &rename("Retour"))], false);
+    sync(&a, &b);
+    let title = |d: &Db, id: &str| d.get_meeting(id).unwrap().unwrap().title.unwrap();
+    assert_eq!([title(&a, &id), title(&b, &there)], ["Retour", "Retour"]);
+    assert_eq!(a.all(), b.all());
+}
+
 /// The passages kept of the meeting `id`.
 fn extracts(db: &Db, id: &str) -> usize {
     db.extracts(&ExtractFilter { meeting_id: Some(id), ..Default::default() }).unwrap().len()
@@ -114,6 +162,7 @@ fn withdrawn(d: &Device) -> Vec<Withdrawn> {
 fn a_lock_received_takes_away_all_a_lock_of_the_user_does() {
     let (a, b) = pair();
     let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+    ignore(a.attach_meeting(&id, Some(project(&a, "Cygne", ""))).unwrap());
     summarize(&a, &id, "# Point", &["Livrer"], &["Camille: Relire"]);
     ignore(a.create_extract(&id, &[sentence(&a, &id, 1)], None).unwrap());
     sync(&a, &b);
@@ -129,9 +178,14 @@ fn a_lock_received_takes_away_all_a_lock_of_the_user_does() {
     assert!(is_confidential(&b, &there) && is_secret(&b, cites));
     assert_eq!((extracts(&b, &there), b.chapters(&there).unwrap().len()), (0, 0));
     assert_eq!((count(&b, "meeting_audio"), column(&b, "SELECT status FROM jobs")), (0, vec!["cancelled".into()]));
-    // For the core to stop what runs, and to delete the audio it kept.
-    let all = withdrawn(&b);
-    assert!(all.iter().any(|w| w.confidential == [there.clone()] && w.memos == [cites] && w.notes_rev_raised), "{all:?}");
+    // For the core to stop what runs, and to delete the audio it kept; and for the screens to show the note and the
+    // project as they are now.
+    let all = b.told();
+    let is_all = |done: &Applied| {
+        let locked = done.withdrawn.iter().any(|w| w.confidential == [there.clone()] && w.memos == [cites] && w.notes_rev_raised);
+        locked && done.notes.contains(&cites) && done.projects
+    };
+    assert!(all.iter().any(is_all), "{all:?}");
     assert_eq!(a.all(), b.all());
 
     // Public again, it has what it had, but for what the lock deleted.
@@ -247,6 +301,31 @@ fn what_was_typed_under_a_lock_stays_confidential_when_something_else_replaces_i
 }
 
 #[test]
+fn what_was_said_under_a_lock_stays_confidential_when_something_else_was_said_elsewhere_since() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    a.set_confidential(&id, true).unwrap();
+    sync(&a, &b);
+    // Nothing else is written: only the transcripts say that something was said under the lock.
+    say(&b, &there, "Entre nous.");
+    run(&b, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=2", &[]);
+    capture(&b);
+    later();
+    a.set_confidential(&id, false).unwrap();
+    say(&a, &id, "On reprend.");
+    sync(&a, &b);
+    sync(&a, &b);
+    assert!(is_confidential(&b, &there) && !is_confidential(&a, &id));
+    assert_eq!((transcript(&a, &id), transcript(&b, &there).len()), (vec!["1 Bonjour.".into(), "2 On reprend.".into()], 3));
+    b.set_confidential(&there, false).unwrap();
+    sync(&a, &b);
+    assert_eq!((transcript(&a, &id).len(), is_confidential(&b, &there)), (3, false));
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
 fn a_line_held_back_by_what_it_cites_is_neither_lost_nor_a_reason_to_stay_locked() {
     let (a, b) = pair();
     let id = meeting(&a, "Point", &["Bonjour."]);
@@ -325,6 +404,53 @@ fn a_meeting_put_elsewhere_in_a_project_confidential_here_is_confidential_at_onc
     assert!(withdrawn(&b).iter().any(|w| w.confidential == [there.clone()]));
     sync(&a, &b);
     assert!(is_confidential(&a, &id));
+}
+
+#[test]
+fn a_meeting_made_public_elsewhere_stays_confidential_while_its_project_is_here() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    ignore(a.attach_meeting(&id, Some(p)).unwrap());
+    sync(&a, &b);
+    a.set_confidential(&id, true).unwrap();
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    lock_project(&b, b.same(&a, Kind::Project, p), true);
+    // Where nobody has heard of the lock of the project.
+    a.set_confidential(&id, false).unwrap();
+    b.read(&a);
+    assert!(is_confidential(&b, &there));
+    sync(&a, &b);
+    assert!(is_confidential(&a, &id) && is_confidential(&b, &there));
+}
+
+/// Whatever still quotes it on the computer that locked it: the check of its action, what another meeting replaced in it.
+#[test]
+fn of_a_confidential_meeting_only_the_lock_and_the_end_of_what_quoted_it_are_given() {
+    let (a, b) = pair();
+    let id = full(&a);
+    ignore(a.attach_meeting(&id, None).unwrap());
+    ignore(a.set_action_check(action(&a, &id, "Relire"), Some((CheckStatus::InProgress, "En cours", None))).unwrap());
+    let next = meeting(&a, "Suite", &["On change."]);
+    let replaced = ReplacedDecision { id: decision(&a, &id, "Livrer mardi"), by: "Livrer vendredi".into() };
+    a.set_replaced_decisions(&next, &[replaced]).unwrap();
+    sync(&a, &b);
+    let (u, had) = (a.name(&id), paths(&a, &id, ""));
+    assert!(["/check", "/replaced"].iter().all(|part| had.iter().any(|path| path.ends_with(part))), "{had:?}");
+
+    a.set_confidential(&id, true).unwrap();
+    let page = a.engine.changes(b.id, None, PAGE_OBJECTS).unwrap();
+    let announced = page.objects.into_iter().find(|o| o.u == u).unwrap().f;
+    // Asked for all it had, as by a device that has not heard of the lock.
+    let want = Want { k: Kind::Meeting, u, all: true, p: had.iter().cloned().chain(["secret".into()]).collect() };
+    let given = a.engine.values(&[want], ANSWER_BYTES).unwrap().remove(0).f;
+    assert_eq!(given.keys().collect::<Vec<_>>(), announced.keys().collect::<Vec<_>>());
+    let (lock, ended): (Vec<_>, Vec<_>) = given.into_iter().partition(|(path, _)| path == "secret");
+    assert_eq!(lock.iter().map(|(_, f)| &f.v).collect::<Vec<_>>(), [&json!(true)]);
+    assert!(ended.iter().all(|(_, f)| f.v.is_null()), "{ended:?}");
+    let groups: Vec<&str> = ended.iter().map(|(path, _)| path.split('/').next().unwrap()).collect();
+    assert_eq!(groups, ["chapters", "extracts"]);
 }
 
 #[test]
@@ -475,6 +601,174 @@ fn a_meeting_deleted_for_good_goes_everywhere() {
     assert_eq!(a.all(), b.all());
 }
 
+/// Each of the two reads the other until neither has anything left to say.
+fn all_told(a: &Device, b: &Device) {
+    for round in 0.. {
+        let before = (a.seq(), b.seq());
+        sync(a, b);
+        if (a.seq(), b.seq()) == before {
+            return;
+        }
+        assert!(round < 8, "they never agree");
+    }
+}
+
+/// The agent wrote, on the other computer, what whoever deleted the rest had not read: that is over with it. The one that
+/// deleted reads first, then the other.
+#[test]
+fn what_the_agent_wrote_elsewhere_does_not_keep_what_was_deleted() {
+    type Delete = fn(&Db, i64, &[String; 2]);
+    let deletes: [(&str, Delete, [i64; 2]); 2] = [
+        ("the project", |d, p, _| ignore(d.delete_project(p, false).unwrap()), [0, 2]),
+        ("its meetings", |d, _, ids| ids.iter().for_each(|id| erase_meeting(d, id)), [1, 0]),
+    ];
+    for (what, delete, left) in deletes {
+        for reads_first in [true, false] {
+            let (a, b) = pair();
+            let (p, meetings) = checked_project(&a);
+            sync(&a, &b);
+            later();
+            let there = meetings.each_ref().map(|id| b.meeting_of(&a, id));
+            derive_as(&b, b.same(&a, Kind::Project, p), &there, "Fini", "Presque tout est fait");
+            capture(&b);
+            later();
+            delete(&a, p, &meetings);
+            if reads_first {
+                a.read(&b);
+                assert_eq!([count(&a, "projects"), count(&a, "meetings")], left, "{what}");
+            }
+            all_told(&b, &a);
+            for d in [&a, &b] {
+                assert_eq!([count(d, "projects"), count(d, "meetings")], left, "{what}, the one that deleted first: {reads_first}");
+            }
+            assert_eq!(a.all(), b.all());
+        }
+    }
+}
+
+/// A passage was kept elsewhere of a meeting that was locked, then deleted for good, by a computer that had not heard of it.
+/// The lock deletes it, even one kept since: nothing is missed, and a third computer that still has it hears that it is over.
+#[test]
+fn a_passage_the_lock_deleted_does_not_bring_back_the_meeting_deleted_since() {
+    for kept_since in [false, true] {
+        for order in [[0, 1], [1, 0]] {
+            let (a, b) = pair();
+            let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+            let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+            sync(&a, &b);
+            sync(&a, &c);
+            let there = b.meeting_of(&a, &id);
+            let locks = || {
+                later();
+                a.set_confidential(&id, true).unwrap();
+                capture(&a);
+            };
+            if kept_since {
+                locks();
+            }
+            later();
+            ignore(b.create_extract(&there, &[sentence(&b, &there, 2)], Some("Hublot")).unwrap());
+            c.read(&b);
+            if !kept_since {
+                locks();
+            }
+            later();
+            b.read(&a);
+            assert_eq!(extracts(&b, &there), 0);
+            later();
+            erase_meeting(&a, &id);
+            b.read(&a);
+            assert_eq!(count(&b, "meetings"), 0, "{kept_since}");
+            // Neither the lock nor the deletion got there yet.
+            for i in order {
+                if i == 0 { a.read(&c) } else { b.read(&c) }
+            }
+            for _ in 0..4 {
+                for (to, from) in [(&a, &b), (&b, &c), (&c, &a), (&b, &a), (&c, &b), (&a, &c)] {
+                    to.read(from);
+                }
+            }
+            for d in [&a, &b, &c] {
+                assert_eq!(count(d, "meetings"), 0, "{kept_since} {order:?}");
+            }
+        }
+    }
+}
+
+/// A meeting deleted for good came back for a passage kept elsewhere, and for nothing else: what becomes of that passage
+/// since does not delete it.
+#[test]
+fn a_meeting_that_came_back_for_a_passage_stays_without_it() {
+    type End = fn(&Db, &str);
+    let ends: [(&str, End); 2] = [
+        ("its user deletes it", |d, id| {
+            let passage: i64 = d.with(|c| c.query_row("SELECT id FROM extracts WHERE meeting_id=?1", [id], |r| r.get(0))).unwrap();
+            ignore(d.delete_extract(passage).unwrap());
+        }),
+        ("a lock", |d, id| ignore(d.set_confidential(id, true).unwrap())),
+    ];
+    for (what, end) in ends {
+        for on_the_first in [true, false] {
+            let (a, b) = pair();
+            let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+            sync(&a, &b);
+            let there = b.meeting_of(&a, &id);
+            later();
+            ignore(b.create_extract(&there, &[sentence(&b, &there, 2)], Some("Hublot")).unwrap());
+            capture(&b);
+            later();
+            erase_meeting(&a, &id);
+            all_told(&a, &b);
+            let back = a.meeting_of(&b, &there);
+            assert_eq!([extracts(&a, &back), extracts(&b, &there)], [1, 1], "{what}");
+            later();
+            let (d, id) = if on_the_first { (&a, &back) } else { (&b, &there) };
+            end(d, id);
+            all_told(&a, &b);
+            for (d, id) in [(&a, &back), (&b, &there)] {
+                assert_eq!((count(d, "live_meetings"), extracts(d, id)), (1, 0), "{what}, {on_the_first}");
+            }
+        }
+    }
+}
+
+/// What a lock deletes, that whoever locked the meeting did not know of, went when the lock was put: a computer that hears of
+/// it late takes nothing of what was written since the meeting was unlocked.
+#[test]
+fn what_a_lock_deletes_went_with_it_however_late_it_is_heard_of() {
+    let (a, b) = pair();
+    let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+    let chapter = |d: &Device, id: &str, title: &str| {
+        run(d, "INSERT INTO chapters (meeting_id, segment_id, title) VALUES (?1, ?2, ?3)", &[&id, &sentence(d, id, 2), &title]);
+    };
+    let titles = |d: &Device| column(d, "SELECT title FROM chapters");
+    let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+    sync(&a, &b);
+    let on_b = b.meeting_of(&a, &id);
+    later();
+    chapter(&b, &on_b, "Hublot");
+    c.read(&b);
+    let on_c = c.meeting_of(&a, &id);
+    assert_eq!((titles(&a), titles(&c)), (vec![], vec!["Hublot".into()]));
+    later();
+    a.set_confidential(&id, true).unwrap();
+    c.read(&a);
+    assert_eq!((titles(&c), is_confidential(&c, &on_c)), (vec![], true));
+    later();
+    c.set_confidential(&on_c, false).unwrap();
+    chapter(&c, &on_c, "Livrer Hublot");
+    capture(&c);
+    later();
+    b.read(&a);
+    assert_eq!((titles(&b), is_confidential(&b, &on_b)), (vec![], true));
+    for (to, from) in [(&b, &c), (&a, &b), (&a, &c), (&c, &a), (&c, &b), (&b, &a)] {
+        to.read(from);
+    }
+    for d in [&a, &b, &c] {
+        assert_eq!(titles(d), ["Livrer Hublot"]);
+    }
+}
+
 #[test]
 fn a_meeting_deleted_elsewhere_stays_in_the_trash_with_the_lines_that_never_left() {
     type Hold = fn(&Db, &str);
@@ -491,8 +785,16 @@ fn a_meeting_deleted_elsewhere_stays_in_the_trash_with_the_lines_that_never_left
             let (a, b) = pair();
             let id = meeting(&a, "Point", &["Bonjour."]);
             line(&a, &id, "Une ligne");
+            let earlier = meeting(&a, "Avant", &["Bonsoir."]);
+            summarize(&a, &earlier, "# Avant", &["Livrer mardi"], &[]);
+            let replaced = ReplacedDecision { id: decision(&a, &earlier, "Livrer mardi"), by: "Livrer vendredi".into() };
+            a.set_replaced_decisions(&id, &[replaced]).unwrap();
             sync(&a, &b);
             let there = b.meeting_of(&a, &id);
+            let stands = || {
+                [(&a, earlier.clone()), (&b, b.meeting_of(&a, &earlier))].map(|(d, id)| d.decisions(&id).unwrap()[0].replaced_by.is_none())
+            };
+            assert_eq!(stands(), [false, false]);
             hold(&b, &there);
             sync(&a, &b);
             if in_the_trash {
@@ -503,7 +805,9 @@ fn a_meeting_deleted_elsewhere_stays_in_the_trash_with_the_lines_that_never_left
             ignore(a.delete_meeting(&id).unwrap());
             sync(&a, &b);
             sync(&a, &b);
-            assert_eq!((count(&a, "meetings"), count(&b, "live_meetings"), count(&b, "notes")), (0, 0, 2), "{what}");
+            assert_eq!((count(&a, "meetings"), count(&b, "live_meetings"), count(&b, "notes")), (1, 1, 2), "{what}");
+            // What it had replaced stands again.
+            assert_eq!(stands(), [true, true], "{what}");
             let told = b.told();
             assert_eq!(told.iter().map(|done| done.meetings_gone.len()).sum::<usize>(), 0, "{what}");
             assert!(told.iter().any(|done| done.meetings.contains(&there)), "{what}");
@@ -515,6 +819,57 @@ fn a_meeting_deleted_elsewhere_stays_in_the_trash_with_the_lines_that_never_left
             assert_eq!(a.all(), b.all(), "{what}");
         }
     }
+}
+
+/// It has another name since: what links to it here says so when it is next told, and leads to it everywhere once it is back.
+#[test]
+fn what_links_to_a_meeting_that_stayed_here_alone_leads_to_it_once_it_is_back() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    let cites = note(&a, "Cite", &format!("Voir [Point](steno:meeting/{id})"));
+    sync(&a, &b);
+    let (there, cites_there) = (b.meeting_of(&a, &id), b.same(&a, Kind::Note, cites));
+    run(&b, "UPDATE notes SET private=1 WHERE id=?1", &[&line(&b, &there, "Pour moi")]);
+    sync(&a, &b);
+    ignore(a.delete_meeting(&id).unwrap());
+    sync(&a, &b);
+    // Nobody wrote the note: it is as it was for all.
+    assert_eq!((count(&a, "meetings"), count(&b, "meetings"), a.all()), (0, 1, b.all()));
+    ignore(b.update_memo(cites_there, &MemoChange { title: Some("Cite encore"), ..Default::default() }).unwrap());
+    ignore(b.restore_meetings(std::slice::from_ref(&there)).unwrap());
+    ignore(b.rename_meeting(&there, "Suite").unwrap());
+    sync(&a, &b);
+    let back = a.meeting_of(&b, &there);
+    assert_ne!(back, id);
+    for (d, note, meeting) in [(&a, cites, &back), (&b, cites_there, &there)] {
+        assert_eq!(text_of(d, note), ("Cite encore".into(), format!("Voir [Point](steno:meeting/{meeting})")));
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+/// The meeting whose decision it had replaced is listened to when it goes: what the others say of that decision waits.
+#[test]
+fn a_decision_stands_again_when_the_meeting_that_replaced_it_goes_everywhere_but_here() {
+    let (a, b) = pair();
+    let [old, next] = ["Point", "Suite"].map(|title| meeting(&a, title, &["Bonjour."]));
+    summarize(&a, &old, "# Point", &["Livrer mardi"], &[]);
+    let replaced = ReplacedDecision { id: decision(&a, &old, "Livrer mardi"), by: "Livrer vendredi".into() };
+    a.set_replaced_decisions(&next, &[replaced]).unwrap();
+    sync(&a, &b);
+    let [old_there, next_there] = [&old, &next].map(|id| b.meeting_of(&a, id));
+    run(&b, "UPDATE notes SET private=1 WHERE id=?1", &[&line(&b, &next_there, "Pour moi")]);
+    listen_again(&b, &old_there);
+    erase_meeting(&a, &next);
+    sync(&a, &b);
+    assert_eq!((count(&b, "meetings"), count(&b, "live_meetings")), (2, 1));
+    b.set_meeting_status(&old_there, "done").unwrap();
+    sync(&a, &b);
+    sync(&a, &b);
+    for (d, id) in [(&a, &old), (&b, &old_there)] {
+        assert_eq!(d.decisions(id).unwrap()[0].replaced_by, None);
+        assert_eq!(d.waiting(), Vec::<String>::new());
+    }
+    assert_eq!(a.all(), b.all());
 }
 
 /// Neither an empty line nor what everyone had read keeps it.
@@ -604,6 +959,27 @@ fn a_lot_of_meetings_deleted_waits_for_the_users_answer() {
     }
 }
 
+/// The user listens to one of them again before they answer: that one stays.
+#[test]
+fn a_meeting_listened_to_again_does_not_go_with_those_the_user_lets_go() {
+    let (a, b) = pair();
+    let all: Vec<String> = (0..22).map(|n| meeting(&a, &format!("Point {n}"), &["Bonjour."])).collect();
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &all[0]);
+    all.iter().for_each(|id| erase_meeting(&a, id));
+    sync(&a, &b);
+    assert_eq!(b.sync_held().unwrap(), Some(Held { meetings: 22, ..Held::default() }));
+    listen_again(&b, &there);
+    b.sync_answer(true, "fr", &mut |_| {}).unwrap();
+    assert_eq!(column(&b, "SELECT id FROM meetings"), [there.as_str()]);
+    say(&b, &there, "On reprend.");
+    stop(&b, &there);
+    sync(&a, &b);
+    sync(&a, &b);
+    assert_eq!((transcript(&b, &there), count(&b, "meetings")), (vec!["1 Bonjour.".into(), "2 On reprend.".into()], 1));
+    assert_eq!(a.all(), b.all());
+}
+
 /// Two devices that have a project whose two meetings are checked: its number and its meetings on each.
 fn checked_on_both() -> (Device, Device, [(i64, [String; 2]); 2]) {
     let (a, b) = pair();
@@ -636,19 +1012,86 @@ fn what_a_project_drew_since_a_meeting_was_withdrawn_stays() {
         }
         assert_eq!(a.all(), b.all(), "{what}");
 
-        // What it had drawn itself, not knowing, goes: it was drawn from that meeting too.
-        let (a, b, [(p, meetings), (p_there, there)]) = checked_on_both();
-        withdraw(&a, &meetings[0]);
-        capture(&a);
-        later();
-        derive_as(&b, p_there, &there[1..], "Presque", "Ce qui fut dit dans la première");
-        sync(&a, &b);
-        sync(&a, &b);
-        for (d, p) in [(&a, p), (&b, p_there)] {
-            assert_eq!(drawn(d, p), Vec::<String>::new(), "{what}");
+        // What it had drawn itself, not knowing, goes: it was drawn from that meeting too. So it does where it was told.
+        for told_first in [false, true] {
+            let (a, b, [(p, meetings), (p_there, there)]) = checked_on_both();
+            withdraw(&a, &meetings[0]);
+            capture(&a);
+            later();
+            derive_as(&b, p_there, &there[1..], "Presque", "Ce qui fut dit dans la première");
+            if told_first {
+                a.read(&b);
+            }
+            sync(&a, &b);
+            sync(&a, &b);
+            for (d, p) in [(&a, p), (&b, p_there)] {
+                assert_eq!(drawn(d, p), Vec::<String>::new(), "{what}, told first: {told_first}");
+            }
+            assert_eq!(a.all(), b.all(), "{what}, told first: {told_first}");
         }
-        assert_eq!(a.all(), b.all(), "{what}");
     }
+}
+
+/// A third device that has what the first two have.
+fn third(a: &Device, b: &Device) -> Device {
+    let c = Device::joining(3);
+    sync(a, &c);
+    sync(b, &c);
+    c
+}
+
+#[test]
+fn what_a_project_drew_before_a_meeting_was_withdrawn_goes_with_it_whoever_wrote_it() {
+    let (a, b, [(p, meetings), (p_there, _)]) = checked_on_both();
+    let c = third(&a, &b);
+    // Written by the first one, which the last one has not heard.
+    derive_as(&a, p, &meetings, "Presque", "Tout est presque prêt");
+    b.read(&a);
+    assert_eq!(drawn(&b, p_there), ["Tout est presque prêt", "Presque", "Presque"]);
+    later();
+    let locked = a.name(&meetings[0]);
+    c.set_confidential(&c.meeting_of(&a, &meetings[0]), true).unwrap();
+    capture(&c);
+    b.read_only(&c, |want| want.u == locked);
+    assert_eq!(drawn(&b, p_there), Vec::<String>::new());
+}
+
+/// A copy of the database, made before the link, went on by itself: what it drew may come from a meeting locked since.
+#[test]
+fn what_a_project_drew_before_its_device_was_linked_goes_with_a_meeting_locked_earlier() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = Db::open_in_memory().unwrap();
+    let (p, meetings) = checked_project(&first);
+    first.backup_to(&dir.path().join("3.db")).unwrap();
+    let (a, b) = (Device::of(first, 1, false), Device::joining(2));
+    sync(&a, &b);
+    a.set_confidential(&meetings[0], true).unwrap();
+    capture(&a);
+    let copy = Db::open(&dir.path().join("3.db")).unwrap();
+    copy.save_project_status(p, "Ce qui fut dit dans la première", None).unwrap();
+    let in_an_hour = khairan_protocol::iso8601(&(jiff::ZonedDateTime::now() + jiff::Span::new().hours(1)));
+    run(&copy, "UPDATE project_status SET updated_at=?1", &[&in_an_hour]);
+    let c = Device::of(copy, 3, true);
+    sync(&b, &c);
+    let there = b.same(&a, Kind::Project, p);
+    assert_eq!(drawn(&b, there)[0], "Ce qui fut dit dans la première");
+    b.read(&a);
+    assert_eq!(drawn(&b, there), Vec::<String>::new());
+}
+
+/// Its interface wrote the status again between two answers of the device it reads.
+#[test]
+fn what_is_drawn_while_a_reading_goes_on_does_not_outlive_the_meeting_it_comes_from() {
+    let (a, b, [(p, meetings), (p_there, _)]) = checked_on_both();
+    a.set_confidential(&meetings[0], true).unwrap();
+    capture(&a);
+    later();
+    derive_as(&a, p, &meetings[1..], "Presque", "Tout avance sans elle");
+    b.read_only(&a, |want| want.k == Kind::Project);
+    assert_eq!(drawn(&b, p_there)[0], "Tout avance sans elle");
+    b.save_project_status(p_there, "Ce qui fut dit dans la première", None).unwrap();
+    b.read(&a);
+    assert!(!drawn(&b, p_there).iter().any(|text| text.contains("première")), "{:?}", drawn(&b, p_there));
 }
 
 /// A project deleted on one computer stays on the other for the status that one had just written of it. That status came
@@ -779,6 +1222,72 @@ fn what_a_withdrawal_takes_from_another_meeting_undoes_nothing_written_there_sin
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn what_an_agent_said_without_the_notes_outlives_them() {
+    let (a, b) = pair();
+    let unread = note(&a, "Courses", "Du pain");
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    summarize(&a, &id, "# Point", &[], &["Camille: Relire"]);
+    let markdown = format!("# Point\n\nLe point.\n\n## {}\n\nVu dans un ticket.\n", crate::correlate::SECTION);
+    ignore(a.save_correlation(&id, &Default::default(), &markdown, ("claude", None), &[]).unwrap());
+    ignore(a.set_action_check(action(&a, &id, "Relire"), Some((CheckStatus::InProgress, "En cours", None))).unwrap());
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    let read = |d: &Db, id: &str| {
+        let check = d.actions(id).unwrap().remove(0).check.map(|c| (c.evidence, c.stale));
+        let summary = d.get_report(id).unwrap().unwrap();
+        (summary.markdown, summary.correlated, summary.correlation_stale, check)
+    };
+    let whole = (markdown, true, false, Some(("En cours".to_string(), false)));
+    assert_eq!([read(&a, &id), read(&b, &there)], [whole.clone(), whole.clone()]);
+    // One that no agent read for it goes to the trash, on the other computer.
+    ignore(b.trash_memo(b.same(&a, Kind::Note, unread)).unwrap());
+    sync(&a, &b);
+    assert_eq!([read(&a, &id), read(&b, &there)], [whole.clone(), whole]);
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn what_an_agent_said_with_the_notes_does_not_outlive_them() {
+    let (a, b, id, there, read) = quoted();
+    summarize(&a, &id, "# Point\n\nLe point.\n", &[], &["Camille: Relire"]);
+    let read = [read, quote_a_note(&a, &id)];
+    ignore(a.set_action_check(action(&a, &id, "Relire"), Some((CheckStatus::InProgress, "Vu dans une note", None))).unwrap());
+    run(&a, "UPDATE actions SET check_notes_rev=?1", &[&a.notes_rev().unwrap()]);
+    sync(&a, &b);
+    let stale = |d: &Db, id: &str| {
+        let check = d.actions(id).unwrap().remove(0).check.map(|c| c.stale);
+        (d.get_report(id).unwrap().unwrap().correlation_stale, check)
+    };
+    assert_eq!(stale(&b, &there), (false, Some(false)));
+    // At once, where it was received.
+    lock(&b, b.same(&a, Kind::Note, read[0]), true);
+    assert_eq!(stale(&b, &there), (true, Some(true)));
+    sync(&a, &b);
+    assert_eq!((stale(&a, &id), stale(&b, &there)), ((true, Some(true)), (true, Some(true))));
+    let told = [(&a, &id), (&b, &there)].map(|(d, id)| (told_summary(d, id)["markdown"].clone(), paths(d, id, "actions/").len()));
+    assert_eq!(told[0], told[1]);
+    assert_eq!(told[0].0.as_str().map(str::trim_end), Some("# Point\n\nLe point."));
+}
+
+#[test]
+fn what_an_agent_said_since_a_note_was_withdrawn_stays() {
+    let (a, b, id, there, read) = quoted();
+    lock(&a, read, true);
+    capture(&a);
+    later();
+    // It read those that are left. Another computer hears of that first, then of the lock.
+    let markdown = format!("# Point\n\nLe point.\n\n## {}\n\nVu dans une autre.\n", crate::correlate::SECTION);
+    let scope = crate::core::RunScope { notes_rev: Some(a.notes_rev().unwrap()), ..Default::default() };
+    ignore(a.save_correlation(&id, &scope, &markdown, ("claude", None), &[]).unwrap());
+    b.read_only(&a, |want| want.k == Kind::Meeting);
+    b.read_only(&a, |want| want.k == Kind::Note);
+    let read = |d: &Db, id: &str| d.get_report(id).unwrap().map(|r| (r.markdown, r.correlation_stale)).unwrap();
+    assert_eq!([read(&a, &id), read(&b, &there)], [(markdown.clone(), false), (markdown, false)]);
+    sync(&a, &b);
+    assert_eq!(of_meetings(&a), of_meetings(&b));
 }
 
 /// The summary of the meeting `id`, as it is told.
@@ -983,6 +1492,30 @@ fn a_lock_does_not_wait_for_the_end_of_a_meeting() {
     b.set_confidential(&there, false).unwrap();
     sync(&a, &b);
     assert_eq!(transcript(&a, &id).len(), 3);
+    assert_eq!(a.all(), b.all());
+}
+
+/// What was given before the lock and not told yet is no more typed under it when the meeting was listened to.
+#[test]
+fn a_meeting_locked_elsewhere_while_it_is_listened_to_is_opened_from_there_too() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    b.rename_meeting(&there, "Point Cygne").unwrap();
+    capture(&b);
+    listen_again(&b, &there);
+    a.set_confidential(&id, true).unwrap();
+    sync(&a, &b);
+    // Nothing was said since.
+    b.end_meeting(&there, END).unwrap();
+    b.set_meeting_status(&there, "done").unwrap();
+    sync(&a, &b);
+    let title = || a.get_meeting(&id).unwrap().unwrap().title.unwrap();
+    assert_eq!((is_confidential(&b, &there), title()), (true, "Point".into()));
+    a.set_confidential(&id, false).unwrap();
+    sync(&a, &b);
+    assert_eq!((is_confidential(&b, &there), title()), (false, "Point Cygne".into()));
     assert_eq!(a.all(), b.all());
 }
 

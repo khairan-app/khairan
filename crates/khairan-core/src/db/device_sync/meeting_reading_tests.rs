@@ -1,6 +1,7 @@
 //! What a device tells of its meetings, and what it never does. Made-up data only.
 
 use super::capture::Captured;
+use super::meeting_apply_tests::full;
 use super::meeting_testing::*;
 use super::objects::{self, Known};
 use super::testing::*;
@@ -100,21 +101,25 @@ fn a_finished_meeting_is_told_whole() {
     let summary = told(&db, &id, "summary");
     assert_eq!((&summary["markdown"], &summary["provider"]), (&json!("# Point"), &json!("claude")));
     assert!(summary["generated"].as_str().unwrap().ends_with('Z') && summary.get("correlated").is_none());
-    assert_eq!(told(&db, &id, "chapters"), json!([{"seq": 1, "title": "Ouverture"}]));
+    assert_eq!(told(&db, &id, "chapters"), json!([{"seq": 1, "of": of("Bonjour Camille."), "title": "Ouverture"}]));
+    let the_first = json!([{"seq": 1, "of": of("Bonjour Camille.")}]);
     let it = only(&db, &id, "removed/").replace("removed/", "actions/");
-    assert_eq!(told(&db, &id, &format!("{it}/from")), json!([1]));
+    assert_eq!(told(&db, &id, &format!("{it}/from")), the_first);
     assert_eq!(told(&db, &id, &it), Value::Null);
     let removed = told(&db, &id, &only(&db, &id, "removed/"));
     assert_eq!((&removed["text"], &removed["owner"]), (&json!("Relire"), &json!("Paul")));
     assert!(removed["removed"].is_string());
     let listed = only(&db, &id, "actions/");
     assert_eq!(told(&db, &id, &listed), json!({"text": "Envoyer le devis", "owner": "Camille", "source": "summary"}));
-    assert_eq!((told(&db, &id, &format!("{listed}/status")), told(&db, &id, &format!("{listed}/from"))), (json!("done"), json!([1])));
+    assert_eq!(
+        (told(&db, &id, &format!("{listed}/status")), told(&db, &id, &format!("{listed}/from"))),
+        (json!("done"), the_first.clone())
+    );
     let decided = only(&db, &id, "decisions/");
     assert_eq!(told(&db, &id, &decided)["text"], json!("Livrer mardi"));
     assert_eq!(told(&db, &id, &format!("{decided}/replaced")), Value::Null);
     let extract = told(&db, &id, &only(&db, &id, "extracts/"));
-    assert_eq!((&extract["title"], &extract["seqs"]), (&json!("Accueil"), &json!([1])));
+    assert_eq!((&extract["title"], &extract["from"]), (&json!("Accueil"), &the_first));
 }
 
 #[test]
@@ -195,6 +200,11 @@ fn a_blank_meeting_is_told_once_there_is_something_in_it() {
     line(&db, &id, "Rappeler Camille");
     capture(&db);
     assert_eq!(paths(&db, &id, "lines/").len(), 1);
+    // A moment marked says something without a word.
+    let marked = line(&db, &id, "");
+    run(&db, "UPDATE notes SET kind='mark' WHERE id=?1", &[&marked]);
+    capture(&db);
+    assert_eq!(paths(&db, &id, "lines/").len(), 2);
     // The title the user typed is something.
     let named = meeting(&db, "Appel du port", &[]);
     capture(&db);
@@ -207,6 +217,7 @@ fn a_blank_meeting_is_told_once_there_is_something_in_it() {
 fn a_private_sentence_or_line_leaves_no_trace() {
     let db = synced(1);
     let id = meeting(&db, "Point", &["Bonjour.", "Un aparté.", "Un écho.", "Au revoir."]);
+    db.create_extract(&id, &[sentence(&db, &id, 2)], Some("Sur les primes")).unwrap();
     hide(&db, &id, 2);
     db.mark_echo(sentence(&db, &id, 3)).unwrap();
     // Corrected before: what the user wrote in it is as private.
@@ -224,10 +235,11 @@ fn a_private_sentence_or_line_leaves_no_trace() {
     capture(&db);
     let said: Vec<Value> = told(&db, &id, "transcript").as_array().unwrap().iter().map(|s| s["text"].clone()).collect();
     assert_eq!(said, ["Bonjour.", "Au revoir."]);
-    assert_eq!(paths(&db, &id, "lines/").len() + paths(&db, &id, "fixes/").len() + paths(&db, &id, "chapters").len(), 0);
+    let of_the_aside = ["lines/", "fixes/", "chapters", "extracts/"].map(|prefix| paths(&db, &id, prefix));
+    assert_eq!(of_the_aside.concat(), Vec::<String>::new());
     assert_eq!(told(&db, &id, &format!("{}/from", only(&db, &id, "decisions/"))), Value::Null);
     let kept = kept(&db);
-    for text in ["Un aparté.", "Un écho.", "Le salaire", "Une ligne privée", "Paie"] {
+    for text in ["Un aparté.", "Un écho.", "Le salaire", "Une ligne privée", "Paie", "Sur les primes"] {
         assert!(!kept.contains(text) && !kept.contains(&of(text)), "{text}");
     }
     // Written again with it hidden: nothing new to say, not even that there is one.
@@ -400,6 +412,13 @@ fn what_was_there_before_the_sync_keeps_the_instant_it_was_given() {
     let id = meeting(&db, "Point", &["Bonjour."]);
     line(&db, &id, "Une ligne");
     summarize(&db, &id, "# Point", &["Livrer"], &["Camille: Relire", "Camille: Envoyer"]);
+    let guessed = meeting(&db, "Appel", &["Oui."]);
+    summarize(&db, &guessed, "# Appel", &["Rappeler"], &["Camille: Relire", "Camille: Envoyer"]);
+    ignore(db.edit_report(&guessed, "# Appel, relu").unwrap());
+    ignore(db.update_decision(decision(&db, &guessed, "Rappeler"), "Rappeler jeudi").unwrap());
+    ignore(db.update_action(action(&db, &guessed, "Relire"), None, Some(Some("Noé")), None).unwrap());
+    ignore(db.update_action(action(&db, &guessed, "Envoyer"), None, None, Some(Some("vendredi"))).unwrap());
+    ignore(db.add_action(&guessed, None, "Réserver", None).unwrap());
     run(&db, "UPDATE reports SET generated_at='2026-12-01T10:32:00+01:00'", &[]);
     run(&db, "UPDATE decisions SET created_at='2026-12-01T10:32:00+01:00'", &[]);
     db.set_action_status(action(&db, &id, "Relire"), "done").unwrap();
@@ -408,7 +427,6 @@ fn what_was_there_before_the_sync_keeps_the_instant_it_was_given() {
     db.set_participants(&id, &guest("manual")).unwrap();
     db.set_meeting_context(&id, "Le contexte", None).unwrap();
     run(&db, "UPDATE meeting_context SET updated_at='2026-12-01T07:05:00Z'", &[]);
-    let guessed = meeting(&db, "Appel", &["Oui."]);
     db.set_participants(&guessed, &guest("calendar")).unwrap();
     run(&db, "UPDATE meetings SET title_source='calendar' WHERE id=?1", &[&guessed]);
     turn_on(&db, 1);
@@ -433,8 +451,12 @@ fn what_was_there_before_the_sync_keeps_the_instant_it_was_given() {
     };
     assert_eq!(of_actions(""), [at(END, 0), written(1)]);
     assert_eq!((of_actions("/status"), of_actions("/from")), (vec![written(0)], vec![written(0), written(0)]));
+    // So does what they wrote themselves: a summary, a decision, the text, the owner or the date of an action.
+    let mut theirs = ["summary", "actions/", "decisions/"].map(|prefix| paths(&db, &guessed, prefix)).concat();
+    theirs.retain(|path| path.matches('/').count() < 2);
     let guessed = known(&db, &guessed).unwrap().state;
     assert_eq!((guessed.f["title"].s, guessed.f["people"].s), (at(END, 1), at(END, 0)));
+    assert_eq!(theirs.iter().map(|path| guessed.f[path].s).collect::<Vec<_>>(), [written(1); 5]);
     assert!(state.f.values().all(|f| f.s.device == DeviceId::BEFORE));
 }
 
@@ -446,7 +468,11 @@ fn a_line_has_its_own_name_whatever_its_id_was_before() {
     capture(&db);
     let old = only(&db, &id, "lines/");
     db.delete_note(first).unwrap();
-    assert_eq!(line(&db, &id, "Une autre"), first, "SQLite gives the id again");
+    assert_eq!(line_at(&db, &id, "Plus tard", "2026-12-01T08:35:00Z"), first, "SQLite gives the id again");
+    capture(&db);
+    assert_ne!(only(&db, &id, "lines/"), old);
+    db.delete_note(first).unwrap();
+    assert_eq!(line(&db, &id, "Une autre"), first);
     let twin = line(&db, &id, "À la même seconde");
     capture(&db);
     let now = paths(&db, &id, "lines/");
@@ -470,8 +496,14 @@ fn two_copies_of_a_database_tell_the_same_meetings_the_same() {
     summarize(&a, &id, "# Point", &["Livrer", "Livrer"], &["Camille: Relire", "Camille: Relire"]);
     a.add_context_file(&id, "plan.md", "md", 4, "Plan", false).unwrap();
     a.create_extract(&id, &[sentence(&a, &id, 1)], None).unwrap();
+    let corrected = meeting(&a, "Suite", &["Bonjour."]);
+    summarize(&a, &corrected, "# Suite", &["Livrer"], &["Camille: Relire", "Camille: Envoyer"]);
     a.backup_to(&dir.join("b.db")).unwrap();
     let b = Db::open(&dir.join("b.db")).unwrap();
+    // Corrected on one of them only, before they are linked.
+    ignore(b.update_action(action(&b, &corrected, "Relire"), Some("Tout relire"), None, None).unwrap());
+    ignore(b.update_action(action(&b, &corrected, "Envoyer"), None, Some(Some("Noé")), None).unwrap());
+    ignore(b.update_decision(decision(&b, &corrected, "Livrer"), "Livrer mardi").unwrap());
     turn_on(&a, 1);
     turn_on(&b, 2);
     capture(&a);
@@ -480,8 +512,24 @@ fn two_copies_of_a_database_tell_the_same_meetings_the_same() {
     assert_eq!((&mine.uid, &mine.state), (&theirs.uid, &theirs.state));
     assert_eq!(paths(&a, &id, "lines/").len(), 2);
     assert_eq!(paths(&a, &id, "actions/").len(), 4);
+    for (prefix, n) in [("actions/", 4), ("decisions/", 2)] {
+        let [mine, theirs] = [&a, &b].map(|d| paths(d, &corrected, prefix));
+        assert_eq!((mine.len(), &mine), (n, &theirs));
+    }
     drop((a, b));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_passage_that_points_at_no_sentence_any_more_is_told_with_those_it_shows() {
+    let db = synced(1);
+    let id = meeting(&db, "Point", &["Bonjour.", "Hublot est prêt.", "Au revoir."]);
+    db.create_extract(&id, &[sentence(&db, &id, 2)], None).unwrap();
+    // The sentences were cut a little otherwise since.
+    run(&db, "DELETE FROM extract_segments", &[]);
+    run(&db, "UPDATE extracts SET t0 = t0 + 0.5, t1 = t1 - 0.5", &[]);
+    capture(&db);
+    assert_eq!(told(&db, &id, &only(&db, &id, "extracts/"))["from"], json!([{"seq": 2, "of": of("Hublot est prêt.")}]));
 }
 
 #[test]
@@ -522,6 +570,12 @@ fn every_write_of_a_meeting_marks_it_once() {
     marks("a tag", &|db| ignore(db.set_meeting_tags(&id, &["Suivi".into()]).unwrap()));
     marks("a title", &|db| db.rename_meeting(&id, "Point Cygne").unwrap());
     marks("a source", &|db| run(db, "DELETE FROM decision_sources", &[]));
+    // The first note ever withdrawn, then another.
+    for _ in 0..2 {
+        let read = note(&db, "Paie", "Un montant");
+        run(&db, "UPDATE reports SET correlation_notes_rev=?1", &[&db.notes_rev().unwrap()]);
+        marks("a note its summary quotes", &|db| ignore(db.trash_memo(read).unwrap()));
+    }
     marks("the trash", &|db| ignore(db.trash_meeting(&id).unwrap()));
     marks("out of it", &|db| ignore(db.restore_meetings(std::slice::from_ref(&id)).unwrap()));
     marks("the lock", &|db| db.set_confidential(&id, true).unwrap());
@@ -536,6 +590,96 @@ fn every_write_of_a_meeting_marks_it_once() {
     // Nor does the name it is given.
     ignore(db.meeting_share_id(&id).unwrap());
     assert_eq!(dirty(&db), Vec::<String>::new());
+}
+
+/// The tables of a meeting, and for each the columns that stay on this computer. A new one is told to the user's other
+/// devices (what `meetings.rs` reads, what `tracking.rs` follows, `docs/contracts.md` §10), or is said here.
+const TOLD: [(&str, &[&str]); 17] = [
+    ("actions", &[]),
+    ("chapters", &[]),
+    ("context_files", &[]),
+    ("decisions", &[]),
+    ("extracts", &["t0", "t1", "share_id"]),
+    ("meeting_context", &["updated_at", "event_id", "event_series", "event_title"]),
+    ("meeting_origins", &[]),
+    ("meeting_participants", &[]),
+    ("meeting_shares", &["share_id"]),
+    ("meeting_tags", &[]),
+    ("meetings", &["agent_provider", "agent_session_id", "correlation"]),
+    ("notes", &[]),
+    ("removed_actions", &[]),
+    ("report_refs", &[]),
+    ("reports", &["version"]),
+    ("segments", &["request_id", "merged_from"]),
+    ("speakers", &[]),
+];
+
+/// Those that name a row of one of them: the sentences an action, a decision or a passage comes from.
+const NAMING: [&str; 3] = ["action_sources", "decision_sources", "extract_segments"];
+
+/// The same, that stay.
+const NAMING_HERE: [&str; 1] = ["extract_suggestion_segments"];
+
+/// Those that stay whole.
+const NOT_TOLD: [&str; 8] =
+    ["drafts", "extract_suggestions", "jobs", "meeting_audio", "meeting_merges", "report_translations", "report_versions", "requests"];
+
+#[test]
+fn everything_there_is_of_a_meeting_marks_it_or_is_known_to_stay() {
+    let db = synced(1);
+    let id = full(&db);
+    ignore(db.meeting_share_id(&id).unwrap());
+    for sql in [
+        "INSERT INTO report_refs (meeting_id, kind, ref, title) SELECT id, 'pr', '#1', 'Page d''accueil' FROM meetings",
+        "INSERT INTO meeting_origins (meeting_id, kind, name, imported_at) SELECT id, 'recording', 'point.m4a', ended_at FROM meetings",
+    ] {
+        run(&db, sql, &[]);
+    }
+    let all = |sql: &str| column(&db, sql);
+    let mut tables =
+        all("SELECT t.name FROM sqlite_schema t JOIN pragma_table_info(t.name) c WHERE t.type='table' AND c.name='meeting_id'");
+    tables.push("meetings".into());
+    let said: BTreeSet<&str> = TOLD.iter().map(|(table, _)| *table).chain(NOT_TOLD).collect();
+    assert_eq!(tables.iter().map(String::as_str).collect::<BTreeSet<_>>(), said);
+    let naming = all(&format!(
+        "SELECT DISTINCT t.name FROM sqlite_schema t JOIN pragma_foreign_key_list(t.name) f \
+         WHERE t.type='table' AND t.name NOT IN ('{0}') AND f.\"table\" IN ('{0}') AND f.\"table\" <> 'meetings' ORDER BY 1",
+        tables.join("','")
+    ));
+    assert_eq!(naming, [&NAMING[..], &NAMING_HERE].concat());
+
+    // Whether `write` marks the meeting. Nothing of it stays.
+    let marks = |write: &str| -> bool {
+        let marked = db.with(|c| {
+            c.execute_batch(&format!("BEGIN; PRAGMA defer_foreign_keys=ON; DELETE FROM sync_dirty; {write};"))?;
+            let marked = c.query_row("SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE kind='meeting' AND id=?1)", [&id], |r| r.get(0));
+            c.execute_batch("ROLLBACK")?;
+            marked
+        });
+        assert!(marked.is_ok(), "{write}: {marked:?}");
+        marked.unwrap()
+    };
+    let mut wrong = Vec::new();
+    for (table, stay) in TOLD {
+        for column in all(&format!("SELECT name FROM pragma_table_info('{table}') WHERE name NOT IN ('id', 'meeting_id')")) {
+            let other = format!("CASE typeof({column}) WHEN 'text' THEN {column} || 'x' ELSE coalesce({column}, 0) + 1 END");
+            if marks(&format!("UPDATE {table} SET {column} = {other}")) == stay.contains(&column.as_str()) {
+                wrong.push(format!("{table}.{column}"));
+            }
+        }
+    }
+    // One that is made is told with what names it, or with the import that is written in it.
+    let made = TOLD.map(|(table, _)| table).into_iter().filter(|table| !["meetings", "meeting_shares"].contains(table));
+    for table in made.chain(NAMING) {
+        let copy = format!("CREATE TEMP TABLE was AS SELECT * FROM {table}; DELETE FROM {table}");
+        if !marks(&copy) {
+            wrong.push(format!("{table}: a row deleted"));
+        }
+        if !marks(&format!("{copy}; DELETE FROM sync_dirty; INSERT INTO {table} SELECT * FROM was")) {
+            wrong.push(format!("{table}: a new row"));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
 }
 
 #[test]

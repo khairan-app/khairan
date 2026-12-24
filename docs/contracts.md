@@ -3953,8 +3953,8 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the sync is turned 
 - What a summary, or the check of an action, says of a note since withdrawn: made confidential, thrown away or
   deleted.
 - What is about one computer or its agent in a meeting: the calendar event, the agent's session, the correlation
-  mode, the drafts, the questions, the suggestions, the earlier versions of the summary, what a file merged into it
-  says of itself.
+  mode, the drafts, the questions, the suggestions, the earlier versions of the summary, its translations
+  (#1028, of an earlier version once another summary comes), what a file merged into it says of itself.
 - Note templates (#1172): each stays on the computer it was made on.
 - The day a note is the note of (#1178): what comes from another computer is an ordinary note, and
   each computer keeps its own note of the day.
@@ -4013,6 +4013,10 @@ follows](#stamps-and-merge) from the one given just before it.
     of a database are never taken for one, even when nothing says when they were written.
   - An action or a decision that only an agent wrote is as old as the end of its meeting; one the user corrected, as
     the summary it came with. Otherwise a later summary of the other copy would undo the correction.
+- What a `.khairan` file says of a meeting or a project is stamped with the same writer and the instant the file was
+  written (`exported_at`), wherever and whenever it is imported: imported on two computers, it is one meeting, and what
+  the user changed in it on one stays when the other imports it. What the user says in importing it is of then: that it
+  was imported (`import`), its project, that it is confidential. So it comes back when it had been deleted elsewhere.
 
 What the merge does with some of the values:
 
@@ -4028,19 +4032,24 @@ What the merge does with some of the values:
   `{writer: clock}` as in `b`. It says when, never what. What one of `by` gave until then goes with the object, seen
   or not: a lock deletes, in the name of whoever locked, what only another device had.
   - A value the author had not seen wins, and the object comes back whole, with the number it had here. One
-    with the clock 0 brings nothing back.
-  - What went with the object does not take the place of what brings it back, even when it is the later of the
-    two, and a text that went is not kept in a copy: the user of its device deleted it.
+    with the clock 0 brings nothing back. Nor does what the agent draws from the rest (a project's `status`, a
+    meeting's `chapters` and `actions/<uid>/check`), nor the end of a passage or of a `decisions/<uid>/replaced`
+    that a [lock](#stamps-and-merge) deleted: nobody misses it. The device that has it adds it to `seen`, for those
+    that still have the passage.
+  - What went with the object does not take the place of what brings it back, even when it is the later of the two,
+    and a text that went is not kept in a copy: the user of its device deleted it. But a meeting comes back with all
+    that was said: the sentences of a transcript that went are added to those of the one that brings it back.
   - A sound attached to a note never left: a note deleted elsewhere leaves a copy of itself, with its
     attachments, in the trash of the device that has it. So does a meeting with a line that never left: it goes to
-    the trash of that device under another name, and the others hear of it if the user restores it.
+    the trash of that device under another name, and the others hear of it if the user restores it. A text that links to
+    it gives that name when it is next given.
   - The sound a computer kept of a meeting goes with the meeting, wherever it was deleted.
 - **Trash**: `trashed` is the instant the note or the meeting went there, and `o` what its author had seen of what
   the user would miss, as `seen` above: the title and the text of a note; what was said in a meeting, with its
-  corrections, its summary, its context, its lines, its actions and its decisions. One of these written elsewhere,
-  unknown to the author, takes it out of the trash. A note thrown away on one device and deleted for good on another
-  stays deleted. One that came back from its deletion and is thrown away again gives its `created` again: it has its
-  30 days in the trash. What holds something typed here under a lock stays out of the trash here.
+  corrections, its summary, its context, its lines, its actions and its decisions, and that it was imported. One of
+  these given elsewhere, unknown to the author, takes it out of the trash. A note thrown away on one device and deleted
+  for good on another stays deleted. One that came back from its deletion and is thrown away again gives its `created`
+  again: it has its 30 days in the trash. What holds something typed here under a lock stays out of the trash here.
 - **Many deletions at once** wait for the user's answer: more than 20 notes and more than a fifth of them, as many
   meetings, or any note, meeting, folder or project while the group is read for the first time or after an older copy
   was put back. What is already in the trash does not count. Meanwhile, the others hear from this device that they
@@ -4051,10 +4060,11 @@ What the merge does with some of the values:
   that holds something typed here under the lock, or before it and not told yet: only the user of this device makes
   that public.
 - **What only follows** from a change made on another device is no change of this one's user. A lock, a deletion
-  or a note withdrawn there also ends things here that it does not name (the `status` of a meeting's project, the
-  checks of that project's actions, what the summaries quote of the note): that ends as of that change, and what is
-  left of a value has the stamp of the value, its last bit set. So it undoes nothing given since, anywhere, and
-  brings nothing deleted back.
+  or a note withdrawn there also ends things here that it does not name: what its author had not seen of the meeting's
+  `chapters` and passages, the `status` of its project, the checks of that project's actions, what the summaries quote
+  of the note. The end has the stamp of that change, or of the value when it is the later, and what is left of a value
+  that of the value: with the last bit set. So it undoes nothing given since, anywhere, and brings nothing deleted
+  back.
 - **Places and names that cannot be**: a folder moved into itself through others (the one with the greatest
   `uid` goes to the root), one that would be deeper than 24 levels, and what was in something deleted get
   another place, for every device, stamped just after the one it replaces: whatever a user did since comes
@@ -4082,15 +4092,15 @@ announced. A summary received is one more version, and the one it replaces stays
 | `context`, `template`, `docs/<uid>`, `tags/<key>` | what the user gave it, a document and a tag being as a project's and a note's |
 | `origin`, `import` | the file it was imported from: `{kind, name, id, at}`; for a `.khairan` one, `{from, at, exported}` |
 | `transcript` | the sentences as they were transcribed, by number: `[{seq, ts, start, end, channel, speaker, text}]` (`start` and `end`: milliseconds of the recording) |
-| `fixes/<seq>` | what the user changed in a sentence: `{text, of}`; it became an aside or an echo, `{gone: true, of}`; it was deleted, `{cut: true, of}`. `of`: 8 digits of the SHA-256 of the sentence as it was transcribed |
+| `fixes/<seq>` | what the user changed in a sentence: `{text, of}`; it became an aside or an echo, `{gone: true, of}`; it was deleted, `{cut: true, of}` |
 | `speakers/<label>` | the name of a speaker |
 | `lines/<uid>` | a line of the notepad: `{ts, at, kind, source, text}` (`kind`: `text` or `mark`; `at`: milliseconds of the recording) |
-| `summary` | `{markdown, generated, provider, model, correlated, edited, refs}` (`refs`: `[{kind, ref, title, url, verified, note, merged}]`) |
-| `chapters` | `[{seq, title}]` |
-| `actions/<uid>` | `{text, owner, due, source, restated, summary_text, summary_owner, owner_edited, due_edited, merged}`. Next to it, `…/status` (`done`), `…/from` (the numbers of the sentences it comes from) and `…/check` (`{status, evidence, url, at}`: what the agent's check says of it) |
+| `summary` | `{markdown, generated, provider, model, correlated, notes, edited, refs}` (`notes`: the run that correlated it could read the user's notes; `refs`: `[{kind, ref, title, url, verified, note, merged}]`) |
+| `chapters` | `[{seq, of, title}]`: the sentence each starts at |
+| `actions/<uid>` | `{text, owner, due, source, restated, summary_text, summary_owner, owner_edited, due_edited, merged}`. Next to it, `…/status` (`done`), `…/from` (the sentences it comes from: `[{seq, of}]`) and `…/check` (`{status, evidence, url, at, notes}`: what the agent's check says of it, `notes` when its run could read the user's notes) |
 | `removed/<uid>` | an action the user removed: as it was, and `removed`, when |
 | `decisions/<uid>` | `{text, created, summary_text, merged}`. Next to it, `…/from` and `…/replaced` (`{in, by, at}`: the meeting that replaced it) |
-| `extracts/<uid>` | a passage kept: `{title, seqs, created}` |
+| `extracts/<uid>` | a passage kept: `{title, from, created}`, `from` as an action's |
 | `trashed`, `secret` | as a note's |
 
 - **Asides.** Each device remembers the sentences that were exchanged, and says `gone` or `cut` of these alone: of
@@ -4098,8 +4108,10 @@ announced. A summary received is one more version, and the one it replaces stays
 - **Two transcripts** neither of which knew the other (a meeting listened to again on one device, a sentence deleted on
   another) become one: the sentences of both, but those that were taken out. The same moment of the recording is the same
   sentence, whatever each understood; one whose number another has goes after all the others.
-- What is changed in a sentence (`of`) is changed in no other that has its number. A sentence that was corrected stays,
-  whoever deleted it without knowing.
+- **A number is not a sentence**: until two transcripts are one, the same number may be another sentence's on another
+  device. Whatever says something of a sentence names it by its number and by `of`, 8 digits of the SHA-256 of what was
+  transcribed. What is changed in it is changed in no other; what quotes it (`chapters`, `extracts/`, `…/from`) shows no
+  other, and waits for it while it is not here. A sentence that was corrected stays, whoever deleted it without knowing.
 - An action or a decision is named after what the summary wrote, a line after when it was typed, a passage after when it
   was kept: two copies of a meeting name them the same. One the user typed or corrected stays when a summary written
   elsewhere, without knowing, leaves it out. Of an action removed on one device and changed on another, neither knowing,
@@ -4134,6 +4146,8 @@ is one), when another device says it read further than it was told (`sync_peers.
 are in the online space that it does not know, or are not there any more. From then on:
 
 - it announces everything again under another `epoch`, reads the others, and asks before it deletes anything;
+- what had been written in it and was not read yet (the last seconds before the backup, a meeting that was going on) is
+  read when it is recognized as it opens: it stays as old as it is, whatever is written next to it since;
 - the text of a note it holds goes to the note's history when a later one replaces it: it may be what the
   backup was put back for;
 - what it writes is another writer's (`writer`): a text typed on it is never taken for a later version of what

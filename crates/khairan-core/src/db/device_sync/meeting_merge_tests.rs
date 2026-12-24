@@ -4,7 +4,7 @@
 use super::meeting_testing::*;
 use super::testing::*;
 use crate::db::Db;
-use crate::model::ReplacedDecision;
+use crate::model::{CheckStatus, ReplacedDecision};
 
 /// A meeting that two devices have, with a line, a context and a summary, and its row on each.
 fn shared() -> (Device, Device, String, String) {
@@ -30,15 +30,15 @@ fn at_the_same_time<R: PartialEq + std::fmt::Debug>(
     for a_is_read_first in [true, false] {
         let (a, b, id, there) = shared();
         apart([(&a, &id, &one), (&b, &there, &other)], !one_is_first);
-        if a_is_read_first {
-            b.read(&a);
-        } else {
-            a.read(&b);
-        }
+        let (reader, other) = if a_is_read_first { (&b, &a) } else { (&a, &b) };
+        reader.read(other);
+        // What cannot be written there any more is not kept for later.
+        assert_eq!(reader.waiting(), Vec::<String>::new());
         sync(&a, &b);
         assert_eq!(read(&a, &id), read(&b, &there));
         assert_eq!(a.all(), b.all());
         assert_eq!(a.shown(), b.shown());
+        assert_eq!(a.waiting(), Vec::<String>::new());
         let (from_a, from_b) = (a.seq(), b.seq());
         sync(&a, &b);
         assert_eq!((a.seq(), b.seq()), (from_a, from_b), "nothing left to say");
@@ -138,6 +138,9 @@ fn a_decision_corrected_on_one_and_replaced_on_the_other_is_both() {
     for first in [true, false] {
         let both = ("Livrer mercredi".to_string(), Some("Livrer vendredi".to_string()));
         assert_eq!(at_the_same_time(first, correct, replace, read), [both]);
+        // Left out by another summary at the same time, it goes, with what replaced it.
+        let other = |d: &Db, id: &str| summarize(d, id, "# Tout autre chose", &["Attendre"], &[]);
+        assert_eq!(at_the_same_time(first, other, replace, read), [("Attendre".to_string(), None)]);
     }
 }
 
@@ -156,6 +159,11 @@ fn of_an_action_removed_on_one_and_changed_on_the_other_the_later_stays() {
         // Ticked at the same time, it goes all the same.
         let done = |d: &Db, id: &str| d.set_action_status(action(d, id, "Relire"), "done").unwrap();
         assert_eq!(at_the_same_time(first, remove, done, read), one_removed);
+        // Checked by an agent too: nobody checks it any more.
+        let check = |d: &Db, id: &str| {
+            ignore(d.set_action_check(action(d, id, "Relire"), Some((CheckStatus::InProgress, "En cours", None))).unwrap());
+        };
+        assert_eq!(at_the_same_time(first, remove, check, read), one_removed);
         assert_eq!(at_the_same_time(first, remove, remove, read), one_removed);
     }
 }

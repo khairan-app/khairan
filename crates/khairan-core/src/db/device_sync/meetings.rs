@@ -3,7 +3,7 @@
 //! typed and written.
 //!
 //! Local: the calendar event, the agent's session, the correlation mode, the drafts, the questions, the
-//! suggestions, what a file merged into it says of itself, and the kept audio.
+//! suggestions, the translations of the summary, what a file merged into it says of itself, and the kept audio.
 
 use super::apply::{LostTranscript, Values, Work};
 use super::folders::{self, Spot};
@@ -19,7 +19,9 @@ use crate::db::meetings::new_meeting_id;
 use crate::db::privacy::{Withdrawn, leave_project, make_confidential, project_flags, restore_meeting, trash_meeting};
 use crate::db::rows::utc_now;
 use crate::db::shares::{local, local_text};
-use crate::device_sync::state::{ACTIONS, CONTEXT, DECISIONS, EXTRACTS, Kind, LINES, PROJECT, SECRET, SUMMARY, TRANSCRIPT, TRASHED};
+use crate::device_sync::state::{
+    ACTIONS, CONTEXT, DECISIONS, EXTRACTS, IMPORT, Kind, LINES, PROJECT, SECRET, SUMMARY, TRANSCRIPT, TRASHED,
+};
 use crate::inbound::device_sync::MAX_WORD_CHARS;
 use crate::model::{CorrelationMode, JobKind};
 use crate::share::{MAX_NAME, MAX_PEOPLE, MAX_TITLE, MAX_URL};
@@ -171,18 +173,14 @@ fn read_origins(t: &Connection, id: &str, s: &mut Snapshot) -> rusqlite::Result<
         .prepare_cached(
             "SELECT imported_from, imported_at, exported_at FROM meeting_shares WHERE meeting_id=?1 AND imported_at IS NOT NULL",
         )?
-        .query_row([id], |r| {
-            Ok([
-                line(r.get(0)?, MAX_NAME),
-                instant(&r.get::<_, String>(1)?),
-                r.get::<_, Option<String>>(2)?.map_or(Value::Null, |at| instant(&at)),
-            ])
-        })
+        .query_row([id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))
         .optional()?;
-    if let Some([from, at, exported]) = shared
-        && !at.is_null()
-    {
-        s.set("import", object([("from", from), ("at", at), ("exported", exported)]));
+    if let Some((from, imported, exported)) = shared {
+        s.came_from_a_file(&exported, &imported);
+        let at = instant(&imported);
+        if !at.is_null() {
+            s.set(IMPORT, object([("from", line(from, MAX_NAME)), ("at", at), ("exported", instant(&exported))]));
+        }
     }
     Ok(())
 }
@@ -276,10 +274,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &mut Values, ot
         make_confidential(t, &id, &mut withdrawn)?;
         public = false;
     }
-    let trashed = match values.get(TRASHED).filter(|_| !values.stays_out) {
-        Some(at) if was.trashed.as_deref().is_none_or(|t| instant(t) != *at) => values.time(TRASHED).flatten(),
-        _ => was.trashed.clone(),
-    };
+    let trashed = values.time(TRASHED).filter(|_| !values.stays_out).unwrap_or_else(|| was.trashed.clone());
     if trashed.is_some() && was.trashed.is_none() {
         trash_meeting(t, &id, &mut withdrawn)?;
     } else if trashed.is_none()
@@ -386,7 +381,7 @@ fn write_origins(t: &Connection, id: &str, values: &Values) -> rusqlite::Result<
         )?
         .execute(params![id, word(origin, "kind"), word(origin, "name"), word(origin, "id"), time(origin, "at")])?;
     }
-    if let import @ Some(_) = values.get("import") {
+    if let import @ Some(_) = values.get(IMPORT) {
         let exported: Option<String> = t
             .prepare_cached("SELECT exported_at FROM meeting_shares WHERE meeting_id=?1")?
             .query_row([id], |r| r.get(0))

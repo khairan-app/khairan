@@ -2,7 +2,7 @@
 //! files of an online space): `docs/contracts.md` §10.
 
 use super::stamp::{Seen, SeenValues, Stamp};
-use super::state::{Kind, ObjectState, Tombstone};
+use super::state::{Kind, ObjectState, SECRET, Tombstone};
 use super::value::Digest;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -26,6 +26,12 @@ impl Mark {
     pub(crate) fn of(s: Stamp, h: &Digest) -> Mark {
         let start = || if h.is_none() { "0".repeat(MARK_DIGITS) } else { h.to_string().chars().take(MARK_DIGITS).collect() };
         Mark { s, h: s.is_shared().then(start) }
+    }
+
+    /// Whether it says that a value is over, and only because of something else (a lock, for one): nothing but its stamp
+    /// tells of one a user took away.
+    pub(crate) fn is_the_end(&self) -> bool {
+        self.h.as_ref().is_some_and(|h| h.bytes().all(|b| b == b'0'))
     }
 
     fn parse(text: &str) -> Option<Mark> {
@@ -111,6 +117,11 @@ impl Object {
         let mark = |f: &FieldValue| Mark::of(f.s, &if f.s.is_shared() { Digest::of(&f.v) } else { Digest::none() });
         Header { k: self.k, u: self.u.clone(), d: self.d.clone(), f: self.f.iter().map(|(path, f)| (path.clone(), mark(f))).collect() }
     }
+
+    /// The lock it puts on what it is of, if any.
+    pub(crate) fn lock(&self) -> Option<&FieldValue> {
+        self.f.get(SECRET).filter(|f| f.v == Value::Bool(true))
+    }
 }
 
 /// The values a device asks of an object: these paths, or none for its deletion alone.
@@ -185,8 +196,10 @@ mod tests {
         for m in [&before, &left] {
             assert!(m.to_string().ends_with(&h.to_string()[..8]));
         }
+        let [gone, over] = [given, given.follow()].map(|s| Mark::of(s, &Digest::none()));
+        assert!(over.is_the_end() && ![&gone, &later, &before, &left].iter().any(|m| m.is_the_end()));
         assert_eq!(Mark::of(Stamp { clock: 6, device: DeviceId::BEFORE }, &Digest::none()).to_string(), format!("{:016x}{:016x}", 6, 0));
-        for m in [later, before, left] {
+        for m in [later, before, left, over] {
             assert_eq!(serde_json::from_value::<Mark>(json!(m.to_string())).unwrap(), m);
         }
         for bad in [

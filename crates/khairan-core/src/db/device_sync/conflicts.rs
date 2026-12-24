@@ -89,8 +89,12 @@ pub(super) fn keep_unseen(w: &mut Work<'_>, known: &Known, lost: Vec<Other>) -> 
     Ok(some)
 }
 
-/// Keeps `other`, a text of `known`, which has just been written.
+/// Keeps `other`, a text of `known`, which has just been written. One that whoever deleted the object had seen went with
+/// it: what brought the object back takes its place.
 pub(super) fn keep(w: &mut Work<'_>, known: &Known, other: &Other) -> Result<()> {
+    if other.deleted {
+        return Ok(());
+    }
     if known.kind == Kind::Meeting {
         let Some(id) = known.here_as() else { return Ok(()) };
         return if other.path == CONTEXT {

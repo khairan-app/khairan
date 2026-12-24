@@ -289,29 +289,46 @@ fn all_texts(d: &Device) -> Vec<String> {
 }
 
 #[test]
-fn a_text_the_deletion_never_saw_is_kept_when_a_later_one_takes_its_place() {
-    let (a, b, c, [n, p], [note_there, project_there]) = three();
-    write(&c, note_there, "Écrit sur le troisième");
-    c.update_project(project_there, "Hublot", Some("Contexte du troisième"), None, None).unwrap();
-    capture(&c);
-    std::thread::sleep(Duration::from_millis(2));
-    write(&a, n, "Écrit sur le premier");
-    a.update_project(p, "Hublot", Some("Contexte du premier"), None, None).unwrap();
-    b.read(&a);
-    erase(&a, n);
-    ignore(a.delete_project(p, false).unwrap());
-    // The deletion first, then the text it took with it, from a device that has not heard of it.
-    c.read(&a);
-    c.read(&b);
-    for _ in 0..2 {
-        sync(&a, &c);
-        sync(&b, &c);
-        sync(&a, &b);
-    }
-    for d in [&a, &b, &c] {
-        let all = all_texts(d);
-        assert!(all.iter().any(|text| text == "Écrit sur le troisième"), "{all:?}");
-        assert!(all.iter().any(|text| text == "Contexte du troisième"), "{all:?}");
-        assert_eq!((d.all(), d.shown()), (a.all(), a.all()));
+fn a_text_the_deletion_never_saw_does_not_give_way_to_a_later_one_that_went_with_it() {
+    // Who reads whom before all of them do. The third has written; the first has written later, and deleted; the second has
+    // what the first wrote, and does not know it went. Then whether the third hears of that text before the deletion.
+    let orders: [(&[(usize, usize)], bool); 4] = [
+        (&[(2, 0), (2, 1)], false),
+        (&[(2, 0), (0, 2), (0, 1), (1, 0)], false),
+        (&[(0, 2), (0, 1), (2, 1)], true),
+        (&[(1, 2), (0, 1), (2, 0)], true),
+    ];
+    for (order, too_early) in orders {
+        let (a, b, c, [n, p], [note_there, project_there]) = three();
+        write(&c, note_there, "Écrit sur le troisième");
+        c.update_project(project_there, "Hublot", Some("Contexte du troisième"), None, None).unwrap();
+        capture(&c);
+        std::thread::sleep(Duration::from_millis(2));
+        write(&a, n, "Écrit sur le premier");
+        a.update_project(p, "Hublot", Some("Contexte du premier"), None, None).unwrap();
+        ignore(a.trash_memo(n).unwrap());
+        b.read(&a);
+        a.permanently_delete_memo(n).unwrap().unwrap();
+        ignore(a.delete_project(p, false).unwrap());
+        let all = [&a, &b, &c];
+        order.iter().for_each(|&(to, from)| all[to].read(all[from]));
+        for _ in 0..2 {
+            sync(&a, &c);
+            sync(&b, &c);
+            sync(&a, &b);
+        }
+        for d in all {
+            let texts = all_texts(d);
+            if too_early {
+                // It gave way then, and was kept some other way.
+                assert!(texts.iter().any(|text| text == "Écrit sur le troisième"), "{order:?}: {texts:?}");
+                assert!(texts.iter().any(|text| text == "Contexte du troisième"), "{order:?}: {texts:?}");
+            } else {
+                // It stays where it was written, and what was deleted is over.
+                assert_eq!(texts, ["Écrit sur le troisième", "Contexte du troisième"], "{order:?}");
+                assert_eq!(titles(d), ["Budget"], "{order:?}");
+            }
+            assert_eq!((d.all(), d.shown()), (a.all(), a.all()), "{order:?}");
+        }
     }
 }

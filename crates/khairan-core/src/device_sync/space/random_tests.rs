@@ -14,7 +14,8 @@ use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::memory::Dice;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{BODY, CONTEXT, Kind};
-use crate::device_sync::wire::Object;
+use crate::device_sync::wire::{FieldValue, Object};
+use rusqlite::OptionalExtension;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -296,9 +297,13 @@ impl Game {
     /// The client of the computer `at` looks at what it wrote: nothing that is under a lock anywhere is in it.
     fn look(&mut self, at: usize) {
         for place in self.drive.look(at).into_iter().filter(|place| is_record(place)) {
-            let text = serde_json::to_string(&self.record_at(&place)).unwrap();
-            let leaked: Vec<String> = self.w.private.keys().filter(|word| text.contains(word.as_str())).cloned().collect();
+            let record = self.record_at(&place);
+            let text = serde_json::to_string(&record).unwrap();
+            let out = self.w.private.keys().filter(|word| text.contains(word.as_str())).cloned().collect();
+            let leaked = self.w.leaked(out);
             self.w.check(&format!("leaked in {place}, written by {at}"), &leaked);
+            let heard = self.w.heard_of(at);
+            self.w.told_of(at, record.objects.into_iter().map(|o| o.u).collect(), &heard);
         }
     }
 
@@ -508,7 +513,7 @@ impl Game {
         self.link();
         self.drive.arrive_all(3);
         self.uses(3, Use::Read, None);
-        check_the_end(&self.w, story);
+        check_the_end(&mut self.w, story);
 
         wait(25);
         for at in 0..4 {
@@ -533,8 +538,20 @@ impl Game {
                 too_much.extend(self.drive.there.keys().filter(|place| place.starts_with(&own)).cloned());
             }
             self.w.check(&format!("still in the files of {at}"), &too_much);
-            let said = |place: &String| serde_json::to_string(&self.record_at(place)).unwrap();
-            let said: String = self.drive.there.keys().filter(|place| place.starts_with(&own)).map(said).collect();
+            // A text written again since may still be there, with words that are also in something under a lock.
+            let is_there_no_more = |o: &Object, path: &str, f: &FieldValue| {
+                let sql = "SELECT state ->> ?3 FROM sync_objects WHERE kind=?1 AND uid=?2 AND state ->> ?4 <> '-'";
+                let of = [o.k.as_str(), &o.u, &format!("$.f.{path}.s"), &format!("$.f.{path}.h")];
+                let now: Option<String> = d.with(|c| c.query_row(sql, of, |r| r.get(0)).optional()).unwrap();
+                [BODY, CONTEXT].contains(&path) && now.is_some_and(|now| now != f.s.to_string())
+            };
+            let mut said = String::new();
+            for place in self.drive.there.keys().filter(|place| place.starts_with(&own)) {
+                for o in &self.record_at(place).objects {
+                    let still = o.f.iter().filter(|(path, f)| !is_there_no_more(o, path, f));
+                    said.extend(still.map(|(_, f)| f.v.to_string()));
+                }
+            }
             let left: Vec<String> = self.w.in_no_file(at).into_iter().filter(|word| said.contains(word)).collect();
             self.w.check(&format!("hidden or deleted on {at}, and still in its files"), &left);
         }
@@ -588,9 +605,9 @@ fn play(story: Story, seed: u64) -> BTreeMap<&'static str, usize> {
     }
     game.w.troubled = false;
     game.settle();
-    check_the_end(&game.w, story);
+    check_the_end(&mut game.w, story);
     game.check_the_files(story);
-    check_the_end(&game.w, story);
+    check_the_end(&mut game.w, story);
     game.seen
 }
 

@@ -172,6 +172,8 @@ pub(super) struct Met {
     pub news: bool,
     /// The user said it may go to the trash.
     pub agreed: bool,
+    /// Another device heard of it, or tells of it now.
+    told: bool,
     /// It was here before the devices were linked, and another one tells of it for the first time.
     first: bool,
     /// The texts that did not stay.
@@ -184,8 +186,6 @@ pub(super) struct Met {
 
 /// The transcript of a meeting that did not stay.
 pub(super) struct LostTranscript {
-    /// Whose it was.
-    pub side: Side,
     pub sentences: Vec<Sentence>,
     /// Something was said or typed in it here under a lock.
     private: bool,
@@ -228,8 +228,9 @@ impl Db {
     /// about [`SLICE`]. `done` gets what each one did, once it is committed.
     pub(crate) fn sync_apply(&self, objects: &[Object], lang: &str, done: &mut dyn FnMut(Applied)) -> Result<()> {
         let mut order: Vec<&Object> = objects.iter().filter(|o| o.k != Kind::Unknown).collect();
-        // An object comes after those it may be in.
-        order.sort_by_key(|o| o.k);
+        // An object comes after those it may be in, and the locks before what follows from them: a decision stays replaced
+        // in a meeting that is confidential here too, though the others are told that it stands again.
+        order.sort_by_key(|o| (o.k, o.lock().is_none()));
         self.sync_each(&order, lang, done, |w, o| w.receive(o))
     }
 
@@ -370,7 +371,7 @@ impl Work<'_> {
     /// Keeps `o` until the meeting `met` is finished here. But a lock does not wait: what follows (a summary,
     /// for one) would be asked of an agent.
     fn put_off(&mut self, met: &mut Met, o: &Object) -> Result<()> {
-        if let Some(lock) = o.f.get(SECRET).filter(|f| f.v == Value::Bool(true))
+        if let Some(lock) = o.lock()
             && let Some(id) = met.known.here_as().map(String::from)
             && !snapshot::is_locked(self.t, met.known.kind, &id)?
         {
@@ -421,6 +422,7 @@ impl Work<'_> {
     pub(super) fn meet(&mut self, kind: Kind, uid: &str, theirs: Option<&Object>) -> Result<Met> {
         let known = objects::by_uid(self.t, kind, uid)?.unwrap_or_else(|| Known::new(kind, uid.to_string()));
         let mut met = Met {
+            told: theirs.is_some() || !known.state.is_blank(),
             known,
             values: Values::default(),
             news: false,
@@ -513,13 +515,17 @@ impl Work<'_> {
         })
     }
 
-    /// Takes the row `id` into what is known of the object.
+    /// Takes the row `id` into what is known of the object. Of one that always was confidential, nothing is: nobody
+    /// hears that it is there.
     fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
-        if let Some(now) = capture::written_here(self.t, id, &met.known)? {
-            let taken = take_in(self.counters, &mut met.known, id, &now, since);
-            self.counters.gave |= taken;
-            met.news |= taken;
+        let Some(now) = capture::written_here(self.t, id, &met.known)? else { return Ok(()) };
+        if !met.told && !now.worth {
+            met.known.arrived(id.to_string());
+            return Ok(());
         }
+        let taken = take_in(self.counters, &mut met.known, id, &now, since);
+        self.counters.gave |= taken;
+        met.news |= taken;
         Ok(())
     }
 
@@ -627,7 +633,6 @@ impl Work<'_> {
             for lost in &done.lost {
                 if met.known.kind == Kind::Meeting && lost.path == TRANSCRIPT {
                     met.transcripts.push(LostTranscript {
-                        side: lost.side,
                         sentences: whose(lost.side).get(TRANSCRIPT).map(transcript::from_value).unwrap_or_default(),
                         private: lost.side == Side::Mine && private.contains(TRANSCRIPT),
                         deleted: lost.deleted,
@@ -741,7 +746,7 @@ impl Work<'_> {
             // Deleted elsewhere: it goes once the whole reading is done (`deletions`), unless something kept in it
             // is not known there. Until then its row stays as it is.
             let kept = conflicts::keep_unseen(self, &known, std::mem::take(&mut lost))?;
-            news |= (kept || !values.is_empty()) && self.settle(&mut known, &values)?;
+            news |= (kept || !values.is_empty()) && self.settle(&mut known, &values, None)?;
         }
         if known.state.is_dead() {
             if known.here {
@@ -766,7 +771,7 @@ impl Work<'_> {
             && self.counters.mode == Mode::Joining
             && joining::called_the_same(self.t, known.kind, &|path| values.get(path))?.is_some();
         if has_a_namesake {
-            news |= self.settle(&mut known, &values)?;
+            news |= self.settle(&mut known, &values, None)?;
         } else if !values.is_empty() || !transcripts.is_empty() {
             // What may take something away from the AI, thus from other meetings.
             let given = [SECRET, TRASHED, PLACE, PROJECT].iter().filter(|path| values.has(path));
@@ -785,7 +790,7 @@ impl Work<'_> {
                 Kind::Meeting => meetings::write(w, &mut known, &mut values, &transcripts),
                 Kind::Unknown => Ok(()),
             })?;
-            news |= self.settle(&mut known, &values)?;
+            news |= self.settle(&mut known, &values, at)?;
         }
         known.save(self.t, self.counters, news)?;
         // Once it is written: a copy goes where it is, and is as confidential.
@@ -799,8 +804,9 @@ impl Work<'_> {
     }
 
     /// `values` were just written: what the tables hold instead of one is recorded, and what the write
-    /// changed besides is a change of this device. Whether there was some.
-    fn settle(&mut self, known: &mut Known, values: &Values) -> Result<bool> {
+    /// changed besides is a change of this device. But a lock it brought, and what that deletes, only follow from what
+    /// another device did `at`. Whether there was some.
+    fn settle(&mut self, known: &mut Known, values: &Values, at: Option<Stamp>) -> Result<bool> {
         let now = self.read(known)?.unwrap_or_default();
         known.remember(&now);
         let mut now = now.reading();
@@ -816,9 +822,13 @@ impl Work<'_> {
         let mut news = known.state.opened(now.locked) | left;
         self.counters.gave |= news;
         if other {
-            let mut stamp = None;
+            let (kind, mut stamp) = (known.kind, None);
+            let follows = |path: &str| path == SECRET || (now.of(path).is_none() && kind.ends_with_the_lock(path));
             let counters = &mut *self.counters;
-            news |= known.state.notice(known.kind, &now, |_| *stamp.get_or_insert_with(|| counters.stamp()));
+            news |= known.state.notice(kind, &now, |path, was| match at {
+                Some(at) if follows(path) => derived::following(at, was, counters),
+                _ => *stamp.get_or_insert_with(|| counters.stamp()),
+            });
         }
         if !typed_under_a_lock && known.kind != Kind::Folder {
             // What a lock received changed besides was not typed here: it does not keep the object locked.
@@ -846,7 +856,7 @@ impl Work<'_> {
             met.values.insert(path, value);
         }
         change(self.t)?;
-        met.news |= self.settle(&mut met.known, &met.values)?;
+        met.news |= self.settle(&mut met.known, &met.values, None)?;
         met.known.save(self.t, self.counters, met.news)
     }
 
@@ -907,7 +917,6 @@ impl Work<'_> {
                 self.out.notes.remove(&id);
             }
             self.out.meetings.remove(row);
-            self.out.transcripts.remove(row);
             (self.out.projects, self.out.folders, self.out.devices) = (false, false, false);
         }
         if let Some(id) = note
