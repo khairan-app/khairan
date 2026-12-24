@@ -1,4 +1,4 @@
-// Note agent assist UI (#1101): ✨ menu disabled on confidential/local-only notes,
+// Note agent assist UI (#1101): actions of the « IA » menu disabled on confidential/local-only notes,
 // raw-Markdown tracked changes with per-hunk accept/reject, tickable links and actions,
 // and single-step CodeMirror Undo after applying.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -127,18 +127,19 @@ describe('MemoEditor remote agent assist (#1101)', () => {
     return v!;
   }
 
-  it('disables the ✨ trigger with a reason on confidential notes', async () => {
+  it('disables the assistant’s actions with a reason on confidential notes', async () => {
     mocks.getMemo.mockResolvedValue(baseMemo({ confidential: true }));
     component = mount(MemoEditor, { target, props: { id: 21 } });
     await settle();
 
-    const trigger = target.querySelector<HTMLButtonElement>('[data-memo-assist-trigger]')!;
-    expect(trigger).not.toBeNull();
-    expect(trigger.disabled).toBe(true);
-    expect(trigger.title).toContain('confidentielle');
+    target.querySelector<HTMLButtonElement>('[data-memo-ai-trigger]')!.click();
+    await settle();
+    const fix = target.querySelector<HTMLButtonElement>('[data-memo-assist-action="fix"]')!;
+    expect(fix.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(fix.getAttribute('aria-describedby')!)!.textContent).toContain('confidentielle');
   });
 
-  it('draws the assistant with the agent icon, told apart from Reformuler without the labels (#1288)', async () => {
+  it('draws the running assistant with the agent icon, told apart from a rewrite without the labels (#1288)', async () => {
     const icon = (selector: string) => target.querySelector(`${selector} svg.icon path`)?.getAttribute('d');
     mocks.getMemo.mockResolvedValue(
       baseMemo({
@@ -150,10 +151,9 @@ describe('MemoEditor remote agent assist (#1101)', () => {
     await settle();
 
     const agent = ICON_PATHS.agent;
-    expect(icon('[data-memo-assist-trigger]')).toBe(agent);
+    expect(icon('[data-memo-ai-trigger]')).toBe(agent);
     expect(icon('[data-memo-assist-pending]')).toBe(agent);
     expect(icon('[data-memo-assist-panel] .assist-head')).toBe(agent);
-    expect(icon('[data-memo-rewrite]')).toBe(ICON_PATHS.ask);
     expect(target.textContent).not.toContain('✨');
   });
 
@@ -305,7 +305,7 @@ describe('MemoEditor remote agent assist (#1101)', () => {
     const at = body.lastIndexOf('À faire.');
     bodyView().dispatch({ selection: { anchor: at - 1, head: at + 'À faire.'.length } });
     flushSync();
-    target.querySelector<HTMLButtonElement>('[data-memo-assist-trigger]')!.click();
+    target.querySelector<HTMLButtonElement>('[data-memo-ai-trigger]')!.click();
     await settle();
     target.querySelector<HTMLButtonElement>('[data-memo-assist-action="clarify"]')!.click();
     await settle();

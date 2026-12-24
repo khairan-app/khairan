@@ -18,6 +18,13 @@
     /** Shown but not available; `title` says why. */
     disabled?: boolean;
     title?: string;
+    /** With `disabled`: still reached with the keyboard, announced as disabled (`aria-disabled`). */
+    reachable?: boolean;
+    /** Text above the entry, not an entry itself; `name` marks it for a `describedby`. */
+    headings?: { text: string; id?: string; name?: 'line' | 'scope' }[];
+    describedby?: string;
+    /** `data-*` attributes of the entry. */
+    data?: Record<`data-${string}`, string>;
     /** Deletes something: shown in the danger colour. */
     danger?: boolean;
   };

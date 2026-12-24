@@ -173,7 +173,6 @@ const en: Record<string, string> = {
   'Remplacer par la reformulation ?': 'Replace with the rewrite?',
   'La note a été modifiée depuis cette reformulation. Remplacer quand même ? (Vous pourrez annuler avec Ctrl+Z.)': 'The note was edited since this rewrite. Replace anyway? (You can undo with Ctrl+Z.)',
   'Remplacer': 'Replace',
-  'Écrivez du texte avant de reformuler.': 'Write some text before rewriting.',
   'Installez un modèle local dans Réglages → Agent IA pour reformuler une note confidentielle.': 'Install a local model in Settings → AI Agent to rewrite a confidential note.',
   'Installez un modèle local dans Réglages → Agent IA pour reformuler cette note.': 'Install a local model in Settings → AI Agent to rewrite this note.',
   'Audio des apps': 'App audio',
@@ -673,14 +672,19 @@ const en: Record<string, string> = {
   'Traduire en français': 'Translate to French',
   'Proposer des liens': 'Suggest links',
   'Extraire les actions': 'Extract actions',
-  'Assistant': 'Assistant',
   'Assistant…': 'Assistant…',
-  'Assistant IA': 'AI assistant',
-  'Assistant en cours…': 'Assistant working…',
-  'Demander à l’agent d’éditer, lier ou extraire des actions': 'Ask your agent to edit, link or extract actions',
-  'Actions de l’assistant': 'Assistant actions',
   'Sur la sélection': 'On selection',
   'Sur toute la note': 'On the whole note',
+  'IA': 'AI',
+  'Reformuler, corriger, traduire avec l’IA': 'Rewrite, correct, translate with AI',
+  'Lu par l’IA locale, sur cet ordinateur.': 'Read by the local AI, on this computer.',
+  'Lu par {agent}, votre agent IA : le texte quitte cet ordinateur.':
+    'Read by {agent}, your AI agent: the text leaves this computer.',
+  '{agent} n’est pas installé : choisissez un agent IA dans Réglages → Agent IA.':
+    '{agent} is not installed: choose an AI agent in Settings → AI Agent.',
+  'Écrivez du texte pour utiliser ces actions.': 'Write some text to use these actions.',
+  'Note confidentielle : ces actions utilisent votre agent IA, qui ne la lit jamais.':
+    'Confidential note: these actions use your AI agent, which never reads it.',
   'Proposition de l’assistant': 'Assistant proposal',
   'Proposition de l’assistant en cours…': 'Assistant proposal in progress…',
   'Sélection': 'Selection',
@@ -703,11 +707,8 @@ const en: Record<string, string> = {
   'Insérer ({n})': 'Insert ({n})',
   'Tout cocher': 'Check all',
   'Tout décocher': 'Uncheck all',
-  'Indisponible sur une note confidentielle : l’assistant utilise votre agent distant.':
-    'Unavailable on a confidential note: the assistant uses your remote agent.',
   'Indisponible avec l’IA locale : choisissez un agent IA dans Réglages → Agent IA.':
     'Unavailable with the local AI: choose an AI agent in Settings → AI agent.',
-  'Écrivez du texte avant de solliciter votre agent.': 'Write some text before asking your agent.',
   'Le passage sélectionné a changé depuis cette proposition.': 'The selected passage has changed since this proposal.',
   'Ce passage apparaît plusieurs fois dans la note : sélectionnez-le de nouveau et relancez l’assistant.':
     'This passage appears several times in the note: select it again and ask the assistant again.',

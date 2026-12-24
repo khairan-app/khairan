@@ -24,7 +24,7 @@
   /** Index of the item that holds `tabindex="0"` (roving tabindex); -1 while none was reached. */
   let active = $state(-1);
 
-  const enabled = () => items.flatMap((it, i) => (it.disabled ? [] : [i]));
+  const enabled = () => items.flatMap((it, i) => (it.disabled && !it.reachable ? [] : [i]));
 
   function focusItem(index: number) {
     active = index;
@@ -70,8 +70,11 @@
 <ul class="pop" role="menu" {id} aria-label={label} aria-labelledby={labelledby} tabindex="-1" bind:this={list} {onkeydown}>
   {#each items as it, i (it.key ?? it.label)}
     {#if it.separatorBefore}<li class="sep" role="separator"></li>{/if}
+    {#each it.headings ?? [] as h (h.text)}
+      <li role="presentation" class="heading" id={h.id} data-ai-line={h.name === 'line' ? '' : undefined} data-ai-scope={h.name === 'scope' ? '' : undefined}>{h.text}</li>
+    {/each}
     <li role="none">
-      <button role="menuitem" class:danger={it.danger} tabindex={i === active ? 0 : -1} onclick={() => run(it)} onfocus={() => (active = i)} disabled={it.disabled} title={it.title}>
+      <button {...it.data} role="menuitem" class:danger={it.danger} tabindex={i === active ? 0 : -1} onclick={() => run(it)} onfocus={() => (active = i)} disabled={it.disabled && !it.reachable} aria-disabled={it.disabled && it.reachable ? 'true' : undefined} aria-describedby={it.describedby} title={it.title}>
         {#if it.icon}<Icon name={it.icon} size={14} />{/if}
         {#if it.stacked}
           <span class="grow stacked"><span>{it.label}</span>{#if it.hint}<span class="hint">{it.hint}</span>{/if}</span>
@@ -115,9 +118,11 @@
   .pop button.danger { color: var(--err); }
   .pop button:hover, .pop button:focus-visible { background: var(--accent-soft); }
   .pop button:disabled { opacity: 0.5; cursor: default; background: none; }
+  .pop button[aria-disabled='true'] { opacity: 0.5; cursor: default; background: none; }
   /* `all: unset` above also resets the outline; restore the keyboard focus ring (WCAG 2.4.7). */
   .pop button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .hint { color: var(--text-3); font-size: var(--fs-micro); }
   .stacked { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+  .heading { padding: 4px 10px; font-size: var(--fs-micro); color: var(--text-3); line-height: 1.4; }
   .sep { height: 1px; margin: 4px 6px; background: var(--line); }
 </style>

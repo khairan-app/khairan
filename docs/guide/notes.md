@@ -193,13 +193,18 @@ same folder, so Obsidian follows it too. Rename or move a note in Khairan, and t
 folder's other notes take its new name a few seconds later; when more than 10 notes would change,
 Khairan asks first.
 
-### Assistant, find and outline
+### AI menu, find and outline
 
-On public notes, the **Assistant** menu asks your remote agent (on the whole note or on a selection)
-to fix, clarify, shorten, expand, structure or translate the text (reviewed as raw Markdown tracked
-changes, accepted or rejected hunk by hunk), suggest verified links to your public meetings, notes,
-projects and people, or extract to-do items as a checklist — nothing is written until you validate
-it, one Undo reverts it, and it stays disabled on confidential notes.
+The **AI** button of a note opens one menu. **Rewrite**, always on the whole note, fixes punctuation,
+capital letters and typing or dictation mistakes. The other actions work on the selection, or on the
+whole note: fix the spelling, clarify, shorten, expand, structure or translate the text (reviewed as
+raw Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your
+public meetings, notes, projects and people, or extract to-do items as a checklist. Nothing is written
+until you validate it, and one Undo reverts it.
+
+The menu says which AI will read the note, and whether the text leaves your computer. A confidential
+note is only ever read by the local AI, for **Rewrite**. An action that is not available stays in the
+menu, greyed, with the reason.
 
 Inside a note, **⌘F / Ctrl+F** opens Find & Replace (**⌥⌘F / Ctrl+H** with the replace field;
 searching labels without ever rewriting `steno:` reference addresses, skipping a replacement that

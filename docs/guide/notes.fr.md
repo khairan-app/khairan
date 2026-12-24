@@ -218,14 +218,18 @@ vous choisissez une note du même dossier : Obsidian le suit aussi. Renommez ou 
 dans Khairan : les liens des autres notes du dossier prennent son nouveau nom quelques secondes plus
 tard ; au-delà de 10 notes à modifier, Khairan demande d'abord.
 
-### Assistant, recherche et plan
+### Menu IA, recherche et plan
 
-Sur les notes publiques, le menu **Assistant** demande à votre agent distant (sur toute la note ou
-sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire le texte
-(revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de proposer des
-liens vérifiés vers vos réunions, notes, projets et personnes publics, ou d'extraire des actions en
-liste de cases — rien n'est écrit avant validation, un seul Annuler revient en arrière, et
-l'assistant reste désactivé sur les notes confidentielles.
+Le bouton **IA** d'une note ouvre un seul menu. **Reformuler**, toujours sur toute la note, corrige la
+ponctuation, les majuscules et les fautes de frappe ou de dictée. Les autres actions portent sur la
+sélection, ou sur toute la note : corriger l'orthographe, clarifier, raccourcir, développer, structurer
+ou traduire le texte (revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc),
+proposer des liens vérifiés vers vos réunions, notes, projets et personnes publics, ou extraire des
+actions en liste de cases. Rien n'est écrit avant validation, et un seul Annuler revient en arrière.
+
+Le menu dit quelle IA lira la note, et si le texte quitte votre ordinateur. Une note confidentielle
+n'est jamais lue que par l'IA locale, pour **Reformuler**. Une action indisponible reste dans le menu,
+grisée, avec la raison.
 
 Dans une note, **⌘F / Ctrl+F** ouvre la barre Rechercher et remplacer (**⌥⌘F / Ctrl+H** avec le
 champ de remplacement ; les libellés des liens sont cherchés sans jamais réécrire leur adresse

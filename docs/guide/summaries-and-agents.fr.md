@@ -74,8 +74,8 @@ répond aussi à vos questions à la voix en cherchant dans votre code, Jira, Co
 
 **IA locale pour les comptes rendus et la reformulation de notes** (facultative, prise en charge en
 1.0 ; les mesures sont dans [`docs/local-model.md`](../local-model.md)) : un modèle qui tourne sur
-votre ordinateur rédige les comptes rendus, les traduit et reformule vos notes sur demande (bouton «
-Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Une note trop longue
+votre ordinateur rédige les comptes rendus, les traduit et reformule vos notes sur demande (« Reformuler »
+dans le menu IA de la note, notes confidentielles comprises), sans connexion ni abonnement. Une note trop longue
 pour lui est refusée avec un message, jamais reformulée en partie.
 
 Réglages → Agent IA → IA locale propose un catalogue de modèles (rapide, équilibré, meilleure

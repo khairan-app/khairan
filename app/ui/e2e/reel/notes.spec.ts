@@ -525,6 +525,7 @@ test('notes: AI rewrite proposes text side-by-side and replaces undoably against
     const body = editor.getByRole('textbox', { name: 'Texte de la note' });
     await expect(body).toContainText('relire le budget phare avant vendredi');
 
+    await editor.locator('[data-memo-ai-trigger]').click();
     await editor.locator('[data-memo-rewrite]').click();
     const panel = editor.locator('[data-memo-rewrite-panel]');
     await expect(panel).toBeVisible({ timeout: 15_000 });
@@ -687,14 +688,16 @@ test('remote agent assist on a public note: edit tracked changes, verified links
   })) as { id: number };
 
   try {
-    // 1. Confidential note: ✨ trigger is disabled with a clear reason.
+    // 1. Confidential note: the assistant's actions are disabled with a clear reason.
     await go(page, `/notes/${secret.id}`);
-    const secretTrigger = main(page).locator('[data-memo-assist-trigger]');
-    await expect(secretTrigger).toBeDisabled();
+    await main(page).locator('[data-memo-ai-trigger]').click();
+    await expect(page.locator('[data-memo-assist-action="fix"]')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('[data-memo-ai-menu]')).toContainText('confidentielle');
+    await page.keyboard.press('Escape');
 
     // 2. Public note: edit via ✨ → tracked changes panel → Apply.
     await go(page, `/notes/${pub.id}`);
-    await main(page).locator('[data-memo-assist-trigger]').click();
+    await main(page).locator('[data-memo-ai-trigger]').click();
     await page.locator('[data-memo-assist-action="fix"]').click();
 
     const panel = main(page).locator('[data-memo-assist-panel]');
@@ -707,7 +710,7 @@ test('remote agent assist on a public note: edit tracked changes, verified links
     expect(afterEdit.body).toBe('Envoyer le devis pour Projet Phare.');
 
     // 3. Suggest links via ✨ → verified candidate shown → Insert link.
-    await main(page).locator('[data-memo-assist-trigger]').click();
+    await main(page).locator('[data-memo-ai-trigger]').click();
     await page.locator('[data-memo-assist-action="link"]').click();
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel).toContainText(`steno:project/${proj.id}`);
@@ -718,7 +721,7 @@ test('remote agent assist on a public note: edit tracked changes, verified links
     expect(afterLink.body).toContain(`[Projet Phare](steno:project/${proj.id})`);
 
     // 4. Extract actions via ✨ → tickable action item → Insert checklist.
-    await main(page).locator('[data-memo-assist-trigger]').click();
+    await main(page).locator('[data-memo-ai-trigger]').click();
     await page.locator('[data-memo-assist-action="extract_actions"]').click();
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel).toContainText('Claire');
