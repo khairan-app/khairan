@@ -897,6 +897,12 @@ export type LiveState = {
   call_ended: boolean;
   /** The meeting being listened to keeps its audio once it ends (D-004): shown while on. */
   keep_audio: boolean;
+  /** Recorder inside the app (a phone): seconds of sound recorded so far, pauses left out. */
+  recorded_s?: number | null;
+  /** Same: paused by something else than the user, until they resume. `at_s`: the second of the recording it stopped at. */
+  interrupted?: { reason: 'call' | 'app' | 'microphone'; at_s: number } | null;
+  /** Same: how far the text of a stopped meeting is, in seconds of sound. */
+  writing?: { meeting_id: string; done_s: number; total_s: number } | null;
 };
 
 /** State of an in-progress or last-finished voice dictation (`steno://dictation`, #1083). */
@@ -1214,6 +1220,15 @@ export type MeetingContext = {
   in_progress?: ('report' | 'correlate')[];
   /** The meeting's last summary or correlation, when it failed: which, and why (in the user's language). */
   failure?: JobFailure | null;
+  /** The meeting was recorded by this phone: where its text is. */
+  recorded_here?: RecordedHere | null;
+};
+
+/** `waiting`: for another meeting's, or for what writes it to be there. `cut_at_s`: the app was stopped in the middle of the recording, at that second. */
+export type RecordedHere = {
+  text: 'waiting' | 'writing' | 'failed' | 'written';
+  error: string | null;
+  cut_at_s: number | null;
 };
 
 export type JobFailure = {

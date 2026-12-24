@@ -129,8 +129,11 @@ pub(crate) fn spawn_runner(inner: Arc<Inner>, recovered: bool) {
                     recover_drained_jobs(&inner);
                 }
                 let settings = inner.settings();
-                for lane in &lanes {
-                    lane.spawn_ready(&inner, &settings);
+                // A phone waits for what writes the text: its model may be downloading.
+                if inner.recorder.is_none() || inner.writes_text.load(Ordering::SeqCst) {
+                    for lane in &lanes {
+                        lane.spawn_ready(&inner, &settings);
+                    }
                 }
             }
             tokio::select! {
@@ -1142,6 +1145,9 @@ async fn run_diarize(inner: &Inner, job: &Job) -> Result<()> {
     if inner.db.get_meeting(&mid)?.is_some_and(|m| m.status == "live") {
         return Ok(());
     }
+    if !inner.device.has_agents() {
+        return write_up(inner, &mid, &superseded).await;
+    }
     // Retranscription d'abord (même audio, mêmes bornes) : le compte rendu lira le texte final.
     match crate::live::retranscribe(inner, &mid, &superseded).await {
         Ok(n) if n > 0 => tracing::info!("réunion {mid} : {n} phrases retranscrites"),
@@ -1165,6 +1171,36 @@ async fn run_diarize(inner: &Inner, job: &Job) -> Result<()> {
     }
     // Le compte rendu suit toujours, diarisation réussie ou non.
     queue_report(inner, &mid)
+}
+
+/// How long the text of a meeting waits after each failure in a row.
+const TEXT_RETRIES: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(15), Duration::from_secs(60)];
+
+/// A meeting recorded by a phone, once stopped: the rest of its text, then its speakers. It is over then, and goes to
+/// the other devices.
+async fn write_up(inner: &Inner, mid: &str, superseded: &CancellationToken) -> Result<()> {
+    let mut waits = TEXT_RETRIES.iter();
+    while let Err(e) = crate::live::transcribe_rest(inner, mid, superseded).await {
+        if superseded.is_cancelled() {
+            break;
+        }
+        let Some(wait) = waits.next() else { return Err(e) };
+        tracing::warn!("the text of meeting {mid} stopped, and starts again in {} s: {e:#}", wait.as_secs());
+        tokio::select! {
+            () = tokio::time::sleep(*wait) => {}
+            () = superseded.cancelled() => {}
+        }
+    }
+    if superseded.is_cancelled() {
+        return Ok(());
+    }
+    if let Err(e) = crate::live::diarize(inner, mid, superseded).await {
+        tracing::warn!("the speakers of meeting {mid} are not told apart: {e:#}");
+    }
+    if !superseded.is_cancelled() && inner.db.settle_without_summary(mid)? {
+        inner.emit(CoreEvent::MeetingsChanged);
+    }
+    Ok(())
 }
 
 /// After a diarization: queues the automatic summary unless one is already pending or running. It

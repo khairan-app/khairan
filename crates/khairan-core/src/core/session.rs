@@ -108,6 +108,18 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
+    /// Writes the text of a meeting recorded by this phone again, after it failed.
+    pub fn retry_transcription(&self, id: &str) -> Result<()> {
+        self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
+        if !self.inner.db.text_failed(id)? {
+            bail!("la transcription de cette réunion n'a pas échoué");
+        }
+        self.inner.db.enqueue_text(id, self.inner.db.recorded_here(id)?.and_then(|r| r.cut_at_s))?;
+        self.inner.jobs_notify.notify_one();
+        self.inner.emit(crate::events::CoreEvent::MeetingsChanged);
+        Ok(())
+    }
+
     pub fn live_state(&self) -> LiveState {
         let mut s = self.inner.live_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
         s.pending_requests = self.inner.db.count_active_requests().unwrap_or(0);
@@ -158,6 +170,13 @@ impl Core {
         let m = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
         if m.status != "planned" {
             bail!("cette réunion n'est pas une réunion prévue");
+        }
+        if self.inner.recorder.is_some() {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if !self.inner.send_live(LiveCmd::StartPlanned { id: id.into(), reply: tx }) {
+                bail!("la session en direct n'est pas démarrée");
+            }
+            return rx.await.context("session en direct arrêtée")?;
         }
         // L'heure prévue devient maintenant : la réunion est reprise au démarrage.
         self.inner.db.with(|c| c.execute("UPDATE meetings SET started_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()]))?;

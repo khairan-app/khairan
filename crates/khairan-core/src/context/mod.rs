@@ -128,6 +128,30 @@ pub struct MeetingContext {
     /// The meeting's last summary or correlation, when it failed: which, and why.
     #[serde(default)]
     pub failure: Option<JobFailure>,
+    /// The meeting was recorded by this phone: where its text is.
+    #[serde(default)]
+    pub recorded_here: Option<RecordedHere>,
+}
+
+/// A meeting recorded by this phone (`MeetingContext.recorded_here`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RecordedHere {
+    pub text: TextState,
+    /// Why, when it failed.
+    pub error: Option<String>,
+    /// The app was stopped in the middle of the recording: the last second kept.
+    pub cut_at_s: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TextState {
+    /// For another meeting's, or for what writes it to be there.
+    Waiting,
+    /// The text, then the speakers.
+    Writing,
+    Failed,
+    Written,
 }
 
 /// The meeting's last summary or correlation failed (`MeetingContext.failure`).

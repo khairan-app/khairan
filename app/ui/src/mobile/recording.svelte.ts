@@ -1,0 +1,149 @@
+// The meeting this phone records, as the core gives it, followed for the whole app. The core and the system's own code
+// record: a page only shows it and asks, and closing it changes nothing.
+import { api, onEvent } from '../lib/api';
+import { t } from '../lib/i18n.svelte';
+import type { LiveState, Meeting, UpcomingEvent } from '../lib/types';
+import { toast, toastError } from '../lib/ui.svelte';
+import { push } from './nav.svelte';
+import { microphone } from './native';
+
+/** The bars of the wave, four a second. */
+export const BARS = 72;
+const SILENT_DB = -60;
+const LOUD_DB = -12;
+/** A level in dBFS as the height of a bar, 0 to 1. */
+export const barOf = (db: number): number => Math.min(1, Math.max(0, (db - SILENT_DB) / (LOUD_DB - SILENT_DB)));
+
+let state = $state.raw<LiveState | null>(null);
+let bars = $state.raw<number[]>([]);
+let open = $state(false);
+let asking = $state(false);
+const meeting = $derived(state && state.state !== 'idle' ? state.meeting : null);
+
+export const rec = {
+  /** `null` until the core has answered. */
+  get state() {
+    return state;
+  },
+  /** The meeting being recorded, paused or being closed. */
+  get meeting(): Meeting | null {
+    return meeting;
+  },
+  get seconds(): number {
+    return state?.recorded_s ?? 0;
+  },
+  get paused(): boolean {
+    return state?.state === 'paused';
+  },
+  /** « Arrêter » was asked: the last of the sound is being put away. */
+  get closing(): boolean {
+    return state?.state === 'processing';
+  },
+  /** What was heard last, one bar a quarter of a second. */
+  get bars(): readonly number[] {
+    return bars;
+  },
+  /** The page of the recording is shown. */
+  get open(): boolean {
+    return open && !!meeting;
+  },
+  set open(on: boolean) {
+    open = on;
+  },
+  /** Something was asked, and is not done yet. */
+  get asking(): boolean {
+    return asking;
+  },
+};
+
+function follow(s: LiveState): void {
+  if (s.meeting?.id !== state?.meeting?.id) bars = [];
+  else if (s.state === 'listening' && s.recorded_s != null && s.recorded_s !== state?.recorded_s) bars = [...bars, barOf(s.levels.me)].slice(-BARS);
+  state = s;
+}
+
+export function followRecording(): () => void {
+  void api.liveState().then(follow, () => {});
+  const off = onEvent('steno://live', follow);
+  // The page slept: what it was told meanwhile is lost.
+  const shown = () => document.visibilityState === 'visible' && void api.liveState().then(follow, () => {});
+  document.addEventListener('visibilitychange', shown);
+  return () => {
+    off();
+    document.removeEventListener('visibilitychange', shown);
+  };
+}
+
+/** One thing at a time: a second tap on « Arrêter » or « Pause » does nothing. */
+async function ask(what: () => Promise<unknown>): Promise<boolean> {
+  if (asking) return false;
+  asking = true;
+  try {
+    await what();
+    return true;
+  } catch (e) {
+    toastError(e);
+    return false;
+  } finally {
+    asking = false;
+  }
+}
+
+export type ToRecord = {
+  /** Planned in Khairan, or read in the calendar; neither: another meeting. */
+  meeting?: Meeting;
+  event?: UpcomingEvent;
+  title: string;
+  project: number | null;
+  confidential: boolean;
+};
+
+/** `denied`: the user does not let the app use the microphone, and nothing was started. */
+export async function startRecording(o: ToRecord): Promise<'started' | 'denied' | 'failed'> {
+  let answer: 'started' | 'denied' | 'failed' = 'failed';
+  await ask(async () => {
+    if ((await microphone(true)) !== 'granted') {
+      answer = 'denied';
+      return;
+    }
+    // Said before the first second: a meeting is never open, even for a moment, when it was asked not to be.
+    await api.setLiveConfidential(o.confidential);
+    const planned = o.meeting ?? (o.event && (await api.planMeeting(o.title, o.event.start, o.event.id)));
+    if (planned) {
+      if (o.project !== planned.project_id) await api.setMeetingsProject([planned.id], o.project);
+      await api.startPlanned(planned.id, true);
+    } else await api.startMeeting(o.title.trim() || undefined, true, o.project);
+    follow(await api.liveState());
+    open = true;
+    answer = 'started';
+  });
+  return answer;
+}
+
+export const pauseRecording = () => ask(() => api.pauseMeeting());
+
+export async function goOnRecording(): Promise<void> {
+  if ((await microphone(true)) !== 'granted') return toastError(t('Khairan n’a pas accès au micro. Autorisez-le dans les réglages du téléphone.'));
+  await ask(() => api.resumeMeeting());
+}
+
+export async function stopRecording(): Promise<void> {
+  const id = meeting?.id;
+  if (!id || !(await ask(() => api.stopMeeting()))) return;
+  open = false;
+  push({ kind: 'meeting', id });
+}
+
+/** The same meeting goes on, on the user's tap, as long as the core allows it. */
+export async function resumeStopped(id: string): Promise<void> {
+  if ((await microphone(true)) !== 'granted') return toastError(t('Khairan n’a pas accès au micro. Autorisez-le dans les réglages du téléphone.'));
+  const done = await ask(async () => {
+    await api.resumeStoppedMeeting(id);
+    follow(await api.liveState());
+  });
+  if (done) open = true;
+}
+
+export async function markMoment(): Promise<void> {
+  if (await ask(() => api.markMoment(meeting?.id))) toast(t('Moment marqué.'), 'ok');
+}

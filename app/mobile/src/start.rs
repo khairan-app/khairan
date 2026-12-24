@@ -36,6 +36,7 @@ pub(crate) fn run() {
             commands::save_attached_file,
             commands::keep_screen_on,
             commands::local_network,
+            commands::microphone,
             commands::start_scan,
             commands::stop_scan,
             commands::read_code,
@@ -68,18 +69,22 @@ pub(crate) fn run() {
 /// show without it.
 fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     let data = app.path().app_data_dir().context("data folder")?;
-    let cache = app.path().app_cache_dir().context("cache folder")?;
-    paths::use_app_folders(data.clone(), cache);
+    // What the core calls its cache holds the sound of the meetings that have no text yet: in the data, since a system
+    // that lacks space empties the caches of the apps. On Android, in the part of it that can hand a file to another app
+    // (`file_paths.xml`).
+    paths::use_app_folders(data.clone(), data.join(if cfg!(target_os = "android") { "files/work" } else { "work" }));
     paths::ensure_dirs().context("création des dossiers de données")?;
     init_logs();
-    let handle = app.clone();
+    let (handle, folder) = (app.clone(), data.clone());
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = handle.phone().protect_folder(&data.to_string_lossy()).await {
+        if let Err(e) = handle.phone().protect_folder(&folder.to_string_lossy()).await {
             tracing::error!("the data folder keeps the system's own protection: {e}");
         }
     });
     let db = Db::open_on(&paths::db_path(), DeviceKind::Phone).context("ouverture de la base de données")?;
-    let core = Core::new(db, CoreOptions { device: DeviceKind::Phone, ..Default::default() }).context("chargement des réglages")?;
+    let recorder = Some(crate::recording::recorder(app, &data));
+    let core =
+        Core::new(db, CoreOptions { device: DeviceKind::Phone, recorder, ..Default::default() }).context("chargement des réglages")?;
     #[cfg(feature = "demo")]
     crate::demo::fill(&core)?;
     // Before the sync starts.

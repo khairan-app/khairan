@@ -73,6 +73,12 @@ class ChannelArgs {
     lateinit var channel: Channel
 }
 
+@InvokeArg
+class MicrophoneArgs {
+    lateinit var path: String
+    lateinit var channel: Channel
+}
+
 /** Android 17: going to the other devices of the local network is the user's choice. */
 private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
 
@@ -80,11 +86,13 @@ private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
     permissions = [
         Permission(strings = [Manifest.permission.READ_CALENDAR], alias = "calendar"),
         Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork"),
+        Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
     ],
 )
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val paper = Paper(activity)
     private var life: Channel? = null
+    private val microphone = Microphones.make(activity.applicationContext)
 
     /** The page follows the size of the system's text itself (`textScale`): Android would only enlarge a part of it. */
     override fun load(webView: WebView) {
@@ -172,6 +180,34 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         PermissionState.GRANTED -> "granted"
         PermissionState.DENIED -> "denied"
         else -> "unknown"
+    }
+
+    @Command
+    fun microphoneAllowed(invoke: Invoke) {
+        val state = stateOf("microphone")
+        if (invoke.parseArgs(CalendarArgs::class.java).ask && state != "granted") {
+            requestPermissionForAlias("microphone", invoke, "afterMicrophoneAnswer")
+        } else {
+            answer(invoke, state)
+        }
+    }
+
+    @PermissionCallback
+    fun afterMicrophoneAnswer(invoke: Invoke) = answer(invoke, if (stateOf("microphone") == "granted") "granted" else "denied")
+
+    @Command
+    fun openMicrophone(invoke: Invoke) {
+        val args = invoke.parseArgs(MicrophoneArgs::class.java)
+        aside(invoke) {
+            val answer = microphone.open(args.path) { how -> args.channel.send(JSObject().put("lost", how.name)) }
+            invoke.resolve(JSObject().put("state", answer.state).put("message", answer.message))
+        }
+    }
+
+    @Command
+    fun closeMicrophone(invoke: Invoke) = aside(invoke) {
+        microphone.close()
+        invoke.resolve()
     }
 
     /** The size of the system's text, 1 as the phone was sold. */

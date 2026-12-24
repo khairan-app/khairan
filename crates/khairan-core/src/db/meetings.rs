@@ -455,6 +455,7 @@ impl Db {
                 quota: None,
                 in_progress: vec![],
                 failure: None,
+                recorded_here: None,
             })
         })
     }

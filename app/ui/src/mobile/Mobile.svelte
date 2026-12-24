@@ -13,7 +13,9 @@
   import Empty from './components/Empty.svelte';
   import FoldersSheet from './components/FoldersSheet.svelte';
   import Late from './components/Late.svelte';
-  import Later from './components/Later.svelte';
+  import RecordingBar from './components/RecordingBar.svelte';
+  import RecordingCover from './components/RecordingCover.svelte';
+  import RecordSheet from './components/RecordSheet.svelte';
   import MeetingMenu from './components/MeetingMenu.svelte';
   import NoteMenu from './components/NoteMenu.svelte';
   import PageOf from './components/PageOf.svelte';
@@ -33,9 +35,10 @@
   import { wideClock } from './numbers';
   import { pullDown } from './pull';
   import { secretShown } from './secret.svelte';
+  import { followRecording, rec } from './recording.svelte';
   import { sheets } from './sheets.svelte';
   import { startSync, sync, syncNow } from './sync.svelte';
-  import { isAndroid } from './system.svelte';
+  import { isAndroid, screen } from './system.svelte';
   import { welcome } from './welcome.svelte';
 
   startNavigation();
@@ -59,6 +62,7 @@
       );
     void read();
     const stopSync = startSync();
+    const stopRecording = followRecording();
     void refreshCalendar();
     if (isAndroid) void onSystemBack(back);
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
@@ -70,6 +74,7 @@
     return () => {
       for (const off of offs) off();
       stopSync();
+      stopRecording();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('languagechange', relearn);
     };
@@ -81,7 +86,11 @@
     void tellLanguage(i18n.lang).catch(() => {});
   });
 
-  const secret = $derived(secretShown());
+  // The bar of the recording names the meeting on every page.
+  $effect(() => {
+    document.documentElement.classList.toggle('on-air', !!rec.meeting);
+  });
+  const secret = $derived(secretShown() || !!rec.meeting?.confidential);
   $effect(() => {
     void hideInSwitcher(secret).catch(toastError);
   });
@@ -172,7 +181,7 @@
       </div>
     {/if}
   </main>
-  {#if broken === null && top?.page.kind !== 'search' && !isWhole(top?.page) && !first}<div class="bar" inert={covered}><TabBar /></div>{/if}
+  {#if broken === null && top?.page.kind !== 'search' && !isWhole(top?.page) && !first}<div class="bar" inert={covered}>{#if rec.meeting && !screen.keyboard && !screen.writing}<RecordingBar />{/if}<TabBar /></div>{/if}
   <!-- The bar of the note being written, above the keyboard. -->
   <div id="strip"></div>
   <div id="layers"></div>
@@ -184,7 +193,8 @@
 {#if sheets.action}{#key sheets.action.id}<ActionSheet action={sheets.action} />{/key}{/if}
 {#if sheets.tags}<TagsSheet {...sheets.tags} />{/if}
 {#if sheets.folders}<FoldersSheet />{/if}
-{#if sheets.later}<Later />{/if}
+{#if rec.open && rec.meeting}<RecordingCover meeting={rec.meeting} />{/if}
+{#if sheets.record}<RecordSheet {...sheets.record} />{/if}
 <Dialogs />
 
 <style>

@@ -2891,6 +2891,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "khairan-audio-phone"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "jiff 1.0.3",
+ "khairan-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "khairan-audio-windows"
 version = "1.2.0"
 dependencies = [
@@ -2989,10 +3004,13 @@ name = "khairan-mobile"
 version = "1.2.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "base64 0.23.1",
  "jiff 1.0.3",
+ "khairan-audio-phone",
  "khairan-core",
  "khairan-phone",
+ "khairan-protocol",
  "rqrr",
  "serde",
  "serde_json",

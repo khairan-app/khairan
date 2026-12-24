@@ -46,7 +46,7 @@ pub(crate) fn follow(app: &AppHandle, core: &Core) {
     core.device_sync_wake();
     let life = Arc::new(Life::default());
     let handle = app.clone();
-    let changed = move |awake: bool| {
+    let changed = move |awake: bool, which: i64| {
         let turn = life.becomes(awake);
         let (life, app) = (life.clone(), handle.clone());
         tauri::async_runtime::spawn(async move {
@@ -59,7 +59,7 @@ pub(crate) fn follow(app: &AppHandle, core: &Core) {
                 life.falls_asleep(turn, || core.device_sync_sleep(LAST_WORDS), || core.device_sync_wake());
             })
             .await;
-            let _ = app.phone().slept().await;
+            let _ = app.phone().slept(which).await;
         });
     };
     let app = app.clone();

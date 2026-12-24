@@ -1238,6 +1238,7 @@
         "title": null
       },
       "call_ended": false,
+      "interrupted": null,
       "keep_audio": false,
       "last_error": null,
       "levels": {
@@ -1247,8 +1248,10 @@
       "meeting": null,
       "mic_muted": false,
       "pending_requests": 0,
+      "recorded_s": null,
       "sidecar": "stopped",
-      "state": "idle"
+      "state": "idle",
+      "writing": null
     }
   ],
   "EventMap['steno://local-model']": [
@@ -1872,6 +1875,10 @@
         "title": "Point Nova"
       },
       "call_ended": true,
+      "interrupted": {
+        "at_s": 1458.0,
+        "reason": "call"
+      },
       "keep_audio": true,
       "last_error": "micro débranché",
       "levels": {
@@ -1894,8 +1901,14 @@
       },
       "mic_muted": false,
       "pending_requests": 0,
+      "recorded_s": 1458.0,
       "sidecar": "stopped",
-      "state": "idle"
+      "state": "idle",
+      "writing": {
+        "done_s": 600.0,
+        "meeting_id": "m0",
+        "total_s": 2520.0
+      }
     },
     {
       "aside": false,
@@ -1906,6 +1919,7 @@
         "title": null
       },
       "call_ended": false,
+      "interrupted": null,
       "keep_audio": false,
       "last_error": null,
       "levels": {
@@ -1915,8 +1929,10 @@
       "meeting": null,
       "mic_muted": false,
       "pending_requests": 0,
+      "recorded_s": null,
       "sidecar": "stopped",
-      "state": "idle"
+      "state": "idle",
+      "writing": null
     }
   ],
   "LocalDownload": [
@@ -2152,6 +2168,11 @@
         "kind": "report",
         "until": "2026-03-02T09:00:00+01:00"
       },
+      "recorded_here": {
+        "cut_at_s": 1458.0,
+        "error": "transcription interrompue",
+        "text": "failed"
+      },
       "report_at": "2026-03-02T09:00:00+01:00",
       "resumable_until": "2026-11-16T10:30:00Z",
       "series": "s1",
@@ -2168,6 +2189,7 @@
       "inherited_template": null,
       "meeting_id": "m1",
       "quota": null,
+      "recorded_here": null,
       "report_at": null,
       "resumable_until": null,
       "series": null,
@@ -4025,6 +4047,18 @@
       "agent": "Claude Code",
       "kind": "report",
       "until": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "RecordedHere": [
+    {
+      "cut_at_s": 1458.0,
+      "error": "transcription interrompue",
+      "text": "failed"
+    },
+    {
+      "cut_at_s": null,
+      "error": null,
+      "text": "written"
     }
   ],
   "RecordingImport": [

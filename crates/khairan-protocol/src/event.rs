@@ -67,6 +67,42 @@ pub enum SidecarEvent {
     State {
         state: String,
     },
+    /// Recorder inside the app: seconds of sound the recording holds, pauses left out.
+    Recorded {
+        t: f64,
+    },
+    /// Recorder inside the app: something else took the microphone. What was recorded is kept, the
+    /// capture is paused, and only `resume` opens the microphone again.
+    Interrupted {
+        /// One of [`crate::INTERRUPTIONS`].
+        #[serde(default)]
+        reason: String,
+    },
+    /// A sentence of a `transcribe_rest`, in seconds of the recording.
+    RestSegment {
+        #[serde(default)]
+        meeting_id: String,
+        ts: String,
+        t0: f64,
+        t1: f64,
+        text: String,
+        #[serde(default)]
+        private: bool,
+    },
+    /// The second of the recording a `transcribe_rest` stands at, and its last one.
+    RestProgress {
+        #[serde(default)]
+        meeting_id: String,
+        #[serde(default)]
+        done: f64,
+        #[serde(default)]
+        total: f64,
+    },
+    /// The whole recording has its text.
+    RestDone {
+        #[serde(default)]
+        meeting_id: String,
+    },
     WakeTest {
         text: String,
     },

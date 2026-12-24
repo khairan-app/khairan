@@ -408,6 +408,8 @@ export const api = {
   takeStopPrompt: () => call<string | null>('take_stop_prompt'),
   /** Listens to a stopped meeting again, while `MeetingContext.resumable_until` allows it. */
   resumeStoppedMeeting: (id: string) => call<Meeting>('resume_stopped_meeting', { id }),
+  /** Writes the text of a meeting recorded by this phone again, after it failed. */
+  retryTranscription: (id: string) => call<null>('retry_transcription', { id }),
   setAside: (on: boolean) => call<null>('set_aside', { on }),
   setMicMuted: (on: boolean) => call<null>('set_mic_muted', { on }),
   setLiveConfidential: (on: boolean) => call<null>('set_live_confidential', { on }),

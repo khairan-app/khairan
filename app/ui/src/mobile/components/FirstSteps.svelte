@@ -26,7 +26,7 @@
 <h2 class="st">{t('Pour commencer')}</h2>
 <div class="cd">
   <Row icon="notes" label={t('Écrire une première note')} sub={t('Même sans réseau')} onclick={() => writeNote()} />
-  <Row icon="mic" label={t('Enregistrer une réunion')} sub={t('Le texte est écrit par le téléphone')} onclick={() => (sheets.later = 'record')} />
+  <Row icon="mic" label={t('Enregistrer une réunion')} sub={t('Le texte est écrit par le téléphone')} onclick={() => (sheets.record = {})} />
   {#if sync.status && !isLinked(sync.status)}<Row icon="qr" label={t('Relier un ordinateur')} sub={t('Pour retrouver vos notes et vos réunions')} onclick={() => push({ kind: 'link' })} />{/if}
   {#if example.offered}<Row icon="meetings" label={t('Voir une réunion d’exemple')} sub={t('Inventée, à effacer quand vous voulez')} onclick={() => push({ kind: 'example' })} />{/if}
 </div>

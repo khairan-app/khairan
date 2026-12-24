@@ -29,12 +29,14 @@ use serde_json::{Value, json};
 
 /// Whether the meeting that the SQL expression `id` names is not finished, in SQL: it is listened to, its
 /// speakers are being told apart, or its summary is being written. Nothing of it is exchanged until then.
-/// A summary that only waits for its agent's quota, for days maybe, holds nothing back.
+/// A summary that only waits for its agent's quota, for days maybe, holds nothing back. The text of a meeting
+/// recorded by a phone does, even when writing it failed.
 pub(super) fn is_busy_sql(id: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM meetings m WHERE m.id = {id} AND (m.status = 'live' OR (m.status IN ('ended', 'processing') \
          AND EXISTS (SELECT 1 FROM jobs j WHERE j.meeting_id = m.id AND j.type IN ({}) AND (j.status = 'running' OR (j.status = 'pending' \
-         AND CASE WHEN json_valid(j.payload) THEN json_extract(j.payload, '$.quota') END IS NULL))))))",
+         AND CASE WHEN json_valid(j.payload) THEN json_extract(j.payload, '$.quota') END IS NULL) \
+         OR (j.status = 'error' AND CASE WHEN json_valid(j.payload) THEN json_extract(j.payload, '$.text') END))))))",
         kind_list([JobKind::Diarize, JobKind::Report])
     )
 }

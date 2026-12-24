@@ -301,6 +301,10 @@ impl Core {
             kind,
             error: crate::text::truncate(&crate::i18n_messages::localize(self.inner.lang(), &error), 500),
         });
+        c.recorded_here = self.inner.db.recorded_here(id)?.map(|mut r| {
+            r.error = r.error.map(|e| crate::text::truncate(&crate::i18n_messages::localize(self.inner.lang(), &e), 500));
+            r
+        });
         // Waiting for the quota is no delay left to add context.
         c.report_at =
             if c.quota.as_ref().is_some_and(|q| q.kind == JobKind::Report) { None } else { crate::report::report_at(&self.inner, &m)? };
@@ -573,11 +577,16 @@ impl super::Inner {
     /// Adds a note, placed on the transcript's timeline when `meeting_id` is the meeting being
     /// listened to (private when an aside is on), and tells the windows.
     pub(crate) fn add_live_note(&self, meeting_id: &str, text: &str, source: &str, kind: &str) -> Result<Note> {
-        let (live, aside) = {
+        let (live, aside, recorded) = {
             let st = self.live_state.lock().unwrap_or_else(|e| e.into_inner());
-            (st.meeting.as_ref().is_some_and(|m| m.id == meeting_id) && st.state != "idle", st.aside)
+            (st.meeting.as_ref().is_some_and(|m| m.id == meeting_id) && st.state != "idle", st.aside, st.recorded_s)
         };
-        let at_s = if live { self.db.timeline_at(meeting_id, jiff::Timestamp::now())? } else { None };
+        // The recording's own time, when it is known: the clock goes on during a pause, and may be changed.
+        let at_s = match recorded {
+            _ if !live => None,
+            Some(at) => Some(at),
+            None => self.db.timeline_at(meeting_id, jiff::Timestamp::now())?,
+        };
         if kind == NOTE_MARK && at_s.is_none() {
             bail!("aucune réunion en cours pour cette note");
         }

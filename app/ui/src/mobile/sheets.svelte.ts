@@ -1,5 +1,5 @@
-// The sheets any screen can open (a note's menu, an action…). `Frame.svelte` draws them, one of each at most.
-import type { Action, Meeting, MemoSummary } from '../lib/types';
+// The sheets any screen can open (a note's menu, an action…). `Mobile.svelte` draws them, one of each at most.
+import type { Action, Meeting, MemoSummary, UpcomingEvent } from '../lib/types';
 
 /** What a note's menu needs of it: a line of a list has it, and the open note too. */
 export type NoteOfMenu = Pick<MemoSummary, 'id' | 'title' | 'first_line' | 'created_at' | 'project_id' | 'folder_id' | 'confidential' | 'tags' | 'pinned_at'>;
@@ -11,9 +11,9 @@ export const sheets = $state<{
   action: Action | null;
   tags: { of: 'note' | 'meeting'; id: string; tags: string[] } | null;
   folders: boolean;
-  /** « Later »: what the next versions of the app will do from here. */
-  later: 'record' | null;
-}>({ note: null, meeting: null, action: null, tags: null, folders: false, later: null });
+  /** A meeting to record: a planned one, one of the calendar, or `{}`: the one of this hour, or another. */
+  record: { meeting?: Meeting; event?: UpcomingEvent } | null;
+}>({ note: null, meeting: null, action: null, tags: null, folders: false, record: null });
 
 /** A note open on a page: its text may be ahead of the core's. */
 export type OpenNote = {

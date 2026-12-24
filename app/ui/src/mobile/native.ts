@@ -87,6 +87,10 @@ export const readCode = (width: number, pixels: string) => call<string | null>('
 /** Whether the app may reach a computer of the same network. `ask`: on the user's tap only. `unknown`: an iPhone does not say. */
 export const localNetwork = (ask: boolean) => (isTauri ? call<Allowed>('local_network', { ask }) : Promise.resolve<Allowed>('granted'));
 
+/** Whether the app may use the microphone. `ask`: on the user's tap only, the system asks once. In a browser: `?mic=denied`. */
+export const microphone = (ask: boolean) =>
+  isTauri ? call<Allowed>('microphone', { ask }) : Promise.resolve<Allowed>(new URLSearchParams(location.search).get('mic') === 'denied' ? 'denied' : 'granted');
+
 /** The screen does not turn off by itself. In a browser: only noted, for the tests. */
 export async function keepScreenOn(on: boolean): Promise<void> {
   if (isTauri) await call('keep_screen_on', { on });

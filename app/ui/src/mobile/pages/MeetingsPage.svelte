@@ -109,7 +109,7 @@
     <Empty icon="meetings" title={t('Aucune réunion ne correspond.')}><button type="button" class="bt" onclick={all}>{t('Toutes les réunions')}</button></Empty>
   {:else if !soon.length}
     <Empty icon="meetings" title={t('Aucune réunion pour l’instant.')} text={t('Celles que vous enregistrez ici, ou sur un ordinateur relié, arrivent dans cette liste.')}>
-      <button type="button" class="bt pri" onclick={() => (sheets.later = 'record')}><Ico name="mic" size={19} stroke={1.8} />{t('Enregistrer une réunion')}</button>
+      <button type="button" class="bt pri" onclick={() => (sheets.record = {})}><Ico name="mic" size={19} stroke={1.8} />{t('Enregistrer une réunion')}</button>
     </Empty>
   {/if}
 {:else}

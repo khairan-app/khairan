@@ -66,6 +66,14 @@ struct State {
     state: Allowed,
 }
 
+/// What opening the microphone gave: `open`, `denied`, what else has it (`call`, `app`, `microphone`), or `failed`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct MicrophoneAnswer {
+    pub state: String,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 /// Tells `then` what the native side sends, for as long as the app runs.
 fn channel<T: serde::de::DeserializeOwned>(then: impl Fn(T) + Send + Sync + 'static) -> Channel<serde_json::Value> {
     Channel::new(move |sent| {
@@ -185,18 +193,20 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// Tells `then`, whatever the page does, that the app leaves the screen (`false`) or is back (`true`). The system
-    /// leaves it a few seconds to say its last words, until [`Phone::slept`].
-    pub async fn watch_life(&self, then: impl Fn(bool) + Send + Sync + 'static) -> Result<(), Unavailable> {
+    /// leaves it a few seconds to say its last words, until [`Phone::slept`] is given the number that came with it.
+    pub async fn watch_life(&self, then: impl Fn(bool, i64) + Send + Sync + 'static) -> Result<(), Unavailable> {
         #[derive(Deserialize)]
         struct Life {
             awake: bool,
+            #[serde(default)]
+            which: i64,
         }
-        self.tell("watchLife", serde_json::json!({ "channel": channel(move |life: Life| then(life.awake)) })).await
+        self.tell("watchLife", serde_json::json!({ "channel": channel(move |life: Life| then(life.awake, life.which)) })).await
     }
 
     /// Nothing is left to do before the system freezes the app.
-    pub async fn slept(&self) -> Result<(), Unavailable> {
-        self.tell("slept", serde_json::json!({})).await
+    pub async fn slept(&self, which: i64) -> Result<(), Unavailable> {
+        self.tell("slept", serde_json::json!({ "which": which })).await
     }
 
     /// The screen does not go dark by itself meanwhile.
@@ -223,6 +233,31 @@ impl<R: Runtime> Phone<R> {
 
     pub async fn stop_scan(&self) -> Result<(), Unavailable> {
         self.tell("stopScan", serde_json::json!({})).await
+    }
+
+    /// Whether the app may use the microphone. `ask`: shows the system's question when it was never asked.
+    pub async fn microphone(&self, ask: bool) -> Result<Allowed, Unavailable> {
+        self.ask::<State>("microphoneAllowed", serde_json::json!({ "ask": ask })).await.map(|s| s.state)
+    }
+
+    /// Opens the microphone, which adds what it hears at the end of `file` until it is closed or taken away: `lost` is
+    /// then told by what (`call`, `app`, `microphone`).
+    pub async fn open_microphone(
+        &self,
+        file: &std::path::Path,
+        lost: impl Fn(String) + Send + Sync + 'static,
+    ) -> Result<MicrophoneAnswer, Unavailable> {
+        #[derive(Deserialize)]
+        struct Lost {
+            lost: String,
+        }
+        let payload = serde_json::json!({ "path": file.to_string_lossy(), "channel": channel(move |l: Lost| lost(l.lost)) });
+        self.ask("openMicrophone", payload).await
+    }
+
+    /// Closes it. All it heard is on the disk once this returns.
+    pub async fn close_microphone(&self) -> Result<(), Unavailable> {
+        self.tell("closeMicrophone", serde_json::json!({})).await
     }
 
     /// Opens a web or mail address outside the app.

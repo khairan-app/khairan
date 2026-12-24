@@ -63,6 +63,23 @@ pub const ALLOWED: &[&str] = &[
     "permanently_delete_meeting",
     "empty_meeting_trash",
     "upcoming",
+    // A meeting recorded by this phone
+    "live_state",
+    "start_meeting",
+    "start_planned",
+    "stop_meeting",
+    "pause_meeting",
+    "resume_meeting",
+    "resume_stopped_meeting",
+    "retry_transcription",
+    "set_aside",
+    "set_live_confidential",
+    "add_note",
+    "update_note",
+    "delete_note",
+    "restore_note",
+    "mark_moment",
+    "set_keep_audio",
     // Actions, decisions, search, projects
     "list_actions",
     "set_action_status",
@@ -228,6 +245,12 @@ pub async fn local_network<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<A
     app.phone().local_network(ask).await.map_err(|e| e.to_string().into())
 }
 
+/// Whether the app may use the microphone ([`khairan_phone::Phone::microphone`]).
+#[tauri::command]
+pub async fn microphone<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<Allowed, CallError> {
+    app.phone().microphone(ask).await.map_err(|e| e.to_string().into())
+}
+
 /// Sent to the page for each QR code the camera of an iPhone sees.
 const CODE_SEEN: &str = "phone://code";
 
@@ -320,7 +343,6 @@ mod tests {
             "test_agent",
             "list_connectors",
             "add_repo",
-            "start_meeting",
             "start_dictation",
             "list_audio_devices",
             "download_local_model",

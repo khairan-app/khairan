@@ -18,6 +18,10 @@ demo = ["dep:jiff", "dep:zip"]
 # The same with 5,000 notes, a note of a megabyte and three hours of talk, to measure the app.
 demo-large = ["demo"]
 
+# A made-up sound and its text instead of the microphone and of what writes the text, for simulators and emulators.
+# Refused outside debug builds (`khairan-audio-phone`).
+made-up = ["khairan-audio-phone/made-up"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -39,9 +43,15 @@ jiff = { workspace = true, optional = true }
 zip = { version = "9", default-features = false, optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+async-trait = { workspace = true }
+khairan-audio-phone = { workspace = true }
+khairan-protocol = { workspace = true }
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+async-trait = { workspace = true }
+khairan-audio-phone = { workspace = true }
+khairan-protocol = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 

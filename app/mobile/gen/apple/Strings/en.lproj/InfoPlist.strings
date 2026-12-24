@@ -1,4 +1,4 @@
 "NSCalendarsFullAccessUsageDescription" = "Khairan shows your meetings of the day. It never writes in your calendar.";
 "NSCameraUsageDescription" = "Khairan adds the photo you take to your note, and reads the code your computer shows to link the two.";
 "NSLocalNetworkUsageDescription" = "Khairan reaches your computer to keep your notes and meetings the same on both.";
-"NSMicrophoneUsageDescription" = "The sound of the video you add to a note.";
+"NSMicrophoneUsageDescription" = "Khairan records a meeting when you ask it to, and its sound stays on this phone. The microphone is also for the video you add to a note.";

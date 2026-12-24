@@ -1,5 +1,6 @@
 // What the app asks of iOS. Each matter has its file; this one only receives the calls.
 
+import AVFoundation
 import SwiftRs
 import Tauri
 import UIKit
@@ -44,6 +45,18 @@ struct ChannelArgs: Decodable {
   let channel: Channel
 }
 
+struct MicrophoneArgs: Decodable {
+  let path: String
+  let channel: Channel
+}
+
+struct SleptArgs: Decodable {
+  let which: Int
+}
+struct AskArgs: Decodable {
+  let ask: Bool
+}
+
 struct StateAnswer: Encodable {
   let state: String
 }
@@ -51,6 +64,7 @@ struct StateAnswer: Encodable {
 class PhonePlugin: Plugin {
   private let viewer = FileViewer()
   private let pdf = PdfMaker()
+  private let microphone = Microphone()
   private var cover: Cover?
   private var life: Life?
   private var camera: CodeCamera?
@@ -109,14 +123,15 @@ class PhonePlugin: Plugin {
   @objc public func watchLife(_ invoke: Invoke) throws {
     let channel = try invoke.parseArgs(ChannelArgs.self).channel
     DispatchQueue.main.async {
-      self.life?.changed = { awake in channel.send(["awake": awake] as JsonObject) }
+      self.life?.changed = { awake, which in channel.send(["awake": awake, "which": which] as JsonObject) }
       invoke.resolve()
     }
   }
 
-  @objc public func slept(_ invoke: Invoke) {
+  @objc public func slept(_ invoke: Invoke) throws {
+    let which = try invoke.parseArgs(SleptArgs.self).which
     DispatchQueue.main.async {
-      self.life?.slept()
+      self.life?.slept(which)
       invoke.resolve()
     }
   }
@@ -131,6 +146,28 @@ class PhonePlugin: Plugin {
 
   /// iOS asks at the first connection, and tells nobody the answer.
   @objc public func localNetwork(_ invoke: Invoke) { invoke.resolve(StateAnswer(state: "unknown")) }
+
+  @objc public func microphoneAllowed(_ invoke: Invoke) throws {
+    let ask = try invoke.parseArgs(AskArgs.self).ask
+    Task {
+      if ask, AVAudioApplication.shared.recordPermission == .undetermined { _ = await AVAudioApplication.requestRecordPermission() }
+      let state = switch AVAudioApplication.shared.recordPermission {
+      case .granted: "granted"
+      case .undetermined: "unknown"
+      default: "denied"
+      }
+      invoke.resolve(StateAnswer(state: state))
+    }
+  }
+
+  @objc public func openMicrophone(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(MicrophoneArgs.self)
+    microphone.open(args.path, lost: { how in args.channel.send(["lost": how.rawValue] as JsonObject) }) { invoke.resolve($0.fields) }
+  }
+
+  @objc public func closeMicrophone(_ invoke: Invoke) {
+    microphone.close { invoke.resolve() }
+  }
 
   @objc public func startScan(_ invoke: Invoke) throws {
     let channel = try invoke.parseArgs(ChannelArgs.self).channel

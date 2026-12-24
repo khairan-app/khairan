@@ -22,12 +22,14 @@
   --safe-t: max(env(safe-area-inset-top), var(--sim-t, 0px));
   --safe-b: max(env(safe-area-inset-bottom), var(--sim-b, 0px));
   --tabs-h: 50px;
-  /* Kept above the tabs for « a recording goes on » (`Frame.svelte`); 0 while there is none. */
+  /* Kept above the tabs for « a recording goes on » (`RecordingBar.svelte`); 0 while there is none. */
   --above-tabs: 0px;
   --bar: color-mix(in srgb, var(--surface) 97%, transparent);
   --sheet-shade: rgba(10, 24, 18, 0.34);
   --glide: cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* « A recording goes on ». */
+:root[data-app='phone'].on-air { --above-tabs: 69px; }
 :root[data-app='phone'].wide-clock { --hours: 6.5rem; }
 :root[data-app='phone'].android {
   --touch: 48px;

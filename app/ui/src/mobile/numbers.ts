@@ -27,5 +27,11 @@ export function time(iso: string | null | undefined): string {
   return clock && Number.isFinite(d.getTime()) ? clock.format(d) : sharedTime(iso);
 }
 
+/** A second of a recording: « 08:12 », « 1:02:03 ». */
+export function second(s: number): string {
+  const [h, m, r] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s) % 60].map((n) => String(n).padStart(2, '0'));
+  return h === '00' ? `${m}:${r}` : `${Number(h)}:${m}:${r}`;
+}
+
 /** Longer than « 09:30 »: the column of the hours is wider (`mobile.css`). */
 export const wideClock = (): boolean => time(new Date(2026, 0, 1, 12, 45).toISOString()).length > 5;

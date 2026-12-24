@@ -9,6 +9,7 @@
   import { meetingTitle } from '../meetingActions';
   import { push } from '../nav.svelte';
   import { time } from '../numbers';
+  import { rec } from '../recording.svelte';
   import { sheets } from '../sheets.svelte';
   import Ico from './Ico.svelte';
 
@@ -33,7 +34,7 @@
     <div class="main">{@render what()}</div>
   {/if}
   {#if !call && !allDay}
-    <button type="button" class="go tap" aria-label={t('Enregistrer « {title} »', { title })} onclick={() => (sheets.later = 'record')}><Ico name="mic" size={23} /></button>
+    <button type="button" class="go tap" aria-label={t('Enregistrer « {title} »', { title })} disabled={!!rec.meeting} onclick={() => (sheets.record = { meeting, event })}><Ico name="mic" size={23} /></button>
   {/if}
 </div>
 

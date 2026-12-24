@@ -11,6 +11,9 @@ mod dictation;
 mod dictation_tests;
 mod events;
 mod post_meeting;
+mod recorder;
+#[cfg(test)]
+mod recorder_tests;
 mod recording;
 #[cfg(test)]
 mod resume_tests;
@@ -20,7 +23,9 @@ mod stop_tests;
 #[cfg(test)]
 mod tests;
 
+pub use crate::sidecar::{InAppRecorder, RecorderChannels};
 pub(crate) use post_meeting::{diarize, retranscribe};
+pub(crate) use recorder::transcribe_rest;
 pub(crate) use recording::{open_samples, recorded_from as recording_starts_at};
 
 use crate::core::{Inner, create_request};
@@ -51,6 +56,12 @@ pub(crate) enum LiveCmd {
         in_person: bool,
         /// Project of the new meeting (or of the planned meeting picked up).
         project_id: Option<i64>,
+        reply: oneshot::Sender<Result<Meeting>>,
+    },
+    /// Recorder inside the app: records the planned meeting `id`, and no other. There, `Start` never takes up a planned one:
+    /// the screen names the meeting it records.
+    StartPlanned {
+        id: String,
         reply: oneshot::Sender<Result<Meeting>>,
     },
     /// The user asked to listen to the last stopped meeting again.
@@ -120,6 +131,11 @@ pub(crate) enum LiveCmd {
         items: Vec<RetranscribeItem>,
         reply: oneshot::Sender<Result<Vec<RetranscribedItem>>>,
     },
+    /// The text a stopped meeting still lacks (the recorder inside the app).
+    TranscribeRest {
+        meeting_id: String,
+        reply: oneshot::Sender<Result<()>>,
+    },
     /// Redemande l'état des permissions au sidecar.
     RefreshPermissions,
     /// Déclenche l'invite système d'un droit.
@@ -144,6 +160,9 @@ const ASIDE_GRACE: Duration = Duration::from_millis(2500);
 /// channel's copy of a loudspeaker echo arrives within it and takes the echo out of the request
 /// (issue #228), the same guard as for a spoken stop command.
 const ASIDE_ECHO_GUARD: Duration = crate::wake::assembler::STOP_FLUSH_AFTER;
+
+/// Everyone heard by the only microphone of an in-person meeting, until the speakers are told apart.
+const ROOM_SPEAKER: &str = "Salle";
 
 /// A transcribed sentence received from the sidecar (`SidecarEvent::Segment`).
 struct IncomingSegment<'a> {
@@ -187,6 +206,7 @@ struct Session {
     wake_waiters: Vec<oneshot::Sender<Result<String>>>,
     diarize_waiters: HashMap<String, oneshot::Sender<Result<Vec<Turn>>>>,
     retranscribe_waiters: HashMap<String, oneshot::Sender<Result<Vec<RetranscribedItem>>>>,
+    rest_waiters: HashMap<String, oneshot::Sender<Result<()>>>,
     calendar: calendar::CalendarRequests,
     restart_at: Option<Instant>,
     backoff: Duration,
@@ -278,6 +298,7 @@ impl Session {
             wake_waiters: vec![],
             diarize_waiters: HashMap::new(),
             retranscribe_waiters: HashMap::new(),
+            rest_waiters: HashMap::new(),
             calendar: Default::default(),
             restart_at: None,
             backoff: Duration::from_secs(2),

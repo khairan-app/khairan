@@ -43,6 +43,7 @@
     const offs = [
       onEvent('steno://meetings', () => void load()),
       onEvent('steno://report', () => void load()),
+      onEvent('steno://notes', (e) => void (e.meeting_id === id && load())),
       onActions((action, how) => {
         if (detail && how !== 'changed') detail = { ...detail, actions: detail.actions.map((a) => (a.id === action ? { ...a, status: how } : a)) };
         else void load();

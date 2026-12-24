@@ -115,6 +115,8 @@ pub struct CoreOptions {
     pub hook_exe: Option<PathBuf>,
     /// Sidecar audio à lancer (absent : pas de capture, demandes texte uniquement).
     pub sidecar: Option<SidecarSpec>,
+    /// The recorder inside the app, on a system where it starts no program: used instead of `sidecar`.
+    pub recorder: Option<crate::live::InAppRecorder>,
     /// What the core runs on: a phone does less ([`DeviceKind`]).
     pub device: DeviceKind,
 }
@@ -188,6 +190,9 @@ pub(crate) struct Inner {
     /// Dernière liste de périphériques reçue du sidecar.
     pub audio_devices: Mutex<crate::sidecar::AudioDevices>,
     pub sidecar_spec: Option<SidecarSpec>,
+    pub(crate) recorder: Option<crate::live::InAppRecorder>,
+    /// The recorder said it is ready to write the text of a recording.
+    pub(crate) writes_text: AtomicBool,
     pub shutdown: CancellationToken,
     /// Cancelled by `Core::shutdown_and_wait` when jobs are still running at its deadline: their
     /// tasks drop what they were doing, so an agent run kills its process group instead of
@@ -577,8 +582,8 @@ impl Core {
         }
         let settings = Settings::load(&db)?;
         let settings_rev = db.get_runtime(SETTINGS_REV)?.map(|(v, _)| v);
-        if !opts.device.runs_jobs() {
-            db.close_job_queue()?;
+        if let Some(kinds) = opts.device.only_jobs() {
+            db.close_job_queue(kinds)?;
         }
         if opts.device == DeviceKind::Phone {
             device_sync.waits_for_the_app();
@@ -619,6 +624,8 @@ impl Core {
                 live: Mutex::new(None),
                 audio_devices: Mutex::new(Default::default()),
                 sidecar_spec: opts.sidecar,
+                recorder: opts.recorder,
+                writes_text: AtomicBool::new(false),
                 shutdown: CancellationToken::new(),
                 stop_jobs: CancellationToken::new(),
                 tasks: TaskTracker::new(),
@@ -669,9 +676,7 @@ impl Core {
         } else {
             tracing::info!("another Khairan process owns the heartbeat and runs the job queue; this one waits until it stops");
         }
-        if self.inner.device.runs_jobs() {
-            crate::jobs::spawn_runner(self.inner.clone(), owner);
-        }
+        crate::jobs::spawn_runner(self.inner.clone(), owner);
         // Before the heartbeat task, which tells the session when to close a meeting left live.
         let handle = crate::live::spawn(self.inner.clone(), !other_alive);
         *self.inner.live.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);

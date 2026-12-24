@@ -137,6 +137,11 @@ fn finalize_header(path: &Path) -> std::io::Result<Finalized> {
 
 /// Whether `path` is one of our recordings whose header declares at least one sample, so a
 /// standard WAV reader gets audio from it. A missing file is not reported; any other failure is.
+/// How long the recording is; `None` when nothing in it can be read.
+pub(super) fn seconds(path: &Path) -> Option<f64> {
+    open_samples(path).map(|(_, samples)| f64::from(samples) / 16_000.0).filter(|s| *s > 0.0)
+}
+
 pub(super) fn has_readable_wav(path: &Path) -> bool {
     let mut file = match open_recording(path, false) {
         Ok(file) => file,
@@ -166,6 +171,12 @@ pub(crate) fn open_samples(path: &Path) -> Option<(File, u32)> {
     let (_, declared) = data_sizes(&mut file).ok().flatten()?;
     file.seek(SeekFrom::Start(44)).ok()?;
     Some((file, declared / 2))
+}
+
+/// When sound was last added to the recording in `dir`.
+pub(super) fn last_written(dir: &Path) -> Option<String> {
+    let at = std::fs::metadata(dir.join("me.wav")).ok()?.modified().ok()?;
+    Some(khairan_protocol::iso8601(&jiff::Timestamp::try_from(at).ok()?.to_zoned_datetime(jiff::tz::TimeZone::system())))
 }
 
 /// File of a meeting's audio folder saying from which second the recording holds real sound: what

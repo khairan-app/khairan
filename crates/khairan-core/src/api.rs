@@ -19,6 +19,7 @@ pub const COMMANDS: &[&str] = &[
     "dismiss_call_end_notice",
     "take_stop_prompt",
     "resume_stopped_meeting",
+    "retry_transcription",
     "set_aside",
     "set_live_confidential",
     "dictation_state",
@@ -508,6 +509,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "stop_meeting" => ok(core.stop_meeting().await.map_err(e)?),
         "dismiss_call_end_notice" => ok(core.dismiss_call_end_notice().await.map_err(e)?),
         "take_stop_prompt" => ok(core.take_stop_prompt().map_err(e)?),
+        "retry_transcription" => ok(core.retry_transcription(&a.s("id")?).map_err(e)?),
         "resume_stopped_meeting" => ok(core.resume_stopped_meeting(&a.s("id")?).await.map_err(e)?),
         "set_aside" => {
             core.set_aside(a.get("on")?);

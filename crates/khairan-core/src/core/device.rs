@@ -2,6 +2,7 @@
 //! it: everything it does not do is said here, and nowhere else.
 
 use crate::i18n_messages::{localize, localize_on_a_phone};
+use crate::model::JobKind;
 use anyhow::{Result, bail};
 
 /// The kind of device the app embeds the core on.
@@ -10,8 +11,8 @@ pub enum DeviceKind {
     /// Does everything.
     #[default]
     Computer,
-    /// Starts no agent and no program, queues no job, checks no update (its store does) and
-    /// follows no folder of notes.
+    /// Starts no agent and no program, queues no job but the text and the speakers of the meetings it
+    /// records, checks no update (its store does) and follows no folder of notes.
     Phone,
 }
 
@@ -19,9 +20,17 @@ pub enum DeviceKind {
 const NOT_ON_A_PHONE: &str = "indisponible sur un téléphone";
 
 impl DeviceKind {
-    /// Jobs (agent runs, transcription after a meeting, exports) are queued and run.
-    pub(crate) const fn runs_jobs(self) -> bool {
+    /// Agents write summaries and answer questions.
+    pub(crate) const fn has_agents(self) -> bool {
         matches!(self, DeviceKind::Computer)
+    }
+
+    /// The only jobs that enter the queue here; `None`: all of them.
+    pub(crate) const fn only_jobs(self) -> Option<&'static [JobKind]> {
+        match self {
+            DeviceKind::Computer => None,
+            DeviceKind::Phone => Some(&[JobKind::Diarize]),
+        }
     }
 
     pub(crate) const fn checks_updates(self) -> bool {
@@ -55,7 +64,7 @@ impl DeviceKind {
     }
 
     pub(crate) fn require_agents(self) -> Result<()> {
-        if self.runs_jobs() { Ok(()) } else { bail!(NOT_ON_A_PHONE) }
+        if self.has_agents() { Ok(()) } else { bail!(NOT_ON_A_PHONE) }
     }
 
     pub(crate) fn require_updates(self) -> Result<()> {
@@ -83,13 +92,14 @@ mod tests {
     }
 
     #[test]
-    fn nothing_enters_the_queue_of_a_phone() {
-        for (device, queued) in [(DeviceKind::Computer, 3), (DeviceKind::Phone, 0)] {
+    fn only_the_text_of_a_recording_enters_the_queue_of_a_phone() {
+        for (device, queued) in [(DeviceKind::Computer, 4), (DeviceKind::Phone, 1)] {
             let core = core_on(device);
             let memo = core.create_memo(crate::core::MemoInput { body: Some("Plan".into()), ..Default::default() }).unwrap();
             core.db().enqueue_job(JobKind::Export, None, &serde_json::json!({})).unwrap();
             core.db().enqueue_memo_job(JobKind::RewriteMemo, memo.id, &serde_json::json!({})).unwrap();
             core.db().enqueue_job_at(JobKind::Report, None, &serde_json::json!({}), None).unwrap();
+            core.db().enqueue_job(JobKind::Diarize, None, &serde_json::json!({})).unwrap();
             assert_eq!(jobs(&core), queued, "{device:?}");
         }
     }

@@ -52,7 +52,7 @@ impl LocalOnly {
 
 impl Inner {
     pub(crate) fn agent_capabilities(&self) -> AgentCapabilities {
-        if !self.device.runs_jobs() {
+        if !self.device.has_agents() {
             return AgentCapabilities {
                 local_only: false,
                 agent_features: false,

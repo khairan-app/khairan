@@ -595,6 +595,7 @@ pub fn run() {
             commands::dismiss_call_end_notice,
             commands::take_stop_prompt,
             commands::resume_stopped_meeting,
+            commands::retry_transcription,
             commands::set_aside,
             commands::set_live_confidential,
             commands::dictation_state,

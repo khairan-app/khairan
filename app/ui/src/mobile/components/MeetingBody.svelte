@@ -12,8 +12,12 @@
   import { dayName } from '../days';
   import { meetingTitle, reportText } from '../meetingActions';
   import { count, time } from '../numbers';
+  import { rec } from '../recording.svelte';
+  import { isRoom } from '../toRecord';
   import ActionLine from './ActionLine.svelte';
   import Ico from './Ico.svelte';
+  import MeetingNotes from './MeetingNotes.svelte';
+  import MeetingSteps from './MeetingSteps.svelte';
   import Transcript from './Transcript.svelte';
 
   let {
@@ -47,8 +51,13 @@
     return detail.decisions.map((d) => ({ text: d.text, source: d.source }));
   });
   const done = $derived(detail.actions.filter((a) => a.status === 'done').length);
-  const notes = $derived(notesMarkdown(detail.notes, '', t('Moment marqué')).replace(/^\s*##\s*\n/, '').trim());
   const planned = $derived(m.status === 'planned');
+  /** Taken on a computer, the notes may be a text, with its titles and lists. */
+  const oneByOne = $derived(!planned && detail.notes.every((n) => !/^\s*(#|>|[-*+] |\d+[.)] |\|)|\n/.test(n.text)));
+  const notes = $derived(oneByOne ? '' : notesMarkdown(detail.notes, '', t('Moment marqué')).replace(/^\s*##\s*\n/, '').trim());
+  const live = $derived(m.status === 'live');
+  /** Recorded around this phone, and not summarised: where it is. */
+  const steps = $derived(!example && !planned && !live && isRoom(m) && !reportText(detail));
 
   // svelte-ignore state_referenced_locally (as the page opens)
   let transcript = $state<number[] | null>(openAt === undefined ? null : [openAt]);
@@ -77,11 +86,21 @@
   {#each detail.tags ?? [] as tag (tag)}<span><Ico name="tag" size={16} />{tag}</span>{/each}
 </div>
 
-{#if !planned}
+{#if live}
+  <button type="button" class="bt pri wide" onclick={() => (rec.open = true)}><Ico name="mic" size={19} stroke={1.8} />{t('Voir l’enregistrement en cours')}</button>
+{:else if steps}
+  <MeetingSteps meeting={m} onread={() => (transcript = [])} />
+{:else if !planned}
   <button type="button" class="bt wide" data-transcript onclick={() => (transcript = [])}><Ico name="wave" size={19} stroke={1.8} />{t('Transcription')}</button>
 {/if}
 {#if shown(parts.brief)}
   <section class="brief"><h2><Ico name="ask" size={16} stroke={1.8} />{t('En bref')}</h2><Markdown source={parts.brief!.body} /></section>
+{:else if steps || live}
+  {#if m.confidential}
+    <div class="inf"><Ico name="shield" size={19} /><p><b>{t('Cette réunion reste sur ce téléphone.')}</b> {t('Ni le son, ni le texte, ni vos notes ne partent. Aucune IA ne la lit : elle n’a pas de compte rendu.')}</p></div>
+  {:else if m.status !== 'done'}
+    <div class="inf"><Ico name="shield" size={19} /><p>{t('Le son ne quitte jamais ce téléphone. Il est effacé après la transcription, sauf si vous choisissez de le conserver.')}</p></div>
+  {/if}
 {:else if !planned && !reportText(detail)}
   <div class="inf"><Ico name="info" size={19} /><div>{t('Pas encore de compte rendu. Il est rédigé par l’agent IA de votre ordinateur.')}</div></div>
 {:else if planned}
@@ -111,7 +130,9 @@
   </section>
 {/if}
 {#if parts.rest}<div class="doc rest"><Markdown source={parts.rest} /></div>{/if}
-{#if notes}
+{#if detail.notes.length && oneByOne}
+  <section class="cd sec">{@render card(t('Mes notes'), 'pencil', count(detail.notes.length))}<MeetingNotes meeting={m.id} notes={detail.notes} fixed={example} /></section>
+{:else if notes}
   <section class="cd sec">{@render card(t('Mes notes'), 'notes', null)}<div class="doc"><Markdown source={notes} /></div></section>
 {/if}
 
@@ -141,5 +162,6 @@
   .doc :global(.md) { font-size: 1.6rem; line-height: 1.5; }
   .doc :global(h3) { font-size: 1.6rem; }
   .doc :global(table) { display: block; overflow-x: auto; font-size: 1.45rem; }
+  .inf b { font-weight: 600; }
   .rest { padding: 6px var(--side) 0; }
 </style>

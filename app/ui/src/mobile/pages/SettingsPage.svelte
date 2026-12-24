@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The settings of the phone. Those of the recording are shown at their place; the recording itself comes later.
+  // The settings of the phone.
   import { onMount } from 'svelte';
   import { version } from '../../../package.json';
   import { api, onEvent } from '../../lib/api';
@@ -10,10 +10,10 @@
   import Ico from '../components/Ico.svelte';
   import NavBar from '../components/NavBar.svelte';
   import Row from '../components/Row.svelte';
-  import { openAppSettings } from '../native';
+  import TranscriptionPart from '../components/TranscriptionPart.svelte';
+  import { microphone, openAppSettings, type Allowed } from '../native';
   import { push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
-  import { sheets } from '../sheets.svelte';
   import { sync } from '../sync.svelte';
   import { settingsLine } from '../syncWords';
   import { isAndroid } from '../system.svelte';
@@ -58,6 +58,15 @@
   }
   const CALENDAR = $derived({ granted: t('Visible'), denied: t('Refusé'), unknown: t('Masqué') });
   const themeName = $derived(COLOR_THEMES.find((x) => x.id === colours)?.label ?? '');
+  const MICROPHONE = $derived<Record<Allowed, string>>({ granted: t('Autorisé'), denied: t('Refusé'), unknown: t('À autoriser'), none: t('Aucun') });
+  let heard = $state<Allowed>('unknown');
+  const hear = async (ask = true) => void (heard = await microphone(ask).catch(() => heard));
+  onMount(() => {
+    const again = () => document.visibilityState === 'visible' && void hear(false);
+    again();
+    document.addEventListener('visibilitychange', again);
+    return () => document.removeEventListener('visibilitychange', again);
+  });
   const open = (p: SettingsPart) => push({ kind: 'settings', part: p });
 </script>
 
@@ -85,6 +94,12 @@
     <p>{t('Ce que vous partagez ou copiez, vers l’app que vous choisissez.')}</p>
     <p>{t('Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.')}</p>
   </div>
+{:else if part === 'mic'}
+  <h1 class="t1 inner">{t('Micro')}</h1>
+  <div class="cd first"><Row icon="mic" label={isAndroid ? t('Micro de ce téléphone') : t('Micro de l’iPhone')} value={MICROPHONE[heard]} more onclick={() => void (heard === 'unknown' ? hear() : openAppSettings().catch(toastError))} /></div>
+  <p class="pp said">{t('Khairan écoute par le micro de ce téléphone, posé près de vous. Un casque Bluetooth qui se connecte n’y change rien.')}</p>
+{:else if part === 'transcription'}
+  <TranscriptionPart />
 {:else if part === 'about'}
   <h1 class="t1 inner">{t('À propos')}</h1>
   <div class="cd first text">
@@ -104,8 +119,8 @@
   <h2 class="st">{t('Réunions')}</h2>
   <div class="cd">
     <Row icon="calendar" label={t('Agenda de ce téléphone')} value={CALENDAR[calendarRead.state]} more onclick={() => void (calendarRead.state === 'granted' ? openAppSettings().catch(toastError) : showCalendar())} />
-    <Row icon="mic" label={t('Micro')} value={isAndroid ? t('Ce téléphone') : 'iPhone'} more onclick={() => (sheets.later = 'record')} />
-    <Row icon="wave" label={t('Transcription')} sub={t('Faite sur ce téléphone')} more onclick={() => (sheets.later = 'record')} />
+    <Row icon="mic" label={t('Micro')} value={isAndroid ? t('Ce téléphone') : 'iPhone'} more onclick={() => open('mic')} />
+    <Row icon="wave" label={t('Transcription')} sub={t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
     <Row icon="speaker" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement')} checked={!!settings?.privacy.keep_meeting_audio} disabled={!settings} onclick={() => void save((s) => (s.privacy.keep_meeting_audio = !s.privacy.keep_meeting_audio))} />
     <Row icon="info" label={t('Rappel de prévenir')} sub={t('Avant chaque enregistrement')} checked={!!settings?.privacy.consent_reminder} disabled={!settings} onclick={() => void save((s) => (s.privacy.consent_reminder = !s.privacy.consent_reminder))} />
   </div>
@@ -123,5 +138,6 @@
   .text p + p { margin-top: 10px; }
   .text b { color: var(--text); }
   .dot { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); }
+  .said { margin-top: 13px; }
   .ok { color: var(--accent-text); }
 </style>
