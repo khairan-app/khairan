@@ -209,6 +209,8 @@ struct Session {
     hotkey_ids: BTreeSet<String>,
     /// The double-press shortcuts last sent to the sidecar (`None` before the first time).
     sent_hotkeys: Option<Vec<khairan_protocol::HotkeyBinding>>,
+    /// Last call apps sent to the sidecar to watch.
+    sent_watch: Option<Vec<khairan_protocol::WatchApp>>,
     /// Shortcuts reported `pressed` and not yet `released`: released when the sidecar goes or their
     /// binding leaves the list.
     held_hotkeys: BTreeSet<String>,
@@ -291,6 +293,7 @@ impl Session {
             capture_failure: None,
             hotkey_ids: BTreeSet::new(),
             sent_hotkeys: None,
+            sent_watch: None,
             held_hotkeys: BTreeSet::new(),
             dictation: None,
             next_dictation_id: 0,

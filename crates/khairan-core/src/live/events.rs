@@ -9,7 +9,7 @@ impl Session {
             SidecarEvent::Ready { version, asr } => {
                 tracing::info!("sidecar prêt (v{version}, {asr})");
                 self.backoff = Duration::from_secs(2);
-                self.send_watch();
+                self.send_watch(true);
                 self.send_hotkeys(true);
                 // A new process knows nothing of a key the old one saw go down.
                 self.release_hotkeys();

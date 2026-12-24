@@ -37,8 +37,7 @@ for (const platform of ['linux', 'windows']) {
 test('empty notes panel without the « / » key: only the new note', async ({ page }) => {
   await page.goto('/#/settings?section=profile');
   await page.getByRole('switch', { name: 'Touche « / » pour chercher' }).uncheck();
-  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Enregistrer', exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
   // In-app navigation: a reload would lose the fake backend's settings.
   await page.evaluate(() => (location.hash = '#/notes'));
   await expect(panel(page).locator('p')).toHaveText(/^Utilisez (⌘|Ctrl\+)N pour une nouvelle note\.$/);

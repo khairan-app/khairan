@@ -57,7 +57,7 @@ let target: HTMLElement;
 
 async function settle() {
   for (let i = 0; i < 6; i++) {
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 2));
     flushSync();
   }
   await tick();
@@ -71,13 +71,16 @@ async function outside(s: Settings) {
 
 const input = (id: string) => target.querySelector<HTMLInputElement>(`#${id}`)!;
 async function type(id: string, value: string) {
+  input(id).focus();
   input(id).value = value;
   input(id).dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
 }
-const button = (label: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
-const unsaved = () => !!target.querySelector('.unsaved');
-const conflict = () => target.querySelector('[data-settings-conflict]');
+/** ⌘S: what is being typed is saved now. */
+async function saveNow() {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true }));
+  await settle();
+}
 
 let stored: Settings;
 const changed = (f: (s: Settings) => void) => {
@@ -115,8 +118,7 @@ describe('settings changed elsewhere while the Settings screen is open', () => {
     expect(input('p-team').value).toBe('CYGNE');
     await outside(changed((s) => (s.profile.team = 'VEGA')));
     expect(input('p-team').value).toBe('VEGA');
-    expect(unsaved()).toBe(false);
-    expect(conflict()).toBeNull();
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
   });
 
   it('keeps the edits and takes the outside change of the other fields; saving writes both', async () => {
@@ -129,48 +131,19 @@ describe('settings changed elsewhere while the Settings screen is open', () => {
     await outside(stored);
     expect(input('p-role').value).toBe('Développeuse front-end');
     expect(input('p-team').value).toBe('VEGA');
-    expect(unsaved()).toBe(true);
-    expect(conflict()).toBeNull();
 
-    button('Enregistrer')!.click();
-    await settle();
+    await saveNow();
     const sent = mocks.saveSettings.mock.calls[0][0] as Settings;
     expect(sent.profile.role).toBe('Développeuse front-end');
     expect(sent.profile.team).toBe('VEGA');
     expect(sent.audio.vocabulary).toEqual(vocabulary);
   });
 
-  it('cancelling the edits goes back to the outside values, not the stale ones', async () => {
-    await type('p-role', 'Développeuse front-end');
-    await outside(changed((s) => (s.profile.role = 'Architecte')));
-    button('Annuler')!.click();
-    await settle();
-    expect(input('p-role').value).toBe('Architecte');
-    expect(unsaved()).toBe(false);
-  });
-
-  it('warns when a field being edited also changed elsewhere, and "Recharger" shows the outside values', async () => {
+  it("keeps what is being typed over an outside change of the same field", async () => {
     await type('p-team', 'LYRA');
-    await type('p-role', 'Développeuse front-end');
     await outside(changed((s) => (s.profile.team = 'VEGA')));
     expect(input('p-team').value).toBe('LYRA');
-    expect(conflict()?.textContent).toContain('Certains réglages que vous modifiez ont aussi changé ailleurs');
-
-    button('Recharger')!.click();
-    await settle();
-    expect(input('p-team').value).toBe('VEGA');
-    expect(input('p-role').value).toBe('Développeuse back-end');
-    expect(unsaved()).toBe(false);
-    expect(conflict()).toBeNull();
-  });
-
-  it('the warning goes away once the edits are saved', async () => {
-    await type('p-team', 'LYRA');
-    await outside(changed((s) => (s.profile.team = 'VEGA')));
-    expect(conflict()).not.toBeNull();
-    button('Enregistrer')!.click();
-    await settle();
-    expect(conflict()).toBeNull();
+    await saveNow();
     expect(stored.profile.team).toBe('LYRA');
   });
 
@@ -184,13 +157,13 @@ describe('settings changed elsewhere while the Settings screen is open', () => {
       return new Promise<Settings>((resolve) => (answer = () => resolve(structuredClone(stored))));
     });
     await type('p-team', 'LYRA ');
-    button('Enregistrer')!.click();
-    await settle();
-    expect(conflict()).toBeNull();
+    await saveNow();
     answer();
     await settle();
+    expect(input('p-team').value).toBe('LYRA ');
+    input('p-team').blur();
+    await settle();
     expect(input('p-team').value).toBe('LYRA');
-    expect(unsaved()).toBe(false);
-    expect(conflict()).toBeNull();
+    expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
   });
 });

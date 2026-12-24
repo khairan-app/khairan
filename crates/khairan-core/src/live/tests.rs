@@ -1824,6 +1824,38 @@ async fn hotkeys_sent_again_only_when_the_list_changes() {
     }
 }
 
+/// Every change in Settings is saved as it is made (#1268): the watched apps go again only when
+/// they differ. A new process and `ready` always get them.
+#[cfg(unix)]
+#[tokio::test]
+async fn watched_apps_sent_again_only_when_they_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = logging_sidecar_core(dir.path());
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let mut s = core.settings();
+    s.audio.silence_ms += 100;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    let mut s = core.settings();
+    s.audio.call_apps[0].enabled = false;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    // The shortcuts' line is written after the watch lines before it.
+    let mut s = core.settings();
+    s.audio.shortcuts.mark = "Shift+Shift".into();
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    hotkey_lines(dir.path(), 2).await;
+    let log = std::fs::read_to_string(dir.path().join("commands.log")).unwrap();
+    let watch: Vec<&str> = log.lines().filter(|l| l.contains(r#""cmd":"watch""#)).collect();
+    assert_eq!(watch.len(), 2, "on spawn, then for the app turned off: {watch:?}");
+    assert_ne!(watch[0], watch[1]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn hotkey_event_becomes_core_event() {

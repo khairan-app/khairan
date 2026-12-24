@@ -504,8 +504,7 @@ test.describe('écoute', () => {
   test('window after a stop turned off: a voice stop is announced on the Live screen', async ({ page }) => {
     await open(page, '/settings?section=reports');
     await page.getByRole('switch', { name: /Proposer contexte, documents et format à l’arrêt/ }).uncheck();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
     const live = main(page);
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
@@ -715,6 +714,13 @@ test.describe('écoute', () => {
   });
 });
 
+/** Another provider would receive the text: the screen asks first (#1268). */
+async function sendTo(page: Page, agent: string) {
+  const ask = page.getByRole('dialog', { name: `Envoyer le texte à ${agent} ?` });
+  await ask.getByRole('button', { name: 'Envoyer à cet agent' }).click();
+  await expect(ask).toHaveCount(0);
+}
+
 test.describe('réglages', () => {
   test('voix : avertissements, variantes et verbe d’arrêt', async ({ page }) => {
     await open(page, '/settings?section=voice');
@@ -749,8 +755,7 @@ test.describe('réglages', () => {
     await expect(stop.getByText('fin de la réunion')).toBeVisible();
     await page.getByLabel('Verbes : Arrêter l’écoute : ajouter').fill('stop steno');
     await page.getByLabel('Verbes : Arrêter l’écoute : ajouter').press('Enter');
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
   });
 
   test('voice: changing the wake word flags the old one’s variants and removes them in one click (#480)', async ({ page }) => {
@@ -828,7 +833,7 @@ test.describe('réglages', () => {
     // Désactiver Zoom.
     await expect(page.getByLabel('Surveiller Zoom')).toBeChecked();
     await page.getByLabel('Surveiller Zoom').uncheck();
-    await expect(page.getByText('Modifications non enregistrées')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     // Les apps de la liste par défaut ne se suppriment pas.
     await expect(apps.getByRole('button', { name: /^Supprimer/ })).toHaveCount(0);
@@ -847,8 +852,7 @@ test.describe('réglages', () => {
     await expect(apps.getByText('com.google.chat')).toBeVisible();
     await expect(page.getByLabel('Surveiller Google Chat')).toBeChecked();
 
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     // Relu depuis le backend : Zoom désactivé, Google Chat ajouté (et supprimable).
     await page.evaluate(() => (location.hash = '#/meetings'));
@@ -904,6 +908,7 @@ test.describe('réglages', () => {
     // Recherches : Grok / grok-4.7 / Moyenne (Grok liste ses modèles : liste déroulante).
     const search = card.getByRole('group', { name: 'Recherches et corrélation' });
     await pickAgent(search, 'Grok Build');
+    await sendTo(page, 'Grok Build');
     const model = search.getByLabel('Modèle', { exact: true });
     await expect(model.locator('option', { hasText: 'grok-4.7' })).toHaveCount(1);
     await model.selectOption('grok-4.7');
@@ -913,10 +918,11 @@ test.describe('réglages', () => {
     // Notes : Codex avec un modèle libre.
     const quick = card.getByRole('group', { name: 'Notes et récapitulatifs' });
     await pickAgent(quick, 'Codex');
+    await sendTo(page, 'Codex');
     await quick.getByLabel('Modèle', { exact: true }).fill('gpt-maison-rapide');
 
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    // « Enregistré » may still be there from the save before: wait for this value itself.
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('steno-mock-settings') ?? '{}').agent?.tiers?.quick?.model)).toBe('gpt-maison-rapide');
     await page.reload();
 
     await expect(summary.getByRole('button', { name: 'Agent : Claude Code' })).toBeVisible();
@@ -927,7 +933,6 @@ test.describe('réglages', () => {
     await expect(search.getByLabel('Réflexion')).toHaveValue('medium');
     await expect(quick.getByRole('button', { name: 'Agent : Codex' })).toBeVisible();
     await expect(quick.getByLabel('Modèle', { exact: true })).toHaveValue('gpt-maison-rapide');
-    await expect(page.getByText('Modifications non enregistrées')).toHaveCount(0);
   });
 
   test('micro : choisir les AirPods, enregistrer, recharger ; micro débranché signalé', async ({ page }) => {
@@ -939,8 +944,7 @@ test.describe('réglages', () => {
     await expect(page.getByText(/même pendant l’écoute/)).toBeVisible();
     await mic.getByText('AirPods Pro', { exact: true }).click();
     await expect(mic.locator('[data-device="AirPodsPro-UID:input"] input')).toBeChecked();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     await page.reload();
     await expect(mic.locator('[data-device="AirPodsPro-UID:input"] input')).toBeChecked();
@@ -1006,6 +1010,7 @@ test.describe('réglages', () => {
 
     // Antigravity : modèle de sa liste et réflexion « Maximale ».
     await pickAgent(search, 'Antigravity');
+    await sendTo(page, 'Antigravity');
     const model = search.getByLabel('Modèle', { exact: true });
     await expect(model.locator('option', { hasText: 'gemini-3.5-flash' })).toHaveCount(1);
     await model.selectOption('gemini-3.5-flash');
@@ -1013,6 +1018,7 @@ test.describe('réglages', () => {
 
     // Grok : le modèle d'Antigravity et « max » n'existent pas, remis à vide.
     await pickAgent(search, 'Grok Build');
+    await sendTo(page, 'Grok Build');
     await expect(search.getByLabel('Modèle', { exact: true })).toHaveValue('');
     await expect(search.getByLabel('Réflexion')).toHaveValue('');
 
@@ -1021,6 +1027,7 @@ test.describe('réglages', () => {
     await search.getByLabel('Autre modèle').fill('grok-5-preview');
     await search.getByLabel('Réflexion').selectOption({ label: 'Élevée' });
     await pickAgent(search, 'Claude Code');
+    await sendTo(page, 'Claude Code');
     await expect(search.getByLabel('Modèle', { exact: true })).toHaveValue('grok-5-preview');
     await expect(search.getByLabel('Réflexion')).toHaveValue('high');
 
@@ -1028,6 +1035,7 @@ test.describe('réglages', () => {
     await search.getByRole('button', { name: /^Agent : / }).click();
     await expect(page.getByRole('option', { name: /Gemini CLI/ })).toContainText('non installé');
     await page.getByRole('option', { name: /Gemini CLI/ }).click();
+    await sendTo(page, 'Gemini CLI');
     await expect(search.getByLabel('Réflexion')).toBeDisabled();
     await expect(search.getByLabel('Réflexion')).toHaveValue('');
     await expect(search.getByText('Non réglable pour cet agent.')).toBeVisible();
@@ -1115,8 +1123,7 @@ test.describe('apps de visio', () => {
 
     await open(page, '/settings?section=audio');
     await page.getByLabel('Signaler la fin d’un appel pendant l’écoute').uncheck();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     await open(page, '/live');
     await expect(page.locator('.callended')).toHaveCount(0);
@@ -1131,8 +1138,7 @@ test.describe('apps de visio', () => {
   test('navigateur : libellé et avertissement', async ({ page }) => {
     await open(page, '/settings?section=audio');
     await page.getByLabel('Surveiller Navigateur (Google Meet…)').check();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string, t: string): boolean } }).__stenoMock.call('browser', 'Meet — Point hebdo'));
     await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
     await expect(main(page).getByText('Appel détecté dans le navigateur : Meet — Point hebdo')).toBeVisible();
@@ -1388,10 +1394,8 @@ test('réglages : formats de compte rendu perso', async ({ page }) => {
   await page.getByRole('button', { name: 'Nouveau format' }).click();
   await page.getByLabel('Nom du format').last().fill('Résumé exécutif');
   await page.getByLabel(/Consignes du format/).last().fill('Cinq lignes au plus.');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByLabel('Format par défaut').locator('option', { hasText: 'Résumé exécutif' })).toHaveCount(1);
   await page.getByLabel('Format par défaut').selectOption({ label: 'Mail de synthèse' });
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByLabel('Format par défaut')).toHaveValue('mail');
 });
 
@@ -1415,8 +1419,7 @@ test('Settings → Profile: launch at login can be turned off', async ({ page })
   const login = page.getByRole('switch', { name: 'Ouvrir Khairan à l’ouverture de session' });
   await expect(login).toBeChecked();
   await login.uncheck();
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+  await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
   // Read back from the backend.
   await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
   await open(page, '/settings?section=profile');
@@ -1426,7 +1429,6 @@ test('Settings → Profile: launch at login can be turned off', async ({ page })
 test('interface en anglais : Réglages → Profil → Langue', async ({ page }) => {
   await open(page, '/settings?section=profile');
   await page.getByLabel('Langue').selectOption('en');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   const enNav = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(enNav.getByRole('link', { name: 'Meetings', exact: true })).toBeVisible();
   await expect(enNav.getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
@@ -1436,14 +1438,12 @@ test('interface en anglais : Réglages → Profil → Langue', async ({ page }) 
   await enNav.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Profile' }).or(page.getByRole('link', { name: 'Profile' })).first().click();
   await page.getByLabel('Language').selectOption('fr');
-  await page.getByRole('button', { name: 'Save' }).click();
   await expect(nav(page).getByRole('link', { name: 'Réunions', exact: true })).toBeVisible();
 });
 
 test('English interface: the stop hint and the voice stop command are in English (#443)', async ({ page }) => {
   await open(page, '/settings?section=profile');
   await page.getByLabel('Langue').selectOption('en');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   const enNav = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(enNav.getByRole('link', { name: 'Meetings', exact: true })).toBeVisible();
   await page.goto('/#/live');
@@ -1452,30 +1452,6 @@ test('English interface: the stop hint and the voice stop command are in English
   await expect(live.getByRole('button', { name: 'Stop listening' })).toHaveAccessibleDescription('To stop: button, ⌃⌥S, or say “Khairan, stop listening”');
   await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Khairan, stop listening.'));
   await expect(live.getByRole('button', { name: 'Stop listening' })).toHaveCount(0);
-});
-
-test('leaving Settings with unsaved changes asks first (#470)', async ({ page }) => {
-  await open(page, '/settings?section=profile');
-  const role = page.getByLabel('Rôle', { exact: true });
-  const saved = await role.inputValue();
-  await role.fill('Architecte des nuages');
-  const ask = page.getByRole('dialog', { name: 'Enregistrer les modifications des réglages ?' });
-
-  await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
-  await expect(ask).toBeVisible();
-  await expect(page).toHaveURL(/#\/settings\?section=profile$/);
-  // The message is the dialog's description, not only visible text (#294).
-  await expect(ask).toHaveAccessibleDescription('Si vous quittez les réglages sans les enregistrer, vos modifications seront perdues.');
-  await ask.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await expect(ask).toHaveCount(0);
-  await expect(role).toHaveValue('Architecte des nuages');
-
-  await page.locator('body').press('ControlOrMeta+3');
-  await ask.getByRole('button', { name: 'Ne pas enregistrer', exact: true }).click();
-  await expect(page).toHaveURL(/#\/meetings$/);
-  await nav(page).getByRole('link', { name: 'Réglages', exact: true }).click();
-  await page.getByRole('link', { name: 'Profil', exact: true }).click();
-  await expect(role).toHaveValue(saved);
 });
 
 test('phase 3 : réunion du calendrier préparée avec l’IA puis démarrée', async ({ page }) => {
@@ -2121,8 +2097,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await search.getByRole('button', { name: /^Agent : / }).click();
     await expect(page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'IA locale (comptes rendus)', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     // Correlation: greyed out, the reason on hover and on keyboard focus (read by screen readers).
     await page.goto('/#/meetings/daily-cygne');
@@ -2192,8 +2167,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await page.goto('/#/settings?section=agent');
     await page.getByText(/^Autres agents/).click();
     await page.locator('label[data-agent="local"]').click();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await page.setViewportSize({ width: 360, height: 520 });
     await page.goto('/#/tray');
     await expect(page.getByLabel('Demande rapide')).toBeDisabled();
@@ -2207,8 +2181,7 @@ test.describe('quota de l’agent épuisé', () => {
   test('le compte rendu attend le quota ; « Réessayer maintenant » le relance', async ({ page }) => {
     await open(page, '/settings?section=reports');
     await page.getByLabel('Délai avant la rédaction').selectOption({ label: '1 minute' });
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
     await main(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
     const live = main(page);
@@ -2259,8 +2232,8 @@ test.describe('quota de l’agent épuisé', () => {
     await expect(backup).toHaveValue('');
     await expect(backup.locator('option', { hasText: 'Gemini CLI' })).toHaveCount(0);
     await backup.selectOption({ label: 'Codex' });
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await sendTo(page, 'Codex');
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await page.reload();
     await expect(page.getByLabel('Agent de secours si le quota est épuisé')).toHaveValue('codex');
   });

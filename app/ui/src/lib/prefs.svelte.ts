@@ -70,9 +70,14 @@ export function loadPrefs(): void {
   // Settings saved in another window (main window ↔ menu bar panel, which stays loaded in
   // the background): language, wake word and shortcuts follow. Saved shortcuts are registered
   // again, so whether they work is asked again too.
+  let shortcuts = '';
   onEvent('steno://settings', (s) => {
     setPrefs(normalizeSettings(s));
-    loadShortcutPermissions();
+    // Every change is saved as it is made (#1268): the permissions are asked again, which also
+    // asks the sidecar, only for shortcuts that changed.
+    const now = JSON.stringify(s.audio?.shortcuts);
+    if (now !== shortcuts) loadShortcutPermissions();
+    shortcuts = now;
   });
 }
 

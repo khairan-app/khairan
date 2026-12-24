@@ -199,18 +199,17 @@ test('réglages : apps de visio enregistrées par le cœur', async ({ page }) =>
   await expect(page.getByLabel('Surveiller Navigateur (Google Meet…)')).not.toBeChecked();
   await expect(apps.getByText(/capte tout le son du navigateur/)).toBeVisible();
   await page.getByLabel('Surveiller Zoom').uncheck();
-  await expect(page.getByText('Modifications non enregistrées')).toBeVisible();
   await apps.getByRole('button', { name: 'Ajouter une app' }).click();
   const form = apps.getByRole('form', { name: 'Ajouter une app' });
   await form.getByLabel('Nom').fill('Google Chat');
   await form.getByLabel('Identifiant de bundle').fill('com.google.chat');
   await expect(form.getByText('google-chat', { exact: true })).toBeVisible();
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  // Save only once the new app is in the list: a CI run once saved without it.
   await expect(form).toHaveCount(0);
   await expect(page.getByLabel('Surveiller Google Chat')).toBeChecked();
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+  // Saved as it was made: read from the core before the page is reloaded.
+  const saved = async () => (await (await page.request.post('/api/invoke/get_settings', { data: {} })).json()).audio.call_apps;
+  await expect.poll(async () => (await saved()).map((a: { id: string }) => a.id)).toContain('google-chat');
 
   await page.reload();
   await expect(page.getByLabel('Surveiller Zoom')).not.toBeChecked();
@@ -222,6 +221,19 @@ test('réglages : apps de visio enregistrées par le cœur', async ({ page }) =>
   // Remise en l'état.
   await page.getByLabel('Surveiller Zoom').check();
   await apps.getByRole('button', { name: 'Supprimer Google Chat' }).click();
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+  await expect.poll(async () => (await saved()).map((a: { id: string }) => a.id)).not.toContain('google-chat');
+});
+
+// #1268: no « Enregistrer » button; what is typed is in the core after a reload.
+test('réglages : enregistrés sans bouton, toujours là après un rechargement', async ({ page }) => {
+  await go(page, '/settings?section=profile');
+  const role = page.getByLabel('Rôle', { exact: true });
+  const before = await role.inputValue();
+  await role.fill('Architecte des nuages');
+  await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
+  await page.reload();
+  await expect(role).toHaveValue('Architecte des nuages');
+  await role.fill(before);
+  await role.blur();
+  await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 });

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../types';
 import { defaultSettings } from '../mock-data';
 import { router } from '../router.svelte';
-import { toasts } from '../ui.svelte';
+import { dialogs, toasts } from '../ui.svelte';
+import Dialogs from '../components/Dialogs.svelte';
 import SettingsScreen from '../../routes/Settings.svelte';
 
 // Settings → Confidentialité: the retention fields can be cleared to type a new number, and
@@ -23,11 +24,12 @@ vi.mock('../api', () => ({
 
 let component: ReturnType<typeof mount> | null = null;
 let target: HTMLElement;
+let host: ReturnType<typeof mount>;
 let stored: Settings;
 
 async function settle() {
   for (let i = 0; i < 6; i++) {
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 2));
     flushSync();
   }
   await tick();
@@ -36,7 +38,10 @@ async function settle() {
 const input = (id: string) => target.querySelector<HTMLInputElement>(`#${id}`);
 const keepForever = () => [...target.querySelectorAll<HTMLLabelElement>('label.toggle')].find((l) => l.textContent?.includes('Conserver indéfiniment'))!.querySelector('input')!;
 const button = (label: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
-const unsaved = () => !!target.querySelector('.unsaved');
+async function answer(label: string) {
+  [...target.querySelectorAll('dialog[open] button')].find((b) => b.textContent?.trim() === label)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await settle();
+}
 
 /** Types in a field as the browser reports it: an emptied or invalid number field reads as "". */
 async function type(el: HTMLInputElement, value: string) {
@@ -50,11 +55,6 @@ async function leave(el: HTMLInputElement) {
   el.blur();
   await settle();
 }
-async function save() {
-  button('Enregistrer')!.click();
-  await settle();
-}
-
 beforeEach(async () => {
   target = document.createElement('div');
   document.body.appendChild(target);
@@ -69,6 +69,14 @@ beforeEach(async () => {
     return structuredClone(stored);
   });
   toasts.list = [];
+  dialogs.current = null;
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+  host = mount(Dialogs, { target });
   component = mount(SettingsScreen, { target });
   await settle();
 });
@@ -76,6 +84,12 @@ beforeEach(async () => {
 afterEach(async () => {
   if (component) await unmount(component);
   component = null;
+  // Saves go one by one: a question left open would hold the next test's.
+  await settle();
+  dialogs.current?.resolve(null);
+  dialogs.current = null;
+  await settle();
+  await unmount(host);
   target.remove();
 });
 
@@ -91,8 +105,7 @@ describe('transcript retention field', () => {
     await type(field, '30');
     await leave(field);
     expect(field.value).toBe('30');
-    expect(unsaved()).toBe(true);
-    await save();
+    await answer('Raccourcir');
     expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
     expect(stored.privacy.transcript_retention_days).toBe(30);
   });
@@ -105,36 +118,39 @@ describe('transcript retention field', () => {
     await type(field, '');
     await leave(field);
     expect(field.value).toBe('90');
-    expect(unsaved()).toBe(false);
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+    field.focus();
     await type(field, '0');
     await leave(field);
     expect(field.value).toBe('1');
   });
 
-  it('"Annuler" also undoes "Conserver indéfiniment"', async () => {
-    const sw = keepForever();
-    expect(sw.checked).toBe(false);
-    sw.click();
+  it('turning « Conserver indéfiniment » off asks once the number is left, and « Annuler » turns it on again', async () => {
+    keepForever().click();
     await settle();
-    expect(sw.checked).toBe(true);
-    expect(input('transcript-ret')).toBeNull();
-    expect(unsaved()).toBe(true);
-    button('Annuler')!.click();
+    expect(stored.privacy.transcript_retention_days).toBeNull();
+    keepForever().click();
     await settle();
-    expect(keepForever().checked).toBe(false);
-    expect(input('transcript-ret')?.value).toBe('90');
-    expect(unsaved()).toBe(false);
+    const field = input('transcript-ret')!;
+    expect(field.value).toBe('90');
+    expect(document.activeElement).toBe(field);
+    expect(target.querySelector('dialog[open]')).toBeNull();
+    await leave(field);
+    await answer('Annuler');
+    expect(keepForever().checked).toBe(true);
+    expect(stored.privacy.transcript_retention_days).toBeNull();
   });
 
-  it('turning "Conserver indéfiniment" off again brings back the last number', async () => {
+  it('turning « Conserver indéfiniment » off again brings back the last number', async () => {
     const field = input('transcript-ret')!;
-    await type(field, '45');
+    field.focus();
+    await type(field, '145');
     await leave(field);
     keepForever().click();
     await settle();
     keepForever().click();
     await settle();
-    expect(input('transcript-ret')?.value).toBe('45');
+    expect(input('transcript-ret')?.value).toBe('145');
   });
 });
 
@@ -148,15 +164,15 @@ describe('audio retention field', () => {
     await leave(field);
     expect(field.value).toBe('7');
     field.focus();
-    await type(field, '1');
+    await type(field, '9');
     await type(field, '');
     await leave(field);
     expect(field.value).toBe('7');
-    expect(unsaved()).toBe(false);
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+    field.focus();
     await type(field, '50');
     await leave(field);
     expect(field.value).toBe('30');
-    await save();
     expect(stored.privacy.audio_retention_days).toBe(30);
   });
 });
