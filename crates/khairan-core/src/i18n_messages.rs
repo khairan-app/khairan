@@ -277,7 +277,43 @@ static TABLE: &[(&str, &str)] = &[
     ("un élément supprimé ici entre-temps est à relire en entier", "something deleted here meanwhile is to be read again whole"),
     ("{} objets reçus pour {} demandés", "{} objects received for {} asked"),
     ("un objet qui n'était pas demandé a été reçu", "an object that was not asked for was received"),
-    ("éléments reçus qui n'ont pas pu être enregistrés : {}", "items received that could not be saved: {}"),
+    ("Éléments reçus qui n'ont pas pu être enregistrés : {}", "Items received that could not be saved: {}"),
+    // The online space of the sync between devices (`device_sync::space`).
+    ("chiffrement impossible : {}", "cannot encrypt: {}"),
+    (
+        "Le dossier de l'espace en ligne n'est pas accessible. Vérifiez que l'application de cet espace est lancée.",
+        "The online space's folder cannot be reached. Check that its app is running.",
+    ),
+    (
+        "L'espace en ligne n'a pas encore envoyé tous ses fichiers à cet ordinateur.",
+        "The online space has not sent all its files to this computer yet.",
+    ),
+    (
+        "Khairan n'a pas le droit de lire le dossier de l'espace en ligne. Sur un Mac, autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Fichiers et dossiers.",
+        "Khairan is not allowed to read the online space's folder. On a Mac, allow Khairan in System Settings › Privacy & Security › Files & Folders.",
+    ),
+    (
+        "Ce dossier sert déjà à la synchronisation d'autres ordinateurs. Reliez plutôt cet ordinateur à l'un d'eux.",
+        "This folder is already used to sync other computers. Link this computer to one of them instead.",
+    ),
+    (
+        "Ce dossier a été écrit par une version plus récente de Khairan. Mettez Khairan à jour.",
+        "This folder was written by a later version of Khairan. Update Khairan.",
+    ),
+    ("Khairan ne peut pas écrire dans le dossier de l'espace en ligne.", "Khairan cannot write to the online space's folder."),
+    (
+        "Une copie des données de Khairan se synchronise déjà au nom de cet ordinateur. Quittez la synchronisation dans l'une des deux.",
+        "A copy of Khairan's data already syncs in the name of this computer. Leave the sync in one of the two.",
+    ),
+    (
+        "L'autre ordinateur n'a pas répondu. Vérifiez qu'il affiche encore le code, qu'il utilise le même dossier, et que les deux sont connectés à Internet.",
+        "The other computer did not answer. Check that it still shows the code, that it uses the same folder, and that both are connected to the Internet.",
+    ),
+    (
+        "Ce code a déjà servi. Faites-en un nouveau sur l'autre ordinateur.",
+        "This code was already used. Make a new one on the other computer.",
+    ),
+    ("La réponse ne vient pas de l'ordinateur qui affiche le code.", "The answer does not come from the computer that shows the code."),
     // Notes synced with a folder on disk (`memo_sync`).
     ("dossier synchronisé introuvable", "synced folder not found"),
     ("le chemin du dossier doit être absolu", "the folder path must be absolute"),
@@ -292,6 +328,10 @@ static TABLE: &[(&str, &str)] = &[
     ("note non créée", "note not created"),
     ("ce dossier est déjà synchronisé", "this folder is already synced"),
     ("ce dossier est dans un dossier déjà synchronisé, ou en contient un", "this folder is inside a synced folder, or contains one"),
+    (
+        "ce dossier contient les fichiers chiffrés de votre espace en ligne, ou en fait partie",
+        "this folder contains the encrypted files of your online space, or is part of them",
+    ),
     ("un projet confidentiel ne peut pas être synchronisé", "a confidential project cannot be synced"),
     (
         "ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un",
@@ -317,7 +357,10 @@ static TABLE: &[(&str, &str)] = &[
         "Ce code n'est plus valable. Faites-en un nouveau sur l'autre ordinateur.",
         "This code is no longer valid. Make a new one on the other computer.",
     ),
-    ("Ce code ne permet pas de joindre l'autre ordinateur en direct.", "This code gives no way to reach the other computer directly."),
+    (
+        "Ce code passe par l'espace en ligne de l'autre ordinateur. Choisissez d'abord le même dossier ici.",
+        "This code goes through the other computer's online space. Choose the same folder here first.",
+    ),
     (
         "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale.",
         "The other device does not answer. Check that it is turned on, that Khairan is open on it, and that both are on the same network or on Tailscale.",
@@ -339,7 +382,15 @@ static TABLE: &[(&str, &str)] = &[
         "Khairan est ouvert deux fois sur cet ordinateur : réglez la synchronisation dans celui qui a été ouvert en premier.",
         "Khairan is open twice on this computer: set up the sync in the one that was opened first.",
     ),
-    ("Activez d'abord « En direct entre vos appareils ».", "Turn on “Directly between your devices” first."),
+    (
+        "Activez d'abord « En direct entre vos appareils », ou choisissez votre espace en ligne.",
+        "Turn on “Directly between your devices” first, or choose your online space.",
+    ),
+    ("Le dossier de données de Khairan ne peut pas servir d'espace en ligne.", "Khairan's data folder cannot be used as an online space."),
+    (
+        "Ce dossier est dans un dossier synchronisé avec vos notes, ou en contient un. Choisissez-en un autre.",
+        "This folder is inside a folder synced with your notes, or contains one. Choose another one.",
+    ),
     ("Choisissez au moins une adresse.", "Choose at least one address."),
     ("Appareil introuvable.", "Device not found."),
     ("Aucun appareil relié.", "No device is linked."),

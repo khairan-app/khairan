@@ -6,6 +6,7 @@ use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Source};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Place, Want};
+use std::time::Duration;
 
 fn folders(db: &Db) -> Vec<String> {
     column(db, "SELECT name FROM memo_folders ORDER BY name")
@@ -129,7 +130,7 @@ fn a_text_typed_while_another_device_was_answered_is_not_taken_for_told() {
     capture(&b);
     // After what is new was taken in, and before the page that tells it.
     write(&b, m, "Tapé pendant l'échange");
-    std::thread::sleep(std::time::Duration::from_millis(5));
+    std::thread::sleep(Duration::from_millis(5));
     b.sync_changes(a.id, a.engine.read_so_far(Source::Direct(b.id)).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
     capture(&b);
     lock(&b, m, true);
@@ -186,7 +187,7 @@ fn a_folder_that_waits_for_a_confidential_project_is_told_to_nobody() {
     let said = |since: u64| {
         let since = Place { epoch: b.sync_place().unwrap().epoch, next: since };
         let page = b.engine.changes(a.id, Some(&since), PAGE_OBJECTS).unwrap().objects;
-        let batch = b.space_batch(since.next, 100, 1 << 20).unwrap().objects;
+        let batch = b.space_batch(since.next, 100, 1 << 20, Duration::MAX).unwrap().objects;
         let direct = page.iter().filter(|o| o.k == Kind::Folder).count();
         (direct, batch.iter().filter(|(o, _)| o.k == Kind::Folder).count())
     };

@@ -3,6 +3,7 @@
 use super::testing::*;
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Source};
 use crate::device_sync::state::Kind;
+use std::time::Duration;
 
 /// Two devices that have the same `n` notes, with their ids on each.
 fn with_notes(n: usize) -> (Device, Device, Vec<i64>, Vec<i64>) {
@@ -78,7 +79,7 @@ fn what_waits_to_go_is_told_as_deleted_and_nothing_else() {
     write(&b, there[0], "Une ligne de plus");
     assert_eq!(b.sync_held().unwrap().map(|held| held.notes), Some(25));
     let page = b.engine.changes(a.id, None, PAGE_OBJECTS).unwrap().objects;
-    let file = b.space_batch(0, PAGE_OBJECTS, ANSWER_BYTES).unwrap().objects;
+    let file = b.space_batch(0, PAGE_OBJECTS, ANSWER_BYTES, Duration::MAX).unwrap().objects;
     let given = b.engine.values(&wants, ANSWER_BYTES).unwrap();
     let told = page.iter().filter(|o| o.k == Kind::Note).map(|o| (o.d.is_some(), !o.f.is_empty()));
     let in_a_file = file.iter().filter(|(o, _)| o.k == Kind::Note).map(|(o, _)| (o.d.is_some(), !o.f.is_empty()));
@@ -293,7 +294,7 @@ fn a_text_the_deletion_never_saw_is_kept_when_a_later_one_takes_its_place() {
     write(&c, note_there, "Écrit sur le troisième");
     c.update_project(project_there, "Hublot", Some("Contexte du troisième"), None, None).unwrap();
     capture(&c);
-    std::thread::sleep(std::time::Duration::from_millis(2));
+    std::thread::sleep(Duration::from_millis(2));
     write(&a, n, "Écrit sur le premier");
     a.update_project(p, "Hublot", Some("Contexte du premier"), None, None).unwrap();
     b.read(&a);

@@ -504,7 +504,7 @@ fn put_staged(staged: &Staged, expect: Expect<'_>, present: bool, still_public: 
 /// is `F_FULLFSYNC` on macOS, which also flushes the drive's whole cache, about 5 ms each).
 #[cfg(target_vendor = "apple")]
 #[expect(unsafe_code, reason = "std has no plain fsync on macOS: its sync_all and sync_data are F_FULLFSYNC")]
-fn fsync_to_device(f: &std::fs::File) -> std::io::Result<()> {
+pub(crate) fn fsync_to_device(f: &std::fs::File) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     loop {
         // SAFETY: fsync takes a file descriptor and no pointer; `f` keeps it open for the call.

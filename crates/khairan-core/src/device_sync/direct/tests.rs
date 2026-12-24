@@ -1,6 +1,6 @@
 //! Whole conversations between devices, over real connections on this computer's own loopback.
 
-use super::code::{Code, hash_of, new_secret};
+use super::code::{Code, Offer, OnShow, hash_of, new_secret};
 use super::dialer::{exchange_within, join_within};
 use super::frame::{self, Frame, MAX_FRAME, Message, Pair, Refused};
 use super::listener::Listener;
@@ -25,8 +25,7 @@ use std::time::{Duration, Instant};
 /// Longer than anything takes on a busy computer: only what is broken lasts that long.
 pub(super) const LONG: Duration = Duration::from_secs(20);
 
-const LIMITS: Limits =
-    Limits { connect: LONG, handshake: LONG, idle: LONG, patience: LONG, head_start: Duration::from_millis(5), code: LONG };
+const LIMITS: Limits = Limits { connect: LONG, handshake: LONG, idle: LONG, patience: LONG, head_start: Duration::from_millis(5) };
 
 /// A new device.
 pub(super) fn identity() -> Identity {
@@ -82,6 +81,8 @@ struct Device {
 /// A device that listens.
 struct Open {
     listener: Listener,
+    on_show: Arc<OnShow>,
+    key: [u8; 32],
     events: mpsc::Receiver<DirectEvent>,
 }
 
@@ -114,8 +115,9 @@ impl Device {
     fn listen_on(&self, socket: TcpListener, limits: Limits) -> Open {
         let (tell, events) = mpsc::channel();
         let tell = Arc::new(move |e| drop(tell.send(e)));
-        let listener = Listener::on(socket, self.identity.clone(), self.memory.clone(), self.known.clone(), tell, limits).unwrap();
-        Open { listener, events }
+        let (identity, on_show) = (self.identity.clone(), Arc::new(OnShow::default()));
+        let listener = Listener::on(socket, identity, self.memory.clone(), self.known.clone(), on_show.clone(), tell, limits).unwrap();
+        Open { listener, on_show, key: self.identity.public_key(), events }
     }
 
     /// This device, as another one knows it when it listens on `port`.
@@ -162,7 +164,9 @@ impl Open {
     }
 
     fn code(&self) -> Code {
-        Code::parse(&self.listener.new_code(&[loopback()], new_secret().unwrap()).unwrap().code).unwrap()
+        let secret = new_secret().unwrap();
+        self.on_show.show(&secret).unwrap();
+        Code::new(self.port(), &[loopback()], &self.key, secret)
     }
 }
 
@@ -396,7 +400,7 @@ fn a_listener_that_stops_ends_its_connections_and_frees_its_port() {
     frame::send(&mut link, &Message::Hello { format: FORMAT, read: None }).unwrap();
     assert!(matches!(receive(&mut link), Ok(Frame::Message(Message::Hello { .. }))));
     let started = Instant::now();
-    let Open { listener, events } = open;
+    let Open { listener, events, .. } = open;
     drop(listener);
     // Less than what it waits for a connection that does not end.
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
@@ -499,15 +503,17 @@ fn a_code_is_good_once_for_a_time_and_until_the_next_one() {
     let replaced = open.code();
     let cancelled = open.code();
     assert_eq!(why(second.join(&replaced)), Some(DirectError::CodeGone));
-    open.listener.cancel_code();
+    open.on_show.cancel();
     assert_eq!(why(second.join(&cancelled)), Some(DirectError::CodeGone));
     // A device of the group may have lost it: it can come back.
     first.join(&open.code()).unwrap();
     assert_eq!(why(host.join(&open.code())), Some(DirectError::CodeOwn));
 
-    let short = host.listen(Limits { code: Duration::ZERO, ..LIMITS });
-    assert_eq!(why(second.join(&short.code())), Some(DirectError::CodeGone));
-    assert!(matches!(short.event(), DirectEvent::CodeGone));
+    let late = open.code();
+    open.on_show.put(Some(Offer::new(late.secret(), Duration::ZERO).unwrap()));
+    assert_eq!(why(second.join(&late)), Some(DirectError::CodeGone));
+    assert!(matches!(open.event(), DirectEvent::Joined { .. }) && matches!(open.event(), DirectEvent::Joined { .. }));
+    assert!(matches!(open.event(), DirectEvent::CodeGone));
     assert_eq!(host.known.welcomed.lock().unwrap().len(), 2);
 }
 
@@ -516,7 +522,8 @@ fn a_code_without_an_address_leads_to_no_connection() {
     let (host, newcomer) = (Device::new(), Device::new());
     let open = host.listen(LIMITS);
     let secret = new_secret().unwrap();
-    let nowhere = Code::parse(&open.listener.new_code(&[], secret).unwrap().code).unwrap();
+    open.on_show.show(&secret).unwrap();
+    let nowhere = Code::new(open.port(), &[], &host.identity.public_key(), secret);
     assert_eq!((nowhere.secret(), nowhere.host()), (&secret, &hash_of(&host.identity.public_key())));
     assert_eq!(why(newcomer.join(&nowhere)), Some(DirectError::NoAddress));
     // The same secret, by a way that leads here.
