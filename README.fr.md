@@ -227,9 +227,10 @@ propose un message à coller dans le chat de l'appel. Détails dans
   décision qui en remplace une plus ancienne du projet, le compte rendu le signale et l'ancienne
   décision apparaît comme remplacée (vous pouvez indiquer qu'elle tient toujours). La série d'une
   réunion récurrente du calendrier peut être rattachée à un projet : ses prochaines occurrences le
-  rejoignent d'elles-mêmes. Le contexte de
-  base d'un nouveau projet se prépare avec quelques questions (objectif, interlocuteurs,
-  échéances, vocabulaire, points d'attention). Avant une réunion, la page du projet et la
+  rejoignent d'elles-mêmes. Tant qu'un projet n'a
+  aucune réunion, sa page propose la suite : démarrer l'écoute, rattacher des réunions, écrire une
+  note, ou préparer son contexte de base avec quelques questions facultatives (objectif,
+  interlocuteurs, échéances, vocabulaire, points d'attention). Avant une réunion, la page du projet et la
   préparation d'une réunion prévue affichent un brief : actions ouvertes (en retard d'abord, avec
   la vérification de l'agent), décisions de la dernière réunion et questions restées ouvertes.
   Quand l'écoute démarre dans une réunion d'un projet, une notification rappelle ses actions en
