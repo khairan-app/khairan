@@ -189,11 +189,16 @@ fn a_blank_meeting_is_told_once_there_is_something_in_it() {
     let db = synced(1);
     let id = meeting(&db, "Point", &[]);
     run(&db, "UPDATE meetings SET title_source='calendar'", &[]);
+    line(&db, &id, " ");
     capture(&db);
-    assert!(known(&db, &id).is_none());
+    assert!(known(&db, &id).is_none(), "neither a title found in the calendar nor a line not typed yet");
     line(&db, &id, "Rappeler Camille");
     capture(&db);
-    assert!(known(&db, &id).is_some());
+    assert_eq!(paths(&db, &id, "lines/").len(), 1);
+    // The title the user typed is something.
+    let named = meeting(&db, "Appel du port", &[]);
+    capture(&db);
+    assert!(known(&db, &named).is_some());
     // Of one that was told, everything is, even once it is empty.
     assert_eq!(news(&db, |db| run(db, "DELETE FROM notes", &[])), 1);
 }
@@ -399,7 +404,12 @@ fn what_was_there_before_the_sync_keeps_the_instant_it_was_given() {
     run(&db, "UPDATE decisions SET created_at='2026-12-01T10:32:00+01:00'", &[]);
     db.set_action_status(action(&db, &id, "Relire"), "done").unwrap();
     ignore(db.update_action(action(&db, &id, "Envoyer"), Some("Envoyer le devis"), None, None).unwrap());
+    let guest = |source: &str| [Participant { name: "Camille".into(), email: None, source: source.into() }];
+    db.set_participants(&id, &guest("manual")).unwrap();
+    db.set_meeting_context(&id, "Le contexte", None).unwrap();
+    run(&db, "UPDATE meeting_context SET updated_at='2026-12-01T07:05:00Z'", &[]);
     let guessed = meeting(&db, "Appel", &["Oui."]);
+    db.set_participants(&guessed, &guest("calendar")).unwrap();
     run(&db, "UPDATE meetings SET title_source='calendar' WHERE id=?1", &[&guessed]);
     turn_on(&db, 1);
     capture(&db);
@@ -409,6 +419,7 @@ fn what_was_there_before_the_sync_keeps_the_instant_it_was_given() {
     let written = |rank| at("2026-12-01T10:32:00+01:00", rank);
     let of_the_text = |path: &str, s: Stamp| s.of_text(&state.f[path].h);
     assert_eq!((s("transcript"), s("when"), s("title")), (of_the_text("transcript", at(END, 0)), at(END, 0), at(END, 2)));
+    assert_eq!((s("people"), s("context")), (at(END, 1), of_the_text("context", at("2026-12-01T07:05:00Z", 0))));
     let typed = only(&db, &id, "lines/");
     assert_eq!(s(&typed), of_the_text(&typed, at("2026-12-01T09:31:00+01:00", 0)));
     assert_eq!((s("summary"), s("chapters")), (written(0), written(0)));
@@ -422,7 +433,8 @@ fn what_was_there_before_the_sync_keeps_the_instant_it_was_given() {
     };
     assert_eq!(of_actions(""), [at(END, 0), written(1)]);
     assert_eq!((of_actions("/status"), of_actions("/from")), (vec![written(0)], vec![written(0), written(0)]));
-    assert_eq!(known(&db, &guessed).unwrap().state.f["title"].s, at(END, 1));
+    let guessed = known(&db, &guessed).unwrap().state;
+    assert_eq!((guessed.f["title"].s, guessed.f["people"].s), (at(END, 1), at(END, 0)));
     assert!(state.f.values().all(|f| f.s.device == DeviceId::BEFORE));
 }
 

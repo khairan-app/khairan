@@ -310,6 +310,66 @@ fn a_meeting_moved_to_a_confidential_project_is_confidential_everywhere() {
 }
 
 #[test]
+fn a_meeting_put_elsewhere_in_a_project_confidential_here_is_confidential_at_once() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    lock_project(&b, b.same(&a, Kind::Project, p), true);
+    // Where nobody has heard of the lock.
+    ignore(a.attach_meeting(&id, Some(p)).unwrap());
+    b.told();
+    b.read(&a);
+    assert!(is_confidential(&b, &there));
+    assert!(withdrawn(&b).iter().any(|w| w.confidential == [there.clone()]));
+    sync(&a, &b);
+    assert!(is_confidential(&a, &id));
+}
+
+#[test]
+fn a_passage_made_while_its_meeting_is_locked_elsewhere_goes_with_the_lock() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    b.set_confidential(&there, true).unwrap();
+    capture(&b);
+    later();
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 1)], None).unwrap());
+    b.read(&a);
+    assert_eq!(extracts(&b, &there), 0, "no passage is kept of what is confidential");
+    sync(&a, &b);
+    assert!(is_confidential(&a, &id));
+    assert_eq!((extracts(&a, &id), extracts(&b, &there)), (0, 0));
+}
+
+/// While it was in the trash, its project became confidential here, and the note that cites it is not.
+#[test]
+fn a_confidential_meeting_taken_out_of_the_trash_elsewhere_makes_the_notes_that_cite_it_confidential() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    ignore(a.attach_meeting(&id, Some(p)).unwrap());
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    ignore(a.trash_meeting(&id).unwrap());
+    sync(&a, &b);
+    lock_project(&b, b.same(&a, Kind::Project, p), true);
+    let cites = note(&b, "Cite", &format!("Voir [Point](steno:meeting/{there})"));
+    run(&b, "UPDATE memo_links SET confidential=0", &[]);
+    run(&b, "UPDATE memos SET confidential=0", &[]);
+    ignore(a.restore_meetings(std::slice::from_ref(&id)).unwrap());
+    b.told();
+    b.read(&a);
+    assert!(b.get_meeting(&there).unwrap().is_some_and(|m| m.confidential) && is_secret(&b, cites));
+    // The interface shows the note as it is now, and the core stops the runs that could read it.
+    let told = b.told();
+    assert!(told.iter().any(|done| done.notes.contains(&cites)));
+    assert!(told.iter().flat_map(|done| &done.withdrawn).any(|w| w.memos == [cites] && w.notes_rev_raised));
+}
+
+#[test]
 fn a_meeting_thrown_away_is_so_everywhere_and_comes_back_everywhere() {
     let (a, b) = pair();
     let id = meeting(&a, "Point", &["Bonjour."]);
@@ -455,6 +515,30 @@ fn a_meeting_deleted_elsewhere_stays_in_the_trash_with_the_lines_that_never_left
             assert_eq!(a.all(), b.all(), "{what}");
         }
     }
+}
+
+/// Neither an empty line nor what everyone had read keeps it.
+#[test]
+fn a_meeting_deleted_elsewhere_goes_when_none_of_its_lines_stayed_here() {
+    let (a, b) = pair();
+    let ids = ["Point", "Suite"].map(|title| {
+        let id = meeting(&a, title, &["Bonjour."]);
+        summarize(&a, &id, "# Point", &[], &["Camille: Relire"]);
+        line(&a, &id, &format!("Voir [Relire](steno:action/{id}/{})", action(&a, &id, "Relire")));
+        id
+    });
+    sync(&a, &b);
+    let empty = line(&b, &b.meeting_of(&a, &ids[0]), "  ");
+    run(&b, "UPDATE notes SET private=1 WHERE id=?1", &[&empty]);
+    // Locked, the line that names its own action cites something confidential.
+    a.set_confidential(&ids[1], true).unwrap();
+    sync(&a, &b);
+    assert_eq!((count(&b, "notes"), column(&b, "SELECT count(*) FROM live_meetings WHERE confidential=1")), (3, vec!["1".into()]));
+    for id in &ids {
+        erase_meeting(&a, id);
+    }
+    sync(&a, &b);
+    assert_eq!((count(&a, "meetings"), count(&b, "meetings")), (0, 0));
 }
 
 #[test]
