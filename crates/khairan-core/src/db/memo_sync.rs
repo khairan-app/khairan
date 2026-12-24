@@ -11,7 +11,7 @@ use super::memos::{ImportedMemo, MemoChange, MemoWrite, insert_imported_in, memo
 use super::privacy::Withdrawn;
 use crate::model::{MemoFolder, MemoSummary, MemoSyncFileError, MemoSyncState};
 use crate::now_iso;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::collections::HashMap;
 
@@ -568,23 +568,14 @@ impl Db {
         })
     }
 
-    /// The note `id`'s stable id: the one it has, else a new random UUID given to it now.
+    /// The note `id`'s stable id, its name on the user's other devices too: the one it has, else a new UUID given to it
+    /// now.
     ///
     /// # Errors
     ///
     /// « note introuvable » for an unknown note.
     pub(crate) fn ensure_memo_uid(&self, id: i64) -> Result<String> {
-        self.try_tx(|t| {
-            let Some(uid) = t.query_row("SELECT uid FROM memos WHERE id=?1", [id], |r| r.get::<_, Option<String>>(0)).optional()? else {
-                bail!("note introuvable");
-            };
-            if let Some(uid) = uid {
-                return Ok(uid);
-            }
-            let uid = uuid::Uuid::new_v4().to_string();
-            t.execute("UPDATE memos SET uid=?2 WHERE id=?1", params![id, uid])?;
-            Ok(uid)
-        })
+        self.try_tx(|t| super::device_sync::note_name(t, id)?.context("note introuvable"))
     }
 
     /// Writes a note's sync row (replacing its earlier one).

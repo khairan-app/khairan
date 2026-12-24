@@ -343,3 +343,25 @@ fn a_text_that_is_not_the_one_known_is_told_as_it_is() {
         assert_eq!(text_of(d, d.same(&a, Kind::Note, n)).1, "Deux lignes");
     }
 }
+
+/// What was just made is named after its number and its instant. On an older copy of the database, something else may have
+/// that name already: they are two things from then on, and both are told.
+#[test]
+fn a_name_that_something_else_has_is_not_given_again() {
+    let db = synced(1);
+    let name_of = |kind, id: i64| db.with(|c| ids::uid_of(c, kind, &id.to_string())).unwrap().unwrap();
+    let (n, m) = (note(&db, "Budget", "Une ligne"), note(&db, "Hublot", "Une ligne"));
+    let (f, g) = (db.create_memo_folder("Ateliers", None, None).unwrap(), db.create_memo_folder("Lectures", None, None).unwrap());
+    let (p, q) = (project(&db, "Cygne", "Un"), project(&db, "Brindille", "Deux"));
+    let taken = [name_of(Kind::Note, n), name_of(Kind::Folder, f), name_of(Kind::Project, p)];
+    run(&db, "UPDATE memos SET uid=NULL", &[]);
+    run(&db, "UPDATE memos SET uid=?1 WHERE id=?2", &[&taken[0], &m]);
+    run(&db, "UPDATE memo_folders SET uid=NULL", &[]);
+    run(&db, "UPDATE memo_folders SET uid=?1 WHERE id=?2", &[&taken[1], &g]);
+    run(&db, "UPDATE project_shares SET project_id=?1", &[&q]);
+    capture(&db);
+    for (kind, id, other, name) in [(Kind::Note, n, m, &taken[0]), (Kind::Folder, f, g, &taken[1]), (Kind::Project, p, q, &taken[2])] {
+        assert_eq!(&known(&db, kind, other).unwrap().uid, name);
+        assert_ne!(&known(&db, kind, id).unwrap().uid, name);
+    }
+}

@@ -2619,9 +2619,9 @@ Trois postes à revoir, voir [Recette](steno:note/42).
   renames or moves its note (the file's name is its title, unless the file has a `title:` key).
 - **Front matter**, always first, between `---` lines. Khairan owns these keys:
   - `khairan_id`, always the first line: the note's stable id, a random UUID (v4, lowercase) given
-    to the note when it first enters a link, or the one its file already held. Never the
-    database's integer id, so that two computers syncing the same folder never mistake one note
-    for another;
+    to the note when it first enters a link, or the one its file already held, or its name on the
+    user's other devices ([§10](#10-sync-between-the-users-devices)). Never the database's integer
+    id, so that two computers syncing the same folder never mistake one note for another;
   - `title` (a JSON-quoted string), only when the file had a `title:` key: else the file's name is
     the title;
   - `created` and `updated`: the note's dates, RFC 3339 with the local offset. Read: `date` as
@@ -3808,8 +3808,8 @@ Kinds are written here in this order, since an object may name those before it.
   A device's is its id, the first 8 hexadecimal digits of the SHA-256 of its public key.
   - What was there when the sync was turned on is named after what it is, so that a computer set up by
     copying another one names the same things the same.
-  - What is made later is named after the device, its number and the instant it was made: an older copy of
-    the database gives it the same name.
+  - What is made later is named after the device, its number and the instant it was made, at the latest when
+    the database is next opened: an older copy of it gives the same name, before anything else has it here.
   - A document that goes to another project has another name there: the project it left may come back, with it.
 - `secret` is what the object is in the end: its own flag, or its project's. `place` of a note in a folder
   names the folder only; the folder says which project it is of.

@@ -106,10 +106,12 @@ pub(super) fn uid_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<O
         .prepare_cached("SELECT s.device, d.made FROM sync_dirty d JOIN sync_state s WHERE d.kind=?1 AND d.id=?2 AND d.made > 0")?
         .query_row([kind.as_str(), id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
-    let uid = match made {
-        // The same in a copy of the database taken before it had one: put back, it holds the same thing.
-        Some((device, made)) => derived(&["made", &device, kind.as_str(), id, &made.to_string()]),
-        None => uuid::Uuid::new_v4().to_string(),
+    // The same in a copy of the database taken before it had one: put back, it holds the same thing.
+    let same = made.map(|(device, made)| derived(&["made", &device, kind.as_str(), id, &made.to_string()]));
+    let uid = match same {
+        Some(uid) if local_of(t, kind, &uid)?.is_none() => uid,
+        // The thing came back under another number before this one was named: they are two from now on.
+        _ => uuid::Uuid::new_v4().to_string(),
     };
     keep_name(t, kind, id, &uid)?;
     Ok(Some(uid))

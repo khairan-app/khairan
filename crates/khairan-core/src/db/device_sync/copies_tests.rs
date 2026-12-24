@@ -288,3 +288,31 @@ fn a_copy_nothing_marked_is_known_by_what_the_others_read() {
     }
     assert_eq!(a.all(), b.all());
 }
+
+/// The same, and the first device it meets never read it: nothing says that it is an older copy.
+#[test]
+fn what_had_just_been_made_is_the_same_thing_on_a_copy_that_nothing_tells_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("2.db");
+    let (a, b, ..) = a_note_on_two(&dir);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    let p = project(&b, "Cygne", "Un");
+    let f = b.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+    let plan = note_in(&b, "Plan", "Une ligne", Some(p), Some(f));
+    note(&b, "Ordre du jour", &format!("[le plan](steno:note/{plan})"));
+    drop(b);
+    let older = std::fs::read(&path).unwrap();
+    let b = Device::on(Db::open(&path).unwrap());
+    sync(&a, &b);
+    sync(&a, &c);
+    let told = c.all();
+    drop(b);
+    std::fs::write(&path, older).unwrap();
+    let b = Device::on(Db::open(&path).unwrap());
+    b.read(&c);
+    assert_eq!(mode(&b), Mode::Steady);
+    sync(&b, &c);
+    assert_eq!((titles(&b).len(), count(&b, "projects"), count(&b, "memo_folders")), (3, 1, 1));
+    assert_eq!((b.all(), c.all()), (told.clone(), told));
+}
