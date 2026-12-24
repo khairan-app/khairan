@@ -222,6 +222,30 @@ fn a_folder_that_leaves_a_confidential_project_stays_here_as_its_notes_do() {
 }
 
 #[test]
+fn a_folder_the_others_have_opens_the_private_one_it_goes_into_and_a_new_one_does_not() {
+    let (a, b) = pair();
+    let secret = project(&a, "Brindille", "Caché");
+    lock_project(&a, secret, true);
+    let dark = a.create_memo_folder("Juridique", None, Some(secret)).unwrap();
+    ignore(a.delete_project(secret, false).unwrap());
+    let shared = a.create_memo_folder("Lectures", None, None).unwrap();
+    // It holds nothing to be told: it is as private as the one it is made in.
+    let new = a.create_memo_folder("Avocats", Some(dark), None).unwrap();
+    sync(&a, &b);
+    a.rename_memo_folder(new, "Cabinet").unwrap();
+    sync(&a, &b);
+    assert_eq!((folders(&b), count(&b, "sync_waits")), (vec!["Lectures".to_string()], 0));
+
+    ignore(a.move_memo_folder(shared, Some(dark), None, None).unwrap());
+    sync(&a, &b);
+    assert_eq!((folders(&b), count(&b, "sync_waits")), (vec!["Juridique".to_string(), "Lectures".to_string()], 0));
+    assert_eq!(folder(&b, b.same(&a, Kind::Folder, shared)).1, b.find(Kind::Folder, &a.uid(Kind::Folder, dark)));
+    note_in(&a, "Compte rendu", "Une ligne", None, Some(new));
+    sync(&a, &b);
+    assert_eq!(folders(&b), ["Cabinet", "Juridique", "Lectures"]);
+}
+
+#[test]
 fn a_folder_named_under_a_lock_stays_here_when_another_device_deletes_its_project() {
     let (a, b) = pair();
     let p = project(&a, "Hublot", "Public");
