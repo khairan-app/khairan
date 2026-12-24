@@ -270,23 +270,34 @@ export type DeviceSyncDevice = {
   type: 'computer' | 'phone';
   /** `never`: linked, but nothing was exchanged with it yet. */
   state: 'up_to_date' | 'syncing' | 'unreachable' | 'never';
-  /** The way of its last exchange. */
-  via: 'wifi' | 'tailscale' | null;
-  /** The last complete exchange. */
+  /** The way the two are in step by, else that of their last exchange. */
+  via: 'wifi' | 'tailscale' | 'space' | null;
+  /** The last complete exchange; by the space, when the other device wrote what was read last. */
   last_at: string | null;
-  /** In the interface's language. */
+  /** What keeps it from being synced, in the interface's language. */
   error: string | null;
 };
 
 /** What became of the code made here: `shown`, it can be used; `used`, it linked `device`; `over`, tried too many times. */
 export type DeviceSyncCodeState = { state: 'shown' | 'over' } | { state: 'used'; device: string };
 
-/** The sync between the user's own devices, whole each time (`device_sync_status`, `steno://device-sync`). */
+/** Where the encrypted files go; `folder`: a folder the user picked, of no known service. */
+export type DeviceSyncService = 'icloud' | 'google_drive' | 'onedrive' | 'dropbox' | 'nextcloud' | 'folder';
+
+/**
+ * The sync between the user's own devices, whole each time (`device_sync_status`, `steno://device-sync`): directly
+ * (`direct`), through encrypted files in a folder of their online space (`space`), or both.
+ */
 export type DeviceSyncStatus = {
   /** This computer, as the others show it. */
   name: string;
   /** `addresses`: what a code can carry; `error`: why it cannot be reached. */
   direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
+  /**
+   * `missing`: the folder is not there for now, the sync goes on once it is back. `last_at`: when it was last read and
+   * written to the end, to the minute. `error`: what keeps it from being used, or that something in it could not be saved.
+   */
+  space: { service: DeviceSyncService; dir: string; state: 'active' | 'missing' | 'error'; last_at: string | null; error: string | null } | null;
   devices: DeviceSyncDevice[];
   /** The first link under way: objects done, out of `total`. */
   progress: { done: number; total: number } | null;
@@ -300,6 +311,9 @@ export type DeviceSyncStatus = {
 
 /** What links another device: good for 10 minutes, once. `qr`: the same as a QR code, one path on a grid of `size`, without its margin. */
 export type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
+
+/** A folder of an online space found on this computer. */
+export type DeviceSyncSpaceChoice = { service: DeviceSyncService; dir: string };
 
 /** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */
 export type MemoCursor = { updated_at: string; id: number; key?: string | null };

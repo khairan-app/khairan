@@ -15,6 +15,8 @@ export class ApiError extends Error {
 export const PASSWORD_REQUIRED = 'password_required';
 /** Code of `update_memo` made on an older revision of the note than the stored one (#1152). */
 export const MEMO_CONFLICT = 'memo_conflict';
+/** Code of `device_sync_set_space` given a folder the user's other devices, not linked to this computer, already use. */
+export const SPACE_OF_OTHERS = 'space_of_others';
 
 /** The code of a failed command, if it has one. */
 export function errorCode(e: unknown): string | null {

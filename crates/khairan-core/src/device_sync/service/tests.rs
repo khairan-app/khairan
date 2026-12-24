@@ -1,5 +1,6 @@
 //! Real cores, each on a data folder of its own, that exchange over this computer's own loopback.
 
+use super::passes::Pace;
 use super::turns::Rhythm;
 use super::{Network, Service};
 use crate::core::{Core, CoreOptions, MemoInput};
@@ -19,12 +20,12 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 /// Longer than anything takes on a busy computer: only what is broken lasts that long.
-const LONG: Duration = Duration::from_secs(30);
+pub(super) const LONG: Duration = Duration::from_secs(30);
 /// Long enough for what should not happen to have happened.
-const A_WHILE: Duration = Duration::from_millis(400);
+pub(super) const A_WHILE: Duration = Duration::from_millis(400);
 
 /// Nothing comes from the regular turn: what is told is told because something happened.
-const RHYTHM: Rhythm = Rhythm {
+pub(super) const RHYTHM: Rhythm = Rhythm {
     startup: Duration::ZERO,
     settled: Duration::from_millis(20),
     at_most: Duration::from_millis(200),
@@ -37,14 +38,24 @@ const RHYTHM: Rhythm = Rhythm {
     out_of_reach: Duration::from_hours(1),
     goodbye: LONG,
     last_word: LONG,
+    answer: LONG,
+    space: Pace {
+        read: Duration::from_millis(50),
+        look: Duration::from_millis(20),
+        write: Duration::from_millis(20),
+        apart: Duration::ZERO,
+        relay: Duration::from_hours(1),
+        check: Duration::from_hours(1),
+        retry: [Duration::from_millis(50); 5],
+    },
 };
 
-const HERE: Network =
+pub(super) const HERE: Network =
     Network { listen: Listener::start_here, addresses: || vec![Address { kind: AddressKind::Wifi, value: "127.0.0.1".into() }] };
 
 /// Waits for `is`, which `what` says.
 #[track_caller]
-fn until(what: &str, mut is: impl FnMut() -> bool) {
+pub(super) fn until(what: &str, mut is: impl FnMut() -> bool) {
     let end = Instant::now() + LONG;
     while !is() {
         assert!(Instant::now() < end, "never: {what}");
@@ -53,23 +64,43 @@ fn until(what: &str, mut is: impl FnMut() -> bool) {
 }
 
 /// A computer where Khairan is open.
-struct Computer {
-    core: Core,
+pub(super) struct Computer {
+    pub core: Core,
     /// Where its loop runs, until it quits.
     at_work: Option<JoinHandle<()>>,
-    dir: Arc<TempDir>,
+    pub dir: Arc<TempDir>,
 }
 
 impl Computer {
-    fn new() -> Computer {
+    pub(super) fn new() -> Computer {
         Self::with(&Arc::new(tempfile::tempdir().unwrap()), RHYTHM)
     }
 
     /// Khairan opened on the data folder `dir`.
-    fn with(dir: &Arc<TempDir>, rhythm: Rhythm) -> Computer {
+    pub(super) fn with(dir: &Arc<TempDir>, rhythm: Rhythm) -> Computer {
+        Self::on(dir, rhythm, HERE)
+    }
+
+    /// One where nothing is done but what is asked, and what the others come for.
+    pub(super) fn still() -> Computer {
+        Self::still_with(RHYTHM)
+    }
+
+    pub(super) fn still_with(rhythm: Rhythm) -> Computer {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        Computer { core: Self::core(&dir, rhythm, HERE), at_work: None, dir }
+    }
+
+    fn core(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network) -> Core {
         let db = Db::open(&dir.path().join("khairan.db")).unwrap();
-        let core = Core::with_sync(db, CoreOptions::default(), Service::with(dir.path().into(), rhythm, HERE)).unwrap();
+        let core = Core::with_sync(db, CoreOptions::default(), Service::with(dir.path().into(), rhythm, network)).unwrap();
         core.inner.owns_heartbeat.store(true, Ordering::SeqCst);
+        core
+    }
+
+    /// The same, on the network `network`.
+    pub(super) fn on(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network) -> Computer {
+        let core = Self::core(dir, rhythm, network);
         let inner = core.inner.clone();
         let at_work = thread::spawn(move || {
             tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
@@ -81,56 +112,56 @@ impl Computer {
     }
 
     /// Two computers linked by a code, in step.
-    fn linked() -> (Computer, Computer) {
+    pub(super) fn linked() -> (Computer, Computer) {
         let (a, b) = (Computer::new(), Computer::new());
         b.joins(&a);
         (a, b)
     }
 
     /// Khairan quits, cleanly.
-    fn quits(self) -> Arc<TempDir> {
+    pub(super) fn quits(self) -> Arc<TempDir> {
         self.dir.clone()
     }
 
-    fn code(&self) -> String {
+    pub(super) fn code(&self) -> String {
         self.core.device_sync_set_direct(true).unwrap();
         self.core.device_sync_new_code(true, false).unwrap().code
     }
 
-    fn joins(&self, host: &Computer) {
-        self.core.device_sync_join(&host.code()).unwrap();
+    pub(super) fn joins(&self, host: &Computer) {
+        self.core.device_sync_join(&host.code(), None).unwrap();
         until("the two are in step", || self.is_in_step_with(host) && host.is_in_step_with(self));
     }
 
-    fn id(&self) -> String {
+    pub(super) fn id(&self) -> String {
         self.core.inner.db.device_sync_state().unwrap().unwrap().device.to_string()
     }
 
-    fn state(&self) -> DeviceSyncStatus {
+    pub(super) fn state(&self) -> DeviceSyncStatus {
         self.core.device_sync_status().unwrap()
     }
 
-    fn device(&self, other: &str) -> Option<DeviceSyncDevice> {
+    pub(super) fn device(&self, other: &str) -> Option<DeviceSyncDevice> {
         self.state().devices.into_iter().find(|d| d.id == other)
     }
 
-    fn is_in_step_with(&self, other: &Computer) -> bool {
+    pub(super) fn is_in_step_with(&self, other: &Computer) -> bool {
         self.device(&other.id()).is_some_and(|d| d.state == DeviceSyncDeviceState::UpToDate)
     }
 
-    fn writes(&self, title: &str) -> i64 {
+    pub(super) fn writes(&self, title: &str) -> i64 {
         self.core.create_memo(MemoInput { title: Some(title.into()), ..Default::default() }).unwrap().id
     }
 
     /// The titles of its notes, in order.
-    fn titles(&self) -> Vec<String> {
+    pub(super) fn titles(&self) -> Vec<String> {
         let mut titles: Vec<String> = self.core.list_memos(&MemoFilter::default()).unwrap().into_iter().map(|m| m.title).collect();
         titles.sort();
         titles
     }
 
     #[track_caller]
-    fn hears_of(&self, title: &str) {
+    pub(super) fn hears_of(&self, title: &str) {
         until(&format!("« {title} » came"), || self.titles().iter().any(|t| t == title));
     }
 }
@@ -146,7 +177,7 @@ impl Drop for Computer {
 
 /// What the user reads, in French.
 #[track_caller]
-fn refusal<T>(r: Result<T>) -> String {
+pub(super) fn refusal<T>(r: Result<T>) -> String {
     let said = r.err().expect("refused").to_string();
     assert_ne!(localize("en", &said), said, "not translated: {said}");
     said
@@ -168,7 +199,7 @@ fn two_computers_linked_by_a_code_stay_in_step() {
     assert!(shown.direct.port.is_some() && shown.direct.addresses.len() == 1);
 
     let mut told = b.core.subscribe();
-    let joined = b.core.device_sync_join(&code).unwrap();
+    let joined = b.core.device_sync_join(&code, None).unwrap();
     assert_eq!((joined.direct.on, joined.paused, joined.devices.len()), (true, None, 1));
     until("both notes are on both", || a.titles() == ["Cygne", "Hublot"] && b.titles() == a.titles());
     until("the two are in step", || a.is_in_step_with(&b) && b.is_in_step_with(&a));
@@ -364,9 +395,10 @@ fn many_deletions_wait_for_the_user() {
 #[test]
 fn what_makes_no_sense_is_refused() {
     let (a, b) = (Computer::new(), Computer::new());
-    assert_eq!(refusal(a.core.device_sync_new_code(true, true)), "Activez d'abord « En direct entre vos appareils ».");
+    let no_way = "Activez d'abord « En direct entre vos appareils », ou choisissez votre espace en ligne.";
+    assert_eq!(refusal(a.core.device_sync_new_code(true, true)), no_way);
     assert_eq!(refusal(a.core.device_sync_answer_deletions(true)), "Aucune suppression n'attend votre réponse.");
-    refusal(b.core.device_sync_join("khairan://link#nothing"));
+    refusal(b.core.device_sync_join("khairan://link#nothing", None));
     let code = a.code();
     assert_eq!(refusal(a.core.device_sync_new_code(false, true)), "Choisissez au moins une adresse.");
     assert_eq!(refusal(a.core.device_sync_now()), "Aucun appareil relié.");
@@ -374,17 +406,17 @@ fn what_makes_no_sense_is_refused() {
         assert_eq!(refusal(a.core.device_sync_remove_device(id)), "Appareil introuvable.");
     }
     // Its own code: nothing changes.
-    refusal(a.core.device_sync_join(&code));
+    refusal(a.core.device_sync_join(&code, None));
     assert!(a.state().direct.on);
 
     a.core.device_sync_cancel_code();
     assert_eq!(a.state().code, None);
-    refusal(b.core.device_sync_join(&code));
+    refusal(b.core.device_sync_join(&code, None));
     assert!(!b.state().direct.on && b.core.inner.db.device_sync_state().unwrap().is_none());
     // Good for one device only.
     let code = a.code();
-    b.core.device_sync_join(&code).unwrap();
-    refusal(Computer::new().core.device_sync_join(&code));
+    b.core.device_sync_join(&code, None).unwrap();
+    refusal(Computer::new().core.device_sync_join(&code, None));
 }
 
 #[test]

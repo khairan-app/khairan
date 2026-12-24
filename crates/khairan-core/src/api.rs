@@ -82,6 +82,8 @@ pub const COMMANDS: &[&str] = &[
     "update_renamed_wikilinks",
     "device_sync_status",
     "device_sync_set_direct",
+    "device_sync_spaces",
+    "device_sync_set_space",
     "device_sync_new_code",
     "device_sync_cancel_code",
     "device_sync_join",
@@ -315,6 +317,9 @@ pub enum ApiError {
     /// `update_memo` made on an older revision than the note's: nothing was written, the interface
     /// asks which version to keep ([`ApiError::code`]: `memo_conflict`).
     MemoConflict(String),
+    /// `device_sync_set_space` given the folder of devices this computer is not linked to: the
+    /// interface asks for the code of one of them ([`ApiError::code`]: `space_of_others`).
+    SpaceOfOthers(String),
 }
 
 impl ApiError {
@@ -325,18 +330,20 @@ impl ApiError {
             | ApiError::Failed(message)
             | ApiError::Unavailable(message)
             | ApiError::PasswordRequired(message)
-            | ApiError::MemoConflict(message) => message,
+            | ApiError::MemoConflict(message)
+            | ApiError::SpaceOfOthers(message) => message,
         }
     }
 
     /// Stable code of the failures the interface tells apart (the message is for people, never
-    /// matched): `password_required` ([`crate::share::PasswordRequired::CODE`]) and
-    /// `memo_conflict` ([`crate::core::MemoConflict::CODE`]).
+    /// matched): `password_required` ([`crate::share::PasswordRequired::CODE`]), `memo_conflict`
+    /// ([`crate::core::MemoConflict::CODE`]) and `space_of_others` ([`crate::core::SpaceOfOthers::CODE`]).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             ApiError::PasswordRequired(_) => Some(crate::share::PasswordRequired::CODE),
             ApiError::MemoConflict(_) => Some(crate::core::MemoConflict::CODE),
+            ApiError::SpaceOfOthers(_) => Some(crate::core::SpaceOfOthers::CODE),
             _ => None,
         }
     }
@@ -350,6 +357,7 @@ impl ApiError {
             ApiError::Unavailable(m) => ApiError::Unavailable(tr(&m)),
             ApiError::PasswordRequired(m) => ApiError::PasswordRequired(tr(&m)),
             ApiError::MemoConflict(m) => ApiError::MemoConflict(tr(&m)),
+            ApiError::SpaceOfOthers(m) => ApiError::SpaceOfOthers(tr(&m)),
         }
     }
 }
@@ -468,6 +476,9 @@ fn e(err: anyhow::Error) -> ApiError {
     }
     if crate::core::MemoConflict::find(&err) {
         return ApiError::MemoConflict(format!("{err:#}"));
+    }
+    if crate::core::SpaceOfOthers::find(&err) {
+        return ApiError::SpaceOfOthers(format!("{err:#}"));
     }
     ApiError::Failed(format!("{err:#}"))
 }
@@ -640,6 +651,15 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let (c, on) = (core.clone(), a.get("on")?);
             ok(blocking(move || c.device_sync_set_direct(on)).await?.map_err(e)?)
         }
+        "device_sync_spaces" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_spaces()).await?)
+        }
+        "device_sync_set_space" => {
+            // An online drive may take long to answer.
+            let (c, dir): (_, Option<String>) = (core.clone(), a.opt("dir")?);
+            ok(blocking(move || c.device_sync_set_space(dir.as_deref())).await?.map_err(e)?)
+        }
         "device_sync_new_code" => {
             let (c, wifi, tailscale) = (core.clone(), a.get("wifi")?, a.get("tailscale")?);
             ok(blocking(move || c.device_sync_new_code(wifi, tailscale)).await?.map_err(e)?)
@@ -650,8 +670,8 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "device_sync_join" => {
             // Waits for the other computer.
-            let (c, code): (_, String) = (core.clone(), a.get("code")?);
-            ok(blocking(move || c.device_sync_join(&code)).await?.map_err(e)?)
+            let (c, code, dir): (_, String, Option<String>) = (core.clone(), a.get("code")?, a.opt("dir")?);
+            ok(blocking(move || c.device_sync_join(&code, dir.as_deref())).await?.map_err(e)?)
         }
         "device_sync_remove_device" => {
             let (c, id): (_, String) = (core.clone(), a.get("id")?);
@@ -1248,6 +1268,9 @@ mod tests {
         "resume_memo_sync",
         "update_renamed_wikilinks",
         "device_sync_set_direct",
+        // Looks at the user's own folders.
+        "device_sync_spaces",
+        "device_sync_set_space",
         "device_sync_new_code",
         "device_sync_join",
         "device_sync_remove_device",
