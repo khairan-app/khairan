@@ -18,6 +18,15 @@ struct ShareArgs: Decodable {
   let text: String
 }
 
+struct PdfArgs: Decodable {
+  let title: String
+  let html: String
+}
+
+struct TextScale: Encodable {
+  let scale: Double
+}
+
 struct UrlArgs: Decodable {
   let url: String
 }
@@ -29,6 +38,7 @@ struct CalendarArgs: Decodable {
 
 class PhonePlugin: Plugin {
   private let viewer = FileViewer()
+  private let pdf = PdfMaker()
 
   override func load(webview: WKWebView) {
     PageView.prepare(webview)
@@ -45,6 +55,32 @@ class PhonePlugin: Plugin {
     DispatchQueue.main.async {
       Appearance.apply(mode)
       invoke.resolve()
+    }
+  }
+
+  /// The size of the system's text, 1 as the phone was sold.
+  @objc public func textScale(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      invoke.resolve(TextScale(scale: Double(UIFontMetrics(forTextStyle: .body).scaledValue(for: 16)) / 16))
+    }
+  }
+
+  /// iOS has no way to leave an app, and asks for none.
+  @objc public func leaveApp(_ invoke: Invoke) { invoke.resolve() }
+
+  @objc public func sharePdf(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(PdfArgs.self)
+    DispatchQueue.main.async {
+      self.pdf.make(title: args.title, html: args.html) { made in
+        guard let screen = self.manager.viewController else { return invoke.reject("no screen") }
+        switch made {
+        case .success(let file):
+          ShareSheet.show(file: file, from: screen)
+          invoke.resolve()
+        case .failure(let error):
+          invoke.reject(error.localizedDescription)
+        }
+      }
     }
   }
 

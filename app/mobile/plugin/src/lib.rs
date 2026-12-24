@@ -21,6 +21,11 @@ pub enum Appearance {
     Dark,
 }
 
+#[derive(Debug, Deserialize)]
+struct TextScale {
+    scale: f64,
+}
+
 /// The phone's calendar as the system gives it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct PhoneCalendar {
@@ -80,6 +85,22 @@ impl<R: Runtime> Phone<R> {
     /// Opens the share sheet on a text.
     pub async fn share_text(&self, title: &str, text: &str) -> Result<(), Unavailable> {
         self.tell("shareText", serde_json::json!({ "title": title, "text": text })).await
+    }
+
+    /// The size of the system's text: 1 as the phone was sold, up to about 3.
+    pub async fn text_scale(&self) -> Result<f64, Unavailable> {
+        self.ask::<TextScale>("textScale", serde_json::json!({})).await.map(|t| t.scale)
+    }
+
+    /// Makes a PDF of `html`, a whole page that loads nothing from outside, and gives it to the
+    /// share sheet (iOS) or to the print screen, which saves it (Android).
+    pub async fn share_pdf(&self, title: &str, html: &str) -> Result<(), Unavailable> {
+        self.tell("sharePdf", serde_json::json!({ "title": title, "html": html })).await
+    }
+
+    /// Puts the app behind the home screen (Android's back, when there is nothing left to leave).
+    pub async fn leave_app(&self) -> Result<(), Unavailable> {
+        self.tell("leaveApp", serde_json::json!({})).await
     }
 
     /// Shows a file of the app with the system's viewer.
@@ -143,6 +164,9 @@ mod tests {
 
     #[test]
     fn the_appearance_has_the_names_of_the_native_side() {
-        assert_eq!(serde_json::to_value([Appearance::System, Appearance::Light, Appearance::Dark]).unwrap(), serde_json::json!(["system", "light", "dark"]));
+        assert_eq!(
+            serde_json::to_value([Appearance::System, Appearance::Light, Appearance::Dark]).unwrap(),
+            serde_json::json!(["system", "light", "dark"])
+        );
     }
 }

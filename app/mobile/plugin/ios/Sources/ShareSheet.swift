@@ -1,4 +1,4 @@
-// The system's share sheet, on a text the user chose to share.
+// The system's share sheet, on what the user chose to share.
 
 import UIKit
 
@@ -21,10 +21,39 @@ private final class SharedText: NSObject, UIActivityItemSource {
   }
 }
 
+/// Shown over the app's own window, from a window of its own: opened from the app's controller,
+/// iOS 27 lays the sheet out as if the phone were lying down (856 points wide on a screen of 402)
+/// and squeezes it into the right half of the screen.
+@MainActor
 enum ShareSheet {
+  private static var window: UIWindow?
+
   static func show(title: String, text: String, from screen: UIViewController) {
-    let sheet = UIActivityViewController(activityItems: [SharedText(title: title, text: text)], applicationActivities: nil)
-    sheet.popoverPresentationController?.sourceView = screen.view
-    screen.present(sheet, animated: true)
+    present([SharedText(title: title, text: text)], from: screen) {}
+  }
+
+  /// A file made to be shared: removed once the sheet is closed.
+  static func show(file: URL, from screen: UIViewController) {
+    present([file], from: screen) { try? FileManager.default.removeItem(at: file) }
+  }
+
+  private static func present(_ items: [Any], from screen: UIViewController, closed: @escaping () -> Void) {
+    guard let scene = screen.view.window?.windowScene else { return closed() }
+    let host = UIViewController()
+    let over = UIWindow(windowScene: scene)
+    over.rootViewController = host
+    over.makeKeyAndVisible()
+    window = over
+    let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    sheet.completionWithItemsHandler = { activity, done, _, _ in
+      // Closing one of the choices (« Mail ») without using it leaves the sheet open.
+      guard activity == nil || done else { return }
+      closed()
+      window?.isHidden = true
+      window = nil
+      screen.view.window?.makeKey()
+    }
+    sheet.popoverPresentationController?.sourceView = host.view
+    host.present(sheet, animated: true)
   }
 }

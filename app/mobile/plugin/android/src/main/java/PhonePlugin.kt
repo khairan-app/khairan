@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.webkit.WebView
 import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -14,6 +15,7 @@ import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
 @InvokeArg
@@ -25,6 +27,12 @@ class AppearanceArgs {
 class ShareArgs {
     lateinit var title: String
     lateinit var text: String
+}
+
+@InvokeArg
+class PdfArgs {
+    lateinit var title: String
+    lateinit var html: String
 }
 
 @InvokeArg
@@ -45,6 +53,34 @@ class CalendarArgs {
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.READ_CALENDAR], alias = "calendar")])
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
+    private val paper = Paper(activity)
+
+    /** The page follows the size of the system's text itself (`textScale`): Android would only enlarge a part of it. */
+    override fun load(webView: WebView) {
+        webView.settings.textZoom = 100
+    }
+
+    /** The size of the system's text, 1 as the phone was sold. */
+    @Command
+    fun textScale(invoke: Invoke) = invoke.resolve(JSObject().put("scale", activity.resources.configuration.fontScale.toDouble()))
+
+    /** Back, where there is nothing left to leave: the app stays ready behind the home screen. */
+    @Command
+    fun leaveApp(invoke: Invoke) {
+        activity.runOnUiThread {
+            activity.moveTaskToBack(true)
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun sharePdf(invoke: Invoke) {
+        val args = invoke.parseArgs(PdfArgs::class.java)
+        activity.runOnUiThread {
+            paper.print(args.title, args.html) { shown -> if (shown) invoke.resolve() else invoke.reject("no print service") }
+        }
+    }
+
     /** The manifest keeps the app's data out of the backups, and Android encrypts it by itself. */
     @Command
     fun protectFolder(invoke: Invoke) = invoke.resolve()

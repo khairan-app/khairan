@@ -27,14 +27,17 @@ pub const ALLOWED: &[&str] = &[
     "set_memo_pinned",
     "set_memo_tags",
     "move_memo",
+    "attach_memo_to_meeting",
+    "list_memo_versions",
+    "get_memo_version",
+    "delete_memo_versions",
+    "render_memo_copy",
     "list_memo_folders",
     "create_memo_folder",
     "rename_memo_folder",
     "delete_memo_folder",
     "list_memo_files",
     "add_memo_file",
-    "delete_memo_file",
-    "export_memo",
     "find_link_targets",
     "resolve_links",
     "resolve_wikilinks",
@@ -47,7 +50,10 @@ pub const ALLOWED: &[&str] = &[
     "get_extract",
     "rename_meeting",
     "set_meeting_tags",
-    "set_meeting_project",
+    "set_meetings_project",
+    "plan_meeting",
+    "get_meeting_context",
+    "get_meeting_audio",
     "set_confidential",
     "export_meeting",
     "trash_meeting",
@@ -137,6 +143,24 @@ pub async fn share_text<R: Runtime>(app: AppHandle<R>, title: String, text: Stri
     app.phone().share_text(&title, &text).await.map_err(|e| e.to_string().into())
 }
 
+/// The size of the system's text, 1 as the phone was sold.
+#[tauri::command]
+pub async fn text_scale<R: Runtime>(app: AppHandle<R>) -> Result<f64, CallError> {
+    app.phone().text_scale().await.map_err(|e| e.to_string().into())
+}
+
+/// Shares `html`, a page the interface wrote for paper, as a PDF.
+#[tauri::command]
+pub async fn share_pdf<R: Runtime>(app: AppHandle<R>, title: String, html: String) -> Result<(), CallError> {
+    app.phone().share_pdf(&title, &html).await.map_err(|e| e.to_string().into())
+}
+
+/// Android's back, when the page has nothing left to leave.
+#[tauri::command]
+pub async fn leave_app<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
+    app.phone().leave_app().await.map_err(|e| e.to_string().into())
+}
+
 /// Shows a file attached to a note with the system's viewer, from a private copy the core removes.
 #[tauri::command]
 pub async fn open_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Result<(), CallError> {
@@ -199,11 +223,39 @@ mod tests {
     fn nothing_that_belongs_to_a_computer_is_allowed() {
         // Agents, sidecar, programs, updates, folders of the computer, files written by path.
         let computer = [
-            "ask", "ask_history", "assist_memo", "rewrite_memo", "regenerate_report", "report_now", "correlate", "check_project_actions",
-            "refresh_project_status", "prepare_questions", "prepare_apply", "template_from_example", "retry_with_agent", "detect_agents",
-            "test_agent", "list_connectors", "add_repo", "start_meeting", "start_dictation", "list_audio_devices", "download_local_model",
-            "check_update", "install_update", "restart_app", "trash_old_app", "link_memo_folder", "add_memo_file_path", "import_memos",
-            "export_settings", "import_settings", "install_steno_skill", "link_cli", "doctor",
+            "ask",
+            "ask_history",
+            "assist_memo",
+            "rewrite_memo",
+            "regenerate_report",
+            "report_now",
+            "correlate",
+            "check_project_actions",
+            "refresh_project_status",
+            "prepare_questions",
+            "prepare_apply",
+            "template_from_example",
+            "retry_with_agent",
+            "detect_agents",
+            "test_agent",
+            "list_connectors",
+            "add_repo",
+            "start_meeting",
+            "start_dictation",
+            "list_audio_devices",
+            "download_local_model",
+            "check_update",
+            "install_update",
+            "restart_app",
+            "trash_old_app",
+            "link_memo_folder",
+            "add_memo_file_path",
+            "import_memos",
+            "export_settings",
+            "import_settings",
+            "install_steno_skill",
+            "link_cli",
+            "doctor",
         ];
         for cmd in computer {
             assert!(api::COMMANDS.contains(&cmd), "{cmd} is no longer a command: update this list");
