@@ -12,13 +12,13 @@
 //! | last 16 | the secret: random bytes |
 //!
 //! The device that reads the code only talks to the one with that key, and proves with the secret that
-//! it was shown the code. The one that shows it keeps an [`Offer`].
-//!
-//! A code without an address links two devices that only meet in the user's online space.
+//! it was shown the code. The one that shows it keeps it [`OnShow`], for a device to use it once, by a
+//! connection or in the user's online space. A code without an address only serves there.
 
 use super::DirectError;
 use super::addresses::{Address, AddressKind, Target};
 use crate::device_sync::identity::{encode, no_random, random};
+use crate::device_sync::stamp::DeviceId;
 use anyhow::Result;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -28,6 +28,7 @@ use ring::rand::SystemRandom;
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::net::IpAddr;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const PREFIX: &str = "khairan://link#";
@@ -41,9 +42,11 @@ const MAX_ADDRESSES: usize = 8;
 const MAX_CHARS: usize = 1_000;
 /// Bytes kept of the hash of a key, enough for no other key to have the same.
 pub(super) const HASH_BYTES: usize = 16;
-pub(super) const SECRET_BYTES: usize = 16;
+pub(crate) const SECRET_BYTES: usize = 16;
 /// Wrong secrets after which a code ends.
 const MAX_WRONG: u8 = 5;
+/// How long a code is good for.
+const LIFE: Duration = Duration::from_mins(10);
 
 /// The start of the hash of a public key.
 pub(crate) fn hash_of(key: &[u8; 32]) -> [u8; HASH_BYTES] {
@@ -135,6 +138,11 @@ impl Code {
         &self.host
     }
 
+    /// The device that shows it.
+    pub(crate) fn device(&self) -> DeviceId {
+        DeviceId::of_hash(&self.host)
+    }
+
     /// What proves that a device was shown the code.
     pub(crate) fn secret(&self) -> &[u8; SECRET_BYTES] {
         &self.secret
@@ -175,21 +183,40 @@ impl fmt::Debug for Code {
     }
 }
 
-/// A code to show, as a text and as a QR code.
-#[derive(Clone)]
-pub(crate) struct NewCode {
-    pub code: String,
-    pub expires_at: Timestamp,
-}
+/// The code this device shows at the moment, if any. It lets one device in, whichever way it comes by.
+#[derive(Default)]
+pub(crate) struct OnShow(Mutex<Option<Offer>>);
 
-/// Without the code: it holds the secret.
-impl fmt::Debug for NewCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("NewCode").field("expires_at", &self.expires_at).finish_non_exhaustive()
+impl OnShow {
+    /// Shows the code of `secret`, a new one, in the place of the former. Returns until when it is good.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the system gives no random bytes.
+    pub(crate) fn show(&self, secret: &[u8; SECRET_BYTES]) -> Result<Timestamp> {
+        let offer = Offer::new(secret, LIFE)?;
+        let expires_at = offer.expires_at;
+        self.put(Some(offer));
+        Ok(expires_at)
+    }
+
+    /// The code on show is not good any more.
+    pub(crate) fn cancel(&self) {
+        self.put(None);
+    }
+
+    /// The device with the public key `key` gives `secret`. The first one that gives the right one uses the
+    /// code up; the fifth wrong one ends it, as does any once its time is over.
+    pub(crate) fn given(&self, secret: &[u8; SECRET_BYTES], key: &[u8; 32]) -> Shown {
+        Offer::show(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()), secret, key)
+    }
+
+    pub(super) fn put(&self, offer: Option<Offer>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = offer;
     }
 }
 
-/// The code a device shows at the moment, and what it needs to recognise its secret.
+/// What a device needs to recognise the secret of the code it shows.
 pub(super) struct Offer {
     key: hmac::Key,
     /// The secret signed with `key`. Comparing signatures takes the same time wherever they differ.
@@ -198,16 +225,19 @@ pub(super) struct Offer {
     /// The same on the computer's clock: `Instant` stops while the computer sleeps.
     pub(super) expires_at: Timestamp,
     wrong: u8,
+    /// The public key of the device it let in.
+    used_by: Option<[u8; 32]>,
 }
 
 /// What becomes of a code when a device gives a secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Shown {
-    /// The right one. The code is used up.
+pub(crate) enum Shown {
+    /// The right one. The code is used up: only the same device may come again with it, that did not hear
+    /// it was let in.
     Right,
     /// Not the right one, or not any more.
     Wrong {
-        /// The code ended with it.
+        /// The code ended with it, and let nobody in.
         ended: bool,
     },
 }
@@ -217,23 +247,28 @@ impl Offer {
     pub(super) fn new(secret: &[u8; SECRET_BYTES], life: Duration) -> Result<Offer> {
         let key = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new()).map_err(no_random)?;
         let signed = hmac::sign(&key, secret);
-        Ok(Offer { key, signed, ends: Instant::now() + life, expires_at: Timestamp::now().checked_add(life)?, wrong: 0 })
+        let expires_at = Timestamp::now().checked_add(life)?;
+        Ok(Offer { key, signed, ends: Instant::now() + life, expires_at, wrong: 0, used_by: None })
     }
 
-    /// A device gives `secret` for the code of `slot`. The right one ends the code, as does the fifth
-    /// wrong one, and any once its time is over.
-    pub(super) fn show(slot: &mut Option<Offer>, secret: &[u8; SECRET_BYTES]) -> Shown {
+    /// As [`OnShow::given`], for the code of `slot`.
+    fn show(slot: &mut Option<Offer>, secret: &[u8; SECRET_BYTES], key: &[u8; 32]) -> Shown {
         let Some(offer) = slot else { return Shown::Wrong { ended: false } };
-        let over = Instant::now() >= offer.ends || Timestamp::now() >= offer.expires_at;
-        let right = hmac::verify(&offer.key, secret, offer.signed.as_ref()).is_ok();
-        if !right {
+        let is_over = Instant::now() >= offer.ends || Timestamp::now() >= offer.expires_at;
+        let is_right = hmac::verify(&offer.key, secret, offer.signed.as_ref()).is_ok();
+        if is_right && !is_over && offer.used_by.is_none_or(|by| by == *key) {
+            offer.used_by = Some(*key);
+            return Shown::Right;
+        }
+        if !is_right {
             offer.wrong += 1;
         }
-        let ended = over || right || offer.wrong >= MAX_WRONG;
-        if ended {
+        let ends = is_over || offer.wrong >= MAX_WRONG;
+        let ended = ends && offer.used_by.is_none();
+        if ends {
             *slot = None;
         }
-        if right && !over { Shown::Right } else { Shown::Wrong { ended } }
+        Shown::Wrong { ended }
     }
 }
 
@@ -349,33 +384,53 @@ mod tests {
         assert!(printed.contains("192.168.1.50") && !printed.contains("165"), "{printed}");
     }
 
+    /// What a device with the key `[n; 32]` hears.
+    fn show(slot: &mut Option<Offer>, secret: [u8; SECRET_BYTES], n: u8) -> Shown {
+        Offer::show(slot, &secret, &[n; 32])
+    }
+
+    fn offer(life: Duration) -> Option<Offer> {
+        Some(Offer::new(&SECRET, life).unwrap())
+    }
+
     #[test]
-    fn a_code_is_used_once() {
-        let mut slot = Some(Offer::new(&SECRET, Duration::from_mins(10)).unwrap());
-        assert_eq!(Offer::show(&mut slot, &[0; SECRET_BYTES]), Shown::Wrong { ended: false });
-        assert_eq!(Offer::show(&mut slot, &SECRET), Shown::Right);
-        assert_eq!(Offer::show(&mut slot, &SECRET), Shown::Wrong { ended: false });
+    fn a_code_lets_one_device_in_that_may_come_again() {
+        let mut slot = offer(LIFE);
+        assert_eq!(show(&mut slot, [0; SECRET_BYTES], 1), Shown::Wrong { ended: false });
+        assert_eq!(show(&mut slot, SECRET, 1), Shown::Right);
+        // Another one that has the code too.
+        assert_eq!(show(&mut slot, SECRET, 2), Shown::Wrong { ended: false });
+        // It did not hear that it was let in.
+        assert_eq!(show(&mut slot, SECRET, 1), Shown::Right);
+        // Its end is of no interest any more.
+        for _ in 0..4 {
+            assert_eq!(show(&mut slot, [0; SECRET_BYTES], 2), Shown::Wrong { ended: false });
+        }
+        assert!(slot.is_none());
+        assert_eq!(show(&mut slot, SECRET, 1), Shown::Wrong { ended: false });
     }
 
     #[test]
     fn the_fifth_wrong_secret_ends_a_code() {
-        let mut slot = Some(Offer::new(&SECRET, Duration::from_mins(10)).unwrap());
+        let mut slot = offer(LIFE);
         for _ in 0..4 {
-            assert_eq!(Offer::show(&mut slot, &[1; SECRET_BYTES]), Shown::Wrong { ended: false });
+            assert_eq!(show(&mut slot, [1; SECRET_BYTES], 1), Shown::Wrong { ended: false });
         }
-        assert_eq!(Offer::show(&mut slot, &[1; SECRET_BYTES]), Shown::Wrong { ended: true });
-        assert_eq!(Offer::show(&mut slot, &SECRET), Shown::Wrong { ended: false });
+        assert_eq!(show(&mut slot, [1; SECRET_BYTES], 1), Shown::Wrong { ended: true });
+        assert_eq!(show(&mut slot, SECRET, 1), Shown::Wrong { ended: false });
     }
 
     #[test]
     fn a_code_ends_with_its_time_on_either_clock() {
-        let mut slot = Some(Offer::new(&SECRET, Duration::ZERO).unwrap());
-        assert_eq!(Offer::show(&mut slot, &SECRET), Shown::Wrong { ended: true });
+        let mut slot = offer(Duration::ZERO);
+        assert_eq!(show(&mut slot, SECRET, 1), Shown::Wrong { ended: true });
         assert!(slot.is_none());
         // The computer slept: only its clock went on.
-        let mut slept = Offer::new(&SECRET, Duration::from_mins(10)).unwrap();
-        assert!(slept.expires_at > Timestamp::now());
-        slept.expires_at = Timestamp::now();
-        assert_eq!(Offer::show(&mut Some(slept), &SECRET), Shown::Wrong { ended: true });
+        let mut slept = offer(LIFE);
+        assert_eq!(show(&mut slept, SECRET, 1), Shown::Right);
+        let end = slept.as_mut().unwrap();
+        assert!(end.expires_at > Timestamp::now());
+        (end.expires_at, end.used_by) = (Timestamp::now(), None);
+        assert_eq!(show(&mut slept, SECRET, 1), Shown::Wrong { ended: true });
     }
 }

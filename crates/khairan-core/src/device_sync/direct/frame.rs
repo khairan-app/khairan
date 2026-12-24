@@ -8,7 +8,7 @@
 //! | 2 | the same, deflated (RFC 1951) |
 //! | 3 | the content of an attachment, as it is |
 
-use super::addresses::Address;
+use super::addresses::{self, Address};
 use super::code::SECRET_BYTES;
 use crate::device_sync::identity::{self, Group};
 use crate::device_sync::wire::{Object, Page, Place, Want};
@@ -17,7 +17,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use flate2::Compression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::{ErrorKind, Read, Write};
 
@@ -89,14 +89,8 @@ pub(super) struct Pair {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "known")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "addresses::known")]
     pub addresses: Vec<Address>,
-}
-
-/// The addresses of a kind this version knows.
-fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Address>, D::Error> {
-    let all = Vec::<serde_json::Value>::deserialize(d)?;
-    Ok(all.into_iter().filter_map(|a| serde_json::from_value(a).ok()).collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

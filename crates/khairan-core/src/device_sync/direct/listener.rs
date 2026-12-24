@@ -1,12 +1,12 @@
 //! The side that waits: a computer hears the other devices of its group, and a newcomer while it shows
 //! a code.
 
-use super::addresses::{Address, Via};
-use super::code::{Code, NewCode, Offer, SECRET_BYTES, Shown};
+use super::addresses::Via;
+use super::code::{OnShow, Shown};
 use super::frame::{self, Frame, Message, Pair, Refused};
 use super::session::{Session, check_format};
 use super::tls::{self, Accepted};
-use super::{DirectEvent, Events, Limits, MAX_ADDRESSES, Member, Newcomer, Peers, short};
+use super::{DirectEvent, Events, Limits, Member, Newcomer, Peers};
 use crate::device_sync::exchange::Engine;
 use crate::device_sync::identity::Identity;
 use crate::device_sync::stamp::DeviceId;
@@ -43,8 +43,7 @@ struct Shared {
     events: Events,
     limits: Limits,
     tls: Arc<ServerConfig>,
-    /// The code on show.
-    offer: Mutex<Option<Offer>>,
+    code: Arc<OnShow>,
     links: Mutex<Links>,
     /// Told each time a connection ends.
     ended: Condvar,
@@ -61,7 +60,8 @@ struct Links {
 }
 
 impl Listener {
-    /// Listens on `port`, or on another one when it is taken: [`Listener::port`] says which.
+    /// Listens on `port`, or on another one when it is taken: [`Listener::port`] says which. A device that has the
+    /// `code` on show joins the group.
     ///
     /// # Errors
     ///
@@ -71,11 +71,12 @@ impl Listener {
         identity: Arc<Identity>,
         engine: Arc<dyn Engine>,
         peers: Arc<dyn Peers>,
+        code: Arc<OnShow>,
         events: Events,
     ) -> Result<Listener> {
         let socket =
             open(port, Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED).context("aucun port n'a pu être ouvert pour les autres appareils")?;
-        Self::on(socket, identity, engine, peers, events, Limits::default())
+        Self::on(socket, identity, engine, peers, code, events, Limits::default())
     }
 
     /// [`Listener::start`], for this computer alone.
@@ -85,11 +86,12 @@ impl Listener {
         identity: Arc<Identity>,
         engine: Arc<dyn Engine>,
         peers: Arc<dyn Peers>,
+        code: Arc<OnShow>,
         events: Events,
     ) -> Result<Listener> {
         let at = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
         let socket = at(port.unwrap_or(0)).or_else(|_| at(0))?;
-        Self::on(socket, identity, engine, peers, events, Limits::default())
+        Self::on(socket, identity, engine, peers, code, events, Limits::default())
     }
 
     /// Listens on `socket`.
@@ -98,13 +100,14 @@ impl Listener {
         identity: Arc<Identity>,
         engine: Arc<dyn Engine>,
         peers: Arc<dyn Peers>,
+        code: Arc<OnShow>,
         events: Events,
         limits: Limits,
     ) -> Result<Listener> {
         let here = from_here(socket.local_addr()?);
         let tls = tls::server_config(&identity)?;
-        let (offer, links, ended) = (Mutex::default(), Mutex::default(), Condvar::new());
-        let shared = Arc::new(Shared { identity, engine, peers, events, limits, tls, offer, links, ended });
+        let (links, ended) = (Mutex::default(), Condvar::new());
+        let shared = Arc::new(Shared { identity, engine, peers, code, events, limits, tls, links, ended });
         let accepting = {
             let shared = shared.clone();
             named().spawn(move || accept_all(&shared, &socket))?
@@ -115,25 +118,6 @@ impl Listener {
     /// The port it listens on, to be asked for again next time: the other devices know it.
     pub(crate) fn port(&self) -> u16 {
         self.here.port()
-    }
-
-    /// Shows a new code, that sends another device to `addresses` with `secret`, a new one
-    /// ([`super::new_secret`]). The former code is not good any more.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the system gives no random bytes.
-    pub(crate) fn new_code(&self, addresses: &[Address], secret: [u8; SECRET_BYTES]) -> Result<NewCode> {
-        let code = Code::new(self.port(), addresses, &self.shared.identity.public_key(), secret).to_string();
-        let offer = Offer::new(&secret, self.shared.limits.code)?;
-        let expires_at = offer.expires_at;
-        *self.shared.offer() = Some(offer);
-        Ok(NewCode { code, expires_at })
-    }
-
-    /// The code on show, if any, is not good any more.
-    pub(crate) fn cancel_code(&self) {
-        *self.shared.offer() = None;
     }
 }
 
@@ -239,10 +223,6 @@ fn refuse(link: &mut Accepted, why: Refused) {
 impl Shared {
     fn links(&self) -> MutexGuard<'_, Links> {
         self.links.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn offer(&self) -> MutexGuard<'_, Option<Offer>> {
-        self.offer.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn slot(self: &Arc<Self>, stream: &TcpStream) -> Option<Slot> {
@@ -351,22 +331,14 @@ impl Shared {
             tracing::info!("device sync: a device cannot join: {e:#}");
             return Vec::new();
         }
-        // Its own statement: the code is free again while the newcomer is written down.
-        let shown = Offer::show(&mut self.offer(), &asked.secret);
-        if let Shown::Wrong { ended } = shown {
+        if let Shown::Wrong { ended } = self.code.given(&asked.secret, &key) {
             tracing::debug!("device sync: a device tried a code that is not good");
             refuse(link, Refused::Code);
             return if ended { vec![DirectEvent::CodeGone] } else { Vec::new() };
         }
         let peer = DeviceId::of_key(&key);
-        let newcomer = Newcomer {
-            key,
-            name: short(&asked.name),
-            kind: short(&asked.kind),
-            port: asked.port.filter(|port| *port != 0),
-            addresses: asked.addresses.into_iter().filter(|a| a.target().is_some()).take(MAX_ADDRESSES).collect(),
-        };
-        match self.peers.welcome(&newcomer) {
+        let Pair { name, kind, port, addresses, .. } = asked;
+        match self.peers.welcome(&Newcomer { key, name, kind, port, addresses }.checked()) {
             Ok(group) => {
                 if let Err(e) = frame::send(link, &Message::Welcome(group)) {
                     tracing::warn!("device sync: {peer} is in the group, but may not know it: {e:#}");

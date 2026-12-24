@@ -79,7 +79,7 @@ fn what_waits_to_go_is_told_as_deleted_and_nothing_else() {
     write(&b, there[0], "Une ligne de plus");
     assert_eq!(b.sync_held().unwrap().map(|held| held.notes), Some(25));
     let page = b.engine.changes(a.id, None, PAGE_OBJECTS).unwrap().objects;
-    let file = b.space_batch(0, PAGE_OBJECTS, ANSWER_BYTES).unwrap().objects;
+    let file = b.space_batch(0, PAGE_OBJECTS, ANSWER_BYTES, Duration::MAX).unwrap().objects;
     let given = b.engine.values(&wants, ANSWER_BYTES).unwrap();
     let told = page.iter().filter(|o| o.k == Kind::Note).map(|o| (o.d.is_some(), !o.f.is_empty()));
     let in_a_file = file.iter().filter(|(o, _)| o.k == Kind::Note).map(|(o, _)| (o.d.is_some(), !o.f.is_empty()));

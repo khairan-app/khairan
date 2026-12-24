@@ -51,6 +51,7 @@ pub(crate) use worker::{SyncQueue, spawn};
 
 use crate::core::Core;
 use crate::db::memo_sync::LinkRow;
+use crate::device_sync::service::is_by_the_space;
 use crate::events::CoreEvent;
 use crate::model::{MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoSyncState};
 use anyhow::{Context, Result, bail};
@@ -88,7 +89,8 @@ impl Core {
     }
 
     /// The folder `dir` as a link would take it: canonical, not Khairan's data folder, neither
-    /// linked already nor inside or around a linked folder.
+    /// linked already nor inside or around a linked folder, nor by the one the user's devices
+    /// exchange their encrypted files in.
     fn free_sync_dir(&self, dir: &str) -> Result<PathBuf> {
         let dir = disk::canonical_dir(dir)?;
         for link in self.inner.db.sync_links()? {
@@ -99,6 +101,9 @@ impl Core {
             if dir.starts_with(other) || other.starts_with(&dir) {
                 bail!("ce dossier est dans un dossier déjà synchronisé, ou en contient un");
             }
+        }
+        if is_by_the_space(&self.inner.db, &dir)? {
+            bail!("ce dossier contient les fichiers chiffrés de votre espace en ligne, ou en fait partie");
         }
         Ok(dir)
     }
