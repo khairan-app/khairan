@@ -94,7 +94,7 @@
   const agentsList = $derived(detectedAgents.filter((a) => a.installed));
   let defaultAgent = $state('');
   const USES = [
-    { id: 'search', label: tk('Recherches et corrélation') },
+    { id: 'search', label: tk('Recherches et vérification du code') },
     { id: 'summary', label: tk('Compte rendu') },
     { id: 'quick', label: tk('Notes et récapitulatifs') },
   ] as const;
@@ -542,7 +542,7 @@
     if (patch.confidential && !latest().confidential) {
       const ok = await confirmDialog({
         title: t('Rendre le projet confidentiel ?'),
-        message: t('Ses réunions deviennent confidentielles : aucun appel à une IA qui quitte l’ordinateur (ni corrélation, ni demande ; un compte rendu par l’IA locale seulement), et elles restent confidentielles si vous changez d’avis.'),
+        message: t('Ses réunions deviennent confidentielles : aucun appel à une IA qui quitte l’ordinateur (ni vérification avec le code et les outils, ni demande ; un compte rendu par l’IA locale seulement), et elles restent confidentielles si vous changez d’avis.'),
         confirm: t('Rendre confidentiel'),
       });
       if (!ok) return;
@@ -641,7 +641,7 @@
       const toml = await api.exportProject(id);
       const file = `${slug(project.name, t('projet'))}.toml`;
       downloadText(file, toml, 'application/toml');
-      toast(t('Modèle exporté : contexte, format, langue, corrélation et agent, sans dépôts, connecteurs ni documents.'));
+      toast(t('Modèle exporté : contexte, format, langue, vérification avec le code et agent, sans dépôts, connecteurs ni documents.'));
     } catch (e) {
       toastError(e);
     }
@@ -1230,7 +1230,7 @@
             {/each}
           </div>
 
-          <label class="lbl" for="pcorr-{id}">{t('Corrélation')}</label>
+          <label class="lbl" for="pcorr-{id}">{t('Vérification avec le code et les outils')}</label>
           <select id="pcorr-{id}" class="input tpl" value={project.correlation ?? ''} onchange={(e) => saveSettings({ correlation: (e.currentTarget.value || null) as ProjectSettings['correlation'] })}>
             <option value="">{t('Comme la réunion (réglages au démarrage)')}</option>
             <option value="off">{t('Désactivée')}</option>

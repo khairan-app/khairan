@@ -411,13 +411,13 @@ impl Core {
             bail!("la réunion est encore en cours");
         }
         if let Some(r) = crate::correlate::blocked_reason(&self.inner, &m) {
-            bail!("Corrélation impossible : {r}");
+            bail!("Vérification avec le code et les outils impossible : {r}");
         }
         if self.inner.db.get_report(id)?.is_none() {
-            bail!("aucun compte rendu à corréler");
+            bail!("aucun compte rendu à vérifier avec le code");
         }
         if self.inner.db.has_job(JobKind::Correlate, id, &["pending", "running"])? {
-            bail!("une corrélation est déjà en cours");
+            bail!("une vérification avec le code et les outils est déjà en cours");
         }
         crate::correlate::enqueue(&self.inner, &m)?;
         // Every window showing the meeting sees it in progress (`MeetingContext.in_progress`).

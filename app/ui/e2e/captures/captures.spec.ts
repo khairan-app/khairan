@@ -81,8 +81,8 @@ test('captures', async ({ page, browser }) => {
   await openMeeting(page, /Daily CYGNE/);
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
   await expect(detail.locator('article.report')).toContainText('verrou de créneau', { timeout: 90_000 });
-  await detail.getByRole('button', { name: 'Corréler' }).click();
-  await expect(detail.getByLabel('Version du compte rendu')).toContainText('corrélée', { timeout: 90_000 });
+  await detail.getByRole('button', { name: 'Vérifier avec le code et les outils' }).click();
+  await expect(detail.getByLabel('Version du compte rendu')).toContainText('code vérifié', { timeout: 90_000 });
   // The document scrolled to its summary: decisions and actions, each pointing at its sentences.
   await scrollToSummary(detail);
   await page.waitForTimeout(500);
@@ -205,7 +205,7 @@ test('captures', async ({ page, browser }) => {
   await go(page, '/settings?section=agent');
   await page.reload();
   const tiers = page.getByRole('group', { name: 'Modèles et réflexion' });
-  const search = tiers.getByRole('group', { name: 'Recherches et corrélation' });
+  const search = tiers.getByRole('group', { name: 'Recherches et vérification du code' });
   await expect(search.getByLabel('Modèle', { exact: true })).toHaveValue('grok-4.7');
   await expect(tiers.getByRole('group', { name: 'Compte rendu' }).getByLabel('Réflexion')).toHaveValue('high');
   await page.getByRole('heading', { name: 'Modèles et réflexion' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));

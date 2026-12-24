@@ -324,3 +324,24 @@ describe('reaching the section', () => {
     },
   );
 });
+
+describe('the old words still find their screens (#1287)', () => {
+  it.each([
+    ['fr', 'corrélation', 'Réglages › Vérification du code'],
+    ['fr', 'budget', 'Réglages › Vérification du code'],
+    ['fr', 'cli', 'Réglages › Agent IA'],
+    ['en', 'correlation', 'Settings › Check against the code'],
+    ['en', 'budget', 'Settings › Check against the code'],
+    ['en', 'cli', 'Settings › AI agent'],
+  ] as const)('in the palette (%s): « %s »', async (lang, query, title) => {
+    setLang(lang);
+    const palette = mount(CommandPalette, { target, props: { open: true } });
+    components.push(palette);
+    await settle();
+    const field = target.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    field.value = query;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect([...target.querySelectorAll('[role="option"] .otitle')].map((e) => e.textContent!.trim())).toContain(title);
+  });
+});

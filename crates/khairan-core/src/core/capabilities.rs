@@ -41,7 +41,7 @@ impl std::fmt::Display for LocalOnly {
 impl std::error::Error for LocalOnly {}
 
 /// Message of [`LocalOnly`], translated by `i18n_messages`.
-pub(crate) const LOCAL_ONLY: &str = "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions";
+pub(crate) const LOCAL_ONLY: &str = "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, vérifier un compte rendu avec le code ou vérifier les actions";
 
 impl LocalOnly {
     /// The refusal behind `err`, if any.

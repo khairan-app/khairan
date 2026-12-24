@@ -471,10 +471,16 @@ fn correlation_and_retention_of_a_project() {
     let unknown = serde_json::json!({
         "repoIds": null, "connectors": null, "correlation": "souvent", "confidential": false, "retentionDays": null
     });
-    assert_eq!(serde_json::from_value::<ProjectSettings>(unknown).unwrap_err().to_string(), "mode de corrélation inconnu : souvent");
+    assert_eq!(
+        serde_json::from_value::<ProjectSettings>(unknown).unwrap_err().to_string(),
+        "mode inconnu de vérification avec le code et les outils : souvent"
+    );
     core.set_project_settings(p, &ProjectSettings { correlation: Some(CorrelationMode::Off), ..Default::default() }).unwrap();
     let m = core.db().get_meeting("m1").unwrap().unwrap();
-    assert_eq!(crate::correlate::blocked_reason(&core.inner, &m).as_deref(), Some("la corrélation est désactivée"));
+    assert_eq!(
+        crate::correlate::blocked_reason(&core.inner, &m).as_deref(),
+        Some("la vérification avec le code et les outils est désactivée")
+    );
 
     assert!(core.set_project_settings(p, &ProjectSettings { retention_days: Some(0), ..Default::default() }).is_err());
     let mut s = core.settings();
@@ -768,7 +774,10 @@ fn action_check_rules() {
 
     let off = ProjectSettings { correlation: Some(CorrelationMode::Off), ..Default::default() };
     core.set_project_settings(p, &off).unwrap();
-    assert_eq!(err(core.check_project_actions(p)), "Vérification des actions impossible : la corrélation est désactivée");
+    assert_eq!(
+        err(core.check_project_actions(p)),
+        "Vérification des actions impossible : la vérification avec le code et les outils est désactivée"
+    );
     let conf = ProjectSettings { confidential: true, ..Default::default() };
     core.set_project_settings(p, &conf).unwrap();
     assert_eq!(err(core.check_project_actions(p)), "Vérification des actions impossible : projet confidentiel : aucun appel IA");

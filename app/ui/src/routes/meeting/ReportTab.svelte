@@ -145,23 +145,23 @@
   const canCorrelate = $derived(!m.confidential && m.correlation !== 'off' && !!current && m.status !== 'live');
   const correlateHint = $derived(
     m.confidential ? t('Réunion confidentielle : aucun appel à une IA qui quitte l’ordinateur.')
-      : m.correlation === 'off' ? t('Corrélation désactivée pour cette réunion.')
+      : m.correlation === 'off' ? t('Vérification avec le code et les outils désactivée pour cette réunion.')
       : !current ? t('Il faut d’abord un compte rendu.')
-      : t('Croiser le compte rendu avec le code et les connecteurs cochés')
+      : t('Vérifier avec le code et les outils : le compte rendu est croisé avec le code et les connecteurs cochés')
   );
 
   async function correlate() {
     // A correlation writes a new version from this text too: the same question as a regeneration.
     if (current?.edited && !(await confirmDialog({
-      title: t('Corréler et remplacer vos modifications ?'),
-      message: t('Ce compte rendu contient vos modifications. La corrélation en écrit une nouvelle, à partir de ce texte, avec les liens vers le code et les outils ; votre version reste dans l’historique.'),
-      confirm: t('Corréler'),
+      title: t('Vérifier avec le code et les outils, et remplacer vos modifications ?'),
+      message: t('Ce compte rendu contient vos modifications. La vérification en écrit une nouvelle version, à partir de ce texte, avec les liens vers le code et les outils ; votre version reste dans l’historique.'),
+      confirm: t('Vérifier avec le code'),
     }))) return;
     try {
       pending = 'correlate';
       version = null;
       await api.correlate(m.id);
-      toast(t('Corrélation lancée : le compte rendu passera en version suivante.'));
+      toast(t('Vérification avec le code et les outils lancée : le compte rendu passera en version suivante.'));
       await refreshSchedule();
     } catch (e) {
       toastError(e);
@@ -486,7 +486,7 @@
         {#if detail.report_versions.length > 1}
           <select class="input ver" value={report.version} onchange={(e) => pickVersion(Number(e.currentTarget.value))} aria-label={t('Version du compte rendu')}>
             {#each [...detail.report_versions].reverse() as v (v.version)}
-              <option value={v.version}>{t('Version {v}', { v: v.version })}{v.correlated ? ` · ${t('corrélée')}` : ''}{v.edited ? ` · ${t('modifiée à la main')}` : ''} · {shortDate(v.generated_at)} {time(v.generated_at)}</option>
+              <option value={v.version}>{t('Version {v}', { v: v.version })}{v.correlated ? ` · ${t('code vérifié')}` : ''}{v.edited ? ` · ${t('modifiée à la main')}` : ''} · {shortDate(v.generated_at)} {time(v.generated_at)}</option>
             {/each}
           </select>
         {/if}
@@ -504,8 +504,9 @@
         {/if}
         <AgentGate align="end">
           {#snippet children(off)}
-            <button class="btn sm" onclick={correlate} disabled={off || !canCorrelate || !!busy} title={off ? undefined : correlateHint}>
-              {#if busy === 'correlate'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="link2" size={14} />{/if}{busy === 'correlate' ? t('Corrélation…') : t('Corréler')}
+            <button class="btn sm" onclick={correlate} disabled={off || !canCorrelate || !!busy} title={off ? undefined : correlateHint}
+              aria-label={busy === 'correlate' ? t('Vérification avec le code et les outils en cours…') : t('Vérifier avec le code et les outils')}>
+              {#if busy === 'correlate'}<span class="spin" aria-hidden="true"></span>{:else}<Icon name="link2" size={14} />{/if}{busy === 'correlate' ? t('Vérification…') : t('Vérifier avec le code')}
             </button>
           {/snippet}
         </AgentGate>
@@ -525,18 +526,18 @@
     {#if report.correlation_stale && !busy}
       <div class="quota row" role="status" data-correlation-stale>
         <Icon name="warn" size={15} />
-        <p class="grow small">{t('Cette corrélation a peut-être lu une note devenue confidentielle. Elle n’est plus partagée ni envoyée aux agents.')}</p>
-        <button class="btn sm" onclick={correlate} disabled={!canCorrelate}>{t('Relancer la corrélation')}</button>
+        <p class="grow small">{t('Cette vérification avec le code et les outils a peut-être lu une note devenue confidentielle. Elle n’est plus partagée ni envoyée aux agents.')}</p>
+        <button class="btn sm" onclick={correlate} disabled={!canCorrelate}>{t('Relancer la vérification avec le code')}</button>
       </div>
     {/if}
 
     {#if quota}
       <div class="quota row" role="status">
         <Icon name="warn" size={15} />
-        <p class="grow small">{quota.kind === 'correlate' ? t('Corrélation en attente.') : t('Nouvelle version en attente.')} {quotaText}</p>
+        <p class="grow small">{quota.kind === 'correlate' ? t('Vérification avec le code et les outils en attente.') : t('Nouvelle version en attente.')} {quotaText}</p>
         <button class="btn sm" onclick={retryNow}>{t('Réessayer maintenant')}</button>
         {#each alternatives as a (a.id)}
-          <button class="btn sm" onclick={() => useAgent(a)}>{quota.kind === 'correlate' ? t('Utiliser {agent} pour cette corrélation', { agent: agentName(a.id, agents) }) : t('Utiliser {agent} pour ce compte rendu', { agent: agentName(a.id, agents) })}</button>
+          <button class="btn sm" onclick={() => useAgent(a)}>{quota.kind === 'correlate' ? t('Utiliser {agent} pour cette vérification', { agent: agentName(a.id, agents) }) : t('Utiliser {agent} pour ce compte rendu', { agent: agentName(a.id, agents) })}</button>
         {/each}
       </div>
     {/if}
@@ -545,7 +546,7 @@
       <div class="failed row" role="alert">
         <Icon name="warn" size={15} />
         <div class="grow">
-          <p class="small"><strong>{failure.kind === 'correlate' ? t('La dernière corrélation a échoué.') : t('La dernière régénération du compte rendu a échoué.')}</strong></p>
+          <p class="small"><strong>{failure.kind === 'correlate' ? t('La dernière vérification avec le code et les outils a échoué.') : t('La dernière régénération du compte rendu a échoué.')}</strong></p>
           {#if failure.error}<p class="small why">{failure.error}</p>{/if}
           {#if missing && failure.kind === 'report'}{@render waysForward(missing)}{/if}
         </div>
@@ -557,7 +558,7 @@
     <div role="status">
       {#if busy}
         <p class="preparing row small"><span class="spin" aria-hidden="true"></span><span>{busy === 'correlate'
-          ? t('Corrélation en cours : une nouvelle version du compte rendu arrive. Celle-ci reste lisible en attendant.')
+          ? t('Vérification avec le code et les outils en cours : une nouvelle version du compte rendu arrive. Celle-ci reste lisible en attendant.')
           : t('Nouvelle version du compte rendu en préparation. Celle-ci reste lisible en attendant.')}</span></p>
       {/if}
     </div>
@@ -807,7 +808,7 @@
     border-bottom: 1px solid var(--line);
     font-size: var(--fs-ui);
   }
-  .ver { width: auto; height: 28px; font-size: var(--fs-meta); max-width: min(260px, 100%); font-weight: 500; }
+  .ver { width: auto; height: 28px; font-size: var(--fs-meta); max-width: min(280px, 100%); font-weight: 500; }
   .gen { display: flex; align-items: center; gap: 6px; margin: 20px 0 12px; }
   .old { display: inline-flex; height: 20px; align-items: center; padding: 0 8px; margin-left: 4px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn-text); font-weight: 500; font-size: var(--fs-micro); }
   .quota { gap: 8px; align-items: center; padding: 10px 12px; margin: -6px 0 18px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn-text); }

@@ -299,7 +299,7 @@ fn notify(inner: &Inner, job: &Job, notice: Notice, body: &str) {
         ) => inner.tr("🔁 Agent de secours", "🔁 Backup agent"),
         (JobKind::Report, Notice::Waiting) => inner.tr("⏳ Compte rendu en attente de quota", "⏳ Summary waiting for quota"),
         (JobKind::TranslateReport, Notice::Waiting) => inner.tr("⏳ Traduction en attente de quota", "⏳ Translation waiting for quota"),
-        (JobKind::Correlate, Notice::Waiting) => inner.tr("⏳ Corrélation en attente de quota", "⏳ Correlation waiting for quota"),
+        (JobKind::Correlate, Notice::Waiting) => inner.tr("⏳ Vérification du code en attente de quota", "⏳ Code check waiting for quota"),
         (JobKind::CheckActions, Notice::Waiting) => {
             inner.tr("⏳ Vérification des actions en attente de quota", "⏳ Action check waiting for quota")
         }

@@ -78,7 +78,7 @@ describe('the example page', () => {
 
   it('offers nothing that writes', async () => {
     await open();
-    for (const name of ['Renommer la réunion', 'Réunion confidentielle', 'Supprimer la réunion', 'Modifier', 'Corréler', 'Régénérer']) {
+    for (const name of ['Renommer la réunion', 'Réunion confidentielle', 'Supprimer la réunion', 'Modifier', 'Vérifier avec le code', 'Régénérer']) {
       expect(button(name), name).toBeUndefined();
     }
     expect(target.querySelector('select, input, textarea, [contenteditable="true"]')).toBeNull();

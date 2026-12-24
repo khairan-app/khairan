@@ -118,8 +118,8 @@ describe('⌘K finds notes (#1311)', () => {
   });
 
   it('does not say « no results » when only a note matches', async () => {
-    mocks.listMemoSummaries.mockResolvedValue(page(memo(7, { title: 'Budget' })));
-    await openWith('budget');
+    mocks.listMemoSummaries.mockResolvedValue(page(memo(7, { title: 'Devis' })));
+    await openWith('devis');
     await settle(700);
     expect(said()).toBe('1 résultat');
   });

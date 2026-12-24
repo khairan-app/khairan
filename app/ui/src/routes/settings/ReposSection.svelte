@@ -55,7 +55,7 @@
   }
 </script>
 
-<p class="intro muted">{t('Dossiers que l’agent peut')} <strong>{t('lire')}</strong> {t('(jamais modifier) pendant les demandes en direct et la corrélation.')}</p>
+<p class="intro muted">{t('Dossiers que l’agent peut')} <strong>{t('lire')}</strong> {t('(jamais modifier) pendant les demandes en direct et la vérification avec le code et les outils.')}</p>
 
 <div class="list" bind:this={list}>
   {#each repos as r (r.id)}
@@ -68,7 +68,7 @@
       </div>
       <div class="row opts">
         <label class="check small"><input class="switch" type="checkbox" role="switch" bind:checked={r.use_live} onchange={() => update(r)} /> {t('En direct')}</label>
-        <label class="check small"><input class="switch" type="checkbox" role="switch" bind:checked={r.use_correlation} onchange={() => update(r)} /> {t('Corrélation')}</label>
+        <label class="check small"><input class="switch" type="checkbox" role="switch" bind:checked={r.use_correlation} onchange={() => update(r)} /> {t('Vérification du code')}</label>
       </div>
       <label class="globs">
         <span class="small muted">{t('Exclusions (un motif glob par ligne)')}</span>

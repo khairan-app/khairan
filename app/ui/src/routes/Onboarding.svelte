@@ -30,7 +30,7 @@
     { id: 'repos', label: tk('Dépôts'), icon: 'folder' },
     { id: 'connectors', label: tk('Connecteurs'), icon: 'plug' },
     { id: 'wake', label: tk('Mot d’appel'), icon: 'mic' },
-    { id: 'correlation', label: tk('Corrélation'), icon: 'link2' },
+    { id: 'correlation', label: tk('Vérification du code'), icon: 'link2' },
   ] as const;
 
   let step = $state(0);
@@ -343,7 +343,7 @@
           {#if noAgent}
             <NoAgentHelp {settings} detecting={redetecting} ondetect={detectAgain} onuselocal={chooseLocal} onundolocal={undoLocal} oncontinue={next} />
           {:else}
-            <p class="lead">{t('Choisissez le CLI d’agent déjà connecté à votre abonnement. Khairan ne l’appelle que sur demande et en fin de réunion.')}</p>
+            <p class="lead">{t('Choisissez l’agent IA déjà connecté à votre abonnement. Khairan ne l’appelle que sur demande et en fin de réunion.')}</p>
             <div class="choices" role="radiogroup" aria-label={t('Agent IA')}>
               {#each obAgents as a (a.id)}
                 <label class="choice" class:sel={settings.agent.provider === a.id} class:off={!a.installed || !!a.error}>
@@ -422,10 +422,10 @@
           <label class="check strict"><input class="switch" type="checkbox" role="switch" bind:checked={settings.voice.strict} /> {t('Mode strict (exiger « OK {w} »)', { w: settings.voice.wake_word })}</label>
 
         {:else}
-          <h1>{t('Corrélation')}</h1>
+          <h1>{t('Vérification avec le code et les outils')}</h1>
           <p class="lead">{t('Après le compte rendu, Khairan peut le croiser avec le code et les connecteurs pour repérer les contradictions.')}</p>
-          <div class="choices" role="radiogroup" aria-label={t('Mode de corrélation')}>
-            {#each [['off', t('Désactivée'), t('Jamais.')], ['on_demand', t('À la demande'), t('Bouton « Corréler » sur chaque compte rendu. Recommandé.')], ['auto', t('Automatique'), t('Après chaque réunion. Consomme davantage de quota.')]] as [v, l, h]}
+          <div class="choices" role="radiogroup" aria-label={t('Mode de vérification avec le code et les outils')}>
+            {#each [['off', t('Désactivée'), t('Jamais.')], ['on_demand', t('À la demande'), t('Bouton « Vérifier avec le code » sur chaque compte rendu. Recommandé.')], ['auto', t('Automatique'), t('Après chaque réunion. Consomme davantage de quota.')]] as [v, l, h]}
               <label class="choice" class:sel={settings.correlation.mode === v}>
                 <input type="radio" name="ob-corr" value={v} bind:group={settings.correlation.mode} />
                 <span class="grow"><strong>{l}</strong><span class="faint small block">{h}</span></span>

@@ -59,7 +59,7 @@ pub struct UnknownCorrelationMode(String);
 
 impl fmt::Display for UnknownCorrelationMode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "mode de corrélation inconnu : {}", self.0)
+        write!(f, "mode inconnu de vérification avec le code et les outils : {}", self.0)
     }
 }
 
@@ -260,7 +260,7 @@ mod tests {
             assert_eq!(CorrelationMode::parse(text), None, "{text:?}");
             assert_eq!(
                 from_value::<CorrelationMode>(json!(text)).unwrap_err().to_string(),
-                format!("mode de corrélation inconnu : {text}")
+                format!("mode inconnu de vérification avec le code et les outils : {text}")
             );
         }
         assert_eq!(CheckStatus::parse("uncertain"), None);

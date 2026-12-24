@@ -12,7 +12,7 @@ export const main = (page: Page) => page.locator('main.content');
 export async function passOnboarding(page: Page): Promise<void> {
   await go(page, '/onboarding');
   await expect(page.getByRole('heading', { name: 'Permissions macOS' })).toBeVisible();
-  for (const next of ['Agent IA', 'Dépôts lisibles', 'Connecteurs', 'Mot d’appel', 'Corrélation']) {
+  for (const next of ['Agent IA', 'Dépôts lisibles', 'Connecteurs', 'Mot d’appel', 'Vérification avec le code et les outils']) {
     await page.getByRole('button', { name: 'Suivant' }).click();
     await expect(page.getByRole('heading', { name: next })).toBeVisible({ timeout: 20_000 });
   }

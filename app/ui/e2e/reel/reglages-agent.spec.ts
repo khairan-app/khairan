@@ -57,7 +57,7 @@ test('agent.tiers, list_models et périphériques audio : contrat et interface',
     // Interface : les valeurs enregistrées sont affichées.
     await go(page, '/settings?section=agent');
     const card = page.getByRole('group', { name: 'Modèles et réflexion' });
-    const search = card.getByRole('group', { name: 'Recherches et corrélation' });
+    const search = card.getByRole('group', { name: 'Recherches et vérification du code' });
     await expect(search.getByRole('button', { name: 'Agent : Grok Build' })).toBeVisible();
     await expect(search.getByLabel('Modèle', { exact: true }).locator('option', { hasText: 'grok-4.7' })).toHaveCount(1);
     await expect(search.getByLabel('Modèle', { exact: true })).toHaveValue('grok-4.7');

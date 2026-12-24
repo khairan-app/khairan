@@ -41,3 +41,16 @@ describe('Settings → call apps in English', () => {
     expect(row.querySelector('.ellipsis')?.textContent).toBe('Navigateur maison');
   });
 });
+
+describe('Settings → call apps and their identifiers (#1287)', () => {
+  it('shows no identifier under the name: they are in a tooltip reached with the keyboard', () => {
+    const settings = defaultSettings();
+    const app = settings.audio.call_apps.find((a) => a.id === 'zoom')!;
+    const row = show(settings).querySelector('[data-app="zoom"]') as HTMLElement;
+    const tip = row.querySelector('[role="tooltip"]') as HTMLElement;
+    const trigger = row.querySelector(`button[aria-describedby="${tip.id}"]`) as HTMLButtonElement;
+    expect(trigger.getAttribute('aria-label')).toBe('Identifiants de Zoom');
+    for (const bundle of app.bundles) expect(tip.textContent).toContain(bundle);
+    expect(row.textContent!.replace(tip.textContent!, '')).not.toContain(app.bundles[0]);
+  });
+});

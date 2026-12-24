@@ -390,11 +390,11 @@
             </div>
           {/if}
           <div class="frow">
-            <span class="faint small">{t('Corrélation')}</span>
-            <select class="input" bind:value={correlated} aria-label={t('Corrélation')}>
+            <span class="faint small">{t('Vérification')}</span>
+            <select class="input" bind:value={correlated} aria-label={t('Vérification')}>
               <option value="all">{t('Toutes')}</option>
-              <option value="yes">{t('Corrélées')}</option>
-              <option value="no">{t('Non corrélées')}</option>
+              <option value="yes">{t('Vérifiés avec le code')}</option>
+              <option value="no">{t('Pas encore vérifiés')}</option>
             </select>
           </div>
           {#if projects.list.length}
@@ -522,7 +522,7 @@
                 {#each m.tags ?? [] as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
                 {#if m.call_app}{@const app = meetingCallChip(m.call_app, prefs.callApps)}<span class="pill app" title={t('Appel {app}', { app: app ?? '' })}><Icon name="phone" size={11} /> {app}</span>{/if}
                 {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
-                {#if m.correlated}<span class="pill" title={t('Compte rendu corrélé')}><Icon name="link2" size={11} /> {t('Corrélée')}</span>{/if}
+                {#if m.correlated}<span class="pill" title={t('Compte rendu vérifié avec le code et les outils')}><Icon name="link2" size={11} /> {t('Vérifié avec le code')}</span>{/if}
                 {#if m.open_actions}<span class="pill acc" title={t('Actions ouvertes')}><Icon name="actions" size={11} /> {tn(m.open_actions, '{n} action', '{n} actions')}</span>{/if}
                 {#if m.status === 'processing'}<span class="pill">{t('Traitement…')}</span>{/if}
                 {#if m.status === 'error'}<span class="pill err" title={t('Le compte rendu n’a pas pu être rédigé')}><Icon name="warn" size={11} /> {t('Erreur')}</span>{/if}

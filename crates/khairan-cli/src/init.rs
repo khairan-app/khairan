@@ -262,8 +262,8 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
                     continue;
                 }
                 let question = tr(
-                    &format!("   Activer « {} » ({}) en direct et pour la corrélation ?", c.name, c.status),
-                    &format!("   Enable “{}” ({}) live and for correlation?", c.name, c.status),
+                    &format!("   Activer « {} » ({}) en direct et pour la vérification avec le code et les outils ?", c.name, c.status),
+                    &format!("   Enable “{}” ({}) live and for the check against the code and tools?", c.name, c.status),
                 );
                 let on = yes(&question, false, lang).await?;
                 core.db().update_connector(c.id, on, on)?;
@@ -310,7 +310,7 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
     )?;
 
     // 6. Corrélation
-    outln!("{}", tr("6/6 — Corrélation avec la codebase et les connecteurs", "6/6 — Correlation with the codebase and the connectors"))?;
+    outln!("{}", tr("6/6 — Vérification avec le code et les outils", "6/6 — Check against the code and tools"))?;
     let modes = CorrelationMode::ALL.map(CorrelationMode::as_str);
     s.correlation.mode = loop {
         let m = ask(&format!("{} {}", tr("   Mode :", "   Mode:"), modes.join(" / ")), s.correlation.mode.as_str(), lang).await?;

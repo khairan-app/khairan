@@ -17,6 +17,8 @@
   let nameInput: HTMLInputElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
   let addButton: HTMLButtonElement | undefined = $state();
+  /** The app whose identifiers Escape has hidden, until its button is left and reached again. */
+  let hidden = $state('');
 
   const newId = $derived(callAppId(name, settings.audio.call_apps.map((a) => a.id)));
 
@@ -84,8 +86,15 @@
     <div class="arow app" class:off={!app.enabled} data-app={app.id}>
       <span class="aic" aria-hidden="true"><Icon name={app.browser ? 'external' : 'phone'} size={15} /></span>
       <span class="grow">
-        <span class="an"><span class="ellipsis">{callAppName(app)}</span>{#if !isBuiltinCallApp(app.id)}<span class="badge outline">{t('Ajoutée')}</span>{/if}</span>
-        <span class="bundles" title={app.bundles.join('\n')}>{app.bundles.join(' · ')}</span>
+        <span class="an"><span class="ellipsis">{callAppName(app)}</span>{#if !isBuiltinCallApp(app.id)}<span class="badge outline">{t('Ajoutée')}</span>{/if}
+          <!-- The identifiers are for the curious (#1287): a tooltip, on hover and on focus; Escape
+               hides it. A click focuses the button, which WebKit does not do by itself. -->
+          <span class="ids" class:hidden={hidden === app.id}>
+            <button class="btn ghost sm icon" type="button" aria-label={t('Identifiants de {name}', { name: callAppName(app) })} aria-describedby="ids-{app.id}"
+              onclick={(e) => { hidden = ''; e.currentTarget.focus(); }} onfocus={() => (hidden = '')} onmouseenter={() => (hidden = '')}
+              onkeydown={(e) => { if (e.key === 'Escape') hidden = app.id; }}><Icon name="info" size={13} /></button>
+            <span class="tip" role="tooltip" id="ids-{app.id}">{#each app.bundles as bundle, i (i)}<span>{bundle}</span>{/each}</span>
+          </span></span>
         {#if app.browser}
           <span class="awarn small"><Icon name="warn" size={12} />{t('Attention : capte tout le son du navigateur, y compris les autres onglets.')}</span>
         {/if}
@@ -155,7 +164,30 @@
   }
   .off .aic { background: var(--surface-2); color: var(--text-3); }
   .off .an { color: var(--text-2); }
-  .bundles { font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ids { position: relative; display: inline-flex; margin: -4px 0; color: var(--text-3); }
+  .tip {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 50;
+    width: max-content;
+    max-width: min(320px, 70vw);
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--text);
+    color: var(--bg, #fff);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    box-shadow: var(--shadow-sm);
+    pointer-events: none;
+  }
+  .tip span { display: block; }
+  .ids:hover:not(.hidden) .tip,
+  .ids:focus-within:not(.hidden) .tip { display: block; }
   .awarn { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--warn); font-weight: 500; }
   .foot { padding: 10px 16px; }
   .addform { align-items: flex-start; background: var(--surface-2); }

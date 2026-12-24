@@ -186,7 +186,11 @@
         keywords:
           s.id === 'help'
             ? t('préférences configuration raccourcis clavier vérifier l’installation signaler un problème documentation questions fréquentes faq bug diagnostic')
-            : t('préférences configuration'),
+            : s.id === 'correlation'
+              ? t('préférences configuration corrélation budget')
+              : s.id === 'agent'
+                ? t('préférences configuration cli')
+                : t('préférences configuration'),
         icon: s.icon,
         shortcut: s.id === 'agent' ? `${mod},` : undefined,
         run: () => go(`/settings?section=${s.id}`),

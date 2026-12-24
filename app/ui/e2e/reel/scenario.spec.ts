@@ -93,10 +93,10 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await expect(page.locator('#transcript-panel')).toHaveCount(0);
 
   // Corrélation → version 2.
-  await detail.getByRole('button', { name: 'Corréler' }).click();
+  await detail.getByRole('button', { name: 'Vérifier avec le code et les outils' }).click();
   await expect(detail.getByRole('heading', { name: 'Liens avec le code et les outils' }).first()).toBeVisible({ timeout: 90_000 });
-  await expect(detail.getByLabel('Version du compte rendu')).toContainText('Version 2 · corrélée');
-  await expect(detail.getByText('Corrélée').first()).toBeVisible();
+  await expect(detail.getByLabel('Version du compte rendu')).toContainText('Version 2 · code vérifié');
+  await expect(detail.getByText('Vérifié avec le code').first()).toBeVisible();
 
   // Actions du projet vérifiées par l'agent (lecture seule) : une proposition par action, que
   // l'on confirme ou écarte ; aucune action n'est fermée sans nous.
@@ -192,10 +192,12 @@ test('réglages : apps de visio enregistrées par le cœur', async ({ page }) =>
   const apps = page.getByRole('group', { name: 'Apps de visio' });
   // Le cœur tourne sur la même machine que le test : FaceTime n'existe que sur macOS.
   const mac = process.platform === 'darwin';
+  // The name in its row: an identifier in a hidden tooltip may be the same word (« Discord » on Linux).
+  const names = apps.locator('.ellipsis');
   for (const name of ['Microsoft Teams', 'Slack', 'Zoom', 'Webex', 'Discord', ...(mac ? ['FaceTime'] : []), 'Navigateur (Google Meet…)']) {
-    await expect(apps.getByText(name, { exact: true })).toBeVisible();
+    await expect(names.getByText(name, { exact: true })).toBeVisible();
   }
-  if (!mac) await expect(apps.getByText('FaceTime', { exact: true })).toHaveCount(0);
+  if (!mac) await expect(names.getByText('FaceTime', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Surveiller Navigateur (Google Meet…)')).not.toBeChecked();
   await expect(apps.getByText(/capte tout le son du navigateur/)).toBeVisible();
   await page.getByLabel('Surveiller Zoom').uncheck();

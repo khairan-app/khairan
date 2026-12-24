@@ -842,7 +842,7 @@ async fn stored_request_errors_and_refusals_are_shown_in_english() {
                 Some("Unavailable with the local AI: it only writes summaries."),
                 None,
                 Some(
-                    "unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, correlate with the code or check actions",
+                    "unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, check a summary against the code or check actions",
                 ),
             ),
             "r5" => (

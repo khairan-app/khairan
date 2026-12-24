@@ -717,7 +717,7 @@ fn agent_row_name(u: &AgentUse, alone: bool, lang: &str) -> String {
         .tiers
         .iter()
         .map(|t| match t {
-            Tier::Search => tr("Recherches et corrélation", "Searches and correlation"),
+            Tier::Search => tr("Recherches et vérification du code", "Searches and code check"),
             Tier::Summary => tr("Compte rendu", "Summary"),
             Tier::Quick => tr("Notes et récapitulatifs", "Notes and recaps"),
         })
@@ -1066,14 +1066,14 @@ fn agent_item(row: &str, name: &str, checked: Option<(u64, u64)>, d: crate::agen
             "error",
             format!("{name} : {error}"),
             Some(
-                "Le CLI de l'agent ne démarre pas : le réinstaller ou le mettre à jour (et Node.js s'il en dépend), ou en choisir un autre dans Réglages → Agent IA.",
+                "L'agent ne démarre pas : le réinstaller ou le mettre à jour (et Node.js s'il en dépend), ou en choisir un autre dans Réglages → Agent IA.",
             ),
         ),
         (false, error) => item(
             row,
             "error",
             format!("{name} : {}", error.unwrap_or_default()),
-            Some("Installer le CLI de l'agent et s'y connecter, ou en choisir un autre dans Réglages → Agent IA."),
+            Some("Installer l'agent et s'y connecter, ou en choisir un autre dans Réglages → Agent IA."),
         ),
     }
 }
@@ -1170,7 +1170,7 @@ mod tests {
         assert_eq!((broken.status.as_str(), broken.message.as_str()), ("error", format!("Claude Code : {error}").as_str()));
         let en = |t: &str| crate::i18n_messages::localize("en", t);
         assert_eq!(en(&broken.message), "Claude Code: “claude --version” failed: Error: Cannot find module x");
-        assert!(en(broken.fix.as_deref().unwrap()).starts_with("The agent's CLI does not start: reinstall"));
+        assert!(en(broken.fix.as_deref().unwrap()).starts_with("The agent does not start: reinstall"));
         let missing = Detection { installed: false, error: Some("« claude » introuvable dans le PATH".into()), ..Default::default() };
         assert_eq!(agent_item("Agent IA", "Claude Code", None, missing).status, "error");
     }
@@ -1432,7 +1432,7 @@ mod tests {
         assert_eq!(
             agent_rows(&items),
             [
-                ("Agent IA (Recherches et corrélation, Notes et récapitulatifs)".to_string(), "ok".to_string()),
+                ("Agent IA (Recherches et vérification du code, Notes et récapitulatifs)".to_string(), "ok".to_string()),
                 ("Agent IA (Compte rendu)".to_string(), "error".to_string()),
             ]
         );
@@ -1490,7 +1490,7 @@ mod tests {
         assert_eq!(
             agent_rows(&items),
             [
-                ("AI agent (Searches and correlation, Summary, Notes and recaps)".to_string(), "ok".to_string()),
+                ("AI agent (Searches and code check, Summary, Notes and recaps)".to_string(), "ok".to_string()),
                 ("AI agent (project “Brindille”)".to_string(), "ok".to_string()),
             ]
         );
