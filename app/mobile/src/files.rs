@@ -1,0 +1,84 @@
+//! `stenofile:` scheme: the files attached to notes, as the desktop app serves them
+//! (`app/src-tauri/src/file_stream.rs`).
+//! `stenofile://localhost/<attachment id>` (`http://stenofile.localhost/<id>` on Android) answers
+//! with the file the core stored, read off the main thread and off the database connection. Only
+//! PNG, JPEG, GIF and WebP (recognised from their content) are served with their type, to be shown
+//! in the note; anything else as `application/octet-stream` with `Content-Disposition: attachment`.
+//! Every answer carries `X-Content-Type-Options: nosniff` and
+//! `Content-Security-Policy: sandbox; default-src 'none'`
+//! (`khairan_core::memo_files::ServedFile::headers`): an HTML or SVG file never runs as a page with
+//! the app's commands.
+
+use crate::commands::Started;
+use tauri::http::{Request, Response, StatusCode};
+use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
+
+/// Scheme the interface builds an attachment's address with (`convertFileSrc(id, 'stenofile')`).
+pub const SCHEME: &str = "stenofile";
+
+fn empty(status: StatusCode) -> Response<Vec<u8>> {
+    Response::builder().status(status).body(Vec::new()).unwrap_or_default()
+}
+
+/// Attachment id of a `stenofile://localhost/<id>` (or `http://stenofile.localhost/<id>`) address:
+/// a positive decimal number, nothing else.
+fn file_id(request: &Request<Vec<u8>>) -> Option<i64> {
+    let id = request.uri().path().trim_start_matches('/');
+    let ok = !id.is_empty() && id.len() <= 19 && !id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit());
+    if ok { id.parse().ok() } else { None }
+}
+
+/// Handles a request off the main thread: reading the database and the file may wait.
+pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let Some(core) = ctx.app_handle().try_state::<Started>().and_then(|s| s.0.as_ref().ok().cloned()) else {
+        responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE));
+        return;
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(id) = file_id(&request) else {
+            responder.respond(empty(StatusCode::NOT_FOUND));
+            return;
+        };
+        let response = match core.memo_file_served(id).and_then(|f| f.map(|f| f.read().map(|body| (f, body))).transpose()) {
+            Ok(Some((file, body))) => {
+                let mut b = Response::builder().status(StatusCode::OK);
+                for (name, value) in file.headers() {
+                    // The length is the body's, as read.
+                    if name != "content-length" {
+                        b = b.header(name, value);
+                    }
+                }
+                b.body(body).unwrap_or_default()
+            }
+            Ok(None) => empty(StatusCode::NOT_FOUND),
+            Err(e) => {
+                tracing::warn!(file = id, "attached file not served: {e:#}");
+                empty(StatusCode::INTERNAL_SERVER_ERROR)
+            }
+        };
+        responder.respond(response);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_attachment_id_is_read_from_the_address() {
+        let id = |uri: &str| file_id(&Request::builder().uri(uri).body(Vec::new()).unwrap());
+        assert_eq!(id("stenofile://localhost/12"), Some(12));
+        assert_eq!(id("http://stenofile.localhost/7"), Some(7));
+        for bad in [
+            "stenofile://localhost/",
+            "stenofile://localhost/0",
+            "stenofile://localhost/012",
+            "stenofile://localhost/-1",
+            "stenofile://localhost/1/2",
+            "stenofile://localhost/../khairan.db",
+            "stenofile://localhost/99999999999999999999",
+        ] {
+            assert_eq!(id(bad), None, "{bad}");
+        }
+    }
+}

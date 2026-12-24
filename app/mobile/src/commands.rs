@@ -1,0 +1,243 @@
+//! What the page may ask.
+
+use khairan_core::api::{self, ApiError};
+use khairan_core::core::Core;
+use khairan_phone::{Appearance, PhoneExt};
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Manager, Runtime};
+
+/// Days of the calendar read at once: what « À venir » shows.
+const CALENDAR_DAYS: u32 = 14;
+
+/// The commands of the core (`docs/contracts.md` §5) a phone may call: what its screens need, and
+/// nothing that needs an agent, a sidecar, a program, an update or a folder of a computer.
+pub const ALLOWED: &[&str] = &[
+    // Notes
+    "list_memo_summaries",
+    "get_memo",
+    "create_memo",
+    "update_memo",
+    "delete_memo",
+    "restore_memo",
+    "list_trashed_memos",
+    "permanently_delete_memo",
+    "empty_memo_trash",
+    "duplicate_memo",
+    "set_memo_pinned",
+    "set_memo_tags",
+    "move_memo",
+    "list_memo_folders",
+    "create_memo_folder",
+    "rename_memo_folder",
+    "delete_memo_folder",
+    "list_memo_files",
+    "add_memo_file",
+    "delete_memo_file",
+    "export_memo",
+    "find_link_targets",
+    "resolve_links",
+    "resolve_wikilinks",
+    "list_tags",
+    // Meetings
+    "list_meetings",
+    "get_meeting",
+    "get_transcript",
+    "list_chapters",
+    "get_extract",
+    "rename_meeting",
+    "set_meeting_tags",
+    "set_meeting_project",
+    "set_confidential",
+    "export_meeting",
+    "trash_meeting",
+    "restore_meeting",
+    "list_trashed_meetings",
+    "permanently_delete_meeting",
+    "empty_meeting_trash",
+    "upcoming",
+    // Actions, decisions, search, projects
+    "list_actions",
+    "set_action_status",
+    "update_action",
+    "remove_action",
+    "restore_action",
+    "list_decisions",
+    "search",
+    "list_projects",
+    "create_project",
+    // The app
+    "get_settings",
+    "save_settings",
+    "agent_capabilities",
+    "device_sync_status",
+    "log_ui_error",
+];
+
+/// A failure as the page reads it (`app/ui/src/lib/errors.ts`): the message, in the language of the
+/// settings, and the code of the failures it tells apart.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct CallError {
+    pub message: String,
+    pub code: Option<&'static str>,
+}
+
+impl From<ApiError> for CallError {
+    fn from(e: ApiError) -> Self {
+        CallError { code: e.code(), message: e.to_string() }
+    }
+}
+
+impl From<String> for CallError {
+    fn from(message: String) -> Self {
+        CallError { message, code: None }
+    }
+}
+
+/// What the app holds once started: the core, or why it could not open.
+#[derive(Debug)]
+pub struct Started(pub Result<Core, String>);
+
+fn core<R: Runtime>(app: &AppHandle<R>) -> Result<Core, CallError> {
+    match app.try_state::<Started>().as_deref() {
+        Some(Started(Ok(core))) => Ok(core.clone()),
+        Some(Started(Err(why))) => Err(why.clone().into()),
+        None => Err(String::from("Khairan is starting").into()),
+    }
+}
+
+/// Runs a command of the core, if a phone may.
+pub async fn call(core: &Core, cmd: &str, args: Value) -> Result<Value, CallError> {
+    if !ALLOWED.contains(&cmd) {
+        let message = khairan_core::i18n::tr(core.settings().lang(), "indisponible sur un téléphone", "not available on a phone");
+        tracing::warn!("refused command: {}", cmd.chars().take(60).collect::<String>().escape_debug());
+        return Err(message.into());
+    }
+    api::dispatch(core, cmd, args).await.map_err(CallError::from)
+}
+
+#[tauri::command]
+pub async fn core_call<R: Runtime>(app: AppHandle<R>, cmd: String, args: Option<Value>) -> Result<Value, CallError> {
+    call(&core(&app)?, &cmd, args.unwrap_or_else(|| Value::Object(Default::default()))).await
+}
+
+/// The system's language, which only the page knows (`navigator.language`).
+#[tauri::command]
+pub fn system_language(code: String) {
+    khairan_core::settings::use_system_language(&code);
+}
+
+#[tauri::command]
+pub async fn set_appearance<R: Runtime>(app: AppHandle<R>, mode: Appearance) -> Result<(), CallError> {
+    app.phone().set_appearance(mode).await.map_err(|e| e.to_string().into())
+}
+
+#[tauri::command]
+pub async fn share_text<R: Runtime>(app: AppHandle<R>, title: String, text: String) -> Result<(), CallError> {
+    app.phone().share_text(&title, &text).await.map_err(|e| e.to_string().into())
+}
+
+/// Shows a file attached to a note with the system's viewer, from a private copy the core removes.
+#[tauri::command]
+pub async fn open_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Result<(), CallError> {
+    let core = core(&app)?;
+    let copy = tauri::async_runtime::spawn_blocking(move || core.memo_file_copy_to_open(id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))?;
+    app.phone().open_file(&copy.to_string_lossy()).await.map_err(|e| e.to_string().into())
+}
+
+/// Whether a link may leave the app: a web or mail address, never a file or another app's scheme.
+fn may_open(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"].iter().any(|scheme| lower.starts_with(scheme))
+}
+
+#[tauri::command]
+pub async fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), CallError> {
+    if !may_open(&url) {
+        return Err(String::from("unsupported address").into());
+    }
+    app.phone().open_url(&url).await.map_err(|e| e.to_string().into())
+}
+
+#[tauri::command]
+pub async fn open_app_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
+    app.phone().open_settings().await.map_err(|e| e.to_string().into())
+}
+
+/// Reads the phone's calendar and hands it to the core: the events stay in memory, on the phone.
+/// Answers the state of the permission. `ask`: only on the user's tap.
+#[tauri::command]
+pub async fn read_calendar<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<String, CallError> {
+    let core = core(&app)?;
+    let calendar = app.phone().calendar(ask, CALENDAR_DAYS).await.map_err(|e| e.to_string())?;
+    core.set_phone_calendar(&calendar.state, calendar.events).map_err(|e| format!("{e:#}"))?;
+    Ok(calendar.state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use khairan_core::core::{CoreOptions, DeviceKind};
+
+    fn phone_core() -> Core {
+        let db = khairan_core::db::Db::open_in_memory().unwrap();
+        Core::new(db, CoreOptions { device: DeviceKind::Phone, ..Default::default() }).unwrap()
+    }
+
+    #[test]
+    fn every_allowed_command_is_one_of_the_core() {
+        for cmd in ALLOWED {
+            assert!(api::COMMANDS.contains(cmd), "{cmd}");
+            assert_eq!(ALLOWED.iter().filter(|c| c == &cmd).count(), 1, "{cmd} is listed twice");
+        }
+    }
+
+    #[test]
+    fn nothing_that_belongs_to_a_computer_is_allowed() {
+        // Agents, sidecar, programs, updates, folders of the computer, files written by path.
+        let computer = [
+            "ask", "ask_history", "assist_memo", "rewrite_memo", "regenerate_report", "report_now", "correlate", "check_project_actions",
+            "refresh_project_status", "prepare_questions", "prepare_apply", "template_from_example", "retry_with_agent", "detect_agents",
+            "test_agent", "list_connectors", "add_repo", "start_meeting", "start_dictation", "list_audio_devices", "download_local_model",
+            "check_update", "install_update", "restart_app", "trash_old_app", "link_memo_folder", "add_memo_file_path", "import_memos",
+            "export_settings", "import_settings", "install_steno_skill", "link_cli", "doctor",
+        ];
+        for cmd in computer {
+            assert!(api::COMMANDS.contains(&cmd), "{cmd} is no longer a command: update this list");
+            assert!(!ALLOWED.contains(&cmd), "{cmd}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_command_that_is_not_listed_never_reaches_the_core() {
+        let core = phone_core();
+        for cmd in ["ask", "install_update", "delete_all_data", "no_such_command"] {
+            let refused = call(&core, cmd, serde_json::json!({ "text": "Bonjour" })).await.unwrap_err();
+            assert!(refused.message.contains("téléphone") || refused.message.contains("phone"), "{refused:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_note_is_written_and_read_back_through_the_one_command() {
+        let core = phone_core();
+        let made = call(&core, "create_memo", serde_json::json!({ "title": "Affiche", "body": "Plan" })).await.unwrap();
+        let list = call(&core, "list_memo_summaries", serde_json::json!({ "filter": {} })).await.unwrap();
+        assert_eq!(list["memos"][0]["title"], "Affiche");
+        // A change made on an older revision keeps its code: the page asks which version to keep.
+        let stale = serde_json::json!({ "id": made["id"], "body": "x", "baseRevision": 999 });
+        assert_eq!(call(&core, "update_memo", stale).await.unwrap_err().code, Some("memo_conflict"));
+    }
+
+    #[test]
+    fn only_web_and_mail_addresses_leave_the_app() {
+        for ok in ["https://example.com", "HTTP://example.com/a", "mailto:camille@example.com"] {
+            assert!(may_open(ok), "{ok}");
+        }
+        for no in ["file:///etc/passwd", "javascript:alert(1)", "tel:112", "intent://x", "khairan://note/1", ""] {
+            assert!(!may_open(no), "{no}");
+        }
+    }
+}

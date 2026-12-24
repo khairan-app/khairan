@@ -1,0 +1,19 @@
+//! Khairan on a phone: the interface of `app/ui` (`mobile.html`) over the same core as the computer.
+//!
+//! The page asks the core through one command, `core_call`, which accepts only the commands listed
+//! in [`commands::ALLOWED`]. What the system does (share sheet, calendar, appearance) goes through
+//! the `khairan-phone` plugin.
+
+pub mod commands;
+#[cfg(all(feature = "demo", any(mobile, test)))]
+mod demo;
+pub mod files;
+#[cfg(mobile)]
+mod start;
+
+/// The app, started by the native projects (`gen/apple`, `gen/android`).
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+pub fn run() {
+    start::run();
+}

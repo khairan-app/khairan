@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-llm", "app/src-tauri"]
+members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-llm", "app/src-tauri", "app/mobile", "app/mobile/plugin"]
 default-members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-llm", "app/src-tauri"]
 
 [workspace.package]

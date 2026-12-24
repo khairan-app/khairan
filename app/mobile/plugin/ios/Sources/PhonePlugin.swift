@@ -1,0 +1,95 @@
+// What the app asks of iOS. Each matter has its file; this one only receives the calls.
+
+import SwiftRs
+import Tauri
+import UIKit
+import WebKit
+
+struct FolderArgs: Decodable {
+  let path: String
+}
+
+struct AppearanceArgs: Decodable {
+  let mode: String
+}
+
+struct ShareArgs: Decodable {
+  let title: String
+  let text: String
+}
+
+struct UrlArgs: Decodable {
+  let url: String
+}
+
+struct CalendarArgs: Decodable {
+  let ask: Bool
+  let days: Int
+}
+
+class PhonePlugin: Plugin {
+  private let viewer = FileViewer()
+
+  override func load(webview: WKWebView) {
+    PageView.prepare(webview)
+  }
+
+  @objc public func protectFolder(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(FolderArgs.self)
+    try DataFolder.protect(URL(fileURLWithPath: args.path, isDirectory: true))
+    invoke.resolve()
+  }
+
+  @objc public func setAppearance(_ invoke: Invoke) throws {
+    let mode = try invoke.parseArgs(AppearanceArgs.self).mode
+    DispatchQueue.main.async {
+      Appearance.apply(mode)
+      invoke.resolve()
+    }
+  }
+
+  @objc public func shareText(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ShareArgs.self)
+    DispatchQueue.main.async {
+      guard let screen = self.manager.viewController else { return invoke.reject("no screen") }
+      ShareSheet.show(title: args.title, text: args.text, from: screen)
+      invoke.resolve()
+    }
+  }
+
+  @objc public func openFile(_ invoke: Invoke) throws {
+    let path = try invoke.parseArgs(FolderArgs.self).path
+    DispatchQueue.main.async {
+      guard let screen = self.manager.viewController else { return invoke.reject("no screen") }
+      self.viewer.show(URL(fileURLWithPath: path), from: screen)
+      invoke.resolve()
+    }
+  }
+
+  @objc public func openUrl(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(UrlArgs.self)
+    guard let url = URL(string: args.url) else { return invoke.reject("invalid address") }
+    DispatchQueue.main.async {
+      UIApplication.shared.open(url) { done in done ? invoke.resolve() : invoke.reject("no app opens it") }
+    }
+  }
+
+  @objc public func openSettings(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      guard let url = URL(string: UIApplication.openSettingsURLString) else { return invoke.reject("no settings") }
+      UIApplication.shared.open(url) { _ in invoke.resolve() }
+    }
+  }
+
+  @objc public func calendar(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(CalendarArgs.self)
+    Task {
+      invoke.resolve(await PhoneCalendar.read(ask: args.ask, days: args.days))
+    }
+  }
+}
+
+@_cdecl("init_plugin_phone")
+func initPlugin() -> Plugin {
+  PhonePlugin()
+}

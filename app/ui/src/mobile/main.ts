@@ -1,0 +1,21 @@
+import { mount } from 'svelte';
+import { isTauri } from '../lib/api';
+import { applyRememberedTheme } from '../lib/themes';
+import '../app.css';
+import Mobile from './Mobile.svelte';
+
+// The colour theme last saved on this phone, before the settings arrive.
+applyRememberedTheme();
+
+if (isTauri) {
+  // The errors of the page go to the app's log, as on a computer.
+  const report = (message: string) => {
+    import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke('core_call', { cmd: 'log_ui_error', args: { message: message.slice(0, 4000) } }))
+      .catch(() => {});
+  };
+  window.addEventListener('error', (e) => report(`${e.message} (${e.filename}:${e.lineno})\n${e.error?.stack ?? ''}`));
+  window.addEventListener('unhandledrejection', (e) => report(`unhandled rejection: ${String(e.reason?.stack ?? e.reason)}`));
+}
+
+export default mount(Mobile, { target: document.getElementById('app')! });

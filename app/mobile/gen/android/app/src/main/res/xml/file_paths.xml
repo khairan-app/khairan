@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The copy of an attached file being shown, and the photo being taken: nothing else is given to another app. -->
+    <cache-path name="opened" path="." />
+</paths>

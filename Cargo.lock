@@ -2957,6 +2957,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "khairan-mobile"
+version = "1.2.0"
+dependencies = [
+ "anyhow",
+ "khairan-core",
+ "khairan-phone",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "khairan-phone"
+version = "1.2.0"
+dependencies = [
+ "khairan-protocol",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
 name = "khairan-protocol"
 version = "1.2.0"
 dependencies = [

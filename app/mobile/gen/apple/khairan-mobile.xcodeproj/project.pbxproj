@@ -1,0 +1,490 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		053CB592C10742968F9D30AE /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AD73EA12E8993B379F0BFA83 /* Metal.framework */; };
+		057F1BF34C6E148D26B24DBE /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4DE3C805724B252A5CC51D87 /* QuartzCore.framework */; };
+		0631AAD077449F61646FECB7 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1C9E36E80054DF4302479B7 /* UIKit.framework */; };
+		0CE6EDFAD23541FEE6811A8A /* assets in Resources */ = {isa = PBXBuildFile; fileRef = BEAEC48307598221D5E7AB3C /* assets */; };
+		0D766CF27128B6D6CF8B1FAB /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = BC0D8A88FEB029DDC386FFA1 /* LaunchScreen.storyboard */; };
+		1C007C77FCE3151068D4D7B4 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 90E84EDD0824551046A0CE94 /* main.mm */; };
+		4A181686B9FDB9F9DE7A3BE1 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A75FA424B0C0B8A6DA421B6 /* Security.framework */; };
+		5A552FD3BD2BBB88B472930B /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BBA3E42B7AAE41FA2A2F93A4 /* WebKit.framework */; };
+		7FDDB3E4549CB7DD13B15BFD /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 3FE76A6ED76C09B6B19866CD /* libapp.a */; };
+		9404AC080361771CE50C7C0E /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 665BF39F6BE187720A6D682F /* InfoPlist.strings */; };
+		B556D27C937D54DE4D19CD1B /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 04AB6550F7D1AA1A3582AC95 /* CoreGraphics.framework */; };
+		C93FEE808C779A27C0C8271E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82E9B4818FA67A37AF05EDA1 /* Assets.xcassets */; };
+		F557DBF4AC4C0341EF675823 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 810F8B642FB89E350FA52466 /* MetalKit.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		04A955483FBBC44A45F65C98 /* start.rs */ = {isa = PBXFileReference; path = start.rs; sourceTree = "<group>"; };
+		04AB6550F7D1AA1A3582AC95 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		11CCB36C666DF12C2AC1F41A /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
+		19CC4F823B808E9584B8EAAC /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		3FE76A6ED76C09B6B19866CD /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		4DE3C805724B252A5CC51D87 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		7B59EAB6BEADB90125780CE5 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		7D5600C0271720DC165EB7CA /* khairan-mobile_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "khairan-mobile_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		810F8B642FB89E350FA52466 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		82E9B4818FA67A37AF05EDA1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8FE680214F3ACE4610E69E9D /* khairan-mobile_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "khairan-mobile_iOS.entitlements"; sourceTree = "<group>"; };
+		90E84EDD0824551046A0CE94 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		9A75FA424B0C0B8A6DA421B6 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		A38F53C664767CBFDC5A7AB8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		AD73EA12E8993B379F0BFA83 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		BBA3E42B7AAE41FA2A2F93A4 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		BC0D8A88FEB029DDC386FFA1 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		BEAEC48307598221D5E7AB3C /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		C1640BE7E33BBD917874C1D3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		E1C9E36E80054DF4302479B7 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		EAE826F06D247A400FA990D4 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		FE76281021286D4E8BFAC189 /* files.rs */ = {isa = PBXFileReference; path = files.rs; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0A321B04848FF91C47ADCD90 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7FDDB3E4549CB7DD13B15BFD /* libapp.a in Frameworks */,
+				B556D27C937D54DE4D19CD1B /* CoreGraphics.framework in Frameworks */,
+				053CB592C10742968F9D30AE /* Metal.framework in Frameworks */,
+				F557DBF4AC4C0341EF675823 /* MetalKit.framework in Frameworks */,
+				057F1BF34C6E148D26B24DBE /* QuartzCore.framework in Frameworks */,
+				4A181686B9FDB9F9DE7A3BE1 /* Security.framework in Frameworks */,
+				0631AAD077449F61646FECB7 /* UIKit.framework in Frameworks */,
+				5A552FD3BD2BBB88B472930B /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0F4277E2D10B84312095D95A /* khairan-mobile_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				A38F53C664767CBFDC5A7AB8 /* Info.plist */,
+				8FE680214F3ACE4610E69E9D /* khairan-mobile_iOS.entitlements */,
+			);
+			path = "khairan-mobile_iOS";
+			sourceTree = "<group>";
+		};
+		2557913E35430755F567B47E /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				04AB6550F7D1AA1A3582AC95 /* CoreGraphics.framework */,
+				3FE76A6ED76C09B6B19866CD /* libapp.a */,
+				AD73EA12E8993B379F0BFA83 /* Metal.framework */,
+				810F8B642FB89E350FA52466 /* MetalKit.framework */,
+				4DE3C805724B252A5CC51D87 /* QuartzCore.framework */,
+				9A75FA424B0C0B8A6DA421B6 /* Security.framework */,
+				E1C9E36E80054DF4302479B7 /* UIKit.framework */,
+				BBA3E42B7AAE41FA2A2F93A4 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		4086E8ED85926C01AD1E3180 /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		5693B4FDF5D7450D9D421C1E = {
+			isa = PBXGroup;
+			children = (
+				BEAEC48307598221D5E7AB3C /* assets */,
+				82E9B4818FA67A37AF05EDA1 /* Assets.xcassets */,
+				BC0D8A88FEB029DDC386FFA1 /* LaunchScreen.storyboard */,
+				4086E8ED85926C01AD1E3180 /* Externals */,
+				0F4277E2D10B84312095D95A /* khairan-mobile_iOS */,
+				F3A06EB85A1BA64B14DBE73B /* Sources */,
+				71768CCA9B3D8385D59FF939 /* src */,
+				5A18D73B8A44EB2DAE52A99D /* Strings */,
+				2557913E35430755F567B47E /* Frameworks */,
+				B405DCB0D35E1DF15685595E /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5A18D73B8A44EB2DAE52A99D /* Strings */ = {
+			isa = PBXGroup;
+			children = (
+				665BF39F6BE187720A6D682F /* InfoPlist.strings */,
+			);
+			path = Strings;
+			sourceTree = "<group>";
+		};
+		71768CCA9B3D8385D59FF939 /* src */ = {
+			isa = PBXGroup;
+			children = (
+				11CCB36C666DF12C2AC1F41A /* commands.rs */,
+				FE76281021286D4E8BFAC189 /* files.rs */,
+				EAE826F06D247A400FA990D4 /* lib.rs */,
+				04A955483FBBC44A45F65C98 /* start.rs */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		A4E944AADB85DE46C731E53B /* khairan-mobile */ = {
+			isa = PBXGroup;
+			children = (
+				90E84EDD0824551046A0CE94 /* main.mm */,
+				E5CA5CF85D887B055603066E /* bindings */,
+			);
+			path = "khairan-mobile";
+			sourceTree = "<group>";
+		};
+		B405DCB0D35E1DF15685595E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7D5600C0271720DC165EB7CA /* khairan-mobile_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E5CA5CF85D887B055603066E /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				7B59EAB6BEADB90125780CE5 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		F3A06EB85A1BA64B14DBE73B /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				A4E944AADB85DE46C731E53B /* khairan-mobile */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		EC450BD1B21EEB06A9B41F97 /* khairan-mobile_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8970F9F12C3A5DACBCFFC71A /* Build configuration list for PBXNativeTarget "khairan-mobile_iOS" */;
+			buildPhases = (
+				AAD050B5C015CD93B2F2FA92 /* Build Rust Code */,
+				F54C42F9EA2087C81473BB87 /* Sources */,
+				D5A49A8B16B7AD9AA8FEA54F /* Resources */,
+				0A321B04848FF91C47ADCD90 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "khairan-mobile_iOS";
+			packageProductDependencies = (
+			);
+			productName = "khairan-mobile_iOS";
+			productReference = 7D5600C0271720DC165EB7CA /* khairan-mobile_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5917E5249561A8BAB2E0800B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 1D8EFF084C024FD9E11C89DB /* Build configuration list for PBXProject "khairan-mobile" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				fr,
+			);
+			mainGroup = 5693B4FDF5D7450D9D421C1E;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = B405DCB0D35E1DF15685595E /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EC450BD1B21EEB06A9B41F97 /* khairan-mobile_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D5A49A8B16B7AD9AA8FEA54F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C93FEE808C779A27C0C8271E /* Assets.xcassets in Resources */,
+				9404AC080361771CE50C7C0E /* InfoPlist.strings in Resources */,
+				0D766CF27128B6D6CF8B1FAB /* LaunchScreen.storyboard in Resources */,
+				0CE6EDFAD23541FEE6811A8A /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AAD050B5C015CD93B2F2FA92 /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "node ../../../ui/node_modules/.bin/tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F54C42F9EA2087C81473BB87 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1C007C77FCE3151068D4D7B4 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		665BF39F6BE187720A6D682F /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				C1640BE7E33BBD917874C1D3 /* en */,
+				19CC4F823B808E9584B8EAAC /* fr */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		0393436726716E1E5C1E2776 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "khairan-mobile_iOS/khairan-mobile_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "khairan-mobile_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile;
+				PRODUCT_NAME = "Khairan";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		8AD91ED606692AB10495F9B5 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		8ED0848F7EDE33FB27ABCD48 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "khairan-mobile_iOS/khairan-mobile_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "khairan-mobile_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile;
+				PRODUCT_NAME = "Khairan";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+		F10F3614038CE8EC8C5D3D09 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1D8EFF084C024FD9E11C89DB /* Build configuration list for PBXProject "khairan-mobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F10F3614038CE8EC8C5D3D09 /* debug */,
+				8AD91ED606692AB10495F9B5 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		8970F9F12C3A5DACBCFFC71A /* Build configuration list for PBXNativeTarget "khairan-mobile_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0393436726716E1E5C1E2776 /* debug */,
+				8ED0848F7EDE33FB27ABCD48 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5917E5249561A8BAB2E0800B /* Project object */;
+}

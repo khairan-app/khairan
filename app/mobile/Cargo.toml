@@ -1,0 +1,39 @@
+[package]
+name = "khairan-mobile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Khairan on iPhone and Android: the interface of app/ui (mobile.html) over the same core"
+
+[lib]
+name = "khairan_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Made-up notes, meetings and projects written at the first start, for tests and screenshots. Refused
+# outside debug builds (src/demo.rs): no build for users can hold it.
+demo = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+khairan-core.workspace = true
+khairan-phone = { path = "plugin" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
