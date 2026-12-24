@@ -345,6 +345,7 @@ swift-resolved:
 # Rust: unit, functional (CLI as a subprocess), acceptance (fake agent), perf.
 test-rust: sidecar-placeholder ui $(if $(filter Linux,$(UNAME)),$(SHERPA_ARCHIVE))
 	SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR) cargo test --workspace
+	cargo test -p khairan-mobile --features demo
 	cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1
 
 # The UI is built once (`ui`) however many of these targets one `make` runs.
@@ -356,7 +357,7 @@ test-ui: ui
 # Playwright is called directly, as in CI: `npm run test:e2e` would build the UI and the CLI again.
 test-e2e: ui
 	cargo build -p khairan-cli
-	cd app/ui && npx playwright test --project=maquette --project=reel
+	cd app/ui && npm run build:mobile && npx playwright test --project=maquette --project=reel --project=mobile
 
 # UI + real core in a browser (simulated sidecar, fake agent):
 # open the address it prints: http://127.0.0.1:4180/?backend=http&token=…

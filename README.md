@@ -1053,6 +1053,8 @@ crates/khairan-llm/   local AI helper (`khairan-llm`, llama.cpp): writes summari
 crates/khairan-cli/   `khairan` CLI: ask, doctor, init, export, mcp, serve, replay, simulate
 app/src-tauri/       Tauri 2 app (menu bar, notifications, global shortcuts)
 app/ui/              Svelte 5 + Vite UI
+app/mobile/          phone app for iOS and Android, in development and not published: the same
+                     core, with the pages of app/ui/src/mobile
 agent/               the agent's instructions, playbooks and skill, read-only policy
 fixtures/            45-minute synthetic meeting, fake agent CLIs and sidecar protocol golden files for tests
 docs/                component contracts, agent adapters, spikes, handoff

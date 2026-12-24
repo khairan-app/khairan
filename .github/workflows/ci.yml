@@ -83,6 +83,9 @@ jobs:
         run: git fetch --depth=1 --no-tags origin tag v0.2.2
       - name: Rust tests (unit, CLI functional, acceptance with the fake agent, command conformance)
         run: make sidecar-placeholder && cargo test --workspace --locked
+      # The phone app's made-up data exists only with this feature, refused in a release build.
+      - name: Rust tests (phone app, with its made-up data)
+        run: cargo test -p khairan-mobile --features demo --locked
       - name: The local AI helper holds no network code
         # khairan-llm (llama.cpp) must never reach the network: no socket, resolver, TLS or curl
         # function, no libssl or libcurl. `cargo test` only builds the crate's test harness: the
@@ -142,6 +145,34 @@ jobs:
         if: failure()
         with:
           name: rapport-playwright-maquette-${{ matrix.shard }}
+          path: app/ui/test-results
+          retention-days: 7
+
+  # The phone app's screens (Playwright project `mobile`) on the same fake backend, at the size of a
+  # phone. The iPhone and Android apps themselves are not built here: only on a developer's machine.
+  mobile:
+    name: Tests (phone app's screens in the browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The newest 26.x, not the one cached on the runner: security releases apply at once.
+          node-version: 26
+          check-latest: true
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      - name: UI (dependencies, build)
+        working-directory: app/ui
+        run: npm ci && npm run build:mobile
+      - name: e2e tests (mock backend)
+        working-directory: app/ui
+        run: npx playwright install chromium && npx playwright test --project=mobile
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rapport-playwright-mobile
           path: app/ui/test-results
           retention-days: 7
 
@@ -761,7 +792,7 @@ jobs:
   ci-ok:
     name: CI
     if: always()
-    needs: [linux, maquette, lint, msrv, deb, changes, macos, windows, windows-installer, install]
+    needs: [linux, maquette, mobile, lint, msrv, deb, changes, macos, windows, windows-installer, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

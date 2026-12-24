@@ -56,8 +56,8 @@ again to use it. Files from a newer format version are refused as above.
 
 These may change in any version, without notice or deprecation:
 
-- the HTTP backend (`khairan serve`, [§7](#7-http-backend-khairan-serve)) and the app API
-  ([§5](#5-app-api-tauri-2)): made for Sténo's own interface and tests;
+- the HTTP backend (`khairan serve`, [§7](#7-http-backend-khairan-serve)), the app API
+  ([§5](#5-app-api-tauri-2)) and the phone app's ([§11](#11-phone-app)): made for Sténo's own interface and tests;
 - the sidecar protocol ([§2](#2-khairan-audio-sidecar-protocol)): the sidecars ship with the core;
 - the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`khairan mcp` reads it
   through the core); read your data through the MCP server, the CLI or the exports instead;
@@ -4230,3 +4230,42 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
   directly is said in the space 10 minutes later, and the others show it in step by the space.
 - A computer that quits during its first exchange after a link by the space alone does not say there that it left
   or what it wrote last.
+
+---
+
+## 11. Phone app
+
+`app/mobile` (`khairan-mobile`, identifier `app.khairan.mobile`): the core of the computer in an iPhone and
+an Android app, in development. It opens its own database, in the app's own folder, before its page loads;
+the core is still the only writer. That folder is left out of the phone's cloud backups, and on an iPhone
+it cannot be read before the phone is unlocked once after it starts.
+
+### What a phone does not do
+
+`CoreOptions.device` is `DeviceKind::Phone`: no agent, no local model, no job run or queued, no sidecar, no
+update, no folder of notes on disk. `agent_capabilities` answers `agent_features: false`, and `device_sync`
+announces the type `phone`.
+
+### Commands
+
+The page has one door to the core, `core_call({ cmd, args })`: a command of §5 with the same arguments and
+answer, if it is in `ALLOWED` (`app/mobile/src/commands.rs`); any other is refused before the core sees it.
+A failure is `{ message, code }`, `code` being null or one of §5. Events are those of §5, under the same
+names. The others ask the system for something:
+
+| Command | Arguments | Answer |
+|---|---|---|
+| `system_language` | `code: string` (`navigator.language`) | nothing: the language of « Comme le système » |
+| `set_appearance` | `mode: "system" \| "light" \| "dark"` | nothing: the bars, the keyboard and the system's sheets |
+| `text_scale` | none | `number`: the size of the system's text, 1 as the phone was sold |
+| `share_text` | `title, text: string` | nothing: the share sheet |
+| `share_pdf` | `title, html: string` (a page made by the interface, images inside) | nothing: the share sheet with a PDF on iPhone, the print screen, which saves as PDF, on Android |
+| `open_attached_file` | `id: number` | nothing: the system's viewer, on a copy the core removes |
+| `open_url` | `url: string` | nothing; refused unless `https:`, `http:` or `mailto:` |
+| `open_app_settings` | none | nothing: the app's page in the system's settings |
+| `read_calendar` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"`; the events of the next 14 days go to the core and stay in memory |
+| `leave_app` | none | nothing: Android's back button with nothing left to go back to |
+
+The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), with
+the rules of the desktop app. The native side tells the page that the text size changed while it is open
+with a `textsizechange` event on `window`.

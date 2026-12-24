@@ -35,6 +35,7 @@ see *Language* below.
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
 | `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
+| `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (in development, not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
@@ -51,6 +52,10 @@ cargo test --workspace            # Rust (needs `make sidecar-placeholder` and `
 cargo test -p khairan-core <filter> # one core test
 cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest (speed tests last)
 cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan serve)
+cd app/ui && npm run test:e2e:mobile   # Playwright: the phone app's screens, on the fake backend
+cargo test -p khairan-mobile -p khairan-phone --features khairan-mobile/demo   # the phone app's Rust side
+cd app/mobile && ../ui/node_modules/.bin/tauri ios build --debug --target aarch64-sim --ci      # iPhone simulator (Mac, Xcode)
+cd app/mobile && ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci # Android (SDK, NDK, JDK)
 cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings   # lints (as CI)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps                         # rustdoc (as CI)
@@ -63,7 +68,8 @@ make simulate                     # replays the sample meeting through the whole
 Run at least the tests for the area you touched before handing back. CI (Ubuntu) runs
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
-(mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt. A
+(mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
+does the `mobile` project (the phone app's screens). CI does not build the iPhone and Android apps. A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
 (`vitest.config.ts`). On macOS, CI runs `swift build` and
@@ -124,7 +130,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (`crates/khairan-core/src/i18n.rs`). Every user-facing string needs both languages; ask for
   a French review if you are not confident in yours.
 - **API**: a command lives in four places that must stay in sync (contract, `api.rs`, Tauri's
-  `commands/` and `lib.rs`, `app/ui/src/lib/api.ts` + `mock.ts`). See the `api-command` skill.
+  `commands/` and `lib.rs`, `app/ui/src/lib/api.ts` + `mock.ts`). See the `api-command` skill. The
+  phone app refuses a command that is not in `ALLOWED` (`app/mobile/src/commands.rs`): list there
+  what one of its screens calls (`src/mobile/__tests__/allowed.test.ts` fails otherwise).
 - **SQLite**: new numbered migration in `crates/khairan-core/src/db/migrations/`; never edit a
   migration that has been merged. **Settings**: saved values survive default changes; keep
   reading the old format. See the `migration` skill.
@@ -255,6 +263,17 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Memory freed on macOS 26 mostly stays in the process's footprint: malloc keeps the pages and
   `malloc_zone_pressure_relief` gives nothing back. A job that loads a large model once in a while
   runs in a short-lived process instead (the sidecar's `khairan-audio --job`, `JobProcess.swift`).
+
+- Phone app: `app/mobile/gen` is kept by hand since it was generated (manifest, `Info.plist`, icons,
+  entitlements): do not run `tauri ios init` or `tauri android init` over it. Never commit a signing
+  team or a path of your machine there. `--features demo` fills an empty app with made-up notes and
+  meetings and does not compile outside a debug build.
+- Phone app, iPhone: a system sheet (share, PDF) is shown from a window of its own
+  (`plugin/ios/Sources/ShareSheet.swift`). Shown from Tao's view controller, iOS 27 gives it the width of
+  a phone held sideways.
+- Phone app, Android: the page is kept when the system changes its language, text size or colours
+  (`configChanges`), so the page itself listens (`languagechange`, `textsizechange`). An emulator without
+  the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault.
 
 ## Skills
 
