@@ -183,8 +183,7 @@ impl Action {
     /// Adds to `s` what it has at `<group><name>`, given with the summary `written` then, or by hand; and,
     /// under its own name whichever the group, whether it is done and the sentences it comes from.
     fn tell(self, s: &mut Snapshot, path: String, own: &str, from: Value, written: &str) {
-        s.rank(path.as_str(), u16::from(self.by_hand));
-        s.set_at(path, object(self.members), written);
+        set_by_hand(s, path, object(self.members), written, self.by_hand);
         s.set_at(format!("{own}{STATUS}"), if self.done { "done".into() } else { Value::Null }, written);
         s.set_at(format!("{own}{FROM}"), from, written);
     }
@@ -283,7 +282,7 @@ fn read_decisions(t: &Connection, id: &str, uid: &str, seqs: &HashMap<i64, i64>,
             ]);
             s.set_at(format!("{path}{REPLACED}"), replaced, replaced_at.as_deref().unwrap_or(&created));
         }
-        s.rank(path.as_str(), u16::from(summary_text.is_some()));
+        let by_hand = summary_text.is_some();
         let value = object([
             ("text", Value::String(cut(said, MAX_ITEM_TEXT))),
             ("created", instant(&created)),
@@ -291,9 +290,21 @@ fn read_decisions(t: &Connection, id: &str, uid: &str, seqs: &HashMap<i64, i64>,
             ("merged", line(merged, MAX_NAME)),
         ]);
         s.set_at(format!("{path}{FROM}"), numbers(sources.remove(&row).unwrap_or_default(), usize::MAX), &created);
-        s.set_at(path, value, &created);
+        set_by_hand(s, path, value, &created, by_hand);
     }
     Ok(())
+}
+
+/// Adds to `s` an action or a decision that a summary wrote at `written`. Nothing says when a user corrected one: what
+/// only an agent wrote is as old as the meeting, for the summary of another computer, a later one maybe, not to undo what
+/// was done `by_hand`.
+fn set_by_hand(s: &mut Snapshot, path: String, value: Value, written: &str, by_hand: bool) {
+    s.rank(path.as_str(), u16::from(by_hand));
+    if by_hand {
+        s.set_at(path, value, written);
+    } else {
+        s.set(path, value);
+    }
 }
 
 /// The numbers of the sentences that a passage from `t0` to `t1` shows, as `db::extracts` finds them.

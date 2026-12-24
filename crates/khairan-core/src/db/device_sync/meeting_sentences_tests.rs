@@ -3,7 +3,7 @@
 
 use super::meeting_testing::*;
 use super::testing::*;
-use crate::db::{Db, ExtractFilter};
+use crate::db::{Db, ExtractFilter, FromTrash};
 use crate::device_sync::state::Kind;
 use serde_json::{Value, json};
 
@@ -207,6 +207,30 @@ fn all_alike(devices: &[(Device, String); 3]) -> Vec<String> {
     assert_eq!(first, second);
     assert_eq!(first, third);
     first.0
+}
+
+/// The one who deleted the meeting had read what was said last on the third computer, not what was said on the second.
+#[test]
+fn what_was_said_where_nobody_had_read_it_brings_a_deleted_meeting_back() {
+    for deletion_first in [true, false] {
+        let devices = shared_by_three();
+        let [(a, id), (b, there), (c, third)] = &devices;
+        resume(b, there, &["Un là."]);
+        capture(b);
+        later();
+        resume(c, third, &["Un ici."]);
+        run(c, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE text='Un ici.'", &[]);
+        a.read(c);
+        later();
+        ignore(a.trash_meeting(id).unwrap());
+        ignore(a.delete_trashed_meetings(FromTrash::One(id)).unwrap());
+        for from in if deletion_first { [a, c] } else { [c, a] } {
+            b.read(from);
+        }
+        let read = all_alike(&devices);
+        let texts: Vec<&str> = read.iter().map(|s| s.split_once(' ').unwrap().1).collect();
+        assert_eq!(texts, ["Bonjour Camille.", "Hublot est prêt.", "On livre mardi.", "Un là.", "Un ici."], "{deletion_first}");
+    }
 }
 
 #[test]

@@ -329,7 +329,7 @@ pub(crate) struct Reading {
 }
 
 impl Reading {
-    fn of(&self, path: &str) -> Digest {
+    pub(crate) fn of(&self, path: &str) -> Digest {
         self.values.get(path).cloned().unwrap_or_else(Digest::none)
     }
 }
