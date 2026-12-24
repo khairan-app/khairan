@@ -3976,6 +3976,8 @@ recognized when it is opened (`sync_state.file`: the file the database was in; a
 is one), or when another device says it read further than it was told (`sync_peers.told`). From then on:
 
 - it announces everything again under another `epoch`, reads the others, and asks before it deletes anything;
+- the text of a note it holds goes to the note's history when a later one replaces it: it may be what the
+  backup was put back for;
 - what it writes is another writer's (`writer`): a text typed on it is never taken for a later version of what
   the same device had written since the copy. What it holds from before, not told yet, keeps the former one.
 

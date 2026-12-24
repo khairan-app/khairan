@@ -67,6 +67,26 @@ fn what_was_written_after_a_backup_stays_once_it_is_put_back() {
     }
 }
 
+/// It may be what the backup was put back for.
+#[test]
+fn the_text_of_a_backup_is_in_the_history_of_the_note_once_a_later_one_replaces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, n, there) = a_note_on_two(&dir);
+    // A text was replaced a moment ago: the next one would not be kept for a while.
+    write(&a, n, "Dimanche : rien");
+    sync(&a, &b);
+    write(&b, there, "Lundi : une ligne");
+    sync(&a, &b);
+    back_up(&b, &dir);
+    write(&b, there, "Mardi : trois pages");
+    sync(&a, &b);
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    assert_eq!(bodies(&b), ["Mardi : trois pages"]);
+    let earlier: Vec<String> = b.memo_versions(there).unwrap().iter().map(|v| b.memo_version(there, v.id).unwrap().body).collect();
+    assert_eq!(earlier, ["Lundi : une ligne", "Un"]);
+}
+
 #[test]
 fn what_had_just_been_made_when_a_backup_was_taken_is_the_same_thing_once_it_is_put_back() {
     for reads_first in [false, true] {

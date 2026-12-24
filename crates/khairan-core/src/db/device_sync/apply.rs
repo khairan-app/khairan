@@ -550,7 +550,9 @@ impl Work<'_> {
                 Kind::Folder => folders::write(self, &mut known, &values)?,
                 Kind::Note => {
                     let replaced = lost.iter().any(|other| other.is_replaced_in(known.kind));
-                    let why = if replaced { MemoVersionReason::Conflict } else { MemoVersionReason::Sync };
+                    // The text of a backup may be what it was put back for: it stays within reach.
+                    let kept = replaced || self.counters.mode == Mode::Restored;
+                    let why = if kept { MemoVersionReason::Conflict } else { MemoVersionReason::Sync };
                     notes::write(self, &mut known, &values, why)?;
                 }
                 Kind::Meeting | Kind::Unknown => {}
