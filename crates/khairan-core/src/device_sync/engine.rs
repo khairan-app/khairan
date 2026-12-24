@@ -49,7 +49,7 @@ pub(crate) struct Stored<H> {
     pub host: H,
     /// Taken by each call for as long as it lasts.
     shut: RwLock<bool>,
-    /// Something written here was taken in ([`Stored::had_news`]).
+    /// Something was given here ([`Stored::had_news`]).
     news: AtomicBool,
 }
 
@@ -105,14 +105,22 @@ impl<H: Host> Stored<H> {
         self.take_in(CATCH_UP).map(drop)
     }
 
-    /// Whether something written here was taken in since this was last asked: the others have not all heard
-    /// of it.
+    /// Whether something was given here since this was last asked: what was written here and was taken in,
+    /// the user's answer… No other device says it.
     pub(super) fn had_news(&self) -> bool {
         self.news.swap(false, Ordering::SeqCst)
     }
 
+    /// The user's answer about the deletions that wait: `delete` them here too, or give all that back.
+    pub(super) fn answer(&self, delete: bool) -> Result<()> {
+        self.db()?.sync_answer(delete, self.host.lang(), &mut self.tell())
+    }
+
     fn tell(&self) -> impl FnMut(Applied) + '_ {
         |what| {
+            if what.gave {
+                self.news.store(true, Ordering::SeqCst);
+            }
             if !what.is_empty() {
                 self.host.applied(what);
             }
@@ -167,5 +175,54 @@ impl<H: Host> Engine for Stored<H> {
 
     fn store_file(&self, sha256: &str, content: &[u8]) -> Result<()> {
         crate::memo_files::from_device(&*self.db()?, sha256, content, self.host.lang(), &mut self.tell())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::db::device_sync::testing::{capture, erase, lock_project, note, pair, project, sync, write};
+    use crate::device_sync::state::Kind;
+
+    /// What a device gives is for all the others at once. What it only passes on, they may have already.
+    #[test]
+    fn what_is_given_here_is_told_apart_from_what_came() {
+        let (a, b) = pair();
+        let here: Vec<i64> = (0..30).map(|i| note(&a, &format!("Note {i:02}"), "Une ligne")).collect();
+        sync(&a, &b);
+        let there = b.same(&a, Kind::Note, here[0]);
+        b.engine.had_news();
+        write(&a, here[0], "Une autre ligne");
+        b.read(&a);
+        assert!(!b.engine.had_news(), "it came");
+
+        // Written in a note while something comes for it: taken in with what comes.
+        b.set_memo_tags(there, &["Relu".into()]).unwrap();
+        write(&a, here[0], "Encore une autre");
+        b.read(&a);
+        assert!(b.engine.had_news(), "the tag");
+        assert!(!b.engine.had_news(), "said once");
+
+        // Public again here, as it was: only this device tells what it held back meanwhile.
+        let p = project(&b, "Cygne", "");
+        let f = b.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+        let touch = || ["Séances", "Ateliers"].map(|name| b.rename_memo_folder(f, name).unwrap());
+        sync(&a, &b);
+        lock_project(&b, p, true);
+        touch();
+        capture(&b);
+        lock_project(&b, p, false);
+        touch();
+        b.engine.had_news();
+        a.rename_memo_folder(a.same(&b, Kind::Folder, f), "Rendez-vous").unwrap();
+        b.read(&a);
+        assert!(b.engine.had_news(), "the folder");
+
+        for &n in &here[5..] {
+            erase(&a, n);
+        }
+        b.read(&a);
+        assert!(b.sync_held().unwrap().is_some() && !b.engine.had_news(), "they wait for an answer");
+        b.engine.answer(false).unwrap();
+        assert!(b.engine.had_news(), "all that is given back");
     }
 }

@@ -1,6 +1,6 @@
 //! Real cores that share a folder, as an online drive would keep it on each computer.
 
-use super::passes::{Pace, Pass, Passes};
+use super::passes::{Pace, Pass, Passes, Went};
 use super::tests::{A_WHILE, Computer, HERE, LONG, RHYTHM, refusal, until};
 use super::turns::Rhythm;
 use super::{Network, SpaceOfOthers};
@@ -764,6 +764,37 @@ fn many_deletions_that_come_by_the_space_wait_for_the_user() {
     until("they are held", || b.state().held == Some(DeviceSyncHeld { notes: 25, meetings: 0, projects: 0, folders: 0 }));
     assert_eq!(b.titles().len(), 25);
     assert_eq!(b.core.device_sync_answer_deletions(false).unwrap().held, None);
+    until("they are back", || a.titles().len() == 25);
+}
+
+/// Not taken for something the space has just brought, which the others have there already.
+#[test]
+fn an_answer_given_while_the_space_is_read_is_said_there_at_once() {
+    let (_drive, a, b) = linked();
+    for n in 0..25 {
+        a.writes(&format!("Récolte {n:02}"));
+    }
+    until("they came", || b.titles().len() == 25);
+    a.core.inner.db.with(|c| c.execute("DELETE FROM memos", [])).unwrap();
+    until("they are held", || b.state().held.is_some());
+    let sync = &b.core.inner.device_sync;
+    // A reading that lasts, as when the drive is slow to give a file.
+    until("nothing is under way", || {
+        let mut now = sync.now();
+        let passes = &mut now.online.as_mut().unwrap().passes;
+        let is_free = passes.under_way().is_none();
+        if is_free {
+            passes.run(Pass::Read, Instant::now());
+        }
+        is_free
+    });
+    b.core.device_sync_answer_deletions(false).unwrap();
+    let mut now = sync.now();
+    let passes = &mut now.online.as_mut().unwrap().passes;
+    assert!(passes.under_way().is_some() && passes.has_news());
+    passes.ended(Went::Well { wrote: false }, Instant::now());
+    drop(now);
+    sync.wake.notify_one();
     until("they are back", || a.titles().len() == 25);
 }
 
