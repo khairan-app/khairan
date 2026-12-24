@@ -585,16 +585,22 @@ fn web_address(url: &str) -> Option<String> {
     };
     let mut out = format!("{scheme}:");
     if let Some(authority) = authority {
+        // No user information: nobody needs it in minutes, and `https://known.example@other.example/`
+        // hides where a link goes.
+        if authority.contains('@') {
+            return None;
+        }
         // Word calls a file with a malformed host or port damaged.
-        let host = authority.rsplit('@').next().unwrap_or(authority);
-        let (host, port) = match host.rsplit_once(':') {
+        let (host, port) = match authority.rsplit_once(':') {
             Some((host, port)) if !port.contains(']') => (host, Some(port)),
-            _ => (host, None),
+            _ => (authority, None),
         };
         let literal = host.len() > 2 && host.starts_with('[') && host.ends_with(']');
         let literal = literal && host[1..host.len() - 1].chars().all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'));
-        let named = !host.is_empty() && host.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '.' | '_'));
-        if !(literal || named) || port.is_some_and(|p| !p.is_empty() && p.parse::<u16>().is_err()) || authority.matches('@').count() > 1 {
+        let named = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
+        // `parse` alone would take `+80`.
+        let numbered = |p: &str| p.is_empty() || (p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok());
+        if !(literal || named) || port.is_some_and(|p| !numbered(p)) {
             return None;
         }
         out.push_str("//");
@@ -820,7 +826,7 @@ impl Document {
         let widths = widths.filter(|w| w.len() == columns).unwrap_or(&equal);
         self.body.push_str(
             "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"5000\" w:type=\"pct\"/>\
-             <w:tblLook w:val=\"0420\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/>\
+             <w:tblLook w:val=\"0620\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/>\
              </w:tblPr><w:tblGrid>",
         );
         for width in widths {

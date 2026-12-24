@@ -65,6 +65,29 @@ fn read_back(bytes: &[u8]) -> String {
     crate::context::extract("export.docx", bytes).unwrap().1
 }
 
+/// Every link leaves to the web or to mail, at an address that holds only what a URI may hold
+/// (RFC 3986): Word calls a file with another one damaged.
+fn assert_uris(rels: &str) {
+    for relation in rels.split("<Relationship ").filter(|r| r.contains("TargetMode=\"External\"")) {
+        let target = relation.split("Target=\"").nth(1).and_then(|r| r.split('"').next()).unwrap().replace("&amp;", "&");
+        let (scheme, rest) = target.split_once(':').unwrap_or_else(|| panic!("no scheme: {target}"));
+        let authority = match scheme {
+            "http" | "https" => rest.strip_prefix("//").unwrap().split(['/', '?', '#']).next().unwrap(),
+            "mailto" => "",
+            _ => panic!("scheme of {target}"),
+        };
+        assert!(!authority.contains('@'), "user information: {target}");
+        assert!(target.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=%".contains(c)), "not a URI: {target}");
+        // Brackets only around an IP literal, one fragment, `%` only as an escape.
+        assert!(!target.replacen(authority, "", 1).contains(['[', ']']), "brackets: {target}");
+        assert!(target.matches('#').count() <= 1, "two fragments: {target}");
+        assert!(
+            target.split('%').skip(1).all(|p| p.len() >= 2 && p.bytes().take(2).all(|b| b.is_ascii_hexdigit())),
+            "bad escape: {target}"
+        );
+    }
+}
+
 /// Every part is well-formed XML holding no character XML forbids.
 fn assert_valid(bytes: &[u8]) {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
@@ -204,6 +227,8 @@ fn a_word_file_stays_valid_whatever_the_text_holds() {
         "[file](file:///etc/hosts) [js](javascript:alert(1)) ![img](https://nova.example/x.png) [bad](https://) [port](http://a:b/) <file:///tmp/x>",
         "- \n1. \n> \n# \n---\n***\n- [ ]\n999999999999. huge\n99999. large",
         long.as_str(),
+        "http://a.example\\b[r](mailto:a@b.example?subject=x y)",
+        "https://known.example@other.example/ [t](http://é.example/) <http://a.example:+80/> http://a.example/[x]#y#z%2",
         "- a\n        - deeper\n                - deeper\n                        - deeper\n                                - deeper\n                                        - deeper\n                                                - deeper",
     ];
     // No summary yet, then each of them.
@@ -215,17 +240,7 @@ fn a_word_file_stays_valid_whatever_the_text_holds() {
         let bytes = meeting_export_bytes(&db, "m", "docx", "fr").unwrap();
         assert_valid(&bytes);
         read_back(&bytes);
-        let rels = part(&bytes, "word/_rels/document.xml.rels");
-        for absent in [
-            "file:",
-            "javascript:",
-            "attachedTemplate",
-            "nova.example/x.png\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
-            "a:b",
-            "https://\"",
-        ] {
-            assert!(!rels.contains(absent), "{absent} in {rels}");
-        }
+        assert_uris(&part(&bytes, "word/_rels/document.xml.rels"));
     }
 }
 
@@ -234,7 +249,7 @@ fn only_web_and_mail_links_are_links() {
     let db = Db::open_in_memory().unwrap();
     db.insert_meeting(&meeting("m", "Liens")).unwrap();
     let md = "[w](https://nova.example/é t) [m](mailto:lina@nova.example) <http://nova.example/b> voir https://nova.example/c. \
-[n](steno:memo/1) [f](file:///x) [r](../x)";
+[n](steno:memo/1) [f](file:///x) [r](../x) [u](https://known.example@other.example/) https://known.example@other.example/";
     db.save_report("m", md, None, None, false).unwrap();
     let bytes = meeting_export_bytes(&db, "m", "docx", "fr").unwrap();
     let rels = part(&bytes, "word/_rels/document.xml.rels");
@@ -250,7 +265,11 @@ fn only_web_and_mail_links_are_links() {
             "https://nova.example/c"
         ]
     );
-    assert!(read_back(&bytes).contains("w m http://nova.example/b voir https://nova.example/c. n f r"), "{}", read_back(&bytes));
+    assert!(
+        read_back(&bytes).contains("w m http://nova.example/b voir https://nova.example/c. n f r u https://known.example@other.example/"),
+        "{}",
+        read_back(&bytes)
+    );
 }
 
 #[test]
