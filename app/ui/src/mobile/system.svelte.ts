@@ -64,5 +64,7 @@ export function startSystem(): void {
   read();
   // The size is changed in the system's settings: read again when the app comes back.
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && read());
+  // Or from the quick settings, over the app: the native side says so (`PhonePlugin`).
+  window.addEventListener('textsizechange', read);
   followKeyboard();
 }

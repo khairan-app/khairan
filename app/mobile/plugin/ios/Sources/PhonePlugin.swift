@@ -39,9 +39,14 @@ struct CalendarArgs: Decodable {
 class PhonePlugin: Plugin {
   private let viewer = FileViewer()
   private let pdf = PdfMaker()
+  private var textSize: (any NSObjectProtocol)?
 
   override func load(webview: WKWebView) {
     PageView.prepare(webview)
+    // Also changed from the Control Centre, over the app: the page is told (`system.svelte.ts`).
+    textSize = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak webview] _ in
+      webview?.evaluateJavaScript("window.dispatchEvent(new Event('textsizechange'))", completionHandler: nil)
+    }
   }
 
   @objc public func protectFolder(_ invoke: Invoke) throws {

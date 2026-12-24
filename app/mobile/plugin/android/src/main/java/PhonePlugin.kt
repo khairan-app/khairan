@@ -4,7 +4,9 @@ package app.khairan.phone
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ComponentCallbacks
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Environment
 import android.provider.Settings
@@ -59,6 +61,18 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** The page follows the size of the system's text itself (`textScale`): Android would only enlarge a part of it. */
     override fun load(webView: WebView) {
         webView.settings.textZoom = 100
+        var scale = activity.resources.configuration.fontScale
+        // Also changed from the quick settings, over the app: the page is told (`system.svelte.ts`).
+        activity.registerComponentCallbacks(object : ComponentCallbacks {
+            override fun onConfigurationChanged(config: Configuration) {
+                if (config.fontScale == scale) return
+                scale = config.fontScale
+                webView.post { webView.evaluateJavascript("window.dispatchEvent(new Event('textsizechange'))", null) }
+            }
+
+            @Deprecated("Android no longer calls it")
+            override fun onLowMemory() = Unit
+        })
         // The photos taken from a note went through this folder (`file_paths.xml`): the note has its
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
