@@ -144,9 +144,11 @@ pub(crate) struct WantedFile {
 }
 
 impl ObjectState {
-    /// What announces the values `keep` keeps, but those that stay on this device.
+    /// What announces the values `keep` keeps, but those that stay on this device. Of what was deleted, and may still
+    /// be there until the user agrees: that it was.
     pub(crate) fn header(&self, k: Kind, u: &str, keep: impl Fn(&str) -> bool) -> Header {
-        let fields = self.f.iter().filter(|(path, f)| !f.x && !f.p && keep(path));
+        let dead = self.is_dead();
+        let fields = self.f.iter().filter(|(path, f)| !dead && !f.x && !f.p && keep(path));
         Header { k, u: u.to_string(), d: self.d.clone(), f: fields.map(|(path, f)| (path.clone(), Mark::of(f.s, &f.h))).collect() }
     }
 }

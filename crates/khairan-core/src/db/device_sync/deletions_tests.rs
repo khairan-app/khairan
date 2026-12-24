@@ -65,6 +65,38 @@ fn a_lot_of_deletions_waits_for_the_users_answer() {
 }
 
 #[test]
+fn what_waits_to_go_is_told_as_deleted_and_nothing_else() {
+    let (a, b, here, there) = with_notes(30);
+    // A third device was told of them all, and asks for them a moment later.
+    let c = Device::joining(3);
+    let wants = c.engine.missing(&b.engine.changes(c.id, None, PAGE_OBJECTS).unwrap()).unwrap();
+    for &id in &here[..25] {
+        erase(&a, id);
+    }
+    b.read(&a);
+    // What is written in it that whoever deleted it had not seen brings a note back.
+    write(&b, there[0], "Une ligne de plus");
+    assert_eq!(b.sync_held().unwrap().map(|held| held.notes), Some(25));
+    let page = b.engine.changes(a.id, None, PAGE_OBJECTS).unwrap().objects;
+    let given = b.engine.values(&wants, ANSWER_BYTES).unwrap();
+    let told = page.iter().filter(|o| o.k == Kind::Note).map(|o| (o.d.is_some(), !o.f.is_empty()));
+    let given = given.iter().filter(|o| o.k == Kind::Note).map(|o| (o.d.is_some(), !o.f.is_empty()));
+    for said in [told.collect::<Vec<_>>(), given.collect()] {
+        let count = |what| said.iter().filter(|said| **said == what).count();
+        // Deleted, deleted and written since, there.
+        assert_eq!((count((true, false)), count((true, true)), count((false, true))), (24, 1, 5));
+    }
+    // That third device, that comes meanwhile, has them all once the user keeps them.
+    sync(&b, &c);
+    assert_eq!(titles(&c).len(), 6);
+    b.sync_answer(false, "fr", &mut |_| {}).unwrap();
+    sync(&b, &c);
+    sync(&a, &b);
+    assert_eq!([&a, &b, &c].map(|d| titles(d).len()), [30, 30, 30]);
+    assert_eq!((a.all(), c.all()), (b.all(), b.all()));
+}
+
+#[test]
 fn a_note_of_the_trash_stays_there_when_the_user_keeps_what_was_deleted_elsewhere() {
     let (a, b, here, _) = with_notes(30);
     let f = a.create_memo_folder("Ateliers", None, None).unwrap();
