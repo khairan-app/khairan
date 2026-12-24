@@ -29,6 +29,7 @@
   import Ico from '../components/Ico.svelte';
   import Late from '../components/Late.svelte';
   import NavBar from '../components/NavBar.svelte';
+  import { fileChange, Places, withFiles, type Place } from '../filePlace';
   import { fit } from '../fit';
   import { openAttachedFile } from '../native';
   import { become, guardLeave, pop, push, type Entry, type Page } from '../nav.svelte';
@@ -60,9 +61,15 @@
   let fileInput: HTMLInputElement | undefined = $state();
   let writing = $state(false);
   let destroyed = false;
+  /** The files being added, by batch: adding goes on once the page is left. */
+  let adding = $state.raw<{ photos: boolean; many: boolean }[]>([]);
+  const places = new Places();
+  /** The text of a page that was left, with the files added since. */
+  let leftBody: string | null = null;
+  const leftFiles: string[] = [];
 
   const editorNow = () => editor ?? kept;
-  const bodyText = () => editorNow()?.getValue() ?? initialBody;
+  const bodyText = () => leftBody ?? editorNow()?.getValue() ?? initialBody;
   const loaded = $derived(first.id === null || memo !== null);
 
   // Where a new note goes: the folder of the list it was asked from, or its project.
@@ -323,15 +330,38 @@
   const why = $derived(citationNotice(citedNames));
 
   // ---- Photos and files ----
-  async function attach(items: { blob: Blob; name: string }[], at?: number) {
+  async function attach(items: { blob: Blob; name: string }[], at: number, below = false) {
     for (const i of items.filter((x) => x.blob.size > MAX_DOCUMENT_BYTES))
       toastError(new ApiError(t('« {name} » dépasse {n} Mo', { name: i.name, n: MAX_DOCUMENT_BYTES / 1024 / 1024 })));
     items = items.filter((x) => x.blob.size <= MAX_DOCUMENT_BYTES);
     if (!items.length || destroyed) return;
+    const place = places.follow(at);
+    const batch = { photos: items.every((x) => x.blob.type.startsWith('image/')), many: items.length > 1 };
+    adding = [...adding, batch];
+    try {
+      await add(items, place, below);
+    } finally {
+      places.forget(place);
+      adding = adding.filter((x) => x !== batch);
+      if (destroyed && !adding.length) void saver.leave().then(keepFiles);
+    }
+  }
+  /** The note was left on the version written elsewhere: the files go at its end. */
+  async function keepFiles() {
+    const id = saver.id;
+    if (!leftFiles.length || !saver.conflicted || saver.gone || id === null) return;
+    try {
+      const m = await api.getMemo(id);
+      if (m) await api.updateMemo(id, { body: withFiles(m.body, m.body.length, leftFiles.join('\n'), true), baseRevision: m.revision, writeId: ownWrite() });
+    } catch (e) {
+      toastError(e);
+    }
+  }
+  async function add(items: { blob: Blob; name: string }[], place: Place, below: boolean) {
     const fallback = items[0].name.replace(/\.[^.]+$/, '') || items[0].name;
     const isNew = saver.id === null;
     const id = isNew ? await saver.ensureCreated(fallback) : saver.id;
-    if (id === null || destroyed) return;
+    if (id === null) return;
     const named = isNew && !title.trim() && !!memo?.title;
     if (named) title = memo!.title;
     const added: MemoFile[] = [];
@@ -341,17 +371,28 @@
       } catch (e) {
         toastError(e);
       }
-      if (destroyed) return;
     }
     if (added.length) {
       files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
       const image = added.some((f) => f.inline);
-      editor?.insertText(added.map((f) => fileMarkdown(f)).join(image ? '\n' : ' '), { at, block: image });
+      insert(added.map((f) => fileMarkdown(f)).join(image ? '\n' : ' '), place, below || image);
     } else if (named && title === fallback && !bodyText().trim()) {
       // Nothing was attached: a note named after a file it does not hold is not kept.
       title = '';
       saver.typed();
     }
+  }
+  function insert(markdown: string, place: Place, below: boolean) {
+    if (destroyed || !view) {
+      leftBody = withFiles(bodyText(), place.at, markdown, below);
+      leftFiles.push(markdown);
+      return;
+    }
+    const change = fileChange(view.state.doc, place.at, markdown, below);
+    // The caret goes after the file, unless the user went on: then it stays where they write.
+    const waited = place.still && view.state.selection.main.head === place.at;
+    view.dispatch({ changes: change, ...(waited ? { selection: { anchor: change.from + change.insert.length }, scrollIntoView: true } : {}) });
+    if (waited) view.focus();
   }
   function picked(e: Event & { currentTarget: HTMLInputElement }) {
     const now = new Date();
@@ -360,10 +401,16 @@
     const taken = `photo-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.jpg`;
     const chosen = [...(e.currentTarget.files ?? [])].map((f) => ({ blob: f, name: e.currentTarget === cameraInput ? taken : f.name }));
     // A photo goes below the line being written: at the caret, it would cut a word in two.
-    const below = e.currentTarget !== fileInput && view ? view.state.doc.lineAt(view.state.selection.main.head).to : undefined;
+    const below = e.currentTarget !== fileInput;
     e.currentTarget.value = '';
-    void attach(chosen, below);
+    void attach(chosen, view?.state.selection.main.head ?? bodyText().length, below);
   }
+  const addingWords = $derived.by(() => {
+    if (!adding.length) return '';
+    const many = adding.length > 1 || adding[0].many;
+    if (adding.every((x) => x.photos)) return many ? t('Ajout des photos…') : t('Ajout de la photo…');
+    return many ? t('Ajout des fichiers…') : t('Ajout du fichier…');
+  });
   /** The iPhone asks by itself whether to take a photo or to choose one. Android only shows those it has. */
   async function photo() {
     if (!isAndroid) return photoInput?.click();
@@ -378,7 +425,7 @@
     fileUrl: (id) => api.memoFileUrl(id),
     // The system's own viewer also keeps, sends or prints the file.
     open: (f) => void openAttachedFile(f.id).catch(toastError),
-    attachFiles: (items, at) => void attach(items, at),
+    attachFiles: (items, at) => void attach(items, at ?? view?.state.selection.main.head ?? 0),
     onDragState: () => {},
   };
   const extracts: ExtractEmbedHost = {
@@ -459,7 +506,8 @@
     destroyed = true;
     kept = editor;
     extractAudio.stop();
-    void saver.leave();
+    // What is typed is saved now; the note is left once the files are in it.
+    void (adding.length ? saver.save() : saver.leave());
   });
 </script>
 
@@ -537,10 +585,11 @@
       {attachments}
       {extracts}
       {files}
-      extensions={[margins, listsStayDrawn.of(true)]}
+      extensions={[margins, places.extension, listsStayDrawn.of(true)]}
       onAttachFile={() => fileInput?.click()}
     />
   </div>
+  <p class="adding" role="status" aria-live="polite">{#if adding.length}<span>{addingWords}</span>{/if}</p>
   <input bind:this={photoInput} type="file" accept="image/*" multiple hidden onchange={picked} data-pick="photo" />
   <input bind:this={cameraInput} type="file" accept="image/*" capture="environment" hidden onchange={picked} data-pick="camera" />
   <input bind:this={fileInput} type="file" multiple hidden onchange={picked} data-pick="file" />
@@ -579,6 +628,11 @@
   .text :global(.cm-ref) { flex-wrap: wrap; overflow-wrap: anywhere; }
   .chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px var(--side) 0; }
   .why { margin-top: 8px; font-size: 1.4rem; }
+  /* Above the bar of the keyboard, whatever part of the note is on screen; it moves nothing of it. */
+  .adding { position: sticky; bottom: calc(var(--tabs-h) + var(--safe-b) + var(--above-tabs) + 13px); z-index: 2; height: 0; margin: 0; display: grid; align-content: end; justify-content: center; pointer-events: none; }
+  :global(.kb) .adding { bottom: 60px; }
+  .adding span { padding: 6px 14px; border: 1px solid var(--border); border-radius: 99px; background: var(--surface); color: var(--text-2); font-size: 1.4rem; animation: said 0.2s 0.3s both; }
+  @keyframes said { from { opacity: 0; } to { opacity: 1; } }
   .two { display: flex; flex-wrap: wrap; gap: 14px 8px; margin-top: 10px; }
   .bad { background: var(--warn-soft); }
   .text { --note-pad-x: var(--side); margin-top: 6px; }

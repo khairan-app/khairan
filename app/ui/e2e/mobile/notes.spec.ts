@@ -211,6 +211,81 @@ test('a photo goes below the line being written, never through a word', async ({
   expect((await call<Memo>(page, 'get_memo', { id: memos[0].id })).body).toMatch(/^Trois salles\nBadges\n!\[/);
 });
 
+/** The fake backend takes `ms` more to store a file. */
+const slowFiles = (page: Page, ms: number) =>
+  page.evaluate((n) => (window as unknown as { __stenoMock: { slow: (cmd: string, ms: number) => void } }).__stenoMock.slow('add_memo_file', n), ms);
+const pick = async (page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) => {
+  const asked = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Ajouter une photo' }).tap();
+  await (await asked).setFiles(files);
+};
+
+test('photos go on being added once the note is left', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  await shown(page).locator('.cm-content').tap();
+  const before = (await memoOf(page, NOTE))!.body;
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO, { ...PHOTO, name: 'plan.png' }]);
+  await expect(shown(page).getByText('Ajout des photos…')).toBeVisible();
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await expect(shown(page)).not.toHaveAttribute('data-kind');
+  await page.clock.runFor(8000);
+  const after = (await memoOf(page, NOTE))!.body;
+  expect(after).toMatch(/!\[[^\]]*\]\([^)]*\)\n!\[/);
+  // Below the last line, where the tap put the caret.
+  expect(after.startsWith(before.trimEnd())).toBe(true);
+});
+
+test('a new note left while its only photo is being added keeps it', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO]);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await page.clock.runFor(6000);
+  expect((await memoOf(page, 'salle'))?.body).toMatch(/^!\[/);
+});
+
+test('photos added while the note changed elsewhere are not lost with the version left', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  await shown(page).locator('.cm-line').first().tap();
+  const id = (await memoOf(page, NOTE))!.id;
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO]);
+  await page.keyboard.type('Écrit ici ');
+  await call(page, 'update_memo', { id, body: 'Écrit sur l’ordinateur' });
+  await page.clock.runFor(1500);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await sheet(page).getByRole('button', { name: 'Quitter sans enregistrer' }).tap();
+  await page.clock.runFor(6000);
+  expect((await call<Memo>(page, 'get_memo', { id })).body).toMatch(/^Écrit sur l’ordinateur\n!\[/);
+});
+
+test('what is typed while a photo is stored stays as it was typed', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.keyboard.type('Trois salles\nBadges');
+  await page.keyboard.press('ArrowUp');
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO]);
+  await page.keyboard.press('Home');
+  await page.keyboard.type('Au deuxième étage : ');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' et plans');
+  await page.clock.runFor(3000);
+  await expect(shown(page).locator('.cm-file-block')).toBeVisible();
+  // The caret is where the user left it.
+  await page.keyboard.type(' des stands');
+  await saved(page);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 1 } });
+  expect((await call<Memo>(page, 'get_memo', { id: memos[0].id })).body).toMatch(/^Au deuxième étage : Trois salles\n!\[[^\n]*\n+Badges et plans des stands$/);
+});
+
 test('Android asks whether to take the photo or to choose it', async ({ page }) => {
   await openPhone(page, { os: 'android' });
   await tab(page, 'notes').tap();

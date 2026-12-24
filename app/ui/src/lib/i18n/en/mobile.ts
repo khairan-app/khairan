@@ -150,5 +150,9 @@ const mobile: Record<string, string> = {
   'Mes notes : {text}': 'My notes: {text}',
   'Extrait : {text}': 'Excerpt: {text}',
   'Fichier joint': 'Attached file',
+  'Ajout de la photo…': 'Adding the photo…',
+  'Ajout des photos…': 'Adding the photos…',
+  'Ajout du fichier…': 'Adding the file…',
+  'Ajout des fichiers…': 'Adding the files…',
 };
 export default mobile;
