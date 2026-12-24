@@ -571,7 +571,9 @@ impl Work<'_> {
     /// `values` were just written: what the tables hold instead of one is recorded, and what the write
     /// changed besides is a change of this device. Whether there was some.
     fn settle(&mut self, known: &mut Known, values: &Values) -> Result<bool> {
-        let now = self.read(known)?.unwrap_or_default().reading();
+        let mut now = self.read(known)?.unwrap_or_default().reading();
+        // A folder that is not here is held back by the lock of what it waits for.
+        now.locked |= !known.here && folders::waits_for_something_locked(self.t, known)?;
         let other = known.state.settle(&now, |path| values.get(path).cloned());
         // Public again by another device: what little was given under the lock is told.
         let mut news = known.state.opened(now.locked);

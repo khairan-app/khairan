@@ -189,8 +189,11 @@ fn a_folder_that_waits_for_a_confidential_project_is_told_to_nobody() {
         page.objects.iter().filter(|o| o.k == Kind::Folder).count()
     };
     assert_eq!(said(0), 0);
-    // Once it is public, they are there, and told to whoever had read this device before.
+    // Held back, they are no news each time what waits is tried again: the devices would never stop reading each other.
     let before = b.seq();
+    b.engine.finish().unwrap();
+    assert_eq!(b.seq(), before);
+    // Once it is public, they are there, and told to whoever had read this device before.
     lock_project(&a, p, false);
     sync(&a, &b);
     assert_eq!(folders(&b), ["Ateliers", "Mars"]);
