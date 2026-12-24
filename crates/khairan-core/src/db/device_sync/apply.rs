@@ -133,6 +133,8 @@ pub(super) struct Met {
     pub news: bool,
     /// The user said it may go to the trash.
     pub agreed: bool,
+    /// Another device heard of it, or tells of it now.
+    told: bool,
     /// It was here before the devices were linked, and another one tells of it for the first time.
     first: bool,
     /// The texts that did not stay.
@@ -312,7 +314,15 @@ impl Work<'_> {
     /// one received, for the object of this device it may be the same thing as.
     pub(super) fn meet(&mut self, kind: Kind, uid: &str, theirs: Option<&Object>) -> Result<Met> {
         let known = objects::by_uid(self.t, kind, uid)?.unwrap_or_else(|| Known::new(kind, uid.to_string()));
-        let mut met = Met { known, values: Values::default(), news: false, agreed: false, first: false, lost: Vec::new() };
+        let mut met = Met {
+            told: theirs.is_some() || !known.state.is_blank(),
+            known,
+            values: Values::default(),
+            news: false,
+            agreed: false,
+            first: false,
+            lost: Vec::new(),
+        };
         if met.known.gone {
             met.news = capture::take_deletion(self.counters, &mut met.known);
         }
@@ -343,11 +353,15 @@ impl Work<'_> {
         Ok(met)
     }
 
-    /// Takes the row `id` into what is known of the object.
+    /// Takes the row `id` into what is known of the object. Of one that always was confidential, nothing is: nobody
+    /// hears that it is there.
     fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
-        if let Some(now) = capture::written_here(self.t, met.known.kind, id, &met.known.uid)? {
-            met.news |= take_in(self.counters, &mut met.known, id, &now, since);
+        let Some(now) = capture::written_here(self.t, met.known.kind, id, &met.known.uid)? else { return Ok(()) };
+        if !met.told && !now.worth {
+            met.known.arrived(id.to_string());
+            return Ok(());
         }
+        met.news |= take_in(self.counters, &mut met.known, id, &now, since);
         Ok(())
     }
 
