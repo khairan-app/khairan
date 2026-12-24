@@ -30,6 +30,7 @@
   import TodayPage from './pages/TodayPage.svelte';
   import WelcomePage from './pages/WelcomePage.svelte';
   import { refreshCalendar } from './phoneCalendar.svelte';
+  import { wideClock } from './numbers';
   import { pullDown } from './pull';
   import { secretShown } from './secret.svelte';
   import { sheets } from './sheets.svelte';
@@ -76,6 +77,7 @@
   // The words the core and the system's own sheets use.
   $effect(() => {
     document.documentElement.lang = i18n.lang;
+    document.documentElement.classList.toggle('wide-clock', wideClock());
     void tellLanguage(i18n.lang).catch(() => {});
   });
 

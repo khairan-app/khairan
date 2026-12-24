@@ -1,7 +1,8 @@
 // What the phone says of the sync: one line for its state, one for what waits here, one for what was deleted elsewhere.
-import { shortDate, time } from '../lib/format';
-import { locale, t, tn } from '../lib/i18n.svelte';
+import { shortDate } from '../lib/format';
+import { locale, t } from '../lib/i18n.svelte';
 import type { DeviceSyncDevice, DeviceSyncStatus, DeviceSyncWaiting } from '../lib/types';
+import { count, time, tn } from './numbers';
 
 /** `on`: a filled dot, the phone and the computer are in touch. */
 export type SyncLine = { text: string; on: boolean };
@@ -33,8 +34,7 @@ export const isFirst = (s: DeviceSyncStatus | null): boolean => isLinked(s) && s
 
 /** « 340 sur 1 200 ». */
 export function progressLabel(p: { done: number; total: number }): string {
-  const n = (x: number) => x.toLocaleString(locale());
-  return t('{done} sur {total}', { done: n(p.done), total: n(p.total) });
+  return t('{done} sur {total}', { done: count(p.done), total: count(p.total) });
 }
 
 /** Under « Aujourd’hui ». `looking`: the phone has just opened or was asked, and nobody has answered yet. */

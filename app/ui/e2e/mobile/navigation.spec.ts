@@ -255,3 +255,25 @@ test('a confidential note, meeting or project on screen is left out of the list 
   await call(page, 'set_project_settings', { id: project.id, settings });
   await expect.poll(hidden).toBe(true);
 });
+
+test.describe('in the United States', () => {
+  test.use({ locale: 'en-US' });
+  for (const scale of [1, 1.25]) {
+    test(`an hour keeps to one line in the day, its text at ${scale * 100} %`, async ({ page }) => {
+      await openPhone(page, { lang: 'en', scale });
+      const day = shown(page).locator('.day');
+      const hours = day.locator('time');
+      await expect(hours.first()).toHaveText(/^9:30\sAM$/);
+      await expect(hours.last()).toHaveText(/^4:30\sPM$/);
+      // The longest one an hour can be.
+      const tall = await hours.first().evaluate((el) => {
+        const lines = () => el.getBoundingClientRect().height;
+        const one = parseFloat(getComputedStyle(el).fontSize) * 2;
+        el.textContent = '12:45 PM';
+        const { width } = el.getBoundingClientRect();
+        return { oneLine: lines() < one, inside: el.scrollWidth <= Math.ceil(width) };
+      });
+      expect(tall).toEqual({ oneLine: true, inside: true });
+    });
+  }
+});

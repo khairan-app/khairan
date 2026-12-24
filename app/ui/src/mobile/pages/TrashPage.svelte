@@ -2,7 +2,7 @@
   // What was deleted, for thirty days: notes or meetings, by their titles only.
   import { onMount } from 'svelte';
   import { api, onEvent } from '../../lib/api';
-  import { i18n, t, tn } from '../../lib/i18n.svelte';
+  import { i18n, t } from '../../lib/i18n.svelte';
   import { restoredMessage } from '../../lib/meetingTrash';
   import { memoListLabel } from '../../lib/memos';
   import { expiryInfo } from '../../lib/trash';
@@ -12,6 +12,7 @@
   import Late from '../components/Late.svelte';
   import NavBar from '../components/NavBar.svelte';
   import type { Entry } from '../nav.svelte';
+  import { tn } from '../numbers';
   import { nearEnd } from '../seen';
 
   let { entry, of }: { entry: Entry; of: 'notes' | 'meetings' } = $props();

@@ -4,7 +4,7 @@
   import { api } from '../../lib/api';
   import { highlight } from '../../lib/format';
   import { hitPath, SEARCH_LIMIT, searchCapped } from '../../lib/group';
-  import { i18n, t, tn } from '../../lib/i18n.svelte';
+  import { i18n, t } from '../../lib/i18n.svelte';
   import { navigate } from '../../lib/router.svelte';
   import type { Action, SearchHit } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
@@ -14,6 +14,7 @@
   import Ico from '../components/Ico.svelte';
   import { nearDay } from '../days';
   import { back, type Entry, type Page } from '../nav.svelte';
+  import { tn } from '../numbers';
   import { actionsWith, resultsOf, type Result } from '../results';
 
   let { entry, page }: { entry: Entry; page: Extract<Page, { kind: 'search' }> } = $props();

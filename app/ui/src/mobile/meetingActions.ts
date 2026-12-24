@@ -1,12 +1,13 @@
 // What a meeting's menu does on the phone. The screens follow `steno://meetings`.
 import { api } from '../lib/api';
 import { copyRich, plainText, reportHtml } from '../lib/exporting';
-import { shortDate, time } from '../lib/format';
+import { shortDate } from '../lib/format';
 import { t } from '../lib/i18n.svelte';
 import type { Meeting, MeetingDetail } from '../lib/types';
 import { confirmDialog, toast, toastError } from '../lib/ui.svelte';
 import { shareText } from './native';
 import { letOut } from './noteActions';
+import { time } from './numbers';
 
 export const meetingTitle = (m: Pick<Meeting, 'title'>) => m.title?.trim() || t('Réunion sans titre');
 const dateOf = (m: Pick<Meeting, 'started_at'>) => t('{date} à {time}', { date: shortDate(m.started_at), time: time(m.started_at) });

@@ -1,13 +1,14 @@
 <script lang="ts">
   // One of the devices this phone is linked to: since when it was last seen, and taking it out.
   import { api } from '../../lib/api';
-  import { dayLabel, time } from '../../lib/format';
+  import { dayLabel } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import { confirmDialog, toast, toastError } from '../../lib/ui.svelte';
   import Empty from '../components/Empty.svelte';
   import NavBar from '../components/NavBar.svelte';
   import Row from '../components/Row.svelte';
   import { pop, type Entry } from '../nav.svelte';
+  import { time } from '../numbers';
   import { putSync, sync } from '../sync.svelte';
   import { deviceLine } from '../syncWords';
 

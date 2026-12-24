@@ -2,10 +2,11 @@
   // The transcript, in a sheet above the summary: who spoke, chapters, and a search in its words.
   import { onMount, tick } from 'svelte';
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
-  import { highlight, time } from '../../lib/format';
-  import { t, tn } from '../../lib/i18n.svelte';
+  import { highlight } from '../../lib/format';
+  import { t } from '../../lib/i18n.svelte';
   import type { Chapter, Segment, Speaker } from '../../lib/types';
   import { selectDialog, toastError } from '../../lib/ui.svelte';
+  import { time, tn } from '../numbers';
   import Empty from './Empty.svelte';
   import Ico from './Ico.svelte';
   import Late from './Late.svelte';

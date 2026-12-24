@@ -3,7 +3,7 @@ import { call, longPress, openPhone, sheet, shown, slide, tab } from './phone';
 
 test('a meeting is read, and its transcript opened at the passage of a decision', async ({ page }) => {
   await openPhone(page);
-  await shown(page).getByRole('button', { name: /Daily CYGNE/ }).first().tap();
+  await shown(page).getByRole('button', { name: /^09:30\s+Daily CYGNE/ }).tap();
   await expect(shown(page).getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
   await expect(shown(page)).toContainText('En bref');
   await shown(page).getByRole('button', { name: 'Voir dans la transcription' }).first().tap();
@@ -116,7 +116,7 @@ test('each speaker has a colour, the same in the chips and in the words, and « 
 test('an action of a meeting is shown under the name given to its speaker', async ({ page }) => {
   await openPhone(page);
   await call(page, 'rename_speaker', { meetingId: 'daily-cygne', label: 'Eux-2', displayName: 'Thomas' });
-  await shown(page).getByRole('button', { name: /Daily CYGNE/ }).first().tap();
+  await shown(page).getByRole('button', { name: /^09:30\s+Daily CYGNE/ }).tap();
   const action = shown(page).locator('.act', { hasText: 'Mettre à jour APP-1251' });
   await expect(action.locator('small')).toContainText('Thomas');
   await action.locator('.main').tap();

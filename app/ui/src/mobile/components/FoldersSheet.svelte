@@ -2,13 +2,14 @@
   // Every place of the notes: projects, their folders, tags, and the trash.
   import { onMount } from 'svelte';
   import { api } from '../../lib/api';
-  import { t, tn } from '../../lib/i18n.svelte';
+  import { t } from '../../lib/i18n.svelte';
   import { folderKey, placeOf, rootKey, treeRows, type TreeRow } from '../../lib/memoFolders';
   import { loadFolders, memoFolders, notesPlace, readPlaceOptions, showFolder, showRoot, useFolders } from '../../lib/memoFolders.svelte';
   import { projects } from '../../lib/projects.svelte';
   import { confirmDialog, promptDialog, selectDialog, toast, toastError } from '../../lib/ui.svelte';
   import { line } from '../gestures';
   import { nav, push } from '../nav.svelte';
+  import { count, tn } from '../numbers';
   import { place } from '../place.svelte';
   import { sheets } from '../sheets.svelte';
   import Ico from './Ico.svelte';
@@ -108,7 +109,7 @@
     <button type="button" class="to" style:--in="{14 + 33 * (r.level - 1)}px" aria-current={isOn(r) ? 'true' : undefined} onclick={() => show(() => (r.folder ? showFolder(r.folder.id) : showRoot(r.projectId)))}>
       <Ico name={r.folder ? 'folder' : r.projectId === null ? 'note' : 'project'} size={20} />
       <span>{r.label ?? t('Sans projet')}</span>
-      <em>{r.total}</em>
+      <em>{count(r.total)}</em>
     </button>
     {#if r.folder && isOn(r)}<button type="button" class="tap dots" aria-label={t('Actions sur « {name} »', { name: r.folder.name })} onclick={() => void change(r)}><Ico name="dots" size={20} /></button>{/if}
   </div>
@@ -118,7 +119,7 @@
   {#snippet right()}<button type="button" class="rb in tap" aria-label={t('Nouveau dossier ou projet')} onclick={() => void create()}><Ico name="plus" size={20} stroke={1.9} /></button>{/snippet}
   <div class="cd">
     <div class="tr" class:on={all}>
-      <button type="button" class="to" aria-current={all ? 'true' : undefined} onclick={() => show(showAll)}><Ico name="notes" size={20} /><span>{t('Toutes les notes')}</span><em>{total}</em></button>
+      <button type="button" class="to" aria-current={all ? 'true' : undefined} onclick={() => show(showAll)}><Ico name="notes" size={20} /><span>{t('Toutes les notes')}</span><em>{count(total)}</em></button>
     </div>
     {#each loose as r (r.key)}{@render row(r)}{/each}
   </div>

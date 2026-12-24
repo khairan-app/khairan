@@ -115,6 +115,7 @@ describe('what was deleted elsewhere', () => {
     expect(held({ folders: 12 }).title).toBe('12 dossiers supprimés sur l’ordinateur');
     expect(held({ notes: 25, meetings: 3 }).title).toBe('25 notes et 3 réunions supprimées sur l’ordinateur');
     expect(held({ notes: 25, projects: 1 })).toEqual({ title: '25 notes et 1 projet supprimés sur l’ordinateur', text: 'Ils sont encore sur ce téléphone. Rien n’est supprimé ici sans votre accord.', see: 'Voir la liste' });
+    expect(held({ notes: 1300 })).toMatchObject({ title: '1\u202f300 notes supprimées sur l’ordinateur', see: 'Voir les 1\u202f300 notes' });
     const many = { notes: 42, meetings: 0, projects: 0, folders: 0 };
     expect(heldWords(many, [laptop(), office]).title).toBe('42 notes supprimées sur un ordinateur');
     expect(heldWords(many, [laptop(), laptop({ type: 'phone' })]).title).toBe('42 notes supprimées sur un autre appareil');

@@ -3,7 +3,7 @@
   // summary with its decisions and actions apart, and the notes taken.
   import Markdown from '../../lib/components/Markdown.svelte';
   import { speakerName } from '../../lib/components/speakers';
-  import { duration, time } from '../../lib/format';
+  import { duration } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import { projectName, projects } from '../../lib/projects.svelte';
   import { isEmptyBody, notesMarkdown, splitReport } from '../../lib/report';
@@ -11,6 +11,7 @@
   import type { Action, Chapter, MeetingDetail, Segment } from '../../lib/types';
   import { dayName } from '../days';
   import { meetingTitle, reportText } from '../meetingActions';
+  import { count, time } from '../numbers';
   import ActionLine from './ActionLine.svelte';
   import Ico from './Ico.svelte';
   import Transcript from './Transcript.svelte';
@@ -62,8 +63,8 @@
   );
 </script>
 
-{#snippet card(title: string, icon: string, count: string | null)}
-  <h2 class="hd"><i><Ico name={icon} size={18} stroke={1.8} /></i>{title}{#if count}<em>{count}</em>{/if}</h2>
+{#snippet card(title: string, icon: string, howMany: string | null)}
+  <h2 class="hd"><i><Ico name={icon} size={18} stroke={1.8} /></i>{title}{#if howMany}<em>{howMany}</em>{/if}</h2>
 {/snippet}
 
 <h1 class="t1 inner">{meetingTitle(m)}</h1>
@@ -103,7 +104,7 @@
 {/if}
 {#if detail.actions.length}
   <section class="cd sec">
-    {@render card(t('Actions'), 'checkcircle', `${done}/${detail.actions.length}`)}
+    {@render card(t('Actions'), 'checkcircle', `${count(done)}/${count(detail.actions.length)}`)}
     {#each actions as a (a.id)}
       <ActionLine action={a} show="meeting" onlocal={example ? (status) => (own[a.id] = status) : undefined} />
     {/each}

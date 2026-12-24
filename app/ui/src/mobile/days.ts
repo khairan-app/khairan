@@ -1,7 +1,8 @@
 // The groups of the lists: the day, then coarser as the past goes further.
-import { dayLabel, relDay, shortDate, time, upcomingDay } from '../lib/format';
+import { dayLabel, relDay, shortDate, upcomingDay } from '../lib/format';
 import { locale, t } from '../lib/i18n.svelte';
 import { today } from './clock.svelte';
+import { time } from './numbers';
 
 const DAY_MS = 86_400_000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

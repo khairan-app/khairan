@@ -1,0 +1,31 @@
+// Numbers and hours as the phone writes them: the thousands apart, and « 3:15 PM » where the day is cut in two.
+import { time as sharedTime } from '../lib/format';
+import { locale, tn as sharedTn } from '../lib/i18n.svelte';
+
+/** « 1 300 », « 1,300 ». */
+export const count = (n: number): string => n.toLocaleString(locale());
+
+/** The computer's `tn`, whose `{n}` has its thousands apart. */
+export const tn = (n: number, one: string, many: string, vars?: Record<string, string | number>): string => sharedTn(n, one, many, { n: count(n), ...vars });
+
+const clocks = new Map<string, Intl.DateTimeFormat | null>();
+/** The clock of the places that count to twelve, without a zero before the hour; `null` elsewhere. */
+function twelve(): Intl.DateTimeFormat | null {
+  const tag = locale();
+  let clock = clocks.get(tag);
+  if (clock === undefined) {
+    const f = new Intl.DateTimeFormat(tag, { hour: 'numeric', minute: '2-digit' });
+    clocks.set(tag, (clock = f.resolvedOptions().hour12 ? f : null));
+  }
+  return clock;
+}
+
+/** « 09:30 », « 9:30 AM ». */
+export function time(iso: string | null | undefined): string {
+  const clock = iso ? twelve() : null;
+  const d = new Date(iso ?? '');
+  return clock && Number.isFinite(d.getTime()) ? clock.format(d) : sharedTime(iso);
+}
+
+/** Longer than « 09:30 »: the column of the hours is wider (`mobile.css`). */
+export const wideClock = (): boolean => time(new Date(2026, 0, 1, 12, 45).toISOString()).length > 5;

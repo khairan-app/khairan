@@ -1,14 +1,14 @@
 <script lang="ts">
   // A note in a list. A long press opens its menu; slid to the left it goes to the trash, to the
   // right it is pinned.
-  import { time } from '../../lib/format';
-  import { i18n, t, tn } from '../../lib/i18n.svelte';
+  import { i18n, t } from '../../lib/i18n.svelte';
   import { togglePin } from '../../lib/memoActions';
   import { memoExcerpt, memoListLabel } from '../../lib/memos';
   import { projectName, projects } from '../../lib/projects.svelte';
   import type { MemoSummary } from '../../lib/types';
   import { line } from '../gestures';
   import { openNotePage, trashNote } from '../noteActions';
+  import { time, tn } from '../numbers';
   import { sheets } from '../sheets.svelte';
   import { picturesOf, type Pictures } from '../thumbs.svelte';
   import Ico from './Ico.svelte';

@@ -1,5 +1,6 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, setLang } from '../../lib/i18n.svelte';
 import type { Action, SearchHit } from '../../lib/types';
 import { ticked } from '../actionChanges';
 import { blockHere } from '../blockHere';
@@ -8,11 +9,40 @@ import { dayName, grouped, period, whenIn } from '../days';
 import { paper } from '../noteActions';
 import { actionsWith, passage, resultsOf } from '../results';
 import { boundedScale, detectOs } from '../system.svelte';
+import { count, time, tn, wideClock } from '../numbers';
 
 const NOW = new Date(2026, 10, 26, 14, 5);
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
 afterEach(() => vi.useRealTimers());
 const at = (day: number, month = 10, year = 2026) => new Date(year, month, day, 10, 12).toISOString();
+
+describe('numbers and hours', () => {
+  const system = (...tags: string[]) => vi.spyOn(navigator, 'languages', 'get').mockReturnValue(tags);
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setLang('fr');
+  });
+  it('sets the thousands apart, in both languages', () => {
+    expect([count(42), count(1300), tn(1300, '{n} note', '{n} notes')]).toEqual(['42', '1\u202f300', '1\u202f300 notes']);
+    setLang('en');
+    expect(i18n.lang).toBe('en');
+    expect([count(1300), tn(1300, '{n} note', '{n} notes'), tn(1, '{n} note', '{n} notes')]).toEqual(['1,300', '1,300 notes', '1 note']);
+  });
+  it('writes the hour as the language and the region do', () => {
+    const [early, late] = [new Date(2026, 10, 26, 9, 5).toISOString(), new Date(2026, 10, 26, 15, 15).toISOString()];
+    system('fr-FR');
+    expect([time(early), time(late), wideClock()]).toEqual(['09:05', '15:15', false]);
+    setLang('en');
+    system('en-US');
+    // The space before AM and PM depends on the browser.
+    expect([time(early), time(late)].map((x) => x.replace(/\s/, ' '))).toEqual(['9:05 AM', '3:15 PM']);
+    expect(wideClock()).toBe(true);
+    system('en-GB');
+    expect([time(early), time(late), wideClock()]).toEqual(['09:05', '15:15', false]);
+    expect(time('vendredi')).toBe('vendredi');
+    expect(time(null)).toBe('');
+  });
+});
 
 describe('the groups of a list', () => {
   it('names two days, then the week, then the months', () => {

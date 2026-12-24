@@ -3,8 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { computeEditHunks } from '../../lib/assistDiff';
-  import { time } from '../../lib/format';
-  import { t, tn } from '../../lib/i18n.svelte';
+  import { t } from '../../lib/i18n.svelte';
   import { foldHunks, type DiffBlock } from '../../lib/memoHistory';
   import type { MemoMeta } from '../../lib/memos';
   import type { MemoVersion, MemoVersionReason } from '../../lib/types';
@@ -16,6 +15,7 @@
   import Sheet from '../components/Sheet.svelte';
   import { dayName } from '../days';
   import { pop, type Entry } from '../nav.svelte';
+  import { time, tn } from '../numbers';
   import { isSecretProject, secretPage } from '../secret.svelte';
   import { openNote } from '../sheets.svelte';
 

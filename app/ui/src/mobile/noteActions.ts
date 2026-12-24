@@ -1,6 +1,6 @@
 // What a note's menu does on the phone, and the swipes on its line. The screens follow `steno://memos`.
 import { api } from '../lib/api';
-import { shortDate, time } from '../lib/format';
+import { shortDate } from '../lib/format';
 import { i18n, t } from '../lib/i18n.svelte';
 import { copyRich } from '../lib/exporting';
 import { announceMemoDeletion } from '../lib/memoDeletion';
@@ -10,6 +10,7 @@ import type { MemoFile } from '../lib/types';
 import { confirmDialog, selectDialog, toast, toastError } from '../lib/ui.svelte';
 import { shareText, sharePdf } from './native';
 import { pop, push, topEntry } from './nav.svelte';
+import { time } from './numbers';
 import { openNote, type NoteOfMenu } from './sheets.svelte';
 
 /** What was typed in the note, if it is open, is saved first; `false`: it could not be, and it was said. */

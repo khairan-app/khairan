@@ -1,9 +1,10 @@
 // The results of a search as the phone lists them: one line for a meeting or a note, with its best
 // passage, and the actions, which the core's search leaves out.
-import { cleanSnippet, time } from '../lib/format';
+import { cleanSnippet } from '../lib/format';
 import { t } from '../lib/i18n.svelte';
 import { memoHitLabel } from '../lib/memos';
 import type { Action, SearchHit } from '../lib/types';
+import { time } from './numbers';
 
 export type Result = { key: string; title: string; at: string; text: string; hit: SearchHit };
 

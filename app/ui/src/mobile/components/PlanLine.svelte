@@ -1,7 +1,6 @@
 <script lang="ts">
   // A meeting to come, planned in Khairan or read in the calendar: recorded here when it takes place
   // around the phone, listened to on the computer when it is a call.
-  import { time } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import type { Meeting, UpcomingEvent } from '../../lib/types';
   import { callAppName, callName } from '../calls';
@@ -9,6 +8,7 @@
   import { line } from '../gestures';
   import { meetingTitle } from '../meetingActions';
   import { push } from '../nav.svelte';
+  import { time } from '../numbers';
   import { sheets } from '../sheets.svelte';
   import Ico from './Ico.svelte';
 
@@ -38,6 +38,6 @@
 </div>
 
 <style>
-  .d { display: block; font-size: 1.25rem; }
+  .d { display: block; white-space: normal; font-size: 1.25rem; }
   .all .main { grid-template-columns: minmax(0, 1fr) !important; min-height: 50px !important; }
 </style>
