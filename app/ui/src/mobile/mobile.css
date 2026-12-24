@@ -217,6 +217,8 @@ html[data-app='phone'] #app {
 .it p { grid-column: 1; margin-top: 2px; font-size: 1.5rem; line-height: 1.38; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .it p.wide { grid-column: 1 / -1; }
 .it .tgs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; font-size: 1.4rem; color: var(--text-2); }
+/* Beside the photo, not under it. */
+.it:has(.thumb) .tgs { grid-column: 1; }
 .it p + .tgs, .it .tgs + p { margin-top: 7px; }
 .it .thumb { grid-column: 2; grid-row: 2 / span 2; width: 58px; height: 58px; margin-top: 5px; border-radius: 11px; object-fit: cover; }
 .it p mark, .it b mark, .act mark { box-shadow: none; font-weight: inherit; padding: 0 1px; margin: 0; }

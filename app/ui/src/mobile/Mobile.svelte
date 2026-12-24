@@ -47,7 +47,7 @@
       );
     void read();
     void refreshCalendar();
-    void onSystemBack(back);
+    if (isAndroid) void onSystemBack(back);
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
     document.addEventListener('visibilitychange', shown);
     const offs = [onEvent('steno://settings', () => void read())];

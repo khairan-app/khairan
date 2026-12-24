@@ -162,3 +162,16 @@ test('a new note is filed in the project the list shows', async ({ page }) => {
   await saved(page);
   await expect(shown(page).locator('.chips')).toContainText('CYGNE');
 });
+
+test('a box is ticked by the left of its line, while the note is written too', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.keyboard.type('- [ ] Badges\nPlan des stands');
+  const box = shown(page).getByRole('checkbox', { name: 'Badges' });
+  await expect(shown(page).getByRole('checkbox')).toHaveCount(2);
+  const at = (await box.boundingBox())!;
+  await page.touchscreen.tap(8, at.y + at.height / 2);
+  await expect(box).toBeChecked();
+  await expect(shown(page).locator('.cm-task-done')).toHaveText(/Badges/);
+});

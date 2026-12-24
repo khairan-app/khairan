@@ -13,6 +13,7 @@
   import { citationNotice, RESOLVE_BATCH } from '../../lib/editor/references';
   import { ApiError } from '../../lib/errors';
   import { extractAudio } from '../../lib/extractAudio.svelte';
+  import { listsStayDrawn } from '../../lib/editor/livePreview';
   import { extractRoute } from '../../lib/extracts';
   import { t } from '../../lib/i18n.svelte';
   import { memoFolders, useFolders } from '../../lib/memoFolders.svelte';
@@ -520,7 +521,7 @@
       {attachments}
       {extracts}
       {files}
-      extensions={[margins]}
+      extensions={[margins, listsStayDrawn.of(true)]}
       onAttachFile={() => fileInput?.click()}
     />
   </div>
@@ -543,6 +544,13 @@
 <style>
   .title { display: block; width: calc(100% - 2 * var(--side)); --more: calc((var(--touch) - 3.3rem) / 2); position: relative; z-index: 1; margin: calc(4px - max(0px, var(--more))) var(--side) calc(-1 * max(0px, var(--more))); padding: max(0px, var(--more)) 0; border: 0; outline: none; resize: none; overflow: hidden; background: none; color: var(--text); font: 700 2.7rem / 1.22 var(--font-display); letter-spacing: -0.02em; }
   :global(.android) .title { font-weight: 600; letter-spacing: -0.01em; }
+  /* A box as large as in the lists; the whole left of its line ticks it. */
+  .text :global(.cm-line:has(.cm-task)) { padding: 0.6rem 0 0.6rem 34px !important; text-indent: -34px; }
+  .text :global(.cm-task) { appearance: none; position: relative; display: inline-block; text-indent: 0; width: 23px; height: 23px; margin: -3px 7px 0 0; border: 1.6px solid var(--text-3); border-radius: 7px; background: var(--surface); }
+  .text :global(.cm-task::before) { content: ''; position: absolute; inset: -9px -9px -9px -21px; }
+  .text :global(.cm-task:checked) { background: var(--accent); border-color: var(--accent); }
+  .text :global(.cm-task:checked::after) { content: ''; position: absolute; left: 6.7px; top: 2.6px; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2.4px 2.4px 0; transform: rotate(45deg); }
+  .text :global(.cm-task-done) { color: var(--text-2); text-decoration: line-through; }
   /* A chip longer than the line, with a large text. */
   .text :global(.cm-ref) { flex-wrap: wrap; overflow-wrap: anywhere; }
   .chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px var(--side) 0; }

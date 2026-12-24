@@ -50,8 +50,27 @@ export function letOut(confidential: boolean, what: 'note' | 'meeting'): Promise
   });
 }
 
+/** Wide enough for a sheet of paper; a photo as it was taken would make a PDF of tens of megabytes. */
+const PAPER_PX = 1600;
+const HEAVY = 600_000;
 async function dataUrl(url: string): Promise<string> {
-  const blob = await (await fetch(url)).blob();
+  let blob = await (await fetch(url)).blob();
+  if (blob.size > HEAVY) {
+    const whole = await createImageBitmap(blob);
+    const k = Math.min(1, PAPER_PX / Math.max(whole.width, whole.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(whole.width * k);
+    canvas.height = Math.round(whole.height * k);
+    const g = canvas.getContext('2d');
+    if (g) {
+      // Paper shows through what the image leaves clear.
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(whole, 0, 0, canvas.width, canvas.height);
+      blob = (await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.85))) ?? blob;
+    }
+    whole.close();
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
