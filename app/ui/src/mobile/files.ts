@@ -20,5 +20,5 @@ export async function showFile(file: Pick<MemoFile, 'id' | 'name'>): Promise<voi
   ];
   const how = await selectDialog({ title, label: file.name, options, value: '' });
   if (how === 'send') await shareAttachedFile(file.id);
-  else if (how === 'save' && (await saveAttachedFile(file.id))) toast(t('Fichier enregistré.'));
+  else if (how === 'save' && (await saveAttachedFile(file.id))) toast(t('Fichier enregistré.'), 'ok');
 }

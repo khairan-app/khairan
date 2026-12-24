@@ -87,7 +87,7 @@
     if (!ok) return;
     await run(async () => {
       await (of === 'notes' ? api.permanentlyDeleteMemo(Number(x.id)) : api.permanentlyDeleteMeeting(x.id));
-      toast(of === 'notes' ? t('Note supprimée définitivement.') : t('Réunion supprimée définitivement.'));
+      toast(of === 'notes' ? t('Note supprimée définitivement.') : t('Réunion supprimée définitivement.'), 'ok');
     });
   }
   async function empty() {
@@ -103,7 +103,7 @@
     if (!ok) return;
     await run(async () => {
       await (of === 'notes' ? api.emptyMemoTrash() : api.emptyMeetingTrash());
-      toast(t('Corbeille vidée.'));
+      toast(t('Corbeille vidée.'), 'ok');
     });
   }
 </script>

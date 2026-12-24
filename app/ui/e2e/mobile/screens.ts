@@ -1,6 +1,6 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
 import type { Page } from '@playwright/test';
-import { call, longPress, sheet, shown, tab, type Phone } from './phone';
+import { call, CODE, longPress, setWaiting, sheet, showCode, shown, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; go: (page: Page) => Promise<void> };
 
@@ -19,6 +19,16 @@ const meeting = async (page: Page) => {
   await tab(page, 'meetings').tap();
   await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();
   await shown(page).locator('[data-meeting-menu]').waitFor();
+};
+
+const sync = async (page: Page) => {
+  await settings(page);
+  await shown(page).locator('.rw').first().tap();
+};
+/** Looked for, and not found. */
+const away = async (page: Page) => {
+  await setWaiting(page, { notes: [4], meetings: ['daily-cygne'], actions: [1] });
+  await page.clock.runFor(7000);
 };
 
 export const SCREENS: Screen[] = [
@@ -154,4 +164,61 @@ export const SCREENS: Screen[] = [
       await shown(p).locator('.rw').last().tap();
     },
   },
+  { name: 'welcome', phone: { first: true }, go: async () => {} },
+  { name: 'link', phone: { first: true }, go: (p) => shown(p).locator('.first').tap() },
+  {
+    name: 'link-refused',
+    phone: { first: true, camera: 'denied' },
+    go: (p) => shown(p).locator('.first').tap(),
+  },
+  {
+    name: 'link-wrong-code',
+    phone: { first: true },
+    go: async (p) => {
+      await shown(p).locator('.first').tap();
+      await shown(p).locator('.aim svg').waitFor();
+      await showCode(p, 'khairan://link#expire');
+      await shown(p).locator('.bad').waitFor();
+    },
+  },
+  {
+    name: 'linked',
+    phone: { first: true },
+    go: async (p) => {
+      await shown(p).locator('.first').tap();
+      await shown(p).locator('.aim svg').waitFor();
+      await showCode(p, CODE);
+      await shown(p).locator('.linked').waitFor();
+    },
+  },
+  { name: 'sync', phone: { sync: 'linked' }, go: sync },
+  { name: 'sync-alone', go: sync },
+  { name: 'sync-removed', phone: { sync: 'removed' }, go: sync },
+  {
+    name: 'sync-away',
+    phone: { sync: 'away' },
+    go: async (p) => {
+      await away(p);
+      await sync(p);
+    },
+  },
+  {
+    name: 'sync-another',
+    phone: { sync: 'linked' },
+    go: async (p) => {
+      await sync(p);
+      await shown(p).locator('.rw.more').tap();
+    },
+  },
+  {
+    name: 'sync-device',
+    phone: { sync: 'linked' },
+    go: async (p) => {
+      await sync(p);
+      await shown(p).locator('[data-device]').last().tap();
+    },
+  },
+  { name: 'today-away', phone: { sync: 'away' }, go: away },
+  { name: 'today-deletions', phone: { sync: 'emptied' }, go: async () => {} },
+  { name: 'deletions', phone: { sync: 'held' }, go: (p) => shown(p).locator('.held .see').tap() },
 ];

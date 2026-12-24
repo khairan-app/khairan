@@ -25,6 +25,7 @@ pub(crate) fn run() {
             commands::core_call,
             commands::system_language,
             commands::set_appearance,
+            commands::light_clock,
             commands::text_scale,
             commands::hide_in_switcher,
             commands::share_text,

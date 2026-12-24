@@ -94,7 +94,7 @@
         });
         if (!ok) return;
         const trashed = await api.deleteMemoFolder(f.id);
-        toast(trashed ? tn(trashed, 'Dossier supprimé, {n} note mise à la corbeille.', 'Dossier supprimé, {n} notes mises à la corbeille.') : t('Dossier supprimé.'));
+        toast(trashed ? tn(trashed, 'Dossier supprimé, {n} note mise à la corbeille.', 'Dossier supprimé, {n} notes mises à la corbeille.') : t('Dossier supprimé.'), 'ok');
       } else return;
       await loadFolders();
     } catch (e) {

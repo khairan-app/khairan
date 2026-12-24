@@ -13,8 +13,13 @@ export type Page =
   | { kind: 'example' }
   | { kind: 'search'; query?: string; of?: 'meeting' | 'memo' }
   | { kind: 'trash'; of: 'notes' | 'meetings' }
-  | { kind: 'settings'; part?: SettingsPart };
-export type SettingsPart = 'sync' | 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'privacy' | 'about';
+  | { kind: 'settings'; part?: SettingsPart }
+  | { kind: 'link' }
+  | { kind: 'linked' }
+  | { kind: 'sync' }
+  | { kind: 'device'; id: string }
+  | { kind: 'held' };
+export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'privacy' | 'about';
 
 export type Entry = { key: number; page: Page };
 
@@ -41,7 +46,12 @@ export const shownLayers = $state({ count: 0 });
 
 export const topEntry = (): Entry | undefined => nav.piles[nav.tab].at(-1);
 
-const samePage = (a: Page, b: Page) => a.kind === b.kind && 'id' in a && 'id' in b && a.id !== null && a.id === b.id;
+const samePage = (a: Page, b: Page) => a.kind === b.kind && ('id' in a && 'id' in b ? a.id !== null && a.id === b.id : ALONE.has(a.kind));
+/** Pages there is one of: a second tap never opens another. */
+const ALONE = new Set<Page['kind']>(['link', 'linked', 'sync', 'held']);
+/** Pages that take the whole screen, without the tabs. */
+const WHOLE = new Set<Page['kind']>(['link', 'linked']);
+export const isWhole = (page: Page | undefined): boolean => !!page && WHOLE.has(page.kind);
 
 export function push(page: Page): void {
   const top = topEntry();

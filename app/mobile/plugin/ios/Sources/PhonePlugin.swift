@@ -85,6 +85,15 @@ class PhonePlugin: Plugin {
     }
   }
 
+  @objc public func lightClock(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(SwitchArgs.self).on
+    DispatchQueue.main.async {
+      guard let screen = self.manager.viewController, let page = self.page else { return invoke.reject("no screen") }
+      Appearance.lightClock(on, screen: screen, page: page)
+      invoke.resolve()
+    }
+  }
+
   @objc public func hideInSwitcher(_ invoke: Invoke) throws {
     let on = try invoke.parseArgs(SwitchArgs.self).on
     DispatchQueue.main.async {

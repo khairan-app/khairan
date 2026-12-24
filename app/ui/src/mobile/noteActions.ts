@@ -104,7 +104,7 @@ export async function shareNote(m: NoteOfMenu): Promise<void> {
     const note = await whole(m.id);
     if (!note || !(await letOut(note.confidential, 'note'))) return;
     if (how === 'text') {
-      if ((await shareText(title, noteText(note))) === 'copied') toast(t('Note copiée.'));
+      if ((await shareText(title, noteText(note))) === 'copied') toast(t('Note copiée.'), 'ok');
       return;
     }
     const images = new Map<number, string>();
@@ -122,7 +122,7 @@ export async function copyWholeNote(id: number): Promise<void> {
   const note = whole(id).then((n) => n ?? Promise.reject(new Error(t('Copie impossible.'))));
   try {
     const copied = await copyRich(note.then((n) => noteHtml(n)), note.then(noteText));
-    if (copied) toast(t('Note copiée.'));
+    if (copied) toast(t('Note copiée.'), 'ok');
     else toastError(t('Copie impossible.'));
   } catch (e) {
     toastError(e);

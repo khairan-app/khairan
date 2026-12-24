@@ -200,6 +200,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    @Command
+    fun lightClock(invoke: Invoke) {
+        val on = invoke.parseArgs(SwitchArgs::class.java).on
+        onScreen(invoke) {
+            Appearance.lightClock(activity, on)
+            invoke.resolve()
+        }
+    }
+
     /** The system's list of open apps shows nothing of the screen meanwhile. Before Android 13, nothing of the app can be captured either. */
     @Command
     fun hideInSwitcher(invoke: Invoke) {

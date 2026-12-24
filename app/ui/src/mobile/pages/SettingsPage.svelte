@@ -14,6 +14,8 @@
   import { push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
   import { sheets } from '../sheets.svelte';
+  import { sync } from '../sync.svelte';
+  import { settingsLine } from '../syncWords';
   import { isAndroid } from '../system.svelte';
 
   let { entry, part }: { entry: Entry; part?: SettingsPart } = $props();
@@ -79,7 +81,10 @@
     <p>{t('Une note ou une réunion confidentielle ne quitte jamais ce téléphone, sauf si vous la partagez vous-même.')}</p>
   </div>
   <h2 class="st">{t('Ce qui part')}</h2>
-  <div class="cd text"><p>{t('Seulement ce que vous partagez ou copiez, vers l’app que vous choisissez.')}</p></div>
+  <div class="cd text">
+    <p>{t('Ce que vous partagez ou copiez, vers l’app que vous choisissez.')}</p>
+    <p>{t('Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.')}</p>
+  </div>
 {:else if part === 'about'}
   <h1 class="t1 inner">{t('À propos')}</h1>
   <div class="cd first text">
@@ -89,7 +94,7 @@
   </div>
 {:else}
   <h1 class="t1 inner">{t('Réglages')}</h1>
-  <div class="cd first"><Row icon="refresh" label={t('Synchronisation')} sub={t('Aucun ordinateur relié')} more onclick={() => (sheets.later = 'link')} /></div>
+  <div class="cd first"><Row icon="refresh" label={t('Synchronisation')} sub={settingsLine(sync.status, sync.looking)} more onclick={() => push({ kind: 'sync' })} /></div>
   <h2 class="st">{t('Affichage')}</h2>
   <div class="cd">
     <Row icon="moon" label={t('Apparence')} value={THEMES[theme]} more onclick={() => void pickTheme()} />

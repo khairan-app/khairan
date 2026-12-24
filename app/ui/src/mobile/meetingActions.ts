@@ -18,7 +18,7 @@ export async function shareReport(d: MeetingDetail): Promise<void> {
     if (!(await letOut(d.meeting.confidential, 'meeting'))) return;
     const title = meetingTitle(d.meeting);
     const done = await shareText(title, `${title} · ${dateOf(d.meeting)}\n\n${plainText(reportText(d))}`);
-    if (done === 'copied') toast(t('Compte rendu copié.'));
+    if (done === 'copied') toast(t('Compte rendu copié.'), 'ok');
   } catch (e) {
     toastError(e);
   }
@@ -27,7 +27,7 @@ export async function shareReport(d: MeetingDetail): Promise<void> {
 export async function copyReport(d: MeetingDetail): Promise<void> {
   const title = meetingTitle(d.meeting);
   const date = dateOf(d.meeting);
-  if (await copyRich(reportHtml(title, date, reportText(d)), `${title} · ${date}\n\n${plainText(reportText(d))}`)) toast(t('Compte rendu copié.'));
+  if (await copyRich(reportHtml(title, date, reportText(d)), `${title} · ${date}\n\n${plainText(reportText(d))}`)) toast(t('Compte rendu copié.'), 'ok');
   else toastError(t('Copie impossible.'));
 }
 
@@ -42,7 +42,7 @@ export async function setMeetingConfidential(m: Pick<Meeting, 'id'>, on: boolean
       if (!ok) return false;
     }
     await api.setConfidential(m.id, on);
-    toast(on ? t('Réunion marquée confidentielle.') : t('La réunion n’est plus confidentielle.'));
+    toast(on ? t('Réunion marquée confidentielle.') : t('La réunion n’est plus confidentielle.'), 'ok');
     return true;
   } catch (e) {
     toastError(e);

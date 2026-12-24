@@ -19,6 +19,13 @@ export function pageName(page: Page | null, tab: Tab): string {
       return t('Recherche');
     case 'trash':
       return t('Corbeille');
+    case 'link':
+    case 'linked':
+    case 'sync':
+    case 'device':
+      return t('Synchronisation');
+    case 'held':
+      return t('Suppressions');
     case 'settings':
       return t('Réglages');
   }

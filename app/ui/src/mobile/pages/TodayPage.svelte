@@ -14,6 +14,7 @@
   import { onActions, ticked } from '../actionChanges';
   import { readClock, thisMoment, today } from '../clock.svelte';
   import ActionLine from '../components/ActionLine.svelte';
+  import HeldCard from '../components/HeldCard.svelte';
   import FirstSteps from '../components/FirstSteps.svelte';
   import Ico from '../components/Ico.svelte';
   import PlanLine from '../components/PlanLine.svelte';
@@ -23,11 +24,14 @@
   import { openNotePage, writeNote } from '../noteActions';
   import { calendarRead } from '../phoneCalendar.svelte';
   import { sheets } from '../sheets.svelte';
+  import { sync } from '../sync.svelte';
+  import { syncLine, waitingWords } from '../syncWords';
 
   /** Actions shown before « Tout voir ». */
   const ACTIONS = 5;
   const DAY_MEMOS = 200;
 
+  const said = $derived(syncLine(sync.status, sync.looking));
   const now = $derived(thisMoment());
   let meetings = $state.raw<MeetingSummary[]>([]);
   let planned = $state.raw<Meeting[]>([]);
@@ -142,7 +146,12 @@
   </div>
 </div>
 <h1 class="t1">{t('Aujourd’hui')}</h1>
-<p class="sync-line"><i></i>{t('Ce téléphone n’est relié à aucun ordinateur')}</p>
+{#if said}<button type="button" class="sync-line tap" onclick={() => push({ kind: 'sync' })}><i class="led" class:on={said.on}></i><span>{said.text}</span></button>{:else}<p class="sync-line">&nbsp;</p>{/if}
+{#if sync.status?.held}<HeldCard status={sync.status} />{/if}
+{#if sync.away}
+  {@const w = waitingWords(sync.waiting)}
+  <div class="inf"><Ico name="up" size={20} stroke={1.9} /><p>{w.before}{#if w.what}<b>{w.what}</b>{/if}{w.after}</p></div>
+{/if}
 <button type="button" class="srch big" onclick={() => writeNote()}>{t('Écrire une note…')}</button>
 
 {#if loaded}
@@ -171,6 +180,7 @@
                 </small>
               </span>
             </button>
+            {#if sync.isUnsent('meetings', m.id)}{@render unsent()}{/if}
           </div>
         {:else if item.kind === 'memo'}
           {@const n = item.memo}
@@ -180,6 +190,7 @@
               <time datetime={item.at}>{time(item.at)}</time>
               <span><b>{memoListLabel(n, i18n.lang)}</b>{#if n.confidential}<small><Ico name="lock" size={15} />{t('Confidentielle')}</small>{:else if excerpt}<small><span>{excerpt}</span></small>{/if}</span>
             </button>
+            {#if sync.isUnsent('notes', n.id)}{@render unsent()}{/if}
           </div>
         {:else if item.kind === 'planned'}
           <PlanLine meeting={item.meeting} />
@@ -199,3 +210,12 @@
 {#snippet nowLine()}
   <div class="now">{t('maintenant · {time}', { time: time(now.toISOString()) })}</div>
 {/snippet}
+
+{#snippet unsent()}
+  <span class="unsent"><Ico name="up" size={20} stroke={1.9} /><span class="sr-only">{t('Pas encore sur l’ordinateur')}</span></span>
+{/snippet}
+
+<style>
+  .inf b { font-weight: 600; }
+  .unsent { padding-right: 15px; color: var(--text-3); }
+</style>

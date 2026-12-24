@@ -70,7 +70,7 @@
       else {
         const now = await api.getMemo(id);
         await api.updateMemo(id, { body, baseRevision: now?.revision, replacing: 'restore' });
-        toast(t('Version restaurée.'));
+        toast(t('Version restaurée.'), 'ok');
       }
       picked = null;
       await pop();
@@ -90,7 +90,7 @@
     if (!ok) return;
     try {
       await api.deleteMemoVersions(id);
-      toast(t('Historique supprimé.'));
+      toast(t('Historique supprimé.'), 'ok');
     } catch (e) {
       toastError(e);
     }

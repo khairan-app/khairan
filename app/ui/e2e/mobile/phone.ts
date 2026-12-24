@@ -2,12 +2,14 @@
 import { expect, type CDPSession, type Locator, type Page } from '@playwright/test';
 
 export type Mock = {
+  setDeviceSync: (patch: Record<string, unknown>) => void;
+  setDeviceSyncWaiting: (waiting: Record<string, unknown>) => void;
   invokeNow: (cmd: string, args?: Record<string, unknown>) => unknown;
   permission: (kind: 'calendar', value: 'unknown' | 'granted') => void;
 };
 export type Os = 'ios' | 'android';
 
-export type Phone = { os?: Os; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean };
+export type Phone = { os?: Os; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none' };
 
 export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   const os = o.os ?? 'ios';
@@ -22,8 +24,10 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
       document.documentElement.style.setProperty('--sim-b', android ? '24px' : '34px');
     });
   }, os === 'android');
-  await page.goto(`/mobile.html?os=${os}${o.scale ? `&scale=${o.scale}` : ''}`);
-  await expect(page.getByRole('navigation')).toBeVisible();
+  if (!o.first) await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
+  const asked = new URLSearchParams({ os, ...(o.scale && { scale: String(o.scale) }), ...(o.sync && { deviceSync: o.sync }), ...(o.camera && { camera: o.camera }) });
+  await page.goto(`/mobile.html?${asked}`);
+  await expect(o.first ? shown(page).getByRole('heading') : page.getByRole('navigation')).toBeVisible();
   // The frame is drawn before the fake backend has been loaded.
   await page.waitForFunction(() => '__stenoMock' in window);
   if (o.lang) await call(page, 'save_settings', { settings: await withLanguage(page, o.lang) });
@@ -81,3 +85,12 @@ export async function slide(page: Page, line: Locator, side: 'left' | 'right') {
   const [a, b] = side === 'left' ? [box.x + box.width - 60, box.x + 120] : [box.x + 80, box.x + 280];
   await drag(page, { x: a, y }, { x: b, y });
 }
+
+/** The sync as the core could announce it, and what waits here for a computer. */
+export const setSync = (page: Page, patch: Record<string, unknown>) =>
+  page.evaluate((p) => (window as unknown as { __stenoMock: Mock }).__stenoMock.setDeviceSync(p), patch);
+export const setWaiting = (page: Page, waiting: { notes?: number[]; meetings?: string[]; actions?: number[] }) =>
+  page.evaluate((w) => (window as unknown as { __stenoMock: Mock }).__stenoMock.setDeviceSyncWaiting(w), { notes: [], meetings: [], actions: [], ...waiting });
+/** The camera reads `text`. */
+export const showCode = (page: Page, text: string) => page.evaluate((t) => window.dispatchEvent(new CustomEvent('codeseen', { detail: t })), text);
+export const CODE = 'khairan://link#exemple-1-wifi';

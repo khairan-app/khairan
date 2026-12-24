@@ -10,7 +10,7 @@
 <div class="toasts" aria-live="polite">
   {#each toasts.list as item (item.id)}
     <div class="toast" role={item.kind === 'err' ? 'alert' : 'status'} transition:fly={{ y: 16, duration: reduced ? 0 : 180 }}>
-      <span class="tx"><Ico name={item.kind === 'err' ? 'warn' : 'checkcircle'} size={20} />{item.text}</span>
+      <span class="tx"><Ico name={item.kind === 'err' ? 'warn' : item.kind === 'info' && !item.action ? 'info' : 'checkcircle'} size={20} />{item.text}</span>
       {#if item.action}
         <button type="button" class="tap do" onclick={() => runToastAction(item.id)}>{item.action.label}</button>
       {:else if item.kind === 'err'}

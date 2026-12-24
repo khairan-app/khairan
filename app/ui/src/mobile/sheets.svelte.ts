@@ -12,7 +12,7 @@ export const sheets = $state<{
   tags: { of: 'note' | 'meeting'; id: string; tags: string[] } | null;
   folders: boolean;
   /** « Later »: what the next versions of the app will do from here. */
-  later: 'record' | 'link' | null;
+  later: 'record' | null;
 }>({ note: null, meeting: null, action: null, tags: null, folders: false, later: null });
 
 /** A note open on a page: its text may be ahead of the core's. */

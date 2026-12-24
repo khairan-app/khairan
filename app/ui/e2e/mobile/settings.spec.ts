@@ -31,7 +31,7 @@ test('the calendar is asked for on a tap only', async ({ page }) => {
 test('what a phone does not do yet says so', async ({ page }) => {
   await openPhone(page);
   await shown(page).getByRole('button', { name: 'Réglages' }).tap();
-  for (const name of [/Synchronisation/, /^Micro/, /^Transcription/]) {
+  for (const name of [/^Micro/, /^Transcription/]) {
     await shown(page).getByRole('button', { name }).tap();
     await sheet(page).getByRole('button', { name: 'Compris' }).tap();
     await expect(page.getByRole('dialog')).toHaveCount(0);

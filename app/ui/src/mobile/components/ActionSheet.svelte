@@ -69,7 +69,7 @@
       await api.updateAction(id, change);
       close();
       announceActions(id);
-      toast(t('Action corrigée.'));
+      toast(t('Action corrigée.'), 'ok');
     } catch (e) {
       toastError(e);
     } finally {

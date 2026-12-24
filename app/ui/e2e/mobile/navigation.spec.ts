@@ -102,8 +102,8 @@ test('an empty phone says where to start, and its lists say what they are for', 
   await openPhone(page, { empty: true });
   await expect(shown(page).getByRole('heading', { name: 'Pour commencer' })).toBeVisible();
   await shown(page).getByRole('button', { name: /Relier un ordinateur/ }).tap();
-  await expect(sheet(page)).toBeVisible();
-  await page.touchscreen.tap(200, 100);
+  await expect(shown(page)).toHaveAttribute('data-kind', 'link');
+  await shown(page).getByRole('button', { name: 'Retour', exact: true }).tap();
   await shown(page).getByRole('button', { name: /Voir une réunion d’exemple/ }).tap();
   await expect(shown(page)).toContainText('Un exemple inventé. Rien n’est enregistré ni envoyé.');
   await shown(page).getByRole('button', { name: 'Effacer cet exemple' }).tap();
@@ -175,6 +175,7 @@ test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', 
 
 test('while the core opens, the page says it is loading, then that it prepares the notes, and why it could not', async ({ page }) => {
   await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
   // The page asks before the fake backend is there: held back until told.
   let go = () => {};
   const held = new Promise<void>((done) => (go = done));

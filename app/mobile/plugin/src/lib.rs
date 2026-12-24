@@ -133,6 +133,12 @@ impl<R: Runtime> Phone<R> {
         self.tell("setAppearance", serde_json::json!({ "mode": mode })).await
     }
 
+    /// While `on`, the clock and the icons at the top of the screen are drawn light, over a page that is dark there
+    /// whatever the appearance.
+    pub async fn light_clock(&self, on: bool) -> Result<(), Unavailable> {
+        self.tell("lightClock", serde_json::json!({ "on": on })).await
+    }
+
     /// While `on`, the system's list of open apps shows nothing of the screen.
     pub async fn hide_in_switcher(&self, on: bool) -> Result<(), Unavailable> {
         self.tell("hideInSwitcher", serde_json::json!({ "on": on })).await

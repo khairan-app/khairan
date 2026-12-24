@@ -96,6 +96,7 @@ html[data-app='phone'] #app {
   padding-bottom: calc(var(--tabs-h) + var(--safe-b) + var(--above-tabs) + 24px);
   scroll-padding: calc(var(--safe-t) + 60px) 0 calc(var(--tabs-h) + var(--safe-b) + 24px);
 }
+.pg.whole { padding-bottom: 0; }
 :is(.kb, .wr) .pg { padding-bottom: 72px; scroll-padding-bottom: 60px; }
 .pg-top {
   position: sticky;
@@ -132,9 +133,11 @@ html[data-app='phone'] #app {
 .pg-top .t1 { padding: 0; }
 .t1.inner { font-size: 2.9rem; line-height: 1.24; }
 .android .t1 { font-size: 3rem; line-height: 1.27; font-weight: 600; letter-spacing: -0.01em; }
-.sync-line { display: flex; align-items: center; gap: 7px; margin-top: 3px; padding: 0 var(--side); font-size: 1.4rem; color: var(--text-2); }
+[data-app='phone'] .sync-line { display: flex; align-items: center; gap: 7px; margin-top: 3px; padding: 0 var(--side); font-size: 1.4rem; color: var(--text-2); }
 .xl .sync-line { align-items: baseline; }
-.sync-line i { flex: none; width: 8px; height: 8px; border: 2px solid var(--text-3); border-radius: 50%; }
+.sync-line > span { min-width: 0; overflow-wrap: anywhere; }
+.led { flex: none; width: 8px; height: 8px; border: 2px solid var(--text-3); border-radius: 50%; }
+.led.on { border-color: var(--ok, var(--accent)); background: var(--ok, var(--accent)); }
 .st { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 21px var(--side) 9px !important; font-size: 1.5rem; line-height: 1.4; font-weight: 600; letter-spacing: -0.01em; color: var(--text-2); }
 .st button { font-weight: 500; color: var(--accent-text); }
 /* Its area goes up: below is the list. */
@@ -269,6 +272,10 @@ html[data-app='phone'] #app {
 .xl .rw.noic { grid-template-columns: minmax(0, 1fr); }
 .xl .rw > .v { grid-column: -2; max-width: none; }
 .xl .rw > .v > span { text-align: left; }
+/* An arrow alone stays at the end of its line. */
+.xl .rw:has(> .v > .icon:only-child) { grid-template-columns: 30px minmax(0, 1fr) auto; }
+.xl .rw.noic:has(> .v > .icon:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
+.xl .rw > .v:has(> .icon:only-child) { grid-column: auto; }
 .sw { position: relative; display: block; width: 52px; height: 31px; border-radius: 99px; background: color-mix(in srgb, var(--text) 45%, var(--bg)); transition: background 160ms; }
 .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22); transition: transform 200ms var(--glide); }
 [aria-checked='true'] > .sw { background: var(--accent); }

@@ -20,17 +20,22 @@
   import TabBar from './components/TabBar.svelte';
   import TagsSheet from './components/TagsSheet.svelte';
   import Toasts from './components/Toasts.svelte';
+  import PullSpin from './components/PullSpin.svelte';
   import { edgeBack } from './gestures';
-  import { hideInSwitcher, onSystemBack, setAppearance, tellLanguage } from './native';
-  import { back, nav, shownLayers, startNavigation, TABS, topEntry, type Tab } from './nav.svelte';
+  import { hideInSwitcher, lightClock, onSystemBack, setAppearance, tellLanguage } from './native';
+  import { back, isWhole, nav, shownLayers, startNavigation, TABS, topEntry, type Tab } from './nav.svelte';
   import ActionsPage from './pages/ActionsPage.svelte';
   import MeetingsPage from './pages/MeetingsPage.svelte';
   import NotesPage from './pages/NotesPage.svelte';
   import TodayPage from './pages/TodayPage.svelte';
+  import WelcomePage from './pages/WelcomePage.svelte';
   import { refreshCalendar } from './phoneCalendar.svelte';
+  import { pullDown } from './pull';
   import { secretShown } from './secret.svelte';
   import { sheets } from './sheets.svelte';
+  import { startSync, sync, syncNow } from './sync.svelte';
   import { isAndroid } from './system.svelte';
+  import { welcome } from './welcome.svelte';
 
   startNavigation();
   let ready = $state(false);
@@ -52,6 +57,7 @@
         },
       );
     void read();
+    const stopSync = startSync();
     void refreshCalendar();
     if (isAndroid) void onSystemBack(back);
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
@@ -62,6 +68,7 @@
     const offs = [onEvent('steno://settings', () => void read())];
     return () => {
       for (const off of offs) off();
+      stopSync();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('languagechange', relearn);
     };
@@ -76,6 +83,19 @@
   $effect(() => {
     void hideInSwitcher(secret).catch(toastError);
   });
+
+  /** The first opening, instead of « Aujourd’hui ». */
+  const first = $derived(welcome.open && nav.tab === 'today');
+  const darkTop = $derived(first && !nav.piles.today.length ? true : topEntry()?.page.kind === 'link');
+  $effect(() => {
+    void lightClock(darkTop).catch(() => {});
+  });
+  let pull = $state({ px: 0, ready: false, busy: false });
+  async function pulled() {
+    pull.busy = true;
+    await syncNow();
+    pull.busy = false;
+  }
 
   /** A tab is made the first time it is shown, and stays. */
   const made = $state<Record<Tab, boolean>>({ today: true, notes: false, meetings: false, actions: false });
@@ -115,13 +135,14 @@
         {@const pile = nav.piles[tab]}
         <div class="pane" class:off={nav.tab !== tab} inert={nav.tab !== tab}>
           {#if made[tab]}
-            <div class="pg" class:left={pile.length > 0} class:still={nav.instant} inert={pile.length > 0} data-page data-tab={tab}>
-              {#if tab === 'today'}<TodayPage />{:else if tab === 'notes'}<NotesPage />{:else if tab === 'meetings'}<MeetingsPage />{:else}<ActionsPage />{/if}
+            <div class="pg" class:whole={tab === 'today' && welcome.open} class:left={pile.length > 0} class:still={nav.instant} inert={pile.length > 0} data-page data-tab={tab} use:pullDown={{ enabled: () => sync.isOn && !pull.busy, pulled: (px, ready) => ((pull.px = px), (pull.ready = ready)), go: () => void pulled() }}>
+              {#if tab === 'today' && welcome.open}<WelcomePage />{:else if tab === 'today'}<TodayPage />{:else if tab === 'notes'}<NotesPage />{:else if tab === 'meetings'}<MeetingsPage />{:else}<ActionsPage />{/if}
             </div>
           {/if}
           {#each pile as entry, i (entry.key)}
             <div
               class="pg"
+              class:whole={isWhole(entry.page)}
               class:left={i < pile.length - 1}
               class:still={nav.instant}
               inert={i < pile.length - 1}
@@ -136,6 +157,7 @@
               <PageOf {entry} />
             </div>
           {/each}
+          {#if !pile.length && nav.tab === tab}<PullSpin {...pull} />{/if}
         </div>
       {/each}
     {:else}
@@ -148,7 +170,7 @@
       </div>
     {/if}
   </main>
-  {#if broken === null && top?.page.kind !== 'search'}<div class="bar" inert={covered}><TabBar /></div>{/if}
+  {#if broken === null && top?.page.kind !== 'search' && !isWhole(top?.page) && !first}<div class="bar" inert={covered}><TabBar /></div>{/if}
   <!-- The bar of the note being written, above the keyboard. -->
   <div id="strip"></div>
   <div id="layers"></div>
@@ -160,7 +182,7 @@
 {#if sheets.action}{#key sheets.action.id}<ActionSheet action={sheets.action} />{/key}{/if}
 {#if sheets.tags}<TagsSheet {...sheets.tags} />{/if}
 {#if sheets.folders}<FoldersSheet />{/if}
-{#if sheets.later}<Later what={sheets.later} />{/if}
+{#if sheets.later}<Later />{/if}
 <Dialogs />
 
 <style>

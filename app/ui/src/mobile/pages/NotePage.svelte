@@ -141,7 +141,7 @@
         await saver.save();
         if (saver.failing) return;
         replacing = undefined;
-        toast(t('Version restaurée.'));
+        toast(t('Version restaurée.'), 'ok');
       },
     });
   }
