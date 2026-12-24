@@ -279,11 +279,11 @@ impl Db {
 
     /// Deletes the transcripts of a project's meetings started before `before`.
     pub(crate) fn purge_project_transcripts_before(&self, id: i64, before: &str) -> Result<usize> {
-        self.with(|c| {
-            c.execute(
-                "DELETE FROM segments WHERE meeting_id IN (SELECT id FROM meetings WHERE project_id=?1 AND unixepoch(started_at) < unixepoch(?2))",
-                params![id, before],
-            )
+        let old = "project_id=?1 AND unixepoch(started_at) < unixepoch(?2)";
+        self.try_tx(|t| {
+            super::device_sync::about_to_purge(t, old, params![id, before])?;
+            let sql = format!("DELETE FROM segments WHERE meeting_id IN (SELECT id FROM meetings WHERE {old})");
+            Ok(t.execute(&sql, params![id, before])?)
         })
     }
 

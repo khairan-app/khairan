@@ -58,6 +58,9 @@ impl CoreHost {
             inner.settle(withdrawn);
         }
         crate::memo_files::release(&self.db, &what.released);
+        if !what.meetings_gone.is_empty() {
+            Core { inner: inner.clone() }.forget_deleted_meetings(&what.meetings_gone);
+        }
         if what.devices {
             inner.device_sync.group_changed();
         }
@@ -67,7 +70,7 @@ impl CoreHost {
             let busy = t.last.is_some_and(|last| now - last < APART);
             let one_by_one = some > 0 && some <= FEW && !what.folders && !t.notes && !busy;
             t.notes |= what.folders || (some > 0 && !one_by_one);
-            t.meetings |= what.projects;
+            t.meetings |= what.projects || !(what.meetings.is_empty() && what.meetings_gone.is_empty());
             if one_by_one {
                 t.last = Some(now);
             }

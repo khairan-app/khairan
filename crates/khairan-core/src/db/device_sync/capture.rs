@@ -1,18 +1,20 @@
 //! What was written here, taken in: the objects [`super::tracking`] marked are read, and what differs
 //! from what is known of them was given now, by this device.
 
+use super::derived::end_of;
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
-use super::{folders, ids};
+use super::{folders, ids, meetings};
 use crate::db::Db;
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::Kind;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Row};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// The kinds in the order they are read: an object comes after those it may be in.
-const ORDER: [Kind; 4] = [Kind::Device, Kind::Project, Kind::Folder, Kind::Note];
+const ORDER: [Kind; 5] = [Kind::Device, Kind::Project, Kind::Folder, Kind::Note, Kind::Meeting];
 
 /// Objects looked up at once.
 const AT_ONCE: i64 = 50;
@@ -76,7 +78,14 @@ fn written(t: &Connection, mode: Mode) -> Result<Vec<Written>> {
     // things.
     let known = "AND (?3 OR kind = 'device' OR EXISTS (SELECT 1 FROM sync_objects o \
                  WHERE o.kind = d.kind AND o.local_id = d.id AND o.here = 1 AND o.state <> '{}'))";
-    let mut st = t.prepare_cached(&format!("SELECT id FROM sync_dirty d WHERE kind=?1 {known} LIMIT ?2"))?;
+    // A meeting that is not finished stays marked, and one of which something arrived meanwhile, when nothing was read
+    // of it, until the two meet (`Work::retry`).
+    let finished = format!(
+        "AND (d.kind <> 'meeting' OR NOT ({} OR EXISTS (SELECT 1 FROM sync_objects o WHERE o.kind = 'meeting' AND o.local_id = d.id \
+         AND o.here = 1 AND json_type(o.state, '$.q') IS NOT NULL AND coalesce(json_type(o.state, '$.f'), json_type(o.state, '$.d')) IS NULL)))",
+        meetings::is_busy_sql("d.id")
+    );
+    let mut st = t.prepare_cached(&format!("SELECT id FROM sync_dirty d WHERE kind=?1 {known} {finished} LIMIT ?2"))?;
     for kind in ORDER {
         let marked = st
             .query_map((kind.as_str(), AT_ONCE, !mode.is_first_reading()), |r| Ok(Written::Marked { kind, id: r.get(0)? }))?
@@ -108,29 +117,41 @@ pub(super) enum Since {
     Before,
     /// Before anything else: whatever another device says replaces it.
     Always,
+    /// It only follows from what another device did then.
+    With(Stamp),
 }
 
 /// Takes the row `id` of the object, as the tables hold it (`now`), into what is known. Whether there
 /// is something to tell.
 pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now: &Snapshot, since: Since) -> bool {
+    let kind = known.kind;
     if now.locked {
-        known.state.keep_back(|s| counters.is_untold(s));
+        known.state.keep_back(kind, |s| counters.is_untold(s));
     }
     let (mut stamp, over) = (None, known.state.latest_clock());
-    let news = known.state.notice(known.kind, &now.reading(), |path| match since {
+    let was: HashMap<String, Stamp> = match since {
+        Since::With(_) => known.state.f.iter().map(|(path, f)| (path.clone(), f.s)).collect(),
+        Since::Written(_) | Since::Before | Since::Always => HashMap::new(),
+    };
+    let news = known.state.notice(kind, &now.reading(), |path| match since {
+        // As old as that is. Later, it would undo what was given there since, or bring back a meeting deleted since.
+        Since::With(at) if !kind.is_text(path) => was.get(path).map_or(at, |s| end_of(*s, counters, Some(at))),
+        Since::With(_) => *stamp.get_or_insert_with(|| counters.stamp()),
         Since::Written(at) => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
         Since::Before => now.before(path),
         Since::Always => Stamp::before(0, 0),
     });
     known.arrived(id.to_string());
+    known.remember(now);
     news
 }
 
-/// The object `id`, as the user of this device left it: `None` when it is not there any more.
-pub(super) fn written_here(t: &Connection, kind: Kind, id: &str, uid: &str) -> rusqlite::Result<Option<Snapshot>> {
-    let now = snapshot::read(t, kind, id, uid)?;
-    if now.as_ref().is_some_and(|n| n.worth) && folders::settle_around(t, kind, id)? {
-        return snapshot::read(t, kind, id, uid);
+/// The object `known`, whose row is `id`, as the user of this device left it: `None` when it is not there any
+/// more.
+pub(super) fn written_here(t: &Connection, id: &str, known: &Known) -> rusqlite::Result<Option<Snapshot>> {
+    let now = snapshot::read(t, id, known)?;
+    if now.as_ref().is_some_and(|n| n.worth) && folders::settle_around(t, known.kind, id)? {
+        return snapshot::read(t, id, known);
     }
     Ok(now)
 }
@@ -138,14 +159,20 @@ pub(super) fn written_here(t: &Connection, kind: Kind, id: &str, uid: &str) -> r
 /// Reads the object `id` and takes in what differs from what is known of it.
 pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &str) -> Result<()> {
     // Its name comes from what was noted of it.
-    let uid = ids::uid_of(t, kind, id)?;
-    let mark = unmark(t, kind, id)?.unwrap_or_default();
-    let Some(uid) = uid else { return Ok(()) };
-    let Some(now) = written_here(t, kind, id, &uid)? else { return Ok(()) };
+    let Some(uid) = ids::uid_of(t, kind, id)? else {
+        unmark(t, kind, id)?;
+        return Ok(());
+    };
     let mut known = match objects::by_uid(t, kind, &uid)? {
         Some(known) => known,
         None => Known::new(kind, uid),
     };
+    if known.state.is_unread() && !known.state.q.is_empty() {
+        // See [`written`].
+        return Ok(());
+    }
+    let mark = unmark(t, kind, id)?.unwrap_or_default();
+    let Some(now) = written_here(t, id, &known)? else { return Ok(()) };
     if known.state.is_blank() && !now.worth {
         return Ok(());
     }
@@ -154,7 +181,11 @@ pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &
     if !known.here && !known.state.is_blank() && !known.state.is_dead() {
         return Ok(());
     }
-    let since = if mark.before && known.state.is_blank() { Since::Before } else { Since::Written(mark.at) };
+    let since = match known.state.is_unread() {
+        true if mark.before => Since::Before,
+        true => Since::Written(mark.at),
+        false => mark.since(),
+    };
     let news = take_in(counters, &mut known, id, &now, since);
     known.save(t, counters, news)
 }
@@ -168,11 +199,25 @@ pub(super) struct Mark {
     pub at: i64,
     /// It was made since the sync was turned on.
     pub made: bool,
+    /// All that was written only follows from what another device did then ([`super::tracking::follow_from`]).
+    follows: Option<Stamp>,
+}
+
+impl Mark {
+    fn of(r: &Row<'_>) -> rusqlite::Result<Mark> {
+        let follows: Option<String> = r.get(3)?;
+        Ok(Mark { before: r.get(0)?, at: r.get(1)?, made: r.get(2)?, follows: follows.as_deref().and_then(Stamp::parse) })
+    }
+
+    /// Since when an object that was read before holds what was written.
+    pub(super) fn since(self) -> Since {
+        self.follows.map_or(Since::Written(self.at), Since::With)
+    }
 }
 
 /// The object `id` is read: only what is written from now on counts. What was noted, when it had been written.
 pub(super) fn unmark(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<Mark>> {
-    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2 RETURNING before, at, made > 0")?
-        .query_row([kind.as_str(), id], |r| Ok(Mark { before: r.get(0)?, at: r.get(1)?, made: r.get(2)? }))
+    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2 RETURNING before, at, made > 0, follows")?
+        .query_row([kind.as_str(), id], Mark::of)
         .optional()
 }

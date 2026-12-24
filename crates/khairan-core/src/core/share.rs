@@ -6,6 +6,7 @@ use super::Core;
 use crate::db::{ImportedMeeting, ImportedProject, MergedMeeting, ProjectInto};
 use crate::events::CoreEvent;
 use crate::inbound;
+use crate::inbound::text::fitted_line as line;
 use crate::model::{ActionCheck, Meeting, Project, ReportRef};
 use crate::share::{
     self, ExistingMeeting, ExistingProject, ImportOptions, ImportOutcome, ImportStatus, LeftOutMeeting, LeftOutReason, Manifest,
@@ -70,17 +71,6 @@ fn is_me(owner: &str) -> bool {
 /// left out otherwise.
 fn offset(t: Option<f64>) -> Option<f64> {
     t.filter(|t| t.is_finite() && *t >= 0.0)
-}
-
-/// A short text of the sender's own data as the recipient accepts it: on one line, at most `max`
-/// characters (a longer one is cut and ends with `…`); `None` when empty.
-fn line(s: &str, max: usize) -> Option<String> {
-    let mut t = inbound::text::single_line(s, max);
-    if t.chars().count() > max {
-        // `single_line` adds its `…` after `max` characters.
-        t = inbound::text::single_line(s, max.saturating_sub(1));
-    }
-    Some(t).filter(|t| !t.is_empty())
 }
 
 /// An https link of the sender's own data, as the recipient accepts it; `None` for any other.

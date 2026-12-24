@@ -6,7 +6,7 @@
 //! made confidential a moment before.
 
 use super::objects::{self, Counters, Known, integer};
-use super::{OFF, capture, folders, snapshot};
+use super::{OFF, capture, folders, meetings, snapshot};
 use crate::db::Db;
 use crate::device_sync::exchange::Source;
 use crate::device_sync::stamp::DeviceId;
@@ -84,7 +84,7 @@ impl Db {
             let mut headers = Vec::with_capacity(changed.len());
             for mut known in changed {
                 let locked = holds_back(t, counters, &mut known)?;
-                let header = known.state.header(known.kind, &known.uid, |path| may_leave(known.kind, path, locked));
+                let header = known.state.header(known.kind, &known.uid, |path| may_leave(&known, path, locked));
                 if header.d.is_some() || !header.f.is_empty() {
                     headers.push(header);
                 }
@@ -147,17 +147,18 @@ fn holds_back(t: &Connection, counters: &mut Counters, known: &mut Known) -> Res
         None => known.state.is_secret() || folders::waits_for_something_locked(t, known)?,
     };
     if locked && (known.here || known.kind == Kind::Folder) && !known.state.w {
-        known.state.keep_back(|s| counters.is_untold(s));
+        known.state.keep_back(known.kind, |s| counters.is_untold(s));
         known.state.w = true;
         known.save(t, counters, false)?;
     }
     Ok(locked)
 }
 
-/// Whether the value at `path` may be told: of what is locked, only its lock and that it went to the
-/// trash. A folder has no lock of its own: nothing at all.
-fn may_leave(kind: Kind, path: &str, locked: bool) -> bool {
-    !locked || (kind != Kind::Folder && (path == SECRET || path == TRASHED))
+/// Whether the value of `known` at `path` may be told: of what is locked, only its lock, what that deleted,
+/// and that it went to the trash. A folder has no lock of its own: nothing at all.
+fn may_leave(known: &Known, path: &str, locked: bool) -> bool {
+    let ended = || known.kind.ends_with_the_lock(path) && known.state.f.get(path).is_some_and(|f| f.h.is_none());
+    !locked || (known.kind != Kind::Folder && (path == SECRET || path == TRASHED || ended()))
 }
 
 /// What there is to give of the object `kind` named `uid`: the values at `paths`, or `None` for all of them. `all`:
@@ -175,7 +176,12 @@ pub(super) fn object(
         Some(known) => known.here_as().map(String::from),
         None => return Ok(object),
     };
-    if let Some(id) = &here {
+    // A meeting that is not finished gives what is known of it, as far as that still holds.
+    let busy = match &here {
+        Some(id) if kind == Kind::Meeting => meetings::is_busy(t, id)?,
+        _ => false,
+    };
+    if let Some(id) = here.as_ref().filter(|_| !busy) {
         let written: bool = t
             .prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE kind=?1 AND id=?2)")?
             .query_row([kind.as_str(), id], |r| r.get(0))?;
@@ -184,6 +190,13 @@ pub(super) fn object(
         }
     }
     let Some(mut missed) = give(t, counters, paths, &mut object)? else { return Ok(object) };
+    if busy {
+        // Whoever asked goes on without the rest: it is announced again.
+        if let Some(mut known) = objects::by_uid(t, kind, uid)? {
+            known.save(t, counters, true)?;
+        }
+        return Ok(object);
+    }
     if let Some(id) = &here {
         // Nothing said it was written, and it does not say what it did: taken in as it is now.
         capture::capture(t, counters, kind, id)?;
@@ -208,7 +221,7 @@ fn give(t: &Connection, counters: &mut Counters, paths: Option<&[String]>, objec
     }
     let locked = holds_back(t, counters, &mut known)?;
     let mut held = match known.here_as() {
-        Some(id) => snapshot::read(t, known.kind, id, &known.uid)?.map(|s| s.values).unwrap_or_default(),
+        Some(id) => snapshot::read(t, id, &known)?.map(|s| s.values).unwrap_or_default(),
         None => BTreeMap::new(),
     };
     let mut missed = None;
@@ -216,7 +229,7 @@ fn give(t: &Connection, counters: &mut Counters, paths: Option<&[String]>, objec
         Some(paths) => paths.iter().filter_map(|path| known.state.f.get_key_value(path)).collect(),
         None => known.state.f.iter().collect(),
     };
-    for (path, f) in given.into_iter().filter(|(path, f)| !f.x && !f.p && may_leave(object.k, path, locked)) {
+    for (path, f) in given.into_iter().filter(|(path, f)| !f.x && !f.p && may_leave(&known, path, locked)) {
         let v = if f.l.is_some() { f.v.clone() } else { held.remove(path) }.unwrap_or(Value::Null);
         if Digest::of(&v) == f.h {
             object.f.insert(path.clone(), FieldValue { s: f.s, v, b: f.b.clone(), o: f.o.clone() });

@@ -91,11 +91,6 @@ impl Stamp {
         self.clock >= clock_at(unix_ms)
     }
 
-    /// Whether no computer in use can have given it.
-    pub(crate) fn is_centuries_away(self) -> bool {
-        self.clock >= CENTURIES_AWAY
-    }
-
     /// The 16 digits of the clock, then the 8 of the device.
     pub(crate) fn parse(s: &str) -> Option<Stamp> {
         let (clock, device) = s.split_at_checked(16)?;
@@ -121,6 +116,11 @@ impl<'de> Deserialize<'de> for Stamp {
         let s = std::borrow::Cow::<'de, str>::deserialize(d)?;
         Stamp::parse(&s).ok_or_else(|| D::Error::custom("not a stamp"))
     }
+}
+
+/// Whether no computer in use can have given a value at `clock`.
+pub(crate) fn is_centuries_away(clock: u64) -> bool {
+    clock >= CENTURIES_AWAY
 }
 
 /// The clock of the instant `unix_ms`, its counter at zero.
@@ -173,9 +173,14 @@ impl Seen {
         self.0.get(&device).copied()
     }
 
+    /// The latest of all it covers.
+    pub(crate) fn latest(&self) -> Option<Stamp> {
+        self.0.iter().map(|(&device, &clock)| Stamp { clock, device }).max()
+    }
+
     /// The greatest clock of all.
-    pub(crate) fn latest(&self) -> u64 {
-        self.0.values().copied().max().unwrap_or(0)
+    pub(crate) fn latest_clock(&self) -> u64 {
+        self.latest().map_or(0, |s| s.clock)
     }
 }
 
@@ -217,10 +222,10 @@ impl SeenValue {
         }
     }
 
-    fn latest(&self) -> u64 {
+    fn latest_clock(&self) -> u64 {
         match self {
             SeenValue::Value(at) => at.clock,
-            SeenValue::Text(seen) => seen.latest(),
+            SeenValue::Text(seen) => seen.latest_clock(),
         }
     }
 }
@@ -251,8 +256,8 @@ impl SeenValues {
     }
 
     /// The greatest clock of all.
-    pub(crate) fn latest(&self) -> u64 {
-        self.0.values().map(SeenValue::latest).max().unwrap_or(0)
+    pub(crate) fn latest_clock(&self) -> u64 {
+        self.0.values().map(SeenValue::latest_clock).max().unwrap_or(0)
     }
 }
 
@@ -341,7 +346,7 @@ mod tests {
         assert!(seen.join(&Seen::of([stamp(4, 2), stamp(1, 1)])));
         assert!(!seen.join(&Seen::of([stamp(4, 2), stamp(1, 1)])));
         assert_eq!(seen, Seen::of([stamp(10, 1), stamp(4, 2)]));
-        assert_eq!(seen.latest(), 10);
+        assert_eq!(seen.latest_clock(), 10);
     }
 
     #[test]
@@ -353,7 +358,7 @@ mod tests {
         assert!(!seen.covers("body", stamp(10, 2)) && !seen.covers("title", stamp(1, 1)));
         // An earlier text it was not written from was not seen either.
         assert!(!seen.covers("body", stamp(3, 2)));
-        assert_eq!(seen.latest(), 11);
+        assert_eq!(seen.latest_clock(), 11);
 
         let more =
             of(&[("secret", SeenValue::Value(stamp(4, 1))), ("body", text(&[stamp(10, 2)])), ("title", SeenValue::Value(stamp(1, 1)))]);

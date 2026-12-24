@@ -3,9 +3,9 @@
 
 use super::apply::{Applied, Work};
 use super::capture::capture;
-use super::notes::{self, body_of};
+use super::notes::body_of;
 use super::objects::{Counters, Mode};
-use super::{OFF, files, ids, waits};
+use super::{OFF, derived, files, ids, meetings, notepad, snapshot, waits};
 use crate::db::Db;
 use crate::db::embeds::copy_embeds;
 use crate::db::links::{MEMO_CONFIDENTIAL, reindex_links};
@@ -13,8 +13,9 @@ use crate::db::memo_files::{copy_files, shas_of_memo, with_copied_files};
 use crate::db::memo_folders::depth;
 use crate::db::memo_sync::keep_file_of;
 use crate::db::memos::write_body;
-use crate::db::privacy::{Withdrawn, conclude, memo_has_text, memos_withdrawn, remove_project};
+use crate::db::privacy::{TrashedRun, Withdrawn, conclude, delete_meeting, memo_has_text, memos_withdrawn, remove_project, trash_meeting};
 use crate::device_sync::exchange::{LeftOut, also_left_out};
+use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::{Kind, TRASHED};
 use crate::device_sync::value::Digest;
 use anyhow::{Context, Result};
@@ -35,13 +36,15 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// What is to go. Not the notes of the trash.
+    /// What is to go. Not what is in the trash, nor a meeting that is not finished, which waits.
     fn read(t: &Connection) -> rusqlite::Result<Held> {
-        t.prepare_cached(
+        t.prepare_cached(&format!(
             "SELECT coalesce(sum(kind='note' AND EXISTS (SELECT 1 FROM memos m WHERE m.id = CAST(local_id AS INTEGER) AND m.deleted_at IS NULL)), 0), \
+             coalesce(sum(kind='meeting' AND EXISTS (SELECT 1 FROM live_meetings m WHERE m.id = local_id) AND NOT {}), 0), \
              coalesce(sum(kind='project'), 0), coalesce(sum(kind='folder'), 0) FROM sync_objects WHERE dying=1 AND here=1",
-        )?
-        .query_row([], |r| Ok(Held { notes: r.get(0)?, meetings: 0, projects: r.get(1)?, folders: r.get(2)? }))
+            meetings::is_busy_sql("local_id")
+        ))?
+        .query_row([], |r| Ok(Held { notes: r.get(0)?, meetings: r.get(1)?, projects: r.get(2)?, folders: r.get(3)? }))
     }
 
     fn is_empty(self) -> bool {
@@ -55,8 +58,11 @@ impl Held {
             // copy, without their word.
             return Ok(!self.is_empty());
         }
-        let all: i64 = t.prepare_cached("SELECT count(*) FROM memos WHERE deleted_at IS NULL")?.query_row([], |r| r.get(0))?;
-        Ok(self.notes > FEW && self.notes.saturating_mul(PART) > all)
+        let (notes, meetings): (i64, i64) = t
+            .prepare_cached("SELECT (SELECT count(*) FROM memos WHERE deleted_at IS NULL), (SELECT count(*) FROM live_meetings)")?
+            .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let is_a_lot = |gone: i64, all: i64| gone > FEW && gone.saturating_mul(PART) > all;
+        Ok(is_a_lot(self.notes, notes) || is_a_lot(self.meetings, meetings))
     }
 }
 
@@ -74,7 +80,7 @@ impl Db {
         let mut left_out = 0;
         let late = self.with(waits::late)?;
         also_left_out(&mut left_out, self.sync_each(&late, lang, done, |w, wait| w.write_again(wait)))?;
-        let waiting = self.sync_named("pending = 1 AND dying = 0 AND kind <> 'meeting'")?;
+        let waiting = self.sync_named("pending = 1 AND dying = 0")?;
         let tried = self.sync_each(&waiting, lang, done, |w, (kind, uid)| {
             w.all_read = true;
             if files::waits_for_contents_alone(w.t, *kind, uid)? { Ok(()) } else { w.retry(*kind, uid) }
@@ -110,11 +116,11 @@ impl Db {
             let dying = self.sync_named("dying = 1")?;
             self.sync_each(&dying, lang, done, |w, (kind, uid)| {
                 let mut met = w.meet(*kind, uid, None)?;
-                if let Some(id) = met.known.number().filter(|_| met.known.here && met.known.dying) {
+                if let Some(id) = met.known.here_as().filter(|_| met.known.dying).map(String::from) {
                     let s = w.counters.stamp();
                     if met.known.state.is_dead() {
                         met.known.state.give_again(*kind, s);
-                    } else if *kind == Kind::Note && notes::is_live(w.t, id)? {
+                    } else if snapshot::is_live(w.t, *kind, &id)? {
                         met.known.state.set_here(*kind, [(TRASHED.to_string(), Digest::none())], s, false);
                     }
                     met.news = true;
@@ -157,22 +163,58 @@ impl Db {
 }
 
 /// Deletes the object named `uid`, or throws it away when the others only did that, unless something was
-/// written in it meanwhile.
+/// written in it meanwhile, or it is not finished.
 fn delete(w: &mut Work<'_>, kind: Kind, uid: &str) -> Result<()> {
     let mut met = w.meet(kind, uid, None)?;
     met.agreed = true;
-    if met.known.state.is_dead()
-        && let Some(id) = met.known.number().filter(|_| met.known.here)
-    {
-        match kind {
-            Kind::Note => delete_note(w, id)?,
-            Kind::Folder => delete_folder(w, id)?,
-            Kind::Project => delete_project(w, id)?,
-            Kind::Device | Kind::Meeting | Kind::Unknown => return Ok(()),
+    if met.busy || !met.known.state.is_dead() {
+        return w.write(met);
+    }
+    if let Some(id) = met.known.here_as().map(String::from) {
+        let number = |id: &str| id.parse().context("identifiant illisible");
+        let at = met.known.state.d.as_ref().and_then(|d| d.by.latest());
+        w.with_what_follows(at, |w| match kind {
+            Kind::Note => delete_note(w, number(&id)?),
+            Kind::Folder => delete_folder(w, number(&id)?),
+            Kind::Project => delete_project(w, number(&id)?),
+            Kind::Meeting if notepad::holds_a_line_back(w.t, &id)? => keep_meeting(w, &id, at),
+            Kind::Meeting => forget_meeting(w, &id, at),
+            Kind::Device | Kind::Unknown => Ok(()),
+        })?;
+        if matches!(kind, Kind::Device | Kind::Unknown) {
+            return Ok(());
         }
         met.known.left();
     }
     w.write(met)
+}
+
+/// Deletes the meeting `id`, which was deleted elsewhere `at`.
+fn forget_meeting(w: &mut Work<'_>, id: &str, at: Option<Stamp>) -> Result<()> {
+    let run =
+        w.t.prepare_cached("SELECT id, agent_provider, agent_session_id FROM meetings WHERE id=?1")?
+            .query_row([id], |r| Ok(TrashedRun { id: r.get(0)?, agent: r.get(1)?, session_id: r.get(2)? }))?;
+    let mut withdrawn = Withdrawn::default();
+    delete_meeting(w.t, id, &mut withdrawn)?;
+    derived::withdraw(w, id, withdrawn, at)?;
+    w.out.meetings.remove(id);
+    w.out.meetings_gone.push(run);
+    Ok(())
+}
+
+/// The meeting `id` was deleted elsewhere `at`, by someone who never heard of a line that is here alone: it
+/// stays in the trash of this computer, under another name. The others hear of it if its user restores it.
+fn keep_meeting(w: &mut Work<'_>, id: &str, at: Option<Stamp>) -> Result<()> {
+    if snapshot::is_live(w.t, Kind::Meeting, id)? {
+        let mut withdrawn = Withdrawn::default();
+        trash_meeting(w.t, id, &mut withdrawn)?;
+        derived::withdraw(w, id, withdrawn, at)?;
+    }
+    w.t.prepare_cached("UPDATE meeting_shares SET share_id=?2 WHERE meeting_id=?1")?.execute([id, &uuid::Uuid::new_v4().to_string()])?;
+    // For the others, the decisions it had replaced stand again.
+    w.t.prepare_cached("UPDATE decisions SET replaced_in=NULL, replaced_by=NULL, replaced_at=NULL WHERE replaced_in=?1")?.execute([id])?;
+    w.out.meetings.insert(id.to_string());
+    Ok(())
 }
 
 fn delete_note(w: &mut Work<'_>, id: i64) -> Result<()> {

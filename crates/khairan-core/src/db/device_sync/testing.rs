@@ -1,7 +1,8 @@
 //! What the tests of the sync's database share.
 
+use super::objects::Known;
 use super::{Applied, NewSync};
-use super::{ids, objects, snapshot};
+use super::{ids, meetings, objects, snapshot};
 use crate::db::Db;
 use crate::db::links::MEMO_CONFIDENTIAL;
 use crate::db::memos::{MemoChange, NewMemo};
@@ -96,10 +97,7 @@ pub(crate) fn capture(db: &Db) {
 /// The value at `path` of the object `id` (known by the group), as it is told: `null` for none.
 pub(crate) fn value(db: &Db, kind: Kind, id: impl ToString, path: &str) -> Value {
     let id = id.to_string();
-    let read = |c: &rusqlite::Connection| {
-        let uid = objects::by_local(c, kind, &id).unwrap().unwrap().uid;
-        snapshot::read(c, kind, &id, &uid)
-    };
+    let read = |c: &rusqlite::Connection| snapshot::read(c, &id, &objects::by_local(c, kind, &id).unwrap().unwrap());
     db.with(read).unwrap().unwrap().values.remove(path).unwrap_or_default()
 }
 
@@ -215,7 +213,7 @@ impl Device {
         let named = |c: &rusqlite::Connection| {
             let mut all = BTreeMap::new();
             for k in objects::select(c, "here = 1 AND state <> '{}'", []).unwrap() {
-                let values = snapshot::read(c, k.kind, k.here_as().unwrap(), &k.uid)?.unwrap().values;
+                let values = snapshot::read(c, k.here_as().unwrap(), &k)?.unwrap().values;
                 all.extend(values.into_iter().map(|(path, v)| (format!("{} {} {path}", k.kind.as_str(), k.uid), v)));
             }
             Ok(all)
@@ -225,11 +223,11 @@ impl Device {
 
     /// Every value of the exchanged objects that are here, as the group knows it.
     pub(crate) fn all(&self) -> BTreeMap<String, Value> {
-        let known: Vec<objects::Known> = self.with(|c| Ok(objects::select(c, "here = 1 AND state <> '{}'", []).unwrap())).unwrap();
+        let known: Vec<Known> = self.with(|c| Ok(objects::select(c, "here = 1 AND state <> '{}'", []).unwrap())).unwrap();
         let mut all = BTreeMap::new();
         for k in known {
             let id = k.local_id.clone().unwrap();
-            let mut here = self.with(|c| snapshot::read(c, k.kind, &id, &k.uid)).unwrap().unwrap().values;
+            let mut here = self.with(|c| snapshot::read(c, &id, &k)).unwrap().unwrap().values;
             for (path, f) in &k.state.f {
                 let value = if f.l.is_some() { f.v.clone() } else { here.remove(path) };
                 if let Some(value) = value.filter(|_| !f.x && !f.p) {
@@ -332,7 +330,8 @@ impl Remote for Asking<'_> {
 }
 
 /// What the users write, and where it is.
-pub(crate) const TABLES: [(Kind, &str); 3] = [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos")];
+pub(crate) const TABLES: [(Kind, &str); 4] =
+    [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos"), (Kind::Meeting, "meetings")];
 
 /// What the tables of `d` hold and the sync does not know, once everything was taken in.
 pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
@@ -341,12 +340,17 @@ pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
         for (kind, table) in TABLES {
             let mut st = c.prepare(&format!("SELECT CAST(id AS TEXT) FROM {table}"))?;
             for id in st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()? {
+                if kind == Kind::Meeting && meetings::is_busy(c, &id)? {
+                    continue;
+                }
                 let name = format!("{} {id}", kind.as_str());
-                let now = snapshot::read(c, kind, &id, &ids::uid_of(c, kind, &id)?.unwrap())?.unwrap();
-                let Some(known) = objects::by_local(c, kind, &id).unwrap().filter(|k| !k.state.is_blank()) else {
+                let known = objects::by_local(c, kind, &id).unwrap();
+                let known = known.map_or_else(|| Ok(Known::new(kind, ids::uid_of(c, kind, &id)?.unwrap())), Ok::<_, rusqlite::Error>)?;
+                let now = snapshot::read(c, &id, &known)?.unwrap();
+                if known.state.is_blank() {
                     out.extend(now.worth.then(|| format!("{name}: never told")));
                     continue;
-                };
+                }
                 if known.state.is_dead() {
                     continue;
                 }

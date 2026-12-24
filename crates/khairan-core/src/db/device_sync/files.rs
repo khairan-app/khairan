@@ -27,7 +27,7 @@ pub(super) fn waits_for_contents_alone(t: &Connection, kind: Kind, uid: &str) ->
     let Some(known) = objects::by_uid(t, kind, uid)? else { return Ok(false) };
     let missing = |v: &serde_json::Value| Attachment::of(v).is_some_and(|f| !crate::memo_files::is_stored(f.sha256));
     let mut held = known.state.f.iter().filter(|(_, f)| f.l.is_some());
-    Ok(held.all(|(path, f)| path.starts_with(FILES) && f.v.as_ref().is_some_and(missing)))
+    Ok(known.state.q.is_empty() && held.all(|(path, f)| path.starts_with(FILES) && f.v.as_ref().is_some_and(missing)))
 }
 
 impl Db {

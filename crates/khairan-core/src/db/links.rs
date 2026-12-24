@@ -718,6 +718,29 @@ fn ids_of(targets: &[&str], after_slash: bool) -> Vec<i64> {
         .collect()
 }
 
+/// Whether `text` (a notepad line) cites something confidential, in the trash or not. Of what is gone, its
+/// meeting says so, or a note that cites it too.
+pub(super) fn cites_confidential(c: &Connection, text: &str) -> rusqlite::Result<bool> {
+    for link in references(text).into_iter().map(|r| r.link) {
+        let known = match (target_confidential(c, &link)?, link.kind, link.target.split_once('/')) {
+            (None, LinkKind::Action | LinkKind::Decision, Some((meeting, _))) => {
+                target_confidential(c, &LinkRef { kind: LinkKind::Meeting, target: meeting.to_string() })?
+            }
+            (known, ..) => known,
+        };
+        let secret = match known {
+            Some(secret) => secret,
+            None => c
+                .prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_links WHERE kind=?1 AND target=?2 AND confidential <> 0)")?
+                .query_row([link.kind.as_str(), link.target.as_str()], |r| r.get(0))?,
+        };
+        if secret {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// [`Db::lookup_links`] on one connection: one query per kind, none per link.
 /// Whether `text` (a notepad line) cites something confidential now, or gone: the rule of
 /// [`crate::export::hide_confidential_references`], read on this connection.
