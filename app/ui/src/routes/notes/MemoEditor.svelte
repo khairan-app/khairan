@@ -29,10 +29,11 @@
   import { navigate, openedId, setLeaveGuard, type Route } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
   import type { AttachmentHost } from '../../lib/editor/attachments';
+  import { withFilesLast } from '../../lib/editor/filePlace';
   import type { ExtractEmbedHost } from '../../lib/editor/extractEmbeds';
   import { extractAudio } from '../../lib/extractAudio.svelte';
   import { extractRoute } from '../../lib/extracts';
-  import { registerMemoDrop } from '../../lib/memoDrop.svelte';
+  import { registerMemoDrop, type DropPoint } from '../../lib/memoDrop.svelte';
   import { copyNote, printNote } from '../../lib/noteExport';
   import { announceMemoDeletion } from '../../lib/memoDeletion';
   import { fileMarkdown, refKey, scanExternalLinks, scanFileReferences, scanReferences, type ExternalLink } from '../../lib/references';
@@ -173,8 +174,10 @@
   /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
   let keptEditor: NoteEditor | undefined;
   const editorNow = () => bodyEditor ?? keptEditor;
+  /** The text once files were written in it after the editor was gone ([`storeFiles`]). */
+  let leftBody: string | null = null;
   /** The body's text: copied for a save, the label, an export or the confidentiality notice. */
-  const bodyText = () => editorNow()?.getValue() ?? initialBody;
+  const bodyText = () => leftBody ?? editorNow()?.getValue() ?? initialBody;
 
   /**
    * The `writeId`s of this editor's saves: their `steno://memos` is its own write, not read back.
@@ -861,20 +864,81 @@
    * leaving it deletes it instead of keeping a note named after a file it does not hold (#1201).
    */
   function undoFallbackTitle(note: { created: boolean }, fallback: string) {
-    if (!note.created || destroyed || files.length > 0 || title !== fallback || bodyText().trim()) return;
+    if (!note.created || files.length > 0 || title !== fallback || bodyText().trim()) return;
     title = '';
     saver.typed();
   }
 
-  function insertFiles(added: MemoFile[], at?: number) {
-    if (!added.length || !bodyEditor) return;
-    const anyImage = added.some((f) => f.inline);
-    const md = added.map((f) => fileMarkdown(f)).join(anyImage ? '\n' : ' ');
-    bodyEditor.insertText(md, { at, block: anyImage });
+  /** `block`: on lines of their own, as soon as one is an image. */
+  function filesMarkdown(added: MemoFile[]): { markdown: string; block: boolean } {
+    const block = added.some((f) => f.inline);
+    return { markdown: added.map((f) => fileMarkdown(f)).join(block ? '\n' : ' '), block };
   }
 
-  async function attachBrowserFiles(items: { blob: Blob; name: string }[], at?: number) {
-    if (!items.length || destroyed) return;
+  /** Cites a file the note already holds. */
+  function citeFile(file: MemoFile) {
+    const { markdown, block } = filesMarkdown([file]);
+    bodyEditor?.insertText(markdown, { block });
+  }
+
+  /** Files being stored, one entry for each time some were given. */
+  let storing = 0;
+  /** The files written in the text once the editor was gone. */
+  const leftFiles: string[] = [];
+
+  /**
+   * Stores files given at `at` (the caret when omitted) one after the other, then writes them there
+   * in the text, whatever was typed meanwhile. The note may be left before the end: they are written
+   * in it all the same, so that it never holds a file its text does not show.
+   */
+  async function storeFiles(name: string, store: ((memoId: number) => Promise<MemoFile | null>)[], at?: number) {
+    const editor = bodyEditor;
+    const taken = editor?.takePlace(at);
+    if (!editor || !taken) return;
+    storing++;
+    try {
+      const fallback = name.replace(/\.[^.]+$/, '') || name;
+      const note = await ensureNoteId(fallback);
+      if (note === null) return;
+      const added: MemoFile[] = [];
+      for (const one of store) {
+        // Deleted meanwhile: nothing to attach to.
+        if (saver.gone) break;
+        try {
+          const f = await one(note.id);
+          if (f) added.push(f);
+        } catch (e) {
+          toastError(e);
+        }
+      }
+      if (added.length > 0) {
+        files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
+        const { markdown, block } = filesMarkdown(added);
+        if (destroyed) {
+          leftBody = editor.withFile(bodyText(), markdown, taken, block);
+          leftFiles.push(markdown);
+        } else bodyEditor?.insertFile(markdown, taken, block);
+      } else undoFallbackTitle(note, fallback);
+    } finally {
+      editor.forgetPlace(taken);
+      storing--;
+      if (destroyed && !storing) void saver.leave().then(keepLeftFiles);
+    }
+  }
+
+  /** The note was left on a version written elsewhere: the files go at its end. */
+  async function keepLeftFiles() {
+    const memoId = saver.id;
+    if (!leftFiles.length || !saver.conflicted || saver.gone || memoId === null) return;
+    try {
+      const m = await api.getMemo(memoId);
+      if (m) await api.updateMemo(memoId, { body: withFilesLast(m.body, leftFiles.join('\n')), baseRevision: m.revision, writeId: ownWrite() });
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  function attachBrowserFiles(items: { blob: Blob; name: string }[], at?: number) {
     // Refused before the note is created for them: a new note is not left behind for nothing.
     const tooLarge = items.filter((i) => i.blob.size > MAX_DOCUMENT_BYTES);
     for (const i of tooLarge) {
@@ -882,45 +946,13 @@
     }
     items = items.filter((i) => !tooLarge.includes(i));
     if (!items.length) return;
-    const fallback = items[0].name.replace(/\.[^.]+$/, '') || items[0].name;
-    const note = await ensureNoteId(fallback);
-    if (note === null || destroyed) return;
-    const added: MemoFile[] = [];
-    for (const item of items) {
-      try {
-        const f = await api.addMemoBrowserFile(note.id, item.blob, item.name);
-        if (destroyed) return;
-        added.push(f);
-      } catch (e) {
-        toastError(e);
-      }
-    }
-    if (added.length > 0 && !destroyed) {
-      files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
-      insertFiles(added, at);
-    } else undoFallbackTitle(note, fallback);
+    void storeFiles(items[0].name, items.map((i) => (memoId) => api.addMemoBrowserFile(memoId, i.blob, i.name)), at);
   }
 
-  async function attachDroppedPaths(paths: string[]) {
-    if (!paths.length || destroyed) return;
-    const first = paths[0].split(/[\\/]/).pop() ?? paths[0];
-    const fallback = first.replace(/\.[^.]+$/, '') || first;
-    const note = await ensureNoteId(fallback);
-    if (note === null || destroyed) return;
-    const added: MemoFile[] = [];
-    for (const p of paths) {
-      try {
-        const f = await api.addMemoFilePath(note.id, p);
-        if (destroyed) return;
-        if (f) added.push(f);
-      } catch (e) {
-        toastError(e);
-      }
-    }
-    if (added.length > 0 && !destroyed) {
-      files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
-      insertFiles(added);
-    } else undoFallbackTitle(note, fallback);
+  function attachDroppedPaths(paths: string[], point?: DropPoint) {
+    if (!paths.length) return;
+    if (point) bodyEditor?.caretAt(point);
+    void storeFiles(paths[0].split(/[\\/]/).pop() ?? paths[0], paths.map((p) => (memoId) => api.addMemoFilePath(memoId, p)));
   }
 
   function pickAttachFile() {
@@ -932,7 +964,7 @@
     if (!picked || picked.length === 0) return;
     const items = Array.from(picked).map((f) => ({ blob: f, name: f.name }));
     e.currentTarget.value = '';
-    void attachBrowserFiles(items);
+    attachBrowserFiles(items);
   }
 
   async function openFile(file: MemoFile) {
@@ -982,7 +1014,7 @@
     fileUrl: (fileId) => api.memoFileUrl(fileId),
     open: (file) => void openFile(file),
     save: (file) => void saveFile(file),
-    attachFiles: (items, at) => void attachBrowserFiles(items, at),
+    attachFiles: attachBrowserFiles,
     onDragState: (on) => (draggingOver = on),
   };
 
@@ -1242,7 +1274,7 @@
     const offGuard = setLeaveGuard(leaving);
     const offDrop = registerMemoDrop({
       onDrag: (on) => (draggingOver = on),
-      onDrop: (paths) => void attachDroppedPaths(paths),
+      onDrop: attachDroppedPaths,
     });
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
@@ -1285,7 +1317,8 @@
     }
     keptEditor = bodyEditor;
     extractAudio.stop();
-    void saver.leave();
+    // What is typed is saved now; the note is left once the files being stored are in it.
+    void (storing ? saver.save() : saver.leave());
   });
 
   /**
@@ -1860,7 +1893,7 @@
         <MemoAttachments
           {files}
           links={externalLinks}
-          oninsert={(file) => insertFiles([file])}
+          oninsert={citeFile}
           onopen={(file) => void openFile(file)}
           onsave={(file) => void saveFile(file)}
           ondelete={deleteFile}

@@ -4,7 +4,8 @@
 // context and follows its progress. The core runs one import at a time and keeps the last one,
 // which this window picks up again when it is opened anew.
 import { api, isTauri, onEvent } from './api';
-import { dispatchMemoDrag, dispatchMemoDrop, memoDropActive } from './memoDrop.svelte';
+import { dispatchMemoDrag, dispatchMemoDrop, dropPoint, memoDropActive } from './memoDrop.svelte';
+import { platform } from './platform';
 import { toastError } from './ui.svelte';
 import type { RecordingImport, RecordingPreview } from './types';
 
@@ -94,7 +95,10 @@ export function initRecordingDrop(other: (paths: string[]) => void = () => {}): 
           recordings.dragging = false;
           if (p.type === 'enter' || p.type === 'over') dispatchMemoDrag(true);
           else if (p.type === 'leave') dispatchMemoDrag(false);
-          else if (p.type === 'drop' && p.paths.length) dispatchMemoDrop(p.paths);
+          else if (p.type === 'drop' && p.paths.length) {
+            const pageZoom = Number(document.documentElement.style.getPropertyValue('--page-zoom')) || 1;
+            dispatchMemoDrop(p.paths, dropPoint(p.position, { platform, pageZoom, pixelRatio: window.devicePixelRatio }));
+          }
           return;
         }
         if (p.type === 'enter' || p.type === 'over') recordings.dragging = true;

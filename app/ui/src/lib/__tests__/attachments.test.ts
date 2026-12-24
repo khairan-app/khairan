@@ -155,8 +155,8 @@ describe('memoDrop router', () => {
     expect(memoDropActive()).toBe(true);
     expect(dispatchMemoDrag(true)).toBe(true);
     expect(onDrag).toHaveBeenCalledWith(true);
-    expect(dispatchMemoDrop(['/tmp/a.png', '/tmp/b.pdf'])).toBe(true);
-    expect(onDrop).toHaveBeenCalledWith(['/tmp/a.png', '/tmp/b.pdf']);
+    expect(dispatchMemoDrop(['/tmp/a.png', '/tmp/b.pdf'], { x: 200, y: 100 })).toBe(true);
+    expect(onDrop).toHaveBeenCalledWith(['/tmp/a.png', '/tmp/b.pdf'], { x: 200, y: 100 });
     unregister();
     expect(memoDropActive()).toBe(false);
     expect(dispatchMemoDrop(['/tmp/c.png'])).toBe(false);
