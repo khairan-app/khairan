@@ -164,10 +164,16 @@ impl Counters {
             )?
             .execute(params![peer.to_string(), integer(next)])?;
         if all && further > 0 {
-            // What was written meanwhile, and is not taken in yet, is not in it.
-            t.prepare_cached("UPDATE sync_state SET told_at=(SELECT coalesce(min(?1, min(at)), ?1) FROM sync_dirty WHERE at > 0)")?
-                .execute([self.now_ms])?;
+            self.told_all(t)?;
         }
+        Ok(())
+    }
+
+    /// Everything there is to tell was told.
+    pub(super) fn told_all(&self, t: &Connection) -> rusqlite::Result<()> {
+        // What was written meanwhile, and is not taken in yet, is not in it.
+        t.prepare_cached("UPDATE sync_state SET told_at=(SELECT coalesce(min(?1, min(at)), ?1) FROM sync_dirty WHERE at > 0)")?
+            .execute([self.now_ms])?;
         Ok(())
     }
 

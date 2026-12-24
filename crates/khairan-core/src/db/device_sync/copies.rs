@@ -1,16 +1,17 @@
 //! A database that is an older copy of itself: a backup put back, or a file restored by the system. The
 //! other devices know what was written after the copy was made, and it does not.
 //!
-//! It is seen when the database is opened, by its file; or else by what another device says it read. From
-//! then on, all is told again under another numbering, and what is written here is given by another writer:
-//! no text of the other devices is taken for an earlier one of the same.
+//! It is seen when the database is opened, by its file; or else by what another device says it read, or by the
+//! files this one has in the online space, or has there no more. From then on, all is told again under another
+//! numbering, and what is written here is given by another writer: no text of the other devices is taken for an
+//! earlier one of the same.
 
 use super::objects::integer;
-use super::{OFF, ids};
+use super::{OFF, ids, space};
 use crate::db::Db;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
-use crate::device_sync::wire::Place;
+use crate::device_sync::wire::{Place, epoch_in_names};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::Path;
@@ -113,4 +114,64 @@ impl Db {
         })?
         .context(OFF)
     }
+
+    /// The files of this device in the online space are `there`, each with its number and the start of the name of its
+    /// numbering, at `now` (seconds since 1970): what those this database does not know say of it. `since`: when this
+    /// app first looked; from then on, it knows all it writes.
+    pub(crate) fn space_met_own_files(&self, there: &[(u64, u32)], now: u64, since: Option<u64>) -> Result<OwnFiles> {
+        self.with_sync(|t, counters| {
+            let mut unknown = Vec::new();
+            for (written, epoch) in there {
+                let known = "SELECT EXISTS (SELECT 1 FROM sync_space_own WHERE written=?1)";
+                if !t.prepare_cached(known)?.query_row([integer(*written)], |r| r.get(0))? {
+                    unknown.push((*written, *epoch));
+                }
+            }
+            if since.is_some_and(|since| unknown.iter().any(|(written, _)| since <= *written)) {
+                return Ok(OwnFiles::Twice);
+            }
+            // A numbering that came after the present one, or more of this one: this database never got that far. One that
+            // came before is what it was until it was put back.
+            let present = epoch_in_names(&counters.epoch);
+            let first: Option<i64> = t
+                .prepare_cached("SELECT min(written) FROM sync_space_own WHERE epoch IS ?1 AND lost=0")?
+                .query_row([present], |r| r.get(0))?;
+            let is_later = |(written, epoch): &(u64, u32)| Some(*epoch) == present || first.is_some_and(|first| first < integer(*written));
+            let is_older = unknown.iter().any(is_later);
+            if is_older {
+                put_back(t, 0)?;
+            }
+            for (written, epoch) in unknown {
+                space::note_file(t, (written, epoch), true, Some(now))?;
+            }
+            Ok(if is_older { OwnFiles::Later } else { OwnFiles::Known })
+        })?
+        .context(OFF)
+    }
+
+    /// What this device said in the online space under its present numbering is not all there. Files that were there went:
+    /// they were lost, or a later state of this database took them away, and the other devices read further than it knows.
+    /// All is told again. Whether it was so: otherwise none was there yet.
+    pub(crate) fn space_lost_own_files(&self) -> Result<bool> {
+        self.with_sync(|t, counters| {
+            let were_there = "SELECT EXISTS (SELECT 1 FROM sync_space_own WHERE epoch IS ?1 AND seen IS NOT NULL)";
+            let were_there: bool = t.prepare_cached(were_there)?.query_row([epoch_in_names(&counters.epoch)], |r| r.get(0))?;
+            if were_there {
+                put_back(t, 0)?;
+            }
+            Ok(were_there)
+        })?
+        .context(OFF)
+    }
+}
+
+/// What the files of this device in the online space say of its database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OwnFiles {
+    /// Nothing it did not know: it wrote them, or did before it was put back to an older copy.
+    Known,
+    /// Some were written by a later state of it, that it is an older copy of: all is told again.
+    Later,
+    /// Some were written since the app started, and not by it: a copy of the database is at work elsewhere.
+    Twice,
 }

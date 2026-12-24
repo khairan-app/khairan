@@ -15,7 +15,7 @@ const SEEDS: std::ops::Range<u64> = 0..6;
 
 /// How the three computers come to share what they hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Story {
+pub(crate) enum Story {
     /// They were linked before anything was written.
     Linked,
     /// They held something before: copies of one database, or not.
@@ -42,6 +42,11 @@ fn play(story: Story, seed: u64) {
     }
     w.troubled = false;
     w.settle();
+    check_the_end(&w, story);
+}
+
+/// Once the computers have nothing new to tell each other, they hold the same, and all that was written.
+pub(crate) fn check_the_end(w: &World, story: Story) {
     for (at, d) in w.devices.iter().enumerate() {
         w.check(&format!("broken on {at}"), &broken(d));
         w.check(&format!("not noticed on {at}"), &unnoticed(d));
@@ -49,11 +54,11 @@ fn play(story: Story, seed: u64) {
     }
     w.check_locks();
     w.check("they differ", &differences(&w.devices, story));
-    w.check("lost", &lost(&w, story));
+    w.check("lost", &lost(w, story));
 }
 
 /// Whether it has not read the whole group yet.
-fn is_new(d: &Device) -> bool {
+pub(crate) fn is_new(d: &Device) -> bool {
     d.device_sync_state().unwrap().unwrap().mode.is_first_reading()
 }
 
@@ -82,6 +87,20 @@ fn go_on(w: &mut World, among: usize, locks: bool) {
 /// The first computer is used, then the others, copies of it or not, before they are linked, one after
 /// the other.
 fn join(w: &mut World, locks: bool, dir: &Path) {
+    use_apart(w, locks, dir);
+    w.link();
+    for at in 1..3 {
+        w.link();
+        let from = w.one_of(at);
+        w.read(at, from);
+        w.read(from, at);
+        (0..15).for_each(|_| go_on(w, at + 1, locks));
+    }
+    (0..40).for_each(|_| go_on(w, 3, locks));
+}
+
+/// The first computer is used, then two others, copies of it or not.
+pub(crate) fn use_apart(w: &mut World, locks: bool, dir: &Path) {
     let use_them = |w: &mut World, times: usize| {
         for _ in 0..times {
             let at = w.one_of(w.dbs.len());
@@ -102,15 +121,6 @@ fn join(w: &mut World, locks: bool, dir: &Path) {
         }
     }
     use_them(w, 120);
-    w.link();
-    for at in 1..3 {
-        w.link();
-        let from = w.one_of(at);
-        w.read(at, from);
-        w.read(from, at);
-        (0..15).for_each(|_| go_on(w, at + 1, locks));
-    }
-    (0..40).for_each(|_| go_on(w, 3, locks));
 }
 
 /// The computers are used; now and then, the database of one is copied, and put back later.
@@ -137,7 +147,7 @@ fn put_back_now_and_then(w: &mut World, locks: bool, dir: &Path) {
 /// The database of the computer `at` is put back to `copy`: its user writes there at once, or it reads the
 /// others first.
 fn put_back(w: &mut World, at: usize, copy: &Path, locks: bool) {
-    w.put_back(at, copy);
+    w.put_back(at, copy, &[]);
     if w.dice.one_in(2) {
         (0..5).for_each(|_| w.act(at, locks));
     } else {
@@ -147,7 +157,7 @@ fn put_back(w: &mut World, at: usize, copy: &Path, locks: bool) {
 }
 
 /// What nothing done on one computer would leave in its tables.
-fn broken(d: &Db) -> Vec<String> {
+pub(crate) fn broken(d: &Db) -> Vec<String> {
     let found = |(what, sql): (&str, &str)| column(d, sql).into_iter().map(|id| format!("{what}: {id}")).collect::<Vec<_>>();
     let never = [
         (
@@ -251,7 +261,7 @@ fn lost(w: &World, story: Story) -> Vec<String> {
     if story != Story::Linked {
         there.extend(w.dbs.iter().flat_map(|db| words_of_histories(db, "1")));
     }
-    w.written.iter().filter(|word| !w.given_up.contains(*word) && !there.contains(*word)).cloned().collect()
+    w.written.keys().filter(|word| !w.given_up.contains(*word) && !there.contains(*word)).cloned().collect()
 }
 
 #[test]

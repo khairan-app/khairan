@@ -29,8 +29,12 @@ impl DeviceId {
 
     /// The device whose public key is `key`.
     pub(crate) fn of_key(key: &[u8]) -> DeviceId {
-        let hash = Sha256::digest(key);
-        let id = u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]);
+        Self::of_hash(&Sha256::digest(key))
+    }
+
+    /// The device whose public key has `hash` as its SHA-256, or as the start of it.
+    pub(crate) fn of_hash(hash: &[u8]) -> DeviceId {
+        let id = hash.first_chunk().map_or(0, |start| u32::from_be_bytes(*start));
         // Zero is not a device.
         DeviceId(id.max(1))
     }
