@@ -3868,6 +3868,7 @@ turned on, which nothing in the interface does yet.
   folder made or moved in one of them. The user of this device opens them by putting there a note that is
   not confidential, or a folder the other devices have; what another device puts there opens nothing.
 - Meetings that are not finished, asides and echoes.
+- Note templates (#1172): each stays on the computer it was made on.
 
 What is received starts nothing: no AI call, no notification, no export.
 
