@@ -365,7 +365,8 @@ test.describe('outline of a meeting: only when it helps (#1253)', () => {
     await page.setViewportSize({ width: 860, height: 560 });
     await page.goto('/#/meetings');
     await page.locator('main.content').getByRole('button', { name: 'Préparer' }).first().click();
-    await expect(detail(page).getByRole('heading', { level: 1, name: /Revue Nova/ })).toBeVisible();
+    // Whichever comes first: it depends on the hour.
+    await expect(detail(page).getByRole('heading', { level: 1 })).toBeVisible();
     await expect(detail(page).getByRole('textbox', { name: 'Notes de la réunion' })).toBeVisible();
     await page.waitForTimeout(400);
     await expect(outline(page)).toHaveCount(0);

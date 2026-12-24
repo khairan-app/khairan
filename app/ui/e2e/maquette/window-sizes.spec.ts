@@ -478,6 +478,8 @@ async function open(page: Page, locale: string, route: string) {
 function checkScreens(locale: string, size: typeof DEFAULT) {
   for (const screen of SCREENS) {
     test(`${screen.name}: nothing cut, covered or scrolling sideways (#1269)`, async ({ page }) => {
+      // The fake backend's meetings have fixed hours: before 9:30, its project has no last meeting.
+      await page.clock.install({ time: new Date('2026-11-26T11:40:00+01:00') });
       await page.setViewportSize(size);
       await open(page, locale, screen.route);
       // The language on screen, and not only the one declared.
