@@ -3937,7 +3937,8 @@ What the merge does with some of the values:
   note with something typed here under a lock stays out of the trash here.
 - **Many deletions at once** wait for the user's answer: more than 20 notes and more than a fifth of them, or
   any note, folder or project while the group is read for the first time or after an older copy was put back.
-  Those of the notes already in the trash do not count. Refused, what was deleted is given to the others again.
+  Those of the notes already in the trash do not count. Meanwhile, the others hear from this device that they were
+  deleted, and nothing else of them. Refused, what was deleted is given to the others again.
 - **Lock**: a confidential object announces `secret`, `trashed` and its deletion only. A lock received is
   applied before the rest. An unlock received does not unlock a copy that holds something typed here under the
   lock, or before it and not told yet: only the user of this device makes that public.

@@ -170,6 +170,10 @@ fn object(t: &Connection, counters: &mut Counters, want: &Want) -> Result<Object
 fn give(t: &Connection, counters: &mut Counters, want: &Want, object: &mut Object) -> Result<Option<String>> {
     let Some(mut known) = objects::by_uid(t, want.k, &want.u)? else { return Ok(None) };
     object.d.clone_from(&known.state.d);
+    if known.state.is_dead() {
+        // As in what announces it.
+        return Ok(None);
+    }
     let locked = holds_back(t, counters, &mut known)?;
     let mut held = match known.here_as() {
         Some(id) => snapshot::read(t, known.kind, id, &known.uid)?.map(|s| s.values).unwrap_or_default(),
