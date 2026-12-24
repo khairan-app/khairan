@@ -6,7 +6,8 @@
 //! web view plays. Windows has none of these tools: the mixed track is kept as it is, 16 kHz mono
 //! PCM WAV (about 115 MB an hour), which WebView2 plays and an extract cuts without decoding (no
 //! new dependency, no `unsafe`). A compact format there (AAC through Media Foundation) is left for
-//! later: it needs a Windows machine to check.
+//! later: it needs a Windows machine to check. A phone starts no program: the app encodes to AAC with
+//! the system's own encoder ([`AudioEncoder`]), once the text is written, which says what was an aside.
 //!
 //! Never for a confidential meeting or project; deleted with the meeting, by the transcript
 //! retention, when the meeting becomes confidential and by « Supprimer l'audio ». Never part of an
@@ -35,7 +36,8 @@ const MAX_CHUNK: u64 = 4 * 1024 * 1024;
 
 /// Extension and media type of the kept files on this platform.
 #[cfg(not(any(test, windows)))]
-const FORMAT: (&str, &str) = if cfg!(target_os = "macos") { ("m4a", "audio/mp4") } else { ("ogg", "audio/ogg") };
+const FORMAT: (&str, &str) =
+    if cfg!(any(target_os = "macos", target_os = "ios", target_os = "android")) { ("m4a", "audio/mp4") } else { ("ogg", "audio/ogg") };
 /// Windows keeps the mixed WAV as it is (no encoder on the system), and so do unit tests: no
 /// encoder is needed to check what is kept.
 #[cfg(any(test, windows))]
@@ -44,6 +46,24 @@ const FORMAT: (&str, &str) = ("wav", "audio/wav");
 /// Every extension a kept file may have had, so that removing one never misses a file written by
 /// another build.
 const EXTENSIONS: [&str; 3] = ["m4a", "ogg", "wav"];
+
+type Encode = dyn Fn(&Path, &Path) -> Result<()> + Send + Sync;
+
+/// Encodes a mono WAV (first path) into `.m4a` (second path), as the phone's own system does.
+#[derive(Clone)]
+pub struct AudioEncoder(std::sync::Arc<Encode>);
+
+impl AudioEncoder {
+    pub fn new(encode: impl Fn(&Path, &Path) -> Result<()> + Send + Sync + 'static) -> Self {
+        AudioEncoder(std::sync::Arc::new(encode))
+    }
+}
+
+impl std::fmt::Debug for AudioEncoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AudioEncoder")
+    }
+}
 
 /// Meetings whose audio is being encoded: never twice at once (end of meeting and maintenance).
 static ENCODING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -311,6 +331,10 @@ fn encode_meeting(inner: &Inner, meeting_id: &str) -> Result<bool> {
     if m.confidential || matches!(m.status.as_str(), "live" | "planned") {
         return Ok(false);
     }
+    // A phone writes the text after the end: until then nobody knows which sentences were an aside.
+    if inner.device == crate::core::DeviceKind::Phone && m.status != "done" {
+        return Ok(false);
+    }
     let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), meeting_id).context("identifiant de réunion invalide")?;
     // Resumed after its recording was deleted: the recording only holds what followed, so the
     // audio kept before stays as it was.
@@ -346,7 +370,10 @@ fn encode_meeting(inner: &Inner, meeting_id: &str) -> Result<bool> {
     crate::paths::create_private_dir(&audio)?;
     let name = file_name(meeting_id);
     let tmp = audio.join(format!("{meeting_id}.tmp.{}", FORMAT.0));
-    let encoded = encode(&mixed, &tmp);
+    let encoded = match &inner.encoder {
+        Some(encoder) => encoder.0(&mixed, &tmp),
+        None => encode(&mixed, &tmp),
+    };
     let _ = std::fs::remove_file(&mixed);
     if let Err(e) = encoded {
         let _ = std::fs::remove_file(&tmp);
@@ -532,10 +559,27 @@ impl Core {
         self.meeting_audio(id)
     }
 
+    /// The recording of a meeting this phone still writes the text of.
+    fn recording_to_write(&self, id: &str) -> Result<Option<PathBuf>> {
+        if self.inner.device != crate::core::DeviceKind::Phone {
+            return Ok(None);
+        }
+        let over = |m: crate::model::Meeting| !m.confidential && !matches!(m.status.as_str(), "live" | "planned" | "done");
+        if !self.inner.db.get_meeting(id)?.is_some_and(over) {
+            return Ok(None);
+        }
+        let sound = crate::paths::meeting_subdir(&crate::paths::cache_dir(), id).map(|dir| dir.join("me.wav"));
+        Ok(sound.filter(|f| crate::live::open_samples(f).is_some_and(|(_, n)| n > 0)))
+    }
+
     /// A piece of the meeting's kept audio, for the interface's player only (the Tauri app's
     /// `khairanaudio:` scheme, `steno serve`'s `/api/audio/<id>`): `range` is the request's `Range`
     /// header. `None` when the meeting keeps no audio, or is confidential.
+    /// On a phone, the recording itself as long as its text is not written.
     pub fn meeting_audio_chunk(&self, id: &str, range: Option<&str>) -> Result<Option<AudioChunk>> {
+        if let Some(sound) = self.recording_to_write(id)? {
+            return read_chunk(&sound, "audio/wav", range).map(Some);
+        }
         let Some(row) = self.inner.db.meeting_audio(id)? else { return Ok(None) };
         let (Some(file), Some(mime)) = (&row.file, &row.mime) else { return Ok(None) };
         if self.inner.db.get_meeting(id)?.is_none_or(|m| m.confidential) {

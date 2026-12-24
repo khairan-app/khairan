@@ -78,6 +78,11 @@ pub enum SidecarEvent {
         #[serde(default)]
         reason: String,
     },
+    /// Recorder inside the app: seconds of sound the phone still has room for. Said when little is left, and when there
+    /// is enough again. At 0 the microphone is closed, and the meeting is over.
+    Space {
+        left: f64,
+    },
     /// A sentence of a `transcribe_rest`, in seconds of the recording.
     RestSegment {
         #[serde(default)]

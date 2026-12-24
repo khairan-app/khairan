@@ -16,6 +16,9 @@ pub(super) struct RestSentence {
     pub private: bool,
 }
 
+/// Under half an hour of sound left, the user is told.
+const LITTLE_SPACE_S: f64 = 1_800.0;
+
 /// The languages and the words the recorder writes the text of a meeting with.
 fn vocabulary(s: &Settings) -> Vec<String> {
     s.audio.vocabulary.clone()
@@ -45,6 +48,20 @@ impl Session {
             s.state = "paused".into();
             s.interrupted = Some(Interruption { reason, at_s: s.recorded_s.unwrap_or(0.0) });
         });
+    }
+
+    /// Little room is left on the phone, or enough again. None at all is the one thing besides the user that ends a
+    /// meeting: the microphone is closed already, and what was recorded is kept.
+    pub(super) fn on_space(&mut self, left: f64) {
+        if self.meeting.is_none() || self.ending {
+            return;
+        }
+        if left <= 0.0 {
+            self.no_space = true;
+            self.end_at = Some(Instant::now());
+            return;
+        }
+        self.inner.set_live_state(|s| s.space_left_s = (left < LITTLE_SPACE_S).then_some(left));
     }
 
     /// Saves a sentence of the meeting being recorded. Whether it is an aside was decided by its place in the
@@ -166,11 +183,11 @@ impl Session {
     }
 
     /// After the end on a phone: the rest of the text, then the speakers. No AI, whatever the settings say.
-    pub(super) fn after_recorded(&self, m: &Meeting, by_user: bool) -> Result<()> {
+    pub(super) fn after_recorded(&self, m: &Meeting, by_user: bool, no_space: bool) -> Result<()> {
         self.inner.db.set_runtime(crate::core::RESUMABLE, &m.id)?;
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id);
         if let Some(seconds) = dir.as_deref().and_then(|d| recording::seconds(&d.join("me.wav"))) {
-            self.inner.db.enqueue_text(&m.id, (!by_user).then_some(seconds))?;
+            self.inner.db.enqueue_text(&m.id, (!by_user).then_some(seconds), no_space)?;
             self.inner.jobs_notify.notify_one();
         } else {
             self.inner.db.settle_without_summary(&m.id)?;

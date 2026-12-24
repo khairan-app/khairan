@@ -194,6 +194,7 @@ impl Session {
             }
             SidecarEvent::Recorded { t } => self.on_recorded(t),
             SidecarEvent::Interrupted { reason } => self.on_interrupted(reason),
+            SidecarEvent::Space { left } => self.on_space(left),
             SidecarEvent::RestSegment { meeting_id, ts, t0, t1, text, private } => {
                 self.on_rest_sentence(recorder::RestSentence { meeting_id, ts, t0, t1, text, private });
             }

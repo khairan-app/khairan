@@ -619,6 +619,7 @@ fn recorded_here(full: bool) -> RecordedHere {
         text: if full { TextState::Failed } else { TextState::Written },
         error: full.then(|| "transcription interrompue".into()),
         cut_at_s: full.then_some(1_458.0),
+        no_space: full,
     }
 }
 
@@ -1668,6 +1669,7 @@ fn samples() -> Value {
         keep_audio: full,
         recorded_s: full.then_some(1_458.0),
         interrupted: full.then(|| Interruption { reason: "call".into(), at_s: 1_458.0 }),
+        space_left_s: full.then_some(1_200.0),
         writing: full.then(|| Writing { meeting_id: "m0".into(), speakers: false, done_s: 600.0, total_s: 2_520.0 }),
         ..LiveState::default()
     };

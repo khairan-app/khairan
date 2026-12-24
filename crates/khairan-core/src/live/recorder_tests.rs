@@ -163,6 +163,40 @@ async fn a_meeting_is_over_once_its_text_and_its_speakers_are_written() {
     until(|| (!wav(&m.id).exists()).then_some(())).await;
 }
 
+/// What was said aside is only known once the text is written: until then the recording itself is what is listened to,
+/// and nothing is kept for good.
+#[tokio::test]
+async fn the_sound_kept_waits_for_the_text_which_says_what_was_an_aside() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    phone.core.set_keep_audio(&m.id, true).unwrap();
+    hear(&m.id, 10);
+    let served = |phone: &Played| phone.core.meeting_audio_chunk(&m.id, None).unwrap().map(|c| c.total);
+    assert_eq!(served(&phone), None, "still being recorded");
+    phone.stop().await;
+    crate::meeting_audio::maintain(&phone.core.inner).unwrap();
+    assert_eq!(phone.core.meeting_audio(&m.id).unwrap().state, "on");
+    assert_eq!(served(&phone), Some(44 + 320_000));
+
+    phone.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    phone.says(SidecarEvent::RestSegment {
+        meeting_id: m.id.clone(),
+        ts: now_iso(),
+        t0: 4.0,
+        t1: 5.0,
+        text: "Entre nous, c'est serré.".into(),
+        private: true,
+    });
+    phone.says(SidecarEvent::RestDone { meeting_id: m.id.clone() });
+    assert!(matches!(phone.asked().await, SidecarCommand::Diarize { .. }));
+    phone.says(SidecarEvent::Diarization { meeting_id: m.id.clone(), turns: vec![] });
+    let kept = until(|| Some(phone.core.meeting_audio(&m.id).unwrap()).filter(|a| a.state == "kept")).await;
+    assert!((kept.duration_s - 8.4).abs() < 0.01, "{}", kept.duration_s);
+    assert_eq!(served(&phone), Some(44 + 268_800), "without the aside");
+    until(|| phone.core.live_state().writing.is_none().then_some(())).await;
+}
+
 /// The computer takes up a meeting planned at that time; the phone's screen names the one it records.
 #[tokio::test]
 async fn the_meeting_recorded_is_the_one_named_on_the_screen() {
@@ -231,6 +265,24 @@ async fn only_the_user_goes_on_after_something_took_the_microphone() {
 }
 
 #[tokio::test]
+async fn a_phone_without_room_warns_then_ends_the_meeting_and_says_why() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 12);
+    phone.says(SidecarEvent::Space { left: 1_200.0 });
+    until(|| (phone.core.live_state().space_left_s == Some(1_200.0)).then_some(())).await;
+    phone.says(SidecarEvent::Space { left: 7_200.0 });
+    until(|| phone.core.live_state().space_left_s.is_none().then_some(())).await;
+    assert_eq!(phone.status(&m.id), "live");
+
+    phone.says(SidecarEvent::Space { left: 0.0 });
+    assert_eq!(phone.asked().await, SidecarCommand::Stop);
+    phone.says(SidecarEvent::State { state: "stopped".into() });
+    let here = until(|| phone.core.meeting_context(&m.id).unwrap().recorded_here).await;
+    assert_eq!(here, RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(12.0), no_space: true });
+}
+
+#[tokio::test]
 async fn an_app_killed_in_the_middle_leaves_the_meeting_and_its_text_to_write() {
     let db = crate::db::Db::open_in_memory().unwrap();
     let mut phone = Played::new(db.clone()).await;
@@ -260,7 +312,7 @@ async fn an_app_killed_in_the_middle_leaves_the_meeting_and_its_text_to_write() 
     assert_eq!(ended_at.as_second(), heard.as_second(), "at its last second of sound");
     assert_eq!(std::fs::metadata(wav(&m.id)).unwrap().len(), 44 + 30 * 32_000);
     let here = until(|| again.core.meeting_context(&m.id).unwrap().recorded_here).await;
-    assert_eq!(here, RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(30.0) });
+    assert_eq!(here, RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(30.0), no_space: false });
     again.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
     let SidecarCommand::TranscribeRest { from, .. } = again.asked().await else { panic!("a recording never starts by itself") };
     assert_eq!(from, 4.0);

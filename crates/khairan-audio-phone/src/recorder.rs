@@ -53,10 +53,28 @@ pub trait Microphone: Send + Sync + 'static {
 
     /// Closes it. All it heard is on the disk once this returns.
     async fn close(&self);
+
+    /// Bytes the app may still write on this phone, when it says.
+    async fn room(&self) -> Option<u64>;
 }
 
 /// How often the core is told how long the recording is, and how loud.
 const TICK: Duration = Duration::from_millis(250);
+/// How often the room left on the phone is looked at.
+const LOOK: Duration = Duration::from_secs(5);
+/// A second of sound on the disk.
+const SECOND: f64 = 32_000.0;
+/// Left to the phone, and to the text still to write.
+const LEFT_FREE: f64 = 150_000_000.0;
+/// Seconds of sound a phone has room for, with `free` bytes left.
+#[expect(clippy::cast_precision_loss, reason = "bytes of a disk")]
+#[must_use]
+pub fn sound_left(free: u64) -> f64 {
+    ((free as f64 - LEFT_FREE) / SECOND).max(0.0)
+}
+
+/// Seconds of sound the core is told about from there down.
+const LITTLE: f64 = 2_400.0;
 /// Longest stretch the level is read over.
 const LEVEL_SAMPLES: usize = 4_000;
 /// Before an engine that failed is started again: longer each time, until it writes something.
@@ -68,7 +86,10 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 pub fn start(microphone: Arc<dyn Microphone>, engine: Arc<dyn Engine>) -> Channels {
     let (commands, asked) = unbounded_channel();
     let (tell, events) = unbounded_channel();
-    tokio::spawn(Recorder { microphone, engine, tell, ready: false, capture: None, lost: None, rest: None, speakers: None }.run(asked));
+    tokio::spawn(
+        Recorder { microphone, engine, tell, ready: false, capture: None, lost: None, little: false, rest: None, speakers: None }
+            .run(asked),
+    );
     (commands, events)
 }
 
@@ -81,6 +102,8 @@ struct Recorder {
     capture: Option<Capture>,
     /// The microphone is open, and says here that it was taken away.
     lost: Option<UnboundedReceiver<Lost>>,
+    /// The core was told that little room is left.
+    little: bool,
     /// The text of a stopped meeting being written.
     rest: Option<Rest>,
     speakers: Option<Stops<()>>,
@@ -141,6 +164,8 @@ impl Recorder {
         let mut ready = Box::pin(async move { engine.ready().await });
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut look = tokio::time::interval(LOOK);
+        look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 cmd = asked.recv() => match cmd {
@@ -155,6 +180,9 @@ impl Recorder {
                 said = live(&mut self.capture) => self.on_live(said),
                 said = rest(&mut self.rest) => self.on_rest(said),
                 _ = tick.tick() => self.on_tick(),
+                _ = look.tick(), if self.lost.is_some() => {
+                    self.has_room().await;
+                }
             }
         }
         // The core waits for the end of this task: the sound is on the disk by then.
@@ -245,6 +273,9 @@ impl Recorder {
     }
 
     async fn open(&mut self) {
+        if self.capture.is_none() || !self.has_room().await {
+            return;
+        }
         let Some(capture) = &mut self.capture else { return };
         let (tell, lost) = unbounded_channel();
         let at = seconds(&capture.file);
@@ -273,10 +304,29 @@ impl Recorder {
         }
     }
 
+    /// Whether the recording may go on. Without room the microphone is closed, and the core told to end the meeting.
+    async fn has_room(&mut self) -> bool {
+        let Some(left) = self.microphone.room().await.map(sound_left) else { return true };
+        if left < LITTLE || self.little {
+            self.little = left < LITTLE;
+            self.say(SidecarEvent::Space { left });
+        }
+        if left > 0.0 {
+            return true;
+        }
+        self.close().await;
+        self.on_tick();
+        false
+    }
+
     async fn on_lost(&mut self, lost: Lost) {
         // Already stopped; closed so that nothing opens it again but the user.
         self.close().await;
         self.on_tick();
+        // A full disk stops the microphone too.
+        if !self.has_room().await {
+            return;
+        }
         self.say(SidecarEvent::Interrupted { reason: lost.reason().into() });
     }
 

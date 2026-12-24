@@ -117,6 +117,8 @@ pub struct CoreOptions {
     pub sidecar: Option<SidecarSpec>,
     /// The recorder inside the app, on a system where it starts no program: used instead of `sidecar`.
     pub recorder: Option<crate::live::InAppRecorder>,
+    /// Makes the kept sound small, on a system where the core starts no program ([`crate::meeting_audio`]).
+    pub encoder: Option<crate::meeting_audio::AudioEncoder>,
     /// What the core runs on: a phone does less ([`DeviceKind`]).
     pub device: DeviceKind,
 }
@@ -191,6 +193,7 @@ pub(crate) struct Inner {
     pub audio_devices: Mutex<crate::sidecar::AudioDevices>,
     pub sidecar_spec: Option<SidecarSpec>,
     pub(crate) recorder: Option<crate::live::InAppRecorder>,
+    pub(crate) encoder: Option<crate::meeting_audio::AudioEncoder>,
     /// The recorder said it is ready to write the text of a recording.
     pub(crate) writes_text: AtomicBool,
     pub shutdown: CancellationToken,
@@ -625,6 +628,7 @@ impl Core {
                 audio_devices: Mutex::new(Default::default()),
                 sidecar_spec: opts.sidecar,
                 recorder: opts.recorder,
+                encoder: opts.encoder,
                 writes_text: AtomicBool::new(false),
                 shutdown: CancellationToken::new(),
                 stop_jobs: CancellationToken::new(),

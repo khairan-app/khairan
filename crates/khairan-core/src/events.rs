@@ -41,6 +41,8 @@ pub struct LiveState {
     pub recorded_s: Option<f64>,
     /// Recorder inside the app: paused by something else than the user, until they resume.
     pub interrupted: Option<Interruption>,
+    /// Recorder inside the app: seconds of sound the phone still has room for, `null` when there is enough.
+    pub space_left_s: Option<f64>,
     /// Recorder inside the app: how far the text of a stopped meeting is, `null` when none is being written.
     pub writing: Option<Writing>,
 }
@@ -80,6 +82,7 @@ impl Default for LiveState {
             keep_audio: false,
             recorded_s: None,
             interrupted: None,
+            space_left_s: None,
             writing: None,
         }
     }

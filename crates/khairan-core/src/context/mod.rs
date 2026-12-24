@@ -139,8 +139,11 @@ pub struct RecordedHere {
     pub text: TextState,
     /// Why, when it failed.
     pub error: Option<String>,
-    /// The app was stopped in the middle of the recording: the last second kept.
+    /// The recording did not end by the user's hand: the last second kept.
     pub cut_at_s: Option<f64>,
+    /// It ended because the phone had no room left; the app was stopped in the middle of it otherwise.
+    #[serde(default)]
+    pub no_space: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

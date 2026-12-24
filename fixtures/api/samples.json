@@ -1250,6 +1250,7 @@
       "pending_requests": 0,
       "recorded_s": null,
       "sidecar": "stopped",
+      "space_left_s": null,
       "state": "idle",
       "writing": null
     }
@@ -1903,6 +1904,7 @@
       "pending_requests": 0,
       "recorded_s": 1458.0,
       "sidecar": "stopped",
+      "space_left_s": 1200.0,
       "state": "idle",
       "writing": {
         "done_s": 600.0,
@@ -1932,6 +1934,7 @@
       "pending_requests": 0,
       "recorded_s": null,
       "sidecar": "stopped",
+      "space_left_s": null,
       "state": "idle",
       "writing": null
     }
@@ -2172,6 +2175,7 @@
       "recorded_here": {
         "cut_at_s": 1458.0,
         "error": "transcription interrompue",
+        "no_space": true,
         "text": "failed"
       },
       "report_at": "2026-03-02T09:00:00+01:00",
@@ -4054,11 +4058,13 @@
     {
       "cut_at_s": 1458.0,
       "error": "transcription interrompue",
+      "no_space": true,
       "text": "failed"
     },
     {
       "cut_at_s": null,
       "error": null,
+      "no_space": false,
       "text": "written"
     }
   ],

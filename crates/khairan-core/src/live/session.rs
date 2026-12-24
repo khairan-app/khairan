@@ -59,7 +59,7 @@ impl Session {
         let ended_at = stale_meeting_end(&m.started_at, last_ts.as_deref(), self.inner.db.max_segment_end_s(&m.id)?);
         self.inner.db.end_meeting(&m.id, &ended_at)?;
         tracing::info!("meeting {} left live closed at {ended_at}", m.id);
-        if let Err(e) = self.after_end(&m, false) {
+        if let Err(e) = self.after_end(&m, false, false) {
             tracing::warn!("meeting {} closed at {ended_at}, but its processing was not queued: {e:#}", m.id);
         }
         Ok(())
@@ -468,7 +468,8 @@ impl Session {
     /// has ended, the interface is asked to show the window offering context and the summary. A
     /// quit, a shutdown or a recovery ends the meeting with [`Session::end_meeting`] instead.
     pub(super) async fn stop_by_user(&mut self) -> Result<()> {
-        self.user_stop = self.meeting.is_some();
+        // Without room left on a phone, the meeting ends the same way, but not by the user's hand.
+        self.user_stop = self.meeting.is_some() && !self.no_space;
         self.end_meeting().await
     }
 
@@ -532,6 +533,7 @@ impl Session {
             st.keep_audio = false;
             st.recorded_s = None;
             st.interrupted = None;
+            st.space_left_s = None;
             st.levels = Levels { me: -90.0, them: -90.0 };
         });
         self.call_end_notice = None;
@@ -545,7 +547,8 @@ impl Session {
             self.inner.set_live_state(|s| s.mic_muted = false);
         }
         let by_user = std::mem::take(&mut self.user_stop);
-        self.after_end(&m, by_user)?;
+        let no_space = std::mem::take(&mut self.no_space);
+        self.after_end(&m, by_user, no_space)?;
         Ok(())
     }
 
@@ -583,9 +586,9 @@ impl Session {
 
     /// After the end: diarization, then the summary when it is written automatically (never for a
     /// confidential meeting without the local AI). `by_user`: see [`Session::stop_by_user`].
-    fn after_end(&self, m: &Meeting, by_user: bool) -> Result<()> {
+    fn after_end(&self, m: &Meeting, by_user: bool, no_space: bool) -> Result<()> {
         if self.records_itself() {
-            return self.after_recorded(m, by_user);
+            return self.after_recorded(m, by_user, no_space);
         }
         // The one meeting that may be resumed, until another starts.
         self.inner.db.set_runtime(crate::core::RESUMABLE, &m.id)?;

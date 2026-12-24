@@ -237,6 +237,7 @@ fn event_name(e: &SidecarEvent) -> Option<&'static str> {
         // Only the recorder inside the phone app sends them.
         SidecarEvent::Recorded { .. }
         | SidecarEvent::Interrupted { .. }
+        | SidecarEvent::Space { .. }
         | SidecarEvent::RestSegment { .. }
         | SidecarEvent::RestProgress { .. }
         | SidecarEvent::RestDone { .. } => return None,

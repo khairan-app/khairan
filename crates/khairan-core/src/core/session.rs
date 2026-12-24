@@ -114,7 +114,8 @@ impl Core {
         if !self.inner.db.text_failed(id)? {
             bail!("la transcription de cette réunion n'a pas échoué");
         }
-        self.inner.db.enqueue_text(id, self.inner.db.recorded_here(id)?.and_then(|r| r.cut_at_s))?;
+        let before = self.inner.db.recorded_here(id)?;
+        self.inner.db.enqueue_text(id, before.as_ref().and_then(|r| r.cut_at_s), before.is_some_and(|r| r.no_space))?;
         self.inner.jobs_notify.notify_one();
         self.inner.emit(crate::events::CoreEvent::MeetingsChanged);
         Ok(())

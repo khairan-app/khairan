@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 struct Mouth {
     open: Mutex<Option<(PathBuf, UnboundedSender<Lost>)>>,
     refuses: Mutex<Option<NotOpened>>,
+    room: Mutex<Option<u64>>,
 }
 
 impl Mouth {
@@ -43,6 +44,10 @@ impl Microphone for Mouth {
 
     async fn close(&self) {
         *self.open.lock().unwrap() = None;
+    }
+
+    async fn room(&self) -> Option<u64> {
+        *self.room.lock().unwrap()
     }
 }
 
@@ -206,6 +211,32 @@ async fn a_call_closes_the_microphone_until_the_user_goes_on() {
     scene.recorded(4.0).await;
     let loud = scene.told(|ev| if let SidecarEvent::Level { me, .. } = ev { Some(me) } else { None }).await;
     assert!((-30.0..-10.0).contains(&loud), "{loud}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_room_left_is_told_when_little_and_ends_the_recording_when_none() {
+    let mut scene = Scene::new(0);
+    let left = |ev| if let SidecarEvent::Space { left } = ev { Some(left) } else { None };
+    let room = |mouth: &Mouth, seconds: u64| *mouth.room.lock().unwrap() = Some(150_000_000 + seconds * 32_000);
+    room(&scene.mouth, 100_000);
+    scene.start(0.0);
+    scene.state("listening").await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    room(&scene.mouth, 600);
+    assert_eq!(scene.told(left).await, 600.0, "nothing said while there was enough");
+    room(&scene.mouth, 90_000);
+    assert_eq!(scene.told(|ev| left(ev).filter(|l| *l != 600.0)).await, 90_000.0);
+    assert!(scene.mouth.is_open());
+    // The disk filled at once: the microphone could write no more.
+    *scene.mouth.room.lock().unwrap() = Some(1_000);
+    scene.mouth.lose(Lost::Microphone);
+    let first = scene.told(|ev| matches!(ev, SidecarEvent::Space { .. } | SidecarEvent::Interrupted { .. }).then_some(ev)).await;
+    assert_eq!(first, SidecarEvent::Space { left: 0.0 });
+    assert!(!scene.mouth.is_open());
+    // « Reprendre » does not open it for a second.
+    scene.asks(SidecarCommand::Resume);
+    assert_eq!(scene.told(left).await, 0.0);
+    assert!(!scene.mouth.is_open());
 }
 
 #[tokio::test(start_paused = true)]

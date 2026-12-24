@@ -409,14 +409,14 @@ impl Db {
 
     /// Queues the text and the speakers of a meeting recorded by this phone. What failed before is forgotten.
     /// `cut_at_s`: the app was stopped there, in the middle of the recording.
-    pub(crate) fn enqueue_text(&self, meeting_id: &str, cut_at_s: Option<f64>) -> Result<()> {
+    pub(crate) fn enqueue_text(&self, meeting_id: &str, cut_at_s: Option<f64>, no_space: bool) -> Result<()> {
         self.tx(|t| {
             t.execute(&format!("DELETE FROM jobs WHERE meeting_id=?1 AND {TEXT_FAILED}"), [meeting_id])?;
             t.execute(
                 "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
-                 SELECT ?1, ?2, json_object('text', json('true'), 'cut_at_s', ?4), 'pending', 0, ?3 \
+                 SELECT ?1, ?2, json_object('text', json('true'), 'cut_at_s', ?4, 'no_space', ?5), 'pending', 0, ?3 \
                  WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE type=?1 AND meeting_id=?2 AND status IN ('pending','running'))",
-                params![JobKind::Diarize, meeting_id, now_iso(), cut_at_s],
+                params![JobKind::Diarize, meeting_id, now_iso(), cut_at_s, no_space],
             )?;
             Ok(())
         })
@@ -427,7 +427,8 @@ impl Db {
         use crate::context::{RecordedHere, TextState};
         self.with(|c| {
             c.query_row(
-                "SELECT status, error, json_extract(payload, '$.cut_at_s') FROM jobs WHERE meeting_id=?1 AND type=?2 \
+                "SELECT status, error, json_extract(payload, '$.cut_at_s'), \
+                 coalesce(json_extract(payload, '$.no_space'), 0) FROM jobs WHERE meeting_id=?1 AND type=?2 \
                  AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.text') END ORDER BY id DESC LIMIT 1",
                 params![meeting_id, JobKind::Diarize],
                 |r| {
@@ -438,7 +439,7 @@ impl Db {
                         _ => TextState::Written,
                     };
                     let error = if text == TextState::Failed { r.get(1)? } else { None };
-                    Ok(RecordedHere { text, error, cut_at_s: r.get(2)? })
+                    Ok(RecordedHere { text, error, cut_at_s: r.get(2)?, no_space: r.get(3)? })
                 },
             )
             .optional()
