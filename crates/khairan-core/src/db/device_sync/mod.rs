@@ -71,6 +71,7 @@ pub(super) use copies::mark_copy;
 
 use super::Db;
 use crate::device_sync::stamp::DeviceId;
+use crate::device_sync::state::Kind;
 use anyhow::Result;
 use objects::{Counters, Mode};
 use rusqlite::{Connection, Transaction, params};
@@ -117,11 +118,17 @@ pub(crate) struct SyncState {
 pub(super) fn follow(c: &Connection, path: &Path) -> rusqlite::Result<()> {
     if tracking::is_on(c)? {
         copies::recognize(c, path)?;
+        copies::name_what_was_made(c)?;
         tracking::start(c)?;
         tracking::catch_up(c)?;
         read_again(c)?;
     }
     Ok(())
+}
+
+/// The name of the note `id` on every device, given now when it has none. `None`: it is not there.
+pub(super) fn note_name(t: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
+    ids::uid_of(t, Kind::Note, &id.to_string())
 }
 
 /// The version before this one left aside what it did not know: the other devices are read again from

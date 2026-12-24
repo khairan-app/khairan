@@ -141,3 +141,29 @@ fn a_folder_whose_files_went_with_the_notes_is_not_missing() {
     assert_eq!(l.titles(), [[""; 0], [""; 0]]);
     assert_eq!(count(&l.b, "memo_sync_gone"), 0);
 }
+
+/// A backup taken before the file of a note that had just been made was written: put back, the file is still its own.
+#[test]
+fn a_file_written_after_a_backup_is_the_same_note_once_it_is_put_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap().join("Coffre");
+    std::fs::create_dir_all(&root).unwrap();
+    let open = |name: &str| Core::new(Db::open(&dir.path().join(name)).unwrap(), Default::default()).unwrap();
+    let core = open("2.db");
+    let cygne = core.db().insert_project("Cygne").unwrap();
+    let link = core.db().insert_sync_link(&root.to_string_lossy(), Some(cygne), None).unwrap();
+    let (a, b) = (Device::first(1), Device::of(core.db().clone(), 2, true));
+    sync(&a, &b);
+    note_in(&b, "Plan", "Une ligne", Some(cygne), None);
+    b.backup_to(&dir.path().join("older.db")).unwrap();
+    // The folder is looked at before the other device is told.
+    core.reconcile_link(link, &Scope::All).unwrap();
+    sync(&a, &b);
+    drop((core, b));
+    let core = open("older.db");
+    let b = Device::on(core.db().clone());
+    core.reconcile_link(link, &Scope::All).unwrap();
+    sync(&a, &b);
+    assert_eq!((titles(&a), titles(&b)), (vec!["Plan".to_string()], vec!["Plan".to_string()]));
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+}

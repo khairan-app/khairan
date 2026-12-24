@@ -75,15 +75,25 @@ fn put_back(t: &Connection, since: i64) -> rusqlite::Result<()> {
         params![super::new_epoch(), DeviceId::random().to_string(), since],
     )?;
     t.execute("UPDATE sync_peers SET told=0", [])?;
-    // What had just been made was told since: it goes by the same name.
-    let made: Vec<(Kind, String)> = t
+    Ok(())
+}
+
+/// What had just been made when the database was last written goes by its name from now on. In an older copy, which
+/// nothing may tell yet, the other devices know it by that name, and so does its file in a linked folder.
+pub(super) fn name_what_was_made(c: &Connection) -> rusqlite::Result<()> {
+    let made: Vec<(Kind, String)> = c
         .prepare("SELECT kind, id FROM sync_dirty WHERE made > 0")?
         .query_map([], |r| Ok((Kind::parse(r.get_ref(0)?.as_str()?), r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for (kind, id) in made {
-        ids::uid_of(t, kind, &id)?;
+    if made.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    // Another process may be writing.
+    let t = Transaction::new_unchecked(c, TransactionBehavior::Immediate)?;
+    for (kind, id) in made {
+        ids::uid_of(&t, kind, &id)?;
+    }
+    t.commit()
 }
 
 impl Db {
