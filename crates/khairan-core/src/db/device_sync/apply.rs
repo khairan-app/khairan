@@ -318,7 +318,7 @@ impl Work<'_> {
         }
         if let Some(id) = met.known.here_as().map(String::from) {
             let mark = unmark(self.t, kind, &id)?;
-            let since = if met.known.state.is_blank() { Some(untold_since(mark)) } else { mark.map(|m| Since::Written(m.at)) };
+            let since = if met.known.state.is_blank() { Some(untold_since(kind, mark)) } else { mark.map(|m| Since::Written(m.at)) };
             if let Some(since) = since {
                 met.first = since == Since::Before;
                 self.take(&mut met, &id, since)?;
@@ -327,7 +327,7 @@ impl Work<'_> {
         }
         let Some((id, since)) = self.same_thing(&mut met.known, theirs)? else { return Ok(met) };
         let mark = unmark(self.t, kind, &id)?;
-        let since = if since == Since::Before { untold_since(mark) } else { since };
+        let since = if since == Since::Before { untold_since(kind, mark) } else { since };
         if met.known.state.is_dead() {
             // Deleted, then made again here.
             self.take(&mut met, &id, Since::Written(mark.unwrap_or_default().at))?;
@@ -708,9 +708,11 @@ impl Work<'_> {
 /// Since when the row of an object that was never told holds what it does. Another device speaks of it: it was
 /// there before, or it was made since the sync is on (the same file was imported on both, or this database is
 /// an older copy, taken before the object was told).
-fn untold_since(mark: Option<Mark>) -> Since {
+fn untold_since(kind: Kind, mark: Option<Mark>) -> Since {
     match mark {
         Some(Mark { made: true, at, .. }) => Since::Written(at),
+        // The host, as its code gave it: it knows better what it is.
+        _ if kind == Kind::Device => Since::Always,
         _ => Since::Before,
     }
 }
