@@ -15,6 +15,7 @@
     "test:e2e": "vite build && cargo build -p khairan-cli --manifest-path ../../Cargo.toml && playwright test --project=maquette --project=reel",
     "test:e2e:maquette": "vite build && playwright test --project=maquette",
     "test:e2e:reel": "vite build && cargo build -p khairan-cli --manifest-path ../../Cargo.toml && playwright test --project=reel",
+    "test:e2e:mobile": "npm run build:mobile && playwright test --project=mobile",
     "icons": "node scripts/app-icons.mjs",
     "captures": "vite build && cargo build -p khairan-cli --manifest-path ../../Cargo.toml && playwright test --project=captures"
   },

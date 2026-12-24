@@ -1,0 +1,117 @@
+import { expect, test } from '@playwright/test';
+import { drag, openPhone, sheet, shown, tab } from './phone';
+
+test('each tab keeps its place, and its pages, while another is shown', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'notes').tap();
+  await shown(page).getByText('Idées pour la reprise sur erreur').tap();
+  await tab(page, 'meetings').tap();
+  await expect(shown(page).locator('.ln').nth(4)).toBeAttached();
+  await shown(page).evaluate((el) => el.scrollTo(0, 300));
+  await tab(page, 'notes').tap();
+  await expect(shown(page).getByLabel('Titre de la note')).toHaveValue('Idées pour la reprise sur erreur');
+  await tab(page, 'meetings').tap();
+  expect(await shown(page).evaluate((el) => el.scrollTop)).toBe(300);
+  // The tab already shown: back to its top.
+  await tab(page, 'meetings').tap();
+  await expect.poll(() => shown(page).evaluate((el) => el.scrollTop)).toBe(0);
+  // From a page: back to the list.
+  await tab(page, 'notes').tap();
+  await tab(page, 'notes').tap();
+  await expect(shown(page).getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+});
+
+test('coming back to a list finds it where it was left, with the focus on the line that was opened', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  const line = shown(page).locator('.ln [data-meeting]').nth(3);
+  await line.scrollIntoViewIfNeeded();
+  const [id, top] = [await line.getAttribute('data-meeting'), await shown(page).evaluate((el) => el.scrollTop)];
+  await line.focus();
+  await line.tap();
+  await shown(page).getByRole('button', { name: 'Retour : Réunions' }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'Réunions', exact: true })).toBeAttached();
+  expect(await shown(page).evaluate((el) => el.scrollTop)).toBe(top);
+  await expect(shown(page).locator(`.ln [data-meeting="${id}"]`)).toBeFocused();
+});
+
+test('on iPhone, a swipe from the left edge goes back, and only from the edge', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'notes').tap();
+  await shown(page).getByText('Idées pour la reprise sur erreur').tap();
+  await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+  await drag(page, { x: 120, y: 500 }, { x: 360, y: 500 });
+  await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+  // Not far enough: the page comes back.
+  await drag(page, { x: 6, y: 500 }, { x: 60, y: 502 });
+  await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+  await drag(page, { x: 6, y: 500 }, { x: 300, y: 505 });
+  await expect(shown(page)).not.toHaveAttribute('data-kind');
+});
+
+test('at the edge of a list, the swipe never slides a line', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'notes').tap();
+  const line = shown(page).locator('.ln').first();
+  const box = (await line.boundingBox())!;
+  await drag(page, { x: 8, y: box.y + 20 }, { x: 260, y: box.y + 20 }, { hold: true });
+  await expect(line).not.toHaveAttribute('data-to');
+});
+
+test('Android has its own way back: the edge is left to it', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await tab(page, 'notes').tap();
+  await shown(page).getByText('Idées pour la reprise sur erreur').tap();
+  await drag(page, { x: 6, y: 500 }, { x: 300, y: 505 });
+  await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+});
+
+test('a sheet takes the focus, keeps the rest out of reach, and gives the focus back', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'notes').tap();
+  const folders = shown(page).getByRole('button', { name: 'Dossiers' });
+  await folders.focus();
+  await folders.tap();
+  await expect(sheet(page).getByRole('heading', { name: 'Dossiers' })).toBeFocused();
+  await expect(page.locator('main')).toHaveAttribute('inert');
+  await expect(page.locator('.bar')).toHaveAttribute('inert');
+  await sheet(page).getByRole('button', { name: 'Fermer' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(folders).toBeFocused();
+});
+
+test('a sheet is pulled down by its top, or left by a tap outside', async ({ page }) => {
+  await openPhone(page);
+  const later = page.getByRole('button', { name: 'Enregistrer une réunion', exact: true });
+  await later.tap();
+  await expect(sheet(page)).toContainText('L’enregistrement arrive dans une prochaine version de l’app.');
+  const box = (await sheet(page).boundingBox())!;
+  await drag(page, { x: 200, y: box.y + 12 }, { x: 200, y: box.y + 40 });
+  await expect(sheet(page)).toBeVisible();
+  await drag(page, { x: 200, y: box.y + 12 }, { x: 200, y: box.y + 180 });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await later.tap();
+  await page.touchscreen.tap(200, 100);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('an empty phone says where to start, and its lists say what they are for', async ({ page }) => {
+  await openPhone(page, { empty: true });
+  await expect(shown(page).getByRole('heading', { name: 'Pour commencer' })).toBeVisible();
+  await shown(page).getByRole('button', { name: /Relier un ordinateur/ }).tap();
+  await expect(sheet(page)).toBeVisible();
+  await page.touchscreen.tap(200, 100);
+  await shown(page).getByRole('button', { name: /Voir une réunion d’exemple/ }).tap();
+  await expect(shown(page)).toContainText('Un exemple inventé. Rien n’est enregistré ni envoyé.');
+  await shown(page).getByRole('button', { name: 'Effacer cet exemple' }).tap();
+  await expect(shown(page).getByRole('button', { name: /Voir une réunion d’exemple/ })).toHaveCount(0);
+
+  await tab(page, 'notes').tap();
+  await expect(shown(page)).toContainText('Aucune note pour l’instant.');
+  await tab(page, 'actions').tap();
+  await expect(shown(page)).toContainText('Aucune action en attente.');
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Écrire une note' }).tap();
+  await expect(shown(page).getByLabel('Titre de la note')).toBeVisible();
+});

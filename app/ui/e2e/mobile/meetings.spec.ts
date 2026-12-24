@@ -1,0 +1,96 @@
+import { expect, test } from '@playwright/test';
+import { call, longPress, openPhone, sheet, shown, slide, tab } from './phone';
+
+test('a meeting is read, and its transcript opened at the passage of a decision', async ({ page }) => {
+  await openPhone(page);
+  await shown(page).getByRole('button', { name: /Daily CYGNE/ }).first().tap();
+  await expect(shown(page).getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
+  await expect(shown(page)).toContainText('En bref');
+  await shown(page).getByRole('button', { name: 'Voir dans la transcription' }).first().tap();
+  await expect(sheet(page).getByRole('heading', { name: 'Transcription' })).toBeVisible();
+  await expect(sheet(page).locator('[data-segment].hit').first()).toBeInViewport();
+});
+
+test('a meeting slid to the left goes to the trash, and comes back', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  const line = shown(page).locator('.ln').filter({ hasText: 'Daily CYGNE' }).first();
+  await slide(page, line, 'left');
+  await expect(shown(page).locator('.ln [data-meeting="daily-cygne"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Annuler' }).tap();
+  await expect(shown(page).locator('.ln [data-meeting="daily-cygne"]')).toBeVisible();
+  // A meeting has nothing on the other side: the line does not move.
+  await slide(page, shown(page).locator('.ln').first(), 'right');
+  await expect(shown(page).locator('.ln').first()).not.toHaveAttribute('data-to');
+});
+
+test('the menu of a meeting is the same from its line and from its page', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  await longPress(page, shown(page).locator('.ln [data-meeting="daily-cygne"]'));
+  const held = await sheet(page).locator('.rw b').allTextContents();
+  expect(held).toEqual(['Partager le compte rendu', 'Copier', 'Renommer', 'Projet', 'Étiquettes…', 'Confidentielle', 'Supprimer']);
+  await sheet(page).getByRole('button', { name: 'Renommer' }).tap();
+  await sheet(page).getByRole('textbox').fill('Daily du jeudi');
+  await page.keyboard.press('Enter');
+  await expect(shown(page).locator('.ln [data-meeting="daily-cygne"]')).toContainText('Daily du jeudi');
+  await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();
+  await shown(page).getByRole('button', { name: 'Actions de la réunion' }).tap();
+  expect(await sheet(page).locator('.rw b').allTextContents()).toEqual(held);
+});
+
+test('a project shows its meetings only, and what is coming leaves', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  await expect(shown(page).getByRole('heading', { name: 'À venir' })).toBeVisible();
+  await shown(page).getByRole('group', { name: 'Filtrer les réunions' }).getByRole('button', { name: 'Brindille' }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'À venir' })).toHaveCount(0);
+  await expect(shown(page).locator('.ln').filter({ hasNotText: 'Brindille' })).toHaveCount(0);
+  await expect(shown(page).locator('.ln').first()).toBeVisible();
+});
+
+test('an action is ticked where it is, and « Annuler » opens it again', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'actions').tap();
+  const box = shown(page).getByRole('checkbox').first();
+  const id = Number(await box.getAttribute('data-action'));
+  const same = shown(page).locator(`[data-action="${id}"]`);
+  await box.tap();
+  await expect(same).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: 'Annuler' }).tap();
+  await expect(same).toHaveAttribute('aria-checked', 'false');
+});
+
+test('an action is given to someone else, for another day', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'actions').tap();
+  const line = shown(page).locator('.act').first();
+  const id = Number(await line.getByRole('checkbox').getAttribute('data-action'));
+  await line.locator('.main').tap();
+  await sheet(page).getByLabel('Texte de l’action').fill('Relire la reprise');
+  await sheet(page).getByRole('button', { name: 'Demain' }).tap();
+  await expect(sheet(page).getByRole('button', { name: /Échéance/ })).toContainText('Vendredi 27 novembre');
+  await sheet(page).getByRole('button', { name: 'Enregistrer' }).tap();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const all = await call<{ id: number; text: string; due: string | null }[]>(page, 'list_actions', { filter: {} });
+  expect(all.find((a) => a.id === id)).toMatchObject({ text: 'Relire la reprise', due: '2026-11-27' });
+  await expect(shown(page)).toContainText('Relire la reprise');
+});
+
+test('the search answers as it is typed, for one kind or for all', async ({ page }) => {
+  await openPhone(page);
+  await shown(page).getByRole('button', { name: 'Rechercher' }).tap();
+  const field = shown(page).getByRole('searchbox');
+  await expect(field).toBeFocused();
+  await field.pressSequentially('export');
+  await page.clock.runFor(400);
+  await expect(shown(page).locator('mark').first()).toHaveText('export');
+  await shown(page).getByRole('group', { name: 'Où chercher' }).getByRole('button', { name: /^Actions/ }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'Réunions' })).toHaveCount(0);
+  await expect(shown(page).locator('.act').first()).toBeVisible();
+  await field.fill('zzz');
+  await page.clock.runFor(400);
+  await expect(shown(page)).toContainText('Aucun résultat pour « zzz ».');
+  await shown(page).getByRole('button', { name: 'Annuler' }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+});
