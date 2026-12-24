@@ -10,6 +10,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import DiskReadWarning from '../../lib/components/DiskReadWarning.svelte';
   import { t } from '../../lib/i18n.svelte';
+  import FieldError from './FieldError.svelte';
 
   let {
     tier = $bindable(),
@@ -154,6 +155,7 @@
           </span>
         {/if}
       {/if}
+      <FieldError path="agent.tiers.{row.id}.model" />
       {#if note}
         <span class="sub tiny faint">{note}</span>
       {:else if !listed && eff && eff !== 'local'}

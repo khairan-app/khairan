@@ -62,7 +62,7 @@
     <p class="mrow faint small">{error || t('Liste disponible dans l’app de bureau.')}</p>
   {/if}
   <div class="mrow foot">
-    <span class="grow tiny faint">{t('Appliqué dès l’enregistrement, même pendant l’écoute, sans couper la transcription.')}</span>
+    <span class="grow tiny faint">{t('Appliqué tout de suite, même pendant l’écoute, sans couper la transcription.')}</span>
     <button class="btn sm" type="button" onclick={refresh} disabled={loading}><Icon name="refresh" size={13} />{t('Rafraîchir')}</button>
   </div>
 </div>

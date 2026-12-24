@@ -7,7 +7,8 @@ import { dialogs, toasts } from '../ui.svelte';
 import SettingsScreen from '../../routes/Settings.svelte';
 import Dialogs from '../components/Dialogs.svelte';
 
-// Leaving the Settings screen with unsaved changes asks what to do with them (#470).
+// Leaving the Settings screen saves what is pending; only what cannot be saved is asked about,
+// so that nothing typed is ever lost (#470, #1268).
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -30,7 +31,7 @@ let screen: ReturnType<typeof mount> | null = null;
 
 async function settle() {
   for (let i = 0; i < 6; i++) {
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 2));
     flushSync();
   }
   await tick();
@@ -38,6 +39,7 @@ async function settle() {
 
 const input = (id: string) => target.querySelector<HTMLInputElement>(`#${id}`)!;
 async function type(id: string, value: string) {
+  input(id).focus();
   input(id).value = value;
   input(id).dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
@@ -84,65 +86,42 @@ afterEach(async () => {
   target.remove();
 });
 
-describe('leaving the Settings screen with unsaved changes', () => {
+describe('leaving the Settings screen', () => {
+  const role = 'Développeuse front-end';
+  const failing = () => mocks.saveSettings.mockRejectedValue(new Error('Disque plein'));
+
   it('leaves without asking when nothing was changed', async () => {
     navigate('/meetings');
     await settle();
     expect(router.route.path).toBe('/meetings');
     expect(dialog()).toBeNull();
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
   });
 
-  it('moves between Settings sections without asking', async () => {
-    await type('p-role', 'Développeuse front-end');
+  it('moves between Settings sections without asking, saving on the way', async () => {
+    await type('p-role', role);
     navigate('/settings?section=privacy');
     await settle();
     expect(router.route.query.section).toBe('privacy');
     expect(dialog()).toBeNull();
+    expect(stored.profile.role).toBe(role);
   });
 
-  it('asks, and "Annuler" stays on the screen with the changes', async () => {
-    await type('p-role', 'Développeuse front-end');
-    navigate('/meetings');
-    await settle();
-    expect(dialog()?.textContent).toContain('Enregistrer les modifications des réglages ?');
-    expect(router.route.path).toBe('/settings');
-
-    await answer('Annuler');
-    expect(dialog()).toBeNull();
-    expect(router.route.path).toBe('/settings');
-    expect(location.hash).toBe('#/settings?section=profile');
-    expect(input('p-role').value).toBe('Développeuse front-end');
-    expect(mocks.saveSettings).not.toHaveBeenCalled();
-  });
-
-  it('"Ne pas enregistrer" leaves and saves nothing', async () => {
-    await type('p-role', 'Développeuse front-end');
-    navigate('/meetings');
-    await settle();
-    await answer('Ne pas enregistrer');
-    expect(router.route.path).toBe('/meetings');
-    expect(location.hash).toBe('#/meetings');
-    expect(mocks.saveSettings).not.toHaveBeenCalled();
-  });
-
-  it('"Enregistrer" saves the changes, then leaves', async () => {
-    await type('p-role', 'Développeuse front-end');
+  it('saves what is being typed, then leaves without asking', async () => {
+    await type('p-role', role);
     navigate('/meetings/abc');
     await settle();
-    await answer('Enregistrer');
-    expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
-    expect(stored.profile.role).toBe('Développeuse front-end');
+    expect(dialog()).toBeNull();
     expect(router.route.path).toBe('/meetings/abc');
+    expect(stored.profile.role).toBe(role);
   });
 
-  it('leaving right after "Enregistrer" waits for the save instead of asking', async () => {
+  it('waits for the save in flight instead of asking', async () => {
     let answerSave = () => {};
     mocks.saveSettings.mockImplementation(
       (s: Settings) => new Promise<Settings>((resolve) => (answerSave = () => resolve(structuredClone((stored = structuredClone(s)))))),
     );
-    await type('p-role', 'Développeuse front-end');
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Enregistrer')!.click();
-    await settle();
+    await type('p-role', role);
     navigate('/meetings');
     await settle();
     expect(router.route.path).toBe('/settings');
@@ -150,56 +129,62 @@ describe('leaving the Settings screen with unsaved changes', () => {
     await settle();
     expect(dialog()).toBeNull();
     expect(router.route.path).toBe('/meetings');
-    expect(stored.profile.role).toBe('Développeuse front-end');
+    expect(stored.profile.role).toBe(role);
   });
 
-  it('stays on the screen when saving fails', async () => {
-    mocks.saveSettings.mockRejectedValue(new Error('Disque plein'));
-    await type('p-role', 'Développeuse front-end');
+  it('stays on the screen when saving fails and the user goes back to the value', async () => {
+    failing();
+    await type('p-role', role);
     navigate('/meetings');
     await settle();
-    await answer('Enregistrer');
+    expect(dialog()?.textContent).toContain('Cette valeur n’est pas enregistrée');
+    expect(dialog()?.textContent).toContain('Disque plein');
+    await answer('Annuler');
     expect(router.route.path).toBe('/settings');
-    expect(toasts.list.map((t) => t.text)).toContain('Disque plein');
-    expect(input('p-role').value).toBe('Développeuse front-end');
+    expect(location.hash).toBe('#/settings?section=profile');
+    expect(input('p-role').value).toBe(role);
   });
 
   it('asks on a link or Back too (hash change), showing Settings in the address meanwhile', async () => {
-    await type('p-role', 'Développeuse front-end');
+    failing();
+    await type('p-role', role);
     location.hash = '#/actions';
     await settle();
-    expect(dialog()?.textContent).toContain('Enregistrer les modifications des réglages ?');
+    expect(dialog()?.textContent).toContain('Cette valeur n’est pas enregistrée');
     expect(router.route.path).toBe('/settings');
     expect(location.hash).toBe('#/settings?section=profile');
 
-    await answer('Ne pas enregistrer');
+    await answer('Abandonner la valeur');
     expect(router.route.path).toBe('/actions');
     expect(location.hash).toBe('#/actions');
   });
 
   it('goes where the latest navigation asked while the question was open', async () => {
-    await type('p-role', 'Développeuse front-end');
+    failing();
+    await type('p-role', role);
     navigate('/meetings');
     await settle();
     navigate('/projects');
     await settle();
-    await answer('Ne pas enregistrer');
+    await answer('Abandonner la valeur');
     expect(router.route.path).toBe('/projects');
   });
 
-  it('asks the browser to confirm closing the page only while there are unsaved changes', async () => {
+  it('asks the browser to confirm closing the page only while something is not saved', async () => {
     const close = () => {
       const e = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(e);
       return e.defaultPrevented;
     };
     expect(close()).toBe(false);
-    await type('p-role', 'Développeuse front-end');
+    failing();
+    await type('p-role', role);
     expect(close()).toBe(true);
   });
 
   it('no longer guards navigation once the screen is gone', async () => {
-    await type('p-role', 'Développeuse front-end');
+    failing();
+    await type('p-role', role);
     await unmount(screen!);
     screen = null;
     navigate('/meetings');
@@ -217,7 +202,7 @@ describe('telling the app about unsaved changes', () => {
     expect(told()).toEqual([]);
   });
 
-  it('on the first edit, then off once saved', async () => {
+  it('on the first key, then off once saved', async () => {
     await type('p-role', 'Développeuse');
     await type('p-role', 'Développeuse front-end');
     expect(told()).toEqual([true]);
@@ -226,11 +211,12 @@ describe('telling the app about unsaved changes', () => {
     expect(told()).toEqual([true, false]);
   });
 
-  it('off when the screen is left without saving', async () => {
+  it('off when the value that could not be saved is dropped', async () => {
+    mocks.saveSettings.mockRejectedValue(new Error('Disque plein'));
     await type('p-role', 'Développeuse');
     navigate('/meetings');
     await settle();
-    await answer('Ne pas enregistrer');
+    await answer('Abandonner la valeur');
     await unmount(screen!);
     screen = null;
     expect(told()).toEqual([true, false]);

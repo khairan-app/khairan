@@ -6,8 +6,9 @@ async function open(page: Page, lang: 'fr' | 'en') {
   if (lang === 'en') {
     await page.goto('/#/settings?section=profile');
     await page.getByLabel('Langue').selectOption('en');
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    // Reloading before the save has landed would lose it.
+    await expect(page.locator('[data-save-status]')).toHaveText('Saved');
     await page.goto('/#/search');
     await page.reload();
   } else await page.goto('/#/search');

@@ -8,7 +8,8 @@
   import Icon from '../../lib/components/Icon.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
   import { secondsDuration } from '../../lib/format';
-  import { toastError } from '../../lib/ui.svelte';
+  import { toast, toastError } from '../../lib/ui.svelte';
+  import { changeSettings } from './autosave.svelte';
   import { isLinux, isWindows } from '../../lib/platform';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
@@ -59,7 +60,19 @@
   }
   function remove(i: number) {
     const [tp] = settings.report.templates.splice(i, 1);
-    if (tp && settings.report.default_template === tp.id) settings.report.default_template = 'standard';
+    if (!tp) return;
+    const wasDefault = !!tp.id && settings.report.default_template === tp.id;
+    if (wasDefault) settings.report.default_template = 'standard';
+    if (!tp.name.trim() && !tp.instructions.trim()) return;
+    const removed = $state.snapshot(tp);
+    // Back at its place with its id: projects and meetings that use it find it again.
+    const undo = () =>
+      void changeSettings((s) => {
+        if (removed.id && s.report.templates.some((x) => x.id === removed.id)) return;
+        s.report.templates.splice(Math.min(i, s.report.templates.length), 0, { ...removed });
+        if (wasDefault && s.report.default_template === 'standard') s.report.default_template = removed.id;
+      }).catch(toastError);
+    toast(t('Format supprimé.'), 'info', { action: { label: t('Annuler'), run: undo } });
   }
 </script>
 

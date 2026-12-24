@@ -4,9 +4,9 @@
 
   /**
    * Whole-number field that can be emptied while typing (#472). The text is kept here: a
-   * number typed in it is written to `value` right away (kept within `min` and `max`), so the
-   * change shows as unsaved and ⌘S saves it; an empty or invalid text is not, and leaving the
-   * field then brings back the value it had before this edit.
+   * number typed in it is written to `value` right away (kept within `min` and `max`); an empty
+   * or invalid text is not. What an emptied field stands for is the owner's to say
+   * (`data-empty="saved"`: the Settings screen gives back the saved value, #1268).
    */
   let {
     value = $bindable(),
@@ -26,29 +26,26 @@
     return Math.min(max ?? Infinity, Math.max(min, n));
   }
 
+  let input: HTMLInputElement | undefined = $state();
+
   // A value changed elsewhere ("Annuler", settings saved elsewhere) replaces the text, unless
-  // the text already stands for it (a number being typed).
+  // the text already stands for it (a number being typed) or the field is being retyped.
   $effect(() => {
     const v = value;
     untrack(() => {
+      if (text === '' && input && document.activeElement === input) return;
       if (parse(text) !== v) text = show(v);
     });
   });
 
-  /** The value before this edit, brought back when the field is left empty. */
-  let before: number | null = null;
-
   function oninput(e: Event & { currentTarget: HTMLInputElement }) {
-    before ??= value;
     text = e.currentTarget.value;
     const n = parse(text);
     if (n !== null) value = n;
   }
   function onchange() {
-    if (parse(text) === null && before !== null) value = before;
-    before = null;
     text = show(value);
   }
 </script>
 
-<input {...rest} type="number" {min} {max} step="1" value={text} {oninput} {onchange} />
+<input bind:this={input} {...rest} data-empty="saved" type="number" {min} {max} step="1" value={text} {oninput} {onchange} />

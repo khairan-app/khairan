@@ -129,7 +129,6 @@ for (const lang of ['fr', 'en'] as const) {
       if (lang === 'en') {
         await page.goto('/#/settings?section=profile');
         await page.getByLabel('Langue').selectOption('en');
-        await page.getByRole('button', { name: 'Enregistrer' }).click();
         await expect(page.locator('html')).toHaveAttribute('lang', 'en');
         await page.locator('nav#sidebar').getByRole('link', { name: 'Meetings', exact: true }).click();
       } else await page.goto('/#/meetings');

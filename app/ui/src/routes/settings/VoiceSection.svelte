@@ -9,12 +9,15 @@
   import Icon from '../../lib/components/Icon.svelte';
   import TagInput from '../../lib/components/TagInput.svelte';
   import WakeTest from './WakeTest.svelte';
+  import FieldError from './FieldError.svelte';
+  import { useAutosave } from './autosave.svelte';
   import { staleVariants } from '../../lib/wake';
   import { stopPhrase } from '../../lib/listening';
   import { t, tk, tn } from '../../lib/i18n.svelte';
   import { roving } from '../../lib/roving';
 
   let { settings = $bindable(), ensureSaved }: { settings: Settings; ensureSaved: () => Promise<void> } = $props();
+  const autosave = useAutosave();
 
   let check = $state<WakeCheck | null>(null);
   let checking = $state(false);
@@ -104,13 +107,15 @@
       <input id="wake" aria-describedby="wake-desc" class="input lg wake" maxlength="60" bind:value={settings.voice.wake_word} autocomplete="off" spellcheck="false" />
       <button class="btn" onclick={openTest} disabled={!!check?.errors.length}><Icon name="mic" size={14} />{t('Tester…')}</button>
     </div>
+    <FieldError path="voice.wake_word" />
     <div class="checks" aria-live="polite">
       {#if check}
         <p class="faint small">
           {tn(check.syllables, '{n} syllabe', '{n} syllabes')} · {tn(check.meetings_scanned, 'analysé sur {n} réunion', 'analysé sur {n} réunions')}
           {#if checking}{' · '}{t('vérification…')}{/if}
         </p>
-        {#each check.errors as e}<p class="msg err"><Icon name="x" size={13} />{stripLeadingIcon(e)}</p>{/each}
+        <!-- Said once: a refused word already has its reason above. -->
+        {#each autosave?.refused['voice.wake_word'] ? [] : check.errors as e}<p class="msg err"><Icon name="x" size={13} />{stripLeadingIcon(e)}</p>{/each}
         {#each check.warnings as w}<p class="msg warn"><Icon name="warn" size={13} />{stripLeadingIcon(w)}</p>{/each}
         {#if !check.errors.length && !check.warnings.length}<p class="msg ok"><Icon name="check" size={13} />{t('Aucun risque repéré.')}</p>{/if}
       {/if}

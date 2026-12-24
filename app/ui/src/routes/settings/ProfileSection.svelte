@@ -8,6 +8,7 @@
   import Logo from '../../lib/Logo.svelte';
   import { COLOR_THEMES, DEFAULT_THEME, shownAppIcon } from '../../lib/themes';
   import { APP_ICONS, THEME_ICON } from '../../lib/appIcons';
+  import FieldError from './FieldError.svelte';
   let { settings = $bindable() }: { settings: Settings } = $props();
 
   // The theme cards show the version the Appearance setting picks (Auto: the system's).
@@ -96,6 +97,7 @@
 <SettingsRow label={t('Motif des clés Jira')} hint={t('Expression régulière.')} for="p-jira">
     <input id="p-jira" aria-describedby="p-jira-desc" class="input w mono" bind:value={settings.profile.jira_key_pattern} aria-invalid={!!patternError} />
     {#if patternError}<p class="small err">{patternError}</p>{/if}
+    <FieldError path="profile.jira_key_pattern" />
 </SettingsRow>
 
 <style>

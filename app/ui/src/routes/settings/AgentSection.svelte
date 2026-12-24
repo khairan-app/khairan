@@ -10,6 +10,7 @@
   import DiskReadWarning from '../../lib/components/DiskReadWarning.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import TierRow from './TierRow.svelte';
+  import FieldError from './FieldError.svelte';
   import LocalModelsSection from './LocalModelsSection.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
 
@@ -172,7 +173,8 @@
 {#if settings.agent.provider === 'custom'}
   <SettingsRow label={t('Commande')} for="custom-cmd">
     {#snippet hint()}{t('Modèle de commande :')} <code>{'{prompt_file}'}</code> {t("= fichier contenant la demande (sinon envoyée sur l'entrée standard),")} <code>{'{model}'}</code>, <code>{'{effort}'}</code> {t('(niveau de réflexion),')} <code>{'{run_dir}'}</code>. {t('Avec ou sans guillemets.')}{/snippet}
-      <input id="custom-cmd" aria-describedby="custom-cmd-desc" class="input mono" bind:value={settings.agent.custom_command} placeholder={'mon-agent --print --input {prompt_file}'} />
+      <input id="custom-cmd" aria-describedby="custom-cmd-desc" class="input mono" data-commit="leave" bind:value={settings.agent.custom_command} placeholder={'mon-agent --print --input {prompt_file}'} />
+      <FieldError path="agent.custom_command" />
   </SettingsRow>
 {/if}
 
@@ -187,13 +189,14 @@
 <LocalModelsSection bind:settings />
 
 <SettingsRow label={t('Limites')} bodyClass="grid3">
-    <label><span class="small muted">{t('Tâches IA en parallèle')}</span><input class="input" type="number" min="1" max="4" bind:value={settings.agent.max_parallel} /></label>
+    <label><span class="small muted">{t('Tâches IA en parallèle')}</span><input class="input" type="number" min="1" max="4" bind:value={settings.agent.max_parallel} /><FieldError path="agent.max_parallel" /></label>
     <div class="cell">
       <label class="small muted" for="live-budget">{t('Appels d’outils par demande')}</label>
       {#if toolBudgetUnenforced(settings.agent)}<span id="live-budget-hint" class="faint small">{t('Appliqué avec Claude Code seulement')}</span>{/if}
       <input id="live-budget" class="input" type="number" min="1" max="50" bind:value={settings.agent.live_tool_budget} aria-describedby={toolBudgetUnenforced(settings.agent) ? 'live-budget-hint' : undefined} />
+      <FieldError path="agent.live_tool_budget" />
     </div>
-    <label><span class="small muted">{t('Contexte envoyé (secondes)')}</span><input class="input" type="number" min="10" max="900" step="10" bind:value={settings.agent.live_context_seconds} /></label>
+    <label><span class="small muted">{t('Contexte envoyé (secondes)')}</span><input class="input" type="number" min="10" max="900" step="10" bind:value={settings.agent.live_context_seconds} /><FieldError path="agent.live_context_seconds" /></label>
 </SettingsRow>
 
 <SettingsRow label={t('Agent de secours si le quota est épuisé')} hint={t('Quand le quota de votre agent est épuisé, le compte rendu, la corrélation, l’état du projet et la vérification des actions partent vers cet agent au lieu d’attendre. Jamais pour une réunion ou un projet confidentiel ; même politique en lecture seule.')} for="quota-backup">

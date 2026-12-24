@@ -69,7 +69,7 @@ impl Session {
             }
             LiveCmd::SettingsChanged => {
                 self.detector = Detector::new(&self.inner.settings().voice);
-                self.send_watch();
+                self.send_watch(false);
                 self.send_hotkeys(false);
                 // Changement de micro : appliqué tout de suite, même pendant l'écoute.
                 let wanted = self.inner.settings().audio.input_device;

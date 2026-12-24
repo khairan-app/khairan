@@ -9,6 +9,7 @@
   import { isLinux, isMac, isWindows } from '../../lib/platform';
   import ShortcutRecorder from '../../lib/components/ShortcutRecorder.svelte';
   import { SHORTCUT_IDS, shortcutTakenBy, type ShortcutId } from '../../lib/shortcuts';
+  import FieldError from './FieldError.svelte';
   import DesktopShortcuts from '../../lib/components/DesktopShortcuts.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
@@ -51,6 +52,7 @@
 <SettingsRow label={t('Raccourcis globaux')} hint={isLinux ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.') : isWindows ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.') : t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (⌃⌥S), ou deux fois sur le même modificateur (⌥ ⌥). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.')}>
     {#each SHORTCUTS as sc (sc.id)}
       <div class="sc"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => taken(sc.id, text)} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
+      <FieldError path="audio.shortcuts.{sc.id}" />
     {/each}
     <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
 </SettingsRow>

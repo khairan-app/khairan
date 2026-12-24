@@ -77,7 +77,7 @@ impl Session {
                     s.sidecar = "running".into();
                     s.last_error = failure;
                 });
-                self.send_watch();
+                self.send_watch(true);
                 self.send_hotkeys(true);
                 self.input_device = self.inner.settings().audio.input_device;
                 // Reprise d'une capture interrompue.
@@ -160,9 +160,17 @@ impl Session {
         self.inner.emit(CoreEvent::CommandDetected { played });
     }
 
-    /// Envoie au sidecar la liste des apps de visio à surveiller.
-    pub(super) fn send_watch(&self) {
-        self.send(SidecarCommand::Watch { apps: watch_list(&self.inner.settings().audio) });
+    /// Sends the sidecar the call apps to watch. With `always` false (a settings change) the list
+    /// goes only when it differs from the last one sent: every change in Settings is saved as it is
+    /// made (#1268).
+    pub(super) fn send_watch(&mut self, always: bool) {
+        let apps = watch_list(&self.inner.settings().audio);
+        if !always && self.sent_watch.as_ref() == Some(&apps) {
+            return;
+        }
+        if self.send(SidecarCommand::Watch { apps: apps.clone() }) {
+            self.sent_watch = Some(apps);
+        }
     }
 
     /// Sends the double-press shortcuts (the others stay with the app). With `always` false (a

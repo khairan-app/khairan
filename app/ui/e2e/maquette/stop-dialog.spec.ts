@@ -12,7 +12,7 @@ for (const lang of [
         if (lang.locale === 'en-US') {
           await page.goto('/#/settings?section=profile');
           await page.getByLabel('Langue').selectOption('en');
-          await page.getByRole('button', { name: 'Enregistrer' }).click();
+          await expect(page.locator('html')).toHaveAttribute('lang', 'en');
           await page.getByRole('link', { name: 'Live', exact: true }).click();
         } else await page.goto('/#/live');
         await page.locator('main.content').getByRole('button', { name: lang.start }).click();

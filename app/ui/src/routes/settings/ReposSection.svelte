@@ -55,7 +55,7 @@
   }
 </script>
 
-<p class="intro muted">{t('Dossiers que l’agent peut')} <strong>{t('lire')}</strong> {t('(jamais modifier) pendant les demandes en direct et la corrélation. Enregistré automatiquement.')}</p>
+<p class="intro muted">{t('Dossiers que l’agent peut')} <strong>{t('lire')}</strong> {t('(jamais modifier) pendant les demandes en direct et la corrélation.')}</p>
 
 <div class="list" bind:this={list}>
   {#each repos as r (r.id)}
