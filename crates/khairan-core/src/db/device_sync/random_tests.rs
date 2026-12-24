@@ -53,6 +53,11 @@ fn play(story: Story, seed: u64) {
     w.check("lost", &lost(&w, story));
 }
 
+/// Whether it has not read the whole group yet.
+fn is_new(d: &Device) -> bool {
+    d.device_sync_state().unwrap().unwrap().mode.is_first_reading()
+}
+
 /// One of the first `among` computers reads another one, or its user does something.
 fn go_on(w: &mut World, among: usize, locks: bool) {
     let at = w.one_of(among);
@@ -61,10 +66,13 @@ fn go_on(w: &mut World, among: usize, locks: bool) {
         w.read(at, from);
     } else {
         w.act(at, locks);
+        if is_new(&w.devices[at]) {
+            w.let_a_minute_pass(at);
+        }
     }
     // Until it has read the group once, a computer tells nothing of what it holds.
     let d = &w.devices[at];
-    if w.dice.one_in(4) && !d.device_sync_state().unwrap().unwrap().mode.is_first_reading() {
+    if w.dice.one_in(4) && !is_new(d) {
         capture(d);
         w.check(&format!("not noticed on {at}"), &unnoticed(d));
     }
@@ -95,10 +103,9 @@ fn join(w: &mut World, locks: bool, dir: &Path) {
         }
     }
     use_them(w, 120);
-    w.devices.push(Device::of(w.dbs[0].clone(), 1, false));
+    w.link();
     for at in 1..3 {
-        w.say(format!("{at} joins"));
-        w.devices.push(Device::of(w.dbs[at].clone(), u32::try_from(at).unwrap() + 1, true));
+        w.link();
         let from = w.one_of(at);
         w.read(at, from);
         w.read(from, at);
@@ -131,19 +138,7 @@ fn put_back_now_and_then(w: &mut World, locks: bool, dir: &Path) {
 /// The database of the computer `at` is put back to `copy`: its user writes there at once, or it reads the
 /// others first.
 fn put_back(w: &mut World, at: usize, copy: &Path, locks: bool) {
-    w.say(format!("{at} is put back to its copy"));
-    let kept = |db: &Db| {
-        let mut words = words_in(db);
-        words.extend(words_of_histories(db, "m.deleted_at IS NULL"));
-        words
-    };
-    let had = kept(&w.dbs[at]);
-    w.dbs[at] = Db::open(copy).unwrap();
-    w.devices[at] = Device::on(w.dbs[at].clone());
-    // What no other computer had read is gone with the disk.
-    let left: BTreeSet<String> = w.dbs.iter().flat_map(kept).collect();
-    w.given_up.extend(had.difference(&left).cloned());
-    w.private.retain(|word, _| left.contains(word));
+    w.put_back(at, copy);
     if w.dice.one_in(2) {
         (0..5).for_each(|_| w.act(at, locks));
     } else {
