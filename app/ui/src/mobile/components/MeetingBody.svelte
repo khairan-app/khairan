@@ -142,7 +142,7 @@
 {/if}
 
 <style>
-  .heard { margin: 0 var(--side); }
+  .heard { margin: 9px var(--side) 0; }
   .meta { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; padding: 0 var(--side); font-size: 1.45rem; line-height: 1.45; color: var(--text-2); }
   .meta span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
   .brief { margin: 17px var(--side) 0; padding: 14px 16px 15px; border-radius: 17px; border: 1px solid var(--accent-line); background: linear-gradient(160deg, var(--accent-soft-2), var(--accent-soft) 45%, transparent 130%), var(--surface); }

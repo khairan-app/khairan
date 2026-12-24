@@ -134,7 +134,7 @@
     {/if}
     {#if part === 'notes'}
       {#if notes.length}<div class="cd"><MeetingNotes meeting={m.id} {notes} /></div>{/if}
-      <label class="boxed new"><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={() => void add()}></textarea></label>
+      <label class="boxed new"><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} aria-label={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={() => void add()}></textarea></label>
       <div class="two">
         <button type="button" class="bt" disabled={rec.asking} onclick={() => void markMoment()}><Ico name="flag" size={18} stroke={1.8} />{t('Marquer')}</button>
         <button type="button" class="bt" class:lit={aside} aria-pressed={aside} onclick={() => void api.setAside(!aside).catch(toastError)}><Ico name="hand" size={18} stroke={1.8} />{t('Aparté')}</button>

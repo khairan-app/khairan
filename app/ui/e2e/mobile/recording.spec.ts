@@ -71,6 +71,14 @@ test('a microphone refused, a phone that is full: nothing starts, and the sheet 
   await page.locator('nav .rec').tap();
   await sheet(page).locator('[data-start]').tap();
   await expect(sheet(page)).toContainText('Khairan n’a pas accès au micro');
+  // Back from the settings, where the user allowed it: the meeting is ready, and still waits for its button.
+  await page.evaluate(() => {
+    const url = new URL(location.href);
+    url.searchParams.delete('mic');
+    history.replaceState(history.state, '', url);
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(sheet(page).locator('[data-start]')).toBeEnabled();
   expect((await call<Live>(page, 'live_state')).state).toBe('idle');
   await openPhone(page, { plays: { room: '10' } });
   await page.locator('nav .rec').tap();

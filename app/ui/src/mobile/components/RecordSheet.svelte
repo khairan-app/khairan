@@ -9,7 +9,7 @@
   import { selectDialog } from '../../lib/ui.svelte';
   import { readClock } from '../clock.svelte';
   import { meetingTitle } from '../meetingActions';
-  import { openAppSettings, recordingRoom } from '../native';
+  import { microphone, openAppSettings, recordingRoom } from '../native';
   import { push } from '../nav.svelte';
   import { writeNote } from '../noteActions';
   import { time } from '../numbers';
@@ -44,13 +44,21 @@
   const nameOf = (c: Choice) => (c.meeting ? meetingTitle(c.meeting) : c.event?.title || t('Sans titre'));
   const when = (c: Choice) => [`${time(c.at)}${c.until ? ` – ${time(c.until)}` : ''}`, c.event?.location].filter(Boolean).join(', ');
 
+  /** The user may be back from the settings, with the microphone allowed or some space made. */
+  function look() {
+    void recordingRoom().then((s) => (left = s), () => {});
+    if (denied) void microphone(false).then((now) => (denied = now !== 'granted'), () => {});
+  }
   onMount(() => {
     void readSpeech();
-    void recordingRoom().then((s) => (left = s), () => {});
+    look();
     void api.upcoming(1).then((u) => {
       offered = choices(u, readClock(), asked);
       if (!touched && !chosen && offered.length) choose(offered[0], false);
     }, () => {});
+    const shown = () => document.visibilityState === 'visible' && look();
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
   });
   function choose(c: Choice | null, byHand = true) {
     touched ||= byHand;
@@ -142,7 +150,7 @@
   label.which { grid-template-columns: 30px minmax(0, 1fr); }
   .inp { font-size: 1.65rem !important; }
   .instead { margin-top: 22px; }
-  .model { width: calc(100% - 2 * var(--side)); padding: 12px 14px !important; background: var(--accent-soft) !important; text-align: left; }
+  .model { margin: 14px var(--side) 0 !important; width: calc(100% - 2 * var(--side)); padding: 12px 14px !important; background: var(--accent-soft) !important; text-align: left; }
   .warn { background: var(--warn-soft); }
   .warn > :global(.icon) { color: var(--warn-text); }
   .foot { margin: 14px 12px 0 !important; text-align: center; font-size: 1.45rem; }

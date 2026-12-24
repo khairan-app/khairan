@@ -190,7 +190,13 @@ impl Follower {
         if let Some(w) = &s.writing {
             self.meeting = Some(w.meeting_id.clone());
         }
-        let m = knows.meeting(self.meeting.as_deref()?)?;
+        let id = self.meeting.as_deref()?;
+        let over = || knows.recorded_here(id).is_some_and(|h| matches!(h.text, TextState::Written | TextState::Failed));
+        if s.writing.is_none() && over() {
+            self.meeting = None;
+            return None;
+        }
+        let m = knows.meeting(id)?;
         let line = if s.writing.as_ref().is_some_and(|w| w.speakers) {
             tr(lang, "Qui parle, et quand", "Who speaks, and when")
         } else {
@@ -475,6 +481,9 @@ mod tests {
         p.here = Some(RecordedHere { text: TextState::Written, error: None, cut_at_s: None, no_space: false });
         assert_eq!(f.meetings(&idle, &p, "fr", t), [Order::Hide]);
         assert_eq!(f.live(&idle, &p, "fr", t), [], "and nothing more");
+        // The core says that the work is over after the meeting says that it is written.
+        assert_eq!(shown(&f.live(&writing(60.0, true), &p, "fr", t)).line, "Qui parle, et quand");
+        assert_eq!(f.live(&idle, &p, "fr", t), [Order::Hide]);
     }
 
     #[test]

@@ -42,7 +42,7 @@ internal object KeptSound {
         val about = MediaCodec.BufferInfo()
         var (samples, track, over) = Triple(0L, -1, false)
         while (true) {
-            val free = if (over) -1 else codec.dequeueInputBuffer(WAIT_US)
+            val free = if (over) -1 else codec.dequeueInputBuffer(0)
             if (free >= 0) {
                 val piece = codec.getInputBuffer(free)!!
                 val read = sound.channel.read(piece).coerceAtLeast(0)
@@ -50,7 +50,8 @@ internal object KeptSound {
                 codec.queueInputBuffer(free, 0, read, samples * 1_000_000 / RATE, if (over) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                 samples += read / 2
             }
-            when (val made = codec.dequeueOutputBuffer(about, if (over) WAIT_US else 0)) {
+            // Nothing to give it: the next thing that happens comes out of it.
+            when (val made = codec.dequeueOutputBuffer(about, if (free < 0) WAIT_US else 0)) {
                 MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     track = file.addTrack(codec.outputFormat)
                     file.start()
