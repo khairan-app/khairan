@@ -313,6 +313,8 @@ impl Known {
             self.seq = counters.seq;
         }
         counters.saw(self.state.latest_clock());
+        // Deleted elsewhere, it stayed for a value whoever deleted it had not seen: that one is over now.
+        self.dying |= self.here && self.state.is_dead();
         let pending = self.state.is_pending();
         let state = serde_json::to_string(&self.state)?;
         if self.row.is_none() {

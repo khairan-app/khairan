@@ -1,8 +1,10 @@
 use super::meeting_testing::{line, meeting};
 use super::testing::*;
+use super::tracking;
 use crate::db::Db;
 use crate::db::memo_files::NewMemoFile;
 use crate::db::memos::MemoChange;
+use crate::device_sync::stamp::Stamp;
 use crate::model::ProjectSettings;
 
 fn attach(db: &Db, memo_id: i64, name: &str, sha256: &str) -> i64 {
@@ -142,6 +144,51 @@ fn what_a_line_cites_marks_its_meeting_once_it_is_not_confidential_any_more() {
     assert_eq!(marked(&|db| run(db, "DELETE FROM meetings WHERE id=?1", &[&cited])), [by_meeting]);
 }
 
+/// What a change received does to the other meetings is no change of the user's, and does not hide one.
+#[test]
+fn what_only_follows_from_another_device_is_told_apart() {
+    let db = synced(1);
+    let id = meeting(&db, "Point", &["Bonjour."]);
+    let [first, second] = [40, 60].map(|clock| Stamp { clock, device: device(2) });
+    let from = |at| db.with(|c| tracking::follow_from(c, at)).unwrap();
+    let write = || run(&db, "UPDATE meetings SET title = title || '.' WHERE id = ?1", &[&id]);
+    // From what it follows, and whether it was marked long ago.
+    let mark = || column(&db, "SELECT coalesce(follows, 'the user') || CASE at WHEN 5 THEN ', then' ELSE ', now' END FROM sync_dirty");
+    let long_ago = || run(&db, "UPDATE sync_dirty SET at = 5", &[]);
+    forget_dirty(&db);
+
+    assert_eq!(from(Some(first)), None);
+    write();
+    assert_eq!(mark(), [format!("{first}, now")]);
+    // One within the other: the first one that reached it stays.
+    assert_eq!(from(Some(second)), Some(first));
+    write();
+    assert_eq!(mark(), [format!("{first}, now")]);
+    assert_eq!(from(Some(first)), Some(second));
+    assert_eq!(from(None), Some(first));
+
+    // The user writes to it meanwhile, before or after.
+    long_ago();
+    write();
+    assert_eq!(mark(), ["the user, now"]);
+    long_ago();
+    from(Some(first));
+    write();
+    assert_eq!(mark(), ["the user, then"]);
+    from(None);
+
+    // Given up in the middle, it is over.
+    let gives_up = |c: &rusqlite::Connection| {
+        c.execute_batch("BEGIN; SAVEPOINT one")?;
+        tracking::follow_from(c, Some(first))?;
+        c.execute_batch("ROLLBACK TO one; RELEASE one; COMMIT")
+    };
+    db.with(gives_up).unwrap();
+    forget_dirty(&db);
+    write();
+    assert_eq!(mark(), ["the user, now"]);
+}
+
 #[test]
 fn a_deleted_object_is_cut_from_its_row_at_once() {
     let db = synced(1);
@@ -216,7 +263,7 @@ fn what_was_written_unseen_is_marked_when_the_database_is_opened() {
     for id in [kept, gone] {
         run(&db, "INSERT INTO sync_objects (kind, uid, local_id, here, seq) VALUES ('note', 'n' || ?1, ?1, 1, 1)", &[&id.to_string()]);
     }
-    db.with(super::tracking::stop).unwrap();
+    db.with(tracking::stop).unwrap();
     db.delete_memo(gone).unwrap();
     let new = note(&db, "Brindille", "");
     forget_dirty(&db);

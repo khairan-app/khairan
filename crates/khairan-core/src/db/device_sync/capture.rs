@@ -135,6 +135,7 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
         counters.took_back();
     }
     let (mut stamp, over) = (None, known.state.latest_clock());
+    let of_the_text = |path: &str, s: Stamp| if kind.is_text(path) { s.of_text(&read.of(path)) } else { s };
     let was: HashMap<String, Stamp> = match since {
         Since::With(_) => known.state.f.iter().map(|(path, f)| (path.clone(), f.s)).collect(),
         Since::Written(_) | Since::Before | Since::Always => HashMap::new(),
@@ -149,8 +150,8 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
         },
         Since::With(_) => *stamp.get_or_insert_with(|| counters.stamp()),
         Since::Written(at) => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
-        Since::Before => now.before(path),
-        Since::Always => Stamp::before(0, 0),
+        Since::Before => of_the_text(path, now.before(path)),
+        Since::Always => of_the_text(path, Stamp::before(0, 0)),
     });
     known.arrived(id.to_string());
     known.remember(now);

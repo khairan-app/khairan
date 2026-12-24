@@ -24,6 +24,11 @@ impl Digest {
     pub(crate) fn is_none(&self) -> bool {
         self.0 == "-"
     }
+
+    /// Its first bits, as a number; zero for that of no value.
+    pub(crate) fn start(&self) -> u64 {
+        self.0.get(..8).and_then(|start| u64::from_str_radix(start, 16).ok()).unwrap_or(0)
+    }
 }
 
 impl fmt::Display for Digest {
