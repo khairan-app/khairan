@@ -1,17 +1,157 @@
 <script lang="ts">
-  import { api } from '../lib/api';
-  import type { MemoSummary } from '../lib/types';
-  let notes = $state<MemoSummary[]>([]);
-  let error = $state('');
-  const load = () => api.listMemoSummaries({}).then((p) => (notes = p.memos), (e) => (error = String(e)));
-  void load();
+  // The frame of the phone app: the four tabs with their piles of pages, the sheets above them, and
+  // the questions and messages of the shared code.
+  import { onMount } from 'svelte';
+  import { cubicOut } from 'svelte/easing';
+  import { api, onEvent } from '../lib/api';
+  import { i18n, t } from '../lib/i18n.svelte';
+  import { setPrefs } from '../lib/prefs.svelte';
+  import { initProjects } from '../lib/projects.svelte';
+  import { toastError } from '../lib/ui.svelte';
+  import ActionSheet from './components/ActionSheet.svelte';
+  import Dialogs from './components/Dialogs.svelte';
+  import FoldersSheet from './components/FoldersSheet.svelte';
+  import Later from './components/Later.svelte';
+  import MeetingMenu from './components/MeetingMenu.svelte';
+  import NoteMenu from './components/NoteMenu.svelte';
+  import PageOf from './components/PageOf.svelte';
+  import TabBar from './components/TabBar.svelte';
+  import TagsSheet from './components/TagsSheet.svelte';
+  import Toasts from './components/Toasts.svelte';
+  import { edgeBack } from './gestures';
+  import { onSystemBack, setAppearance, tellLanguage } from './native';
+  import { back, nav, shownLayers, startNavigation, TABS, topEntry, type Tab } from './nav.svelte';
+  import ActionsPage from './pages/ActionsPage.svelte';
+  import MeetingsPage from './pages/MeetingsPage.svelte';
+  import NotesPage from './pages/NotesPage.svelte';
+  import TodayPage from './pages/TodayPage.svelte';
+  import { refreshCalendar } from './phoneCalendar.svelte';
+  import { sheets } from './sheets.svelte';
+  import { isAndroid } from './system.svelte';
+
+  startNavigation();
+  let ready = $state(false);
+  onMount(() => {
+    initProjects();
+    const read = () =>
+      api.getSettings().then(
+        (s) => {
+          setPrefs(s);
+          void setAppearance(s.profile.theme === 'light' || s.profile.theme === 'dark' ? s.profile.theme : 'system').catch(() => {});
+          ready = true;
+        },
+        (e) => {
+          ready = true;
+          toastError(e);
+        },
+      );
+    void read();
+    void refreshCalendar();
+    void onSystemBack(back);
+    const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
+    document.addEventListener('visibilitychange', shown);
+    const offs = [onEvent('steno://settings', () => void read())];
+    return () => {
+      for (const off of offs) off();
+      document.removeEventListener('visibilitychange', shown);
+    };
+  });
+  // The words the core and the system's own sheets use.
+  $effect(() => {
+    document.documentElement.lang = i18n.lang;
+    void tellLanguage(i18n.lang).catch(() => {});
+  });
+
+  /** A tab is made the first time it is shown, and stays. */
+  const made = $state<Record<Tab, boolean>>({ today: true, notes: false, meetings: false, actions: false });
+  $effect.pre(() => {
+    made[nav.tab] = true;
+  });
+  const top = $derived(topEntry());
+  const covered = $derived(shownLayers.count > 0);
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  /** iPhone: the page comes from the right. Android: it slides a little as it appears. */
+  function slide(_: HTMLElement) {
+    return {
+      duration: nav.instant || reduced.matches ? 0 : isAndroid ? 220 : 340,
+      easing: cubicOut,
+      css: (x: number, u: number) => (isAndroid ? `opacity: ${x}; transform: translateX(${u * 72}px)` : `transform: translateX(${u * 100}%)`),
+    };
+  }
+  /** The reader is told where it is: the focus goes to the page, and back to what opened it. */
+  function arrive(node: HTMLElement) {
+    const before = document.activeElement;
+    queueMicrotask(() => {
+      if (!node.contains(document.activeElement)) node.focus({ preventScroll: true });
+    });
+    return {
+      destroy() {
+        if (before instanceof HTMLElement && before.isConnected && !shownLayers.count) before.focus({ preventScroll: true });
+      },
+    };
+  }
 </script>
 
-<main style="padding: 80px 20px">
-  <h1>Khairan</h1>
-  <button onclick={() => api.createMemo({ title: `Note ${notes.length + 1}`, body: '' }).then(load)}>Nouvelle note</button>
-  {#if error}<p>{error}</p>{/if}
-  <ul>
-    {#each notes as n (n.id)}<li>{n.title}</li>{/each}
-  </ul>
-</main>
+<div class="frame" use:edgeBack>
+  <main class="pages" inert={covered}>
+    {#if ready}
+      {#each TABS as tab (tab)}
+        {@const pile = nav.piles[tab]}
+        <div class="pane" class:off={nav.tab !== tab} inert={nav.tab !== tab}>
+          {#if made[tab]}
+            <div class="pg" class:left={pile.length > 0} class:still={nav.instant} inert={pile.length > 0} data-page data-tab={tab}>
+              {#if tab === 'today'}<TodayPage />{:else if tab === 'notes'}<NotesPage />{:else if tab === 'meetings'}<MeetingsPage />{:else}<ActionsPage />{/if}
+            </div>
+          {/if}
+          {#each pile as entry, i (entry.key)}
+            <div
+              class="pg"
+              class:left={i < pile.length - 1}
+              class:still={nav.instant}
+              inert={i < pile.length - 1}
+              tabindex="-1"
+              data-page
+              data-tab={tab}
+              data-kind={entry.page.kind}
+              transition:slide
+              use:arrive
+              onoutrostart={(e) => (e.currentTarget.dataset.left = '')}
+            >
+              <PageOf {entry} />
+            </div>
+          {/each}
+        </div>
+      {/each}
+    {/if}
+  </main>
+  {#if top?.page.kind !== 'search'}<div class="bar" inert={covered}><TabBar /></div>{/if}
+  <!-- The bar of the note being written, above the keyboard. -->
+  <div id="strip"></div>
+  <div id="layers"></div>
+  <Toasts />
+</div>
+
+{#if sheets.note}{#key sheets.note.id}<NoteMenu note={sheets.note} />{/key}{/if}
+{#if sheets.meeting}{#key sheets.meeting.id}<MeetingMenu meeting={sheets.meeting} />{/key}{/if}
+{#if sheets.action}{#key sheets.action.id}<ActionSheet action={sheets.action} />{/key}{/if}
+{#if sheets.tags}<TagsSheet {...sheets.tags} />{/if}
+{#if sheets.folders}<FoldersSheet />{/if}
+{#if sheets.later}<Later what={sheets.later} />{/if}
+<Dialogs />
+
+<style>
+  .frame, .pages, .pane { position: absolute; inset: 0; overflow: hidden; }
+  .off { visibility: hidden; }
+  .pg { outline: none; }
+  /* A page under another stays until the one above has arrived. */
+  .left { visibility: hidden; transition: visibility 0s 360ms; }
+  .left.still { transition: none; }
+  .left:global(.peek) { visibility: visible; transition: none; }
+  .bar { display: contents; }
+  #strip { position: absolute; left: 0; right: 0; bottom: calc(var(--tabs-h) + var(--safe-b)); z-index: 29; }
+  :global(.wr) #strip { bottom: 0; padding-bottom: var(--safe-b); background: var(--bg); }
+  :global(.kb) #strip { bottom: 0; padding-bottom: 0; }
+  #layers { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
+  #layers > :global(*) { pointer-events: auto; }
+</style>

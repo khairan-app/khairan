@@ -4,6 +4,7 @@ import views from './views';
 import settings from './settings';
 import components from './components';
 import noteTemplates from './noteTemplates';
+import mobile from './mobile';
 
-const en: Record<string, string> = { ...common, ...views, ...settings, ...components, ...noteTemplates };
+const en: Record<string, string> = { ...common, ...views, ...settings, ...components, ...noteTemplates, ...mobile };
 export default en;

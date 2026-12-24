@@ -1,0 +1,202 @@
+<script lang="ts">
+  // « Aujourd’hui »: a note to write, the day in order of time with a « now » line, and the open
+  // actions. On the first day, where to start.
+  import { onMount, untrack } from 'svelte';
+  import { api, onEvent } from '../../lib/api';
+  import { duration, isoDate, time } from '../../lib/format';
+  import { overdueFirst } from '../../lib/group';
+  import { i18n, locale, t, tn } from '../../lib/i18n.svelte';
+  import { applyMemoChange, memoExcerpt, memoListLabel } from '../../lib/memos';
+  import { MemoReads } from '../../lib/memoReads';
+  import { buildDay, msUntilMidnight, sameLocalDay } from '../../lib/today';
+  import type { Action, Meeting, MeetingSummary, MemosChanged, MemoSummary, UpcomingEvent } from '../../lib/types';
+  import { toastError } from '../../lib/ui.svelte';
+  import { onActions, ticked } from '../actionChanges';
+  import ActionLine from '../components/ActionLine.svelte';
+  import FirstSteps from '../components/FirstSteps.svelte';
+  import Ico from '../components/Ico.svelte';
+  import PlanLine from '../components/PlanLine.svelte';
+  import { line } from '../gestures';
+  import { meetingTitle } from '../meetingActions';
+  import { nav, push, switchTab } from '../nav.svelte';
+  import { openNotePage, writeNote } from '../noteActions';
+  import { calendarRead } from '../phoneCalendar.svelte';
+  import { sheets } from '../sheets.svelte';
+
+  /** Actions shown before « Tout voir ». */
+  const ACTIONS = 5;
+  const DAY_MEMOS = 200;
+
+  let now = $state(new Date());
+  let meetings = $state.raw<MeetingSummary[]>([]);
+  let planned = $state.raw<Meeting[]>([]);
+  let events = $state.raw<UpcomingEvent[]>([]);
+  let memos = $state.raw<MemoSummary[]>([]);
+  let actions = $state.raw<Action[]>([]);
+  /** `null`: not read yet. */
+  let anything = $state<boolean | null>(null);
+  let loaded = $state(false);
+
+  const day = $derived(buildDay({ now, meetings, planned, events, memos }));
+  const date = $derived.by(() => {
+    const d = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+    return d.charAt(0).toUpperCase() + d.slice(1);
+  });
+
+  let seq = 0;
+  async function loadMeetings() {
+    const my = ++seq;
+    now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const [held, coming, open] = await Promise.allSettled([api.listMeetings({ from: isoDate(yesterday), planned: false }), api.upcoming(1), api.listActions({ status: 'open' })]);
+    if (my !== seq) return;
+    if (held.status === 'fulfilled') meetings = held.value;
+    if (coming.status === 'fulfilled') ({ planned, events } = coming.value);
+    if (open.status === 'fulfilled') actions = overdueFirst(open.value).slice(0, ACTIONS);
+    const failed = [held, coming, open].find((r) => r.status === 'rejected');
+    if (failed && !loaded) toastError(failed.reason);
+  }
+
+  const reads = new MemoReads();
+  let memoSeq = 0;
+  async function loadMemos() {
+    const my = ++memoSeq;
+    now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const page = await reads.read(api.listMemoSummaries({ createdFrom: midnight.toISOString(), limit: DAY_MEMOS }), { keep: (m) => sameLocalDay(m.created_at, now), limit: DAY_MEMOS });
+    if (my === memoSeq) memos = page.memos;
+  }
+  /** Whether Khairan holds anything at all, today or not. */
+  async function look() {
+    const [m, n] = await Promise.all([api.listMeetings({ limit: 1 }), api.listMemoSummaries({ limit: 1 })]);
+    anything = m.length > 0 || n.memos.length > 0 || (n.pinned?.length ?? 0) > 0;
+  }
+  async function load() {
+    try {
+      await Promise.all([loadMeetings(), loadMemos(), look()]);
+    } catch (e) {
+      if (!loaded) toastError(e);
+    }
+    loaded = true;
+  }
+
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  function memosChanged(ev: MemosChanged) {
+    reads.saw(ev);
+    const next = applyMemoChange(memos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: memos.length < DAY_MEMOS });
+    if (next) memos = next;
+    if (next && ev.change !== 'deleted' && ev.memo) {
+      anything = true;
+      return;
+    }
+    clearTimeout(soon);
+    soon = setTimeout(() => void load(), 300);
+  }
+
+  onMount(() => {
+    void load();
+    let midnight: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      midnight = setTimeout(() => {
+        void load();
+        arm();
+      }, msUntilMidnight(new Date()) + 50);
+    };
+    arm();
+    const minute = setInterval(() => (now = new Date()), 30_000);
+    const shown = () => document.visibilityState === 'visible' && void load();
+    document.addEventListener('visibilitychange', shown);
+    const offs = [
+      onEvent('steno://meetings', () => void load()),
+      onEvent('steno://report', () => void loadMeetings()),
+      onEvent('steno://memos', memosChanged),
+      onActions((id, how) => {
+        const next = ticked(actions, id, how);
+        if (next) actions = next;
+        else void loadMeetings();
+      }),
+    ];
+    return () => {
+      for (const off of offs) off();
+      clearTimeout(midnight);
+      clearInterval(minute);
+      clearTimeout(soon);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  });
+  // The calendar arrives after the core has started: its events are read again then.
+  $effect(() => {
+    if (calendarRead.at) untrack(() => void loadMeetings());
+  });
+
+  async function allActions() {
+    nav.piles.actions = [];
+    await switchTab('actions');
+  }
+</script>
+
+<div class="pg-top">
+  <span class="date">{date}</span>
+  <div class="rbs">
+    <button type="button" class="rb tap" aria-label={t('Rechercher')} onclick={() => push({ kind: 'search' })}><Ico name="search" size={21} stroke={1.8} /></button>
+    <button type="button" class="rb tap" aria-label={t('Réglages')} onclick={() => push({ kind: 'settings' })}><Ico name="settings" size={21} stroke={1.8} /></button>
+  </div>
+</div>
+<h1 class="t1">{t('Aujourd’hui')}</h1>
+<p class="sync-line"><i></i>{t('Ce téléphone n’est relié à aucun ordinateur')}</p>
+<button type="button" class="srch big" onclick={() => writeNote()}>{t('Écrire une note…')}</button>
+
+{#if loaded}
+  {#if anything === false}
+    <FirstSteps day={day.items.length > 0 || day.allDay.length > 0} />
+  {/if}
+  {#if day.items.length || day.allDay.length || anything !== false}
+    <h2 class="st">{t('La journée')}</h2>
+    <div class="day">
+      {#each day.allDay as e (e.id)}
+        <PlanLine event={e} allDay />
+      {/each}
+      {#each day.items as item, i (`${item.kind} ${item.kind === 'meeting' || item.kind === 'planned' ? item.meeting.id : item.kind === 'event' ? item.event.id : item.memo.id}`)}
+        {#if i === day.nowIndex}{@render nowLine()}{/if}
+        {#if item.kind === 'meeting'}
+          {@const m = item.meeting}
+          <div class="ev">
+            <button type="button" class="main" use:line={{ onHold: () => (sheets.meeting = m) }} onclick={() => push({ kind: 'meeting', id: m.id })}>
+              <time datetime={item.at}>{time(item.at)}</time>
+              <span>
+                <b>{meetingTitle(m)}</b>
+                <small>
+                  {#if m.ended_at}<span>{duration(m.started_at, m.ended_at)}</span>{/if}
+                  {#if m.confidential}<span class="cp"><Ico name="lock" size={14} stroke={1.8} />{t('Confidentielle')}</span>{/if}
+                  {#if m.open_actions}<span class="cp acc"><Ico name="actions" size={14} stroke={1.8} />{tn(m.open_actions, '{n} action', '{n} actions')}</span>{/if}
+                </small>
+              </span>
+            </button>
+          </div>
+        {:else if item.kind === 'memo'}
+          {@const n = item.memo}
+          {@const excerpt = memoExcerpt(n)}
+          <div class="ev mine">
+            <button type="button" class="main" use:line={{ onHold: () => (sheets.note = n) }} onclick={() => openNotePage(n.id)}>
+              <time datetime={item.at}>{time(item.at)}</time>
+              <span><b>{memoListLabel(n, i18n.lang)}</b>{#if n.confidential}<small><Ico name="lock" size={15} />{t('Confidentielle')}</small>{:else if excerpt}<small><span>{excerpt}</span></small>{/if}</span>
+            </button>
+          </div>
+        {:else if item.kind === 'planned'}
+          <PlanLine meeting={item.meeting} />
+        {:else}
+          <PlanLine event={item.event} />
+        {/if}
+      {/each}
+      {#if day.nowIndex === day.items.length}{@render nowLine()}{/if}
+    </div>
+  {/if}
+  {#if actions.length}
+    <h2 class="st">{t('Actions ouvertes')}<button type="button" class="tap" onclick={() => void allActions()}>{t('Tout voir')}</button></h2>
+    <div class="cd">{#each actions as a (a.id)}<ActionLine action={a} />{/each}</div>
+  {/if}
+{/if}
+
+{#snippet nowLine()}
+  <div class="now">{t('maintenant · {time}', { time: time(now.toISOString()) })}</div>
+{/snippet}
