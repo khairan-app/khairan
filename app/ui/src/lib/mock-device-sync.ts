@@ -2,7 +2,7 @@
 // everything off at first, then a group that can be made by a code, used and left. Every name, address
 // and folder is made up. A page opens on a given state with `?deviceSync=<scene>`, a test sets any other
 // with `mockApi.setDeviceSync`. Kept out of `mock.ts`, which is long enough.
-import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
+import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
 
 const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -85,6 +85,8 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
   const scene = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('deviceSync') : null;
   let status = (SCENES[scene ?? ''] ?? off)();
   let codes = 0;
+  /** What the other devices were not told of: a test sets it. */
+  let waiting: DeviceSyncWaiting = { notes: [], meetings: [], actions: [] };
   /** The exchange being played. */
   let playing: ReturnType<typeof setTimeout> | undefined;
 
@@ -169,6 +171,11 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
           space: status.space && { ...status.space, last_at: ago(0) },
         });
       }, 600);
+    },
+    waiting: () => structuredClone(waiting),
+    setWaiting(w: DeviceSyncWaiting) {
+      waiting = w;
+      change({});
     },
     answerDeletions(remove: unknown) {
       if (typeof remove !== 'boolean') throw 'delete : vrai ou faux attendu.';

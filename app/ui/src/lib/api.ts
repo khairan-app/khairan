@@ -18,7 +18,7 @@ import type {
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
   RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, DayNote, DayNotePage, DayNoteAround, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
-import type { DeviceSyncCode, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
+import type { DeviceSyncCode, DeviceSyncHeldItem, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
 import { t } from './i18n.svelte';
@@ -573,6 +573,10 @@ export const api = {
   deviceSyncSetSpace: (dir: string | null) => call<DeviceSyncStatus>('device_sync_set_space', { dir }),
   /** Exchanges now with every device that can be reached, without waiting for the next time. */
   deviceSyncNow: () => call<null>('device_sync_now'),
+  /** What was written here and that no other device was told of yet. */
+  deviceSyncWaiting: () => call<DeviceSyncWaiting>('device_sync_waiting'),
+  /** What `held` counts, one by one, the last first. */
+  deviceSyncHeldItems: () => call<DeviceSyncHeldItem[]>('device_sync_held_items'),
   /** Answers `held`: does the same deletions here, or keeps everything, which brings it back on the other devices. */
   deviceSyncAnswerDeletions: (remove: boolean) => call<DeviceSyncStatus>('device_sync_answer_deletions', { delete: remove }),
   /** Stops the sync on this computer; the data stays here and on the others. */

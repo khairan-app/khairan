@@ -3042,6 +3042,13 @@ export function createMockBackend(): Backend {
       deviceSync().now();
       return null;
     },
+    device_sync_waiting: () => deviceSync().waiting(),
+    // As many of the notes there are as the state counts; the rest is only counted.
+    device_sync_held_items: () => {
+      const { held } = deviceSync().status();
+      const notes = [...memos].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      return notes.slice(0, held?.notes ?? 0).map((m) => ({ kind: 'note', id: String(m.id), title: m.title || summaryOf(m).first_line, at: m.updated_at }));
+    },
     device_sync_answer_deletions: (a) => deviceSync().answerDeletions(a.delete),
     device_sync_leave: () => deviceSync().leave(),
     delete_memo_folder: (a) => {

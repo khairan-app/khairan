@@ -662,6 +662,8 @@ pub fn run() {
             commands::device_sync_join,
             commands::device_sync_remove_device,
             commands::device_sync_now,
+            commands::device_sync_waiting,
+            commands::device_sync_held_items,
             commands::device_sync_answer_deletions,
             commands::device_sync_leave,
             commands::rewrite_memo,

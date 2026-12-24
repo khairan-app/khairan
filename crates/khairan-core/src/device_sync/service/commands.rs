@@ -12,7 +12,10 @@ use crate::device_sync::host::as_json;
 use crate::device_sync::identity::{Group, Identity, hex};
 use crate::device_sync::space::{self, Space, SpaceError};
 use crate::device_sync::stamp::DeviceId;
-use crate::model::{DeviceSyncCode, DeviceSyncCodeState, DeviceSyncSpaceChoice, DeviceSyncStatus};
+use crate::device_sync::state::Kind;
+use crate::model::{
+    DeviceSyncCode, DeviceSyncCodeState, DeviceSyncHeldItem, DeviceSyncItemKind, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting,
+};
 use anyhow::{Context, Error, Result, bail};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -229,6 +232,36 @@ impl Core {
             Ok(())
         })?;
         Ok(())
+    }
+
+    /// What was written here and that no other device was told of yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn device_sync_waiting(&self) -> Result<DeviceSyncWaiting> {
+        let (inner, service) = (&self.inner, &self.inner.device_sync);
+        // What was written a moment ago is part of it.
+        service.capture(inner, service.rhythm.capture)?;
+        let waiting = inner.db.sync_waiting()?;
+        Ok(DeviceSyncWaiting { notes: waiting.notes, meetings: waiting.meetings, actions: waiting.actions })
+    }
+
+    /// The deletions held, one by one, the last first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn device_sync_held_items(&self) -> Result<Vec<DeviceSyncHeldItem>> {
+        let kind = |kind| match kind {
+            Kind::Note => Some(DeviceSyncItemKind::Note),
+            Kind::Meeting => Some(DeviceSyncItemKind::Meeting),
+            Kind::Project => Some(DeviceSyncItemKind::Project),
+            Kind::Folder => Some(DeviceSyncItemKind::Folder),
+            Kind::Device | Kind::Unknown => None,
+        };
+        let items = self.inner.db.sync_held_items()?.into_iter();
+        Ok(items.filter_map(|i| Some(DeviceSyncHeldItem { kind: kind(i.kind)?, id: i.id, title: i.title, at: i.at })).collect())
     }
 
     /// The user's answer to the deletions held: done here too, or everything given to the other devices

@@ -307,6 +307,12 @@ export type DeviceSyncStatus = {
   paused: 'copied' | 'removed' | null;
 };
 
+/** One of the things `held` counts. `title`: empty for a note without a word; `at`: when a note was last written or a meeting started. */
+export type DeviceSyncHeldItem = { kind: 'note' | 'meeting' | 'project' | 'folder'; id: string; title: string; at: string | null };
+
+/** What was written here and that no other device was told of yet, by id (`device_sync_waiting`). `actions`: of meetings where nothing else was written. */
+export type DeviceSyncWaiting = { notes: number[]; meetings: string[]; actions: number[] };
+
 /** What links another device: good for 10 minutes, once. `qr`: the same as a QR code, one path on a grid of `size`, without its margin. */
 export type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
 

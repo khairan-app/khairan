@@ -872,6 +872,20 @@
       "via": null
     }
   ],
+  "DeviceSyncHeldItem": [
+    {
+      "at": "2026-03-02T09:00:00+01:00",
+      "id": "1",
+      "kind": "note",
+      "title": "Idée Hublot"
+    },
+    {
+      "at": null,
+      "id": "2",
+      "kind": "project",
+      "title": "Cygne"
+    }
+  ],
   "DeviceSyncService": [
     "icloud",
     "google_drive",
@@ -1035,6 +1049,24 @@
         "service": "icloud",
         "state": "error"
       }
+    }
+  ],
+  "DeviceSyncWaiting": [
+    {
+      "actions": [
+        3
+      ],
+      "meetings": [
+        "2026-12-01_0930_cygne"
+      ],
+      "notes": [
+        1
+      ]
+    },
+    {
+      "actions": [],
+      "meetings": [],
+      "notes": []
     }
   ],
   "DictationStatus": [
