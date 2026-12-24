@@ -170,12 +170,13 @@ impl Db {
         Ok(host.and_then(|(device, after)| Some((DeviceId::parse(&device)?, number(after)))))
     }
 
-    /// Whether something said before the numbering reached `upto` is to be said no more: it was deleted since, or made
-    /// confidential.
+    /// Whether something said before the numbering reached `upto` is to be said no more: it was deleted since, made
+    /// confidential, or taken out of an object that is still there.
     pub(crate) fn space_says_too_much(&self, upto: u64) -> Result<bool> {
         self.with(|c| {
             c.query_row(
-                "SELECT EXISTS (SELECT 1 FROM sync_objects WHERE seq > ?1 AND (state ->> '$.d' IS NOT NULL OR state ->> '$.w'))",
+                "SELECT EXISTS (SELECT 1 FROM sync_state WHERE taken_back > ?1) \
+                 OR EXISTS (SELECT 1 FROM sync_objects WHERE seq > ?1 AND (state ->> '$.d' IS NOT NULL OR state ->> '$.w'))",
                 [integer(upto)],
                 |r| r.get(0),
             )

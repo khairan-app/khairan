@@ -90,25 +90,36 @@ fn read_summary(t: &Connection, id: &str, rev: i64, s: &mut Snapshot) -> rusqlit
         .optional()?;
     let Some((markdown, generated, provider, model, correlated, edited, correlation_rev)) = report else { return Ok(String::new()) };
     let stale = correlation_rev.is_some_and(|r| r != rev);
-    let mut markdown = if stale { crate::report::remove_section(&markdown, crate::correlate::SECTION) } else { markdown };
-    if markdown.len() > MAX_SUMMARY_BYTES {
-        markdown.truncate(markdown.floor_char_boundary(MAX_SUMMARY_BYTES));
+    let refs = read_refs(t, id)?;
+    // As it was written, or as it is told once a note was withdrawn.
+    let say = |mut markdown: String, correlated: bool, refs: Vec<Value>| {
+        if markdown.len() > MAX_SUMMARY_BYTES {
+            markdown.truncate(markdown.floor_char_boundary(MAX_SUMMARY_BYTES));
+        }
+        if markdown.trim().is_empty() {
+            return Value::Null;
+        }
+        object([
+            ("markdown", Value::String(markdown)),
+            ("generated", instant(&generated)),
+            ("provider", line(provider.clone(), MAX_NAME)),
+            ("model", line(model.clone(), MAX_NAME)),
+            ("correlated", flag(correlated)),
+            ("edited", flag(edited)),
+            ("refs", if refs.is_empty() { Value::Null } else { Value::Array(refs) }),
+        ])
+    };
+    let value = if stale {
+        let left = crate::report::remove_section(&markdown, crate::correlate::SECTION);
+        s.is_left_of(SUMMARY, &say(markdown, correlated, refs));
+        say(left, false, Vec::new())
+    } else {
+        say(markdown, correlated, refs)
+    };
+    if !value.is_null() {
+        s.set_at(SUMMARY, value, &generated);
+        s.rank(SUMMARY, u16::from(edited));
     }
-    if markdown.trim().is_empty() {
-        return Ok(generated);
-    }
-    let refs = if stale { Vec::new() } else { read_refs(t, id)? };
-    let value = object([
-        ("markdown", Value::String(markdown)),
-        ("generated", instant(&generated)),
-        ("provider", line(provider, MAX_NAME)),
-        ("model", line(model, MAX_NAME)),
-        ("correlated", flag(correlated && !stale)),
-        ("edited", flag(edited)),
-        ("refs", if refs.is_empty() { Value::Null } else { Value::Array(refs) }),
-    ]);
-    s.set_at(SUMMARY, value, &generated);
-    s.rank(SUMMARY, u16::from(edited));
     Ok(generated)
 }
 
@@ -670,7 +681,7 @@ fn write_decision(
             }
             None => None,
         };
-        let replaced = Some(replaced).filter(|_| by.is_some());
+        let replaced = by.is_some().then_some(replaced);
         t.prepare_cached(
             // Replaced in a meeting confidential here, which the others are not told: it stays so here.
             "UPDATE decisions SET replaced_in=?2, replaced_by=?3, replaced_at=?4 WHERE id=?1 AND (?2 IS NOT NULL OR replaced_in IS NULL \

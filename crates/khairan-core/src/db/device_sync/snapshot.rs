@@ -19,6 +19,8 @@ pub(super) struct Snapshot {
     pub values: BTreeMap<String, Value>,
     /// The paths of what may not leave this device: never in `values`.
     pub apart: BTreeSet<String>,
+    /// The values that something else took some of away, as they were before ([`Reading::whole`]).
+    whole: BTreeMap<String, Digest>,
     /// It holds something the user would look for on another device: what never did is not shared.
     pub worth: bool,
     /// It is confidential.
@@ -56,6 +58,11 @@ impl Snapshot {
         self.set(path, value);
     }
 
+    /// The value at `path` was `whole`, before something else took some of it away.
+    pub(super) fn is_left_of(&mut self, path: impl Into<String>, whole: &Value) {
+        self.whole.insert(path.into(), Digest::of(whole));
+    }
+
     /// What `withheld` selects does not leave this device.
     pub(super) fn keep_apart(&mut self, withheld: impl Fn(&str) -> bool) {
         self.apart.extend(self.values.extract_if(.., |path, _| withheld(path)).map(|(path, _)| path));
@@ -69,7 +76,9 @@ impl Snapshot {
 
     /// The stamp of the value at `path`, given before the sync was turned on.
     pub(super) fn before(&self, path: &str) -> Stamp {
-        Stamp::before(self.instants.get(path).copied().unwrap_or(self.at), self.ranks.get(path).copied().unwrap_or(0))
+        let s = Stamp::before(self.instants.get(path).copied().unwrap_or(self.at), self.ranks.get(path).copied().unwrap_or(0));
+        // Another device may still have it whole.
+        if self.whole.contains_key(path) { s.follow() } else { s }
     }
 
     /// What tells whether something changed.
@@ -77,6 +86,7 @@ impl Snapshot {
         Reading {
             values: self.values.iter().map(|(path, v)| (path.clone(), Digest::of(v))).collect(),
             apart: self.apart.clone(),
+            whole: self.whole.clone(),
             locked: self.locked,
         }
     }
