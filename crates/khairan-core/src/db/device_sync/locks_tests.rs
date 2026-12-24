@@ -5,6 +5,7 @@ use crate::db::Db;
 use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
 use crate::device_sync::state::Kind;
+use crate::device_sync::wire::{Place, Want};
 
 fn folders(db: &Db) -> Vec<String> {
     column(db, "SELECT name FROM memo_folders ORDER BY name")
@@ -164,6 +165,38 @@ fn a_folder_held_back_by_a_lock_is_told_once_it_is_off() {
     assert_eq!((folders(&a), folders(&b)), (vec!["Ateliers 2026".to_string(), "Réunions".to_string()], folders(&a)));
 }
 
+/// A third device that has not heard of the lock still tells of the folders: their project is then known to be
+/// confidential, and is not here.
+#[test]
+fn a_folder_that_waits_for_a_confidential_project_is_told_to_nobody() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "Public");
+    let f = a.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+    a.create_memo_folder("Mars", Some(f), Some(p)).unwrap();
+    let page = a.engine.changes(b.id, None, PAGE_OBJECTS).unwrap();
+    let wants: Vec<Want> = b.engine.missing(&page).unwrap().into_iter().filter(|want| want.k == Kind::Folder).collect();
+    let told = a.engine.values(&wants, ANSWER_BYTES).unwrap();
+    assert_eq!(told.len(), 2);
+    lock_project(&a, p, true);
+    sync(&a, &b);
+    b.engine.apply(&told).unwrap();
+    b.engine.finish().unwrap();
+    assert_eq!((count(&b, "projects"), count(&b, "memo_folders"), count(&b, "sync_waits")), (0, 0, 2));
+
+    let said = |since: u64| {
+        let since = Place { epoch: b.sync_place().unwrap().epoch, next: since };
+        let page = b.engine.changes(a.id, Some(&since), PAGE_OBJECTS).unwrap();
+        page.objects.iter().filter(|o| o.k == Kind::Folder).count()
+    };
+    assert_eq!(said(0), 0);
+    // Once it is public, they are there, and told to whoever had read this device before.
+    let before = b.seq();
+    lock_project(&a, p, false);
+    sync(&a, &b);
+    assert_eq!(folders(&b), ["Ateliers", "Mars"]);
+    assert_eq!(said(before), 2);
+}
+
 #[test]
 fn a_text_held_back_by_the_lock_of_its_project_is_told_once_it_is_off() {
     let (a, b) = pair();
@@ -196,7 +229,7 @@ fn a_lock_put_while_another_device_reads_and_taken_off_at_once_loses_nothing() {
     let given = a.engine.values(&wants, ANSWER_BYTES).unwrap();
     assert!(given.iter().all(|o| !o.f.contains_key("body")));
     b.engine.apply(&given).unwrap();
-    b.engine.set_read(a.id, &crate::device_sync::wire::Place { epoch: page.epoch, next: page.next }).unwrap();
+    b.engine.set_read(a.id, &Place { epoch: page.epoch, next: page.next }).unwrap();
     run(&a, "UPDATE memos SET confidential=0 WHERE id=?1", &[&n]);
     sync(&a, &b);
     assert_eq!(titles(&b), ["Budget"]);

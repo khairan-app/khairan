@@ -6,7 +6,7 @@
 //! made confidential a moment before.
 
 use super::objects::{self, Counters, Known, integer};
-use super::{OFF, capture, snapshot};
+use super::{OFF, capture, folders, snapshot};
 use crate::db::Db;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{Kind, SECRET, TRASHED};
@@ -118,9 +118,9 @@ fn holds_back(t: &Connection, counters: &mut Counters, known: &mut Known) -> Res
     let locked = match known.here_as() {
         Some(id) => snapshot::is_locked(t, known.kind, id)?,
         // Not here: what the others say of it.
-        None => known.state.f.get(SECRET).is_some_and(|f| !f.h.is_none()),
+        None => known.state.is_secret() || folders::waits_for_something_locked(t, known)?,
     };
-    if locked && known.here && !known.state.w {
+    if locked && (known.here || known.kind == Kind::Folder) && !known.state.w {
         known.state.keep_back(|s| counters.is_untold(s));
         known.state.w = true;
         known.save(t, counters, false)?;
