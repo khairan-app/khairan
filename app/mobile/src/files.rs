@@ -28,6 +28,11 @@ fn file_id(request: &Request<Vec<u8>>) -> Option<i64> {
     if ok { id.parse().ok() } else { None }
 }
 
+/// The app's own page: `tauri://localhost` on iPhone, `http(s)://tauri.localhost` on Android.
+fn own_origin(origin: &[u8]) -> bool {
+    matches!(origin, b"tauri://localhost" | b"http://tauri.localhost" | b"https://tauri.localhost")
+}
+
 /// Handles a request off the main thread: reading the database and the file may wait.
 pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
     let Some(core) = ctx.app_handle().try_state::<Started>().and_then(|s| s.0.as_ref().ok().cloned()) else {
@@ -39,6 +44,8 @@ pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>
             responder.respond(empty(StatusCode::NOT_FOUND));
             return;
         };
+        // The page reads an image it shares or shrinks for a list: its own origin only.
+        let origin = request.headers().get("origin").filter(|o| own_origin(o.as_bytes())).cloned();
         let response = match core.memo_file_served(id).and_then(|f| f.map(|f| f.read().map(|body| (f, body))).transpose()) {
             Ok(Some((file, body))) => {
                 let mut b = Response::builder().status(StatusCode::OK);
@@ -47,6 +54,9 @@ pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>
                     if name != "content-length" {
                         b = b.header(name, value);
                     }
+                }
+                if let Some(origin) = origin {
+                    b = b.header("access-control-allow-origin", origin);
                 }
                 b.body(body).unwrap_or_default()
             }
@@ -63,6 +73,14 @@ pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_apps_page_reads_a_file() {
+        assert!(own_origin(b"tauri://localhost") && own_origin(b"http://tauri.localhost"));
+        for other in ["null", "https://example.com", "http://tauri.localhost.example.com", "stenofile://localhost"] {
+            assert!(!own_origin(other.as_bytes()), "{other}");
+        }
+    }
 
     #[test]
     fn only_an_attachment_id_is_read_from_the_address() {
