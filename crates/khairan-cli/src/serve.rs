@@ -206,6 +206,8 @@ async fn invoke(State(core): State<Core>, Path(cmd): Path<String>, body: Result<
                 // A note changed since the revision the change was made on: the request is valid,
                 // the note's state refuses it.
                 ApiError::MemoConflict(_) => StatusCode::CONFLICT,
+                // The folder is the online space of devices this computer is not linked to: it is to join them.
+                ApiError::SpaceOfOthers(_) => StatusCode::CONFLICT,
             };
             // The code, for the failures the interface tells apart (never their text).
             let body = match err.code() {

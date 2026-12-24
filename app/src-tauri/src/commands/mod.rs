@@ -46,7 +46,7 @@ fn er(err: anyhow::Error) -> String {
 
 /// Error of a command whose failures the interface tells apart: the message, as [`e`] gives it,
 /// and a stable code (`khairan_core::api::ApiError::code`), never the text. Serialized
-/// `{ "message": "…", "code": "password_required" | "memo_conflict" | null }`.
+/// `{ "message": "…", "code": "password_required" | "memo_conflict" | "space_of_others" | null }`.
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct CodedError {
     message: String,
@@ -59,13 +59,15 @@ impl From<String> for CodedError {
     }
 }
 
-/// [`er`], with the code of a protected `.steno` file read without its password, or of a note
-/// changed since the revision a change was made on.
+/// [`er`], with the code of a protected `.steno` file read without its password, of a note changed
+/// since the revision a change was made on, or of the online space of other devices.
 fn coded(err: anyhow::Error) -> CodedError {
     let code = if khairan_core::share::PasswordRequired::find(&err) {
         Some(khairan_core::share::PasswordRequired::CODE)
     } else if khairan_core::core::MemoConflict::find(&err) {
         Some(khairan_core::core::MemoConflict::CODE)
+    } else if khairan_core::core::SpaceOfOthers::find(&err) {
+        Some(khairan_core::core::SpaceOfOthers::CODE)
     } else {
         None
     };

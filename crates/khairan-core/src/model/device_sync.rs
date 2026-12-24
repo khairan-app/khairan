@@ -1,6 +1,6 @@
 //! The sync between the user's own devices, as the settings page shows it (`docs/contracts.md` §5).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The whole state.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -8,6 +8,8 @@ pub struct DeviceSyncStatus {
     /// This computer, as the others show it.
     pub name: String,
     pub direct: DeviceSyncDirect,
+    /// The folder the encrypted files go through, when the user picked one.
+    pub space: Option<DeviceSyncSpace>,
     /// The other devices of the group.
     pub devices: Vec<DeviceSyncDevice>,
     /// The first exchange after a link, under way.
@@ -46,6 +48,48 @@ pub enum DeviceSyncAddressKind {
     Tailscale,
 }
 
+/// The online space: a folder that a drive keeps on each computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceSyncSpace {
+    pub service: DeviceSyncService,
+    /// As the user picked it.
+    pub dir: String,
+    pub state: DeviceSyncSpaceState,
+    /// When it was last read to the end, and what was new here written (RFC 3339).
+    pub last_at: Option<String>,
+    /// What keeps it from being used, in the interface's language.
+    pub error: Option<String>,
+}
+
+/// Whose folder an online space is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceSyncService {
+    Icloud,
+    GoogleDrive,
+    Onedrive,
+    Dropbox,
+    Nextcloud,
+    /// Any other folder.
+    Folder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceSyncSpaceState {
+    Active,
+    /// The folder is not there for now.
+    Missing,
+    Error,
+}
+
+/// A folder the user may pick for the online space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceSyncSpaceChoice {
+    pub service: DeviceSyncService,
+    pub dir: String,
+}
+
 /// A device linked to this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DeviceSyncDevice {
@@ -54,7 +98,7 @@ pub struct DeviceSyncDevice {
     #[serde(rename = "type")]
     pub kind: DeviceSyncDeviceKind,
     pub state: DeviceSyncDeviceState,
-    /// The way of its last exchange: `wifi` or `tailscale`.
+    /// The way the two are in step by, else that of its last exchange: `wifi`, `tailscale` or `space`.
     pub via: Option<String>,
     /// Its last complete exchange (RFC 3339).
     pub last_at: Option<String>,

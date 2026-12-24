@@ -3,6 +3,7 @@
 //! what nothing tells.
 
 use super::Service;
+use super::passes::Pass;
 use crate::core::Inner;
 use crate::events::CoreEvent;
 use std::sync::Arc;
@@ -119,7 +120,7 @@ impl Service {
     fn stop(&self, inner: &Arc<Inner>) {
         let _acting = self.act();
         if inner.owns_heartbeat.load(Ordering::SeqCst) && self.is_open() {
-            self.farewell(inner, self.rhythm.last_word);
+            self.farewell(inner, self.rhythm.last_word, Pass::LastWord);
         }
         self.close();
     }

@@ -7,3 +7,4 @@
 "NSAudioCaptureUsageDescription" = "Khairan transcribes the sound of your meetings (the other participants), entirely on this Mac.";
 "NSAppleEventsUsageDescription" = "Khairan reads the title of the current meeting in your call app.";
 "NSLocalNetworkUsageDescription" = "Khairan exchanges your notes and meetings with your other devices, directly on your network, if you turn the sync on.";
+"NSFileProviderDomainUsageDescription" = "Khairan only reads and writes in the folder you choose in your online drive, to sync your notes and meetings.";

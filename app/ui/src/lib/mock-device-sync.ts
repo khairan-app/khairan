@@ -1,8 +1,8 @@
 // The fake backend's sync between the user's own devices (`mock.ts` answers its commands from here):
-// everything off at first, then a group that can be made by a code, used and left. Every name and address
-// is made up. A page opens on a given state with `?deviceSync=<scene>`, a test sets any other
+// everything off at first, then a group that can be made by a code, used and left. Every name, address
+// and folder is made up. A page opens on a given state with `?deviceSync=<scene>`, a test sets any other
 // with `mockApi.setDeviceSync`. Kept out of `mock.ts`, which is long enough.
-import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncStatus } from './types';
+import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
 
 const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -18,12 +18,20 @@ const ADDRESSES: DeviceSyncAddress[] = [
   { kind: 'wifi', value: '192.168.1.24' },
   { kind: 'tailscale', value: '100.101.102.103' },
 ];
+const SPACES: DeviceSyncSpaceChoice[] = [
+  { service: 'icloud', dir: '/home/demo/iCloud Drive' },
+  { service: 'google_drive', dir: '/home/demo/Google Drive' },
+  { service: 'dropbox', dir: '/home/demo/Dropbox' },
+];
+/** The user's other computers use it already: this one is let in with the code of one of them. */
+const TAKEN = SPACES[2].dir;
 /** Notes and meetings of the first exchange. */
 const FIRST = 1200;
 
 const off = (): DeviceSyncStatus => ({
   name: 'MacBook de Camille',
   direct: { on: false, port: null, addresses: [], error: null },
+  space: null,
   devices: [],
   progress: null,
   held: null,
@@ -34,6 +42,11 @@ const DIRECT = { on: true, port: 47810, addresses: ADDRESSES, error: null };
 const phone = (): DeviceSyncDevice => ({ id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'up_to_date', via: 'wifi', last_at: ago(HOUR / 60), error: null });
 const office = (): DeviceSyncDevice => ({ id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'unreachable', via: 'tailscale', last_at: yesterday(), error: null });
 
+/** The online space in the folder `dir`. */
+const spaceIn = (dir: string, last_at: string | null = null): NonNullable<DeviceSyncStatus['space']> => ({
+  service: SPACES.find((c) => c.dir === dir)?.service ?? 'folder', dir, state: 'active', last_at, error: null,
+});
+
 const linked = (): DeviceSyncStatus => ({ ...off(), direct: DIRECT, devices: [phone(), office()] });
 const SCENES: Record<string, () => DeviceSyncStatus> = {
   /** On, with nothing linked yet. */
@@ -41,6 +54,12 @@ const SCENES: Record<string, () => DeviceSyncStatus> = {
   linked,
   /** The first exchange, stopped at 340 out of 1,200. */
   first: () => ({ ...off(), direct: DIRECT, devices: [{ ...office(), state: 'syncing', via: 'wifi', last_at: null }], progress: { done: 340, total: FIRST } }),
+  /** Through the online space alone. */
+  space: () => ({
+    ...off(),
+    space: spaceIn(SPACES[0].dir, ago(HOUR / 12)),
+    devices: [{ ...office(), state: 'up_to_date', via: 'space', last_at: ago(HOUR / 12) }],
+  }),
   held: () => ({ ...linked(), held: { notes: 25, meetings: 3, projects: 1, folders: 4 } }),
   copied: () => ({ ...off(), paused: 'copied' }),
   removed: () => ({ ...off(), paused: 'removed' }),
@@ -75,15 +94,22 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
     return structuredClone(status);
   };
   const devices = (f: (d: DeviceSyncDevice) => Partial<DeviceSyncDevice>) => status.devices.map((d) => ({ ...d, ...f(d) }));
-  const reached = (d: DeviceSyncDevice, direct: boolean): Partial<DeviceSyncDevice> =>
-    direct ? { state: 'up_to_date', via: 'wifi' } : { state: d.last_at ? 'unreachable' : 'never' };
+  /** A device is reached directly when that is on, else through the online space, else not at all. */
+  const reached = (d: DeviceSyncDevice, direct: boolean, space: boolean): Partial<DeviceSyncDevice> =>
+    direct ? { state: 'up_to_date', via: 'wifi' } : space ? { state: 'up_to_date', via: 'space' } : { state: d.last_at ? 'unreachable' : 'never' };
 
   function playFirst(done: number) {
     playing = setTimeout(() => {
       if (done < FIRST) {
         change({ progress: { done, total: FIRST } });
         playFirst(done + 172);
-      } else change({ progress: null, devices: devices(() => ({ state: 'up_to_date', via: 'wifi', last_at: ago(0) })) });
+      } else {
+        change({
+          progress: null,
+          devices: devices((d) => ({ state: 'up_to_date', via: d.via, last_at: ago(0) })),
+          space: status.space && { ...status.space, last_at: ago(0) },
+        });
+      }
     }, 250);
   }
 
@@ -92,26 +118,34 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
     setDirect(on: boolean) {
       clearTimeout(playing);
       const direct = on ? DIRECT : off().direct;
-      return change({ direct, progress: null, code: null, devices: devices((d) => reached(d, on)) });
+      return change({ direct, progress: null, code: null, devices: devices((d) => reached(d, on, !!status.space)) });
     },
     newCode(ways: { wifi: boolean; tailscale: boolean }): DeviceSyncCode {
-      if (!status.direct.on) throw 'Activez d’abord « En direct entre vos appareils ».';
-      if (!ways.wifi && !ways.tailscale) throw 'Choisissez au moins une adresse.';
+      const given = status.direct.on ? [ways.wifi && 'wifi', ways.tailscale && 'tailscale'].filter(Boolean) : [];
+      if (!status.direct.on && !status.space) throw 'Activez d’abord « En direct entre vos appareils », ou choisissez votre espace en ligne.';
+      if (!given.length && !status.space) throw 'Choisissez au moins une adresse.';
       codes++;
-      const carried = [ways.wifi && 'wifi', ways.tailscale && 'tailscale'].filter(Boolean).join('-');
+      // With an online space, the other computer can also be let in there.
+      const carried = [...given, status.space && 'espace'].filter(Boolean).join('-');
       change({ code: { state: 'shown' } });
       return { code: `khairan://link#exemple-${codes}-${carried}`, qr: drawnQr(codes), expires_at: ago(-HOUR / 6) };
     },
     cancelCode() {
       if (status.code) change({ code: null });
     },
-    /** `khairan://link#expire…`: a code that is over. Any other one of that shape links « Ordinateur du bureau ». */
-    join(code: string) {
+    /**
+     * `khairan://link#expire…`: a code that is over; `khairan://link#espace…`: one that only goes through the online space
+     * `dir`. Any other one of that shape links « Ordinateur du bureau » directly.
+     */
+    join(code: string, dir: string | null) {
       if (!/^khairan:\/\/link#\S+$/.test(code)) throw 'Ce n’est pas un code de Khairan. Copiez-le à nouveau sur l’autre ordinateur.';
       if (code.startsWith('khairan://link#expire')) throw 'Ce code n’est plus valable. Faites-en un nouveau sur l’autre ordinateur.';
+      const direct = !code.startsWith('khairan://link#espace');
+      if (!direct && dir === null) throw 'Ce code passe par l’espace en ligne de l’autre ordinateur. Choisissez d’abord le même dossier ici.';
       clearTimeout(playing);
-      const first: DeviceSyncDevice = { ...office(), state: 'syncing', via: 'wifi', last_at: null };
-      const answer = change({ direct: DIRECT, paused: null, held: null, code: null, progress: { done: 0, total: FIRST }, devices: [first] });
+      const first: DeviceSyncDevice = { ...office(), state: 'syncing', via: direct ? 'wifi' : 'space', last_at: null };
+      const ways = { direct: direct ? DIRECT : status.direct, space: dir === null ? null : spaceIn(dir) };
+      const answer = change({ ...ways, paused: null, held: null, code: null, progress: { done: 0, total: FIRST }, devices: [first] });
       playFirst(172);
       return answer;
     },
@@ -119,11 +153,21 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
       if (!status.devices.some((d) => d.id === id)) throw 'Appareil introuvable.';
       return change({ devices: status.devices.filter((d) => d.id !== id) });
     },
+    spaces: () => structuredClone(SPACES),
+    setSpace(dir: string | null) {
+      if (dir === TAKEN && status.space?.dir !== dir)
+        throw { message: 'Ce dossier sert déjà à la synchronisation d’autres ordinateurs. Reliez plutôt cet ordinateur à l’un d’eux.', code: 'space_of_others' };
+      const space = dir === null ? null : spaceIn(dir);
+      return change({ space, code: null, devices: devices((d) => (d.state === 'unreachable' || d.via === 'space' ? reached(d, false, !!space) : {})) });
+    },
     now() {
-      if (!status.devices.length) throw 'Aucun appareil relié.';
+      if (!status.space && !(status.direct.on && status.devices.length)) throw 'Aucun appareil relié.';
       change({ devices: devices((d) => (d.state === 'up_to_date' ? { state: 'syncing' } : {})) });
       playing = setTimeout(() => {
-        change({ devices: devices((d) => (d.state === 'syncing' ? { state: 'up_to_date', last_at: ago(0) } : {})) });
+        change({
+          devices: devices((d) => (d.state === 'syncing' ? { state: 'up_to_date', last_at: ago(0) } : {})),
+          space: status.space && { ...status.space, last_at: ago(0) },
+        });
       }, 600);
     },
     answerDeletions(remove: unknown) {
