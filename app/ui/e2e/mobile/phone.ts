@@ -7,7 +7,7 @@ export type Mock = {
 };
 export type Os = 'ios' | 'android';
 
-export type Phone = { os?: Os; scale?: number; lang?: 'en'; at?: string; dark?: boolean; empty?: boolean };
+export type Phone = { os?: Os; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean };
 
 export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   const os = o.os ?? 'ios';

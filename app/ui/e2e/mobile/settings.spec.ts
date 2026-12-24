@@ -37,3 +37,15 @@ test('what a phone does not do yet says so', async ({ page }) => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
 });
+
+test('the language of the phone, changed while the app is open, is followed at once', async ({ page }) => {
+  await openPhone(page, { lang: 'auto' });
+  // The settings just saved are applied: what follows can only come from the event.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('steno.language'))).toBe('auto');
+  await expect(page.getByRole('navigation')).toContainText('Réunions');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'languages', { value: ['en-GB'], configurable: true });
+    window.dispatchEvent(new Event('languagechange'));
+  });
+  await expect(page.getByRole('navigation')).toContainText('Meetings');
+});

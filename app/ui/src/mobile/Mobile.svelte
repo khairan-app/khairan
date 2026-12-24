@@ -50,10 +50,14 @@
     if (isAndroid) void onSystemBack(back);
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
     document.addEventListener('visibilitychange', shown);
+    // Android keeps the page when the language of the phone changes (`configChanges`).
+    const relearn = () => void read();
+    window.addEventListener('languagechange', relearn);
     const offs = [onEvent('steno://settings', () => void read())];
     return () => {
       for (const off of offs) off();
       document.removeEventListener('visibilitychange', shown);
+      window.removeEventListener('languagechange', relearn);
     };
   });
   // The words the core and the system's own sheets use.
