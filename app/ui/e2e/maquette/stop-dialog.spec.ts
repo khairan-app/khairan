@@ -31,3 +31,19 @@ for (const lang of [
     }
   });
 }
+
+test('the question about the next meetings does not move the buttons once the agents are detected (#1292)', async ({ page }) => {
+  await page.goto('/#/live');
+  const main = page.locator('main.content');
+  await main.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await page.evaluate(() => (window as unknown as { __stenoMock: { slow(cmd: string, ms: number): void } }).__stenoMock.slow('detect_agents', 2000));
+  await main.getByRole('button', { name: 'Arrêter l’écoute' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Réunion terminée' });
+  await expect(dialog.getByRole('group', { name: 'Pour les prochaines réunions' })).toBeVisible({ timeout: 1500 });
+  await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+  const write = dialog.getByRole('button', { name: 'Rédiger maintenant', exact: true });
+  const before = (await write.boundingBox())!.y;
+  // « Ne plus proposer » stays away until the detection is over, and after it: the question holds.
+  await page.waitForTimeout(2500);
+  expect((await write.boundingBox())!.y).toBe(before);
+});

@@ -292,7 +292,7 @@ fn fail_panicked_job(inner: &Inner, job: &Job) -> Result<()> {
         && let Some(mid) = job.meeting_id.as_deref()
         && inner.db.meeting_exists(mid)?
     {
-        queue_report(inner, mid)?;
+        queue_report(inner, mid, job)?;
     }
     if recorded {
         notify_failure(inner, job, PANIC_ERROR);
@@ -349,7 +349,7 @@ fn settle_recovered(inner: &Inner, recovered: Result<RecoveredJobs>, abandoned: 
         {
             match inner.db.meeting_exists(mid) {
                 Ok(true) => {
-                    if let Err(e) = queue_report(inner, mid) {
+                    if let Err(e) = queue_report(inner, mid, &job) {
                         tracing::error!(job = job.id, "summary of meeting {mid} not queued: {e:#}");
                     }
                 }
@@ -1182,18 +1182,27 @@ async fn run_diarize(inner: &Inner, job: &Job) -> Result<()> {
         tracing::warn!("diarisation impossible ({e:#}) : on garde « Eux »");
     }
     // Le compte rendu suit toujours, diarisation réussie ou non.
-    queue_report(inner, &mid)
+    queue_report(inner, &mid, job)
+}
+
+/// Key of a diarization's payload: the window after the stop left this meeting's summary on
+/// request, whatever `report.auto_summary` says once it is over (#1292).
+pub(crate) const ON_REQUEST: &str = "on_request";
+
+/// Whether this job leaves its meeting's summary on request (`ON_REQUEST`).
+pub(crate) fn left_on_request(job: &Job) -> bool {
+    job.payload.get(ON_REQUEST).and_then(serde_json::Value::as_bool).unwrap_or(false)
 }
 
 /// After a diarization: queues the automatic summary unless one is already pending or running. It
 /// starts after the delay left to add context and documents, which "Write now" skips. Without
 /// automatic writing the meeting is done instead (a summary asked meanwhile is queued as the
 /// diarization job ends).
-fn queue_report(inner: &Inner, mid: &str) -> Result<()> {
+fn queue_report(inner: &Inner, mid: &str, job: &Job) -> Result<()> {
     if inner.db.has_job(JobKind::Report, mid, &["pending", "running"])? {
         return Ok(());
     }
-    if !inner.settings().report.auto_summary {
+    if !inner.settings().report.auto_summary || left_on_request(job) {
         if inner.db.settle_without_summary(mid)? {
             inner.emit(CoreEvent::MeetingsChanged);
         }
@@ -1476,6 +1485,22 @@ mod tests {
         let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
         insert_meeting(&core, "m1", "ended", false);
         core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({})).unwrap();
+        diarize(&core).await;
+        assert!(!core.db().has_job(JobKind::Report, "m1", &["pending", "running", "done"]).unwrap());
+        assert_eq!(meeting_status(&core, "m1"), "done");
+    }
+
+    /// The window after the stop left this summary on request (`on_request`, #1292): automatic
+    /// writing chosen there is for the next meetings, even while this one is still diarized.
+    #[tokio::test]
+    async fn summary_left_on_request_stays_so_when_writing_turns_automatic() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        insert_meeting(&core, "m1", "ended", false);
+        core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({ "on_request": true })).unwrap();
+        let mut s = core.settings();
+        (s.report.auto_summary, s.report.context_delay_s) = (true, 600);
+        core.save_settings(s).unwrap();
+        assert_eq!(core.meeting_context("m1").unwrap().report_at, None, "no countdown");
         diarize(&core).await;
         assert!(!core.db().has_job(JobKind::Report, "m1", &["pending", "running", "done"]).unwrap());
         assert_eq!(meeting_status(&core, "m1"), "done");

@@ -1035,6 +1035,7 @@ export function createMockBackend(): Backend {
       open_actions: s.actions.filter((a) => a.status === 'open').length,
       segment_count: s.segments.length,
       snippet,
+      ...(s.meeting.status === 'done' && !report ? { summary_missing: true } : {}),
       ...(s.tags?.length ? { tags: sortTags(s.tags) } : {}),
     };
   }

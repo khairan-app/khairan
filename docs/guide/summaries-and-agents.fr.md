@@ -17,9 +17,10 @@ répond aussi à vos questions à la voix en cherchant dans votre code, Jira, Co
   nouveau les remplace.
 - **Contexte et documents** : texte libre et documents joints (PDF, Excel, CSV, Word, Markdown… ;
   pas de PDF chiffré) pour orienter le compte rendu ; une section « ⚠️ Changements importants »
-  signale ce qui contredit le contexte. Le compte rendu est rédigé quand vous le demandez. Réglages
-  → Comptes rendus permet de le faire rédiger seul, tout de suite ou après un délai qui laisse le
-  temps de les ajouter.
+  signale ce qui contredit le contexte. Le compte rendu est rédigé quand vous le demandez. Il peut
+  aussi être rédigé seul, tout de suite ou après un délai qui laisse le temps de les ajouter :
+  choisissez « Toujours rédiger le compte rendu » dans la fenêtre après un arrêt, ou un délai dans
+  Réglages → Comptes rendus (« Me demander à chaque fois » revient en arrière).
 - **Formats de sortie** : standard, daily, point client, atelier, arbitrage, mail de synthèse,
   message Slack/Teams, et vos propres formats enregistrés sur l'ordinateur, écrits à la main ou
   déduits d'un compte rendu que vous aimez. Une réunion récurrente reprend le format choisi la

@@ -599,7 +599,7 @@ export function defaultSettings(): Settings {
     },
     profile: { name: 'Camille', role: 'Développeuse back-end', team: 'CYGNE', jira_key_pattern: '[A-Z][A-Z0-9]+-\\d+', theme: 'auto', color_theme: 'steno', app_icon: 'theme', language: 'fr', launch_at_login: true, slash_search: true },
     updates: { check: true, auto_install: false },
-    report: { default_template: 'standard', ask_context_on_stop: true, auto_summary: false, context_delay_s: 60, templates: [{ id: 'perso-note-comex', name: 'Note COMEX', instructions: 'Trois puces au plus, ton exécutif, chiffres en gras.' }] },
+    report: { default_template: 'standard', ask_context_on_stop: true, auto_summary: false, context_delay_s: 60, summary_choice_made: false, templates: [{ id: 'perso-note-comex', name: 'Note COMEX', instructions: 'Trois puces au plus, ton exécutif, chiffres en gras.' }] },
   };
 }
 

@@ -1437,6 +1437,20 @@ fn upgrade_is_stored_once() {
     assert_eq!(empty.get_setting("report").unwrap(), None);
 }
 
+/// Whether the user answered « Pour les prochaines réunions » (#1292): not answered in settings
+/// saved before the question, and a team file neither answers it nor forgets the answer.
+#[test]
+fn summary_choice_belongs_to_the_user() {
+    assert!(!report_of(r#"{"auto_summary":false,"context_delay_s":60}"#).summary_choice_made);
+    assert!(report_of(r#"{"auto_summary":false,"summary_choice_made":true}"#).summary_choice_made);
+
+    let mut mine = Settings::default();
+    mine.report.summary_choice_made = true;
+    let merged = mine.merge_team_toml("[report]\nauto_summary = true\nsummary_choice_made = false\n").unwrap();
+    assert!(merged.report.auto_summary && merged.report.summary_choice_made);
+    assert!(!Settings::default().merge_team_toml("[report]\nsummary_choice_made = true\n").unwrap().report.summary_choice_made);
+}
+
 /// A team file from before `auto_summary`: its 60 s was the default of the time and changes
 /// nothing; another delay is the team's choice of automatic writing.
 #[test]

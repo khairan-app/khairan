@@ -209,6 +209,9 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   way (queued, or asked during the diarization) is kept when the meeting is made confidential, and
   written by the local AI. Everything that follows a summary (correlation, automatic export,
   project status, proposed speaker names) happens only once one is written.
+  A `diarize` job with `on_request: true` in its payload queues none, whatever the setting then
+  says: the window after that stop offered the summary with writing on request, so automatic
+  writing chosen there is for the next meetings.
 - **Window after a stop** (`report.ask_context_on_stop`, §4): when the user stops listening
   (`stop_meeting` from any window, the shortcut, the voice command), never on a shutdown, a quit
   or the recovery of a crash, and never for a confidential meeting, the core keeps the meeting's
@@ -1104,6 +1107,7 @@ Structure (default values):
               "ask_context_on_stop": true,       // after a stop by the user: window with context, documents, format
               "auto_summary": false,             // write the summary on its own after the meeting
               "context_delay_s": 60,             // with auto_summary: delay before writing (0 = immediate)
+              "summary_choice_made": false,      // the user said how summaries are written: the window after a stop asks no more
               "templates": [ { "id": "perso-note-comex", "name": "Note COMEX", "instructions": "…" } ] },
   "updates": { "check": true,           // check for new versions (at start, then every 6 h)
                "auto_install": false }  // install automatically outside meetings (manual restart)
@@ -1139,6 +1143,10 @@ Structure (default values):
   (§1). Settings saved before it existed are upgraded once, when the core opens the database:
   with `context_delay_s` at the former default (60, or absent), `auto_summary = false` and
   `ask_context_on_stop = true`; with any other delay, `auto_summary = true` and the rest is kept.
+- `report.summary_choice_made` (default `false`): until it is `true`, the window after a stop asks
+  whether summaries are written automatically (not while `auto_summary` is on, nor when the
+  summary's agent is not installed). The window and Settings → Summaries set it. It is the user's
+  own: left out of team files.
 - `voice.feedback`: `none | system | headset`. `voice.feedback_device`: UID of the output where
   the cue plays (`null` = default output; `headset` with no device chosen = the default output if
   it is a headset, otherwise nothing).
@@ -1254,7 +1262,7 @@ Structure (default values):
   `audio.input_device_name`, `audio.shortcuts`, `audio.island`, `voice.feedback_device`,
   `privacy.auto_export_dir`, `privacy.auto_export_vault`, `privacy.auto_export_wikilinks`,
   `privacy.confidential_local_summary`, `privacy.keep_meeting_audio`, `agent.custom_command`,
-  `agent.quota_backup` and `agent.local_model` (`PERSONAL_FIELDS` in
+  `report.summary_choice_made`, `agent.quota_backup` and `agent.local_model` (`PERSONAL_FIELDS` in
   `settings/team.rs`). Every other field is exported, `profile.team`, `profile.jira_key_pattern`,
   `profile.language` and `privacy.consent_message` included: a team shares its interface language
   and the wording of its consent message (write it without a personal name).
@@ -1395,6 +1403,7 @@ type Meeting = { id: string; title: string | null; title_source: string | null;
   project_id: number | null /* project of the meeting (at most one) */ };
 type MeetingSummary = Meeting & { correlated: boolean; open_actions: number;
   segment_count: number; snippet: string | null;
+  summary_missing?: boolean /* `done`, without a summary, none queued, running or waiting for the diarization, and none that failed (#1292); absent otherwise */;
   tags?: string[] /* the user's tags (#1034), in reading order (case, accents and punctuation aside); absent when none */ };
 // A tag used on meetings and on notes, with how many meetings and how many notes have it (`list_tags`).
 type TagCount = { tag: string; meetings: number; memos: number };

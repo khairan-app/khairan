@@ -1539,6 +1539,7 @@ fn samples() -> Value {
         open_actions: 1,
         segment_count: 2,
         snippet: full.then(|| "vendredi".into()),
+        summary_missing: full,
         tags: if full { vec!["à relire".into(), "recrutement".into()] } else { Vec::new() },
     };
     // One hit per kind, each with the fields its kind gives (`model::SearchHit`), and a bare one.

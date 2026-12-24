@@ -26,6 +26,8 @@ export type MeetingSummary = Meeting & {
   open_actions: number;
   segment_count: number;
   snippet: string | null;
+  /** Ended, without a summary, none on its way and none that failed (#1292); absent otherwise. */
+  summary_missing?: boolean;
   /** The user's tags (#1034), in reading order; absent when none. */
   tags?: string[];
 };
@@ -1126,7 +1128,7 @@ export type Settings = {
 };
 
 export type CustomTemplate = { id: string; name: string; instructions: string };
-export type ReportSettings = { default_template: string; ask_context_on_stop: boolean; auto_summary: boolean; context_delay_s: number; templates: CustomTemplate[] };
+export type ReportSettings = { default_template: string; ask_context_on_stop: boolean; auto_summary: boolean; context_delay_s: number; summary_choice_made: boolean; templates: CustomTemplate[] };
 
 /** Format de compte rendu : intégré (`builtin`) ou perso. */
 export type ReportTemplate = { id: string; name: string; description: string; instructions: string; builtin: boolean };
