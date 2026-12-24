@@ -43,6 +43,9 @@ pub(crate) struct Applied {
     pub devices: bool,
     /// Contents (their SHA-256) an attachment no longer names.
     pub released: Vec<String>,
+    /// Something was given here meanwhile, that no other device says: what was written here in an object
+    /// that came, the user's answer about the deletions…
+    pub gave: bool,
 }
 
 impl Applied {
@@ -57,12 +60,13 @@ impl Applied {
         self.folders |= later.folders;
         self.devices |= later.devices;
         self.released.extend(later.released);
+        self.gave |= later.gave;
         self
     }
 
     /// Nothing the interface shows changed.
     pub(crate) fn is_empty(&self) -> bool {
-        let Applied { withdrawn, notes, notes_gone, projects, folders, devices, released } = self;
+        let Applied { withdrawn, notes, notes_gone, projects, folders, devices, released, gave: _ } = self;
         withdrawn.is_empty() && notes.is_empty() && notes_gone.is_empty() && released.is_empty() && !(*projects || *folders || *devices)
     }
 }
@@ -240,6 +244,7 @@ impl Db {
                 let mut w = Work { t, counters, lang, out: Applied::default(), content: None, all_read: false, again, failed: 0 };
                 let r = f(&mut w)?;
                 w.wake(until)?;
+                w.out.gave = w.counters.gave;
                 Ok((r, w.out, w.failed, w.again))
             })?
             .context(super::OFF)?;
@@ -346,7 +351,9 @@ impl Work<'_> {
     /// Takes the row `id` into what is known of the object.
     fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
         if let Some(now) = capture::written_here(self.t, met.known.kind, id, &met.known.uid)? {
-            met.news |= take_in(self.counters, &mut met.known, id, &now, since);
+            let taken = take_in(self.counters, &mut met.known, id, &now, since);
+            self.counters.gave |= taken;
+            met.news |= taken;
         }
         Ok(())
     }
@@ -579,6 +586,7 @@ impl Work<'_> {
         let other = known.state.settle(&now, |path| values.get(path).cloned());
         // Public again by another device: what little was given under the lock is told.
         let mut news = known.state.opened(now.locked);
+        self.counters.gave |= news;
         if other {
             let mut stamp = None;
             let counters = &mut *self.counters;
