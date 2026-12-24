@@ -1509,7 +1509,7 @@ type DeviceSyncCodeState = { state: "shown" | "over" } | { state: "used"; device
 type DeviceSyncStatus = { name: string;
   direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
   devices: DeviceSyncDevice[]; progress: { done: number; total: number } | null;
-  held: { notes: number; meetings: number } | null; code: DeviceSyncCodeState | null;
+  held: { notes: number; meetings: number; projects: number; folders: number } | null; code: DeviceSyncCodeState | null;
   paused: "copied" | "removed" | null };
 // What links another device. `code`: the text to paste there (`khairan://link#…`); `qr`: the same as a QR code, the SVG
 // path of its dark squares, one unit each, on a grid of `size` by `size`, without the margin of 4 squares a reader needs

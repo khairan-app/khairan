@@ -335,23 +335,30 @@ fn a_copy_of_the_data_is_paused_until_it_is_linked() {
 #[test]
 fn many_deletions_wait_for_the_user() {
     let (a, b) = Computer::linked();
+    let p = a.core.create_project("Verger").unwrap().project.id;
+    a.core.create_memo_folder("Pommes", None, Some(p)).unwrap();
     for n in 0..25 {
         a.writes(&format!("Récolte {n:02}"));
     }
-    until("they came", || b.titles().len() == 25);
+    // Notes, projects and folders.
+    let has =
+        |c: &Computer| (c.titles().len(), c.core.list_projects(true).unwrap().len(), c.core.memo_folder_tree().unwrap().folders.len());
+    until("they came", || has(&b) == (25, 1, 1));
     // For good, all at once, and by another process: nothing tells it here.
-    let delete_all = |a: &Computer| a.core.inner.db.with(|c| c.execute("DELETE FROM memos", [])).unwrap();
-    let held = Some(DeviceSyncHeld { notes: 25, meetings: 0 });
+    let delete_all = |a: &Computer| {
+        a.core.inner.db.with(|c| c.execute_batch("DELETE FROM memos; DELETE FROM memo_folders; DELETE FROM projects")).unwrap();
+    };
+    let held = Some(DeviceSyncHeld { notes: 25, meetings: 0, projects: 1, folders: 1 });
     delete_all(&a);
     until("they are held", || b.state().held == held);
-    assert_eq!((a.titles().len(), b.titles().len()), (0, 25));
+    assert_eq!((has(&a), has(&b)), ((0, 0, 0), (25, 1, 1)));
     assert_eq!(b.core.device_sync_answer_deletions(false).unwrap().held, None);
-    until("they are back", || a.titles().len() == 25);
+    until("they are back", || has(&a) == (25, 1, 1));
 
     delete_all(&a);
     until("they are held again", || b.state().held == held);
     assert_eq!(b.core.device_sync_answer_deletions(true).unwrap().held, None);
-    assert_eq!(b.titles(), Vec::<String>::new());
+    assert_eq!(has(&b), (0, 0, 0));
 }
 
 #[test]

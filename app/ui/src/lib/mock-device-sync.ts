@@ -41,7 +41,7 @@ const SCENES: Record<string, () => DeviceSyncStatus> = {
   linked,
   /** The first exchange, stopped at 340 out of 1,200. */
   first: () => ({ ...off(), direct: DIRECT, devices: [{ ...office(), state: 'syncing', via: 'wifi', last_at: null }], progress: { done: 340, total: FIRST } }),
-  held: () => ({ ...linked(), held: { notes: 25, meetings: 3 } }),
+  held: () => ({ ...linked(), held: { notes: 25, meetings: 3, projects: 1, folders: 4 } }),
   copied: () => ({ ...off(), paused: 'copied' }),
   removed: () => ({ ...off(), paused: 'removed' }),
 };

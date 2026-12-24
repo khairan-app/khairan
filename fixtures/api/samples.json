@@ -931,8 +931,10 @@
         "port": 47810
       },
       "held": {
+        "folders": 4,
         "meetings": 3,
-        "notes": 25
+        "notes": 25,
+        "projects": 1
       },
       "name": "MacBook de Camille",
       "paused": "copied",
@@ -1085,8 +1087,10 @@
         "port": 47810
       },
       "held": {
+        "folders": 4,
         "meetings": 3,
-        "notes": 25
+        "notes": 25,
+        "projects": 1
       },
       "name": "MacBook de Camille",
       "paused": "copied",
