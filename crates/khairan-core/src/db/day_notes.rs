@@ -5,13 +5,17 @@ use std::collections::VecDeque;
 
 use super::Db;
 use super::links::MEMO_CONFIDENTIAL;
-use super::memos::{MemoChange, MemoWrite, memo_summary_in, update_memo_in};
+use super::memos::{
+    MemoChange, MemoWrite, day_col, folder_col, memo_conditions, memo_store, memo_summary_in, not_deleted_m, pinned_col, revision_col,
+    summary_cols, summary_row, update_memo_in,
+};
 use super::plain_line::plain_line;
 use super::privacy::project_flags;
 use crate::core::{DayNoteRefusal, MEMO_MAX_BODY_BYTES};
-use crate::model::{DayNote, DayNoteLine, MemoSummary};
+use crate::model::{DayNote, DayNoteAround, DayNoteLine, DayNotePage, MemoFilter, MemoSummary};
 use anyhow::{Context, Result};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 /// Lines the home screen shows.
 const CARD_LINES: usize = 3;
@@ -139,7 +143,69 @@ fn with_item(body: &str, item: &str) -> String {
     format!("{kept}{sep}{item}")
 }
 
+/// The notes of the day `f` keeps: the `FROM … WHERE` of their page and of their count, on
+/// `memos_day`, and its arguments. With `pins_first`, the pinned ones are left out: the list shows
+/// them with the pinned notes. `None` when nothing can match.
+fn days_of(f: &MemoFilter, not_deleted: &str) -> Option<(String, Vec<Value>)> {
+    let (conditions, args) = memo_conditions(f, false, not_deleted)?;
+    let pins = if f.pins_first { " AND m.pinned_at IS NULL" } else { "" };
+    Some((format!("FROM memos m INDEXED BY memos_day WHERE m.day IS NOT NULL{conditions}{pins}"), args))
+}
+
+/// The statement of a page of [`Db::day_note_page`] after `from` ([`days_of`]).
+fn day_page_sql(cols: &str, from: &str, args: &mut Vec<Value>, before: Option<&str>, limit: i64) -> String {
+    let mut sql = format!("SELECT {cols} {from}");
+    if let Some(before) = before {
+        args.push(Value::Text(before.to_string()));
+        sql.push_str(&format!(" AND m.day < ?{}", args.len()));
+    }
+    args.push(Value::Integer(limit));
+    sql.push_str(&format!(" ORDER BY m.day DESC LIMIT ?{}", args.len()));
+    sql
+}
+
 impl Db {
+    /// The `limit` latest notes of the day `f` keeps before the day `before`, and how many it keeps
+    /// in all. `f`'s order and paging are not used.
+    pub(crate) fn day_note_page(&self, f: &MemoFilter, before: Option<&str>, limit: i64) -> Result<DayNotePage> {
+        self.with(|c| {
+            let Some((from, mut args)) = days_of(f, not_deleted_m(c)?) else {
+                return Ok(DayNotePage { memos: Vec::new(), next: None, total: 0 });
+            };
+            let total: i64 =
+                c.prepare_cached(&format!("SELECT COUNT(*) {from}"))?.query_row(params_from_iter(args.iter()), |r| r.get(0))?;
+            let store = memo_store(c)?;
+            let cols = summary_cols(store, revision_col(c)?, pinned_col(c)?, "NULL", folder_col(c)?, day_col(c)?);
+            // One more than the page: whether a next page exists.
+            let sql = day_page_sql(&cols, &from, &mut args, before, limit + 1);
+            let mut st = c.prepare_cached(&sql)?;
+            let mut memos =
+                st.query_map(params_from_iter(args.iter()), summary_row(store))?.collect::<rusqlite::Result<Vec<MemoSummary>>>()?;
+            let more = memos.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+            memos.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            let next = memos.last().filter(|_| more).and_then(|m| m.day.clone());
+            Ok(DayNotePage { memos, next, total })
+        })
+    }
+
+    /// The note of the day `id` and the notes of the nearest days on each side; `None` when `id`
+    /// is not a note of the day outside the trash.
+    pub(crate) fn day_note_around(&self, id: i64) -> Result<Option<DayNoteAround>> {
+        let Some(memo) = self.memo_summary(id)? else { return Ok(None) };
+        let Some(day) = memo.day.clone() else { return Ok(None) };
+        self.with(|c| {
+            let neighbour = |op: &str, order: &str| {
+                c.prepare_cached(&format!(
+                    "SELECT id FROM memos INDEXED BY memos_day WHERE day IS NOT NULL AND deleted_at IS NULL \
+                     AND day {op} ?1 ORDER BY day {order} LIMIT 1"
+                ))?
+                .query_row([&day], |r| r.get(0))
+                .optional()
+            };
+            Ok(Some(DayNoteAround { previous: neighbour("<", "DESC")?, next: neighbour(">", "ASC")?, memo }))
+        })
+    }
+
     /// What the home screen shows of the note of `day`; `None` when the day has none.
     pub(crate) fn day_note(&self, day: &str) -> Result<Option<DayNote>> {
         self.with(|c| live_day_note(c, day)?.map(|id| card_in(c, day, id)).transpose())
@@ -182,5 +248,38 @@ impl Db {
             let (_, write) = update_memo_in(t, id, &MemoChange { body: Some(&body), ..Default::default() })?;
             Ok((memo_summary_in(t, id)?, write, card_in(t, day, id)?))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page of the notes of the day, its count and each neighbour read `memos_day` in order:
+    /// no scan of the other notes and no sort, whatever the filter (#1178).
+    #[test]
+    fn the_notes_of_the_day_walk_their_index() {
+        let db = Db::open_in_memory().unwrap();
+        for f in [
+            MemoFilter::default(),
+            MemoFilter { pins_first: true, ..Default::default() },
+            MemoFilter { project_id: Some(1), ..Default::default() },
+            MemoFilter { tag: Some("suivi".into()), ..Default::default() },
+        ] {
+            let (from, mut args) = days_of(&f, " AND m.deleted_at IS NULL").unwrap();
+            let count = (format!("SELECT COUNT(*) {from}"), args.clone());
+            let page = (day_page_sql("m.id", &from, &mut args, Some("2026-12-15"), 6), args);
+            for (sql, args) in [count, page] {
+                let plan: Vec<String> = db
+                    .with(|c| {
+                        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                        let rows = st.query_map(params_from_iter(args.iter()), |r| r.get(3))?;
+                        rows.collect()
+                    })
+                    .unwrap();
+                assert!(plan.first().is_some_and(|p| p.contains("memos_day")), "{f:?}: {plan:?}");
+                assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE") && !p.contains("LIST SUBQUERY")), "{f:?}: {plan:?}");
+            }
+        }
     }
 }

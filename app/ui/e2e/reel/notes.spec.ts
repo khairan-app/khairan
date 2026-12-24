@@ -140,6 +140,19 @@ test('the note of the day: lines typed on the home screen, against the real core
     // A line added by another client shows without a reload.
     await invoke('add_day_note_line', { text: 'Ajoutée ailleurs' });
     await expect(card).toContainText('Ajoutée ailleurs');
+    // « Notes » gathers it behind its line, and the note opens with the bar of the days. The core
+    // dates a note itself, so there is no earlier day to move to here.
+    await go(page, '/notes');
+    const line = main(page).getByRole('button', { name: /^Notes du jour/ });
+    await expect(line).toContainText('1 note · dernière aujourd’hui');
+    await line.click();
+    await main(page).locator('[data-day-group] a.mitem').click();
+    const bar = main(page).getByRole('navigation', { name: 'Note du jour et jours voisins' });
+    await expect(bar).toContainText('Note du jour');
+    await expect(bar.getByRole('button', { name: 'Jour précédent', exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await expect(bar.getByRole('button', { name: 'Jour suivant', exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await bar.getByRole('button', { name: 'Jours précédents', exact: true }).click();
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(/Toutes les notes du jour/);
   } finally {
     if (id !== null) await page.request.post('/api/invoke/delete_memo', { data: { id } });
   }

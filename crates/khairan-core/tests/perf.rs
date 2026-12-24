@@ -481,6 +481,35 @@ fn ten_thousand_notes_stay_fast() {
     let trash = best_of("list_trashed_memos limit 50 of 2,000", 10, 3, || core.list_trashed_memos(Some(50), None).unwrap());
     assert!(trash.total >= 2000);
     assert_eq!(trash.memos.len(), 50);
+    // 1,000 notes of the day (#1178), the latest changed of those left, so that the list's sort
+    // index walks past all of them before its first row. A day each, written here directly.
+    let raw = rusqlite::Connection::open(dir.path().join("perf.db")).unwrap();
+    let days = raw.execute("UPDATE memos SET day = date('2030-01-01', '-' || (8000 - id) || ' days') WHERE id > 7000 AND id <= 8000", []);
+    assert_eq!(days.unwrap(), 1000);
+    drop(raw);
+    for (label, sort) in [("updated", MemoSort::Updated), ("created", MemoSort::Created), ("title", MemoSort::Title)] {
+        let filter = MemoFilter { sort: Some(sort), pins_first: true, group_day_notes: true, limit: Some(50), ..Default::default() };
+        let page = best_of(&format!("list_memo_summaries limit 50, 1,000 notes of the day apart, sort={label}"), 15, 3, || {
+            core.list_memo_summaries(&filter).unwrap()
+        });
+        assert_eq!(page.memos.len(), 50);
+        assert!(page.memos.iter().all(|m| m.day.is_none()));
+    }
+    let grouped = MemoFilter { pins_first: true, ..Default::default() };
+    for limit in [5, 31] {
+        let page =
+            best_of(&format!("list_day_notes limit {limit} of 1,000"), 10, 3, || core.list_day_notes(&grouped, None, Some(limit)).unwrap());
+        assert_eq!((page.total, page.memos.len()), (1000, usize::try_from(limit).unwrap()));
+    }
+    let old = best_of("list_day_notes, an older page", 10, 3, || core.list_day_notes(&grouped, Some("2028-01-01"), Some(31)).unwrap());
+    assert_eq!(old.memos.len(), 31);
+    for &p in &fx.projects {
+        let filter = MemoFilter { project_id: Some(p), pins_first: true, ..Default::default() };
+        let page = best_of("list_day_notes limit 5, one project", 10, 3, || core.list_day_notes(&filter, None, Some(5)).unwrap());
+        assert_eq!(page.memos.len(), 5);
+    }
+    let around = best_of("day_note_around", 5, 3, || core.day_note_around(7500).unwrap().unwrap());
+    assert!(around.previous.is_some() && around.next.is_some());
 }
 
 #[test]

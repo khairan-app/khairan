@@ -1,5 +1,8 @@
-// The note of the day on the home screen (#1178): which note the capture field fills, and the lines
-// it sends, one after the other.
+// The note of the day (#1178): which note the home screen's capture field fills and the lines it
+// sends, one after the other; then the days, for the « Notes » list and the bar above a note.
+import { locale } from './i18n.svelte';
+import { isoDate } from './format';
+import { msUntilMidnight } from './today';
 import { api } from './api';
 import { restoreHomeDraft } from './homeDraft.svelte';
 import { toastError } from './ui.svelte';
@@ -51,4 +54,61 @@ export function sendDayLine(text: string): Promise<DayNote | null> {
     });
   last = card;
   return card;
+}
+
+// --- The days ---
+
+/** The local date of a note's `day` (`YYYY-MM-DD`): read as a date, not as an instant. */
+function dayDate(day: string): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** « lundi 14 décembre », with the year when it is not `today`'s. */
+export function dayName(day: string, today: string): string {
+  const year = day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric';
+  return new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year }).format(dayDate(day)).replace(',', '');
+}
+
+/** « 14 décembre », with the year when it is not `today`'s. */
+export function shortDayName(day: string, today: string): string {
+  const year = day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric';
+  return new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', year }).format(dayDate(day));
+}
+
+/** « décembre 2026 », the heading of a month of notes. */
+export const monthName = (day: string) => new Intl.DateTimeFormat(locale(), { month: 'long', year: 'numeric' }).format(dayDate(day));
+
+/** The day before `day`, or after it (`by`: days). */
+export function addDays(day: string, by: number): string {
+  const d = dayDate(day);
+  d.setDate(d.getDate() + by);
+  return isoDate(d);
+}
+
+/**
+ * Today's date, which follows midnight, and the return to the window after a sleep that delayed
+ * the timer. Call during a component's setup: the timer goes with it.
+ */
+export function useToday(): { readonly day: string } {
+  let day = $state(isoDate(new Date()));
+  $effect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      clearTimeout(timer);
+      day = isoDate(new Date());
+      timer = setTimeout(arm, msUntilMidnight(new Date()) + 50);
+    };
+    arm();
+    window.addEventListener('focus', arm);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', arm);
+    };
+  });
+  return {
+    get day() {
+      return day;
+    },
+  };
 }

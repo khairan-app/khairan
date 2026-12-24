@@ -7,6 +7,7 @@ import type { MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary } fr
 
 const mocks = vi.hoisted(() => ({
   listMemoSummaries: vi.fn(),
+  listDayNotes: vi.fn(async () => ({ memos: [], next: null, total: 0 })),
   listMemoFolders: vi.fn(),
   listTags: vi.fn(async () => []),
   listTrashedMemos: vi.fn(async () => ({ memos: [], total: 0 })),

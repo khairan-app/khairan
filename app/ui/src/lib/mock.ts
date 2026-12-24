@@ -2,7 +2,7 @@
 // Il imite les commandes et les événements de docs/contracts.md §5.
 
 import { mockNoteTemplates } from './mock-note-templates';
-import { mockDayNotes } from './mock-day-note';
+import { daysAgo, mockDayNotes } from './mock-day-note';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
@@ -1908,14 +1908,25 @@ export function createMockBackend(): Backend {
   const summaryOf = (m: Memo): MemoSummary => {
     const [first_line = '', excerpt = ''] = memoTextLines(m.body);
     const { body: _, ...rest } = m;
-    return { ...clone(rest), first_line, excerpt };
+    const day = dayNotes.dayOf(m.id);
+    return { ...clone(rest), first_line, excerpt, ...(day ? { day } : {}) };
+  };
+  /** Test helper behind `mockApi.seedDayNote`: written straight into the store, last changed that day. */
+  const addDayNote = (day: string, title: string, body: string): number => {
+    const id = nextMemoId++;
+    const at = iso(new Date(`${day}T09:00:00`));
+    memos.push({ id, title, body, project_id: null, folder_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1 });
+    dayNotes.set(id, day);
+    emit('steno://memos', MANY_MEMOS);
+    return id;
   };
   /**
    * Test helper behind `mockApi.seedMemos`: `n` made-up notes of about 4 KB with three references
    * each (one in five untitled, three in ten filed in a project), changed an hour apart, and with
    * `bigBytes` one note of exactly that many bytes, changed last. Written straight into the store.
+   * `dayNotes`: that many of them, the latest, are the notes of as many days, today's first.
    */
-  const seedManyMemos = (n: number, opts: { bigBytes?: number; bigSingleLine?: boolean } = {}): { bigId: number | null } => {
+  const seedManyMemos = (n: number, opts: { bigBytes?: number; bigSingleLine?: boolean; dayNotes?: number } = {}): { bigId: number | null } => {
     const SENTENCES = [
       'Le jardin partagé ouvre ses bacs le samedi matin, après le passage du camion de compost.',
       'Relire le planning des arrosages et prévenir les voisins du troisième étage.',
@@ -1951,6 +1962,8 @@ export function createMockBackend(): Backend {
         project_id: i % 10 < 3 ? (i % 2) + 1 : null, folder_id: null, confidential: false, source: 'typed', tags: [],
         created_at: at, updated_at: at, revision: 1,
       });
+      const ago = n - 1 - i;
+      if (ago < (opts.dayNotes ?? 0)) dayNotes.set(id, daysAgo(ago));
     }
     let bigId: number | null = null;
     if (opts.bigBytes) {
@@ -2518,6 +2531,11 @@ export function createMockBackend(): Backend {
   const handlers: Record<string, (a: Args) => unknown> = {
     get_day_note: () => dayNotes.get(),
     add_day_note_line: (a) => dayNotes.add(a),
+    list_day_notes: (a) => {
+      const f = (a.filter ?? {}) as MemoFilter;
+      return dayNotes.page(filteredMemos(f)?.list ?? [], { ...a, pinsFirst: f.pinsFirst }, summaryOf);
+    },
+    get_day_note_around: (a) => dayNotes.around(Number(a.id), summaryOf),
     list_note_templates: () => noteTemplates.list(),
     get_note_template: (a) => noteTemplates.get(a),
     save_note_template: (a) => noteTemplates.save(a),
@@ -2558,7 +2576,9 @@ export function createMockBackend(): Backend {
         : [];
       const pinned = !f.after && (f.offset ?? 0) === 0 ? apart.map(summaryOf) : [];
       const apartIds = new Set(apart.map((m) => m.id));
-      const base = splitPins ? found.list.filter((m) => !apartIds.has(m.id)) : found.list;
+      // As the core: grouped, the notes of the day leave the list, but a pinned one not set apart.
+      const grouped = !!f.groupDayNotes && !f.query;
+      const base = found.list.filter((m) => !apartIds.has(m.id) && (!grouped || !dayNotes.dayOf(m.id) || (splitPins && !!m.pinned_at)));
       const ordered = sortMemos(base, sort);
       const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
       const rest = afterCursor(ordered, f.after, sort).slice(f.offset ?? 0);
@@ -5400,12 +5420,16 @@ export function createMockBackend(): Backend {
     callCount(cmd: string): number {
       return invoked.get(cmd) ?? 0;
     },
+    /** Test helper: a note of the day `day` (`YYYY-MM-DD`), as written that day. Returns its id. */
+    seedDayNote(day: string, title: string, body = ''): number {
+      return addDayNote(day, title, body);
+    },
     /**
      * Test helper: adds `n` made-up notes (20 % untitled, 30 % in projects, ~4 KB, 3 references
      * each) and, with `bigBytes`, one note of that size, on many short lines or, with
      * `bigSingleLine`, on a single line; one `{ id: null }` event; returns the big note's id.
      */
-    seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean }): { bigId: number | null } {
+    seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean; dayNotes?: number }): { bigId: number | null } {
       return seedManyMemos(n, opts);
     },
     /** Test helper: zeroes `callCount` and the response byte counter. */

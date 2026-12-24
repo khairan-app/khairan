@@ -170,6 +170,7 @@ fn memo_summary(full: bool) -> MemoSummary {
         pinned_at: full.then(|| AT.into()),
         deleted_at: full.then(|| AT.into()),
         folder_id: full.then_some(2),
+        day: full.then(|| "2026-03-12".into()),
     }
 }
 
@@ -1260,6 +1261,7 @@ fn nested_samples() -> Value {
         folder_id: Some(2),
         sort: Some(MemoSort::Title),
         pins_first: true,
+        group_day_notes: true,
     };
     let action_filter = ActionFilter { status: some("open"), owner: some("Eux-2"), from: some(AT), to: some(AT), project_id: Some(1) };
     json!({
@@ -1312,6 +1314,14 @@ fn nested_samples() -> Value {
         "MemoPage": pair(
             MemoPage { memos: vec![memo_summary(true)], pinned: vec![memo_summary(true)], next: Some(memo_cursor(true)), total: 2 },
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
+        ),
+        "DayNotePage": pair(
+            DayNotePage { memos: vec![memo_summary(true)], next: Some("2026-03-12".into()), total: 4 },
+            DayNotePage { memos: vec![], next: None, total: 0 },
+        ),
+        "DayNoteAround": pair(
+            DayNoteAround { memo: memo_summary(true), previous: Some(2), next: Some(3) },
+            DayNoteAround { memo: memo_summary(false), previous: None, next: None },
         ),
         "DayNoteLine": pair(day_note_line(true), day_note_line(false)),
         "DayNote": json!([DayNote {

@@ -85,6 +85,16 @@ pub(super) fn folder_col(c: &Connection) -> rusqlite::Result<&'static str> {
     Ok(if super::memo_folders::has_folders(c)? { "m.folder_id" } else { "NULL" })
 }
 
+/// What reads a note's day in the database `c` (#1178): the column, or `NULL` in a database opened
+/// read-only before migration `056`.
+pub(super) fn day_col(c: &Connection) -> rusqlite::Result<&'static str> {
+    if !c.is_readonly(rusqlite::MAIN_DB)? {
+        return Ok("m.day");
+    }
+    let has: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('memos') WHERE name = 'day')", [], |r| r.get(0))?;
+    Ok(if has { "m.day" } else { "NULL" })
+}
+
 /// `" AND m.deleted_at IS NULL"` when migration 045 is present, `""` on an older read-only DB.
 pub(super) fn not_deleted_m(c: &Connection) -> rusqlite::Result<&'static str> {
     Ok(if has_deleted_at(c)? { " AND m.deleted_at IS NULL" } else { "" })
@@ -113,20 +123,21 @@ fn select_memos(store: MemoStore, revision: &str, pinned: &str, folder: &str) ->
 /// The columns [`summary_row`] reads, from the memos `m`: never a body, but for a database whose
 /// summaries are not stored yet ([`MemoStore`]). `revision`: what [`revision_col`] gives;
 /// `pinned`: what [`pinned_col`] gives (or `"NULL"` for MCP); `deleted`: `"m.deleted_at"` for
-/// trash queries or `"NULL"` for active lists; `folder`: what [`folder_col`] gives.
-fn summary_cols(store: MemoStore, revision: &str, pinned: &str, deleted: &str, folder: &str) -> String {
+/// trash queries or `"NULL"` for active lists; `folder`: what [`folder_col`] gives; `day`: what
+/// [`day_col`] gives (or `"NULL"` for MCP).
+pub(super) fn summary_cols(store: MemoStore, revision: &str, pinned: &str, deleted: &str, folder: &str, day: &str) -> String {
     let lines = match store {
         MemoStore::Current => "m.first_line, m.excerpt",
         MemoStore::Unfilled => "coalesce((SELECT body FROM memo_bodies WHERE memo_id = m.id), ''), NULL",
         MemoStore::Legacy => "m.body, NULL",
     };
     format!(
-        "m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}, {deleted}, {folder}"
+        "m.id, m.title, {lines}, m.project_id, m.confidential, m.source, m.created_at, m.updated_at, {TAGS_OF_MEMO}, {revision}, {pinned}, {deleted}, {folder}, {day}"
     )
 }
 
 /// A row of [`summary_cols`].
-fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSummary> {
+pub(super) fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSummary> {
     move |r| {
         let (first_line, excerpt) = match store {
             MemoStore::Current => (r.get(2)?, r.get(3)?),
@@ -150,6 +161,7 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
             pinned_at: r.get(11)?,
             deleted_at: r.get(12)?,
             folder_id: r.get(13)?,
+            day: r.get(14)?,
         })
     }
 }
@@ -160,7 +172,7 @@ fn summary_row(store: MemoStore) -> impl Fn(&Row<'_>) -> rusqlite::Result<MemoSu
 /// subquery. `not_deleted`: `" AND m.deleted_at IS NULL"` when migration 045 is present, `""` on
 /// an older read-only database. `None` when nothing can match (a query with no word to look for, a
 /// `created_from` that is not an RFC 3339 date).
-fn memo_conditions(f: &MemoFilter, fts_joined: bool, not_deleted: &str) -> Option<(String, Vec<Value>)> {
+pub(super) fn memo_conditions(f: &MemoFilter, fts_joined: bool, not_deleted: &str) -> Option<(String, Vec<Value>)> {
     let mut sql = String::from(not_deleted);
     let mut args: Vec<Value> = Vec::new();
     if let Some(q) = f.query.as_deref() {
@@ -224,6 +236,7 @@ struct PinCutoff {
 
 /// The statement of [`Db::list_memo_summaries`] for `f` and its arguments; `None` when nothing can
 /// match. `cutoff`: the last pinned note given apart when there are [`PINNED_MAX`] or more.
+#[expect(clippy::too_many_arguments, reason = "each column or condition is one a read-only older database may lack")]
 fn summaries_query(
     f: &MemoFilter,
     store: MemoStore,
@@ -231,6 +244,7 @@ fn summaries_query(
     pinned: &str,
     not_deleted: &str,
     folder: &str,
+    day: &str,
     cutoff: Option<PinCutoff>,
 ) -> Option<(String, Vec<Value>)> {
     let ranked = f.ranked && f.query.is_some();
@@ -251,13 +265,22 @@ fn summaries_query(
             }
         }
     }
+    if f.group_day_notes && f.query.is_none() && !f.public_only && day != "NULL" {
+        // The notes of the day are gathered apart (#1178), but a pinned one the pinned notes set
+        // apart did not take stays here, as any pinned note. Unary `+`: as above.
+        conditions.push_str(if splits_pins(f, pinned) {
+            " AND (+m.day IS NULL OR +m.pinned_at IS NOT NULL)"
+        } else {
+            " AND +m.day IS NULL"
+        });
+    }
     let sort = effective_sort(f, store);
     let (from, order) = if ranked {
         ("memos_fts JOIN memos m ON m.id = memos_fts.rowid", "bm25(memos_fts), unixepoch(m.updated_at) DESC, m.id DESC")
     } else {
         ("memos m", sort_order_sql(sort))
     };
-    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned, "NULL", folder));
+    let mut sql = format!("SELECT {} FROM {from} WHERE 1=1{conditions}", summary_cols(store, revision, pinned, "NULL", folder, day));
     push_paging(f, sort, order, &mut sql, &mut args);
     Some((sql, args))
 }
@@ -431,7 +454,7 @@ fn require_running(t: &rusqlite::Transaction<'_>, job: &Job) -> Result<()> {
 pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &MemoChange<'_>) -> Result<(MemoSummary, MemoWrite)> {
     let summary = format!(
         "SELECT {} FROM memos m WHERE m.id=?1",
-        summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL", "m.folder_id")
+        summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL", "m.folder_id", "m.day")
     );
     let before = narrow(t, id)?.context("note introuvable")?;
     if change.base_revision.is_some_and(|base| base != before.revision) {
@@ -859,7 +882,7 @@ pub(super) fn write_summary(t: &Connection, id: i64, title: &str, body: &str, cr
 pub(super) fn memo_summary_in(c: &Connection, id: i64) -> rusqlite::Result<MemoSummary> {
     c.prepare_cached(&format!(
         "SELECT {} FROM memos m WHERE m.id=?1 AND m.deleted_at IS NULL",
-        summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL", "m.folder_id")
+        summary_cols(MemoStore::Current, "m.revision", "m.pinned_at", "NULL", "m.folder_id", "m.day")
     ))?
     .query_row([id], summary_row(MemoStore::Current))
 }
@@ -1348,7 +1371,7 @@ impl Db {
             let sql = format!(
                 "SELECT {} FROM memos m WHERE 1=1{conditions} AND m.pinned_at IS NOT NULL \
                  ORDER BY unixepoch(m.pinned_at) ASC, m.id ASC LIMIT ?{}",
-                summary_cols(store, revision_col(c)?, pinned, "NULL", folder_col(c)?),
+                summary_cols(store, revision_col(c)?, pinned, "NULL", folder_col(c)?, day_col(c)?),
                 args.len()
             );
             let mut st = c.prepare_cached(&sql)?;
@@ -1574,7 +1597,7 @@ impl Db {
             let sql = format!(
                 "SELECT {} FROM memos m WHERE m.deleted_at IS NOT NULL \
                  ORDER BY unixepoch(m.deleted_at) DESC, m.id DESC LIMIT ?1 OFFSET ?2",
-                summary_cols(store, revision_col(c)?, pinned_col(c)?, "m.deleted_at", folder_col(c)?)
+                summary_cols(store, revision_col(c)?, pinned_col(c)?, "m.deleted_at", folder_col(c)?, day_col(c)?)
             );
             let mut st = c.prepare_cached(&sql)?;
             let rows = st.query_map(rusqlite::params![limit, offset], summary_row(store))?;
@@ -1698,9 +1721,10 @@ impl Db {
         self.with(|c| {
             let store = memo_store(c)?;
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
+            let day = if f.public_only { "NULL" } else { day_col(c)? };
             let not_deleted = not_deleted_m(c)?;
             let cutoff = if splits_pins(f, pinned) { pin_cutoff(c, f, not_deleted)? } else { None };
-            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned, not_deleted, folder_col(c)?, cutoff) else {
+            let Some((sql, args)) = summaries_query(f, store, revision_col(c)?, pinned, not_deleted, folder_col(c)?, day, cutoff) else {
                 return Ok(Vec::new());
             };
             let mut st = c.prepare_cached(&sql)?;
@@ -1725,6 +1749,7 @@ impl Db {
             let limit_arg = args.len();
             let store = memo_store(c)?;
             let pinned = if f.public_only { "NULL" } else { pinned_col(c)? };
+            let day = if f.public_only { "NULL" } else { day_col(c)? };
             let sql = format!(
                 "WITH hits AS (\
                    SELECT m.id AS id, memos_fts.rank AS score, unixepoch(m.updated_at) AS at, count(*) OVER () AS total \
@@ -1732,13 +1757,13 @@ impl Db {
                    ORDER BY score, at DESC, m.id DESC LIMIT ?{limit_arg}) \
                  SELECT {}, h.total FROM hits h JOIN memos m ON m.id = h.id \
                  ORDER BY h.score, h.at DESC, h.id DESC",
-                summary_cols(store, revision_col(c)?, pinned, "NULL", folder_col(c)?)
+                summary_cols(store, revision_col(c)?, pinned, "NULL", folder_col(c)?, day)
             );
             let mut st = c.prepare_cached(&sql)?;
             let read = summary_row(store);
             let mut total = 0;
             let rows = st.query_map(params_from_iter(args.iter()), |r| {
-                total = r.get(14)?;
+                total = r.get(15)?;
                 read(r)
             })?;
             let memos = rows.collect::<rusqlite::Result<Vec<MemoSummary>>>()?;
@@ -1763,7 +1788,7 @@ impl Db {
             let not_deleted = not_deleted_m(c)?;
             c.prepare_cached(&format!(
                 "SELECT {} FROM memos m WHERE m.id=?1{not_deleted}",
-                summary_cols(store, revision_col(c)?, pinned_col(c)?, "NULL", folder_col(c)?)
+                summary_cols(store, revision_col(c)?, pinned_col(c)?, "NULL", folder_col(c)?, day_col(c)?)
             ))?
             .query_row([id], summary_row(store))
             .optional()
@@ -1794,9 +1819,17 @@ mod tests {
             MemoFilter { project_id: Some(1), limit: Some(51), ..Default::default() },
             MemoFilter { project_id: Some(1), limit: Some(51), after: Some(after), ..Default::default() },
         ] {
-            let (sql, args) =
-                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", "m.folder_id", None)
-                    .unwrap();
+            let (sql, args) = summaries_query(
+                &f,
+                MemoStore::Current,
+                "m.revision",
+                "m.pinned_at",
+                " AND m.deleted_at IS NULL",
+                "m.folder_id",
+                "m.day",
+                None,
+            )
+            .unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1844,9 +1877,17 @@ mod tests {
         // With more than 200 pinned notes too (a cutoff keeps the later ones in the list).
         let cutoffs = [None, Some(PinCutoff { at: 1_790_000_000, id: 7 })];
         for ((f, expected_index), cutoff) in cases.into_iter().flat_map(|c| cutoffs.map(|cut| (c.clone(), cut))) {
-            let (sql, args) =
-                summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", "m.folder_id", cutoff)
-                    .unwrap();
+            let (sql, args) = summaries_query(
+                &f,
+                MemoStore::Current,
+                "m.revision",
+                "m.pinned_at",
+                " AND m.deleted_at IS NULL",
+                "m.folder_id",
+                "m.day",
+                cutoff,
+            )
+            .unwrap();
             let plan: Vec<String> = db
                 .with(|c| {
                     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -1857,6 +1898,42 @@ mod tests {
             let main = plan.first().cloned().unwrap_or_default();
             assert!(main.contains(expected_index), "expected {expected_index} in {plan:?}");
             assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE")), "unexpected sort in {plan:?}");
+        }
+    }
+
+    /// The « Notes » list leaves the notes of the day out (#1178) and still walks its sort index,
+    /// never `memos_day` and never a sort; their group walks `memos_day`.
+    #[test]
+    fn the_grouped_list_walks_its_sort_index() {
+        let db = Db::open_in_memory().unwrap();
+        let cutoffs = [None, Some(PinCutoff { at: 1_790_000_000, id: 7 })];
+        for (sort, index) in
+            [(MemoSort::Updated, "memos_updated"), (MemoSort::Created, "memos_created"), (MemoSort::Title, "memos_title_order")]
+        {
+            let f = MemoFilter { sort: Some(sort), pins_first: true, group_day_notes: true, limit: Some(51), ..Default::default() };
+            for cutoff in cutoffs {
+                let (sql, args) = summaries_query(
+                    &f,
+                    MemoStore::Current,
+                    "m.revision",
+                    "m.pinned_at",
+                    " AND m.deleted_at IS NULL",
+                    "m.folder_id",
+                    "m.day",
+                    cutoff,
+                )
+                .unwrap();
+                let plan: Vec<String> = db
+                    .with(|c| {
+                        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                        let rows = st.query_map(params_from_iter(args.iter()), |r| r.get(3))?;
+                        rows.collect()
+                    })
+                    .unwrap();
+                let main = plan.first().cloned().unwrap_or_default();
+                assert!(main.contains(index), "expected {index} in {plan:?}");
+                assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE") || p.contains("memos_day")), "{plan:?}");
+            }
         }
     }
 
@@ -2192,9 +2269,17 @@ mod tests {
         for public_only in [false, true] {
             for after in [None, Some(after.clone())] {
                 let f = MemoFilter { limit: Some(51), after, public_only, ..Default::default() };
-                let (sql, args) =
-                    summaries_query(&f, MemoStore::Current, "m.revision", "m.pinned_at", " AND m.deleted_at IS NULL", "m.folder_id", None)
-                        .unwrap();
+                let (sql, args) = summaries_query(
+                    &f,
+                    MemoStore::Current,
+                    "m.revision",
+                    "m.pinned_at",
+                    " AND m.deleted_at IS NULL",
+                    "m.folder_id",
+                    "m.day",
+                    None,
+                )
+                .unwrap();
                 let plan: Vec<String> = db
                     .with(|c| {
                         let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;

@@ -150,6 +150,8 @@ export type MemoFilter = {
   sort?: MemoSort;
   /** When true, pinned notes are returned on the first page (`MemoPage.pinned`) and omitted from `MemoPage.memos` (#1171). */
   pinsFirst?: boolean;
+  /** The « Notes » list (#1178): the notes of the day leave the list, `list_day_notes` gives them apart. */
+  groupDayNotes?: boolean;
 };
 
 /** A note without its body (#1111): what lists show. */
@@ -174,6 +176,8 @@ export type MemoSummary = {
   deleted_at?: string | null;
   /** The note's folder (`Memo.folder_id`, #1221). */
   folder_id?: number | null;
+  /** `YYYY-MM-DD` when it is the note of that day (#1178); absent otherwise. */
+  day?: string | null;
 };
 
 /**
@@ -266,6 +270,10 @@ export type MemoDeletion = { trashed: boolean };
 export type DayNoteLine = { time: string | null; text: string };
 /** What the home screen shows of today's note: its last three lines, none when the note or its project is confidential. */
 export type DayNote = { id: number; day: string; confidential: boolean; lines: DayNoteLine[]; line_count: number };
+/** Some of the notes of the day, latest day first; `next`: the `before` of the next page, null on the last one. */
+export type DayNotePage = { memos: MemoSummary[]; next: string | null; total: number };
+/** A note of the day and the notes of the nearest days before (`previous`) and after it (`next`). */
+export type DayNoteAround = { memo: MemoSummary; previous: number | null; next: number | null };
 
 /** What `delete_memos` did with several notes (#1242), each list in the order given. */
 export type MemosDeletion = {

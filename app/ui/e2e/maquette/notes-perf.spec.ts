@@ -22,7 +22,7 @@ import { expect, test, type Page } from '@playwright/test';
 const MEMO_SAVE_MAX_WAIT_MS = 5_000;
 
 type Mock = {
-  seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean }): { bigId: number | null };
+  seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean; dayNotes?: number }): { bigId: number | null };
   resetCounts(): void;
   responseBytes(): number;
   callCount(cmd: string): number;
@@ -269,3 +269,74 @@ for (const big of SHAPES)
         expect(again.waiting, `keys waiting, after ${first.waiting} the first time`).toBeLessThanOrEqual(MAX_WAITING_KEYS);
     });
   }
+
+// The notes of the day (#1178): the first page of « Notes », opening their group and moving from
+// day to day, with 10,000 notes of which 1,000 are notes of the day. The times include the fake
+// backend's own work on 10,000 notes; what the screen asks for is checked exactly. Each step is
+// watched at every frame (`waitForFunction`): a retried assertion would add its own waits.
+/**
+ * Opening any note takes the fake backend about 550 ms here among 10,000 (it reads them all for
+ * the note's backlinks), and a shared runner is slower: this catches a step that grows out of it.
+ */
+const DAY_STEP_MS = 3_000;
+
+test('10,000 notes of which 1,000 notes of the day: « Notes », their group and the arrows stay quick', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/#/notes');
+  const main = page.locator('main');
+  await expect(main.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  const mock = () => page.evaluate(() => {
+    const m = (window as unknown as { __stenoMock: Mock }).__stenoMock;
+    return { lists: m.callCount('list_memo_summaries'), days: m.callCount('list_day_notes'), bytes: m.responseBytes() };
+  });
+  const reset = () => page.evaluate(() => (window as unknown as { __stenoMock: Mock }).__stenoMock.resetCounts());
+  const step = async (what: string, act: () => Promise<unknown>, done: () => Promise<unknown>) => {
+    await reset();
+    const start = Date.now();
+    await act();
+    await done();
+    const ms = Date.now() - start;
+    console.log(`[notes-perf days] ${what}: ${ms} ms; calls ${JSON.stringify(await mock())}`);
+    expect(ms, what).toBeLessThan(DAY_STEP_MS);
+    return mock();
+  };
+  await page.evaluate(() => (window as unknown as { __stenoMock: Mock }).__stenoMock.seedMemos(10_000, { dayNotes: 1_000 }));
+  const line = main.getByRole('button', { name: /^Notes du jour/ });
+  const group = main.locator('[data-day-group] a.mitem');
+  await expect(line).toContainText('1000 notes');
+  await page.goto('/#/today');
+  await expect(main.getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
+
+  const first = await step(
+    'first page',
+    () => page.evaluate(() => (location.hash = '#/notes')),
+    () => expect(line).toContainText('1000 notes'),
+  );
+  // One page of the list and the group's head: no row of the group while it is closed.
+  expect(first.lists).toBe(1);
+  expect(first.days).toBe(1);
+  expect(first.bytes).toBeLessThan(100_000);
+  await expect(group).toHaveCount(0);
+
+  const opened = await step('opening the group', () => line.click(), () => expect(group).toHaveCount(5));
+  expect(opened.lists).toBe(0);
+  expect(opened.days).toBe(1);
+
+  /** Waits, frame by frame, for the bar to be the one of a note titled otherwise than `before`. */
+  const moved = (before: string) =>
+    page.waitForFunction((was) => {
+      const title = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Titre de la note"]');
+      const back = document.querySelector('[data-day-bar] button[aria-label="Jour précédent"]');
+      return !!title && title.value !== was && back?.getAttribute('aria-disabled') === 'false';
+    }, before);
+  await group.first().click();
+  const back = main.getByRole('navigation', { name: 'Note du jour et jours voisins' }).getByRole('button', { name: 'Jour précédent' });
+  const title = main.getByRole('textbox', { name: 'Titre de la note' });
+  await expect(back).toHaveAttribute('aria-disabled', 'false');
+  for (let i = 0; i < 3; i++) {
+    const before = await title.inputValue();
+    const calls = await step('the previous day', () => back.click(), () => moved(before));
+    expect(calls.lists).toBe(0);
+    expect(calls.days).toBe(0);
+  }
+});

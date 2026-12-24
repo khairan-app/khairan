@@ -1,7 +1,7 @@
 // The fake backend's note of the day (#1178), with the core's rules (`core/day_notes.rs`,
 // `db/day_notes.rs`). No runtime import: `mock.ts` and `api.ts` import each other, and this must be
 // loaded before them.
-import type { DayNote, DayNoteLine, Memo } from './types';
+import type { DayNote, DayNoteAround, DayNoteLine, Memo, MemoSummary } from './types';
 
 const MAX_BYTES = 1_048_576;
 const two = (n: number) => String(n).padStart(2, '0');
@@ -54,6 +54,12 @@ function lastLines(body: string): { lines: DayNoteLine[]; line_count: number } {
   return { lines: all.slice(-3), line_count: all.length };
 }
 
+/** The day `n` days before today. */
+export const daysAgo = (n: number) => {
+  const d = new Date();
+  return dayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n));
+};
+
 export function mockDayNotes(core: {
   memos: () => Memo[];
   project: (id: number | null) => { archived: boolean; confidential?: boolean } | undefined;
@@ -68,8 +74,28 @@ export function mockDayNotes(core: {
     const confidential = m.confidential || !!core.project(m.project_id)?.confidential;
     return { id: m.id, day: days.get(m.id)!, confidential, ...(confidential ? { lines: [], line_count: 0 } : lastLines(m.body)) };
   };
+  /** The notes of the day among `list`, latest day first. */
+  const byDay = (list: Memo[]) => list.filter((m) => days.has(m.id)).sort((x, y) => days.get(y.id)!.localeCompare(days.get(x.id)!));
   return {
     clear: () => days.clear(),
+    dayOf: (id: number) => days.get(id),
+    /** For the tests: the note `id` is the note of `day`. */
+    set: (id: number, day: string) => void days.set(id, day),
+    /** `kept`: the notes the filter keeps. As `Db::day_note_page`. */
+    page: (kept: Memo[], a: { before?: unknown; limit?: unknown; pinsFirst?: boolean }, summary: (m: Memo) => MemoSummary) => {
+      if (a.before != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(a.before))) throw 'Argument « before » invalide : date AAAA-MM-JJ attendue.';
+      const all = byDay(kept).filter((m) => !a.pinsFirst || !m.pinned_at);
+      const limit = Math.min(Math.max(Number(a.limit ?? 31), 1), 200);
+      const rest = a.before == null ? all : all.filter((m) => days.get(m.id)! < String(a.before));
+      const page = rest.slice(0, limit);
+      return { memos: page.map(summary), next: rest.length > limit ? days.get(page[page.length - 1].id)! : null, total: all.length };
+    },
+    around: (id: number, summary: (m: Memo) => MemoSummary): DayNoteAround | null => {
+      const all = byDay(core.memos());
+      const at = all.findIndex((m) => m.id === id);
+      if (at < 0) return null;
+      return { memo: summary(all[at]), previous: all[at + 1]?.id ?? null, next: all[at - 1]?.id ?? null };
+    },
     get: (): DayNote | null => {
       const m = today();
       return m ? card(m) : null;
