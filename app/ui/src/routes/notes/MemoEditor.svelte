@@ -1594,7 +1594,7 @@
       <div class="row meta">
         <label class="mi proj">
           <Icon name="project" size={13} />
-          <select class="projsel" data-memo-project value={projectId === null ? '' : String(projectId)} onchange={changeProject} aria-label={t('Projet de la note')}>
+          <select class="projsel chevron" data-memo-project value={projectId === null ? '' : String(projectId)} onchange={changeProject} aria-label={t('Projet de la note')}>
             <option value="">{t('Sans projet')}</option>
             {#each pickable(projects.list, projectId) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
           </select>
@@ -1602,7 +1602,7 @@
         {#if folderChoices.length || folderId !== null}
           <label class="mi proj">
             <Icon name="folder" size={13} />
-            <select class="projsel" data-memo-folder value={folderId === null ? '' : String(folderId)} onchange={changeFolder} aria-label={t('Dossier de la note')}>
+            <select class="projsel chevron" data-memo-folder value={folderId === null ? '' : String(folderId)} onchange={changeFolder} aria-label={t('Dossier de la note')}>
               <option value="">{t('Aucun dossier')}</option>
               {#each folderChoices as o (o.value)}<option value={String(o.folderId)}>{'\u00a0\u00a0'.repeat(o.depth - 1)}{o.label}</option>{/each}
             </select>
@@ -1717,7 +1717,7 @@
     {/if}
     {#if assistPending}
       <div class="dictation-notice" role="status" data-memo-assist-pending>
-        <span aria-hidden="true">✨</span>
+        <Icon name="agent" size={14} />
         <span class="grow">{t('Proposition de l’assistant en cours…')}</span>
         <button type="button" class="btn ghost sm" onclick={() => void dismissAssist()}>{t('Annuler')}</button>
       </div>
@@ -1873,8 +1873,8 @@
   .mtitle::placeholder { color: var(--text-3); }
   .meta { gap: 14px; color: var(--text-2); font-size: var(--fs-meta); flex-wrap: wrap; align-items: center; }
   .mi { display: inline-flex; align-items: center; gap: 6px; }
-  .projsel { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 2px; margin: 0 -2px; border-radius: 5px; cursor: pointer; max-width: 220px; }
-  .projsel:hover { background: var(--hover); }
+  .projsel { border: 0; background-color: transparent; color: inherit; font: inherit; margin-inline: -2px; border-radius: 5px; cursor: pointer; max-width: 220px; }
+  .projsel:hover { background-color: var(--hover); }
   .tags { min-width: 160px; }
   .conf { cursor: pointer; }
   .cites { flex-basis: 100%; color: var(--text-2); }
@@ -1923,7 +1923,8 @@
   @container note (max-width: 480px) {
     .ehead { padding: 12px 16px 8px; gap: 6px; }
     .meta { gap: 6px 12px; }
-    .tags { min-width: 0; }
+    /* Room for a tag and « Ajouter… »: beside the folder's list they would be cut (#1288). */
+    .tags { min-width: 100px; }
     .body-split { --note-pad-x: 16px; }
     .unsaved, .dictation-notice, .drop-banner, .note-stats, .cited { padding-left: 16px; padding-right: 16px; }
   }

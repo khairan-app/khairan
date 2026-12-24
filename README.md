@@ -471,7 +471,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   The `[[` menu writes one when you pick a note of the same folder, so Obsidian follows it too.
   Rename or move a note in Khairan, and the links of the folder's other notes take its new name a few
   seconds later; when more than 10 notes would change, Khairan asks first.
-  On public notes, the **✨ Assistant** menu asks your remote agent (on the whole note or on a
+  On public notes, the **Assistant** menu asks your remote agent (on the whole note or on a
   selection) to fix, clarify, shorten, expand, structure or translate the text (reviewed as raw
   Markdown tracked changes, accepted or rejected hunk by hunk), suggest verified links to your
   public meetings, notes, projects and people, or extract to-do items as a checklist — nothing is

@@ -9,6 +9,7 @@ import type { Memo } from '../types';
 import { capabilities } from '../capabilities.svelte';
 import { dialogs } from '../ui.svelte';
 import MemoEditor from '../../routes/notes/MemoEditor.svelte';
+import { ICON_PATHS } from '../components/Icon.svelte';
 
 const mocks = vi.hoisted(() => ({
   getMemo: vi.fn(),
@@ -135,6 +136,25 @@ describe('MemoEditor remote agent assist (#1101)', () => {
     expect(trigger).not.toBeNull();
     expect(trigger.disabled).toBe(true);
     expect(trigger.title).toContain('confidentielle');
+  });
+
+  it('draws the assistant with the agent icon, told apart from Reformuler without the labels (#1288)', async () => {
+    const icon = (selector: string) => target.querySelector(`${selector} svg.icon path`)?.getAttribute('d');
+    mocks.getMemo.mockResolvedValue(
+      baseMemo({
+        assist_pending: true,
+        assist: { action: 'clarify', selection: null, original: 'a', text: 'b', links: [], actions: [], base_revision: 4, agent: 'claude-code', created_at: AT },
+      }),
+    );
+    component = mount(MemoEditor, { target, props: { id: 21 } });
+    await settle();
+
+    const agent = ICON_PATHS.agent;
+    expect(icon('[data-memo-assist-trigger]')).toBe(agent);
+    expect(icon('[data-memo-assist-pending]')).toBe(agent);
+    expect(icon('[data-memo-assist-panel] .assist-head')).toBe(agent);
+    expect(icon('[data-memo-rewrite]')).toBe(ICON_PATHS.ask);
+    expect(target.textContent).not.toContain('✨');
   });
 
   it('shows raw Markdown tracked changes, lets the user accept/reject per hunk, and applies as one undoable edit', async () => {

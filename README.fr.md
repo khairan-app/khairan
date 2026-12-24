@@ -525,7 +525,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
   `[[` en écrit un quand vous choisissez une note du même dossier : Obsidian le suit aussi. Renommez
   ou déplacez une note dans Khairan : les liens des autres notes du dossier prennent son nouveau nom
   quelques secondes plus tard ; au-delà de 10 notes à modifier, Khairan demande d'abord.
-  Sur les notes publiques, le menu **✨ Assistant** demande à votre agent distant (sur toute la
+  Sur les notes publiques, le menu **Assistant** demande à votre agent distant (sur toute la
   note ou sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire
   le texte (revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de
   proposer des liens vérifiés vers vos réunions, notes, projets et personnes publics, ou d'extraire
