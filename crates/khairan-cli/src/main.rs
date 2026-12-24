@@ -512,7 +512,22 @@ async fn import_recording(
     })
 }
 
+/// Said instead of converting the data under a running older app (#1403), if one runs on it.
+/// Asked before anything is written, `ensure_dirs` included: it renames a former database.
+fn older_app_message(lang: &str) -> Option<String> {
+    matches!(Db::held_by_older_app(&khairan_core::paths::db_path()), Ok(true)).then(|| {
+        khairan_core::i18n::tr(
+            lang,
+            "Khairan est ouvert dans une version plus ancienne. Quittez-le et rouvrez-le, puis relancez cette commande.",
+            "Khairan is running in an older version. Quit it and open it again, then run this command again.",
+        )
+    })
+}
+
 fn open_core(sidecar: Option<SidecarSpec>) -> Result<Core> {
+    if let Some(message) = older_app_message(saved_lang()) {
+        bail!(message);
+    }
     khairan_core::paths::ensure_dirs()?;
     let db = Db::open_default().map_err(|e| anyhow::anyhow!(khairan_core::i18n_messages::localize(saved_lang(), &format!("{e:#}"))))?;
     Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar })
@@ -870,6 +885,13 @@ async fn run() -> Result<ExitCode> {
             }
         }
         Cmd::Doctor { live } => {
+            // The other checks need the core, which would convert the database.
+            let lang = saved_lang();
+            if let Some(message) = older_app_message(lang) {
+                let tr = |fr: &str, en: &str| khairan_core::i18n::tr(lang, fr, en);
+                outln!("⚠️  {}{} {message}", tr("Base de données", "Database"), tr(" :", ":"))?;
+                return Ok(code);
+            }
             let stop = shutdown_signal()?;
             let core = open_core(None)?;
             let Some(items) = until_stopped(stop, khairan_core::doctor::run(&core, live)).await else {

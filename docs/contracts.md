@@ -152,6 +152,13 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   database. A core leaves those `running` jobs alone while the lock is held, and recovers them
   once it is free or the file is gone. The CLI claims no further job once another process owns
   a fresh heartbeat.
+- A `khairan` command that opens the database for writing does not convert it under an older
+  app: when the schema is older than its own and another process's heartbeat is live (recent, its
+  process still there), it writes nothing (no rename, no backup, no migration), says to quit
+  Khairan and open it again, and exits with code 1; `khairan doctor` gives that message as its
+  only line, a warning. Checked once, before opening: an app started between the check and the
+  migration is not held off. The app's own start and the read-only commands (`khairan mcp`,
+  `khairan listen`) are unchanged.
 - `runtime` key `capture`: the audio capture of a running Khairan, for `khairan doctor` outside
   it: `{"pid", "state", "error", "helper"}`. `state` is `LiveState.sidecar` (`starting`,
   `running`, `missing`, `error`), or `none` for a process that runs no helper (`khairan serve`,
