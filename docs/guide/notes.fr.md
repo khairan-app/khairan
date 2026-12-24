@@ -64,7 +64,7 @@ envoyé. Les actions ouvertes et les notes récentes n'apparaissent que lorsqu'i
 Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et ne demande l'accès au calendrier
 que si vous cliquez sur le bouton de cette carte.
 
-Réduire la barre latérale (⌘\, Ctrl+\ sous Linux et Windows, ou le bouton) laisse un étroit rail
+Réduire la barre latérale (`⌘\`, `Ctrl+\` sous Linux et Windows, ou le bouton) laisse un étroit rail
 d’icônes (recherche, nouvelle note, sections, écoute) au lieu de la masquer.
 
 ## Notes hors réunion

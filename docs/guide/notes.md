@@ -58,7 +58,7 @@ they hold something.
 Nothing starts by itself: the screen never listens or calls the AI, and asks for the calendar
 permission only if you click that card's button.
 
-Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or the button) leaves a narrow icon rail
+Collapsing the sidebar (`⌘\`, `Ctrl+\` on Linux and Windows, or the button) leaves a narrow icon rail
 (search, new note, the sections, listening) instead of hiding it.
 
 ## Notes outside meetings
