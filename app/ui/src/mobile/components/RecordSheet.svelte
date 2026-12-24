@@ -18,6 +18,7 @@
   import { sheets } from '../sheets.svelte';
   import { readSpeech, speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
+  import { whereItGoes } from '../syncWords';
   import { isAndroid } from '../system.svelte';
   import { choices, eventChoice, meetingChoice, type Choice } from '../toRecord';
   import Ico from './Ico.svelte';
@@ -91,7 +92,7 @@
     <div class="cd instead">
       <Row icon="pencil" label={t('Prendre des notes')} sub={t('Dans une note, pendant la réunion')} onclick={() => (close(), writeNote())} />
     </div>
-    {#if sync.isOn}<div class="inf"><Ico name="laptop" size={19} /><p>{t('Votre ordinateur peut l’enregistrer : posé dans la pièce, il écoute par son micro.')}</p></div>{/if}
+    {#if sync.computer}<div class="inf"><Ico name="laptop" size={19} /><p>{t('Votre ordinateur peut l’enregistrer : posé dans la pièce, il écoute par son micro.')}</p></div>{/if}
   {:else if denied}
     <Notice
       icon="mic"
@@ -139,7 +140,7 @@
       <div class="inf warn"><Ico name="warn" size={19} /><p>{t('Il reste peu de place : environ {n} min d’enregistrement.', { n: Math.floor(left / 60) })}</p></div>
     {/if}
     <button type="button" class="bt big pri wide" data-start disabled={rec.asking || full} onclick={() => void start()}><Ico name="mic" size={20} stroke={1.8} />{t('Démarrer l’enregistrement')}</button>
-    <p class="pp foot">{confidential || closed ? t('Ni le son, ni le texte, ni vos notes ne quittent ce téléphone.') : sync.isOn ? t('Le son reste sur ce téléphone. Seul le texte va à votre ordinateur.') : t('Le son reste sur ce téléphone, et le texte y est écrit.')}</p>
+    <p class="pp foot">{confidential || closed ? t('Ni le son, ni le texte, ni vos notes ne quittent ce téléphone.') : whereItGoes(sync.status)}</p>
   {/if}
 </Sheet>
 

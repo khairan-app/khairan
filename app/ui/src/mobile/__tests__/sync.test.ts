@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../../lib/i18n.svelte';
 import type { DeviceSyncDevice, DeviceSyncStatus } from '../../lib/types';
 import { FirstExchange } from '../firstExchange';
-import { deviceLine, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, waitingWords } from '../syncWords';
+import { deviceLine, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, waitingWords, whereItGoes } from '../syncWords';
 
 const NOW = new Date('2026-11-26T14:05:00');
 const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, ...o });
@@ -21,6 +21,15 @@ const status = (o: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
 });
 const said = (s: DeviceSyncStatus, looking = false) => syncLine(s, looking)!;
 afterEach(() => setLang('fr'));
+
+describe('where the text of a meeting goes', () => {
+  it('names the computer only when there is one it goes to', () => {
+    const here = 'Le son reste sur ce téléphone, et le texte y est écrit.';
+    for (const alone of [null, status({ devices: [] }), status({ paused: 'removed' }), status({ direct: { on: false, port: 47810, addresses: [], error: null } })]) expect(whereItGoes(alone)).toBe(here);
+    expect(whereItGoes(status())).toBe('Le son reste sur ce téléphone. Seul le texte va à votre ordinateur.');
+    expect(whereItGoes(status({ devices: [laptop({ type: 'phone' })] }))).toBe('Le son reste sur ce téléphone. Seul le texte va à vos autres appareils.');
+  });
+});
 
 describe('the line of the state', () => {
   it('follows it', () => {

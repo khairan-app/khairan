@@ -29,6 +29,19 @@ export const lessSilent = (s: DeviceSyncStatus, silent: Silent): DeviceSyncStatu
 
 export const isLinked = (s: DeviceSyncStatus | null): boolean => !!s && !s.paused && s.devices.length > 0;
 
+/** Linked, by a way that is on: what is written here goes to another device. */
+export const isOn = (s: DeviceSyncStatus | null): boolean => isLinked(s) && (s!.direct.on || !!s!.space);
+
+/** The computer what is written here goes to. */
+export const computerOf = (s: DeviceSyncStatus | null): DeviceSyncDevice | null =>
+  isOn(s) ? mainDevice(s!.devices.filter((d) => d.type !== 'phone')) : null;
+
+/** Under « Démarrer », for a meeting that is not confidential. */
+export function whereItGoes(s: DeviceSyncStatus | null): string {
+  if (!isOn(s)) return t('Le son reste sur ce téléphone, et le texte y est écrit.');
+  return computerOf(s) ? t('Le son reste sur ce téléphone. Seul le texte va à votre ordinateur.') : t('Le son reste sur ce téléphone. Seul le texte va à vos autres appareils.');
+}
+
 /** Linked, and none of the devices was read whole yet. */
 export const isFirst = (s: DeviceSyncStatus | null): boolean => isLinked(s) && s!.devices.every((d) => d.last_at === null);
 

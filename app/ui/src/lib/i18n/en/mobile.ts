@@ -342,6 +342,7 @@ const mobile: Record<string, string> = {
   'Démarrer l’enregistrement': 'Start recording',
   'Ni le son, ni le texte, ni vos notes ne quittent ce téléphone.': 'Neither the sound, nor the text, nor your notes leave this phone.',
   'Le son reste sur ce téléphone. Seul le texte va à votre ordinateur.': 'The sound stays on this phone. Only the text goes to your computer.',
+  'Le son reste sur ce téléphone. Seul le texte va à vos autres appareils.': 'The sound stays on this phone. Only the text goes to your other devices.',
   'Le son reste sur ce téléphone, et le texte y est écrit.': 'The sound stays on this phone, and the text is written here.',
   'Enregistrement': 'Recording',
   'Mettre en pause': 'Pause',

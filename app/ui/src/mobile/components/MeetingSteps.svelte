@@ -10,7 +10,6 @@
   import { push } from '../nav.svelte';
   import { speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
-  import { mainDevice } from '../syncWords';
   import Ico from './Ico.svelte';
   import Listen from './Listen.svelte';
 
@@ -18,7 +17,7 @@
   const writing = $derived(m.status !== 'done');
   const now = $derived(rec.state?.writing?.meeting_id === m.id ? rec.state.writing : null);
   const share = $derived(now && now.total_s > 0 ? Math.min(1, now.done_s / now.total_s) : null);
-  const computer = $derived(sync.isOn && sync.status ? mainDevice(sync.status.devices) : null);
+  const computer = $derived(sync.computer);
   const unsent = $derived(sync.isUnsent('meetings', m.id));
   /** « Arrêter » is undone for a while: the same meeting goes on. */
   let resumable = $state(false);
@@ -98,7 +97,7 @@
       </div>
     </li>
   {/if}
-  {#if !m.confidential && sync.isOn}
+  {#if !m.confidential && computer}
     <li class:done={!writing && !!computer && !unsent} class:doing={!writing && unsent}>
       <i>{#if !writing && computer && !unsent}<Ico name="check" size={16} stroke={2.6} />{/if}</i>
       <div>

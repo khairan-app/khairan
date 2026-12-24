@@ -10,6 +10,9 @@ test('only « Démarrer » records, and people are to be told each time', async 
   // The meeting of this hour is offered.
   await expect(sheet(page).getByRole('radio', { checked: true })).toContainText('16:30');
   await expect(sheet(page)).toContainText('Prévenez les personnes présentes');
+  // Linked to nothing: no computer is spoken of.
+  await expect(sheet(page)).toContainText('Le son reste sur ce téléphone, et le texte y est écrit.');
+  await expect(sheet(page)).not.toContainText('ordinateur');
   await sheet(page).getByRole('button', { name: 'Fermer' }).tap();
   expect((await call<Live>(page, 'live_state')).state).toBe('idle');
   await startsRecording(page);
