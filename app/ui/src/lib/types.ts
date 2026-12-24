@@ -1627,6 +1627,8 @@ export type EventMap = {
   'steno://segment': Segment;
   'steno://segment_deleted': { meeting_id: string; id: number };
   'steno://notes': { meeting_id: string };
+  /** Sentences of a meeting changed on another of the user's devices. */
+  'steno://transcript': { meeting_id: string };
   'steno://request': Request;
   'steno://report': { meeting_id: string; version: number };
   'steno://meetings': null;

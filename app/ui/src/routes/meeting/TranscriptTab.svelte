@@ -174,6 +174,10 @@
       onEvent('steno://segment_deleted', ({ meeting_id, id }) => {
         if (meeting_id === m.id) segments = segments.filter((x) => x.id !== id);
       }),
+      // Some were corrected, hidden, deleted or added on another of the user's devices.
+      onEvent('steno://transcript', ({ meeting_id }) => {
+        if (meeting_id === m.id) void load();
+      }),
       // Sentences sent while the event stream was down were missed.
       onResync(() => {
         void load();

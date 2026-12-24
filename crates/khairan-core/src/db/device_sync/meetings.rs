@@ -239,6 +239,7 @@ fn make(t: &Connection, known: &mut Known, values: &Values) -> Result<Option<Str
 /// from the AI comes first, while it is where it was and before what is new in it.
 pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &mut Values, others: &[LostTranscript]) -> Result<()> {
     let t = w.t;
+    let was_here = known.here;
     let id = match known.here_as() {
         Some(id) => id.to_string(),
         None => match make(t, known, values)? {
@@ -302,7 +303,9 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &mut Values, ot
     write_head(t, &id, values)?;
     write_context(t, known, &id, values)?;
     write_origins(t, &id, values)?;
-    sentences::write(t, known, &id, values, others)?;
+    if sentences::write(t, known, &id, values, others)? && was_here {
+        w.out.transcripts.insert(id.clone());
+    }
     sentences::write_speakers(t, &id, values)?;
     notepad::write(t, known, &id, values)?;
     outcomes::write(w, known, &id, values)?;

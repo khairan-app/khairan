@@ -41,6 +41,8 @@ pub(crate) struct Applied {
     pub notes_gone: BTreeSet<i64>,
     /// Meetings created or changed, those of the trash included.
     pub meetings: BTreeSet<String>,
+    /// Those, here before, some of whose sentences were added, changed, hidden or deleted.
+    pub transcripts: BTreeSet<String>,
     /// Meetings deleted for good, with what is left to forget of their runs. Before `meetings`: the id of
     /// one may have been given again.
     pub meetings_gone: Vec<TrashedRun>,
@@ -59,11 +61,14 @@ impl Applied {
     fn then(mut self, later: Applied) -> Applied {
         self.notes.retain(|id| !later.notes_gone.contains(id));
         self.notes_gone.retain(|id| !later.notes.contains(id));
-        self.meetings.retain(|id| !later.meetings_gone.iter().any(|run| run.id == *id));
+        let stays = |id: &String| !later.meetings_gone.iter().any(|run| run.id == *id);
+        self.meetings.retain(stays);
+        self.transcripts.retain(stays);
         self.withdrawn.extend(later.withdrawn);
         self.notes.extend(later.notes);
         self.notes_gone.extend(later.notes_gone);
         self.meetings.extend(later.meetings);
+        self.transcripts.extend(later.transcripts);
         self.meetings_gone.extend(later.meetings_gone);
         self.projects |= later.projects;
         self.folders |= later.folders;
@@ -75,9 +80,11 @@ impl Applied {
 
     /// Nothing the interface shows changed.
     pub(crate) fn is_empty(&self) -> bool {
-        let Applied { withdrawn, notes, notes_gone, meetings, meetings_gone, projects, folders, devices, released, gave: _ } = self;
+        let Applied { withdrawn, notes, notes_gone, meetings, transcripts, meetings_gone, projects, folders, devices, released, gave: _ } =
+            self;
+        let nothing_new = notes.is_empty() && meetings.is_empty() && transcripts.is_empty();
         let nothing_gone = notes_gone.is_empty() && meetings_gone.is_empty() && released.is_empty();
-        withdrawn.is_empty() && notes.is_empty() && meetings.is_empty() && nothing_gone && !(*projects || *folders || *devices)
+        withdrawn.is_empty() && nothing_new && nothing_gone && !(*projects || *folders || *devices)
     }
 }
 
@@ -900,6 +907,7 @@ impl Work<'_> {
                 self.out.notes.remove(&id);
             }
             self.out.meetings.remove(row);
+            self.out.transcripts.remove(row);
             (self.out.projects, self.out.folders, self.out.devices) = (false, false, false);
         }
         if let Some(id) = note
