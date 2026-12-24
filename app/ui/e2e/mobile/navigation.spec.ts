@@ -87,7 +87,7 @@ test('a sheet is pulled down by its top, or left by a tap outside', async ({ pag
   await openPhone(page);
   const later = page.getByRole('button', { name: 'Enregistrer une réunion', exact: true });
   await later.tap();
-  await expect(sheet(page)).toContainText('L’enregistrement arrive dans une prochaine version de l’app.');
+  await expect(sheet(page)).toContainText('Démarrer l’enregistrement');
   const box = (await sheet(page).boundingBox())!;
   await drag(page, { x: 200, y: box.y + 12 }, { x: 200, y: box.y + 40 });
   await expect(sheet(page)).toBeVisible();

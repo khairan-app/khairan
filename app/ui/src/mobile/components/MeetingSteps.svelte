@@ -141,7 +141,8 @@
   b { display: block; font-size: 1.65rem; line-height: 1.4; font-weight: 500; color: var(--text-2); }
   :is(.done, .doing, .bad) b { font-weight: 600; color: var(--text); }
   p { font-size: 1.5rem; line-height: 1.42; color: var(--text-2); }
-  .does { display: flex; flex-wrap: wrap; gap: 9px; }
+  /* Under each other, a finger still has the whole of each. */
+  .does { display: flex; flex-wrap: wrap; gap: max(9px, calc(var(--touch) - 36px)) 9px; }
   .does:has(*) { margin-top: 9px; }
   .bar { display: block; height: 6px; margin-top: 11px; border-radius: 9px; background: var(--surface-3); overflow: hidden; }
   .bar i { display: block; height: 100%; border-radius: 9px; background: var(--accent); transition: width 300ms; }
