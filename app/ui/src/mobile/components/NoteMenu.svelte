@@ -8,6 +8,7 @@
   import { push } from '../nav.svelte';
   import { copyWholeNote, setNoteConfidential, settled, shareNote, trashNote } from '../noteActions';
   import { sheets, type NoteOfMenu } from '../sheets.svelte';
+  import { sync } from '../sync.svelte';
   import Row from './Row.svelte';
   import Sheet from './Sheet.svelte';
 
@@ -36,7 +37,7 @@
     <Row
       icon="lock"
       label={t('Confidentielle')}
-      sub={locked ? t('Son projet est confidentiel') : confidential ? t('Elle reste sur ce téléphone : ni synchronisée, ni envoyée à une IA.') : t('Reste sur cet appareil, jamais lue par une IA')}
+      sub={locked ? t('Son projet est confidentiel') : confidential ? sync.isOn ? t('Ni synchronisée, ni envoyée à une IA. Verrouillée aussi là où elle est déjà.') : t('Elle reste sur ce téléphone : ni synchronisée, ni envoyée à une IA.') : t('Reste sur cet appareil, jamais lue par une IA')}
       checked={confidential}
       disabled={locked}
       onclick={() => void lock()}

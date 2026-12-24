@@ -51,6 +51,7 @@ const mobile: Record<string, string> = {
   '{n} photo': '{n} photo',
   '{n} photos': '{n} photos',
   'Son projet est confidentiel': 'Its project is confidential',
+  'Ni synchronisée, ni envoyée à une IA. Verrouillée aussi là où elle est déjà.': 'Neither synced, nor sent to an AI. Locked too wherever it already is.',
   'Elle reste sur ce téléphone : ni synchronisée, ni envoyée à une IA.': 'It stays on this phone: neither synced, nor sent to an AI.',
   'Reste sur cet appareil, jamais lue par une IA': 'Stays on this device, never read by an AI',
   'Texte, ou PDF avec les images': 'Text, or PDF with the images',

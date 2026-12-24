@@ -7,10 +7,18 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.WindowCompat
 
 object Appearance {
+    private var isLight = false
+
     /** The clock and the icons at the top, light over a page that is dark there; otherwise as the theme wants them. */
     fun lightClock(activity: Activity, on: Boolean) {
+        isLight = on
         val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars = !on && !night
+    }
+
+    /** The activity gives the clock the theme's colour again at each change of the system (`MainActivity`). */
+    fun afterChange(activity: Activity) {
+        if (isLight) activity.window.decorView.post { lightClock(activity, isLight) }
     }
 
     fun apply(mode: String) {

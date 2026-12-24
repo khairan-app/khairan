@@ -15,6 +15,8 @@
   let { entry }: { entry: Entry } = $props();
   /** A code refused is not tried again while it stays in view; out of it this long, it is. */
   const GONE_MS = 2500;
+  /** The page has slid in: the system's question comes over it, not over the page it was opened from. */
+  const ARRIVED_MS = 400;
 
   let video: HTMLVideoElement | undefined = $state();
   let camera: Camera | null = null;
@@ -79,7 +81,7 @@
   }
 
   onMount(() => {
-    void open();
+    const arrived = setTimeout(() => void open(), ARRIVED_MS);
     // Android takes the camera away from a page that is not shown. Asked again only after a trip to the settings:
     // the system's own question hides the page too.
     const shown = () => {
@@ -94,6 +96,7 @@
     document.addEventListener('visibilitychange', shown);
     return () => {
       here = false;
+      clearTimeout(arrived);
       document.removeEventListener('visibilitychange', shown);
       close();
     };

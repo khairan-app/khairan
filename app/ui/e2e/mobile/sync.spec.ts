@@ -193,6 +193,19 @@ test('a computer in touch a moment ago, that does not answer when asked, is out 
   await expect(line(page)).toHaveText('MacBook de Camille est hors de portée');
 });
 
+test('a phone that turns out to have been taken out stops looking at once', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  await page.evaluate(() => (window as unknown as { __stenoMock: { silenceDeviceSync: () => void } }).__stenoMock.silenceDeviceSync());
+  await holdTime(page);
+  await pullDown(page);
+  await expect(page.locator('.spin')).toBeVisible();
+  // The core has been asked.
+  await page.clock.runFor(500);
+  await setSync(page, { devices: [], paused: 'removed' });
+  await expect(page.locator('.spin')).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveCount(0);
+});
+
 test('many deletions wait for an answer', async ({ page }) => {
   await openPhone(page, { sync: 'emptied' });
   const card = shown(page).getByRole('region', { name: '42 notes supprimées sur l’ordinateur' });

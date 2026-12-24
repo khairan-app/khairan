@@ -93,6 +93,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // Also changed from the quick settings, over the app: the page is told (`system.svelte.ts`).
         activity.registerComponentCallbacks(object : ComponentCallbacks {
             override fun onConfigurationChanged(config: Configuration) {
+                Appearance.afterChange(activity)
                 if (config.fontScale == scale) return
                 scale = config.fontScale
                 webView.post { webView.evaluateJavascript("window.dispatchEvent(new Event('textsizechange'))", null) }
@@ -158,7 +159,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @PermissionCallback
     fun afterLocalNetworkAnswer(invoke: Invoke) = answer(invoke, localNetworkState())
 
-    private fun localNetworkState() = if (Build.VERSION.SDK_INT < ASKS_FOR_THE_LOCAL_NETWORK) "granted" else stateOf("localNetwork")
+    /** Refused once is refused: the system can still ask again, and the computers are out of reach until then. */
+    private fun localNetworkState() = when {
+        Build.VERSION.SDK_INT < ASKS_FOR_THE_LOCAL_NETWORK -> "granted"
+        getPermissionState("localNetwork") == PermissionState.PROMPT_WITH_RATIONALE -> "denied"
+        else -> stateOf("localNetwork")
+    }
 
     private fun answer(invoke: Invoke, state: String) = invoke.resolve(JSObject().put("state", state))
 

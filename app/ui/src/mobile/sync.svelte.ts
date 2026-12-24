@@ -86,7 +86,8 @@ let silent: Silent = new Map();
 export function putSync(s: DeviceSyncStatus): DeviceSyncStatus {
   status = { ...lessSilent(s, silent), progress: first.shown(s.progress, isFirst(s)) };
   unread = false;
-  if (looking && isNew(s)) over(true);
+  // Taken out meanwhile: nobody is looked for any more.
+  if (looking && (isNew(s) || !isLinked(s))) over(true);
   readWaiting();
   return s;
 }
