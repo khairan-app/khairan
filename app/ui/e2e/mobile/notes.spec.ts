@@ -44,6 +44,21 @@ test('a note left at once is saved all the same, and an empty one leaves nothing
   await expect(lineOf(page, 'Rappeler Karim')).toBeVisible();
 });
 
+test('Android’s back button closes the keyboard, and the tabs come back', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  // The keyboard of the system takes the bottom of the page, then gives it back.
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 300 });
+  await expect(page.locator('html')).toHaveClass(/\bkb\b/);
+  await expect(page.getByRole('toolbar', { name: 'Mise en forme' })).toBeVisible();
+  await page.setViewportSize({ width, height });
+  await expect(page.getByRole('navigation')).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Mise en forme' })).toHaveCount(0);
+});
+
 test('the bar shapes the line, undoes, and takes the place of the tabs', async ({ page }) => {
   await openNotes(page);
   await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();

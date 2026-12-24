@@ -37,7 +37,11 @@ function followKeyboard() {
   let tallest = 0;
   const fit = () => {
     tallest = Math.max(tallest, window.innerHeight, view.height);
+    const was = screen.keyboard;
     screen.keyboard = tallest - view.height > KEYBOARD_PX;
+    // Android's back button closes the keyboard and leaves the caret where it was: the writing is
+    // over all the same, and the tabs come back. An app sent to the background keeps its caret.
+    if (isAndroid && was && !screen.keyboard && document.visibilityState === 'visible') (document.activeElement as HTMLElement | null)?.blur();
     root.classList.toggle('kb', screen.keyboard);
     root.style.setProperty('--view-h', `${view.height}px`);
     root.style.setProperty('--view-top', `${view.offsetTop}px`);
