@@ -3790,6 +3790,18 @@
       "status": "deleted",
       "target": "m2",
       "title": null
+    },
+    {
+      "confidential": false,
+      "date": "2026-03-02T09:00:00+01:00",
+      "done": true,
+      "kind": "action",
+      "meeting_id": "m1",
+      "person_key": null,
+      "segment_id": null,
+      "status": "found",
+      "target": "m1/4",
+      "title": "Envoyer la maquette"
     }
   ],
   "SavedSelectionArchive": [

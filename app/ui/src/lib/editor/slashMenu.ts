@@ -5,6 +5,7 @@
 import { startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
 import { t } from '../i18n.svelte';
+import { actionEntries } from './actionMenu';
 import { noteAutocomplete } from './completion';
 import { insertCodeBlock, insertDivider, insertTable, setBlock, type StateCommand } from './format';
 import { CODE, insideNode } from './syntax';
@@ -59,6 +60,16 @@ export function makeSlashSource(extra?: { attachFile?: () => void; embedExtract?
     const options: Completion[] = ITEMS.map((i) => ({ label: i.label(), command: i.command }))
       .filter((i) => matches(i.label, query))
       .map((i): Completion => ({ label: i.label, apply: apply(i.command) }));
+    for (const { label, run } of actionEntries(ctx.state)) {
+      if (!matches(label, query)) continue;
+      options.push({
+        label,
+        apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+          view.dispatch({ changes: { from, to, insert: '' }, selection: { anchor: from } });
+          run(view);
+        },
+      });
+    }
     if (extra?.embedExtract) {
       const label = t('Intégrer un extrait');
       if (matches(label, query)) {

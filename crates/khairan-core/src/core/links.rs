@@ -217,6 +217,7 @@ impl Core {
                 segment_id: None,
                 person_key: None,
                 confidential: false,
+                done: None,
             };
             resolved.push(if checked_link(r) { found.next().unwrap_or_else(deleted) } else { deleted() });
         }

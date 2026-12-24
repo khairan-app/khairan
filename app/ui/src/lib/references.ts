@@ -927,3 +927,30 @@ export function referenceRoute(r: ResolvedLink): string | null {
       return `/projects/${r.target}`;
   }
 }
+
+/** What precedes a reference that starts a task item (`- [ ] `, `> 1. [x] `), as the core (`export::task_mark`). */
+const ITEM_BOX = /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)[ xX]\][ \t]+$/;
+
+/**
+ * `body` with the box of each item that starts with an action saying its status (#1097), as the
+ * core's exports write it; `done` gives `undefined` for an action whose box stays as written.
+ */
+export function withActionStatuses(body: string, refs: readonly ScannedReference[], done: (ref: LinkRef) => boolean | undefined): string {
+  const chars = new Map<number, string>();
+  for (const r of refs) {
+    if (r.embed || r.ref.kind !== 'action') continue;
+    const start = body.lastIndexOf('\n', r.from - 1) + 1;
+    const m = ITEM_BOX.exec(body.slice(start, r.from));
+    const status = m && done(r.ref);
+    if (!m || status === undefined || status === null) continue;
+    const at = start + m[1].length;
+    if (status === (body[at] === ' ')) chars.set(at, status ? 'x' : ' ');
+  }
+  let out = '';
+  let last = 0;
+  for (const [at, c] of chars) {
+    out += body.slice(last, at) + c;
+    last = at + 1;
+  }
+  return out + body.slice(last);
+}

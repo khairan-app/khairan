@@ -62,5 +62,9 @@ export function noteHost(s: NoteHostState): ReferenceHost {
       if (!s.confidential()) toast(t('Cette note deviendra confidentielle : elle cite un contenu confidentiel.'));
     },
     selfId: s.selfId,
+    setActionStatus: (id, done) => api.setActionStatus(id, done ? 'done' : 'open'),
+    confidential: s.confidential,
+    meetingActions: async (id) => (await api.getMeeting(id)).actions,
+    openActions: async () => (await api.listActions({ status: 'open' })) ?? [],
   };
 }

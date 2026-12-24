@@ -4,7 +4,7 @@
 // document is never changed here: chips are decorations drawn by the live preview.
 import { sayIfTrashed } from '../meetingTrash';
 import { syntaxTree } from '@codemirror/language';
-import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
+import { Facet, Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -19,7 +19,7 @@ import { toast, toastError } from '../ui.svelte';
 import { refKey, scanLine, scanReferences, scanWikilinkLine, titleLabel, type ScannedReference, type ScannedWikilink } from '../references';
 import { REFERENCE_SCAN } from './linkMatch';
 import { LONG_BLOCK } from './noteMarkdown';
-import type { LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
+import type { Action, LinkKind, LinkRef, LinkTarget, ResolvedLink } from '../types';
 
 /** What the editor asks of the screen that hosts it. */
 export type ReferenceHost = {
@@ -43,7 +43,17 @@ export type ReferenceHost = {
   picked(t: LinkTarget): void;
   /** The note being edited, `null` while it is not created yet: its own body saves leave the chips alone. */
   selfId?: () => number | null;
+  /** Writes an action's status. Where given, the box of an item that starts with one is its status (`actionBoxes.ts`). */
+  setActionStatus?: (id: number, done: boolean) => Promise<unknown>;
+  /** Whether the note is confidential now. */
+  confidential?: () => boolean;
+  /** The actions of a meeting's summary, and every open action, for the `/` menu (`actionMenu.ts`). */
+  meetingActions?: (meetingId: string) => Promise<Action[]>;
+  openActions?: () => Promise<Action[]>;
 };
+
+/** The host of the editor's references. */
+export const hostFacet = Facet.define<ReferenceHost, ReferenceHost | undefined>({ combine: (hosts) => hosts[0] });
 
 /** Wait after a change before the visible references are resolved. */
 const RESOLVE_AFTER_MS = 150;
@@ -258,7 +268,8 @@ const sameResolution = (a: ResolvedLink | undefined, b: ResolvedLink | undefined
     a.status === b.status &&
     a.title === b.title &&
     a.date === b.date &&
-    a.confidential === b.confidential);
+    a.confidential === b.confidential &&
+    a.done === b.done);
 
 class ChipWidget extends WidgetType {
   constructor(
@@ -293,6 +304,7 @@ class ChipWidget extends WidgetType {
     const title = document.createElement('span');
     title.className = 'cm-ref-title';
     title.textContent = this.typed ?? (resolved?.status === 'found' ? (resolved.title ?? label) : label);
+    if (/^\S{24}/.test(title.textContent)) title.classList.add('cm-ref-title-unbroken');
     span.appendChild(title);
     const parts = [title.textContent];
     const after = (cls: string, text: string) => {
@@ -332,12 +344,11 @@ export function referenceChip(state: EditorState, { ref, label, typed }: Pick<Ch
 
 /** The chips' look, in the app's colors. */
 export const chipTheme = EditorView.baseTheme({
+  // Inline, so that a long title wraps in the note's width: as one box it would push every line
+  // out of the pane. The kind's icon sits in the left padding, so no line break parts it from the title.
   '.cm-ref': {
-    display: 'inline-flex',
-    alignItems: 'baseline',
-    gap: '4px',
-    maxWidth: '100%',
-    padding: '0 6px',
+    position: 'relative',
+    padding: '0 6px 0 21px',
     border: '1px solid var(--line)',
     borderRadius: '6px',
     backgroundColor: 'var(--accent-soft-2)',
@@ -345,8 +356,11 @@ export const chipTheme = EditorView.baseTheme({
     cursor: 'pointer',
     lineHeight: '1.45',
   },
-  '.cm-ref svg': { flex: 'none', alignSelf: 'center', color: 'var(--text-2)' },
-  '.cm-ref-title': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  '.cm-ref svg': { display: 'inline-block', verticalAlign: '-2px', color: 'var(--text-2)' },
+  '.cm-ref .cm-ref-icon': { position: 'absolute', left: '5px', top: '0.22em' },
+  '.cm-ref .cm-ref-lock': { marginLeft: '4px' },
+  // A title that opens with a long address starts after the box, not on the line below.
+  '.cm-ref-title-unbroken': { wordBreak: 'break-all' },
   '.cm-ref-date, .cm-ref-status': { color: 'var(--text-2)', whiteSpace: 'nowrap' },
   '.cm-ref-pending': { backgroundColor: 'transparent', color: 'var(--text-2)' },
   '.cm-ref-deleted': { backgroundColor: 'transparent' },
@@ -477,6 +491,7 @@ export function references(host: ReferenceHost): Extension {
   };
 
   return [
+    hostFacet.of(host),
     resolvedField,
     wikilinksField,
     resolver,

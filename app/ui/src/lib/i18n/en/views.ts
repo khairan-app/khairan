@@ -1007,6 +1007,19 @@ const en: Record<string, string> = {
   'Décision': 'Decision',
   'Supprimé': 'Deleted',
   'Plus dans le compte rendu': 'No longer in the summary',
+  // Actions inserted in a note as a list of boxes (#1097)
+  'Actions de la réunion…': 'Actions of the meeting…',
+  'Actions de quelle réunion ?': 'Actions of which meeting?',
+  'Mes actions ouvertes': 'My open actions',
+  'Aucune réunion.': 'No meeting.',
+  'Cette réunion n’a aucune action.': 'This meeting has no action.',
+  'Aucune action ouverte à votre nom.': 'No open action in your name.',
+  '{n} autre action ouverte n’est pas insérée.': '{n} other open action is not inserted.',
+  '{n} autres actions ouvertes ne sont pas insérées.': '{n} other open actions are not inserted.',
+  '{n} action d’une réunion confidentielle n’est pas insérée : la citer rendrait la note confidentielle.':
+    '{n} action of a confidential meeting is not inserted: citing it would make the note confidential.',
+  '{n} actions de réunions confidentielles ne sont pas insérées : les citer rendrait la note confidentielle.':
+    '{n} actions of confidential meetings are not inserted: citing them would make the note confidential.',
   '{kind} : {title}': '{kind}: {title}',
   'Types de référence': 'Reference types',
   'Créer la note « {title} »': 'Create the note “{title}”',

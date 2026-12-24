@@ -349,6 +349,18 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     let looked_up = if distinct.is_empty() { Vec::new() } else { db.lookup_links(&distinct)? };
     debug_assert_eq!(looked_up.len(), distinct.len(), "lookup_links gives one entry per distinct reference");
     let resolved: HashMap<&LinkRef, &ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
+    // The box of an item that starts with an action says its status now (#1097): one character for
+    // another, so the references stay where they are.
+    let mut boxed = body.to_string();
+    for r in refs.iter().filter(|r| !r.embed && r.link.kind == LinkKind::Action) {
+        let Some(found) = resolved.get(&r.link).filter(|f| !(f.confidential && note_public)) else { continue };
+        let Some(done) = found.done else { continue };
+        let Some(at) = task_mark(&body[..r.span.start]) else { continue };
+        if done == (&body[at..=at] == " ") {
+            boxed.replace_range(at..=at, if done { "x" } else { " " });
+        }
+    }
+    let body = boxed.as_str();
     // Preload embedded extracts for Markdown export (only those found and allowed to be shown).
     let mut embedded_extracts: HashMap<i64, Extract> = HashMap::new();
     if to != LinkRendering::Mcp {
@@ -397,6 +409,31 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
             (LinkStatus::NotInReport, _) => written(label, to),
         }
     }))
+}
+
+/// Where the character of a task item's box is in `before`, the text up to a reference, when the
+/// reference's line holds nothing before it but the item's marker and box (`- [ ] `,
+/// `> 1. [x] `): a reference further in the sentence belongs to another task. The editor reads the
+/// same items.
+fn task_mark(before: &str) -> Option<usize> {
+    // Read back over what a marker and a box are made of only, never a whole long line.
+    let marks = |c: char| matches!(c, ' ' | '\t' | '>' | '-' | '*' | '+' | '.' | ')' | '[' | ']' | 'x' | 'X' | '0'..='9');
+    let start = match before.rfind(|c| !marks(c)) {
+        None => 0,
+        Some(at) if before[at..].starts_with('\n') => at + 1,
+        Some(_) => return None,
+    };
+    let head = before[start..].trim_end_matches([' ', '\t']);
+    if start + head.len() == before.len() {
+        return None;
+    }
+    let head = head.strip_suffix(']')?;
+    let mark = head.len().checked_sub(1)?;
+    let marker = head.strip_suffix([' ', 'x', 'X'])?.strip_suffix('[')?;
+    let item = marker.trim_start_matches([' ', '\t', '>']);
+    let number = item.trim_start_matches(|c: char| c.is_ascii_digit());
+    let after = if number.len() == item.len() { item.strip_prefix(['-', '*', '+']) } else { number.strip_prefix(['.', ')']) }?;
+    (!after.is_empty() && after.trim_matches([' ', '\t']).is_empty()).then_some(start + mark)
 }
 
 /// Whether `span` is the only thing on its line of `body` (spaces aside): the editor shows an
@@ -841,6 +878,99 @@ pub(crate) fn extract_file_name(e: &crate::model::Extract, ext: &str, lang: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1097: the box of an item that starts with a reference to an action is that action's status,
+    /// written when the note is read, never in its text.
+    #[test]
+    fn a_box_that_cites_an_action_takes_its_status_at_reading() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let db = core.db();
+        for id in ["m1", "secret"] {
+            db.insert_meeting(&crate::model::Meeting {
+                id: id.into(),
+                title: Some("Point Cygne".into()),
+                title_source: None,
+                started_at: "2026-03-12T10:00:00+01:00".into(),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        }
+        let new = |text: &str| crate::model::NewAction { text: text.into(), ..Default::default() };
+        db.replace_decisions_actions("m1", &[], &[new("Faite"), new("Ouverte")]).unwrap();
+        db.replace_decisions_actions("secret", &[], &[new("Cachée")]).unwrap();
+        let (done, open) = (db.actions("m1").unwrap()[0].id, db.actions("m1").unwrap()[1].id);
+        let hidden = db.actions("secret").unwrap()[0].id;
+        db.set_action_status(done, "done").unwrap();
+        db.set_action_status(hidden, "done").unwrap();
+        let (d, o) = (format!("[f](steno:action/m1/{done})"), format!("[o](steno:action/m1/{open})"));
+        let body = [
+            format!("- [ ] {d}"),
+            format!("* [x] {o} avant vendredi"),
+            format!("> 1. [ ]   {d}"),
+            format!("- [X] {d}"),
+            "- [ ] [perdue](steno:action/m1/999)".into(),
+            "- [x] [sans réunion](steno:action/nulle/1)".into(),
+            format!("- [ ] relire avant {d}"),
+            format!("- [ ]{d}"),
+            format!("[ ] {d}"),
+            "- [ ] [s](steno:action/secret/".to_string() + &format!("{hidden})"),
+            "- [ ] ordinaire".into(),
+            "```".into(),
+            format!("- [ ] {d}"),
+            "```".into(),
+        ]
+        .join("\n");
+        let note = core.create_memo(crate::core::MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+        // The second wall: the meeting turns confidential while the note stays public.
+        db.with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='secret'", [])).unwrap();
+        db.with(|c| c.execute("UPDATE memos SET confidential=0", [])).unwrap();
+
+        let want = [
+            "- [x] Faite",
+            "* [ ] Ouverte avant vendredi",
+            "> 1. [x]   Faite",
+            "- [X] Faite",
+            "- [ ] perdue",
+            "- [x] sans réunion (supprimé)",
+            "- [ ] relire avant Faite",
+            "- [ ]Faite",
+            "[ ] Faite",
+            "- [ ] s",
+            "- [ ] ordinaire",
+        ];
+        let lines = |text: &str| -> Vec<String> { text.lines().map(String::from).collect() };
+        let exported = lines(&memo_markdown(db, note.id, "fr").unwrap());
+        let from = exported.iter().position(|l| l == want[0]).unwrap_or_else(|| panic!("{exported:?}"));
+        assert_eq!(exported[from..from + want.len()], want);
+        // The copy and the print read the text on screen the same way, escaped.
+        let copied = core.render_memo_copy(note.id, &body).unwrap();
+        assert!(copied.starts_with("- [x] Faite\n* [ ] Ouverte avant vendredi\n> 1. [x]   Faite\n"), "{copied}");
+        // The note keeps its text, and code its own.
+        assert_eq!(core.memo(note.id).unwrap().body, body);
+        assert!(exported.contains(&format!("- [ ] {d}")), "{exported:?}");
+
+        let found = core
+            .resolve_links(&[
+                crate::model::LinkRef { kind: crate::model::LinkKind::Action, target: format!("m1/{done}") },
+                crate::model::LinkRef { kind: crate::model::LinkKind::Action, target: format!("m1/{open}") },
+                crate::model::LinkRef { kind: crate::model::LinkKind::Action, target: "m1/999".into() },
+                crate::model::LinkRef { kind: crate::model::LinkKind::Meeting, target: "m1".into() },
+            ])
+            .unwrap();
+        assert_eq!(found.iter().map(|l| l.done).collect::<Vec<_>>(), [Some(true), Some(false), None, None]);
+
+        // A trashed meeting: the box is the character written.
+        core.trash_meeting("m1").unwrap();
+        let trashed = memo_markdown(db, note.id, "fr").unwrap();
+        assert!(trashed.contains("- [ ] f (supprimé)") && trashed.contains("* [x] o (supprimé)"), "{trashed}");
+    }
 
     #[test]
     fn memo_markdown_has_title_project_tags_and_body() {
