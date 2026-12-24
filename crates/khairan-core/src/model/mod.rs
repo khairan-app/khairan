@@ -1316,6 +1316,11 @@ pub struct MemoFilter {
     /// `MemoPage::memos` so they never duplicate across pages.
     #[serde(default)]
     pub pins_first: bool,
+    /// The « Notes » list (#1178): the notes of the day leave `MemoPage::memos`, which the list
+    /// gathers apart ([`crate::core::Core::list_day_notes`]). Not used by a search, whose results
+    /// hold them one by one.
+    #[serde(default)]
+    pub group_day_notes: bool,
 }
 
 /// A note without its body: what lists show ([`crate::Db::list_memo_summaries`]).
@@ -1347,6 +1352,31 @@ pub struct MemoSummary {
     /// The note's folder ([`Memo::folder_id`], #1221).
     #[serde(default)]
     pub folder_id: Option<i64>,
+    /// `YYYY-MM-DD` when it is the note of that day (#1178). Never populated by `steno mcp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+}
+
+/// Some of the notes of the day, latest day first ([`crate::core::Core::list_day_notes`], #1178).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DayNotePage {
+    /// Each with its `day`.
+    pub memos: Vec<MemoSummary>,
+    /// The `before` of the next page (the last day given); `None` on the last page.
+    pub next: Option<String>,
+    /// How many notes of the day the filter keeps, all pages together.
+    pub total: i64,
+}
+
+/// A note of the day and its neighbours ([`crate::core::Core::day_note_around`], #1178).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DayNoteAround {
+    /// The note itself, with its `day`.
+    pub memo: MemoSummary,
+    /// The note of the nearest earlier day that has one.
+    pub previous: Option<i64>,
+    /// The note of the nearest later day that has one.
+    pub next: Option<i64>,
 }
 
 /// One line of the note of the day as the home screen shows it (#1178), as plain text.

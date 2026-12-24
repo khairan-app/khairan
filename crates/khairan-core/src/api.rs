@@ -58,6 +58,8 @@ pub const COMMANDS: &[&str] = &[
     "duplicate_memo",
     "get_day_note",
     "add_day_note_line",
+    "list_day_notes",
+    "get_day_note_around",
     "list_note_templates",
     "get_note_template",
     "save_note_template",
@@ -550,6 +552,12 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "set_memo_pinned" => ok(core.set_memo_pinned(a.get("id")?, a.get("pinned")?).map_err(e)?),
         "get_day_note" => ok(core.day_note().map_err(e)?),
         "add_day_note_line" => ok(core.add_day_note_line(&a.s("text")?, a.opt("writeId")?).map_err(e)?),
+        "list_day_notes" => {
+            let filter = a.opt::<MemoFilter>("filter")?.unwrap_or_default();
+            let before = a.opt::<String>("before")?;
+            ok(core.list_day_notes(&filter, before.as_deref(), a.opt("limit")?).map_err(e)?)
+        }
+        "get_day_note_around" => ok(core.day_note_around(a.get("id")?).map_err(e)?),
         "duplicate_memo" => ok(core.duplicate_memo(a.get("id")?).map_err(e)?),
         "list_note_templates" => ok(core.note_templates().map_err(e)?),
         "get_note_template" => ok(core.note_template(a.get("id")?).map_err(e)?),

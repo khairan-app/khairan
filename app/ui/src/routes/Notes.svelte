@@ -15,6 +15,10 @@
   import { pickable, projectName, projects } from '../lib/projects.svelte';
   import { memoTags, tagKey } from '../lib/tags';
   import MemoEditor from './notes/MemoEditor.svelte';
+  import DayNoteBar from './notes/DayNoteBar.svelte';
+  import DayNotesGroup from './notes/DayNotesGroup.svelte';
+  import { createDayGroup } from './notes/dayGroup.svelte';
+  import { useToday } from '../lib/dayNote.svelte';
   import MemoTrash from './notes/MemoTrash.svelte';
   import NoteTemplatesDialog from '../lib/components/NoteTemplatesDialog.svelte';
   import { createFromTemplate, loadNoteTemplates, noteTemplates } from '../lib/noteTemplates.svelte';
@@ -162,6 +166,7 @@
     if (tag) f.tag = tag;
     if (!f.query) {
       f.pinsFirst = true;
+      f.groupDayNotes = true;
       if (sort !== 'updated') f.sort = sort;
     }
     return f;
@@ -173,6 +178,41 @@
   let shown: { filter: MemoFilter; ranked: boolean; sort: MemoSort } = { filter: {}, ranked: false, sort: 'updated' };
   /** The notes changed while the list or a page is being read: a late read never undoes them. */
   const reads = new MemoReads();
+  // --- The notes of the day, gathered behind one line (#1178) ---
+  const dayGroup = createDayGroup(reads, (m, f) => matchesFilter(m, f));
+  const today = useToday();
+  /** The note open when it is a note of the day, as the bar read it. */
+  let openDayNote = $state.raw<MemoSummary | null>(null);
+  const holdsOpenNote = $derived(
+    !dayGroup.open && openDayNote !== null && openDayNote.id === selectedId && !openDayNote.pinned_at && matchesFilter(openDayNote, filter()),
+  );
+  /** Whether a note is a row of the list itself: grouped, a note of the day is not, unless pinned. */
+  const inList = (m: MemoSummary, f: MemoFilter) =>
+    matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at) && (!f.groupDayNotes || !m.day);
+
+  /** « Toutes les notes du jour », and the home screen's link: every note, the group open. */
+  async function showAllDays() {
+    query = '';
+    loadSoon.cancel();
+    notesPlace.project = 'all';
+    notesPlace.folder = null;
+    tag = '';
+    await dayGroup.setOpen(true, toastError);
+    await load(true);
+    await tick();
+    const line = document.querySelector<HTMLElement>('[data-day-group] > button');
+    line?.scrollIntoView({ block: 'nearest' });
+    line?.focus();
+  }
+  $effect(() => {
+    if (!router.route.query.days) return;
+    untrack(() => {
+      // Once: going back to this address later leaves the group as it was left.
+      navigate('/notes', { replace: true });
+      void showAllDays();
+    });
+  });
+
   async function load(announceResult = false) {
     const my = ++seq;
     listing = true;
@@ -184,11 +224,15 @@
     try {
       // A search comes best match first (the 200 best at most, no next page); otherwise the chosen
       // order with pinned notes on top.
-      const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked }), {
-        keep: (m) => matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at),
-        order: ranked || activeSort !== 'updated' ? 'fixed' : 'recent',
-      });
+      const [page, days] = await Promise.all([
+        reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked }), {
+          keep: (m) => inList(m, f),
+          order: ranked || activeSort !== 'updated' ? 'fixed' : 'recent',
+        }),
+        dayGroup.fetch(f),
+      ]);
       if (my !== seq) return;
+      dayGroup.show(days);
       shown = { filter: f, ranked, sort: activeSort };
       list = page.memos;
       pinnedList = page.pinned ?? [];
@@ -222,7 +266,7 @@
       try {
         // A note changed meanwhile was patched into the rows shown: the page only drops or updates its copy.
         const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, after }), {
-          keep: (m) => matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at),
+          keep: (m) => inList(m, f),
           order: 'fixed',
         });
         if (my !== seq) return;
@@ -287,8 +331,8 @@
   /** « Sélectionner »: the rows show their checkbox before any is checked. */
   let selectMode = $state(false);
   const selecting = $derived(selectMode || selection.size > 0);
-  /** The notes shown, in the order of the rows (pinned ones first). */
-  const shownIds = $derived([...pinnedList.map((m) => m.id), ...list.map((m) => m.id)]);
+  /** The notes shown, in the order of the rows (pinned ones first, then the notes of the day of the open group). */
+  const shownIds = $derived([...pinnedList.map((m) => m.id), ...dayGroup.rows.map((m) => m.id), ...list.map((m) => m.id)]);
   $effect(() => {
     const rows = shownIds;
     untrack(() => selection.keep(rows));
@@ -393,6 +437,7 @@
     }, RELOAD_DELAY_MS);
   }
   let tagsTimer: ReturnType<typeof setTimeout> | undefined;
+  let daysTimer: ReturnType<typeof setTimeout> | undefined;
   /** One note changed: its row is patched (a search keeps its order and never gains a row). */
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
@@ -400,10 +445,26 @@
     const touchesPin =
       (ev.memo && !!ev.memo.pinned_at) ||
       (ev.id !== null && pinnedList.some((m) => m.id === ev.id));
+    if (shown.filter.groupDayNotes && ev.id !== null && !touchesPin) {
+      // The group follows on its own: its line and rows, never the whole list again.
+      const listed = list.some((m) => m.id === ev.id);
+      const ofGroup = !!ev.memo?.day || dayGroup.rows.some((m) => m.id === ev.id);
+      if (!listed && dayGroup.changed(ev)) {
+        clearTimeout(daysTimer);
+        daysTimer = setTimeout(() => void dayGroup.refresh(toastError), RELOAD_DELAY_MS);
+      }
+      if (ofGroup && !listed) {
+        if (ev.change !== 'body') {
+          clearTimeout(tagsTimer);
+          tagsTimer = setTimeout(() => void loadTags(), RELOAD_DELAY_MS);
+        }
+        return;
+      }
+    }
     if (touchesPin || shown.sort !== 'updated') {
       return scheduleReload();
     }
-    const patched = applyMemoChange(list, ev, { keep: (m) => matchesFilter(m), order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
+    const patched = applyMemoChange(list, ev, { keep: (m) => matchesFilter(m) && (!shown.filter.groupDayNotes || !m.day), order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
     if (!patched) return scheduleReload();
     list = patched;
     // Every row loaded left the list while older notes remain: neither the sentinel nor the button
@@ -430,6 +491,7 @@
       loadSoon.cancel();
       clearTimeout(reloadTimer);
       clearTimeout(tagsTimer);
+      clearTimeout(daysTimer);
     };
   });
 
@@ -607,13 +669,13 @@
     <p class="sr-only" role="status">{resultsStatus}</p>
     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex (delegated keys of the links inside the list; focusable so that ⌘A reaches it after a click, which does not focus a link in WebKit) -->
     <div class="mlist scroll" class:selecting tabindex="-1" onkeydown={listKeydown} data-notes-list>
-      {#if loading && !list.length && !pinnedList.length}
+      {#if loading && !list.length && !pinnedList.length && !dayGroup.total}
         <div class="skel" aria-hidden="true">
           {#each [0, 1, 2] as k (k)}
             <div class="skel-item"><span class="skeleton" style="width: {68 - k * 9}%"></span><span class="skeleton short"></span></div>
           {/each}
         </div>
-      {:else if !list.length && !pinnedList.length}
+      {:else if !list.length && !pinnedList.length && !dayGroup.total}
         <div class="empty">
           <Icon name="notes" size={24} stroke={1.5} />
           <p>{filtered ? t('Aucune note ne correspond.') : t('Aucune note pour l’instant.')}</p>
@@ -625,6 +687,21 @@
           <span>{t('Épinglées')}</span>
         </div>
         {#each pinnedList as m (m.id)}{@render noteRow(m, true)}{/each}
+      {/if}
+      {#if dayGroup.total}
+        {#snippet dayRow(m: MemoSummary)}{@render noteRow(m, false)}{/snippet}
+        <DayNotesGroup
+          open={dayGroup.open}
+          total={dayGroup.total}
+          latest={dayGroup.latest}
+          rows={dayGroup.rows}
+          more={dayGroup.next !== null}
+          current={holdsOpenNote}
+          today={today.day}
+          row={dayRow}
+          ontoggle={(on) => void dayGroup.setOpen(on, toastError)}
+          onmore={() => dayGroup.loadMore(toastError)}
+        />
       {/if}
       {#each list as m (m.id)}{@render noteRow(m, false)}{/each}
       {#if next && list.length}
@@ -651,7 +728,11 @@
   {#if selected === 'trash'}
     <MemoTrash />
   {:else if editor}
-    {#key editor.key}<MemoEditor id={editor.id} project={editor.project} folder={editor.folder} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
+    <!-- A section of the split, as every detail: « Aller au détail » finds it, the bar included. -->
+    <section class="note">
+      {#if selectedId !== null}<DayNoteBar id={selectedId} onnote={(m) => (openDayNote = m)} onall={() => void showAllDays()} />{/if}
+      {#key editor.key}<MemoEditor id={editor.id} project={editor.project} folder={editor.folder} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
+    </section>
   {:else}
     <section class="detailpane" aria-label={t('Détail de la note')}>
       <div class="empty full">
@@ -796,6 +877,9 @@
   .skel-item { padding: 0 8px; }
   .skeleton.short { width: 34%; height: 10px; }
 
+  /* The note, under the bar of the days when it is a note of the day. */
+  .note { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .note > :global(.editor) { flex: 1; }
   .detailpane { min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
   .empty.full { height: 100%; }
 

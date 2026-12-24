@@ -4,7 +4,7 @@
 use super::{Core, MEMO_MAX_BODY_BYTES};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound::text::{Max, checked_block};
-use crate::model::DayNote;
+use crate::model::{DayNote, DayNoteAround, DayNotePage, MemoFilter};
 use anyhow::{Result, bail};
 use jiff::ZonedDateTime;
 
@@ -60,7 +60,35 @@ fn item(now: &ZonedDateTime, text: &str) -> String {
     item
 }
 
+/// Notes of the day in a page of [`Core::list_day_notes`]: by default, and at most.
+const PAGE_DEFAULT: i64 = 31;
+const PAGE_MAX: i64 = 200;
+
 impl Core {
+    /// A page of the notes of the day `filter` keeps, latest day first: those before the day
+    /// `before` (`YYYY-MM-DD`), `limit` of them (31 by default, between 1 and 200). With
+    /// `pins_first`, the pinned ones are left out, as the « Notes » list shows them apart.
+    ///
+    /// # Errors
+    ///
+    /// « argument « before » invalide » for a `before` that is not a date.
+    pub fn list_day_notes(&self, filter: &MemoFilter, before: Option<&str>, limit: Option<i64>) -> Result<DayNotePage> {
+        if before.is_some_and(|d| d.len() != 10 || d.parse::<jiff::civil::Date>().is_err()) {
+            bail!("argument « before » invalide : date AAAA-MM-JJ attendue");
+        }
+        self.inner.db.day_note_page(filter, before, limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX))
+    }
+
+    /// The note of the day `id` with the notes of the nearest days before and after it that have
+    /// one; `None` when `id` is not a note of the day, or is in the trash.
+    ///
+    /// # Errors
+    ///
+    /// When the database cannot be read.
+    pub fn day_note_around(&self, id: i64) -> Result<Option<DayNoteAround>> {
+        self.inner.db.day_note_around(id)
+    }
+
     /// What the home screen shows of today's note; `None` when it does not exist. Writes nothing.
     ///
     /// # Errors

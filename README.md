@@ -369,7 +369,13 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   rename it). It is a note like any other (search, tags, project, confidentiality, history, export):
   what you choose there applies to the whole note. In "The day", a card shows its last three lines
   and opens it; a confidential one shows none. With "New note", Enter creates a separate note and
-  opens it. What you type in the field stays there as a draft, on this computer only, even when the
+  opens it. **The previous days**: in "Notes", the notes of the day are gathered behind one line,
+  "Daily notes", after the pinned notes, with their number and the last one's day; it opens by month,
+  five days at first, and stays as you left it. A search still finds them one by one, a filter counts
+  the ones it keeps, a pinned one sits with the pinned notes. Above an opened note of the day, arrows
+  go to the previous and next days that have one, with "Today" and "Previous days" (the last seven);
+  moving around creates nothing. The home screen has "Notes from previous days" once there are some.
+  What you type in the field stays there as a draft, on this computer only, even when the
   window closes or Khairan restarts, until Enter sends it;
   Escape clears it, and the toast's "Restore the draft" brings it back. A draft is not a note yet:
   it has no "Confidential" switch. While there is no note and no meeting yet, a card says where to

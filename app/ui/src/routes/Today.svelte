@@ -55,6 +55,8 @@
   let dayNote = $state.raw<DayNote | null>(null);
   /** The card was asked for at least once: until then, a list could show its note a second time. */
   let dayNoteRead = $state(false);
+  /** A day before today has a note: the link under the card leads to them. */
+  let previousDays = $state(false);
   /** The note of the day shows once, in its card. */
   const others = (list: MemoSummary[]) => list.filter((m) => m.id !== dayNote?.id);
   const recentShown = $derived(others(recent).slice(0, RAIL_ITEMS));
@@ -107,7 +109,7 @@
 
   /** Everything: on opening, on focus and at midnight. */
   async function load() {
-    await Promise.all([loadMeetings(), loadMemos(), loadDayNote()]);
+    await Promise.all([loadMeetings(), loadMemos(), loadDayNote(), loadPreviousDays()]);
   }
 
   /** The meetings, the calendar and the open actions: what meetings and reports change. */
@@ -172,6 +174,20 @@
     dayNoteTimer = setTimeout(() => void loadDayNote(), RELOAD_DELAY_MS);
   }
 
+  let daysSeq = 0;
+  let daysTimer: ReturnType<typeof setTimeout> | undefined;
+  async function loadPreviousDays() {
+    clearTimeout(daysTimer);
+    const my = ++daysSeq;
+    try {
+      // As the « Notes » list groups them: a pinned one is with the pinned notes.
+      const page = await api.listDayNotes({ pinsFirst: true }, isoDate(new Date()), 1);
+      if (my === daysSeq) previousDays = page.memos.length > 0;
+    } catch {
+      // The link keeps what it showed.
+    }
+  }
+
   /** The notes changed while the day or the rail is being read: a late read never undoes them. */
   const reads = new MemoReads();
   /** The notes created today (local day), and apart the most recently changed for the rail. */
@@ -207,6 +223,11 @@
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
     dayNoteChanged(ev);
+    // A save of a text moves no day in or out of the previous ones.
+    if (ev.change !== 'body' || ev.id === null) {
+      clearTimeout(daysTimer);
+      daysTimer = setTimeout(() => void loadPreviousDays(), RELOAD_DELAY_MS);
+    }
     const inDay = applyMemoChange(dayMemos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: dayMemos.length < DAY_MEMOS });
     // The rail never pages: shorter than its cap, it holds every note.
     const inRail = applyMemoChange(recent, ev, { limit: RAIL_ITEMS + 1, complete: recent.length < RAIL_ITEMS + 1 });
@@ -260,6 +281,7 @@
       clearTimeout(midnight);
       clearTimeout(memosTimer);
       clearTimeout(dayNoteTimer);
+      clearTimeout(daysTimer);
     };
   });
 
@@ -429,6 +451,7 @@
           </p>
         {/if}
         {#if dayNote}<DayNoteCard note={dayNote} />{/if}
+        {#if previousDays}<p class="previous"><a href={href('/notes?days=1')}>{t('Notes des jours précédents')}</a></p>{/if}
         {#if timelineFailed}
           <p class="empty faint" role="alert">{t('La journée n’a pas pu être chargée.')}</p>
         {:else if loaded && !day.items.length && !dayNote}
@@ -553,6 +576,9 @@
   .sec a:hover { text-decoration: underline; }
   .allday { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
   .empty { margin: 8px 0; }
+  .previous { margin: 0 0 8px; font-size: 12px; text-align: right; }
+  .previous a { display: inline-block; min-height: 24px; line-height: 24px; font-weight: 500; color: var(--accent-text); text-decoration: none; }
+  .previous a:hover { text-decoration: underline; }
   .tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .ev {
     display: grid;

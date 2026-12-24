@@ -363,3 +363,130 @@ fn a_line_that_cites_a_confidential_note_makes_the_day_confidential() {
     let card = add(&core, "2026-12-15T09:00:00+01:00[Europe/Paris]", &format!("Voir [plan](steno:note/{})", secret.id));
     assert!(card.confidential);
 }
+
+// ------------------------------------------------------------------ the list and moving between days
+
+/// A note of each of `days` (`YYYY-MM-DD`), in this order; their ids.
+fn days(core: &Core, days: &[&str]) -> Vec<i64> {
+    days.iter().map(|d| add(core, &format!("{d}T09:00:00+01:00[Europe/Paris]"), "point").id).collect()
+}
+
+fn ids(list: &[MemoSummary]) -> Vec<i64> {
+    list.iter().map(|m| m.id).collect()
+}
+
+/// What the « Notes » list asks for.
+fn grouped() -> MemoFilter {
+    MemoFilter { pins_first: true, group_day_notes: true, ..Default::default() }
+}
+
+fn group(core: &Core, filter: &MemoFilter) -> DayNotePage {
+    core.list_day_notes(filter, None, None).unwrap()
+}
+
+#[test]
+fn the_grouped_list_leaves_the_notes_of_the_day_to_their_group_in_every_order() {
+    let core = core();
+    let day = days(&core, &["2026-12-10", "2026-12-15", "2026-12-11"]);
+    let other = core.create_memo(MemoInput { title: Some("Autre".into()), ..Default::default() }).unwrap().id;
+    for sort in [None, Some(MemoSort::Created), Some(MemoSort::Title)] {
+        let filter = MemoFilter { sort, ..grouped() };
+        let page = core.list_memo_summaries(&filter).unwrap();
+        assert_eq!((ids(&page.memos), page.total), (vec![other], 4), "{sort:?}");
+        let group = group(&core, &filter);
+        // Latest day first, whatever the order of the list.
+        assert_eq!((ids(&group.memos), group.total), (vec![day[1], day[2], day[0]], 3), "{sort:?}");
+        assert_eq!(group.memos[0].day.as_deref(), Some("2026-12-15"));
+    }
+    // A client that does not ask for the grouping gets the flat list, each with its day.
+    let flat = core.list_memo_summaries(&MemoFilter { pins_first: true, ..Default::default() }).unwrap();
+    assert_eq!(flat.memos.len(), 4);
+    assert_eq!(flat.memos.iter().filter(|m| m.day.is_some()).count(), 3);
+    // A search finds them one by one, among the others.
+    let found = core.list_memo_summaries(&MemoFilter { query: Some("point".into()), ..grouped() }).unwrap();
+    assert_eq!(found.memos.len(), 3);
+}
+
+#[test]
+fn a_pinned_note_of_the_day_is_with_the_pinned_ones_only() {
+    let core = core();
+    let day = days(&core, &["2026-12-14", "2026-12-15"]);
+    core.set_memo_pinned(day[0], true).unwrap();
+    let page = core.list_memo_summaries(&grouped()).unwrap();
+    assert_eq!((ids(&page.pinned), ids(&page.memos)), (vec![day[0]], vec![]));
+    assert_eq!((ids(&group(&core, &grouped()).memos), group(&core, &grouped()).total), (vec![day[1]], 1));
+    // Without the pins set apart (the bar), every day is there.
+    assert_eq!(ids(&group(&core, &MemoFilter::default()).memos), vec![day[1], day[0]]);
+}
+
+#[test]
+fn the_group_keeps_only_what_the_filter_does() {
+    let core = core();
+    let day = days(&core, &["2026-12-14", "2026-12-15"]);
+    let p = project(&core, "Hublot");
+    let folder = core.create_memo_folder("Carnets", None, Some(p)).unwrap().id;
+    core.move_memos(&[day[0]], Some(folder), None).unwrap();
+    core.set_memo_tags(day[0], &["suivi".into()]).unwrap();
+    for filter in [
+        MemoFilter { project_id: Some(p), ..grouped() },
+        MemoFilter { folder_id: Some(folder), ..grouped() },
+        MemoFilter { tag: Some("Suivi".into()), ..grouped() },
+    ] {
+        assert_eq!((ids(&group(&core, &filter).memos), group(&core, &filter).total), (vec![day[0]], 1), "{filter:?}");
+    }
+    assert_eq!(ids(&group(&core, &MemoFilter { no_project: true, ..grouped() }).memos), vec![day[1]]);
+    let none = group(&core, &MemoFilter { tag: Some("absent".into()), ..grouped() });
+    assert_eq!((none.memos.len(), none.total, none.next), (0, 0, None));
+}
+
+#[test]
+fn a_renamed_or_confidential_note_stays_and_a_trashed_one_leaves() {
+    let core = core();
+    let day = days(&core, &["2026-12-11", "2026-12-14", "2026-12-15"]);
+    core.update_memo(day[0], MemoInput { title: Some("Bilan".into()), ..Default::default() }).unwrap();
+    core.update_memo(day[1], MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    assert_eq!(ids(&group(&core, &grouped()).memos), vec![day[2], day[1], day[0]]);
+    assert_eq!(group(&core, &grouped()).memos[2].day.as_deref(), Some("2026-12-11"));
+    core.delete_memo(day[1]).unwrap();
+    assert_eq!(ids(&group(&core, &grouped()).memos), vec![day[2], day[0]]);
+    let around = core.day_note_around(day[2]).unwrap().unwrap();
+    assert_eq!((around.previous, around.next), (Some(day[0]), None));
+    assert!(core.day_note_around(day[1]).unwrap().is_none());
+}
+
+#[test]
+fn the_group_is_paged_by_day_whatever_changes_between_two_pages() {
+    let core = core();
+    let day = days(&core, &["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
+    let first = core.list_day_notes(&grouped(), None, Some(2)).unwrap();
+    assert_eq!((ids(&first.memos), first.next.as_deref(), first.total), (vec![day[4], day[3]], Some("2026-12-03"), 5));
+    // A shown note changes, one is trashed and a new day appears: the next page neither repeats nor skips.
+    set_body(&core, day[4], "autre");
+    core.delete_memo(day[3]).unwrap();
+    days(&core, &["2026-12-05"]);
+    let second = core.list_day_notes(&grouped(), first.next.as_deref(), Some(2)).unwrap();
+    assert_eq!((ids(&second.memos), second.next.as_deref()), (vec![day[2], day[1]], Some("2026-12-01")));
+    let last = core.list_day_notes(&grouped(), second.next.as_deref(), Some(2)).unwrap();
+    assert_eq!((ids(&last.memos), last.next), (vec![day[0]], None));
+    assert!(core.list_day_notes(&grouped(), Some("hier"), None).is_err());
+}
+
+#[test]
+fn the_neighbours_are_the_days_that_have_a_note() {
+    let core = core();
+    let day = days(&core, &["2025-12-31", "2026-03-02", "2026-12-15"]);
+    let around = |i: usize| {
+        let a = core.day_note_around(day[i]).unwrap().unwrap();
+        (a.memo.id, a.previous, a.next)
+    };
+    assert_eq!(around(0), (day[0], None, Some(day[1])));
+    assert_eq!(around(1), (day[1], Some(day[0]), Some(day[2])));
+    assert_eq!(around(2), (day[2], Some(day[1]), None));
+    let only = self::core();
+    let id = days(&only, &["2026-12-15"])[0];
+    let a = only.day_note_around(id).unwrap().unwrap();
+    assert_eq!((a.previous, a.next), (None, None));
+    let plain = only.create_memo(MemoInput { title: Some("Autre".into()), ..Default::default() }).unwrap().id;
+    assert!(only.day_note_around(plain).unwrap().is_none());
+    assert!(only.day_note_around(9999).unwrap().is_none());
+}

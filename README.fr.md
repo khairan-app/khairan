@@ -407,7 +407,15 @@ propose un message à coller dans le chat de l'appel. Détails dans
   les autres (recherche, étiquettes, projet, confidentialité, historique, export) : ce que vous y
   choisissez vaut pour la note entière. Dans « La journée », une carte en montre les trois dernières
   lignes et l'ouvre ; confidentielle, elle n'en montre aucune. Avec « Nouvelle note », Entrée crée
-  une note séparée et l'ouvre. Ce que vous tapez dans le champ y reste en brouillon, sur cet
+  une note séparée et l'ouvre.
+  **Les jours précédents** : dans « Notes », les notes du jour sont rassemblées derrière une ligne,
+  « Notes du jour », après les notes épinglées, avec leur nombre et le jour de la dernière ; elle
+  s'ouvre par mois, cinq jours d'abord, et reste comme vous l'avez laissée. La recherche les trouve
+  toujours une par une, un filtre compte celles qu'il garde, une note épinglée est avec les
+  épinglées. Au-dessus d'une note du jour ouverte, des flèches vont aux jours précédents et suivants
+  qui en ont une, avec « Aujourd'hui » et « Jours précédents » (les sept derniers) ; se déplacer ne
+  crée rien. L'accueil propose « Notes des jours précédents » dès qu'il y en a.
+  Ce que vous tapez dans le champ y reste en brouillon, sur cet
   ordinateur seulement, même si la fenêtre se ferme ou si Khairan redémarre, jusqu'à ce qu'Entrée
   l'envoie ; Échap l'efface, et « Rétablir le brouillon » dans le message qui s'affiche le
   ramène. Un brouillon n'est pas encore une note : il n'a pas d'interrupteur « Confidentielle ».

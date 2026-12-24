@@ -26,7 +26,7 @@ vi.mock('../api', () => ({
     {},
     {
       get: (_, k: string) =>
-        k in mocks && k !== 'handlers' && k !== 'confirm' ? mocks[k as 'search'] : async () => (k === 'getSettings' ? {} : k === 'projectBrief' || k === 'liveState' ? null : []),
+        k in mocks && k !== 'handlers' && k !== 'confirm' ? mocks[k as 'search'] : async () => (k === 'getSettings' ? {} : k === 'projectBrief' || k === 'liveState' || k === 'getDayNoteAround' ? null : []),
     },
   ),
   onEvent: (name: string, f: (p: unknown) => void) => {
