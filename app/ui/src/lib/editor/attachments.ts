@@ -405,6 +405,8 @@ const theme = EditorView.baseTheme({
     borderRadius: '8px',
     backgroundColor: 'var(--surface-2)',
     maxWidth: '100%',
+    // As wide as the note, whatever the length of the file's name.
+    contain: 'inline-size',
   },
   '.cm-file-img-wrap': {
     display: 'flex',
@@ -709,6 +711,9 @@ export function attachments(host: AttachmentHost): Extension {
           const files = extractFiles(e.dataTransfer, false);
           if (files.length === 0) return true;
           const at = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.from;
+          // As with a text dropped: the caret goes there, and after the file once it is stored.
+          view.dispatch({ selection: { anchor: at } });
+          view.focus();
           host.attachFiles(files, at);
           return true;
         },

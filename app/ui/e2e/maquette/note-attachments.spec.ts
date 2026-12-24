@@ -1,7 +1,8 @@
 // Note attachments end-to-end tests (#1095) against the mock backend: attaching images & documents
 // on a new note, inline image block widget, file chip, `/` menu, bare URL paste, bottom strip
 // (removing chip from text keeps attachment; deleting from strip removes it), `.zip` export menu,
-// search (`memo_file` under Notes), Settings → Privacy disk usage, and WCAG A/AA in light & dark.
+// search (`memo_file` under Notes), Settings → Privacy disk usage, and WCAG A/AA in light & dark;
+// a file goes where it was put whatever is typed while it is stored, and once the note is left.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -149,3 +150,136 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
   });
 }
+
+type Mock = {
+  createMemo(title: string, body: string): number;
+  memoBody(id: number): string;
+  editMemo(id: number, patch: { title?: string; body?: string }): void;
+  slow(cmd: string, ms: number): void;
+  fail(cmd: string, on: boolean): void;
+};
+type WithMock = { __stenoMock: Mock };
+const mockBody = (page: Page, id: number) => page.evaluate((i) => (window as unknown as WithMock).__stenoMock.memoBody(i), id);
+/** Storing a file takes `ms` more. */
+const slowFiles = (page: Page, ms: number) => page.evaluate((n) => (window as unknown as WithMock).__stenoMock.slow('add_memo_file', n), ms);
+
+/** Opens a note made of `text`, with the caret at the end of its first line. */
+async function openNote(page: Page, text: string): Promise<number> {
+  await page.goto('/#/notes');
+  await page.waitForFunction(() => '__stenoMock' in window);
+  const id = await page.evaluate((b) => (window as unknown as WithMock).__stenoMock.createMemo('Visite des salles', b), text);
+  await page.goto(`/#/notes/${id}`);
+  const body = page.locator('main').getByRole('textbox', { name: 'Texte de la note' });
+  await body.locator('.cm-line').first().click();
+  await page.keyboard.press('End');
+  await slowFiles(page, 700);
+  return id;
+}
+
+/** Pastes files, or drops them at a point of the page. */
+async function give(page: Page, names: string[], drop?: { x: number; y: number }) {
+  await page.evaluate(
+    ([list, base64, at]) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const dt = new DataTransfer();
+      for (const n of list) dt.items.add(new File([bytes], n, { type: 'image/png' }));
+      const to = document.querySelector('.cm-content')!;
+      const common = { bubbles: true, cancelable: true };
+      to.dispatchEvent(at ? new DragEvent('drop', { ...common, dataTransfer: dt, clientX: at.x, clientY: at.y }) : new ClipboardEvent('paste', { ...common, clipboardData: dt }));
+    },
+    [names, PNG_1X1.toString('base64'), drop] as const,
+  );
+}
+const images = (page: Page) => page.locator('main .cm-content .cm-file-block');
+
+test('an image pasted goes where it was pasted, though the user goes on writing', async ({ page }) => {
+  const id = await openNote(page, 'Trois salles\nBadges');
+  await give(page, ['plan.png']);
+  await page.keyboard.type(' à visiter');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('Lundi : ');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' et');
+  await expect(images(page)).toHaveCount(1);
+  // The caret is where the user writes.
+  await page.keyboard.type(' plans');
+  await expect.poll(() => mockBody(page, id)).toMatch(/^Lundi : Trois salles à visiter\n!\[plan\.png\]\([^)]*\)\n\nBadges et plans$/);
+});
+
+test('without a word typed meanwhile, the caret goes after the image', async ({ page }) => {
+  const id = await openNote(page, 'Trois salles');
+  await give(page, ['plan.png']);
+  await expect(images(page).or(page.locator('main .cm-content', { hasText: 'plan.png' })).first()).toBeVisible();
+  await page.keyboard.type('Badges');
+  await expect.poll(() => mockBody(page, id)).toMatch(/^Trois salles\n!\[plan\.png\]\([^)]*\)\nBadges$/);
+});
+
+test('the title being typed keeps the keyboard when an image arrives', async ({ page }) => {
+  const id = await openNote(page, 'Trois salles');
+  await give(page, ['plan.png']);
+  await page.locator('[data-memo-title]').fill('Visite');
+  await expect(images(page)).toHaveCount(1);
+  await page.keyboard.type(' de lundi');
+  await expect(page.locator('[data-memo-title]')).toHaveValue('Visite de lundi');
+  await expect.poll(() => mockBody(page, id)).toMatch(/^Trois salles\n!\[plan\.png\]\([^)]*\)\n$/);
+});
+
+test('an image dropped goes to the line it was dropped on, though the user goes on writing', async ({ page }) => {
+  const id = await openNote(page, 'Trois salles\nBadges\nPlans');
+  const line = (await page.locator('main .cm-line', { hasText: 'Badges' }).boundingBox())!;
+  await give(page, ['plan.png'], { x: line.x + line.width - 10, y: line.y + line.height / 2 });
+  await page.locator('main .cm-line').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' à visiter');
+  await expect(images(page)).toHaveCount(1);
+  await expect.poll(() => mockBody(page, id)).toMatch(/^Trois salles à visiter\nBadges\n!\[plan\.png\]\([^)]*\)\n\nPlans$/);
+});
+
+test('a note left while its images are being stored gets them in its text', async ({ page }) => {
+  const id = await openNote(page, 'Trois salles\nBadges');
+  await give(page, ['plan.png', 'badge.png']);
+  await page.keyboard.type(' à visiter');
+  // Another one, further down, stored at the same time.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await give(page, ['scene.png']);
+  await page.goto('/#/actions');
+  await expect(page.locator('main .cm-content')).toHaveCount(0);
+  await expect.poll(() => mockBody(page, id)).toMatch(/^Trois salles à visiter\n!\[plan\.png\]\([^)]*\)\n!\[badge\.png\]\([^)]*\)\n\nBadges\n!\[scene\.png\]\([^)]*\)\n$/);
+});
+
+test('images added to a note changed elsewhere are not lost when it is left on the other version', async ({ page }) => {
+  const id = await openNote(page, 'Trois salles');
+  await give(page, ['plan.png']);
+  await page.keyboard.type(' à visiter');
+  await page.evaluate((i) => (window as unknown as WithMock).__stenoMock.editMemo(i, { body: 'Écrit ailleurs' }), id);
+  await page.evaluate(() => (location.hash = '#/actions'));
+  const ask = page.getByRole('button', { name: 'Quitter sans enregistrer' });
+  await expect(ask.or(page.getByRole('heading', { name: 'Décisions & actions' })).first()).toBeVisible();
+  if (await ask.isVisible()) await ask.click();
+  await expect.poll(() => mockBody(page, id)).toMatch(/^Écrit ailleurs\n!\[plan\.png\]\([^)]*\)\n$/);
+});
+
+test('a new note left while its only image fails to be stored is not kept', async ({ page }) => {
+  await openNewNote(page);
+  await slowFiles(page, 500);
+  await page.evaluate(() => (window as unknown as WithMock).__stenoMock.fail('add_memo_file', true));
+  await give(page, ['plan-du-phare.png']);
+  await expect(page.locator('[data-memo-title]')).toHaveValue('plan-du-phare');
+  await page.goto('/#/notes');
+  await expect(page.getByText('Échec simulé : add_memo_file').first()).toBeVisible();
+  await expect(page.locator('main').getByText('plan-du-phare')).toHaveCount(0);
+});
+
+test('an image with a very long name does not widen the note', async ({ page }) => {
+  await openNote(page, 'Trois salles');
+  const editor = page.locator('main .cm-editor');
+  const before = (await editor.boundingBox())!.width;
+  await give(page, [`${'plan-de-la-salle-'.repeat(12)}.png`, `${'plan de la salle '.repeat(12)}.png`]);
+  await expect(images(page)).toHaveCount(2);
+  expect((await editor.boundingBox())!.width).toBe(before);
+  const card = (await images(page).first().boundingBox())!;
+  const button = (await images(page).first().getByRole('button', { name: /^Modifier/ }).boundingBox())!;
+  expect(button.x + button.width).toBeLessThanOrEqual(card.x + card.width);
+});
