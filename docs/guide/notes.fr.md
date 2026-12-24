@@ -1,0 +1,287 @@
+*[← README](../../README.fr.md) · [English](notes.md)*
+
+# Notes et Aujourd’hui
+
+Les notes passent d’abord. L’écran d’accueil, « Aujourd’hui », commence par un champ qui ajoute une
+ligne à la note du jour, puis montre votre journée, vos actions ouvertes et vos notes récentes. Les
+notes s’écrivent en Markdown et peuvent citer des réunions, des extraits, des personnes, des
+projets, des actions, des décisions et d’autres notes.
+
+## Aujourd’hui
+
+**Aujourd’hui** : Khairan s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
+Réunions, Projets, Décisions & actions, En direct et Réglages, ⌘1 à ⌘7). Il liste dans l'ordre du
+temps les réunions, les notes et les événements du calendrier du jour, avec une ligne « maintenant
+», un champ pour écrire tout de suite, cinq actions ouvertes (celles en retard d'abord, signalées
+comme telles) et les notes récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et «
+Récents » y mélange les dernières notes et réunions.
+
+### La note du jour
+
+**La note du jour** : à côté du champ, « Note du jour » (le choix au départ) ou « Nouvelle note » ;
+le dernier choix est gardé sur cet ordinateur. Avec « Note du jour », Entrée ajoute une ligne
+précédée de l'heure à la fin de la note d'aujourd'hui et vous restez sur l'accueil ; la note est
+créée à sa première ligne, avec pour titre la date (vous pouvez la renommer).
+
+C'est une note comme les autres (recherche, étiquettes, projet, confidentialité, historique, export)
+: ce que vous y choisissez vaut pour la note entière. Dans « La journée », une carte en montre les
+trois dernières lignes et l'ouvre ; confidentielle, elle n'en montre aucune. Avec « Nouvelle note »,
+Entrée crée une note séparée et l'ouvre.
+
+### Les jours précédents
+
+**Les jours précédents** : dans « Notes », les notes du jour sont rassemblées derrière une ligne, «
+Notes du jour », après les notes épinglées, avec leur nombre et le jour de la dernière ; elle
+s'ouvre par mois, cinq jours d'abord, et reste comme vous l'avez laissée. La recherche les trouve
+toujours une par une, un filtre compte celles qu'il garde, une note épinglée est avec les épinglées.
+Au-dessus d'une note du jour ouverte, des flèches vont aux jours précédents et suivants qui en ont
+une, avec « Aujourd'hui » et « Jours précédents » (les sept derniers) ; se déplacer ne crée rien.
+L'accueil propose « Notes des jours précédents » dès qu'il y en a.
+
+### Brouillons, premiers pas et barre latérale
+
+Ce que vous tapez dans le champ y reste en brouillon, sur cet ordinateur seulement, même si la
+fenêtre se ferme ou si Khairan redémarre, jusqu'à ce qu'Entrée l'envoie ; Échap l'efface, et «
+Rétablir le brouillon » dans le message qui s'affiche le ramène. Un brouillon n'est pas encore une
+note : il n'a pas d'interrupteur « Confidentielle ».
+
+Tant qu'il n'y a ni note ni réunion, une carte dit par où commencer (voir un exemple de réunion,
+écrire une note, écouter une réunion, en importer une, afficher votre calendrier), jusqu'à ce que
+vous la masquiez. L'exemple est une réunion inventée, montrée sur la page d'une réunion, en lecture
+seule, où chaque décision et chaque action mène à ce qui s'est dit ; rien n'en est enregistré ni
+envoyé. Les actions ouvertes et les notes récentes n'apparaissent que lorsqu'il y en a.
+
+Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et ne demande l'accès au calendrier
+que si vous cliquez sur le bouton de cette carte.
+
+Réduire la barre latérale (⌘\, Ctrl+\ sous Linux et Windows, ou le bouton) laisse un étroit rail
+d’icônes (recherche, nouvelle note, sections, écoute) au lieu de la masquer.
+
+## Notes hors réunion
+
+**Notes hors réunion** : la section « Notes » (deuxième dans la barre latérale, après « Aujourd’hui
+») garde ce qui n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe
+(et quand vous quittez ou redémarrez Khairan) et mis en forme sur place (aperçu en direct), avec une
+barre de mise en forme (dans un panneau étroit, ses boutons les moins utilisés sont dans un menu « …
+»), ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des listes qui continuent avec Entrée et
+s'imbriquent avec Tab (un élément numéroté sous celui du dessus aussi ; Maj-Tab le ramène), ⌘↵
+(Ctrl+Entrée) pour cocher ou décocher la tâche de la ligne courante, et un menu `/` (pas dans le
+code ; son séparateur laisse une ligne vide sous une ligne de texte, qui deviendrait sinon un
+titre), vos étiquettes (la même liste que pour les réunions), un projet facultatif et un
+interrupteur « Confidentielle ». Une note d'un projet confidentiel est confidentielle, et le reste
+si le projet est supprimé, déplacé ou rendu public.
+
+La recherche, ⌘K (par le titre ou le texte), le filtre par étiquette et les pages de projet les
+trouvent, et « Exporter en Markdown » en enregistre une dans un fichier. Le menu « ⋯ » d'une note la
+copie mise en forme pour un mail, Teams ou Slack (« Copier le texte ») ou en Markdown, et l'imprime
+ou l'enregistre en PDF ; copier une sélection dans l'éditeur donne du texte mis en forme à ces
+endroits et du Markdown dans un champ de texte brut (au-delà de 100 000 caractères, seulement le
+Markdown). Dans la copie ou l'impression d'une note entière, une référence part sous le nom actuel
+de ce qu'elle désigne (tel que tapé dans une note publique s'il est confidentiel), un extrait
+intégré avec ses phrases, un fichier joint sous son nom de fichier, et les images ne sont montrées
+que sur le papier.
+
+La conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
+confidentielles par `khairan mcp` (`list_notes`, `get_note`).
+
+### Listes, enregistrement et conflits
+
+Enregistrer une note ne refait que ce qui a changé, et le menu `[[` ne lit jamais le texte des notes
+; le menu `@` lit une fois les personnes de vos réunions, puis à nouveau seulement après un
+changement. La liste des notes en charge 50 à la fois, et la page d'un projet 100, avec « Afficher
+les notes plus anciennes » ; une recherche montre les 200 notes qui correspondent le mieux. Les
+listes montrent le début de chaque note en texte simple, sans ses marques Markdown, la dernière
+modifiée en premier, même après un changement d'heure ou un changement de fuseau horaire.
+
+Une note confidentielle ne montre jamais son texte dans une liste (Notes, notes d'un projet,
+Aujourd’hui, Récents) : seulement son titre, ou « Note confidentielle » si elle n'en a pas ; la
+Recherche montre toujours le passage qui correspond à ce que vous avez cherché.
+
+Une note est enregistrée 400 ms après la dernière touche ; au-delà de 100 000 caractères, l'attente
+s'allonge, jusqu'à 1,5 s à partir de 500 000. Quand on tape sans pause, elle est tout de même
+enregistrée toutes les 5 secondes. Quitter la note l'enregistre toujours aussitôt. Si un
+enregistrement échoue, la note le dit (« Pas enregistrée », avec « Réessayer »), garde son texte et
+réessaie seule après 5 s, 15 s puis chaque minute ; la quitter à ce moment demande d'abord
+confirmation. Le texte d'une note est limité à 1 Mo : au-delà de 90 %, la note indique sa taille, et
+une note trop longue n'est pas enregistrée tant qu'elle n'est pas raccourcie. Une note supprimée
+ailleurs pendant qu'elle est ouverte le dit aussitôt, n'enregistre plus rien et peut être recréée
+avec le texte qu'elle affichait.
+
+Une modification faite ailleurs (une autre fenêtre, un autre onglet `khairan serve`) n'est jamais
+écrasée sans demander : chaque note a une révision, et un enregistrement fait sur une révision plus
+ancienne est refusé. Une modification venue d'ailleurs s'affiche aussitôt dans un champ que vous ne
+modifiez pas, et dans celui où vous êtes quand vous le quittez ou revenez à la fenêtre ; si vous y
+aviez déjà tapé, la note affiche « Modifiée ailleurs · ce que vous avez écrit n'est pas enregistré
+», n'enregistre plus, garde votre texte et propose « Garder ma version » (écrite par-dessus l'autre)
+ou « Prendre l'autre version » (demande d'abord : votre texte est alors perdu). La quitter à ce
+moment demande d'abord confirmation. Une modification faite ailleurs seulement sur ses étiquettes,
+son projet ou sa confidentialité ne demande jamais rien.
+
+Dans une très longue note, la mise en forme au-delà d'environ 20 000 caractères d'un même paragraphe
+s'affiche en texte brut, mais les références restent des pastilles.
+
+### Tableaux et blocs de code
+
+Un tableau Markdown s'affiche en tableau (en-tête, cellules, alignement), et en Markdown tant que le
+curseur y est ; un clic dans une cellule la modifie.
+
+Un bloc de code qui nomme son langage (` ```rust `, ` ```ts `, ` ```python `, ` ```json `,
+` ```bash `, ` ```sql `… une quarantaine de langages) est coloré, dans des couleurs adaptées aux
+apparences claire et sombre, et un bouton « Copier » sur sa première ligne copie son code. La
+coloration d'un langage est chargée depuis l'app la première fois qu'une note l'utilise : rien n'est
+téléchargé, rien dans le bloc n'est exécuté, et le texte de la note comme ses exports restent tels
+qu'écrits. Un bloc sans langage, d'un langage inconnu ou de plus de 50 000 caractères reste d'une
+seule couleur.
+
+### Citer d’autres contenus
+
+Une note peut citer d'autres contenus : tapez `[[` pour citer une note, ou `@` pour citer une
+réunion, un extrait, une personne, un projet, une action ou une décision, puis choisissez-la dans le
+menu (filtre par type avec Alt-← / Alt-→). Le menu trouve les contenus anciens comme les récents :
+il parcourt toutes les réunions, tous les extraits, toutes les actions et décisions, quel qu'en soit
+le nombre. La référence s'affiche en pastille avec le titre actuel de la cible (un titre très long,
+comme le texte d'une action, coupé à 240 caractères), et un clic l'ouvre (⌘-clic ou Ctrl-clic pour
+la modifier à la place). `[[` crée aussi une note à la volée quand aucune ne correspond, et la cite
+même si vous quittez la page avant qu'elle n'existe. Une cible supprimée reste dans le texte,
+barrée, et une nouvelle réunion, prévue ou importée, ne reprend jamais son adresse. « Mettre à jour
+les titres », dans le menu de la note, réécrit les libellés avec les titres actuels ; rien d'autre
+ne les réécrit.
+
+Une case dont la ligne commence par une action est la tâche de cette action : elle indique si
+l'action est faite, où que vous l'ayez cochée, et la cocher dans la note la fait. L'export, la copie
+et `khairan mcp` écrivent cet état ; les fichiers d'un dossier lié gardent le texte tel qu'il est
+écrit. Dans le menu `/`, « Actions de la réunion… » et « Mes actions ouvertes » insèrent de telles
+listes.
+
+« Cité dans » liste les notes qui citent ce que vous consultez, les plus récemment modifiées
+d'abord, avec la ligne qui le cite : en bas d'une note, sous le compte rendu d'une réunion (notes
+citant la réunion, ses actions, décisions ou extraits), sur la page d'une personne (sous toutes les
+graphies fusionnées) et dans l'onglet Notes d'un projet ; chaque extrait d'une réunion indique
+combien de notes le citent. Une note confidentielle n'y figure que par son titre. Cette liste reste
+sur cet ordinateur : ni `khairan mcp` ni l'agent ne la voient.
+
+### Importer des notes
+
+Les notes existantes s'importent depuis un fichier `.md`, `.markdown` ou `.txt`, un dossier (coffre
+Obsidian, export Markdown Notes Apple, Bear, Notion ou Joplin) ou une archive `.zip` depuis le menu
+`⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, dossiers, liens entre
+notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un second import
+des mêmes fichiers ne crée aucun doublon (un fichier modifié est importé comme nouvelle note, et un
+fichier dont la note est dans la corbeille est importé à nouveau). Les notes vont où vous voulez
+dans le même arbre de projets et de dossiers que la barre latérale : « Sans projet », la racine d'un
+projet ou n'importe quel dossier, ses sous-dossiers recréés dedans (le dossier ou le projet affiché
+par la liste est proposé d'office ; ou « Importer des notes ici… » dans le menu de l'arbre des
+dossiers). Un import de dossier lit au plus 512 Mo, comme une archive `.zip`. Tout reste local, sans
+appel d'IA.
+
+### Synchroniser avec un dossier
+
+Un projet ou un dossier de notes peut aussi rester synchronisé avec un dossier du disque, comme un
+coffre Obsidian : « Synchroniser avec un dossier… » dans le menu de l'arbre des dossiers, ou «
+Garder synchronisé avec ce dossier » à l'import d'un dossier (un dossier de notes à son nom est
+alors créé dans la destination). Chaque note devient un fichier Markdown de ce dossier
+(`/home/demo/Coffre/Plans/Budget.md` pour la note « Budget » du dossier « Plans ») et chaque fichier
+Markdown du dossier devient une note ; une note enregistrée dans Khairan réécrit son fichier
+quelques secondes plus tard, et les modifications faites dans le dossier (dans un autre éditeur,
+après un `git pull`) sont prises en compte en quelques secondes tant que Khairan tourne, et à son
+prochain démarrage pour celles faites pendant qu'il était fermé. Khairan ne lance jamais git : quand
+le dossier est dans un dépôt git, la fenêtre prévient que les notes écrites là peuvent être publiées
+par vos propres outils.
+
+Les notes confidentielles ne sont jamais écrites dans le dossier (une note devenue confidentielle
+voit son fichier retiré, mais un historique git ou une sauvegarde peut en garder des versions
+antérieures), et un projet confidentiel ne peut pas être synchronisé (un projet devenu confidentiel
+met son lien en pause). Une note modifiée des deux côtés garde les deux versions (celle du dossier
+devient une note « … (conflit <date>) »), un fichier supprimé du dossier met sa note dans la
+corbeille pendant 30 jours, et une note mise à la corbeille dans Khairan retire son fichier (dans le
+`.trash/` du coffre s'il en a un). Quand beaucoup de fichiers disparaissent d'un coup (plus de 20 et
+plus d'un cinquième d'entre eux : un disque débranché, un `git checkout`), la synchronisation se met
+en pause et ne met rien à la corbeille tant que vous n'avez pas choisi « Reprendre » (fichiers
+réécrits à partir des notes) ou « Mettre à la corbeille » (leurs notes). Quand le dossier est
+introuvable (un disque non monté), la synchronisation se met aussi en pause et reprend d'elle-même à
+son retour. L'arbre signale les lignes synchronisées et leur état, et Réglages → Dossiers
+synchronisés liste chaque lien avec « Délier » (notes et fichiers restent). Chaque fichier reçoit
+une ligne `khairan_id` dans son en-tête, ses autres propriétés gardées telles quelles ; les fichiers
+cachés, et ceux d'un autre type que Khairan n'a pas écrits, ne sont jamais modifiés.
+
+Une image ou un fichier du dossier qu'une note intègre (`![[plan.png]]`, `![](../../Images/plan.png)`)
+s'affiche dans la note et devient une de ses pièces jointes, 20 Mo au plus, mise à jour quand le
+fichier change. Dans l'autre sens, un fichier que vous joignez dans Khairan est copié dans le
+dossier (avec les autres images du coffre, sinon dans `attachments/`) et le fichier de la note
+pointe vers lui : Obsidian l'affiche aussi. La copie part quand vous supprimez la pièce jointe ou
+rendez la note confidentielle.
+
+Dans une note synchronisée, un lien Obsidian (`[[Budget]]`, `[[Plans/Budget|le budget]]`) ouvre la
+note du même dossier qu'il nomme et compte dans « Cité dans » ; il reste tel quel dans le fichier,
+et reste du texte quand aucune note, ou plusieurs, portent ce nom. Le menu `[[` en écrit un quand
+vous choisissez une note du même dossier : Obsidian le suit aussi. Renommez ou déplacez une note
+dans Khairan : les liens des autres notes du dossier prennent son nouveau nom quelques secondes plus
+tard ; au-delà de 10 notes à modifier, Khairan demande d'abord.
+
+### Assistant, recherche et plan
+
+Sur les notes publiques, le menu **Assistant** demande à votre agent distant (sur toute la note ou
+sur une sélection) de corriger, clarifier, raccourcir, développer, structurer ou traduire le texte
+(revu en suivi de modifications Markdown brut, accepté ou rejeté bloc par bloc), de proposer des
+liens vérifiés vers vos réunions, notes, projets et personnes publics, ou d'extraire des actions en
+liste de cases — rien n'est écrit avant validation, un seul Annuler revient en arrière, et
+l'assistant reste désactivé sur les notes confidentielles.
+
+Dans une note, **⌘F / Ctrl+F** ouvre la barre Rechercher et remplacer (**⌥⌘F / Ctrl+H** avec le
+champ de remplacement ; les libellés des liens sont cherchés sans jamais réécrire leur adresse
+`steno:`, un remplacement qui casserait un lien est ignoré, « Tout remplacer » s'annule en une fois,
+et ouvrir une note depuis la recherche globale saute directement à la première occurrence) ; un
+**Plan** latéral liste les titres (masqué s'il n'y en a aucun), et le bas de la note affiche le
+nombre de mots et de caractères (ou celui de la sélection).
+
+### Épingler, trier et corbeille
+
+Les notes peuvent être **épinglées** en haut de la liste Notes et de l'onglet Notes de leur projet
+(présentation locale uniquement, jamais envoyée au serveur MCP), **triées** par dernière
+modification, date de création ou titre (choix conservé sur cet ordinateur) et **dupliquées** (en
+conservant texte, étiquettes, projet, confidentialité et pièces jointes). Les notes supprimées
+passent dans une **Corbeille** en bas de Notes (avec toast Annuler — une note vide est simplement
+supprimée, sans rien à annuler —, Restaurer, Supprimer définitivement et Vider la corbeille) pendant
+30 jours avant d'être définitivement effacées.
+
+### Historique et modèles
+
+Chaque note garde un **historique** de son texte (menu `⋯` → **Historique**) : Khairan en garde une
+version toutes les 10 minutes quand vous écrivez, aussitôt quand vous supprimez un long passage, et
+toujours avant un remplacement par l'IA ou une restauration. Choisissez une version pour voir ce qui
+changerait, puis **Restaurer cette version** (texte seul : le titre, les étiquettes et le projet ne
+bougent pas ; le texte remplacé rejoint l'historique). 50 versions par note, pendant 90 jours au
+plus ; **Supprimer l'historique** les efface.
+
+Une note que vous réécrivez souvent peut être gardée comme **modèle** (menu `⋯` → **Enregistrer
+comme modèle…** : son texte, ses étiquettes et son projet). Partez d'un modèle avec la flèche à côté
+de **Nouvelle note**, ou insérez-en un en écrivant avec `/` → **Modèle…** ; `{date}`, `{heure}` et
+`{titre}` sont remplis. Trois sont fournis (entretien en tête-à-tête, revue de la semaine, fiche de
+lecture). Le modèle d'une note confidentielle ne donne que des notes confidentielles ; les fichiers
+joints restent à leur note. Les modèles restent sur cet ordinateur.
+
+### Dossiers et plusieurs notes à la fois
+
+Les notes se rangent dans des **dossiers** : sous « Notes » dans la barre latérale, un seul arbre
+réunit vos projets et « Sans projet », chacun avec des dossiers imbriqués que vous créez, renommez,
+déplacez (glisser-déposer ou « Déplacer… ») et supprimez (ses notes vont dans la corbeille). Une
+note est à un seul endroit : déplacez-la depuis la liste (glissée sur un dossier, ou clic droit → «
+Déplacer vers… ») ou depuis son éditeur. Choisir un dossier affiche ses notes et celles de ses
+sous-dossiers, et « Nouvelle note » y range la nouvelle note dans ce dossier (ou à la racine de ce
+projet). Un dossier n'a pas de confidentialité propre : une note déplacée dans un projet
+confidentiel devient confidentielle et le reste, et l'arbre se pilote au clavier (flèches, Entrée,
+F2 pour renommer, Suppr).
+
+**Plusieurs notes à la fois** : ⌘-clic (Ctrl-clic sous Linux et Windows) ajoute ou retire une note,
+⇧-clic sélectionne une plage, ⌘A / Ctrl+A toutes les notes affichées dans la liste, Échap annule ;
+le bouton « Sélectionner des notes » de la liste affiche une case sur chaque ligne. Une barre les
+met alors toutes à la corbeille (après une confirmation qui dit combien) ou les déplace dans un
+dossier ou un projet (« Déplacer… »), en une fois.
+
+**Clic droit** sur une note : l'ouvrir, la sélectionner, la renommer, l'épingler, la dupliquer, la
+déplacer, l'associer à une réunion prévue ou la supprimer, sans l'ouvrir d'abord. Sur une note d'une
+sélection, il agit sur toute la sélection. Sur un dossier de l'arbre ou le titre d'un extrait de
+réunion, il ouvre le même menu que son bouton `⋯`. Les **réunions** (renommer, changer de projet,
+étiquettes, confidentialité, supprimer) et les **projets** (renommer, archiver, exporter, supprimer)
+ont le leur dans leur liste, avec les mêmes règles pour une sélection, et les éléments de « Récents
+» dans la barre latérale aussi.

@@ -70,7 +70,7 @@ uname -sm
   `grep PRETTY_NAME /etc/os-release`.
 - `Darwin x86_64` (Intel Mac), `Linux aarch64`, or another Linux distribution: there is no
   ready-made package. Sténo has to be built from source, which is a developer task: point the
-  person to the README's "Step by step, for scripts and AI agents" section and stop here unless
+  person to ["Step by step, for scripts and AI agents"](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#step-by-step-for-scripts-and-ai-agents) and stop here unless
   they are comfortable with it.
 
 Also check about 3 GB of free disk space (`df -h ~`).
@@ -198,8 +198,8 @@ What the person will see:
   If `ssh-keygen is needed` appears: `sudo apt install openssh-client`, then run the install
   command again.
 
-Success ends with `✅ Sténo X.Y.Z is installed`. Any other ending: read the README's
-troubleshooting table ("Step by step, for scripts and AI agents") for the message shown.
+Success ends with `✅ Sténo X.Y.Z is installed`. Any other ending: read the
+troubleshooting table of ["Step by step, for scripts and AI agents"](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#step-by-step-for-scripts-and-ai-agents) for the message shown.
 
 Then check what is still missing:
 

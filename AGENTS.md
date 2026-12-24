@@ -9,7 +9,7 @@ people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not tha
 > the task is about how Sténo itself behaves.
 
 > **Asked to install Sténo for a user** (not to work on its code)? Follow
-> `README.md` → Installation → "Step by step, for scripts and AI agents": prerequisites check,
+> `docs/guide/installation.md` → "Step by step, for scripts and AI agents": prerequisites check,
 > `scripts/install.sh`, then `khairan doctor`. Build from source only when no prebuilt package
 > fits the machine.
 
@@ -17,6 +17,7 @@ people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not tha
 
 Local-first notes and meetings app for macOS and Linux (Debian / Ubuntu). Read `README.md` first (French version:
 `README.fr.md`, keep both in sync), then depending on the task:
+- `docs/guide/`: the user documentation, one page per subject (`<page>.md`, `<page>.fr.md`);
 - `docs/contracts.md`: **source of truth** for the interfaces (SQLite schema, sidecar
   protocol, `AgentAdapter` trait, settings, API commands, HTTP backend);
 - `docs/adapters.md`: the agent CLIs; `docs/HANDOFF.md`: status and detailed architecture;
@@ -155,8 +156,10 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Conflict-prone files: `docs/contracts.md`, `crates/khairan-core/src/api.rs`,
   `app/src-tauri/src/lib.rs`, `app/ui/src/lib/api.ts`, `mock.ts`, the `i18n/en/*` files.
   Rebase often when touching them.
-- Update docs in the same PR as the code (`contracts.md`, `README.md` and `README.fr.md`, `HANDOFF.md` when a
-  feature's status changes).
+- Update docs in the same PR as the code (`contracts.md`, `docs/guide/`, `HANDOFF.md` when a
+  feature's status changes). A visible change updates the page of its subject, in both languages;
+  `README.md` and `README.fr.md` only when their short list of features, the installation or the
+  data table changes.
 - If you hit a non-obvious pitfall, add it below.
 
 ## Known pitfalls (macOS, Linux, audio, Tauri)

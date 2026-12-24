@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { participantNotice } from '../participantNotice';
 
 // Detailed notice for meeting participants (#1009), copied from Settings → Privacy and shown in
-// both READMEs ("Telling participants").
+// both privacy pages of docs/guide ("Telling participants").
 
 const root = join(__dirname, '../../../../..');
 const defaults = { audio_retention_days: 0, transcript_retention_days: null };
@@ -34,11 +34,11 @@ describe('participant notice', () => {
     expect(participantNotice('en', { audio_retention_days: 7, transcript_retention_days: 1 })).toContain('at most 7 days after');
   });
 
-  it('is the text both READMEs show, with the default settings', () => {
-    for (const readme of ['README.md', 'README.fr.md']) {
-      const text = readFileSync(join(root, readme), 'utf8');
-      expect(text, readme).toContain(participantNotice('fr', defaults));
-      expect(text, readme).toContain(participantNotice('en', defaults));
+  it('is the text both privacy pages show, with the default settings', () => {
+    for (const page of ['docs/guide/privacy.md', 'docs/guide/privacy.fr.md']) {
+      const text = readFileSync(join(root, page), 'utf8');
+      expect(text, page).toContain(participantNotice('fr', defaults));
+      expect(text, page).toContain(participantNotice('en', defaults));
     }
   });
 });

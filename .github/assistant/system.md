@@ -70,8 +70,10 @@ Check these, in this order; stop at what the diff touches.
 4. **What must change together** (AGENTS.md, Conventions): an API command in its four places;
    a sidecar protocol change in both sidecars; a merged SQLite migration edited instead of a
    new one; a setting that no longer reads its old format; a user-facing string without
-   `t()`/`tr()` or without its English translation; `README.md` and `README.fr.md` out of
-   step; `docs/contracts.md` or other docs that the change makes wrong.
+   `t()`/`tr()` or without its English translation; a visible change missing from its page in
+   `docs/guide/` (or from the READMEs, when their short list of features, the installation or the
+   data table changes), or one language out of step with the other; `docs/contracts.md` or other
+   docs that the change makes wrong.
 5. **Tests** missing for behavior the change adds or alters.
 6. **Dependencies.** A new crate, npm or Swift package with no reason given in the
    description; in a lock file, a package from anywhere but the usual registry (crates.io,

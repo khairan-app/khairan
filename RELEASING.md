@@ -30,7 +30,8 @@ public API, every 6 hours) and offer to install it:
    the copies disagree. Open a pull request; once CI is green, merge it into `main`. Before
    tagging, build and try the signed `.dmg` on your Mac ("Testing the .dmg before a release"
    below): a tag cannot be taken back. The 2.0.0 pull request also removes the blocks between
-   `<!-- until-2.0.0 … -->` and `<!-- /until-2.0.0 -->` in `README.md` and `README.fr.md`.
+   `<!-- until-2.0.0 … -->` and `<!-- /until-2.0.0 -->` in `README.md`, `README.fr.md`,
+   `docs/guide/installation.md` and `docs/guide/installation.fr.md`.
 2. **Tag** (signed with the SSH release key; administrators only):
    ```sh
    git checkout main && git pull

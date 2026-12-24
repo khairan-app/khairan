@@ -292,8 +292,8 @@ else
 endif
 
 # Removes what `make install` installed, after the skill and MCP server `khairan skill install`
-# added to the agents. Your data, models and logs stay: README, "Uninstalling", says where they
-# are. Quit Khairan first, and untick Settings → Profile → At login.
+# added to the agents. Your data, models and logs stay: docs/guide/installation.md, "Uninstalling",
+# says where they are. Quit Khairan first, and untick Settings → Profile → At login.
 uninstall:
 	-@[ -x "$(BIN_DIR)/khairan" ] && "$(BIN_DIR)/khairan" skill uninstall || ([ -x "$(BIN_DIR)/steno" ] && "$(BIN_DIR)/steno" skill uninstall)
 ifeq ($(UNAME),Darwin)
@@ -312,7 +312,7 @@ else
 	-command -v update-desktop-database >/dev/null && update-desktop-database -q $(DATA_DIR)/applications
 	-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t $(DATA_DIR)/icons/hicolor
 endif
-	@echo "✅ Sténo removed. Your data is kept: see README, \"Uninstalling\", to erase it too."
+	@echo "✅ Sténo removed. Your data is kept: see docs/guide/installation.md, \"Uninstalling\", to erase it too."
 
 # Linux: Debian / Ubuntu package (app, sidecar, local AI helper, CLI, desktop entry). The audio
 # models are downloaded by scripts/install.sh after the package (`khairan-audio --prefetch-models`),
