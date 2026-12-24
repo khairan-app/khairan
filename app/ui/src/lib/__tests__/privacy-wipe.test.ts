@@ -38,4 +38,15 @@ describe('Delete all data', () => {
     await vi.waitFor(() => expect(opened.ids).toEqual([]));
     expect(localStorage.getItem('steno.palette.recent')).toBeNull();
   });
+
+  // The quick capture window may not exist (never opened, or destroyed once left hidden).
+  it('removes the quick capture’s stored draft', async () => {
+    localStorage.setItem('khairan.capture.draft', JSON.stringify({ text: 'Chiffre sensible', confidential: true, projectId: null }));
+
+    component = mount(PrivacySection, { target: document.body, props: { settings: defaultSettings() } });
+    flushSync();
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tout supprimer'))?.click();
+
+    await vi.waitFor(() => expect(localStorage.getItem('khairan.capture.draft')).toBeNull());
+  });
 });

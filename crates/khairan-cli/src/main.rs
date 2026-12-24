@@ -1693,7 +1693,8 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         | CoreEvent::MemoSync(_)
         // No window here.
         | CoreEvent::Hotkey { .. }
-        | CoreEvent::StopPrompt => Ok(()),
+        | CoreEvent::StopPrompt
+        | CoreEvent::DataDeleted => Ok(()),
     }
 }
 

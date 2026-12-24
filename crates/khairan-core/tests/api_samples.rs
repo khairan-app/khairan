@@ -1492,6 +1492,7 @@ fn event_samples() -> serde_json::Map<String, Value> {
         ("steno://island", pair(island(Some(Notch { width: 180.0, height: 32.0 })), island(None))),
         // The app emits `()`.
         ("steno://opened-files", json!([null])),
+        ("steno://data-deleted", json!([null])),
         ("steno://quitting", json!([null])),
     ]);
     events.into_iter().map(|(name, payloads)| (format!("EventMap['{name}']"), payloads)).collect()

@@ -5433,6 +5433,7 @@ export function createMockBackend(): Backend {
       live.state = 'idle';
       live.meeting = null;
       emitLive();
+      emit('steno://data-deleted', null);
       emit('steno://meetings', null);
       emit('steno://memos', MANY_MEMOS);
       return null;

@@ -173,6 +173,9 @@ pub enum CoreEvent {
         version: i64,
     },
     MeetingsChanged,
+    /// « Tout supprimer » emptied the database: a window that keeps a text of the user's aside
+    /// (the quick capture's draft, #1179) forgets it.
+    DataDeleted,
     /// Notes outside meetings were written, changed, tagged or deleted: which one and how, or
     /// several at once ([`MemosChanged`]).
     Memos(MemosChanged),
@@ -238,6 +241,7 @@ impl CoreEvent {
                 ("steno://report", serde_json::json!({ "meeting_id": meeting_id, "version": version }))
             }
             CoreEvent::MeetingsChanged => ("steno://meetings", serde_json::Value::Null),
+            CoreEvent::DataDeleted => ("steno://data-deleted", serde_json::Value::Null),
             CoreEvent::Memos(c) => ("steno://memos", serde_json::to_value(c).ok()?),
             CoreEvent::StopPrompt => ("steno://stop-prompt", serde_json::Value::Null),
             CoreEvent::Update(u) => ("steno://update", serde_json::to_value(u).ok()?),

@@ -1613,6 +1613,8 @@ export type EventMap = {
   'steno://memo-sync': MemoSyncLink;
   'steno://update': UpdateStatus;
   'steno://navigate': { route: string };
+  /** « Tout supprimer » ran: a window keeping a text of the user's aside forgets it. */
+  'steno://data-deleted': null;
   'steno://settings': Settings;
   'steno://local-model': LocalDownload;
   'steno://recording-import': RecordingImport;

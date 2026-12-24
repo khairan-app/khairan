@@ -4,9 +4,8 @@
 // whatever becomes of the meeting.
 import { api } from './api';
 import { savedCaptureChoice, saveCaptureChoice, type CaptureChoice } from './dayNote.svelte';
-import { DRAFT_MAX_CHARS, capped, keptDraft, readDraft } from './draft';
+import { CAPTURE_DRAFT_KEY as KEY, DRAFT_MAX_CHARS, capped, keptDraft, readDraft } from './draft';
 
-const KEY = 'khairan.capture.draft';
 /** Shorter than the home screen's: the app may quit with this window in front. */
 export const CAPTURE_SAVE_AFTER_MS = 200;
 /** How long « Rétablir » is offered after « Effacer ». */
@@ -151,6 +150,16 @@ export function eraseCapture(): void {
   capture.erased = capture.text.trim() ? { text: capture.text, confidential: confidentialText } : null;
   empty();
   undoTimer = setTimeout(() => (capture.erased = null), UNDO_MS);
+}
+
+/** « Tout supprimer » ran: nothing of the draft is left, the text « Rétablir » offers included. */
+export function forgetCapture(): void {
+  clearTimeout(undoTimer);
+  capture.erased = null;
+  capture.error = '';
+  capture.projectId = null;
+  capture.confidential = false;
+  empty();
 }
 
 /** Puts back what « Effacer » removed, before what was typed since. */

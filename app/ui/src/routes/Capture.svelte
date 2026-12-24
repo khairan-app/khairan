@@ -16,6 +16,7 @@
     chooseProject,
     eraseCapture,
     flushCapture,
+    forgetCapture,
     meetingChanged,
     restoreCapture,
     saveCapture,
@@ -79,6 +80,12 @@
       onEvent('steno://live', (s) => {
         meeting = meetingOf(s);
         meetingChanged(meeting);
+      }),
+      onEvent('steno://data-deleted', () => {
+        forgetCapture();
+        // The names read for the picker are deleted projects'.
+        projects = null;
+        open = false;
       }),
       // Sent by the app each time the window is closed (whatever closed it) or shown again.
       onEvent('steno://navigate', ({ route }) => {

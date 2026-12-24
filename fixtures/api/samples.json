@@ -879,6 +879,9 @@
       "target": null
     }
   ],
+  "EventMap['steno://data-deleted']": [
+    null
+  ],
   "EventMap['steno://dictation']": [
     {
       "confidential": false,

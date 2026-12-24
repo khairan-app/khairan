@@ -21,6 +21,18 @@ export function readDraft(key: string): string | null {
   }
 }
 
+/** The quick capture window's draft (`capture.svelte.ts`). */
+export const CAPTURE_DRAFT_KEY = 'khairan.capture.draft';
+
+/** « Tout supprimer »: removes it from here too, as the capture window may not exist. */
+export function forgetCaptureDraft(): void {
+  try {
+    localStorage.removeItem(CAPTURE_DRAFT_KEY);
+  } catch {
+    // Storage unavailable: nothing was stored.
+  }
+}
+
 /** Stores what `value` gives under `key` (`null`: nothing to keep), `delay` ms after the last key. */
 export function keptDraft(key: string, delay: number, value: () => string | null) {
   let timer: ReturnType<typeof setTimeout> | undefined;
