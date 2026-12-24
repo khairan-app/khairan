@@ -9,6 +9,7 @@ impl Session {
         // The sidecar first: a meeting left live by a crash is then diarized from its recording.
         self.start_sidecar().await;
         self.close_stale_if_idle().await;
+        self.record_capture();
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         loop {
             tokio::select! {
@@ -22,12 +23,52 @@ impl Session {
                 },
                 _ = tick.tick() => self.on_tick().await,
             }
+            self.record_capture();
         }
         if self.meeting.is_some() {
             let _ = self.end_meeting().await;
         }
         if let Some(sc) = self.sidecar.take() {
             sc.shutdown().await;
+        }
+    }
+
+    /// Writes the state of this process's capture in `runtime.capture` for `khairan doctor` on
+    /// the command line (`docs/contracts.md` §1), only when it changed. Without a helper
+    /// (`khairan serve`), only the heartbeat owner writes: the app's record is left to it.
+    /// A record that cannot be written is tried again at the next change or a minute later.
+    pub(super) fn record_capture(&mut self) {
+        let helper = self.inner.sidecar_spec.as_ref().map(|s| s.program.clone());
+        if helper.is_none() && !self.inner.owns_heartbeat.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let (state, error) = {
+            let live = self.inner.live_state.lock().unwrap_or_else(|e| e.into_inner());
+            let state = if helper.is_some() { live.sidecar.clone() } else { "none".into() };
+            let error = live.last_error.clone().filter(|_| state == "error");
+            (state, error)
+        };
+        let record = CaptureRecord { pid: std::process::id(), state, error, helper };
+        if self.recorded_capture.as_ref() == Some(&record)
+            || self.capture_write_failed.as_ref().is_some_and(|(r, at)| *r == record && at.elapsed() < Duration::from_secs(60))
+        {
+            return;
+        }
+        match serde_json::to_string(&record).map_err(Into::into).and_then(|v| self.inner.db.set_runtime(CAPTURE_KEY, &v)) {
+            Ok(()) => {
+                self.recorded_capture = Some(record);
+                self.capture_write_failed = None;
+            }
+            Err(e) => {
+                // Logged once, until a write succeeds again.
+                if self.capture_write_failed.is_none() {
+                    tracing::warn!("capture state not recorded: {e:#}");
+                }
+                // The database may still hold the former record: it is written again even if the
+                // state goes back to it.
+                self.recorded_capture = None;
+                self.capture_write_failed = Some((record, Instant::now()));
+            }
         }
     }
 

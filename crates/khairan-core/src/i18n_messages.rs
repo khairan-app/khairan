@@ -905,6 +905,13 @@ static TABLE: &[(&str, &str)] = &[
     ("sidecar khairan-audio introuvable", "khairan-audio sidecar not found"),
     ("sidecar en cours de démarrage", "sidecar starting"),
     ("sidecar : {}", "sidecar: {}"),
+    ("état de la capture illisible : {}", "unreadable capture state: {}"),
+    ("Khairan n'est pas lancé : la capture démarre avec l'application", "Khairan is not running: capture starts with the app"),
+    (
+        "le Khairan lancé (khairan serve ou daemon) fonctionne sans capture audio : la capture démarre avec l'application",
+        "the running Khairan (khairan serve or daemon) has no audio capture: capture starts with the app",
+    ),
+    ("état inconnu : le Khairan lancé ne l'indique pas", "unknown state: the running Khairan does not report it"),
     ("autorisé", "granted"),
     ("refusé", "denied"),
     ("état inconnu (vérifié au premier appel)", "unknown status (checked on the first call)"),

@@ -44,6 +44,22 @@ pub struct SidecarSpec {
     pub args: Vec<String>,
 }
 
+/// `runtime` key of the capture of a running Khairan (see [`CaptureRecord`]).
+pub(crate) const CAPTURE_KEY: &str = "capture";
+
+/// What `runtime.capture` holds (`docs/contracts.md` §1).
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct CaptureRecord {
+    /// The process that wrote it: what it says ends with it.
+    pub(crate) pid: u32,
+    /// `LiveState.sidecar`, or `none` for a process that runs no helper.
+    pub(crate) state: String,
+    /// The reason of the `error` state.
+    pub(crate) error: Option<String>,
+    /// The helper program that process runs.
+    pub(crate) helper: Option<String>,
+}
+
 pub(crate) enum LiveCmd {
     /// `in_person` : réunion en présentiel (micro seul).
     Start {
@@ -189,6 +205,10 @@ struct Session {
     retranscribe_waiters: HashMap<String, oneshot::Sender<Result<Vec<RetranscribedItem>>>>,
     calendar: calendar::CalendarRequests,
     restart_at: Option<Instant>,
+    /// What this session last wrote in `runtime.capture`.
+    recorded_capture: Option<CaptureRecord>,
+    /// The record that could not be written, and when it was last tried.
+    capture_write_failed: Option<(CaptureRecord, Instant)>,
     backoff: Duration,
     t_offset: f64,
     t_max: f64,
@@ -282,6 +302,8 @@ impl Session {
             retranscribe_waiters: HashMap::new(),
             calendar: Default::default(),
             restart_at: None,
+            recorded_capture: None,
+            capture_write_failed: None,
             backoff: Duration::from_secs(2),
             t_offset: 0.0,
             t_max: 0.0,
