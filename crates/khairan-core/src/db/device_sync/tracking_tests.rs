@@ -120,13 +120,13 @@ fn what_a_line_cites_marks_its_meeting_once_it_is_not_confidential_any_more() {
 
     lock(&db, n, true);
     lock(&db, other, true);
-    assert_eq!(marked(&|db| lock(db, n, false)), [by_note.clone()]);
+    assert_eq!(marked(&|db| lock(db, n, false)), std::slice::from_ref(&by_note));
     // Nobody cites that one, and what was not confidential says nothing new.
     assert_eq!(marked(&|db| lock(db, other, false)), Vec::<String>::new());
     assert_eq!(marked(&|db| ignore(db.set_memo_tags(n, &["à relire".into()]).unwrap())), Vec::<String>::new());
 
     db.set_confidential(&cited, true).unwrap();
-    assert_eq!(marked(&|db| ignore(db.set_confidential(&cited, false).unwrap())), [by_meeting.clone()]);
+    assert_eq!(marked(&|db| db.set_confidential(&cited, false).unwrap()), std::slice::from_ref(&by_meeting));
 
     // The notes of a project are as confidential as it is.
     lock_project(&db, p, true);
@@ -135,7 +135,7 @@ fn what_a_line_cites_marks_its_meeting_once_it_is_not_confidential_any_more() {
     assert!(of_it.iter().all(|m| marked_by_it.contains(m)), "{marked_by_it:?}");
     lock_project(&db, p, true);
     let away = MemoChange { project_id: Some(None), ..Default::default() };
-    assert_eq!(marked(&|db| ignore(db.update_memo(of_the_project, &away).unwrap())), [by_note_of_the_project.clone()]);
+    assert_eq!(marked(&|db| ignore(db.update_memo(of_the_project, &away).unwrap())), std::slice::from_ref(&by_note_of_the_project));
 
     // Gone, it is not confidential any more.
     lock(&db, n, true);

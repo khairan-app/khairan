@@ -102,7 +102,7 @@ fn a_meeting_listened_to_again_is_said_as_far_as_it_holds_and_whole_when_it_ends
         objects.map(|(o, _)| ["title", "when", TRANSCRIPT].into_iter().filter(|path| o.f.contains_key(*path)).collect()).collect()
     };
     let whole = vec!["title", "when", TRANSCRIPT];
-    assert_eq!(said(&batches(&a, 0, 100)), [whole.clone()]);
+    assert_eq!(said(&batches(&a, 0, 100)), std::slice::from_ref(&whole));
     let was = a.shown();
     listen_again(&a, &id);
     a.rename_meeting(&id, "Point du port").unwrap();
