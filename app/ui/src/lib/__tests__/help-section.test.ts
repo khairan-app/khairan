@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   localModelStatus: vi.fn(),
   doctor: vi.fn(),
   openExternal: vi.fn(),
+  // The palette searches the notes a moment after the last key: a page of notes, not a list.
+  listMemoSummaries: async () => ({ memos: [], next: null, total: 0 }),
 }));
 const system = vi.hoisted(() => ({ platform: 'macos' as 'macos' | 'linux' | 'windows' | 'other' }));
 vi.mock('../platform', async (orig) => ({
