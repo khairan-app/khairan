@@ -30,6 +30,10 @@ failure, request cancelled, timed out), 3 when the request is refused by design 
 meeting or project, local AI only, publishing outside); `khairan doctor` exits with 1 when a check
 fails. A usage error exits with 2.
 
+While an older Khairan is running on data this version would convert, a command that writes
+changes nothing, asks to quit Khairan and open it again, and exits with 1 (`khairan doctor` says
+it as a warning).
+
 ## Meetings
 
 | Command | What it does |

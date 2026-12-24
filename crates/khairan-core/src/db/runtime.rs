@@ -117,6 +117,15 @@ impl Db {
         Ok(self.get_runtime(HEARTBEAT)?.is_some_and(|(owner, at)| heartbeat_live(&owner, &at)))
     }
 
+    /// Whether the database at `path` is older than this version's schema while a running
+    /// Khairan holds it, an older app then (#1403). Only reads. An error (no database, no
+    /// `runtime` table) says nothing either way.
+    pub fn held_by_older_app(path: &std::path::Path) -> Result<bool> {
+        let db = Db::open_read_only(path)?;
+        let schema: i64 = db.with(|c| c.pragma_query_value(None, "user_version", |r| r.get(0)))?;
+        Ok(schema > 0 && schema < i64::try_from(super::MIGRATIONS.len())? && db.app_is_running()?)
+    }
+
     /// Whether the app runs and a meeting is live, confidential or not. A `live` meeting left by a
     /// crash, with no live heartbeat, does not count.
     pub fn listen_state(&self) -> Result<crate::model::ListenState> {
@@ -207,6 +216,32 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         db.insert_meeting(&live_meeting(false)).unwrap();
         assert_eq!(db.listen_state().unwrap(), ListenState { listening: false, app_running: false });
+    }
+
+    /// An older app's data is told apart, read only; the app's own start goes on converting it
+    /// (#1403).
+    #[test]
+    fn an_older_schema_held_by_a_running_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("khairan.db");
+        assert!(Db::held_by_older_app(&path).is_err(), "no database");
+        assert!(!path.exists());
+        let mut old = rusqlite::Connection::open(&path).unwrap();
+        old.pragma_update(None, "user_version", 3).unwrap();
+        assert!(Db::held_by_older_app(&path).is_err(), "no runtime table");
+        old.pragma_update(None, "user_version", 0).unwrap();
+        crate::db::migrations().to_version(&mut old, 30).unwrap();
+        assert!(!Db::held_by_older_app(&path).unwrap(), "no app");
+        old.execute(
+            "INSERT INTO runtime (key, value, updated_at) VALUES ('app_heartbeat', ?1, ?2)",
+            [std::process::id().to_string(), crate::now_iso()],
+        )
+        .unwrap();
+        assert!(Db::held_by_older_app(&path).unwrap());
+        drop(old);
+        let app = Db::open(&path).unwrap();
+        assert!(!Db::held_by_older_app(&path).unwrap(), "converted by the app's start");
+        drop(app);
     }
 
     #[test]

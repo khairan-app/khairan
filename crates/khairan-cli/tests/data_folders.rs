@@ -361,3 +361,110 @@ fn data_folders_of_released_versions_open_with_the_current_core() {
     let failed = handles.into_iter().filter_map(|h| h.join().err()).count();
     assert_eq!(failed, 0, "{failed} data folder(s) failed (see the messages above)");
 }
+
+const OLDER_APP_FR: &str = "Khairan est ouvert dans une version plus ancienne. Quittez-le et rouvrez-le, puis relancez cette commande.";
+const OLDER_APP_EN: &str = "Khairan is running in an older version. Quit it and open it again, then run this command again.";
+
+/// A copy of a released folder's database, with the heartbeat the app of `owner` wrote `at`.
+fn held_copy(folder: &Path, owner: u32, at: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::Builder::new().prefix("khairan-held-").tempdir().unwrap();
+    let released = ["khairan.db", "steno.db"].into_iter().map(|f| folder.join(f)).find(|f| f.exists()).unwrap();
+    let copy = dir.path().join(released.file_name().unwrap());
+    std::fs::copy(&released, &copy).unwrap();
+    rusqlite::Connection::open(&copy)
+        .unwrap()
+        .execute("INSERT OR REPLACE INTO runtime (key, value, updated_at) VALUES ('app_heartbeat', ?1, ?2)", [&owner.to_string(), at])
+        .unwrap();
+    (dir, copy)
+}
+
+/// Nothing was written: the same database under the same name, no WAL content, no backup.
+fn assert_untouched(what: &str, home: &Path, db: &Path, before: &[u8]) {
+    assert_eq!(std::fs::read(db).unwrap(), before, "{what}: database written");
+    let wal = db.with_extension("db-wal");
+    assert!(std::fs::metadata(&wal).map_or(true, |m| m.len() == 0), "{what}: WAL written");
+    assert!(!home.join("backups").exists(), "{what}: backup made");
+}
+
+/// The test process stands for an app of an older version, running on its data (#1403): the
+/// command line converts nothing under it.
+#[test]
+fn the_command_line_leaves_the_database_of_a_running_older_app() {
+    let latest = latest_schema();
+    for (name, folder) in folders() {
+        let (dir, db) = held_copy(&folder, std::process::id(), &khairan_core::now_iso());
+        let home = dir.path();
+        assert!(user_version(&db) < latest, "{name}: not an older schema");
+        let before = std::fs::read(&db).unwrap();
+        let out = steno(home).args(["meetings"]).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{name}: {err}");
+        assert!(err.contains(OLDER_APP_FR), "{name}: {err}");
+        assert_untouched(&name, home, &db, &before);
+
+        let out = steno(home).arg("doctor").output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{name}: {text}");
+        assert_eq!(text.trim_end(), format!("⚠️  Base de données : {OLDER_APP_FR}"), "{name}");
+        assert_untouched(&name, home, &db, &before);
+    }
+}
+
+#[test]
+fn a_running_older_app_is_named_in_english_too() {
+    let (_, folder) = folders().pop().unwrap();
+    let (dir, db) = held_copy(&folder, std::process::id(), &khairan_core::now_iso());
+    let before = std::fs::read(&db).unwrap();
+    let out = steno(dir.path()).env("LANGUAGE", "en").args(["jobs"]).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains(OLDER_APP_EN), "{err}");
+    let out = steno(dir.path()).env("LANGUAGE", "en").arg("doctor").output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.trim_end(), format!("⚠️  Database: {OLDER_APP_EN}"));
+    assert_untouched("english", dir.path(), &db, &before);
+}
+
+/// A heartbeat left by a crash, or by an app that quit long ago, holds nothing; `khairan mcp`
+/// reads the database as it is; a database already converted is used beside a running app.
+#[test]
+fn the_command_line_converts_the_database_no_app_holds() {
+    let latest = latest_schema();
+    let (_, folder) = folders().pop().unwrap();
+    let mut child = steno(&std::env::temp_dir()).arg("--version").stdout(Stdio::null()).spawn().unwrap();
+    let dead = child.id();
+    child.wait().unwrap();
+    drop(child);
+    let now = khairan_core::now_iso();
+    for (what, owner, at) in [("dead process", dead, now.as_str()), ("old heartbeat", std::process::id(), "2026-01-01T00:00:00+00:00")] {
+        let (dir, db) = held_copy(&folder, owner, at);
+        let out = steno(dir.path()).args(["meetings"]).output().unwrap();
+        assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(!db.exists() || db.ends_with("khairan.db"), "{what}");
+        assert_eq!(user_version(&db_after(dir.path())), latest, "{what}");
+    }
+
+    let (dir, db) = held_copy(&folder, std::process::id(), &now);
+    let old = user_version(&db);
+    let out = steno(dir.path()).args(["mcp", "call", "list_meetings"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(user_version(&db), old);
+
+    // Converted, then held again by an app of this version.
+    rusqlite::Connection::open(&db).unwrap().execute("DELETE FROM runtime WHERE key='app_heartbeat'", []).unwrap();
+    assert!(steno(dir.path()).args(["meetings"]).status().unwrap().success());
+    rusqlite::Connection::open(db_after(dir.path()))
+        .unwrap()
+        .execute(
+            "INSERT OR REPLACE INTO runtime (key, value, updated_at) VALUES ('app_heartbeat', ?1, ?2)",
+            [&std::process::id().to_string(), &khairan_core::now_iso()],
+        )
+        .unwrap();
+    let out = steno(dir.path()).args(["meetings"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// The database of `home` once the core has opened it (`steno.db` renamed).
+fn db_after(home: &Path) -> PathBuf {
+    home.join("khairan.db")
+}
