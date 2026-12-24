@@ -66,7 +66,7 @@ CREATE TABLE sync_state (
   -- The writer before it: what was written here before `since` (milliseconds) is its own.
   former TEXT,
   since INTEGER NOT NULL DEFAULT 0,
-  -- When another device was last told all there was to tell, in milliseconds.
+  -- All that was written here before that instant (milliseconds) was told to another device.
   told_at INTEGER NOT NULL DEFAULT 0,
   -- The file the database was in when it was last opened: in another one, it is a copy.
   file TEXT NOT NULL DEFAULT ''

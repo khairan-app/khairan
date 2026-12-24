@@ -119,6 +119,29 @@ fn a_text_nobody_had_read_when_the_lock_came_stays_here_like_one_typed_under_it(
 }
 
 #[test]
+fn a_text_typed_while_another_device_was_answered_is_not_taken_for_told() {
+    let (a, b) = pair();
+    let n = note(&a, "Budget", "Public");
+    sync(&a, &b);
+    let m = b.same(&a, Kind::Note, n);
+    note(&b, "Courses", "Du pain");
+    capture(&b);
+    // After what is new was taken in, and before the page that tells it.
+    write(&b, m, "Tapé pendant l'échange");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    b.sync_changes(a.id, a.engine.read_so_far(b.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
+    capture(&b);
+    lock(&b, m, true);
+    sync(&a, &b);
+    lock(&a, n, false);
+    sync(&a, &b);
+    assert_eq!((is_secret(&b, m), text_of(&a, n).1.as_str()), (true, "Public"));
+    lock(&b, m, false);
+    sync(&a, &b);
+    assert_eq!(text_of(&a, n).1, "Tapé pendant l'échange");
+}
+
+#[test]
 fn a_folder_held_back_by_a_lock_is_told_once_it_is_off() {
     let (a, b) = pair();
     let p = project(&a, "Cygne", "Public");
