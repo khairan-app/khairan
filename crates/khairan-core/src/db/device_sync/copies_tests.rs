@@ -126,6 +126,33 @@ fn a_text_typed_on_an_older_copy_does_not_stand_for_what_was_written_after_it() 
     assert_eq!(a.all(), b.all());
 }
 
+/// What was typed under a lock never left: another computer knows of it only because this one told it that it
+/// had kept it aside, in a note the older copy does not have.
+#[test]
+fn a_text_typed_under_a_lock_before_a_backup_is_kept_aside_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, n, there) = a_note_on_two(&dir);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    lock(&b, there, true);
+    write(&b, there, "Sous le verrou");
+    sync(&a, &b);
+    back_up(&b, &dir);
+    lock(&a, n, false);
+    write(&a, n, "Deux");
+    sync(&a, &b);
+    assert_eq!((bodies(&a), bodies(&b)), (vec!["Deux".into()], vec!["Deux".into(), "Sous le verrou".into()]));
+    c.read(&b);
+    write(&c, c.same(&a, Kind::Note, n), "Deux, puis trois");
+    let b = put_back(b, &dir);
+    sync(&c, &b);
+    assert_eq!((bodies(&c), bodies(&b)), (vec!["Deux, puis trois".into()], vec!["Deux, puis trois".into(), "Sous le verrou".into()]));
+    assert_eq!(
+        column(&b, "SELECT b.body FROM memo_bodies b JOIN memos m ON m.id = b.memo_id WHERE m.confidential = 1"),
+        ["Sous le verrou"]
+    );
+}
+
 #[test]
 fn a_note_taken_out_of_the_trash_after_a_backup_stays_out_of_it() {
     let dir = tempfile::tempdir().unwrap();

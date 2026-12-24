@@ -316,6 +316,29 @@ impl ObjectState {
         other || read.values.keys().any(|path| !self.f.contains_key(path) && !read.apart.contains(path))
     }
 
+    /// The tables hold the same as `before`, said as in `now`: something it names goes by another name. What was
+    /// told by the first one is given again at the instant `after` gives for its clock, just after it: that is
+    /// no change of the user's. Whether there is something to announce.
+    pub(crate) fn said_anew(&mut self, k: Kind, before: &Reading, now: &Reading, mut after: impl FnMut(u64) -> Stamp) -> bool {
+        let mut given = false;
+        for (path, f) in &mut self.f {
+            let (was, is) = (before.of(path), now.of(path));
+            if was == is {
+                continue;
+            }
+            if f.h == was {
+                (f.s, f.h, f.c) = (after(f.s.clock), is, None);
+                if k.is_text(path) {
+                    f.b = Some(f.known());
+                }
+                given = true;
+            } else if f.l.as_ref() == Some(&was) {
+                f.l = Some(is);
+            }
+        }
+        given
+    }
+
     /// The value at `path` is `value`, given at `s`, while the tables go on holding what they do, whose
     /// digest is `here`.
     pub(crate) fn hold(&mut self, path: &str, s: Stamp, value: &Value, here: Digest) {
@@ -549,7 +572,9 @@ fn why_lost(stays: &Field, goes: &Field) -> Option<Why> {
         return None;
     }
     let known = stays.known();
-    if !known.covers(goes.s) {
+    // One typed under a lock never left this device. The others may still know of it: it told them it had kept
+    // it aside, before its database was put back to an older copy.
+    if goes.p || !known.covers(goes.s) {
         return Some(Why::Conflict);
     }
     // Every device gives the texts it had before the sync under the same name: of those, only the

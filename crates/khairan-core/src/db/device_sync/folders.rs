@@ -109,6 +109,16 @@ pub(super) fn find(t: &Connection, place: &Value) -> Result<Spot> {
     Ok(Spot::Here { project: None, folder: None })
 }
 
+/// Whether something was received of the folder or the project that `place` names.
+fn is_known(t: &Connection, place: &Value) -> Result<bool> {
+    for (key, kind) in [("in", Kind::Folder), ("project", Kind::Project)] {
+        if let Some(uid) = place.get(key).and_then(Value::as_str) {
+            return Ok(objects::by_uid(t, kind, uid)?.is_some_and(|k| !k.state.is_blank()));
+        }
+    }
+    Ok(false)
+}
+
 /// The folder named `uid`, which is not here, goes to `place`. When it is then in itself, through others that
 /// are not here either (each was moved into the next one, on several devices): the one of them to be at the
 /// root, which has the greatest name, and what it is in.
@@ -168,7 +178,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
                     Some(Spot::Missing) => match in_itself(t, &known.uid, place)? {
                         Some((root, _)) if root == known.uid => (None, None),
                         // No device read so far has it: at the root until one does.
-                        _ if w.all_read => (None, None),
+                        None if w.all_read && !is_known(t, place)? => (None, None),
                         other => {
                             if let Some((_, inside)) = other {
                                 // Another one of them waited for this one, to be at the root.
