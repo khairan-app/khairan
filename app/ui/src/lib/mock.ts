@@ -1,6 +1,7 @@
 // Faux backend en mémoire : utilisé automatiquement hors de Tauri (développement, captures).
 // Il imite les commandes et les événements de docs/contracts.md §5.
 
+import { mockNoteTemplates } from './mock-note-templates';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
@@ -2499,7 +2500,19 @@ export function createMockBackend(): Backend {
     }
   };
 
+  const noteTemplates = mockNoteTemplates({
+    memo: findMemo,
+    project: (id) => projects.find((p) => p.id === id),
+    english: () => settings.profile.language === 'en',
+    files: (body) => scanFileReferences(body),
+    tagKey: (tag) => tagKey(tag),
+  });
   const handlers: Record<string, (a: Args) => unknown> = {
+    list_note_templates: () => noteTemplates.list(),
+    get_note_template: (a) => noteTemplates.get(a),
+    save_note_template: (a) => noteTemplates.save(a),
+    rename_note_template: (a) => noteTemplates.rename(a),
+    delete_note_template: (a) => noteTemplates.remove(a),
     list_memos: (a) => {
       const f = (a.filter ?? {}) as MemoFilter;
       const found = filteredMemos(f);
@@ -5240,6 +5253,7 @@ export function createMockBackend(): Backend {
       memoLinks.clear();
       searchIndex.clear();
       memoFiles = [];
+      noteTemplates.clear();
       extracts = [];
       historyRequests = [];
       repos = [];

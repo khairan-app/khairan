@@ -19,7 +19,7 @@
 use khairan_core::agents::skill::{CliLink, McpTarget, SkillStatus, SkillTarget};
 use khairan_core::agents::{AgentInfo, Capabilities, ModelInfo, Support};
 use khairan_core::context::{ContextFile, JobFailure, MeetingContext};
-use khairan_core::core::{AgentCapabilities, BulkOutcome, SkipReason, Skipped};
+use khairan_core::core::{AgentCapabilities, BulkOutcome, NoteTemplate, NoteTemplateText, SkipReason, Skipped};
 use khairan_core::doctor::DoctorItem;
 use khairan_core::events::{
     CallState, CoreEvent, DictationStatus, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch,
@@ -1436,6 +1436,11 @@ fn update(full: bool) -> UpdateStatus {
 /// The files attached to notes (#1095).
 fn attachment_samples() -> Value {
     json!({
+        "NoteTemplate": json!([NoteTemplate { id: 3, name: "Revue de la semaine".into(), confidential: true, builtin: false }]),
+        "NoteTemplateText": pair(
+            NoteTemplateText { body: "## {date}\n".into(), tags: vec!["revue".into()], project_id: Some(1), confidential: true },
+            NoteTemplateText { body: String::new(), tags: vec![], project_id: None, confidential: false },
+        ),
         "MemoFile": json!([
             MemoFile { id: 7, memo_id: 1, name: "plan.png".into(), mime: "image/png".into(), size: 48_213, added_at: AT.into(), inline: true, embeds: vec!["Images/plan.png".into()] },
             MemoFile { id: 8, memo_id: 1, name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, added_at: AT.into(), inline: false, embeds: vec![] },

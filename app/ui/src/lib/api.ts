@@ -6,6 +6,8 @@
 //  - sinon (navigateur seul) : le faux backend en mémoire `mock.ts`.
 
 import type {
+  NoteTemplate,
+  NoteTemplateText,
   Action, ActionFilter, AgentInfo, AudioDevices, Connector, Decision, DictationStatus, DoctorItem, EventMap, EventName,
   LiveState, Meeting, MeetingAudio, MeetingDetail, MeetingFilter, MeetingSummary, ModelInfo, Note, Repo, Report,
   Permissions, PermissionKind, Request, SearchHit, Segment, Settings, TestAgentResult, VariantCheck, WakeCheck, WakeDetect, WakeText,
@@ -486,6 +488,12 @@ export const api = {
   setMemoPinned: (id: number, pinned: boolean) => call<Memo>('set_memo_pinned', { id, pinned }),
   /** Duplicates a note (#1171): body, tags, project, folder and confidentiality, unpinned. */
   duplicateMemo: (id: number) => call<Memo>('duplicate_memo', { id }),
+  // Note templates (#1172).
+  listNoteTemplates: () => call<NoteTemplate[]>('list_note_templates'),
+  getNoteTemplate: (id: number) => call<NoteTemplateText>('get_note_template', { id }),
+  saveNoteTemplate: (memoId: number, name: string, replace = false) => call<NoteTemplate>('save_note_template', { memoId, name, replace }),
+  renameNoteTemplate: (id: number, name: string) => call<NoteTemplate>('rename_note_template', { id, name }),
+  deleteNoteTemplate: (id: number) => call<void>('delete_note_template', { id }),
   /** Cites the note at the top of a planned meeting's notes (#1173). */
   attachMemoToMeeting: (id: number, meetingId: string) => call<Note>('attach_memo_to_meeting', { id, meetingId }),
   /**

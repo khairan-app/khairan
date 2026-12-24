@@ -7,6 +7,8 @@
 
   export type MenuItem = {
     label: string;
+    /** Told apart from another entry of the same label. */
+    key?: string;
     icon?: string;
     hint?: string;
     action: () => void | Promise<void>;
@@ -18,7 +20,22 @@
     danger?: boolean;
   };
 
-  let { label, icon, items, title, children }: { label?: string; icon?: string; items: MenuItem[]; title?: string; children?: Snippet } = $props();
+  let {
+    label,
+    icon,
+    items,
+    title,
+    children,
+    long = false,
+  }: {
+    label?: string;
+    icon?: string;
+    items: MenuItem[];
+    title?: string;
+    children?: Snippet;
+    /** Entries of the user's own, however many and however long: the list scrolls, names are cut. */
+    long?: boolean;
+  } = $props();
 
   let open = $state(false);
   let root: HTMLElement | undefined = $state();
@@ -126,7 +143,7 @@
     {#if icon}<Icon name={icon} size={15} />{/if}{#if label}{label}<Icon name="chevron" size={12} stroke={2} />{/if}{@render children?.()}
   </button>
   {#if open}
-    <div class="at" style:right="{-shift}px" bind:this={list}>
+    <div class="at" class:long style:right="{-shift}px" bind:this={list}>
       <MenuList bind:this={entries} {items} id={menuId} labelledby={triggerId} onclose={close} />
     </div>
   {/if}
@@ -135,4 +152,8 @@
 <style>
   .menu { position: relative; display: inline-block; }
   .at { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; }
+  /* Its own width, not the button's: `place` reads it. */
+  .long { width: max-content; }
+  .long :global(.pop) { width: max-content; max-width: min(300px, calc(100vw - 32px)); max-height: min(380px, calc(100vh - 160px)); overflow-y: auto; }
+  .long :global(.pop .grow) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

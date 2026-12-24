@@ -941,7 +941,7 @@ impl Db {
             // Its folders follow its notes (#1221): at the root of `into`, and so do theirs.
             t.execute("UPDATE memo_folders SET project_id=?2 WHERE project_id=?1", params![from, into])?;
             t.execute("UPDATE projects SET context=COALESCE(?2, context), updated_at=?3 WHERE id=?1", params![into, merged, now_iso()])?;
-            for table in ["project_files", "requests", "project_series"] {
+            for table in ["project_files", "requests", "project_series", "note_templates"] {
                 t.execute(&format!("UPDATE {table} SET project_id=?2 WHERE project_id=?1"), params![from, into])?;
             }
             t.execute("DELETE FROM projects WHERE id=?1", [from])?;

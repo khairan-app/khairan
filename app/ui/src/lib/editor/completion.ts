@@ -12,7 +12,7 @@ const QUERY_AFTER_MS = 120;
 
 export function noteAutocomplete(
   host?: ReferenceHost,
-  options?: { attachFile?: () => void; embedExtract?: boolean },
+  options?: { attachFile?: () => void; embedExtract?: boolean; insertTemplate?: () => void },
 ): Extension {
   const slash = makeSlashSource(options);
   const config = autocompletion({

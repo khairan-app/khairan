@@ -120,6 +120,11 @@ static TABLE: &[(&str, &str)] = &[
     ("un dossier ne peut pas aller dans l'un de ses sous-dossiers", "a folder cannot go into one of its own sub-folders"),
     ("dossiers trop imbriqués ({} niveaux au plus)", "folders nested too deeply ({} levels at most)"),
     ("le nom du dossier est vide", "the folder name is empty"),
+    ("le nom du modèle est vide", "the template name is empty"),
+    ("un modèle porte déjà ce nom", "a template already has this name"),
+    ("un modèle fourni ne se modifie pas", "a built-in template cannot be changed"),
+    ("modèle introuvable", "template not found"),
+    ("cette note n’a pas de texte à garder", "this note has no text to keep"),
     ("le nom d'un dossier ne contient pas de « / »", "a folder name cannot contain “/”"),
     ("nom du dossier trop long (plus de {} caractères)", "folder name too long (over {} characters)"),
     // Files attached to notes (#1095).

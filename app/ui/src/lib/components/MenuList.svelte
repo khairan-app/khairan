@@ -68,7 +68,7 @@
 </script>
 
 <ul class="pop" role="menu" {id} aria-label={label} aria-labelledby={labelledby} tabindex="-1" bind:this={list} {onkeydown}>
-  {#each items as it, i (it.label)}
+  {#each items as it, i (it.key ?? it.label)}
     {#if it.separatorBefore}<li class="sep" role="separator"></li>{/if}
     <li role="none">
       <button role="menuitem" class:danger={it.danger} tabindex={i === active ? 0 : -1} onclick={() => run(it)} onfocus={() => (active = i)} disabled={it.disabled} title={it.title}>

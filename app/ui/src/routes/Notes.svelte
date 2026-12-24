@@ -10,12 +10,14 @@
   import { memoMenu, openNoteId } from '../lib/memoActions';
   import { openContextMenu } from '../lib/contextMenu.svelte';
   import Icon from '../lib/components/Icon.svelte';
-  import Menu from '../lib/components/Menu.svelte';
+  import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { pickable, projectName, projects } from '../lib/projects.svelte';
   import { memoTags, tagKey } from '../lib/tags';
   import MemoEditor from './notes/MemoEditor.svelte';
   import MemoTrash from './notes/MemoTrash.svelte';
+  import NoteTemplatesDialog from '../lib/components/NoteTemplatesDialog.svelte';
+  import { createFromTemplate, loadNoteTemplates, noteTemplates } from '../lib/noteTemplates.svelte';
   import { newNote, newNoteClick } from '../lib/newNote.svelte';
   import { openMemoImport, shownPlace } from '../lib/memoImport.svelte';
   import { coveringLink } from '../lib/memoSync';
@@ -100,6 +102,26 @@
   /** A note's folder name, for its row. */
   const folderName = (id: number | null | undefined) => (id == null ? null : (memoFolders.tree.folders.find((f) => f.id === id)?.name ?? null));
   const selected = $derived(router.route.parts[1]);
+
+  // « Nouvelle note » from a template (#1172): the user's own first, then the built-in ones.
+  let managingTemplates = $state(false);
+  function fromTemplate(id: number): Promise<void> {
+    const folder = notesPlace.folder;
+    const folderProject = folder === null ? null : (memoFolders.tree.folders.find((f) => f.id === folder)?.project_id ?? null);
+    const projectId = folder !== null ? folderProject : /^\d+$/.test(notesPlace.project) ? Number(notesPlace.project) : null;
+    return createFromTemplate(id, { projectId, folderId: folder, folderProject });
+  }
+  const templateItems = $derived<MenuItem[]>([
+    ...noteTemplates.list.map((x, i, all) => ({
+      key: String(x.id),
+      label: x.name,
+      icon: x.confidential ? 'lock' : 'notes',
+      title: x.confidential ? `${x.name} · ${t('Confidentielle')}` : x.name,
+      separatorBefore: x.builtin && i > 0 && !all[i - 1].builtin,
+      action: () => fromTemplate(x.id),
+    })),
+    { key: 'manage', label: t('Gérer les modèles…'), icon: 'settings', separatorBefore: true, action: () => void (managingTemplates = true) },
+  ]);
   const selectedId = $derived(selected && /^\d+$/.test(selected) ? Number(selected) : null);
 
   // One editor per note: another note gets a new one (the old one saves, or deletes an emptied
@@ -397,6 +419,7 @@
     }
   }
   onMount(() => useFolders());
+  onMount(() => void loadNoteTemplates());
   onMount(() => useMemoSync());
   onMount(() => {
     void loadTags();
@@ -520,6 +543,9 @@
           data-notes-select
         ><Icon name="checkcircle" size={14} /></button>
         <a class="btn sm" href={href(newNoteRoute)} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
+        <span class="from-template">
+          <Menu icon="chevron" items={templateItems} title={t('Nouvelle note depuis un modèle')} long />
+        </span>
         <Menu icon="dots" items={[{ label: t('Importer des notes…'), icon: 'folder', action: openMemoImport }]} title={t('Actions sur les notes')} />
       </div>
       <label class="searchbox">
@@ -641,6 +667,8 @@
   {/if}
 </div>
 
+<NoteTemplatesDialog open={managingTemplates} onclose={() => (managingTemplates = false)} />
+
 <svelte:window
   onkeydown={(e) => {
     if (escapeClears(e, selection) || (e.key === 'Escape' && selectMode && !document.querySelector('dialog[open]'))) selectMode = false;
@@ -652,6 +680,9 @@
   .listpane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
   .lhead { padding: 20px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
   .lhead h1 { font-size: var(--fs-h2); }
+  /* Against its « Nouvelle note », the chevron pointing down as a drop-down list's. */
+  .from-template { margin-left: -6px; }
+  .from-template :global([aria-haspopup='menu'] > .icon) { transform: rotate(90deg); }
   .searchbox {
     display: flex;
     align-items: center;

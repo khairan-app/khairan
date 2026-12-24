@@ -2,7 +2,7 @@
 
 use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
-use khairan_core::core::MemoInput;
+use khairan_core::core::{MemoInput, NoteTemplate, NoteTemplateText};
 use khairan_core::model::{
     BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
     MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoTrashPage, MemoVersion,
@@ -153,6 +153,41 @@ pub(crate) fn set_memo_pinned(window: tauri::WebviewWindow, st: State<'_, AppSta
 pub(crate) fn duplicate_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
     main_window_only(&window)?;
     st.core.duplicate_memo(id).map_err(er)
+}
+
+/// The note templates (#1172), without their texts.
+#[tauri::command(async)]
+pub(crate) fn list_note_templates(st: State<'_, AppState>) -> R<Vec<NoteTemplate>> {
+    st.core.note_templates().map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn get_note_template(st: State<'_, AppState>, id: i64) -> R<NoteTemplateText> {
+    st.core.note_template(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn save_note_template(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    memo_id: i64,
+    name: String,
+    replace: Option<bool>,
+) -> R<NoteTemplate> {
+    main_window_only(&window)?;
+    st.core.save_note_template(memo_id, &name, replace.unwrap_or(false)).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn rename_note_template(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, name: String) -> R<NoteTemplate> {
+    main_window_only(&window)?;
+    st.core.rename_note_template(id, &name).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn delete_note_template(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.delete_note_template(id).map_err(er)
 }
 
 /// Moves a note into a folder (#1221), or to the root of `project_id` (none: « No project ») when

@@ -56,6 +56,11 @@ pub const COMMANDS: &[&str] = &[
     "set_memo_tags",
     "set_memo_pinned",
     "duplicate_memo",
+    "list_note_templates",
+    "get_note_template",
+    "save_note_template",
+    "rename_note_template",
+    "delete_note_template",
     "attach_memo_to_meeting",
     "move_memo",
     "move_memos",
@@ -542,6 +547,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
         "set_memo_pinned" => ok(core.set_memo_pinned(a.get("id")?, a.get("pinned")?).map_err(e)?),
         "duplicate_memo" => ok(core.duplicate_memo(a.get("id")?).map_err(e)?),
+        "list_note_templates" => ok(core.note_templates().map_err(e)?),
+        "get_note_template" => ok(core.note_template(a.get("id")?).map_err(e)?),
+        "save_note_template" => {
+            ok(core.save_note_template(a.get("memoId")?, &a.get::<String>("name")?, a.opt("replace")?.unwrap_or(false)).map_err(e)?)
+        }
+        "rename_note_template" => ok(core.rename_note_template(a.get("id")?, &a.get::<String>("name")?).map_err(e)?),
+        "delete_note_template" => ok(core.delete_note_template(a.get("id")?).map_err(e)?),
         "move_memo" => ok(core.move_memo(a.get("id")?, a.opt("folderId")?, a.opt("projectId")?).map_err(e)?),
         "move_memos" => {
             let (c, ids, folder, project) =
