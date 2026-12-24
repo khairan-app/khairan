@@ -102,6 +102,13 @@ propose un message à coller dans le chat de l'appel. Détails dans
   ou un mail, les fichiers `.khairan` et `khairan mcp` lisent le texte modifié. « Régénérer » demande avant
   de remplacer vos modifications. Modifier ce texte ne change pas les tableaux de décisions et d'actions :
   ils se corrigent à part, voir ci-dessous.
+- **Traduire le compte rendu** (section Compte rendu, « Traduire… ») : le compte rendu en français,
+  anglais, espagnol, allemand, italien, portugais ou néerlandais, écrit sur demande par l'agent qui
+  rédige vos comptes rendus, sans aucun outil. L'original ne change jamais : un choix affiche l'un ou
+  l'autre, la traduction est en lecture seule et signalée quand le compte rendu a changé depuis, et la
+  copie, le PDF, le Markdown et le Word prennent ce qui est à l'écran. Une réunion confidentielle n'est
+  traduite que par l'IA locale (ses traductions n'ont pas encore été mesurées). La transcription et les
+  sous-titres ne sont pas traduits.
 - **Corriger une action ou une décision** là où elle s'affiche (crayon) : le texte, le responsable et
   l'échéance d'une action, le texte d'une décision, dans l'onglet Compte rendu, dans « Décisions &
   actions », sur un projet et sur une personne. Une action qui n'a jamais été convenue se supprime, et se
@@ -163,14 +170,14 @@ propose un message à coller dans le chat de l'appel. Détails dans
   Markdown et PDF, les fichiers `.khairan` (avec la transcription) et la recherche.
 - **IA locale pour les comptes rendus et la reformulation de notes** (facultative, prise en charge en 1.0 ; les mesures sont dans
   [`docs/local-model.md`](docs/local-model.md)) : un modèle qui tourne
-  sur votre ordinateur rédige les comptes rendus et reformule vos notes sur demande (bouton « Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Une note trop longue pour lui est refusée avec un message, jamais reformulée en partie. Réglages → Agent IA
+  sur votre ordinateur rédige les comptes rendus, les traduit et reformule vos notes sur demande (bouton « Reformuler », notes confidentielles comprises), sans connexion ni abonnement. Une note trop longue pour lui est refusée avec un message, jamais reformulée en partie. Réglages → Agent IA
   → IA locale propose un catalogue de modèles (rapide, équilibré, meilleure qualité) avec leur
   taille de téléchargement, la mémoire nécessaire, leurs langues et leur licence, et ceux que
   cet ordinateur peut faire tourner avec une estimation du temps par réunion. Le modèle conseillé
   pour cet ordinateur vient en premier : un modèle que Khairan a testé, quand cet ordinateur peut le
   faire tourner, car un modèle mesuré est un meilleur conseil qu’un modèle jamais essayé. Un modèle
   pas encore testé est signalé comme tel ; téléchargez celui que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez. Elle
-  ne rédige que les comptes rendus et ne reformule que les notes : comme agent par défaut, questions, corrélation,
+  ne fait que rédiger et traduire les comptes rendus et reformuler les notes : comme agent par défaut, questions, corrélation,
   vérification des actions, état des projets et préparation des réunions sont grisés (choisissez
   un agent IA pour « Recherches » et « Notes » pour les garder). Elle tourne après la réunion,
   avec une priorité plus basse que la transcription.

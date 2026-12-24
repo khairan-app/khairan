@@ -27,6 +27,7 @@
     title,
     children,
     long = false,
+    bordered = false,
   }: {
     label?: string;
     icon?: string;
@@ -35,6 +36,8 @@
     children?: Snippet;
     /** Entries of the user's own, however many and however long: the list scrolls, names are cut. */
     long?: boolean;
+    /** The trigger looks like the bordered buttons beside it. */
+    bordered?: boolean;
   } = $props();
 
   let open = $state(false);
@@ -130,7 +133,8 @@
   <button
     bind:this={trigger}
     id={triggerId}
-    class="btn sm ghost"
+    class="btn sm"
+    class:ghost={!bordered}
     class:icon={!label}
     onclick={ontriggerclick}
     onkeydown={ontriggerkeydown}

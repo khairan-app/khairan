@@ -30,6 +30,7 @@ mod people;
 mod privacy;
 mod projects;
 mod recordings;
+mod report_translations;
 mod reports;
 mod requests;
 mod rows;
@@ -129,6 +130,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/054_meeting_trash.sql"),
     include_str!("migrations/055_note_templates.sql"),
     include_str!("migrations/056_note_of_the_day.sql"),
+    include_str!("migrations/057_report_translations.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -185,6 +187,7 @@ const MEETING_TABLES: &[&str] = &[
     "requests",
     "reports",
     "report_versions",
+    "report_translations",
     "report_refs",
     "meeting_context",
     "context_files",

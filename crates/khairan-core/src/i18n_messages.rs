@@ -176,6 +176,36 @@ static TABLE: &[(&str, &str)] = &[
         "the meeting is being listened to: correct actions and decisions once listening stops",
     ),
     ("pas encore de compte rendu à modifier", "there is no summary to edit yet"),
+    ("la transcription n'est pas traduite", "the transcript is not translated"),
+    ("langue de traduction inconnue", "unknown translation language"),
+    ("le compte rendu est déjà dans cette langue", "the summary is already in that language"),
+    ("pas encore de compte rendu à traduire", "there is no summary to translate yet"),
+    (
+        "réunion confidentielle : « Compte rendu local pour les réunions confidentielles » est désactivé, aucune traduction",
+        "confidential meeting: “Local summary for confidential meetings” is turned off, no translation",
+    ),
+    (
+        "réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour traduire son compte rendu",
+        "confidential meeting: install a local model in Settings → AI agent to translate its summary",
+    ),
+    ("une traduction de ce compte rendu est déjà en cours", "a translation of this summary is already in progress"),
+    (
+        "compte rendu trop long pour l'IA locale : une de ses sections dépasse ce qu'elle peut traduire",
+        "summary too long for the local AI: one of its sections is more than it can translate",
+    ),
+    (
+        "compte rendu trop long pour l'IA locale : sa traduction serait coupée, rien n'est remplacé",
+        "summary too long for the local AI: its translation would be cut off, nothing is replaced",
+    ),
+    (
+        "la traduction a abîmé la mise en forme du compte rendu : rien n'a été remplacé, réessayez",
+        "the translation damaged the summary's layout: nothing was replaced, try again",
+    ),
+    (
+        "la réunion est devenue confidentielle pendant la traduction : redemandez-la, seule l'IA locale peut la faire",
+        "the meeting became confidential during the translation: ask again, only the local AI can do it",
+    ),
+    ("aucune traduction dans cette langue", "no translation in that language"),
     (
         "réunion en cours d'écoute : modifiez le compte rendu une fois l'écoute arrêtée",
         "the meeting is being listened to: edit the summary once listening has stopped",

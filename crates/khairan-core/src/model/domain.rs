@@ -111,6 +111,8 @@ text_enum! {
         RewriteMemo = "rewrite_memo",
         /// Asks the user's agent to edit, link or extract actions from a public note (#1101, D-017).
         AssistMemo = "assist_memo",
+        /// Translates a meeting's summary into another language on request (#1028, D-024).
+        TranslateReport = "translate_report",
     }
 }
 
@@ -127,7 +129,8 @@ impl JobKind {
             | JobKind::Control
             | JobKind::Export
             | JobKind::RewriteMemo
-            | JobKind::AssistMemo => false,
+            | JobKind::AssistMemo
+            | JobKind::TranslateReport => false,
         }
     }
 
@@ -141,17 +144,20 @@ impl JobKind {
             | JobKind::Diarize
             | JobKind::Control
             | JobKind::RewriteMemo
-            | JobKind::AssistMemo => false,
+            | JobKind::AssistMemo
+            // Who translates is decided when the job runs; a remote run under way is withdrawn
+            // with its meeting (`RunScope`).
+            | JobKind::TranslateReport => false,
         }
     }
 
-    /// Work the local AI may do (D-001, D-007, D-016): meeting summaries and rewriting a note on
-    /// request, nothing else. A run for any other kind of job, or for no job, never reaches it,
+    /// Work the local AI may do (D-001, D-007, D-016, D-024): meeting summaries, their
+    /// translation and rewriting a note on request, nothing else. A run for any other kind of job, or for no job, never reaches it,
     /// whatever the settings choose: questions, correlations, action checks, project statuses and
     /// note ✨ assists stay with the cloud agents.
     pub(crate) const fn runs_on_the_local_ai(self) -> bool {
         match self {
-            JobKind::Report | JobKind::RewriteMemo => true,
+            JobKind::Report | JobKind::RewriteMemo | JobKind::TranslateReport => true,
             JobKind::Request
             | JobKind::Correlate
             | JobKind::CheckActions
@@ -176,7 +182,8 @@ impl JobKind {
             | JobKind::Control
             | JobKind::Export
             | JobKind::RewriteMemo
-            | JobKind::AssistMemo => false,
+            | JobKind::AssistMemo
+            | JobKind::TranslateReport => false,
         }
     }
 }
@@ -225,7 +232,8 @@ mod tests {
                 "control",
                 "export",
                 "rewrite_memo",
-                "assist_memo"
+                "assist_memo",
+                "translate_report"
             ]
         );
     }
@@ -263,6 +271,6 @@ mod tests {
     #[test]
     fn only_summaries_run_on_the_local_ai() {
         let local: Vec<JobKind> = JobKind::ALL.into_iter().filter(|k| k.runs_on_the_local_ai()).collect();
-        assert_eq!(local, [JobKind::Report, JobKind::RewriteMemo]);
+        assert_eq!(local, [JobKind::Report, JobKind::RewriteMemo, JobKind::TranslateReport]);
     }
 }

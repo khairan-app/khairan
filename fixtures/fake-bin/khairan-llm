@@ -3,7 +3,22 @@
 `generate --model <file> --job <job.json|->` (`-`: the job on stdin). Checks the model file exists, logs the job to
 FAKE_LLM_LOG, and answers a summary of the synthetic daily (made-up data) that follows the
 output contract: Markdown, then a ```json block. Never touches the network."""
-import json, os, sys
+import json, os, re, sys
+
+# A fake translation (made-up data): headings and a few sentences, the structure untouched.
+TRANSLATED = [("## En bref", "## Summary"), ("## Décisions", "## Decisions"),
+              ("## Actions — qui / quoi / échéance", "## Actions — who / what / due"),
+              ("## Questions ouvertes", "## Open questions"), ("## Points techniques", "## Technical points"),
+              ("## Recherches faites pendant la réunion", "## Searches during the meeting"), ("## Mes notes", "## My notes"),
+              ("Daily d'équipe", "Team daily"), ("verrou de créneau", "slot lock"), ("vendredi", "Friday"), ("jeudi", "Thursday")]
+
+
+def translation(prompt):
+    body = re.search(r"<<<SUMMARY_DATA[^>]*>>>\n(.*)\n<<<END_SUMMARY_DATA[^>]*>>>", prompt, re.S).group(1)
+    for french, english in TRANSLATED:
+        body = body.replace(french, english)
+    return body
+
 
 args = sys.argv[1:]
 if "--version" in args:
@@ -41,8 +56,12 @@ if job.get("mode") == "markdown_json" and not job.get("json_schema"):
 if len(job.get("user", "")) > 4 * job.get("n_ctx", 0):
     print(json.dumps({"event": "error", "code": "context_overflow", "message": "too long"}), file=sys.stderr); sys.exit(3)
 
+if job.get("mode") == "rewrite" and "<<<SUMMARY_DATA" in job.get("user", ""):
+    print(translation(job["user"]))
+    print(json.dumps({"event": "done", "prompt_tokens": 1, "generated_tokens": 1, "prompt_s": 0, "generation_s": 0}), file=sys.stderr)
+    sys.exit(0)
+
 if job.get("mode") == "rewrite":
-    import re
     m = re.search(r"<<<NOTE_DATA[^>]*>>>\n(.*?)\n<<<END_NOTE_DATA[^>]*>>>", job.get("user", ""), re.S)
     body = m.group(1).strip() if m else job.get("user", "").strip()
     rewritten = body[0].upper() + body[1:] if body else ""
@@ -64,7 +83,6 @@ summary = {
 }
 # Topics (#1030): the clocks of the transcript lines in the prompt, as a model copies them. A
 # moment too, though the local schema has none: a confidential meeting must drop it.
-import re
 clocks = list(dict.fromkeys(re.findall(r"^\[([0-9:]+)\] ", job.get("user", ""), re.M)))
 if clocks:
     summary["topics"] = [{"at": clocks[0], "title": "Ouverture"}, {"at": clocks[len(clocks) // 2], "title": "Verrou de créneau"}]

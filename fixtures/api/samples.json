@@ -1995,7 +1995,26 @@
       ],
       "tags": [
         "à relire"
-      ]
+      ],
+      "translations": {
+        "job": {
+          "error": "jeton expiré",
+          "language": "de",
+          "quota_agent": "Claude Code",
+          "quota_until": "2026-03-02T09:00:00+01:00",
+          "waiting_local": true
+        },
+        "list": [
+          {
+            "agent": "claude-code",
+            "created_at": "2026-03-02T09:00:00+01:00",
+            "language": "en",
+            "outdated": true
+          }
+        ],
+        "source_language": "fr",
+        "unavailable": "installez un modèle local"
+      }
     },
     {
       "actions": [],
@@ -3793,6 +3812,38 @@
       "name": "Démo"
     }
   ],
+  "ReportTranslation": [
+    {
+      "agent": "claude-code",
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "language": "en",
+      "outdated": true
+    }
+  ],
+  "ReportTranslations": [
+    {
+      "job": {
+        "error": "jeton expiré",
+        "language": "de",
+        "quota_agent": "Claude Code",
+        "quota_until": "2026-03-02T09:00:00+01:00",
+        "waiting_local": true
+      },
+      "list": [
+        {
+          "agent": "claude-code",
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "language": "en",
+          "outdated": true
+        }
+      ],
+      "source_language": "fr",
+      "unavailable": "installez un modèle local"
+    },
+    {
+      "list": []
+    }
+  ],
   "ReportVersion": [
     {
       "correlated": false,
@@ -4765,6 +4816,19 @@
       "started_at": null,
       "timed": false,
       "title": "point"
+    }
+  ],
+  "TranslationJob": [
+    {
+      "error": "jeton expiré",
+      "language": "de",
+      "quota_agent": "Claude Code",
+      "quota_until": "2026-03-02T09:00:00+01:00",
+      "waiting_local": true
+    },
+    {
+      "language": "de",
+      "waiting_local": false
     }
   ],
   "TrashedMeeting": [

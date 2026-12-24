@@ -228,8 +228,8 @@ pub(crate) fn catalog_overridden() -> bool {
 pub(crate) fn helper() -> Option<PathBuf> {
     let dev = cfg!(debug_assertions);
     #[cfg(test)]
-    if pretend::HELPER.get() {
-        return Some(PathBuf::from("khairan-llm"));
+    if let Some(helper) = pretend::HELPER.with_borrow(Clone::clone) {
+        return Some(helper);
     }
     if dev && let Some(p) = crate::paths::env_var_os("LLM") {
         return Some(PathBuf::from(p));
@@ -260,13 +260,19 @@ pub(crate) fn helper() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod pretend {
-    thread_local!(pub(super) static HELPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    thread_local!(pub(super) static HELPER: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) });
 }
 
 /// Unit tests: the helper counts as installed on this test's thread. It is never started.
 #[cfg(test)]
 pub(crate) fn pretend_helper() {
-    pretend::HELPER.set(true);
+    pretend::HELPER.set(Some(PathBuf::from("khairan-llm")));
+}
+
+/// Unit tests: the helper of this test's thread is the program at `path` (a fake one).
+#[cfg(all(test, unix))]
+pub(crate) fn pretend_helper_at(path: PathBuf) {
+    pretend::HELPER.set(Some(path));
 }
 
 /// This machine.

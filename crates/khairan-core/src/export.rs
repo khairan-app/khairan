@@ -31,8 +31,16 @@ pub fn extension(format: &str) -> Result<&'static str> {
 
 /// The export as the file holds it: [`meeting_export`]'s text, or the Word file itself.
 pub(crate) fn meeting_export_bytes(db: &Db, id: &str, format: &str, lang: &str) -> Result<Vec<u8>> {
+    meeting_export_bytes_in(db, id, format, lang, None)
+}
+
+/// [`meeting_export_bytes`] with the summary's `translation` in its place: Markdown and Word only,
+/// the other formats are the transcript.
+pub(crate) fn meeting_export_bytes_in(db: &Db, id: &str, format: &str, lang: &str, translation: Option<&str>) -> Result<Vec<u8>> {
     match format {
-        "docx" => docx::meeting(db, id, lang),
+        "docx" => docx::meeting(db, id, lang, translation),
+        "markdown" => Ok(meeting_markdown_in(db, id, lang, translation)?.into_bytes()),
+        _ if translation.is_some() => bail!("la transcription n'est pas traduite"),
         _ => Ok(meeting_export(db, id, format, lang)?.into_bytes()),
     }
 }
@@ -43,7 +51,7 @@ pub(crate) fn meeting_export_bytes(db: &Db, id: &str, format: &str, lang: &str) 
 pub(crate) fn meeting_export(db: &Db, id: &str, format: &str, lang: &str) -> Result<String> {
     match format {
         "markdown" => meeting_markdown(db, id, lang),
-        "docx" => Ok(crate::share::encode_base64(&docx::meeting(db, id, lang)?)),
+        "docx" => Ok(crate::share::encode_base64(&docx::meeting(db, id, lang, None)?)),
         "txt" | "srt" | "vtt" => {
             let d = db.meeting_detail(id)?.context("réunion introuvable")?;
             let segs: Vec<Segment> = db.segments(id, false, false)?;
@@ -161,7 +169,20 @@ fn separator(lang: &str) -> &'static str {
 }
 
 pub(crate) fn meeting_markdown(db: &Db, id: &str, lang: &str) -> Result<String> {
-    let d = db.meeting_detail(id)?.context("réunion introuvable")?;
+    meeting_markdown_in(db, id, lang, None)
+}
+
+/// The meeting with `translation` in place of its summary, when one is asked (#1028).
+fn exported_detail(db: &Db, id: &str, translation: Option<&str>) -> Result<crate::model::MeetingDetail> {
+    let mut d = db.meeting_detail(id)?.context("réunion introuvable")?;
+    if let Some(translation) = translation {
+        d.corrected_report = Some(translation.to_string());
+    }
+    Ok(d)
+}
+
+fn meeting_markdown_in(db: &Db, id: &str, lang: &str, translation: Option<&str>) -> Result<String> {
+    let d = exported_detail(db, id, translation)?;
     let segs = db.segments(id, false, false)?;
     markdown_with(db, &d, &segs, lang, None)
 }
@@ -565,7 +586,7 @@ fn markdown_with(
 
 /// The summary as it leaves in an export: its decisions and actions as corrected by hand (#1290),
 /// without a correlation that no longer holds.
-fn summary_markdown(d: &crate::model::MeetingDetail) -> Option<String> {
+pub(crate) fn summary_markdown(d: &crate::model::MeetingDetail) -> Option<String> {
     let r = d.report.as_ref()?;
     let md = d.corrected_report.as_ref().unwrap_or(&r.markdown);
     Some(if r.correlation_stale { crate::report::remove_section(md, crate::correlate::SECTION) } else { md.clone() })

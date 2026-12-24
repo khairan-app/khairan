@@ -701,10 +701,15 @@ export const api = {
   /** Le compte rendu (ou la corrélation) qui attend le quota part tout de suite avec cet agent, cette fois seulement. */
   retryWithAgent: (id: string, agent: string) => call<null>('retry_with_agent', { id, agent }),
   correlate: (id: string) => call<null>('correlate', { id }),
-  /** The export's text; a Word file (`docx`) in base64. */
-  exportMeeting: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx' = 'markdown') =>
-    call<string>('export_meeting', format === 'markdown' ? { id } : { id, format }),
-  saveExport: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx') => call<string | null>('save_export', { id, format }),
+  /** The export's text; a Word file (`docx`) in base64. `language`: with that translation of the summary. */
+  exportMeeting: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx' = 'markdown', language?: string) =>
+    call<string>('export_meeting', { id, ...(format === 'markdown' ? {} : { format }), ...(language ? { language } : {}) }),
+  saveExport: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx', language?: string) =>
+    call<string | null>('save_export', { id, format, ...(language ? { language } : {}) }),
+  translateReport: (meetingId: string, language: string) => call<null>('translate_report', { meetingId, language }),
+  reportTranslation: (meetingId: string, language: string) => call<string>('report_translation', { meetingId, language }),
+  cancelReportTranslation: (meetingId: string) => call<null>('cancel_report_translation', { meetingId }),
+  deleteReportTranslation: (meetingId: string, language: string) => call<null>('delete_report_translation', { meetingId, language }),
   /**
    * The meeting as a `.steno` file (base64), with its transcript (never the asides) when asked,
    * protected by `password` when one is given.

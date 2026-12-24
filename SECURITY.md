@@ -136,13 +136,13 @@ tag or the latest `main`.
   retention deleted are not cleaned, nor the runs that could read a note later made confidential
   or deleted (Sténo only stops resuming those sessions, next point); the CLI's own retention
   applies (see `docs/adapters.md`).
-- **Summaries and note rewrites by the local AI** (optional, Settings → AI agent → Local AI): the model
+- **Summaries, their translations and note rewrites by the local AI** (optional, Settings → AI agent → Local AI): the model
   runs in a separate helper process (`khairan-llm`, llama.cpp) started by the core at a lower
-  priority. It gets the same text a cloud agent would get for the summary or note rewrite, has no tool, no
+  priority. It gets the same text a cloud agent would get for the summary, translation or note rewrite, has no tool, no
   connector, no shell and no network access, and its answer goes back to the core only. Nothing
-  leaves the computer. It writes summaries and rewrites notes on request only (D-007, D-016): the core refuses to run it for anything else
+  leaves the computer. It writes summaries, translates them and rewrites notes on request only (D-007, D-016, D-024): the core refuses to run it for anything else
   (questions, correlation, action checks, project status), whatever asks (app, menu bar panel,
-  CLI, HTTP backend). The rule is on the kind of job a run is for (`report` and `rewrite_memo` only), not on the
+  CLI, HTTP backend). The rule is on the kind of job a run is for (`report`, `translate_report` and `rewrite_memo` only), not on the
   settings: any other use stays refused.
   - The helper holds no network code (CI checks its symbols and libraries), receives the request
     on its standard input (no file keeps it), runs at a lower priority and is the first process
@@ -175,6 +175,12 @@ tag or the latest `main`.
   automatic export stay off, and its actions and decisions are never carried into the project's
   other meetings. The project's Markdown export (Projects → Export) leaves confidential meetings
   out, and a notification never shows a confidential meeting's title.
+- **Translation of a summary** (#1028): on request only, the meeting's summary is sent, alone and as
+  data, to the agent that writes its summaries, with no tool, connector or repository. The answer is
+  kept only if it has the summary's headings, lists, links and addresses; the summary never changes.
+  For a confidential meeting or project, the local AI only, decided when the job runs: a meeting made
+  confidential while another agent translates has that run cancelled and its text dropped (D-024). A
+  translation already written stays, like the summary it comes from.
 - **Confidential note** (outside meetings): a note is confidential through its own switch,
   through its project (a note filed in a confidential project is, and stays so if the project is
   deleted, moved or made public), or through what it cites: a note citing a confidential meeting,
@@ -397,7 +403,7 @@ agents, the limits on what they read and the tool-call budget are only stated in
 - The protections of Codex, Gemini CLI, Grok Build and Antigravity are those of their CLI, as
   described in `docs/adapters.md`; Khairan does not check their tool calls. For Antigravity those
   protections did not stop a write (D-008): it is the one agent that may write files.
-- The local AI (summaries and on-request note rewrites only, D-007, D-016) gets no tool, no shell, no connector and no network access.
+- The local AI (summaries, their translations and on-request note rewrites only, D-007, D-016, D-024) gets no tool, no shell, no connector and no network access.
 - Grok and Antigravity take the prompt in a mode 600 file of the run folder, not on their
   command line, where other accounts of the computer could read it.
 - For Claude Code, every tool call goes through a hook (`khairan policy-hook`) that refuses MCP

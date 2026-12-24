@@ -65,6 +65,8 @@ export function transcriptHtml(
 /** Texte brut lisible d'un markdown (repli de la copie mise en forme). */
 export function plainText(markdown: string): string {
   return markdown
+    // The mark that finds a heading's section again (`## Überblick <!-- Summary -->`) is not text.
+    .replace(/^(#{1,6} .*?)[ \t]*<!--.*?-->[ \t]*$/gm, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')
@@ -150,9 +152,9 @@ export async function printDocument(html: string): Promise<void> {
  * Enregistre un export. Dans l'app : fenêtre « Enregistrer sous… » (renvoie le chemin, ou
  * null si annulé). Hors app : téléchargement du fichier.
  */
-export async function saveExport(meetingId: string, format: ExportFormat, fallbackName: string): Promise<string | null> {
-  if (isTauri) return api.saveExport(meetingId, format);
-  const content = await api.exportMeeting(meetingId, format);
+export async function saveExport(meetingId: string, format: ExportFormat, fallbackName: string, language?: string): Promise<string | null> {
+  if (isTauri) return api.saveExport(meetingId, format, language);
+  const content = await api.exportMeeting(meetingId, format, language);
   // A Word file is binary: it comes in base64.
   const download = format === 'docx' ? downloadBase64 : downloadText;
   download(`${fallbackName}.${EXT[format]}`, content, MIME[format]);
