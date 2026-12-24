@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize, relative } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // The menu bar panel and the island may only call the commands listed for them in
@@ -67,7 +67,7 @@ function commandsOf(page: string): string[] {
     const src = readFileSync(f, 'utf8');
     // `api.ts` defines the calls: a page makes one only through a method or `openMain` (its one
     // direct `invoke`).
-    if (relative(SRC, f) === 'lib/api.ts') continue;
+    if (f === join(SRC, 'lib/api.ts')) continue;
     for (const m of src.matchAll(/\bapi\s*\.(\w+)/g)) if (methods.has(m[1])) out.add(methods.get(m[1])!);
     if (/\bopenMain\(/.test(src)) out.add('open_main');
     for (const m of src.matchAll(/\binvoke\(\s*'(\w+)'/g)) out.add(m[1]);
