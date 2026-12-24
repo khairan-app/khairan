@@ -11,11 +11,15 @@
 
 use crate::started::Started;
 use khairan_core::core::Core;
-use tauri::http::{Request, Response, StatusCode};
+use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
 /// Scheme the interface builds an attachment's address with (`convertFileSrc(id, 'stenofile')`).
 pub const SCHEME: &str = "stenofile";
+
+/// Scheme of a meeting's sound, as on the computer (`app/src-tauri/src/audio_stream.rs`):
+/// `stenoaudio://localhost/<meeting id>` answers the player's range requests from the file the core gives it.
+pub const SOUND_SCHEME: &str = "stenoaudio";
 
 fn empty(status: StatusCode) -> Response<Vec<u8>> {
     Response::builder().status(status).body(Vec::new()).unwrap_or_default()
@@ -27,6 +31,48 @@ fn file_id(request: &Request<Vec<u8>>) -> Option<i64> {
     let id = request.uri().path().trim_start_matches('/');
     let ok = !id.is_empty() && id.len() <= 19 && !id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit());
     if ok { id.parse().ok() } else { None }
+}
+
+/// Meeting id of a `stenoaudio://localhost/<id>` (or `http://stenoaudio.localhost/<id>`) address.
+fn meeting_id(request: &Request<Vec<u8>>) -> Option<&str> {
+    let id = request.uri().path().trim_start_matches('/');
+    let ok = !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    ok.then_some(id)
+}
+
+/// Handles a request for a sound off the main thread.
+pub fn handle_sound<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let started = ctx.app_handle().state::<Started>().inner().clone();
+    tauri::async_runtime::spawn(async move {
+        match started.core().await {
+            Ok(core) => drop(tauri::async_runtime::spawn_blocking(move || responder.respond(sound(&core, &request)))),
+            Err(_) => responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE)),
+        }
+    });
+}
+
+fn sound(core: &Core, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let Some(id) = meeting_id(request) else { return empty(StatusCode::NOT_FOUND) };
+    // Never the whole of a long one at once: the player asks for the rest.
+    let range = request.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).unwrap_or("bytes=0-");
+    match core.meeting_audio_chunk(id, Some(range)) {
+        Ok(Some(piece)) => {
+            let mut b = Response::builder()
+                .status(piece.status)
+                .header(header::CONTENT_TYPE, piece.mime.as_str())
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CACHE_CONTROL, "no-store");
+            if let Some(range) = piece.content_range() {
+                b = b.header(header::CONTENT_RANGE, range);
+            }
+            b.body(piece.body).unwrap_or_default()
+        }
+        Ok(None) => empty(StatusCode::NOT_FOUND),
+        Err(e) => {
+            tracing::warn!(meeting = id, "sound not served: {e:#}");
+            empty(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
 }
 
 /// The app's own page: `tauri://localhost` on iPhone, `http(s)://tauri.localhost` on Android.
@@ -84,6 +130,15 @@ mod tests {
         assert!(own_origin(b"tauri://localhost") && own_origin(b"http://tauri.localhost"));
         for other in ["null", "https://example.com", "http://tauri.localhost.example.com", "stenofile://localhost"] {
             assert!(!own_origin(other.as_bytes()), "{other}");
+        }
+    }
+
+    #[test]
+    fn only_a_meeting_id_names_a_sound() {
+        let id = |uri: &str| meeting_id(&Request::builder().uri(uri).body(Vec::new()).unwrap()).map(ToString::to_string);
+        assert_eq!(id("stenoaudio://localhost/2026-11-26-atelier"), Some("2026-11-26-atelier".into()));
+        for bad in ["stenoaudio://localhost/", "stenoaudio://localhost/../khairan.db", "stenoaudio://localhost/a/b"] {
+            assert_eq!(id(bad), None, "{bad}");
         }
     }
 

@@ -20,8 +20,11 @@ pub(crate) fn run() {
     let app = tauri::Builder::default()
         // Before the page, which asks as soon as it is there.
         .manage(Started::default())
+        .manage(crate::outside::phone::Touched::default())
+        .manage(crate::asked::phone::Kept::default())
         .plugin(khairan_phone::init())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, files::handle)
+        .register_asynchronous_uri_scheme_protocol(files::SOUND_SCHEME, files::handle_sound)
         .invoke_handler(tauri::generate_handler![
             commands::core_call,
             commands::system_language,
@@ -36,8 +39,16 @@ pub(crate) fn run() {
             commands::share_attached_file,
             commands::save_attached_file,
             commands::keep_screen_on,
+            commands::feel,
             commands::local_network,
             commands::microphone,
+            commands::notifications,
+            crate::outside::phone::take_opened,
+            crate::asked::phone::ask_report,
+            crate::asked::phone::asked_reports,
+            crate::reminders::phone::reminders_on,
+            crate::reminders::phone::set_reminders,
+            crate::recording::recording_room,
             commands::start_scan,
             commands::stop_scan,
             commands::read_code,
@@ -88,8 +99,11 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     });
     let db = Db::open_on(&paths::db_path(), DeviceKind::Phone).context("ouverture de la base de données")?;
     let recorder = Some(crate::recording::recorder(app, &data));
-    let core =
-        Core::new(db, CoreOptions { device: DeviceKind::Phone, recorder, ..Default::default() }).context("chargement des réglages")?;
+    let core = Core::new(
+        db,
+        CoreOptions { device: DeviceKind::Phone, recorder, encoder: Some(crate::recording::encoder(app)), ..Default::default() },
+    )
+    .context("chargement des réglages")?;
     #[cfg(feature = "demo")]
     crate::demo::fill(&core)?;
     // Before the sync starts.
@@ -104,6 +118,9 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     tauri::async_runtime::spawn(async move { background.start_background() });
     forward_events(app.clone(), &core);
     crate::life::follow(app, &core);
+    crate::outside::phone::follow(app, &core);
+    crate::reminders::phone::follow(app, &core);
+    crate::asked::phone::follow(app, &core);
     speech::start(app, &data);
     Ok(core)
 }

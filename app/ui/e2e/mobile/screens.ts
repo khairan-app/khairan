@@ -1,6 +1,6 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
 import type { Page } from '@playwright/test';
-import { call, CODE, longPress, setWaiting, sheet, showCode, shown, tab, type Phone } from './phone';
+import { call, CODE, longPress, recorder, setWaiting, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; go: (page: Page) => Promise<void> };
 
@@ -31,10 +31,99 @@ const away = async (page: Page) => {
   await page.clock.runFor(7000);
 };
 
+const record = (page: Page) => page.locator('nav .rec').tap();
+/** A meeting that was just stopped, whose text stands so. */
+const stopped = async (page: Page, here: Record<string, unknown>, live: Record<string, unknown> = {}) => {
+  const id = await startsRecording(page);
+  await page.clock.runFor(5000);
+  await page.locator('.ends .red').tap();
+  await shown(page).locator('.steps').waitFor();
+  await page.waitForFunction(() => !document.documentElement.classList.contains('on-air'));
+  const status = here.text === 'written' ? 'done' : 'ended';
+  await recorder(page, { here: { text: 'waiting', error: null, cut_at_s: null, no_space: false, id, status, ...here }, live: { writing: null, ...live } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
+  return id;
+};
+const sound = async (page: Page) => {
+  await settings(page);
+  await shown(page).locator('.cd').nth(2).locator('.rw').nth(2).tap();
+};
+
 export const SCREENS: Screen[] = [
   { name: 'today', go: async () => {} },
   { name: 'first-day', phone: { empty: true }, go: async () => {} },
-  { name: 'record-later', go: (p) => p.locator('nav .rec').tap() },
+  { name: 'record', go: record },
+  { name: 'record-little-space', phone: { plays: { room: '900' } }, go: record },
+  { name: 'record-no-space', phone: { plays: { room: '10' } }, go: record },
+  { name: 'record-no-model', phone: { plays: { speech: 'missing' } }, go: record },
+  { name: 'record-unsupported', phone: { plays: { speech: 'unsupported' } }, go: record },
+  {
+    name: 'record-refused',
+    phone: { plays: { mic: 'denied' } },
+    go: async (p) => {
+      await record(p);
+      await sheet(p).locator('[data-start]').tap();
+      await sheet(p).locator('.notice').waitFor();
+    },
+  },
+  { name: 'recording', go: async (p) => void (await startsRecording(p)) },
+  {
+    name: 'recording-text',
+    go: async (p) => {
+      await startsRecording(p);
+      await p.clock.runFor(9000);
+      await p.locator('[data-recording] [role=tab]').nth(1).tap();
+    },
+  },
+  {
+    name: 'recording-ask',
+    go: async (p) => {
+      await startsRecording(p);
+      await p.locator('[data-recording] [role=tab]').nth(2).tap();
+    },
+  },
+  {
+    name: 'recording-about',
+    go: async (p) => {
+      await startsRecording(p);
+      await p.locator('[data-recording] .about').tap();
+    },
+  },
+  {
+    name: 'recording-cut',
+    go: async (p) => {
+      await startsRecording(p);
+      await recorder(p, { live: { state: 'paused', interrupted: { reason: 'call', at_s: 1458 }, recorded_s: 1458 } });
+    },
+  },
+  {
+    name: 'recording-little-space',
+    go: async (p) => {
+      await startsRecording(p);
+      await recorder(p, { live: { space_left_s: 720 } });
+    },
+  },
+  {
+    name: 'recording-elsewhere',
+    go: async (p) => {
+      await startsRecording(p);
+      await p.locator('[data-recording] .head button').first().tap();
+      await tab(p, 'notes').tap();
+    },
+  },
+  { name: 'stopped-writing', go: async (p) => void (await stopped(p, { text: 'writing' })) },
+  { name: 'stopped-no-model', phone: { plays: { speech: 'missing' } }, go: async (p) => void (await stopped(p, {})) },
+  { name: 'stopped-failed', go: async (p) => void (await stopped(p, { text: 'failed', error: 'Le modèle ne répond pas.' })) },
+  { name: 'stopped-cut', phone: { sync: 'linked' }, go: async (p) => void (await stopped(p, { text: 'written', cut_at_s: 1458, no_space: true })) },
+  { name: 'stopped-listen', go: async (p) => {
+      await stopped(p, {});
+      await shown(p).getByRole('button', { name: /Écouter|Listen/ }).tap();
+      await shown(p).locator('.player').waitFor();
+    } },
+  { name: 'transcription-missing', phone: { plays: { speech: 'missing' } }, go: sound },
+  { name: 'transcription-fetching', phone: { plays: { speech: 'fetching' } }, go: sound },
+  { name: 'transcription-failed', phone: { plays: { speech: 'failed', why: 'damaged' } }, go: sound },
+  { name: 'transcription-ready', go: sound },
   { name: 'notes', go: (p) => tab(p, 'notes').tap() },
   { name: 'notes-empty', phone: { empty: true }, go: (p) => tab(p, 'notes').tap() },
   {

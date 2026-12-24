@@ -614,8 +614,10 @@ export function createMockBackend(): Backend {
   if (onPhone) live.call = { active: false, app: null, app_name: null, title: null };
   /** The recorder starts from here: a new meeting, or the same one going on. */
   const recordsFrom = (seconds: number) => {
-    if (onPhone) Object.assign(live, { recorded_s: seconds, interrupted: null, writing: null });
+    if (onPhone) Object.assign(live, { recorded_s: seconds, interrupted: null, space_left_s: null, writing: null });
   };
+  /** As the core: said before the start, for the next meeting. */
+  let nextConfidential = false;
   let writingHere: ReturnType<typeof setTimeout> | undefined;
   /** As the core on a phone: the rest of the text, then who speaks, then the meeting is done, without a summary. */
   const writeHere = (store: MeetingStore) => {
@@ -632,7 +634,7 @@ export function createMockBackend(): Backend {
       emitLive();
       if (over) emit('steno://meetings', null);
     };
-    recordedHere.set(id, { cut_at_s: null, ...recordedHere.get(id), text: 'waiting', error: null });
+    recordedHere.set(id, { cut_at_s: null, no_space: false, ...recordedHere.get(id), text: 'waiting', error: null });
     writingHere = setTimeout(next, 1000);
   };
   let scriptPos = 0;
@@ -3375,12 +3377,15 @@ export function createMockBackend(): Backend {
       if (liveStore()) throw 'Une réunion est déjà en cours.';
       const start = new Date();
       // Réunion prévue dans la fenêtre ±30 min : reprise (comme le cœur).
-      const due = meetings.find((x) => x.meeting.status === 'planned' && Math.abs(new Date(x.meeting.started_at).getTime() - start.getTime()) <= 30 * 60_000);
+      // A phone records the meeting its screen names.
+      const due = onPhone ? meetings.find((x) => x.meeting.id === a.planned) : meetings.find((x) => x.meeting.status === 'planned' && Math.abs(new Date(x.meeting.started_at).getTime() - start.getTime()) <= 30 * 60_000);
       if (due) {
         due.meeting.status = 'live';
         due.meeting.started_at = iso(start);
         due.meeting.call_app = a.inPerson ? 'room' : live.call.active ? live.call.app : null;
         if (a.projectId) due.meeting.project_id = findProject(a.projectId).id;
+        due.meeting.confidential ||= nextConfidential;
+        nextConfidential = false;
         scriptPos = 0;
         stopPrompt = null;
         lastStopped = null;
@@ -3396,12 +3401,13 @@ export function createMockBackend(): Backend {
       const meeting: Meeting = {
         id, title: (a.title as string) || (!a.inPerson && live.call.active && live.call.title) || (a.inPerson ? 'Réunion en présentiel' : 'Réunion'),
         title_source: a.title ? 'user' : !a.inPerson && live.call.active && live.call.title ? 'call_window' : null,
-        started_at: iso(start), ended_at: null, status: 'live', confidential: false,
+        started_at: iso(start), ended_at: null, status: 'live', confidential: nextConfidential,
         agent_provider: settings.agent.provider, correlation: settings.correlation.mode,
         call_app: a.inPerson ? 'room' : live.call.active ? live.call.app : null,
         project_id: a.projectId ? findProject(a.projectId).id : null,
       };
       meetings.unshift({ meeting, segments: [], speakers: [{ label: 'Moi', display_name: null }], notes: [], requests: [], reports: [], refs: [], decisions: [], actions: [], drafts: [] });
+      nextConfidential = false;
       if (settings.privacy.keep_meeting_audio && !meeting.confidential) keptAudio.set(id, { ...offAudio(id), state: 'on' });
       scriptPos = 0;
       stopPrompt = null;
@@ -3467,7 +3473,10 @@ export function createMockBackend(): Backend {
     },
     set_live_confidential: (a) => {
       const s = liveStore();
-      if (!s) throw 'Aucune réunion en cours.';
+      if (!s) {
+        nextConfidential = !!a.on;
+        return null;
+      }
       if (a.on) {
         markExtractsOf(s.meeting.id);
         dropExtracts(s.meeting.id);
@@ -5157,7 +5166,7 @@ export function createMockBackend(): Backend {
       const s = find(String(a.id));
       if (s.meeting.status !== 'planned') throw 'Cette réunion n’est pas une réunion prévue.';
       s.meeting.started_at = iso(new Date());
-      return handlers.start_meeting({ inPerson: !!a.inPerson });
+      return handlers.start_meeting({ inPerson: !!a.inPerson, planned: s.meeting.id });
     },
     get_participants: (a) => clone(participants.get(String(a.id)) ?? []),
     set_participants: (a) => {
@@ -5558,6 +5567,10 @@ export function createMockBackend(): Backend {
     },
     setDeviceSyncWaiting(waiting: DeviceSyncWaiting): void {
       deviceSync().setWaiting(waiting);
+    },
+    /** Phone: a report was asked for from there. The computer, which has the text, writes it. */
+    askReport(id: string): void {
+      setTimeout(() => handlers.regenerate_report({ id }), 1500);
     },
     /** Test helper: the recorder of the phone is there (`live`), and the text of this meeting stands so (`here`). */
     recorder(o: { live?: Partial<LiveState>; here?: RecordedHere & { id: string; status: Meeting['status'] } }): void {

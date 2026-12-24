@@ -239,6 +239,12 @@ pub async fn keep_screen_on<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(
     app.phone().keep_screen_on(on).await.map_err(|e| e.to_string().into())
 }
 
+/// The recording started, was paused or stopped, a moment was marked: felt without looking.
+#[tauri::command]
+pub async fn feel<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
+    app.phone().feel().await.map_err(|e| e.to_string().into())
+}
+
 /// Whether the app may reach the computers of the local network ([`khairan_phone::Phone::local_network`]).
 #[tauri::command]
 pub async fn local_network<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<Allowed, CallError> {
@@ -249,6 +255,12 @@ pub async fn local_network<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<A
 #[tauri::command]
 pub async fn microphone<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<Allowed, CallError> {
     app.phone().microphone(ask).await.map_err(|e| e.to_string().into())
+}
+
+/// Whether the app may send notifications ([`khairan_phone::Phone::notifications`]).
+#[tauri::command]
+pub async fn notifications<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<Allowed, CallError> {
+    app.phone().notifications(ask).await.map_err(|e| e.to_string().into())
 }
 
 /// Sent to the page for each QR code the camera of an iPhone sees.
@@ -301,6 +313,8 @@ pub async fn read_calendar<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<S
     let core = core(&app).await?;
     let calendar = app.phone().calendar(ask, CALENDAR_DAYS).await.map_err(|e| e.to_string())?;
     core.set_phone_calendar(&calendar.state, calendar.events).map_err(|e| format!("{e:#}"))?;
+    #[cfg(mobile)]
+    crate::reminders::phone::look_again(&app);
     Ok(calendar.state)
 }
 

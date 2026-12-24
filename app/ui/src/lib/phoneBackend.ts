@@ -18,8 +18,8 @@ export function phoneBackend(bridge: PhoneBridge): Backend {
     openMain: async () => {},
     hideCurrent: async () => {},
     openExternal: (url) => bridge.invoke('open_url', { url }),
-    // A computer's kept audio never comes to the phone.
-    audioUrl: () => Promise.reject(new Error('no audio on a phone')),
+    // What this phone recorded: a computer's kept audio never comes here, and the core then has none.
+    audioUrl: async (meetingId) => bridge.fileUrl(meetingId, 'stenoaudio'),
     memoFileUrl: async (id) => bridge.fileUrl(String(id), 'stenofile'),
   };
 }

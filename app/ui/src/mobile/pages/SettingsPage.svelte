@@ -6,12 +6,12 @@
   import { i18n, t } from '../../lib/i18n.svelte';
   import { applyTheme, COLOR_THEMES, DEFAULT_THEME } from '../../lib/themes';
   import type { Settings } from '../../lib/types';
-  import { selectDialog, toastError } from '../../lib/ui.svelte';
+  import { selectDialog, toast, toastError } from '../../lib/ui.svelte';
   import Ico from '../components/Ico.svelte';
   import NavBar from '../components/NavBar.svelte';
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
-  import { microphone, openAppSettings, type Allowed } from '../native';
+  import { microphone, openAppSettings, remindersOn, setReminders, type Allowed } from '../native';
   import { push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
   import { speech } from '../speech.svelte';
@@ -68,6 +68,17 @@
     document.addEventListener('visibilitychange', again);
     return () => document.removeEventListener('visibilitychange', again);
   });
+  let reminded = $state(false);
+  onMount(() => void remindersOn().then((on) => (reminded = on), () => {}));
+  async function remind() {
+    const on = !reminded;
+    try {
+      reminded = await setReminders(on);
+      if (on && !reminded) toast(t('Khairan ne peut pas envoyer de notification. Autorisez-les dans les réglages du téléphone.'), 'info', { action: { label: t('Ouvrir'), run: () => void openAppSettings().catch(toastError) } });
+    } catch (e) {
+      toastError(e);
+    }
+  }
   const open = (p: SettingsPart) => push({ kind: 'settings', part: p });
 </script>
 
@@ -123,6 +134,7 @@
     <Row icon="mic" label={t('Micro')} value={isAndroid ? t('Ce téléphone') : 'iPhone'} more onclick={() => open('mic')} />
     <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
     <Row icon="speaker" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement')} checked={!!settings?.privacy.keep_meeting_audio} disabled={!settings} onclick={() => void save((s) => (s.privacy.keep_meeting_audio = !s.privacy.keep_meeting_audio))} />
+    <Row icon="clock" label={t('Rappel avant une réunion')} sub={t('Quelques minutes avant, ici et à votre poignet')} checked={reminded} onclick={() => void remind()} />
     <Row icon="info" label={t('Rappel de prévenir')} sub={t('Avant chaque enregistrement')} checked={!!settings?.privacy.consent_reminder} disabled={!settings} onclick={() => void save((s) => (s.privacy.consent_reminder = !s.privacy.consent_reminder))} />
   </div>
   <h2 class="st">Khairan</h2>

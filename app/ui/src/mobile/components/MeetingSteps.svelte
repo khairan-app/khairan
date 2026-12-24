@@ -4,6 +4,7 @@
   import { t } from '../../lib/i18n.svelte';
   import type { Meeting, RecordedHere } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
+  import { askedReports, askReport } from '../native';
   import { second } from '../numbers';
   import { rec, resumeStopped } from '../recording.svelte';
   import { push } from '../nav.svelte';
@@ -11,6 +12,7 @@
   import { sync } from '../sync.svelte';
   import { mainDevice } from '../syncWords';
   import Ico from './Ico.svelte';
+  import Listen from './Listen.svelte';
 
   let { meeting: m, onread }: { meeting: Meeting; onread: () => void } = $props();
   const writing = $derived(m.status !== 'done');
@@ -33,6 +35,23 @@
       here = c.recorded_here ?? null;
     }, () => {});
   });
+  let asked = $state(false);
+  let asking = $state(false);
+  $effect(() => {
+    const id = m.id;
+    void askedReports().then((all) => id === m.id && (asked = all.includes(id)), () => {});
+  });
+  async function askIt() {
+    asking = true;
+    try {
+      await askReport(m.id);
+      asked = true;
+    } catch (e) {
+      toastError(e);
+    } finally {
+      asking = false;
+    }
+  }
   let again = $state(0);
   async function retry() {
     await api.retryTranscription(m.id).catch(toastError);
@@ -41,7 +60,7 @@
 </script>
 
 {#if here?.cut_at_s != null}
-  <p class="cut"><Ico name="warn" size={18} stroke={1.8} /><span>{t('L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) })}</span></p>
+  <p class="cut"><Ico name="warn" size={18} stroke={1.8} /><span>{here.no_space ? t('Il n’y avait plus de place sur ce téléphone : l’enregistrement s’est arrêté à {time}. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) }) : t('L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) })}</span></p>
 {/if}
 <ol class="plain steps">
   <li class="done">
@@ -51,6 +70,7 @@
       <span class="does">
         {#if !writing}<button type="button" class="bt sm tap" data-transcript onclick={onread}><Ico name="wave" size={18} stroke={1.8} />{t('Lire la transcription')}</button>{/if}
         {#if resumable && !rec.meeting}<button type="button" class="bt sm tap" disabled={rec.asking} onclick={() => void resumeStopped(m.id)}><Ico name="mic" size={18} stroke={1.8} />{t('Reprendre l’enregistrement')}</button>{/if}
+        <Listen meeting={m} raw={!!here && here.text !== 'written'} />
       </span>
     </div>
   </li>
@@ -87,7 +107,18 @@
         {:else}<b>{t('Texte envoyé à votre ordinateur')}</b>{/if}
       </div>
     </li>
-    <li><i></i><div><b>{t('Compte rendu')}</b>{#if !writing}<p>{t('Avec l’IA choisie sur l’ordinateur, à votre demande.')}</p>{/if}</div></li>
+    <li class:doing={asked}>
+      <i></i>
+      <div>
+        {#if asked}
+          <b>{t('Compte rendu demandé')}</b><p>{unsent && computer ? t('{name} l’écrira dès qu’il revient. Vous pouvez quitter Khairan.', { name: computer.name }) : t('Votre ordinateur l’écrit avec son IA. Vous pouvez quitter Khairan.')}</p>
+        {:else}
+          <b>{t('Compte rendu')}</b>
+          {#if !writing}<p>{t('Avec l’IA choisie sur l’ordinateur, à votre demande.')}</p>
+          <span class="does"><button type="button" class="bt sm tap" disabled={asking} onclick={() => void askIt()}><Ico name="ask" size={18} stroke={1.8} />{t('Générer dès que possible')}</button></span>{/if}
+        {/if}
+      </div>
+    </li>
   {:else if !m.confidential}
     <li><i></i><div><b>{t('Compte rendu')}</b><p>{t('Reliez ce téléphone à votre ordinateur pour en demander un.')}</p></div></li>
   {/if}

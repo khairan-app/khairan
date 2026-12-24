@@ -45,6 +45,8 @@ targets:
         buildPhase: resources
         type: folder
       - path: LaunchScreen.storyboard
+      # The buttons of the island, which the system runs in the app.
+      - path: Intents
     info:
       path: khairan-mobile_iOS/Info.plist
       properties:
@@ -59,8 +61,14 @@ targets:
         NSLocalNetworkUsageDescription: Khairan reaches your computer to keep your notes and meetings the same on both.
         # The menu of « Joindre un fichier » offers to film: iOS stops an app that does without this sentence.
         NSMicrophoneUsageDescription: Khairan records a meeting when you ask it to, and its sound stays on this phone. The microphone is also for the video you add to a note.
+        # Asked by no part of the app, which only uses the phone's own engine; iOS would stop it if a version came to ask.
+        NSSpeechRecognitionUsageDescription: Khairan writes the text of your meetings on this phone. Nothing is sent to Apple or to anyone else.
         # A meeting goes on with the screen locked, or another app shown.
         UIBackgroundModes: [audio]
+        # The island and the lock screen.
+        NSSupportsLiveActivities: true
+        # The rest of a long text, once the phone is put away.
+        BGTaskSchedulerPermittedIdentifiers: [app.khairan.mobile.text]
         CFBundleShortVersionString: 1.0.0
         CFBundleVersion: "1.0.0"
     entitlements:
@@ -83,6 +91,7 @@ targets:
         OTHER_LDFLAGS: $(inherited) -framework SherpaOnnxC
       groups: [app]
     dependencies:
+      - target: KhairanIsland
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
@@ -113,3 +122,27 @@ targets:
           fi
         name: Ship the speech library
         basedOnDependencyAnalysis: false
+  # Draws the recording on the island and on the lock screen. Nothing else: it holds no data.
+  KhairanIsland:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Island
+      - path: Intents
+      - path: ../../plugin/ios/Sources/RecordingAttributes.swift
+    info:
+      path: KhairanIsland/Info.plist
+      properties:
+        CFBundleDisplayName: Khairan
+        CFBundleShortVersionString: 1.0.0
+        CFBundleVersion: "1.0.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_NAME: KhairanIsland
+        PRODUCT_BUNDLE_IDENTIFIER: app.khairan.mobile.island
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64

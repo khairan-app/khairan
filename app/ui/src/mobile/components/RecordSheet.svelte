@@ -9,7 +9,7 @@
   import { selectDialog } from '../../lib/ui.svelte';
   import { readClock } from '../clock.svelte';
   import { meetingTitle } from '../meetingActions';
-  import { openAppSettings } from '../native';
+  import { openAppSettings, recordingRoom } from '../native';
   import { push } from '../nav.svelte';
   import { writeNote } from '../noteActions';
   import { time } from '../numbers';
@@ -36,6 +36,9 @@
   let project = $state<number | null>(asked?.meeting?.project_id ?? null);
   let confidential = $state(false);
   let denied = $state(false);
+  /** Seconds of sound this phone has room for. */
+  let left = $state<number | null>(null);
+  const full = $derived(left !== null && left < 60);
   const closed = $derived(isSecretProject(project) || !!chosen?.meeting?.confidential);
   const close = () => (sheets.record = null);
   const nameOf = (c: Choice) => (c.meeting ? meetingTitle(c.meeting) : c.event?.title || t('Sans titre'));
@@ -43,6 +46,7 @@
 
   onMount(() => {
     void readSpeech();
+    void recordingRoom().then((s) => (left = s), () => {});
     void api.upcoming(1).then((u) => {
       offered = choices(u, readClock(), asked);
       if (!touched && !chosen && offered.length) choose(offered[0], false);
@@ -121,7 +125,12 @@
         <Ico name="download" size={19} /><p>{speech.coming ? t('Le modèle qui écrit le texte se télécharge. Vous pouvez enregistrer : le texte viendra après.') : t('Le modèle qui écrit le texte n’est pas encore là. Vous pouvez enregistrer, et le télécharger ensuite.')}</p>
       </button>
     {/if}
-    <button type="button" class="bt big pri wide" data-start disabled={rec.asking} onclick={() => void start()}><Ico name="mic" size={20} stroke={1.8} />{t('Démarrer l’enregistrement')}</button>
+    {#if full}
+      <div class="inf warn" role="alert"><Ico name="warn" size={19} /><p><b>{t('Il n’y a plus de place sur ce téléphone.')}</b> {t('Libérez-en pour enregistrer une réunion.')}</p></div>
+    {:else if left !== null && left < 1800}
+      <div class="inf warn"><Ico name="warn" size={19} /><p>{t('Il reste peu de place : environ {n} min d’enregistrement.', { n: Math.floor(left / 60) })}</p></div>
+    {/if}
+    <button type="button" class="bt big pri wide" data-start disabled={rec.asking || full} onclick={() => void start()}><Ico name="mic" size={20} stroke={1.8} />{t('Démarrer l’enregistrement')}</button>
     <p class="pp foot">{confidential || closed ? t('Ni le son, ni le texte, ni vos notes ne quittent ce téléphone.') : sync.isOn ? t('Le son reste sur ce téléphone. Seul le texte va à votre ordinateur.') : t('Le son reste sur ce téléphone, et le texte y est écrit.')}</p>
   {/if}
 </Sheet>
@@ -133,6 +142,8 @@
   label.which { grid-template-columns: 30px minmax(0, 1fr); }
   .inp { font-size: 1.65rem !important; }
   .instead { margin-top: 22px; }
-  .model { width: calc(100% - 2 * var(--side)); text-align: left; color: inherit; }
+  .model { width: calc(100% - 2 * var(--side)); padding: 12px 14px !important; background: var(--accent-soft) !important; text-align: left; }
+  .warn { background: var(--warn-soft); }
+  .warn > :global(.icon) { color: var(--warn-text); }
   .foot { margin: 14px 12px 0 !important; text-align: center; font-size: 1.45rem; }
 </style>

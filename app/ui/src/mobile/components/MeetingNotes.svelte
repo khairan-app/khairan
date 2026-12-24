@@ -45,7 +45,8 @@
 </ul>
 
 <style>
-  .ln { contain-intrinsic-size: auto 4.6rem; }
+  /* A few lines, of any height. */
+  .ln { content-visibility: visible; }
   .ln::before { left: 0; right: 0; }
   .ln > button { background: var(--surface) !important; opacity: 1 !important; }
   .nt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: baseline; min-height: var(--touch); padding: 11px 15px; font-size: 1.6rem; line-height: 1.4; }

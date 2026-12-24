@@ -4,6 +4,9 @@
 //! in [`commands::ALLOWED`]. What the system does (share sheet, calendar, appearance) goes through
 //! the `khairan-phone` plugin.
 
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
+mod asked;
 mod code;
 pub mod commands;
 #[cfg(all(feature = "demo", any(mobile, test)))]
@@ -13,7 +16,13 @@ pub mod files;
 mod life;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
+mod outside;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
 mod recording;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
+mod reminders;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
 mod speech;

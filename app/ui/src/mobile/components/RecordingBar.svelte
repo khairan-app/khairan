@@ -12,7 +12,7 @@
   <section class="on-air" class:paused={rec.paused} aria-label={t('Enregistrement')}>
     <button type="button" class="to" onclick={() => (rec.open = true)}>
       <i></i>
-      <span><b>{meetingTitle(m)}</b><small>{rec.paused ? t('En pause') : t('Enregistrement')} · {second(rec.seconds)}</small></span>
+      <span><b>{meetingTitle(m)}</b><small>{rec.closing ? t('Fin de l’enregistrement…') : rec.paused ? t('En pause') : t('Enregistrement')} · {second(rec.seconds)}</small></span>
     </button>
     <button type="button" class="rd tap" aria-label={t('Marquer ce moment')} disabled={rec.asking} onclick={() => void markMoment()}><Ico name="flag" size={19} stroke={1.8} /></button>
     {#if rec.paused}
@@ -30,7 +30,8 @@
   .to i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--live-solid); box-shadow: 0 0 0 4px var(--live-soft); }
   .paused .to i { background: var(--warn-text); box-shadow: 0 0 0 4px var(--warn-soft); }
   .to span { min-width: 0; }
-  b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.6rem; line-height: 1.3; font-weight: 600; }
+  b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow-wrap: anywhere; font-size: 1.6rem; line-height: 1.3; font-weight: 600; }
+  :global(.xl) b { -webkit-line-clamp: 2; line-clamp: 2; }
   small { display: block; font-size: 1.4rem; line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--tone); }
   .rd { display: grid !important; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-3) !important; color: var(--accent-text) !important; }
 </style>

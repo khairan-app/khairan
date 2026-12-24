@@ -18,11 +18,11 @@ describe('the backend of the phone app', () => {
     ]);
   });
 
-  it('opens a link outside, serves an attached file, and has no audio', async () => {
+  it('opens a link outside, serves an attached file and the sound of a meeting', async () => {
     const b = bridge();
     await phoneBackend(b).openExternal('https://example.com');
     expect(b.invoke).toHaveBeenCalledWith('open_url', { url: 'https://example.com' });
     expect(await phoneBackend(b).memoFileUrl(12)).toBe('stenofile://localhost/12');
-    await expect(phoneBackend(b).audioUrl('m1')).rejects.toThrow();
+    expect(await phoneBackend(b).audioUrl('2026-11-26-atelier')).toBe('stenoaudio://localhost/2026-11-26-atelier');
   });
 });

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The kinds of notifications, in the settings of Android. -->
+    <string name="khairan_recordings">Recording in progress</string>
+    <string name="khairan_notices">Meetings</string>
+</resources>

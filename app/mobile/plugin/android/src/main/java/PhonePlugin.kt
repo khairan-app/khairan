@@ -5,6 +5,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.util.Log
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -51,6 +53,12 @@ class ShareArgs {
 class PdfArgs {
     lateinit var title: String
     lateinit var html: String
+}
+
+@InvokeArg
+class EncodeArgs {
+    lateinit var from: String
+    lateinit var to: String
 }
 
 @InvokeArg
@@ -96,11 +104,13 @@ private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
         Permission(strings = [Manifest.permission.READ_CALENDAR], alias = "calendar"),
         Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork"),
         Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
+        Permission(strings = ["android.permission.POST_NOTIFICATIONS"], alias = "notifications"),
     ],
 )
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val paper = Paper(activity)
     private var life: Channel? = null
+    private var opened: Channel? = null
     private val files by lazy { FileFetch(activity.applicationContext) }
     private val microphone = Microphones.make(activity.applicationContext)
 
@@ -164,12 +174,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** Khairan is on the screen, which says it already. */
+    private var shown = true
+
     override fun onStop(activity: AppCompatActivity) {
+        shown = false
         life?.send(JSObject().put("awake", false))
     }
 
     /** Also after a question of the system over the app: being awake twice changes nothing. */
     override fun onResume(activity: AppCompatActivity) {
+        shown = true
         life?.send(JSObject().put("awake", true))
     }
 
@@ -185,6 +200,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
             invoke.resolve()
         }
+    }
+
+    @Command
+    fun encodeSound(invoke: Invoke) {
+        val args = invoke.parseArgs(EncodeArgs::class.java)
+        aside(invoke) {
+            KeptSound.encode(File(args.from), File(args.to))
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun feel(invoke: Invoke) = onScreen(invoke) {
+        val kind = if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+        activity.window.decorView.performHapticFeedback(kind)
+        invoke.resolve()
     }
 
     @Command
@@ -241,6 +272,79 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun closeMicrophone(invoke: Invoke) = aside(invoke) {
         microphone.close()
         invoke.resolve()
+    }
+
+    /** On the screen's thread, one after the other: the service is there, or it is not. */
+    @Command
+    fun showOutside(invoke: Invoke) {
+        val what = invoke.parseArgs(OutsideArgs::class.java)
+        onScreen(invoke) {
+            Outside.show(activity.applicationContext, what)
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun hideOutside(invoke: Invoke) = onScreen(invoke) {
+        Outside.hide()
+        invoke.resolve()
+    }
+
+    @Command
+    fun watchAsked(invoke: Invoke) {
+        val channel = invoke.parseArgs(ChannelArgs::class.java).channel
+        Outside.asked = { channel.send(JSObject().put("asked", it)) }
+        invoke.resolve()
+    }
+
+    private fun notificationState(): String {
+        val system = activity.getSystemService(NotificationManager::class.java)
+        return if (system.areNotificationsEnabled()) "granted" else if (Build.VERSION.SDK_INT >= 33) stateOf("notifications") else "denied"
+    }
+
+    @Command
+    fun notificationsAllowed(invoke: Invoke) {
+        val state = notificationState()
+        if (invoke.parseArgs(CalendarArgs::class.java).ask && state == "unknown") {
+            requestPermissionForAlias("notifications", invoke, "afterNotificationsAnswer")
+        } else {
+            answer(invoke, state)
+        }
+    }
+
+    @PermissionCallback
+    fun afterNotificationsAnswer(invoke: Invoke) = answer(invoke, if (notificationState() == "granted") "granted" else "denied")
+
+    @Command
+    fun notify(invoke: Invoke) {
+        val args = invoke.parseArgs(NoticeArgs::class.java)
+        if (!shown) Notices.tell(activity.applicationContext, args.title, args.body, args.meeting)
+        invoke.resolve()
+    }
+
+    @Command
+    fun remind(invoke: Invoke) {
+        val all = invoke.parseArgs(RemindersArgs::class.java).all
+        aside(invoke) {
+            Notices.remind(activity.applicationContext, all)
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun watchOpened(invoke: Invoke) {
+        opened = invoke.parseArgs(ChannelArgs::class.java).channel
+        invoke.resolve()
+        opens(activity.intent)
+    }
+
+    override fun onNewIntent(intent: Intent) = opens(intent)
+
+    /** A notification was touched. Told once. */
+    private fun opens(intent: Intent) {
+        val meeting = intent.getStringExtra(MEETING) ?: return
+        opened?.send(JSObject().put("meeting", meeting).put("reminder", intent.getBooleanExtra(REMINDER, false)))
+        if (opened != null) intent.removeExtra(MEETING)
     }
 
     /** The size of the system's text, 1 as the phone was sold. */

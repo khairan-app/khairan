@@ -1,0 +1,90 @@
+// The notifications told once: short enough for any wrist, and nothing in them needs a button.
+
+import UserNotifications
+
+struct NoticeArgs: Decodable {
+  let title: String
+  let body: String
+  let meeting: String
+}
+
+struct ReminderArgs: Decodable {
+  let id: String
+  /// Milliseconds since 1970.
+  let at: Double
+  let title: String
+  let body: String
+}
+
+final class Notices: NSObject, UNUserNotificationCenterDelegate {
+  /// Minutes before a meeting.
+  private static let before = 5
+  private var center: UNUserNotificationCenter { .current() }
+  /// Told the meeting of a notification that was touched, and whether it was a reminder.
+  private var opened: ((String, Bool) -> Void)?
+  private var early: (String, Bool)?
+
+  override init() {
+    super.init()
+    center.delegate = self
+  }
+
+  func watch(_ opened: @escaping (String, Bool) -> Void) {
+    self.opened = opened
+    if let early { opened(early.0, early.1) }
+    early = nil
+  }
+
+  func state(ask: Bool) async -> String {
+    var now = await center.notificationSettings().authorizationStatus
+    if ask, now == .notDetermined {
+      _ = try? await center.requestAuthorization(options: [.alert, .sound])
+      now = await center.notificationSettings().authorizationStatus
+    }
+    return switch now {
+    case .authorized, .provisional, .ephemeral: "granted"
+    case .notDetermined: "unknown"
+    default: "denied"
+    }
+  }
+
+  func tell(_ what: NoticeArgs) async throws {
+    try await center.add(UNNotificationRequest(identifier: "now \(what.meeting)", content: content(what.title, what.body, what.meeting, false), trigger: nil))
+  }
+
+  /// The reminders to come: these, and no other.
+  func remind(_ all: [ReminderArgs]) async throws {
+    let kept = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("before ") }
+    center.removePendingNotificationRequests(withIdentifiers: kept)
+    for one in all {
+      let wait = one.at / 1000 - Double(Self.before * 60) - Date().timeIntervalSince1970
+      guard wait > 0 else { continue }
+      let text = content(one.title.replacingOccurrences(of: "{n}", with: String(Self.before)), one.body, one.id, true)
+      let trigger = UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)
+      try await center.add(UNNotificationRequest(identifier: "before \(one.id)", content: text, trigger: trigger))
+    }
+  }
+
+  private func content(_ title: String, _ body: String, _ meeting: String, _ reminder: Bool) -> UNNotificationContent {
+    let made = UNMutableNotificationContent()
+    made.title = title
+    made.body = body
+    // No sound: a meeting may be going on. The phone and the wrist vibrate by their own settings.
+    made.userInfo = ["meeting": meeting, "reminder": reminder]
+    return made
+  }
+
+  /// Khairan is on the screen, which says it already.
+  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+    notification.request.identifier.hasPrefix("before ") ? [.banner] : []
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    let info = response.notification.request.content.userInfo
+    guard let meeting = info["meeting"] as? String else { return }
+    let reminder = info["reminder"] as? Bool ?? false
+    await MainActor.run {
+      if let opened { opened(meeting, reminder) } else { early = (meeting, reminder) }
+    }
+  }
+}

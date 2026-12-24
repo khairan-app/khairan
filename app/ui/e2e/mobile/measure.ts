@@ -48,7 +48,7 @@ export const cutText = (page: Page) =>
       range.selectNodeContents(n);
       const r = range.getBoundingClientRect();
       if (r.width && (r.left < -1 || r.right > innerWidth + 1)) say(e, 'off the screen');
-      for (let box: Element | null = e; box && !box.matches('.pg, .in-sheet'); box = box.parentElement) {
+      for (let box: Element | null = e; box && !box.matches('.pg, .in-sheet, [data-scroll]'); box = box.parentElement) {
         const s = getComputedStyle(box);
         if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
         const b = box.getBoundingClientRect();

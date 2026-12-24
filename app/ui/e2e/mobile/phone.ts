@@ -6,11 +6,14 @@ export type Mock = {
   setDeviceSyncWaiting: (waiting: Record<string, unknown>) => void;
   invokeNow: (cmd: string, args?: Record<string, unknown>) => unknown;
   emit: (name: string, payload: unknown) => void;
+  recorder: (o: Recorder) => void;
   permission: (kind: 'calendar', value: 'unknown' | 'granted') => void;
 };
+/** How the recorder of the phone stands, and the text of a meeting it recorded. */
+export type Recorder = { live?: Record<string, unknown>; here?: Record<string, unknown> & { id: string; status: string } };
 export type Os = 'ios' | 'android';
 
-export type Phone = { os?: Os; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none' };
+export type Phone = { os?: Os; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
 
 export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   const os = o.os ?? 'ios';
@@ -26,7 +29,7 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
     });
   }, os === 'android');
   if (!o.first) await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
-  const asked = new URLSearchParams({ os, ...(o.scale && { scale: String(o.scale) }), ...(o.sync && { deviceSync: o.sync }), ...(o.camera && { camera: o.camera }) });
+  const asked = new URLSearchParams({ os, ...(o.scale && { scale: String(o.scale) }), ...(o.sync && { deviceSync: o.sync }), ...(o.camera && { camera: o.camera }), ...o.plays });
   await page.goto(`/mobile.html?${asked}`);
   await expect(o.first ? shown(page).getByRole('heading') : page.getByRole('navigation')).toBeVisible();
   // The frame is drawn before the fake backend has been loaded.
@@ -37,6 +40,15 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
 
 export const call = <T = unknown>(page: Page, cmd: string, args?: Record<string, unknown>) =>
   page.evaluate(([c, a]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.invokeNow(c as string, a as Record<string, unknown>), [cmd, args ?? {}] as const) as Promise<T>;
+
+export const recorder = (page: Page, o: Recorder) => page.evaluate((x) => (window as unknown as { __stenoMock: Mock }).__stenoMock.recorder(x), o);
+/** Records the meeting offered, or another when there is none. */
+export async function startsRecording(page: Page): Promise<string> {
+  await page.locator('nav .rec').tap();
+  await sheet(page).locator('[data-start]').tap();
+  await page.locator('[data-recording]').waitFor();
+  return (await call<{ meeting: { id: string } }>(page, 'live_state')).meeting.id;
+}
 
 /** An event of the core. */
 export const emit = (page: Page, name: string, payload: unknown) =>

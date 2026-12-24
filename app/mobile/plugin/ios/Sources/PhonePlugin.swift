@@ -6,6 +6,11 @@ import Tauri
 import UIKit
 import WebKit
 
+struct EncodeArgs: Decodable {
+  let from: String
+  let to: String
+}
+
 struct FolderArgs: Decodable {
   let path: String
 }
@@ -71,6 +76,10 @@ struct AskArgs: Decodable {
   let ask: Bool
 }
 
+struct RemindersArgs: Decodable {
+  let all: [ReminderArgs]
+}
+
 struct StateAnswer: Encodable {
   let state: String
 }
@@ -83,6 +92,8 @@ class PhonePlugin: Plugin {
   private lazy var files = FileFetch()
   private var cover: Cover?
   private var life: Life?
+  private var outside: Outside?
+  private let notices = Notices()
   private var camera: CodeCamera?
   private weak var page: WKWebView?
   private var textSize: (any NSObjectProtocol)?
@@ -93,6 +104,7 @@ class PhonePlugin: Plugin {
     MainActor.assumeIsolated {
       cover = Cover()
       life = Life()
+      outside = Outside()
       camera = CodeCamera()
     }
     // Also changed from the Control Centre, over the app: the page is told (`system.svelte.ts`).
@@ -160,6 +172,27 @@ class PhonePlugin: Plugin {
     }
   }
 
+  @objc public func encodeSound(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(EncodeArgs.self)
+    DispatchQueue.global(qos: .utility).async {
+      do {
+        try KeptSound.encode(URL(fileURLWithPath: args.from), to: URL(fileURLWithPath: args.to))
+        invoke.resolve()
+      } catch {
+        invoke.reject(error.localizedDescription)
+      }
+    }
+  }
+
+  @objc public func feel(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      // iOS keeps the phone still as long as a microphone is open, unless it is told otherwise.
+      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      invoke.resolve()
+    }
+  }
+
   /// iOS asks at the first connection, and tells nobody the answer.
   @objc public func localNetwork(_ invoke: Invoke) { invoke.resolve(StateAnswer(state: "unknown")) }
 
@@ -179,6 +212,62 @@ class PhonePlugin: Plugin {
   @objc public func openMicrophone(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(MicrophoneArgs.self)
     microphone.open(args.path, lost: { how in args.channel.send(["lost": how.rawValue] as JsonObject) }) { invoke.resolve($0.fields) }
+  }
+
+  @objc public func showOutside(_ invoke: Invoke) throws {
+    let what = try invoke.parseArgs(OutsideArgs.self)
+    DispatchQueue.main.async {
+      self.outside?.show(what)
+      invoke.resolve()
+    }
+  }
+
+  @objc public func hideOutside(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.outside?.hide()
+      invoke.resolve()
+    }
+  }
+
+  @objc public func watchAsked(_ invoke: Invoke) throws {
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    DispatchQueue.main.async {
+      self.outside?.asked = { channel.send(["asked": $0] as JsonObject) }
+      invoke.resolve()
+    }
+  }
+
+  @objc public func notificationsAllowed(_ invoke: Invoke) throws {
+    let ask = try invoke.parseArgs(AskArgs.self).ask
+    Task { invoke.resolve(StateAnswer(state: await notices.state(ask: ask))) }
+  }
+
+  @objc public func notify(_ invoke: Invoke) throws {
+    let what = try invoke.parseArgs(NoticeArgs.self)
+    Task {
+      do {
+        try await notices.tell(what)
+        invoke.resolve()
+      } catch { invoke.reject(error.localizedDescription) }
+    }
+  }
+
+  @objc public func remind(_ invoke: Invoke) throws {
+    let all = try invoke.parseArgs(RemindersArgs.self).all
+    Task {
+      do {
+        try await notices.remind(all)
+        invoke.resolve()
+      } catch { invoke.reject(error.localizedDescription) }
+    }
+  }
+
+  @objc public func watchOpened(_ invoke: Invoke) throws {
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    DispatchQueue.main.async {
+      self.notices.watch { meeting, reminder in channel.send(["meeting": meeting, "reminder": reminder] as JsonObject) }
+      invoke.resolve()
+    }
   }
 
   @objc public func closeMicrophone(_ invoke: Invoke) {

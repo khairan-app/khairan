@@ -15,6 +15,7 @@
   import { isRoom } from '../toRecord';
   import ActionLine from './ActionLine.svelte';
   import Ico from './Ico.svelte';
+  import Listen from './Listen.svelte';
   import MeetingNotes from './MeetingNotes.svelte';
   import MeetingSteps from './MeetingSteps.svelte';
   import Transcript from './Transcript.svelte';
@@ -38,7 +39,7 @@
   const parts = $derived(splitReport(reportText(detail)));
   const shown = (s: { body: string } | null) => !!s && !isEmptyBody(s.body);
   const names = $derived(
-    detail.people?.length ? detail.people.map((p) => p.name) : detail.speakers.filter((s) => s.label !== 'Moi' && s.label !== 'Eux').map((s) => speakerName(s.label, detail.speakers)),
+    detail.people?.length ? detail.people.map((p) => p.name) : detail.speakers.filter((s) => !['Moi', 'Eux', 'Salle'].includes(s.label)).map((s) => speakerName(s.label, detail.speakers)),
   );
   // The words of the summary, which carry its emphasis, with the sentence each comes from.
   const decisions = $derived.by(() => {
@@ -91,6 +92,7 @@
   <MeetingSteps meeting={m} onread={() => (transcript = [])} />
 {:else if !planned}
   <button type="button" class="bt wide" data-transcript onclick={() => (transcript = [])}><Ico name="wave" size={19} stroke={1.8} />{t('Transcription')}</button>
+  {#if !example && isRoom(m)}<div class="heard"><Listen meeting={m} /></div>{/if}
 {/if}
 {#if shown(parts.brief)}
   <section class="brief"><h2><Ico name="ask" size={16} stroke={1.8} />{t('En bref')}</h2><Markdown source={parts.brief!.body} /></section>
@@ -140,6 +142,7 @@
 {/if}
 
 <style>
+  .heard { margin: 0 var(--side); }
   .meta { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; padding: 0 var(--side); font-size: 1.45rem; line-height: 1.45; color: var(--text-2); }
   .meta span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
   .brief { margin: 17px var(--side) 0; padding: 14px 16px 15px; border-radius: 17px; border: 1px solid var(--accent-line); background: linear-gradient(160deg, var(--accent-soft-2), var(--accent-soft) 45%, transparent 130%), var(--surface); }

@@ -39,6 +39,7 @@
   let page: HTMLElement | undefined = $state();
   let about = $state(false);
   const cut = $derived(rec.state?.interrupted ?? null);
+  const left = $derived(rec.state?.space_left_s ?? null);
   /** The lowest of the layers. */
   const under = $derived(shownLayers.count > 1);
   let reached = false;
@@ -122,6 +123,8 @@
       <Wave />
       {#if why}
         <div class="inf warn" role="alert"><Ico name={cut?.reason === 'call' ? 'phone' : 'warn'} size={19} stroke={1.7} /><p><b>{why}</b> {t('Ce qui précède est gardé. L’enregistrement ne reprend que si vous le demandez.')}</p></div>
+      {:else if left != null}
+        <div class="inf warn" role="alert"><Ico name="warn" size={19} stroke={1.7} /><p><b>{t('Il reste peu de place : environ {n} min d’enregistrement.', { n: Math.max(1, Math.floor(left / 60)) })}</b> {t('Khairan s’arrêtera avant que le téléphone soit plein, et gardera tout ce qui précède.')}</p></div>
       {:else}
         <p class="mic"><Ico name="mic" size={15} stroke={1.7} />{aside ? t('Aparté en cours : jamais lu par une IA') : isAndroid ? t('Micro du téléphone, continue écran verrouillé') : t('Micro de l’iPhone, continue écran verrouillé')}</p>
       {/if}
@@ -171,7 +174,7 @@
   .warn > :global(.icon) { color: var(--warn-text); }
   .warn b { font-weight: 600; }
   .seg3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 16px var(--side) 13px; padding: 3px; border-radius: 12px; background: var(--surface-3); }
-  .seg3 button { min-height: 38px; padding: 4px 2px !important; border-radius: 9.5px; text-align: center !important; font-size: 1.5rem !important; font-weight: 500 !important; color: var(--text-2) !important; overflow-wrap: anywhere; }
+  .seg3 button { min-height: var(--touch); padding: 4px 2px !important; border-radius: 9.5px; text-align: center !important; font-size: 1.5rem !important; font-weight: 500 !important; color: var(--text-2) !important; overflow-wrap: anywhere; }
   .seg3 [aria-selected='true'] { background: var(--surface) !important; color: var(--text) !important; font-weight: 600 !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.13); }
   .new { margin-top: 13px; }
   .inp { display: block; resize: none; line-height: 1.4; max-height: 26vh; }
@@ -179,5 +182,6 @@
   .lit { background: var(--accent-soft-2) !important; border-color: var(--accent) !important; color: var(--accent-text) !important; }
   .none { padding-top: 14px; text-align: center; }
   .ends { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; padding: 12px var(--side) calc(var(--safe-b) + 14px); border-top: 1px solid var(--line-strong); background: var(--bg); }
+  :global(.xl) .ends { grid-template-columns: minmax(0, 1fr); }
   .square { width: 13px; height: 13px; border-radius: 2px; background: currentColor; }
 </style>

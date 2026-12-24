@@ -40,6 +40,7 @@
   import { sheets } from './sheets.svelte';
   import { startSync, sync, syncNow } from './sync.svelte';
   import { isAndroid, screen } from './system.svelte';
+  import { followTouched } from './touched';
   import { welcome } from './welcome.svelte';
 
   startNavigation();
@@ -65,6 +66,7 @@
     const stopSync = startSync();
     const stopRecording = followRecording();
     const stopSpeech = followSpeech();
+    const stopTouched = followTouched();
     void refreshCalendar();
     if (isAndroid) void onSystemBack(back);
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
@@ -78,6 +80,7 @@
       stopSync();
       stopRecording();
       stopSpeech();
+      stopTouched();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('languagechange', relearn);
     };

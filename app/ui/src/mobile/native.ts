@@ -12,6 +12,21 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   }
 }
 
+/** Listens to what the app itself says. */
+function heard<T>(event: string, then: (payload: T) => void): () => void {
+  if (!isTauri) return () => {};
+  let off: (() => void) | null = null;
+  let over = false;
+  void import('@tauri-apps/api/event').then(async ({ listen }) => {
+    off = await listen<T>(event, (e) => then(e.payload));
+    if (over) off();
+  });
+  return () => {
+    over = true;
+    off?.();
+  };
+}
+
 export type Appearance = 'system' | 'light' | 'dark';
 export type CalendarState = 'granted' | 'denied' | 'unknown';
 
@@ -91,10 +106,49 @@ export const localNetwork = (ask: boolean) => (isTauri ? call<Allowed>('local_ne
 export const microphone = (ask: boolean) =>
   isTauri ? call<Allowed>('microphone', { ask }) : Promise.resolve<Allowed>(new URLSearchParams(location.search).get('mic') === 'denied' ? 'denied' : 'granted');
 
+/** Whether the app may send notifications. `ask`: on the user's tap only, the system asks once. */
+export const notifications = (ask: boolean) => (isTauri ? call<Allowed>('notifications', { ask }) : Promise.resolve<Allowed>('granted'));
+let playedReminders = false;
+/** The notification before a meeting, on this phone and on the wrist. */
+export const remindersOn = () => (isTauri ? call<boolean>('reminders_on') : Promise.resolve(playedReminders));
+/** The answer: whether they are on. The system may not let them be. In a browser: `?notifications=denied`. */
+export const setReminders = (on: boolean) =>
+  isTauri ? call<boolean>('set_reminders', { on }) : Promise.resolve((playedReminders = on && new URLSearchParams(location.search).get('notifications') !== 'denied'));
+
+/** « Générer dès que possible »: asks a linked computer to write the report with its own AI, once it has the text. What
+ * carries the request between the devices is behind this one function. In a browser: the report comes after a moment. */
+export async function askReport(meeting: string): Promise<void> {
+  if (isTauri) return call('ask_report', { meeting });
+  playedAsks.add(meeting);
+  (window as { __stenoMock?: { askReport(id: string): void } }).__stenoMock?.askReport(meeting);
+}
+const playedAsks = new Set<string>();
+/** The meetings whose report was asked for from this phone, and is not there yet. */
+export const askedReports = (): Promise<string[]> => (isTauri ? call('asked_reports') : Promise.resolve([...playedAsks]));
+
+/** A notification that was touched. `meeting`: the id of a meeting or, for a reminder, of an event of the calendar. */
+export type Opened = { meeting: string; reminder: boolean };
+/** The last one touched, given once. */
+export const takeOpened = () => (isTauri ? call<Opened | null>('take_opened') : Promise.resolve(null));
+export const onOpened = (then: () => void) => heard('phone://opened', then);
+
+/** Seconds of sound this phone has room for, when it says. In a browser: `?room=600`. */
+export const recordingRoom = (): Promise<number | null> => {
+  if (isTauri) return call<number | null>('recording_room');
+  const played = new URLSearchParams(location.search).get('room');
+  return Promise.resolve(played === null ? null : Number(played));
+};
+
 /** The screen does not turn off by itself. In a browser: only noted, for the tests. */
 export async function keepScreenOn(on: boolean): Promise<void> {
   if (isTauri) await call('keep_screen_on', { on });
   else document.documentElement.toggleAttribute('data-screen-on', on);
+}
+
+/** A light vibration. In a browser: counted, for the tests. */
+export function feel(): void {
+  if (isTauri) void call('feel').catch(() => {});
+  else document.documentElement.dataset.felt = String(Number(document.documentElement.dataset.felt ?? 0) + 1);
 }
 
 /** What writes the text of the meetings (`app/mobile/src/speech.rs`). `total`: bytes, all files together. */
@@ -134,14 +188,5 @@ export function onSpeech(then: (s: SpeechState) => void): () => void {
     playing.add(then);
     return () => playing.delete(then);
   }
-  let off: (() => void) | null = null;
-  let over = false;
-  void import('@tauri-apps/api/event').then(async ({ listen }) => {
-    off = await listen<SpeechState>('phone://speech', (e) => then(e.payload));
-    if (over) off();
-  });
-  return () => {
-    over = true;
-    off?.();
-  };
+  return heard('phone://speech', then);
 }

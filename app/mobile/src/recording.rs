@@ -17,6 +17,20 @@ pub(crate) fn recorder(app: &AppHandle, data: &Path) -> InAppRecorder {
     InAppRecorder::new(move || khairan_audio_phone::start(Arc::new(PhoneMicrophone(app.clone())), engine(&app, &data)))
 }
 
+/// The system's own encoder, for the sound the user keeps.
+#[cfg(mobile)]
+pub(crate) fn encoder(app: &AppHandle) -> khairan_core::meeting_audio::AudioEncoder {
+    let app = app.clone();
+    khairan_core::meeting_audio::AudioEncoder::new(move |from, to| {
+        let (app, from, to) = (app.clone(), from.to_path_buf(), to.to_path_buf());
+        let (tx, done) = std::sync::mpsc::channel();
+        tauri::async_runtime::spawn(async move {
+            let _ = tx.send(app.phone().encode_sound(&from, &to).await);
+        });
+        Ok(done.recv()??)
+    })
+}
+
 #[cfg(all(mobile, feature = "made-up"))]
 fn engine(_app: &AppHandle, data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
     Arc::new(khairan_audio_phone::Scripted(khairan_audio_phone::made_up::MadeUp { script: made_up(data).join("script.json") }))
@@ -35,6 +49,12 @@ fn engine(app: &AppHandle, data: &Path) -> Arc<dyn khairan_audio_phone::Engine> 
 #[cfg(all(mobile, feature = "made-up"))]
 fn made_up(data: &Path) -> std::path::PathBuf {
     data.join("made-up")
+}
+
+/// Seconds of sound this phone has room for, when it says how much.
+#[tauri::command]
+pub(crate) async fn recording_room<R: Runtime>(app: AppHandle<R>) -> Option<f64> {
+    app.phone().room().await.ok().map(|r| khairan_audio_phone::sound_left(r.free))
 }
 
 struct PhoneMicrophone<R: Runtime>(AppHandle<R>);
@@ -69,6 +89,10 @@ impl<R: Runtime> Microphone for PhoneMicrophone<R> {
         if let Err(e) = self.0.phone().close_microphone().await {
             tracing::error!("the microphone does not close: {e}");
         }
+    }
+
+    async fn room(&self) -> Option<u64> {
+        self.0.phone().room().await.ok().map(|r| r.free)
     }
 }
 

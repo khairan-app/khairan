@@ -901,6 +901,8 @@ export type LiveState = {
   recorded_s?: number | null;
   /** Same: paused by something else than the user, until they resume. `at_s`: the second of the recording it stopped at. */
   interrupted?: { reason: 'call' | 'app' | 'microphone'; at_s: number } | null;
+  /** Same: seconds of sound the phone still has room for, when little is left. */
+  space_left_s?: number | null;
   /** Same: how far the text of a stopped meeting is, in seconds of sound. */
   writing?: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null;
 };
@@ -1224,11 +1226,13 @@ export type MeetingContext = {
   recorded_here?: RecordedHere | null;
 };
 
-/** `waiting`: for another meeting's, or for what writes it to be there. `cut_at_s`: the app was stopped in the middle of the recording, at that second. */
+/** `waiting`: for another meeting's, or for what writes it to be there. `cut_at_s`: the recording did not end by the
+    user's hand, but at that second; `no_space`: because the phone was full, the app was stopped in the middle otherwise. */
 export type RecordedHere = {
   text: 'waiting' | 'writing' | 'failed' | 'written';
   error: string | null;
   cut_at_s: number | null;
+  no_space: boolean;
 };
 
 export type JobFailure = {

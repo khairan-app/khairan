@@ -28,13 +28,15 @@ test('the calendar is asked for on a tap only', async ({ page }) => {
   await expect(row).toContainText('Visible');
 });
 
-test('what a phone does not do yet says so', async ({ page }) => {
-  await openPhone(page);
-  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
-  for (const name of [/^Micro/, /^Transcription/]) {
-    await shown(page).getByRole('button', { name }).tap();
-    await sheet(page).getByRole('button', { name: 'Compris' }).tap();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+test('the reminder before a meeting is off until it is asked for, and the system may refuse it', async ({ page }) => {
+  for (const [notifications, kept] of [['granted', 'true'], ['denied', 'false']]) {
+    await openPhone(page, { plays: { notifications } });
+    await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+    const row = shown(page).getByRole('switch', { name: /Rappel avant une réunion/ });
+    await expect(row).toHaveAttribute('aria-checked', 'false');
+    await row.tap();
+    if (kept === 'false') await expect(page.getByText('Khairan ne peut pas envoyer de notification.')).toBeVisible();
+    await expect(row).toHaveAttribute('aria-checked', kept);
   }
 });
 

@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 # Made-up notes, meetings and projects written at the first start, for tests and screenshots. Refused
 # outside debug builds (src/demo.rs): no build for users can hold it.
-demo = ["dep:jiff", "dep:zip"]
+demo = ["dep:zip"]
 # The same with 5,000 notes, a note of a megabyte and three hours of talk, to measure the app.
 demo-large = ["demo"]
 
@@ -36,15 +36,15 @@ rqrr = { version = "0.11", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
-# Made-up meetings only (`demo`); both are already in the tree, for the core.
-jiff = { workspace = true, optional = true }
+# Made-up meetings only (`demo`); already in the tree, for the core.
 zip = { version = "9", default-features = false, optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 async-trait = { workspace = true }
 khairan-audio-phone = { workspace = true, features = ["models"] }
+jiff = { workspace = true }
 khairan-protocol = { workspace = true }
 # Named here only so that its library is downloaded before build.rs looks for it. MIT OR Apache-2.0, as sherpa-onnx.
 sherpa-onnx-sys = "2.0.4"
@@ -52,6 +52,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 async-trait = { workspace = true }
+jiff = { workspace = true }
 khairan-audio-phone = { workspace = true, features = ["models"] }
 khairan-protocol = { workspace = true }
 tempfile = "3"

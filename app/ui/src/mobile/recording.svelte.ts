@@ -5,7 +5,7 @@ import { t } from '../lib/i18n.svelte';
 import type { LiveState, Meeting, UpcomingEvent } from '../lib/types';
 import { toast, toastError } from '../lib/ui.svelte';
 import { push } from './nav.svelte';
-import { microphone } from './native';
+import { feel, microphone, notifications } from './native';
 
 /** The bars of the wave, four a second. */
 export const BARS = 72;
@@ -100,12 +100,10 @@ export type ToRecord = {
 
 /** `denied`: the user does not let the app use the microphone, and nothing was started. */
 export async function startRecording(o: ToRecord): Promise<'started' | 'denied' | 'failed'> {
-  let answer: 'started' | 'denied' | 'failed' = 'failed';
-  await ask(async () => {
-    if ((await microphone(true)) !== 'granted') {
-      answer = 'denied';
-      return;
-    }
+  let denied = false;
+  const started = await ask(async () => {
+    denied = (await microphone(true)) !== 'granted';
+    if (denied) return;
     // Said before the first second: a meeting is never open, even for a moment, when it was asked not to be.
     await api.setLiveConfidential(o.confidential);
     const planned = o.meeting ?? (o.event && (await api.planMeeting(o.title, o.event.start, o.event.id)));
@@ -115,21 +113,28 @@ export async function startRecording(o: ToRecord): Promise<'started' | 'denied' 
     } else await api.startMeeting(o.title.trim() || undefined, true, o.project);
     follow(await api.liveState());
     open = true;
-    answer = 'started';
   });
-  return answer;
+  if (denied) return 'denied';
+  if (!started) return 'failed';
+  feel();
+  // Once, and after the first second: how it goes is told outside the app, an interruption on the wrist too.
+  void notifications(true).catch(() => {});
+  return 'started';
 }
 
-export const pauseRecording = () => ask(() => api.pauseMeeting());
+export async function pauseRecording(): Promise<void> {
+  if (await ask(() => api.pauseMeeting())) feel();
+}
 
 export async function goOnRecording(): Promise<void> {
   if ((await microphone(true)) !== 'granted') return toastError(t('Khairan n’a pas accès au micro. Autorisez-le dans les réglages du téléphone.'));
-  await ask(() => api.resumeMeeting());
+  if (await ask(() => api.resumeMeeting())) feel();
 }
 
 export async function stopRecording(): Promise<void> {
   const id = meeting?.id;
   if (!id || !(await ask(() => api.stopMeeting()))) return;
+  feel();
   open = false;
   push({ kind: 'meeting', id });
 }
@@ -141,9 +146,13 @@ export async function resumeStopped(id: string): Promise<void> {
     await api.resumeStoppedMeeting(id);
     follow(await api.liveState());
   });
-  if (done) open = true;
+  if (!done) return;
+  feel();
+  open = true;
 }
 
 export async function markMoment(): Promise<void> {
-  if (await ask(() => api.markMoment(meeting?.id))) toast(t('Moment marqué.'), 'ok');
+  if (!(await ask(() => api.markMoment(meeting?.id)))) return;
+  feel();
+  toast(t('Moment marqué.'), 'ok');
 }

@@ -2,3 +2,4 @@
 "NSCameraUsageDescription" = "Khairan ajoute à votre note la photo que vous prenez, et lit le code affiché par votre ordinateur pour relier les deux.";
 "NSLocalNetworkUsageDescription" = "Khairan rejoint votre ordinateur pour que vos notes et vos réunions soient les mêmes des deux côtés.";
 "NSMicrophoneUsageDescription" = "Khairan enregistre les réunions quand vous le lui demandez, et leur son reste sur ce téléphone. Le micro sert aussi à la vidéo que vous ajoutez à une note.";
+"NSSpeechRecognitionUsageDescription" = "Khairan écrit le texte de vos réunions sur ce téléphone. Rien n’est envoyé à Apple ni à d’autres.";

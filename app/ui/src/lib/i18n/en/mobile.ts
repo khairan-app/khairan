@@ -383,6 +383,12 @@ const mobile: Record<string, string> = {
   'Le son est gardé. Le texte sera écrit dès que ce téléphone peut le faire.': 'The sound is kept. The text will be written as soon as this phone can.',
   'Reliez ce téléphone à votre ordinateur pour en demander un.': 'Link this phone to your computer to ask for one.',
   'L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.': 'The app stopped at {time} of the recording. Everything before is kept.',
+  'Il n’y avait plus de place sur ce téléphone : l’enregistrement s’est arrêté à {time}. Tout ce qui précède est gardé.':
+    'There was no space left on this phone: the recording stopped at {time}. Everything before is kept.',
+  'Il reste peu de place : environ {n} min d’enregistrement.': 'Little space is left: about {n} min of recording.',
+  'Khairan s’arrêtera avant que le téléphone soit plein, et gardera tout ce qui précède.': 'Khairan will stop before the phone is full, and keep everything before.',
+  'Il n’y a plus de place sur ce téléphone.': 'There is no space left on this phone.',
+  'Libérez-en pour enregistrer une réunion.': 'Free some to record a meeting.',
   '{done} sur {total} Mo': '{done} of {total} MB',
   'Comme l’app': 'Like the app',
   'Le téléchargement s’est arrêté. Vérifiez le réseau, puis réessayez.': 'The download stopped. Check the network, then try again.',
@@ -419,5 +425,15 @@ const mobile: Record<string, string> = {
   'Votre ordinateur peut l’enregistrer : posé dans la pièce, il écoute par son micro.': 'Your computer can record it: placed in the room, it listens through its microphone.',
   'Le modèle qui écrit le texte se télécharge. Vous pouvez enregistrer : le texte viendra après.': 'The model that writes the text is being downloaded. You can record: the text will come later.',
   'Le modèle qui écrit le texte n’est pas encore là. Vous pouvez enregistrer, et le télécharger ensuite.': 'The model that writes the text is not here yet. You can record, and download it afterwards.',
+  'Khairan ne peut pas envoyer de notification. Autorisez-les dans les réglages du téléphone.': 'Khairan cannot send notifications. Allow them in the phone’s settings.',
+  'Rappel avant une réunion': 'Reminder before a meeting',
+  'Quelques minutes avant, ici et à votre poignet': 'A few minutes before, here and on your wrist',
+  'Générer dès que possible': 'Generate as soon as possible',
+  'Compte rendu demandé': 'Summary requested',
+  '{name} l’écrira dès qu’il revient. Vous pouvez quitter Khairan.': '{name} will write it as soon as it is back. You can leave Khairan.',
+  'Votre ordinateur l’écrit avec son IA. Vous pouvez quitter Khairan.': 'Your computer writes it with its AI. You can leave Khairan.',
+  'Écouter': 'Listen',
+  'Moment de l’enregistrement': 'Moment of the recording',
+  'Le son est effacé de ce téléphone. La transcription et le compte rendu restent.': 'The sound is erased from this phone. The transcript and the summary stay.',
 };
 export default mobile;

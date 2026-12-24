@@ -103,6 +103,50 @@ pub struct Fetching {
     pub waits: bool,
 }
 
+/// Where a recording is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Recording,
+    Paused,
+    /// Being stopped.
+    Closing,
+    /// Its text is being written.
+    Writing,
+}
+
+/// What shows of a recording outside the app, in the user's words. Nothing in it is confidential.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Outside {
+    pub stage: Stage,
+    pub title: String,
+    pub line: String,
+    /// Seconds recorded: the clock of [`Stage::Recording`] runs from there.
+    pub recorded: f64,
+    /// Of the text, 0 to 1.
+    pub share: Option<f64>,
+    /// Seconds of sound still to write.
+    pub left: f64,
+    /// The last levels heard, one a second, 0 to 100.
+    pub bars: Vec<u8>,
+    pub mark: String,
+    pub pause: String,
+    pub resume: String,
+    pub stop: String,
+    /// Said instead of the clock when the app no longer answers.
+    pub gone: String,
+}
+
+/// A notification to come, that the system shows by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reminder {
+    pub id: String,
+    /// Milliseconds since 1970.
+    pub at: i64,
+    pub title: String,
+    pub body: String,
+}
+
 /// Words, in seconds of the recording.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Word {
@@ -258,6 +302,16 @@ impl<R: Runtime> Phone<R> {
         self.tell("keepScreenOn", serde_json::json!({ "on": on })).await
     }
 
+    /// Makes `to`, a small `.m4a`, from the mono WAV `from`.
+    pub async fn encode_sound(&self, from: &std::path::Path, to: &std::path::Path) -> Result<(), Unavailable> {
+        self.tell("encodeSound", serde_json::json!({ "from": from, "to": to })).await
+    }
+
+    /// A light vibration, unless the phone is set to give none.
+    pub async fn feel(&self) -> Result<(), Unavailable> {
+        self.tell("feel", serde_json::json!({})).await
+    }
+
     /// Whether the app may go to the other devices of the local network. `ask`: shows the system's question. Android
     /// 17 and later; an iPhone asks by itself at the first connection, and never says what the answer was
     /// ([`Allowed::Unknown`]).
@@ -302,6 +356,50 @@ impl<R: Runtime> Phone<R> {
     /// Closes it. All it heard is on the disk once this returns.
     pub async fn close_microphone(&self) -> Result<(), Unavailable> {
         self.tell("closeMicrophone", serde_json::json!({})).await
+    }
+
+    /// Shows how a recording stands: the island and the lock screen of an iPhone, a notification of Android that keeps
+    /// the app running. The first one only while the app is on the screen.
+    pub async fn show_outside(&self, what: &Outside) -> Result<(), Unavailable> {
+        self.tell("showOutside", what).await
+    }
+
+    pub async fn hide_outside(&self) -> Result<(), Unavailable> {
+        self.tell("hideOutside", serde_json::json!({})).await
+    }
+
+    /// Tells `then` which button was touched there: `mark`, `pause`, `resume` or `stop`.
+    pub async fn watch_asked(&self, then: impl Fn(String) + Send + Sync + 'static) -> Result<(), Unavailable> {
+        #[derive(Deserialize)]
+        struct Asked {
+            asked: String,
+        }
+        self.tell("watchAsked", serde_json::json!({ "channel": channel(move |a: Asked| then(a.asked)) })).await
+    }
+
+    /// Whether the app may send notifications. `ask`: shows the system's question when it was never asked.
+    pub async fn notifications(&self, ask: bool) -> Result<Allowed, Unavailable> {
+        self.ask::<State>("notificationsAllowed", serde_json::json!({ "ask": ask })).await.map(|s| s.state)
+    }
+
+    /// A notification, which opens `meeting`. The next one about it takes its place.
+    pub async fn notify(&self, title: &str, body: &str, meeting: &str) -> Result<(), Unavailable> {
+        self.tell("notify", serde_json::json!({ "title": title, "body": body, "meeting": meeting })).await
+    }
+
+    /// The notifications to come: these, and no other.
+    pub async fn remind(&self, all: &[Reminder]) -> Result<(), Unavailable> {
+        self.tell("remind", serde_json::json!({ "all": all })).await
+    }
+
+    /// Tells `then` the meeting of a notification that was touched, also the one that opened the app. `true`: a reminder.
+    pub async fn watch_opened(&self, then: impl Fn(String, bool) + Send + Sync + 'static) -> Result<(), Unavailable> {
+        #[derive(Deserialize)]
+        struct Opened {
+            meeting: String,
+            reminder: bool,
+        }
+        self.tell("watchOpened", serde_json::json!({ "channel": channel(move |o: Opened| then(o.meeting, o.reminder)) })).await
     }
 
     pub async fn room(&self) -> Result<Room, Unavailable> {
