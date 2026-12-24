@@ -2961,6 +2961,7 @@ name = "khairan-mobile"
 version = "1.2.0"
 dependencies = [
  "anyhow",
+ "jiff 1.0.3",
  "khairan-core",
  "khairan-phone",
  "serde",
@@ -2970,6 +2971,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]

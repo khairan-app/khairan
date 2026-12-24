@@ -14,7 +14,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 # Made-up notes, meetings and projects written at the first start, for tests and screenshots. Refused
 # outside debug builds (src/demo.rs): no build for users can hold it.
-demo = []
+demo = ["dep:jiff", "dep:zip"]
+# The same with 5,000 notes, a note of a megabyte and three hours of talk, to measure the app.
+demo-large = ["demo"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -28,6 +30,9 @@ serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
+# Made-up meetings only (`demo`); both are already in the tree, for the core.
+jiff = { workspace = true, optional = true }
+zip = { version = "9", default-features = false, optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tracing-subscriber.workspace = true
