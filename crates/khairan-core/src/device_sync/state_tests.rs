@@ -259,6 +259,38 @@ fn a_change_the_deletion_had_not_seen_brings_the_object_back() {
 }
 
 #[test]
+fn what_went_with_the_object_does_not_take_the_place_of_what_brings_it_back() {
+    let (first, unseen, later) = (at(5, 1), at(6, 3), at(8, 1));
+    let written = |s, v| object(None, [("title", value(first, json!("Cygne"))), (BODY, text(s, v, &[first, s]))]);
+    let header = |s: &ObjectState| s.header(Kind::Note, "u", |_| true);
+    // Whoever deleted it had written the later text, and had not seen the other.
+    let deleted_one = absorbing(&[&written(later, "by who deleted it")]);
+    let mut gone = deleted_one.clone();
+    gone.bury(at(9, 1));
+
+    let mut back = absorbing(&[&written(unseen, "never seen")]);
+    back.absorb(&grave(&gone));
+    assert!(!back.is_dead());
+    // A device that has not heard of the deletion still has the other text.
+    assert_eq!(back.wants(&header(&deleted_one)), None);
+    let was = header(&back);
+    let done = back.absorb(&written(later, "by who deleted it"));
+    assert!(!done.changed && done.taken.is_empty() && done.lost.iter().all(|lost| lost.deleted), "{done:?}");
+    assert_eq!(header(&back), was);
+
+    // It takes the one that brings the object back, though it is earlier.
+    let mut other = deleted_one;
+    let want = other.wants(&header(&back)).unwrap();
+    assert_eq!((want.all, want.p), (false, vec![BODY.to_string()]));
+    let done = other.absorb(&object(back.d.clone(), [(BODY, text(unseen, "never seen", &[first, unseen]))]));
+    assert_eq!(
+        (done.taken, done.lost),
+        (vec![BODY.to_string()], vec![Lost { deleted: true, ..lost_body(Side::Mine, Why::Conflict).remove(0) }])
+    );
+    assert_eq!((other.is_dead(), header(&other)), (false, was));
+}
+
+#[test]
 fn who_threw_an_object_away_does_not_miss_it() {
     let mut kept = ObjectState::default();
     give(&mut kept, "created", json!("2026-03-01"), at(5, 1));

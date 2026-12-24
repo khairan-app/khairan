@@ -130,7 +130,7 @@ fn a_text_typed_while_another_device_was_answered_is_not_taken_for_told() {
     capture(&b);
     // After what is new was taken in, and before the page that tells it.
     write(&b, m, "Tapé pendant l'échange");
-    std::thread::sleep(std::time::Duration::from_millis(5));
+    std::thread::sleep(Duration::from_millis(5));
     b.sync_changes(a.id, a.engine.read_so_far(b.id).unwrap().as_ref(), PAGE_OBJECTS).unwrap();
     capture(&b);
     lock(&b, m, true);

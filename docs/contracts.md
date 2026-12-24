@@ -3929,8 +3929,8 @@ What the merge does with some of the values:
   `seen` being the stamp of a value or, for a text, `{writer: clock}` as in `b`. It says when, never what.
   - A value the author had not seen wins, and the object comes back whole, with the number it had here. One
     with the clock 0 brings nothing back.
-  - A text the author had not seen is kept even when a later one, seen, takes its place: a note's in a copy
-    next to it, a project's in a document, which brings the project back.
+  - What went with the object does not take the place of what brings it back, even when it is the later of the
+    two, and a text that went is not kept in a copy: the user of its device deleted it.
   - A sound attached to a note never left: a note deleted elsewhere leaves a copy of itself, with its
     attachments, in the trash of the device that has it.
 - **Trash**: `trashed` is the instant the note went there, and `o` what its author had seen of the title and

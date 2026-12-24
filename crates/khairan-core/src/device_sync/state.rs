@@ -485,7 +485,8 @@ impl ObjectState {
                 done.changed = true;
                 continue;
             };
-            let side = if (new.s, &new.h) > (mine.s, &mine.h) { Side::Theirs } else { Side::Mine };
+            let is_later = (new.s, &new.h) > (mine.s, &mine.h);
+            let side = if takes_over(self.d.as_ref(), path, new.s, mine.s, is_later) { Side::Theirs } else { Side::Mine };
             if text {
                 let (stays, goes, whose) = if side == Side::Theirs { (&new, &*mine, Side::Mine) } else { (&*mine, &new, Side::Theirs) };
                 let deleted = self.d.as_ref().is_some_and(|d| d.covers(path, goes.s));
@@ -563,7 +564,10 @@ impl ObjectState {
             let mut all = mine.chain(theirs.f.iter().map(|(path, mark)| (path, mark.s)));
             all.all(|(path, s)| d.covers(path, s))
         });
-        let newer = |path: &str, mark: &Mark| self.f.get(path).is_none_or(|mine| !mine.x && *mark > Mark::of(mine.s, &mine.h));
+        let newer = |path: &str, mark: &Mark| {
+            let takes_over = |mine: Mark| takes_over(merged.d.as_ref(), path, mark.s, mine.s, *mark > mine);
+            self.f.get(path).is_none_or(|mine| !mine.x && takes_over(Mark::of(mine.s, &mine.h)))
+        };
         let p: Vec<String> = if dead { Vec::new() } else { theirs.f.iter().filter(|(p, m)| newer(p, m)).map(|(p, _)| p.clone()).collect() };
         (news || !p.is_empty()).then(|| Want { k: theirs.k, u: theirs.u.clone(), all: self.f.is_empty() && !p.is_empty(), p })
     }
@@ -577,6 +581,17 @@ impl ObjectState {
             merged.absorb(theirs);
             !merged.is_dead()
         }
+    }
+}
+
+/// Whether the value given at `path` at `theirs` takes the place of the one given at `mine`: the later one stays, but for
+/// a value that went with the object, deleted for good (`d`), when the other is one that brings it back.
+fn takes_over(d: Option<&Tombstone>, path: &str, theirs: Stamp, mine: Stamp, is_later: bool) -> bool {
+    let went = |s: Stamp| d.is_some_and(|d| d.covers(path, s));
+    match (went(theirs), went(mine)) {
+        (false, true) => true,
+        (true, false) => false,
+        _ => is_later,
     }
 }
 
