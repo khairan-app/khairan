@@ -66,7 +66,7 @@ impl Service {
             .filter(|d| d.last_at.is_none())
             .find_map(|d| now.reading.get(&d.id))
             .map(|(p, _)| DeviceSyncProgress { done: p.done, total: p.total });
-        state.held = held.map(|h| DeviceSyncHeld { notes: h.notes, meetings: h.meetings });
+        state.held = held.map(|h| DeviceSyncHeld { notes: h.notes, meetings: h.meetings, projects: h.projects, folders: h.folders });
         state.code.clone_from(&now.code);
         Ok(state)
     }

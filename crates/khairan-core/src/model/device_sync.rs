@@ -86,10 +86,14 @@ pub struct DeviceSyncProgress {
     pub total: u64,
 }
 
+/// What the user would see go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct DeviceSyncHeld {
     pub notes: i64,
     pub meetings: i64,
+    pub projects: i64,
+    /// Folders of notes.
+    pub folders: i64,
 }
 
 /// What became of a code shown here.

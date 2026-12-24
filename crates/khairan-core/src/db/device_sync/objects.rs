@@ -34,7 +34,7 @@ impl Mode {
     }
 
     /// Whether the first reading of the group is not over.
-    pub(super) fn is_first_reading(self) -> bool {
+    pub(crate) fn is_first_reading(self) -> bool {
         matches!(self, Mode::Joining | Mode::Matching)
     }
 }

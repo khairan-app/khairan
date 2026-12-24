@@ -26,7 +26,7 @@ use super::identity::Identity;
 use super::stamp::DeviceId;
 use crate::core::Inner;
 use crate::db::Db;
-use crate::db::device_sync::{Mode, SLICE};
+use crate::db::device_sync::SLICE;
 use crate::model::{DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
 use anyhow::{Error, Result, anyhow};
 use serde::{Deserialize, Serialize};
@@ -341,7 +341,7 @@ impl Service {
         let Some(state) = inner.db.device_sync_state()? else { return Ok(()) };
         let mut now = self.now();
         // The group is read from one device first: the others have the same things.
-        now.turns.at_most(if state.mode == Mode::Joining { 1 } else { AT_ONCE });
+        now.turns.at_most(if state.mode.is_first_reading() { 1 } else { AT_ONCE });
         let Some((identity, engine)) = now.open.as_ref().map(|o| (o.identity.clone(), o.engine.clone())) else { return Ok(()) };
         for id in now.turns.start(Instant::now()) {
             let Some(peer) = now.peers.get(&id).cloned() else {

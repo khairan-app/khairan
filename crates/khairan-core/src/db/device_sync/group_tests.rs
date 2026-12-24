@@ -129,7 +129,7 @@ fn a_device_that_joins_knows_its_host_and_leaves_it_to_speak_for_itself() {
     assert_eq!((one(&b, host).port, one(&b, host).removed), (Some(1), false));
     capture(&b);
     assert_eq!(b.capture_changes(Duration::ZERO).unwrap(), Some(false));
-    assert!(b.sync_changes(None, 10).unwrap().objects.iter().all(|o| o.u != host.to_string()), "nothing is said for the host");
+    assert!(b.sync_changes(a.id, None, 10).unwrap().objects.iter().all(|o| o.u != host.to_string()), "nothing is said for the host");
 
     b.read(&a);
     let r = one(&b, host);

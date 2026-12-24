@@ -11,7 +11,7 @@
 //! - [`reading`]: what this device tells the others;
 //! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here;
 //! - [`joining`]: the first time the group is read;
-//! - [`copies`]: a database put back to an older copy.
+//! - [`copies`]: a database put back to an older copy;
 //! - [`group`]: the devices of the group, for what connects them.
 
 mod apply;
@@ -71,13 +71,12 @@ mod world;
 
 pub(crate) use apply::{Applied, SLICE};
 pub(super) use copies::mark_copy;
-pub(crate) use objects::Mode;
 
 use super::Db;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use anyhow::Result;
-use objects::Counters;
+use objects::{Counters, Mode};
 use rusqlite::{Connection, Transaction, params};
 use std::path::Path;
 use std::time::{Duration, Instant};

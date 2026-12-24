@@ -226,7 +226,7 @@ fn device_sync_status(full: bool) -> DeviceSyncStatus {
         },
         devices: device_sync_devices(),
         progress: Some(DeviceSyncProgress { done: 340, total: 1_200 }),
-        held: Some(DeviceSyncHeld { notes: 25, meetings: 3 }),
+        held: Some(DeviceSyncHeld { notes: 25, meetings: 3, projects: 1, folders: 4 }),
         code: Some(DeviceSyncCodeState::Shown),
         paused: Some(DeviceSyncPause::Copied),
     }
