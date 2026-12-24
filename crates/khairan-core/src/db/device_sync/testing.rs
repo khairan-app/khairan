@@ -193,14 +193,24 @@ impl Device {
         std::mem::take(&mut *self.engine.host.told.lock().unwrap())
     }
 
+    /// Whether it has not read the whole group yet.
+    pub(crate) fn is_new(&self) -> bool {
+        self.device_sync_state().unwrap().unwrap().mode.is_first_reading()
+    }
+
     /// The name of the object `id` on every device.
-    pub(crate) fn uid(&self, kind: Kind, id: i64) -> String {
+    pub(crate) fn uid(&self, kind: Kind, id: impl ToString) -> String {
         self.with(|c| ids::uid_of(c, kind, &id.to_string())).unwrap().unwrap()
     }
 
-    /// The object named `uid` here.
+    /// The id of the object named `uid` here.
+    pub(crate) fn local(&self, kind: Kind, uid: &str) -> Option<String> {
+        self.with(|c| ids::local_of(c, kind, uid)).unwrap()
+    }
+
+    /// The object named `uid` here, whose id is a number.
     pub(crate) fn find(&self, kind: Kind, uid: &str) -> Option<i64> {
-        self.with(|c| ids::local_of(c, kind, uid)).unwrap().map(|id| id.parse().unwrap())
+        self.local(kind, uid).map(|id| id.parse().unwrap())
     }
 
     /// The object that is `id` on `other`.

@@ -1,6 +1,10 @@
+#![cfg(test)]
 //! The world of the random games (`random_tests`): three computers, what their users do, and what goes
 //! wrong between them.
 
+mod meetings;
+
+pub(crate) use self::meetings::{Meetings, words_of_value};
 use super::ids;
 use super::objects::{self, Known};
 use super::testing::*;
@@ -10,7 +14,8 @@ use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::{Engine, Remote, Source, pull};
 use crate::device_sync::memory::{Dice, Direct};
 use crate::device_sync::stamp::DeviceId;
-use crate::device_sync::state::{BODY, CONTEXT, Kind};
+use crate::device_sync::state::{BODY, CONTEXT, FIXES, Kind};
+use crate::device_sync::transcript::Print;
 use crate::device_sync::wire::{Object, Page, Place, Want};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -20,12 +25,17 @@ const ACTS: u64 = 34;
 const LOCKS: u64 = 6;
 
 /// What the database refuses to write now and then, in a troubled world.
-const REFUSED: [&str; 5] = [
+const REFUSED: [&str; 10] = [
     "INSERT ON main.memos",
     "UPDATE OF name ON main.memo_folders",
     "UPDATE OF body ON main.memo_bodies",
     "UPDATE OF context ON main.projects",
     "DELETE ON main.memos",
+    "INSERT ON main.meetings",
+    "INSERT ON main.segments",
+    "UPDATE OF text ON main.notes",
+    "INSERT ON main.actions",
+    "DELETE ON main.meetings",
 ];
 
 /// The first column of what `sql` selects, a number.
@@ -33,16 +43,42 @@ pub(crate) fn numbers(db: &Db, sql: &str) -> Vec<i64> {
     column(db, sql).iter().map(|n| n.parse().unwrap()).collect()
 }
 
+/// The word number `n` of a game.
+fn word(n: u32) -> String {
+    format!("mot{n}.")
+}
+
 /// The words of `text` a user wrote: each is written once in a game.
 pub(crate) fn words_of(text: &str) -> impl Iterator<Item = String> {
     text.split_whitespace().filter(|w| w.starts_with("mot") && w.ends_with('.')).map(String::from)
 }
 
+/// The words `db` holds now, in the trash too, and whether each may leave it: it is somewhere that is not under a lock.
+/// `earlier`: see [`meetings::words_when`].
+fn words_held(db: &Db, earlier: bool) -> BTreeMap<String, bool> {
+    let sql = "SELECT m.title || ' ' || b.body, max(m.confidential, coalesce(p.confidential, 0)) = 0 FROM memos m \
+               JOIN memo_bodies b ON b.memo_id = m.id LEFT JOIN projects p ON p.id = m.project_id \
+               UNION ALL SELECT name || ' ' || context, confidential = 0 FROM projects \
+               UNION ALL SELECT f.text, p.confidential = 0 FROM project_files f JOIN projects p ON p.id = f.project_id";
+    let texts: Vec<(String, bool)> = db.with(|c| c.prepare_cached(sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).unwrap();
+    let texts = texts.iter().flat_map(|(text, leaves)| words_of(text).map(|word| (word, *leaves)));
+    let mut held = BTreeMap::new();
+    for (word, leaves) in texts.chain(meetings::words_when(db, None, earlier)) {
+        *held.entry(word).or_default() |= leaves;
+    }
+    held
+}
+
 /// The words `db` holds now, in the trash too.
 pub(crate) fn words_in(db: &Db) -> BTreeSet<String> {
-    let sql = "SELECT body FROM memo_bodies UNION SELECT context FROM projects UNION SELECT text FROM project_files \
-               UNION SELECT title FROM memos UNION SELECT name FROM projects";
-    column(db, sql).iter().flat_map(|text| words_of(text)).collect()
+    words_held(db, false).into_keys().collect()
+}
+
+/// Those of them that may not leave `d`. What it was told of, and holds for the others, it tells: a line that cites what
+/// is under a lock there, for one.
+fn hidden_words(d: &Device, earlier: bool) -> BTreeSet<String> {
+    let told = column(d, "SELECT state FROM sync_objects").concat();
+    words_held(d, earlier).into_iter().filter(|(word, leaves)| !leaves && !told.contains(word)).map(|(word, _)| word).collect()
 }
 
 /// The words of the earlier texts of the notes `filter` selects.
@@ -72,23 +108,45 @@ pub(crate) fn refuse_some(db: &Db, dice: Option<Dice>) {
     db.with(set).unwrap();
 }
 
-/// Another device, over a line that is cut now and then.
-struct Cut<'a>(Direct<'a>, Dice);
+/// Another device, and what it says. The line is cut when `cuts` say so.
+struct Line<'a> {
+    other: Direct<'a>,
+    cuts: Option<Dice>,
+    said: String,
+    /// What names the sentences whose changes it told.
+    prints: BTreeSet<String>,
+}
 
-impl Remote for Cut<'_> {
+impl Remote for Line<'_> {
     fn changes(&mut self, since: Option<&Place>) -> anyhow::Result<Page> {
-        anyhow::ensure!(!self.1.one_in(4), "cut");
-        // Small pages: something is always left for the next one.
-        self.0.0.changes(self.0.1, since, 7)
+        let page = match &mut self.cuts {
+            None => self.other.changes(since)?,
+            Some(dice) => {
+                anyhow::ensure!(!dice.one_in(4), "cut");
+                // Small pages: something is always left for the next one.
+                self.other.0.changes(self.other.1, since, 7)?
+            }
+        };
+        self.said += &serde_json::to_string(&page)?;
+        Ok(page)
     }
 
     fn values(&mut self, wants: &[Want]) -> anyhow::Result<Vec<Object>> {
-        anyhow::ensure!(!self.1.one_in(4), "cut");
-        self.0.0.values(wants, 300)
+        let objects = match &mut self.cuts {
+            None => self.other.values(wants)?,
+            Some(dice) => {
+                anyhow::ensure!(!dice.one_in(4), "cut");
+                self.other.0.values(wants, 300)?
+            }
+        };
+        self.said += &serde_json::to_string(&objects)?;
+        let fixes = objects.iter().flat_map(|o| &o.f).filter(|(path, _)| path.starts_with(FIXES));
+        self.prints.extend(fixes.filter_map(|(_, f)| Some(f.v.get("of")?.as_str()?.to_string())));
+        Ok(objects)
     }
 
     fn file(&mut self, sha256: &str) -> anyhow::Result<Option<Vec<u8>>> {
-        self.0.file(sha256)
+        self.other.file(sha256)
     }
 }
 
@@ -107,8 +165,11 @@ pub(crate) struct World {
     pub written: BTreeMap<String, usize>,
     /// Those whose user replaced or deleted what they were in, having seen it.
     pub given_up: BTreeSet<String>,
-    /// The notes and the projects the linked computers deleted for good, those merged into another included.
+    /// The notes, the projects and the meetings the linked computers deleted for good, the projects merged into another
+    /// included.
     deleted: Vec<(Kind, String)>,
+    /// What has to stay of the meetings. `None`: there are none.
+    pub meetings: Option<Meetings>,
     /// Those written under a lock, not unlocked since, and on which computers: the copies of a database
     /// hold what is locked in it.
     pub private: BTreeMap<String, BTreeSet<usize>>,
@@ -128,6 +189,7 @@ impl World {
             written: BTreeMap::new(),
             given_up: BTreeSet::new(),
             deleted: Vec::new(),
+            meetings: None,
             private: BTreeMap::new(),
             log: Vec::new(),
             minutes: 0,
@@ -172,20 +234,34 @@ impl World {
         let (reader, other) = (&self.devices[to], &self.devices[from]);
         reader.engine.met(other.id, other.engine.read_so_far(Source::Direct(reader.id)).unwrap().as_ref()).unwrap();
         other.engine.met(reader.id, reader.engine.read_so_far(Source::Direct(other.id)).unwrap().as_ref()).unwrap();
-        let direct = Direct(&other.engine, reader.id);
-        let done = if self.troubled {
+        let mut line = Line { other: Direct(&other.engine, reader.id), cuts: None, said: String::new(), prints: BTreeSet::new() };
+        if self.troubled {
             refuse_some(reader, Some(Dice(self.dice.below(u64::MAX))));
-            let done = pull(&reader.engine, Source::Direct(other.id), &mut Cut(direct, Dice(self.dice.below(u64::MAX))), &mut |_| {});
+            line.cuts = Some(Dice(self.dice.below(u64::MAX)));
+        }
+        let done = pull(&reader.engine, Source::Direct(other.id), &mut line, &mut |_| {});
+        if self.troubled {
             refuse_some(reader, None);
-            done
-        } else {
-            pull(&reader.engine, Source::Direct(other.id), &mut { direct }, &mut |_| {})
-        };
+        }
+        // Not even what names a sentence, when it was under a lock from the start.
+        let is_named = |word: &String| self.private.contains_key(word) && line.prints.contains(&Print::of(word).to_string());
+        let told = hidden_words(other, false).into_iter().filter(|word| line.said.contains(word) || is_named(word));
+        self.check(&format!("{from} tells what it may not"), &told.collect::<Vec<_>>());
         if let Err(e) = done {
             assert!(self.troubled, "{e:#}\n{}", self.log.join("\n"));
             self.say(format!("   {e:#}"));
         }
         self.answer(to);
+    }
+
+    /// The words that the files of the computer `at` in the online space may not hold a day later: what is hidden there,
+    /// and what was in the sentences and the lines that were deleted. What was said otherwise since may still be there.
+    pub(crate) fn in_no_file(&self, at: usize) -> BTreeSet<String> {
+        let (d, taken_out) = (&self.devices[at], self.meetings.iter().flat_map(|m| &m.taken_out));
+        let mut all = hidden_words(d, true);
+        let (there, told) = (words_in(d), column(d, "SELECT state FROM sync_objects").concat());
+        all.extend(taken_out.filter(|word| !there.contains(*word) && !told.contains(*word)).cloned());
+        all
     }
 
     /// The user of the computer `at` says what is to become of what others deleted, if they are asked.
@@ -195,17 +271,29 @@ impl World {
             return;
         }
         let delete = self.dice.one_in(2);
+        let mut gone = BTreeSet::new();
         if delete {
-            let dying = |kind| numbers(d, &format!("SELECT local_id FROM sync_objects WHERE dying=1 AND here=1 AND kind='{kind}'"));
-            self.given_up.extend(dying("note").into_iter().flat_map(|id| given_up_with(d, id)));
-            self.given_up.extend(dying("project").into_iter().flat_map(|id| all_of_a_project(d, id)));
+            let dying = |kind| column(d, &format!("SELECT local_id FROM sync_objects WHERE dying=1 AND here=1 AND kind='{kind}'"));
+            gone.extend(dying("note").iter().flat_map(|id| given_up_with(d, id.parse().unwrap())));
+            gone.extend(dying("project").iter().flat_map(|id| all_of_a_project(d, id.parse().unwrap())));
+            gone.extend(dying("meeting").iter().flat_map(|id| meetings::words(d, Some(id))).map(|(word, _)| word));
         }
         d.sync_answer(delete, "fr", &mut |_| {}).unwrap();
+        self.give_up(gone);
         self.say(format!("   the user of {at} lets things go: {delete}"));
+    }
+
+    /// A user, having seen them, replaced or deleted what these words were in.
+    pub(crate) fn give_up(&mut self, words: impl IntoIterator<Item = String>) {
+        for word in words {
+            self.meetings.iter_mut().for_each(|m| m.gave_up(&word));
+            self.given_up.insert(word);
+        }
     }
 
     /// Every device reads the others until none has anything new to tell.
     pub(crate) fn settle(&mut self) {
+        (0..self.devices.len()).for_each(|at| self.stop_listening(at));
         for round in 0.. {
             let before: Vec<u64> = self.devices.iter().map(Device::seq).collect();
             for (to, from) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)] {
@@ -230,13 +318,16 @@ impl World {
         let at = self.devices.len();
         self.say(format!("{at} joins"));
         self.devices.push(d);
-        self.give_up_with_what_is_deleted(at);
+        self.give_up_with_what_is_deleted(at, |_| true);
     }
 
-    /// What the others deleted goes with what was written in it on the computer `at` before it had read them.
-    fn give_up_with_what_is_deleted(&mut self, at: usize) {
+    /// What the others deleted, of the kinds `of` accepts, goes with what was written in it on the computer `at` before
+    /// it had read them.
+    fn give_up_with_what_is_deleted(&mut self, at: usize, of: impl Fn(Kind) -> bool) {
         let Some(d) = self.devices.get(at) else { return };
-        self.given_up.extend(self.deleted.iter().flat_map(|(kind, uid)| goes_with(d, *kind, uid)));
+        let deleted = self.deleted.iter().filter(|(kind, _)| of(*kind));
+        let gone: BTreeSet<String> = deleted.flat_map(|(kind, uid)| goes_with(d, *kind, uid)).collect();
+        self.give_up(gone);
     }
 
     /// The database of the computer `at` is put back to `copy`. What no other one had read is gone with the
@@ -253,6 +344,7 @@ impl World {
         self.devices[at] = Device::on(self.dbs[at].clone());
         let left = self.words_that_stay(told);
         self.given_up.extend(had.difference(&left).cloned());
+        self.meetings.iter_mut().for_each(|m| m.put_back(&left));
         let there: BTreeSet<String> = self.dbs.iter().flat_map(held).collect();
         self.private.retain(|word, _| there.contains(word));
     }
@@ -261,7 +353,7 @@ impl World {
     /// them.
     fn words_that_stay(&self, told: &[Object]) -> BTreeSet<String> {
         let known = |d: &Device, kind, uid: &str| d.with(|c| Ok(objects::by_uid(c, kind, uid).unwrap())).unwrap();
-        let goes = |d: &Device, kind, id: i64| {
+        let goes = |d: &Device, kind, id: &str| {
             let uid = d.uid(kind, id);
             let Some(Known { mut state, .. }) = known(d, kind, &uid) else { return false };
             let on_its_way = told.iter().filter(|o| o.k == kind && o.u == uid).filter_map(|o| o.d.clone());
@@ -272,12 +364,15 @@ impl World {
         };
         let mut words = BTreeSet::new();
         for d in &self.devices {
-            for id in numbers(d, "SELECT id FROM memos").into_iter().filter(|id| !goes(d, Kind::Note, *id)) {
+            for id in numbers(d, "SELECT id FROM memos").into_iter().filter(|id| !goes(d, Kind::Note, &id.to_string())) {
                 words.extend(words_of(&text_of(d, id).0).chain(words_of(&text_of(d, id).1)));
                 words.extend(words_of_histories(d, &format!("m.id = {id} AND m.deleted_at IS NULL")));
             }
-            for id in numbers(d, "SELECT id FROM projects").into_iter().filter(|id| !goes(d, Kind::Project, *id)) {
+            for id in numbers(d, "SELECT id FROM projects").into_iter().filter(|id| !goes(d, Kind::Project, &id.to_string())) {
                 words.extend(all_of_a_project(d, id));
+            }
+            for id in column(d, "SELECT id FROM meetings").iter().filter(|id| !goes(d, Kind::Meeting, id)) {
+                words.extend(meetings::words(d, Some(id)).into_iter().map(|(word, _)| word));
             }
         }
         words
@@ -285,8 +380,11 @@ impl World {
 
     /// The user of the computer `at` does something.
     pub(crate) fn act(&mut self, at: usize, locks: bool) {
+        if self.meetings.is_some() && self.dice.one_in(2) {
+            return self.act_on_a_meeting(at, locks);
+        }
         self.made += 1;
-        let word = format!("mot{}.", self.made);
+        let word = word(self.made);
         let what = self.dice.below(if locks { ACTS + LOCKS } else { ACTS });
         let mut act = Act::new(&self.dbs[at], &mut self.dice, &word);
         match what {
@@ -297,15 +395,21 @@ impl World {
         }
         let Act { said, gone, deleted, wrote, .. } = act;
         self.say(format!("{at}: {word} {said}"));
-        self.given_up.extend(gone);
-        for (kind, uid) in deleted {
-            self.given_up.extend(self.devices.iter().flat_map(|d| goes_with(d, kind, &uid)));
-            self.deleted.push((kind, uid));
-        }
+        self.took_place(gone, deleted);
         if wrote {
             self.written.insert(word.clone(), at);
         }
-        self.look_at_locks(at, &word);
+        self.look_at_locks(at, &[word]);
+    }
+
+    /// A user gave up the words `gone`, and deleted these for good.
+    fn took_place(&mut self, gone: BTreeSet<String>, deleted: Vec<(Kind, String)>) {
+        self.give_up(gone);
+        for (kind, uid) in deleted {
+            let gone: BTreeSet<String> = self.devices.iter().flat_map(|d| goes_with(d, kind, &uid)).collect();
+            self.give_up(gone);
+            self.deleted.push((kind, uid));
+        }
     }
 
     /// One more computer, whose database, `db`, is a copy of that of the computer `from`.
@@ -316,27 +420,18 @@ impl World {
         self.dbs.push(db);
     }
 
-    /// `word`, just written on the computer `at`, is private when it is under a lock; what the user has just
-    /// made public is not any more.
-    fn look_at_locks(&mut self, at: usize, word: &str) {
-        let under = |locked: bool| -> BTreeSet<String> {
-            let is = if locked { "<> 0" } else { "= 0" };
-            let sql = format!(
-                "SELECT m.title || ' ' || b.body FROM memos m JOIN memo_bodies b ON b.memo_id = m.id \
-                 LEFT JOIN projects p ON p.id = m.project_id WHERE max(m.confidential, coalesce(p.confidential, 0)) {is} \
-                 UNION ALL SELECT name || ' ' || context FROM projects WHERE confidential {is} \
-                 UNION ALL SELECT f.text FROM project_files f JOIN projects p ON p.id = f.project_id WHERE p.confidential {is}"
-            );
-            column(&self.dbs[at], &sql).iter().flat_map(|text| words_of(text)).collect()
-        };
-        let (hidden, open) = (under(true), under(false));
-        if hidden.contains(word) {
-            self.private.insert(word.into(), BTreeSet::from([at]));
+    /// Those of `words`, just written on the computer `at`, that are under a lock are private; what the user has just made
+    /// public is not any more.
+    fn look_at_locks(&mut self, at: usize, words: &[String]) {
+        let held = words_held(&self.dbs[at], false);
+        let is_hidden = |word: &str| held.get(word) == Some(&false);
+        for word in words.iter().filter(|word| is_hidden(word)) {
+            self.private.insert(word.clone(), BTreeSet::from([at]));
         }
-        for (_, on) in self.private.iter_mut().filter(|(word, _)| !hidden.contains(*word)) {
+        for (_, on) in self.private.iter_mut().filter(|(word, _)| !is_hidden(word)) {
             on.remove(&at);
         }
-        self.private.retain(|word, on| !open.contains(word) && !on.is_empty());
+        self.private.retain(|word, on| held.get(word) != Some(&true) && !on.is_empty());
     }
 
     /// Until a computer has read the others, each act is made there a minute after the one before: that is all
@@ -359,6 +454,17 @@ impl World {
             ("projects", "updated_at", "project", "id"),
             ("project_files", "added_at", "project", "project_id"),
             ("project_status", "updated_at", "project", "project_id"),
+            ("meetings", "deleted_at", "meeting", "id"),
+            ("meeting_context", "updated_at", "meeting", "meeting_id"),
+            ("context_files", "added_at", "meeting", "meeting_id"),
+            ("reports", "generated_at", "meeting", "meeting_id"),
+            ("report_versions", "generated_at", "meeting", "meeting_id"),
+            ("actions", "checked_at", "meeting", "meeting_id"),
+            ("removed_actions", "removed_at", "meeting", "meeting_id"),
+            ("decisions", "created_at", "meeting", "meeting_id"),
+            ("decisions", "replaced_at", "meeting", "meeting_id"),
+            ("extracts", "created_at", "meeting", "meeting_id"),
+            ("extracts", "updated_at", "meeting", "meeting_id"),
         ] {
             let sql = format!(
                 "UPDATE {table} SET {column}=?1 WHERE unixepoch({column}) > unixepoch(?2) AND NOT EXISTS (SELECT 1 FROM sync_objects o \
@@ -366,24 +472,26 @@ impl World {
             );
             run(&self.dbs[at], &sql, &[&then, &just_now]);
         }
-        self.give_up_with_what_is_deleted(at);
+        self.give_up_with_what_is_deleted(at, |_| true);
     }
 }
 
 /// The name on every device of the object `id` of `db`, when it has one: looking at it gives it none.
-pub(crate) fn name_of(db: &Db, kind: Kind, id: i64) -> Option<String> {
+pub(crate) fn name_of(db: &Db, kind: Kind, id: impl ToString) -> Option<String> {
+    let id = id.to_string();
     let name = |c: &rusqlite::Connection| {
-        let known = objects::by_local(c, kind, &id.to_string()).unwrap();
-        known.map_or_else(|| ids::kept_name(c, kind, &id.to_string()), |k| Ok(Some(k.uid)))
+        let known = objects::by_local(c, kind, &id).unwrap();
+        known.map_or_else(|| ids::kept_name(c, kind, &id), |k| Ok(Some(k.uid)))
     };
     db.with(name).unwrap()
 }
 
 /// The words of the texts of the object named `uid` on the computer `d`, those of its history included.
 pub(crate) fn words_of_object(d: &Device, kind: Kind, uid: &str) -> BTreeSet<String> {
-    match (kind, d.find(kind, uid)) {
-        (Kind::Note, Some(id)) => given_up_with(d, id),
-        (Kind::Project, Some(id)) => words_of(&d.get_project(id).unwrap().unwrap().context).collect(),
+    match (kind, d.local(kind, uid)) {
+        (Kind::Note, Some(id)) => given_up_with(d, id.parse().unwrap()),
+        (Kind::Project, Some(id)) => words_of(&d.get_project(id.parse().unwrap()).unwrap().unwrap().context).collect(),
+        (Kind::Meeting, Some(id)) => meetings::words(d, Some(&id)).into_iter().map(|(word, _)| word).collect(),
         _ => BTreeSet::new(),
     }
 }
@@ -406,6 +514,9 @@ fn hidden_with(db: &Db, id: i64) -> BTreeSet<String> {
 /// history of a note, and what was written in the object before the computers were linked, unless others
 /// replaced it since (those texts are given under one name by all the computers).
 fn goes_with(d: &Device, kind: Kind, uid: &str) -> BTreeSet<String> {
+    if kind == Kind::Meeting {
+        return meetings::that_go_with(d, uid);
+    }
     let path = if kind == Kind::Note { BODY } else { CONTEXT };
     let Some(id) = d.find(kind, uid) else { return BTreeSet::new() };
     let known = d.with(|c| Ok(objects::by_uid(c, kind, uid).unwrap())).unwrap();
