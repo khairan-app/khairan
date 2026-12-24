@@ -150,6 +150,9 @@ if "Compte rendu à rédiger" in prompt:
     if fix:
         moments.append({"from": first("tu peux corriger") or fix, "to": fix, "title": "Corriger le APP-1234 (verrou de créneau)", "item": "a1"})
     data = {"decisions": decisions, "actions": actions, "speakers": {"Eux-1": "Marie"}, "topics": topics, "moments": moments}
+    # Points to raise (#1098): the first one covered at the first line, the second not.
+    if "## Points prévus" in prompt and clocked:
+        data["agenda"] = [{"n": 1, "covered": True, "at": clocked[0][0]}, {"n": 2, "covered": False, "at": ""}]
     finish(md + "\n```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n")
 
 if "Corrélation après la réunion" in prompt:

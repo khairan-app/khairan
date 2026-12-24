@@ -188,6 +188,10 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   are the first lines of its notepad, marked "before", and the summary says what came of each one.
   A meeting you never listen to keeps them. "Attach to a planned meeting…", in the menu of a note,
   cites that note at the top. Writing notes never starts listening.
+- **Points to raise**: a check box (`- [ ] …`) in those notes is a point to raise, with the lines
+  indented under it as its details. Tick it during the meeting, and the live page counts them. The summary says which ones were covered, in a "Points
+  to raise" card you can correct, and "Carry over" moves those left to a coming meeting, on your
+  click only. The card stays in Khairan: it is not in the summary's text, exports or shared files.
 - **Projects**: group meetings by hand (a weekly committee, a client follow-up…) and find their
   meetings, summaries, pending actions and decisions in one place. Each project has a base
   context (text and reference documents) and a summary format used for each of its meetings;

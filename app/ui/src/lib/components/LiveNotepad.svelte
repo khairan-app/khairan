@@ -7,10 +7,11 @@
   import { api } from '../api';
   import type { Note } from '../types';
   import { toastError } from '../ui.svelte';
-  import { t } from '../i18n.svelte';
+  import { t, tn } from '../i18n.svelte';
   import { modKey } from '../platform';
   import Icon from './Icon.svelte';
   import MeetingNotepad from './MeetingNotepad.svelte';
+  import { plannedPoints } from '../points';
 
   /**
    * `loaded`: the meeting's notes as the Live screen read them with its transcript. The editor
@@ -36,6 +37,10 @@
 
   let pad: MeetingNotepad | undefined = $state();
   let seen: Note[] = untrack(() => loaded);
+  /** The notes as the editor has them: the points to raise are counted on them (#1098). */
+  let current = $state.raw(untrack(() => loaded));
+  const points = $derived(startedAt ? plannedPoints(current, { status: 'live', started_at: startedAt }) : []);
+  const covered = $derived(points.filter((p) => p.ticked).length);
 
   const markKey = modKey === '⌘' ? '⌘⇧M' : 'Ctrl+Shift+M';
 
@@ -46,6 +51,7 @@
     untrack(() => {
       if (list === seen) return;
       seen = list;
+      current = list;
       pad?.reload();
     });
   });
@@ -102,7 +108,11 @@
     reloadOnMount
     label={t('Notes de la réunion')}
     placeholder={t('Noter quelque chose…')}
+    onNotesMutated={(next) => (current = next)}
   />
+  {#if points.length}
+    <p class="hint tiny faint" role="status">{tn(covered, '{n} point sur {total} abordé', '{n} points sur {total} abordés', { total: points.length })}</p>
+  {/if}
   <p class="hint tiny faint">
     {#if aside}<Icon name="lock" size={11} />{t('Aparté : vos notes restent privées et hors du compte rendu.')}
     {:else}{t('Entrée : nouvelle ligne · / mise en forme · @ citer · {k} : marquer ce moment', { k: markKey })}{/if}

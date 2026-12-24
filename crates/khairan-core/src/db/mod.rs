@@ -27,6 +27,7 @@ pub(crate) mod memos;
 mod merges;
 pub(crate) mod note_templates;
 mod people;
+mod points;
 mod privacy;
 mod projects;
 mod recordings;
@@ -131,6 +132,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/055_note_templates.sql"),
     include_str!("migrations/056_note_of_the_day.sql"),
     include_str!("migrations/057_report_translations.sql"),
+    include_str!("migrations/058_note_points.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

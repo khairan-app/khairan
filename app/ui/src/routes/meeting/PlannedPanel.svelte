@@ -13,6 +13,7 @@
   import ProjectBrief from '../../lib/components/ProjectBrief.svelte';
 
   import NotesTab from './NotesTab.svelte';
+  import PlannedPoints from './PlannedPoints.svelte';
 
   let {
     detail,
@@ -52,6 +53,7 @@
   <section id="notes" aria-labelledby="planned-notes">
     <h2 id="planned-notes" class="bh"><Icon name="notes" size={15} />{t('Mes notes')}</h2>
     <NotesTab {detail} {onNotesChange} focus={focusNotes} />
+    <PlannedPoints {detail} />
   </section>
 
   {#if m.project_id}

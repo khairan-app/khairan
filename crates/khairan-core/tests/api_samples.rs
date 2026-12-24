@@ -488,7 +488,23 @@ fn detail(full: bool) -> MeetingDetail {
         origin: full.then(|| MeetingOrigin { kind: "file".into(), name: "atelier-hublot.vtt".into(), imported_at: AT.into() }),
         tags: vec!["à relire".into(); list(1)],
         people: vec![PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }; list(1)],
+        point_states: vec![note_point(true); list(1)],
     }
+}
+
+fn note_point(full: bool) -> NotePoint {
+    NotePoint {
+        note_id: 1,
+        state: full.then(|| "covered".into()),
+        by: full.then(|| "summary".into()),
+        at_s: full.then_some(754.0),
+        segment_id: full.then_some(3),
+        carried: full.then(|| carried_to(true)),
+    }
+}
+
+fn carried_to(full: bool) -> CarriedTo {
+    CarriedTo { meeting_id: "m2".into(), title: full.then(|| "Point Nova".into()), started_at: full.then(|| AT.into()) }
 }
 
 fn project(full: bool) -> Project {
@@ -1308,6 +1324,9 @@ fn nested_samples() -> Value {
         "Tier": variants!(Tier: Quick, Search, Summary),
         "Speaker": pair(detail.speakers[0].clone(), bare_speaker),
         "Note": pair(note(true), note(false)),
+        "NotePoint": pair(note_point(true), note_point(false)),
+        "CarriedTo": pair(carried_to(true), carried_to(false)),
+        "CarriedPoint": [CarriedPoint { note_id: 1, copy_id: 2, detail_ids: vec![3] }],
         "Extract": pair(extract(true), extract(false)),
         "ExtractSentence": pair(extract_sentence(true), extract_sentence(false)),
         "Chapter": pair(chapter(true), chapter(false)),

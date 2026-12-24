@@ -197,6 +197,11 @@ propose un message à coller dans le chat de l'appel. Détails dans
   compte rendu dit ce que chacune est devenue. Une réunion jamais écoutée les garde. « Associer à
   une réunion prévue… », dans le menu d'une note, cite cette note en tête. Écrire des notes ne
   démarre jamais l'écoute.
+- **Points à aborder** : une case à cocher (`- [ ] …`) dans ces notes est un point à aborder, les
+  lignes en retrait dessous étant ses détails. Cochez-la pendant la réunion, la page « En direct » les compte. Le compte rendu dit lesquels ont
+  été abordés, dans une carte « Points prévus » que vous pouvez corriger, et « Reporter » porte ceux
+  qui restent sur une prochaine réunion, sur un clic seulement. La carte reste dans Khairan : elle
+  n'est ni dans le texte du compte rendu, ni dans les exports, ni dans les fichiers partagés.
 - **Projets** : regroupez les réunions à la main (comité hebdomadaire, suivi d'un client…) et
   retrouvez au même endroit leurs réunions, comptes rendus, actions en attente et décisions.
   Chaque projet a un contexte de base (texte et documents de référence) et un format de compte

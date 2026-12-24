@@ -147,6 +147,12 @@ static TABLE: &[(&str, &str)] = &[
     ("dépôt introuvable", "repository not found"),
     ("ce dossier est déjà dans la liste des dépôts", "this folder is already in the repository list"),
     ("cette réunion n'est pas une réunion prévue", "this meeting is not a planned meeting"),
+    ("cette ligne n'est pas un point à aborder", "this line is not a point to raise"),
+    ("état de point inconnu", "unknown point state"),
+    (
+        "les points d'une réunion confidentielle ne se reportent que vers une réunion confidentielle",
+        "the points of a confidential meeting can only be carried over to a confidential meeting",
+    ),
     ("une autre réunion a été démarrée ({})", "another meeting was started ({})"),
     ("aucune écoute en cours", "not listening"),
     ("une écoute est déjà en cours", "already listening"),

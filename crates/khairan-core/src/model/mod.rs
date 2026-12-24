@@ -671,6 +671,44 @@ pub struct MeetingDetail {
     /// app's interface only (`Core::meeting_detail`), never to `steno mcp`; absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<PersonRef>,
+    /// What is kept about its points to raise (#1098), given to the app's interface only, as
+    /// `people`; absent when nothing is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub point_states: Vec<NotePoint>,
+}
+
+/// What is kept about a point to raise, on its line of the notepad.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NotePoint {
+    pub note_id: i64,
+    /// `covered`, `not_covered` or `unverified`; `None` without one.
+    pub state: Option<String>,
+    /// Who said it: `summary` or `user`.
+    pub by: Option<String>,
+    /// The passage a summary points to, on the transcript's timeline.
+    pub at_s: Option<f64>,
+    /// The sentence said at `at_s` in the transcript as it is now.
+    pub segment_id: Option<i64>,
+    pub carried: Option<CarriedTo>,
+}
+
+/// The planned meeting a point was carried over to.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CarriedTo {
+    pub meeting_id: String,
+    pub title: Option<String>,
+    /// `None` when that meeting is deleted or in the trash.
+    pub started_at: Option<String>,
+}
+
+/// A point just carried over: its line, and the line added to the other meeting.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CarriedPoint {
+    pub note_id: i64,
+    pub copy_id: i64,
+    /// The lines added under it: its details.
+    #[serde(default)]
+    pub detail_ids: Vec<i64>,
 }
 
 /// An imported meeting's origin (`.steno` file, see `crate::share`).

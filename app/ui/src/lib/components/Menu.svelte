@@ -11,6 +11,8 @@
     key?: string;
     icon?: string;
     hint?: string;
+    /** The hint goes under the label, both read whole, however long. */
+    stacked?: boolean;
     action: () => void | Promise<void>;
     separatorBefore?: boolean;
     /** Shown but not available; `title` says why. */
@@ -159,5 +161,5 @@
   /* Its own width, not the button's: `place` reads it. */
   .long { width: max-content; }
   .long :global(.pop) { width: max-content; max-width: min(300px, calc(100vw - 32px)); max-height: min(380px, calc(100vh - 160px)); overflow-y: auto; }
-  .long :global(.pop .grow) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .long :global(.pop .grow:not(.stacked)) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

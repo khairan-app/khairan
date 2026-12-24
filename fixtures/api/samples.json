@@ -611,6 +611,27 @@
       "name": "Teams"
     }
   ],
+  "CarriedPoint": [
+    {
+      "copy_id": 2,
+      "detail_ids": [
+        3
+      ],
+      "note_id": 1
+    }
+  ],
+  "CarriedTo": [
+    {
+      "meeting_id": "m2",
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "title": "Point Nova"
+    },
+    {
+      "meeting_id": "m2",
+      "started_at": null,
+      "title": null
+    }
+  ],
   "Channel": [
     "me",
     "them"
@@ -1935,6 +1956,20 @@
           "name": "Léa Martin"
         }
       ],
+      "point_states": [
+        {
+          "at_s": 754.0,
+          "by": "summary",
+          "carried": {
+            "meeting_id": "m2",
+            "started_at": "2026-03-02T09:00:00+01:00",
+            "title": "Point Nova"
+          },
+          "note_id": 1,
+          "segment_id": 3,
+          "state": "covered"
+        }
+      ],
       "refs": [
         {
           "id": 1,
@@ -2887,6 +2922,28 @@
       "source": "user",
       "text": "## Budget",
       "ts": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "NotePoint": [
+    {
+      "at_s": 754.0,
+      "by": "summary",
+      "carried": {
+        "meeting_id": "m2",
+        "started_at": "2026-03-02T09:00:00+01:00",
+        "title": "Point Nova"
+      },
+      "note_id": 1,
+      "segment_id": 3,
+      "state": "covered"
+    },
+    {
+      "at_s": null,
+      "by": null,
+      "carried": null,
+      "note_id": 1,
+      "segment_id": null,
+      "state": null
     }
   ],
   "NoteTemplate": [

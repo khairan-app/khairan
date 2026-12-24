@@ -121,6 +121,9 @@ pub const COMMANDS: &[&str] = &[
     "update_note",
     "delete_note",
     "restore_note",
+    "set_point_state",
+    "carry_points",
+    "undo_carry_points",
     "mark_moment",
     "list_extracts",
     "get_extract",
@@ -723,6 +726,17 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
                 source: a.s("source")?,
             })
             .map_err(e)?),
+        "set_point_state" => ok(core.set_point_state(a.get("noteId")?, &a.s("state")?).map_err(e)?),
+        "carry_points" => ok(core.carry_points(&a.s("meetingId")?, &a.s("targetId")?).map_err(e)?),
+        "undo_carry_points" => {
+            let carried: Vec<crate::model::CarriedPoint> =
+                crate::inbound::list::bounded(a.0.get("carried").unwrap_or(&Value::Null), 500)
+                    .map_err(|err| ApiError::InvalidArgument(format!("argument « carried » invalide : {err}")))?;
+            if carried.iter().map(|c| c.detail_ids.len()).sum::<usize>() > 5_000 {
+                return Err(ApiError::InvalidArgument("argument « carried » invalide : trop de lignes".into()));
+            }
+            ok(core.undo_carry_points(&carried).map_err(e)?)
+        }
         "mark_moment" => ok(core.mark_moment(a.opt::<String>("meetingId")?.as_deref()).map_err(e)?),
         "list_extracts" => ok(core.list_extracts(a.opt::<String>("meetingId")?.as_deref(), a.opt("projectId")?).map_err(e)?),
         "get_extract" => ok(core.get_extract(a.get("id")?).map_err(e)?),

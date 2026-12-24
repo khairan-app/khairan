@@ -73,8 +73,12 @@
     <li role="none">
       <button role="menuitem" class:danger={it.danger} tabindex={i === active ? 0 : -1} onclick={() => run(it)} onfocus={() => (active = i)} disabled={it.disabled} title={it.title}>
         {#if it.icon}<Icon name={it.icon} size={14} />{/if}
-        <span class="grow">{it.label}</span>
-        {#if it.hint}<span class="hint">{it.hint}</span>{/if}
+        {#if it.stacked}
+          <span class="grow stacked"><span>{it.label}</span>{#if it.hint}<span class="hint">{it.hint}</span>{/if}</span>
+        {:else}
+          <span class="grow">{it.label}</span>
+          {#if it.hint}<span class="hint">{it.hint}</span>{/if}
+        {/if}
       </button>
     </li>
   {/each}
@@ -114,5 +118,6 @@
   /* `all: unset` above also resets the outline; restore the keyboard focus ring (WCAG 2.4.7). */
   .pop button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .hint { color: var(--text-3); font-size: var(--fs-micro); }
+  .stacked { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
   .sep { height: 1px; margin: 4px 6px; background: var(--line); }
 </style>

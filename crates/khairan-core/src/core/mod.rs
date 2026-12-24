@@ -46,6 +46,9 @@ mod people;
 #[cfg(test)]
 mod people_tests;
 mod planned_notes_tests;
+mod points;
+#[cfg(test)]
+mod points_tests;
 #[cfg(test)]
 mod privacy_tests;
 mod projects;

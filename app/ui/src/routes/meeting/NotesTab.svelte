@@ -17,6 +17,7 @@
   import { t } from '../../lib/i18n.svelte';
   import { extractLabel, extractRoute } from '../../lib/extracts';
   import { goToTranscript, openTranscript } from '../../lib/openTranscript.svelte';
+  import { pointLabels } from '../../lib/points';
 
   let {
     detail,
@@ -33,6 +34,8 @@
   /** Written before the meeting (#1173): they become its first notes when listening starts. */
   const planned = $derived(m.status === 'planned');
   let pad: MeetingNotepad | undefined = $state();
+  /** The state of each planned point, next to its line (#1098). */
+  const labels = $derived(pointLabels(detail));
 
   // Tracks `detail` itself, not `detail.notes`: `onNotesChange` only sets the latter.
   let shown = untrack(() => detail);
@@ -77,7 +80,7 @@
       {/each}
     </ul>
   {:else}
-  <p class="faint small intro"><Icon name="info" size={13} />{#if planned}{t('Ce que vous voulez dire, demander ou vérifier. Ces notes seront les premières de la réunion quand l’écoute démarrera, et le compte rendu en tiendra compte. Les écrire ne démarre jamais l’écoute.')}{:else}{t('Vos notes orientent le compte rendu : il suit leurs titres et les reprend dans « Mes notes », avec le passage de la transcription auquel elles se rapportent. Les notes prises pendant un aparté n’y figurent pas. Chaque modification est enregistrée.')}{/if}</p>
+  <p class="faint small intro"><Icon name="info" size={13} />{#if planned}{t('Ce que vous voulez dire, demander ou vérifier. Ces notes seront les premières de la réunion quand l’écoute démarrera, et le compte rendu en tiendra compte. Les écrire ne démarre jamais l’écoute.')} {t('Une case à cocher (- [ ]) marque un point à aborder.')}{:else}{t('Vos notes orientent le compte rendu : il suit leurs titres et les reprend dans « Mes notes », avec le passage de la transcription auquel elles se rapportent. Les notes prises pendant un aparté n’y figurent pas. Chaque modification est enregistrée.')}{/if}</p>
   <MeetingNotepad
     bind:this={pad}
     mode="meeting"
@@ -87,6 +90,7 @@
     projectId={m.project_id}
     confidential={m.confidential}
     notes={detail.notes}
+    pointLabels={labels}
     label={t('Notes de la réunion')}
     placeholder={t('Ajouter une note…')}
     onOpenTranscript={(ts, el) => openTranscript({ at: ts }, el)}

@@ -1084,6 +1084,7 @@ impl Db {
             origin: self.meeting_origin(id)?,
             tags: self.meeting_tags(id)?,
             people: vec![],
+            point_states: vec![],
             meeting,
         }))
     }
