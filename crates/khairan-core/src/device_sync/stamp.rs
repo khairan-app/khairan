@@ -8,6 +8,11 @@ use std::fmt;
 
 /// Bits of a clock under its milliseconds: a counter for the changes of one millisecond.
 const COUNTER_BITS: u32 = 16;
+/// The last bit of a clock, under that of any change: set, the value only follows from the one given just before
+/// ([`Stamp::follow`]).
+const FOLLOWS: u64 = 1;
+/// From one change of a millisecond to the next.
+pub(crate) const STEP: u64 = 2;
 /// First clock refused: it would not fit SQLite's signed integers.
 const CLOCK_END: u64 = 1 << 63;
 /// The clock of the first instant of 2200.
@@ -83,7 +88,25 @@ impl Stamp {
     /// give the same one to different values: `rank` says which matters most (what the user typed over
     /// what was guessed).
     pub(crate) fn before(unix_ms: i64, rank: u16) -> Stamp {
-        Stamp { clock: clock_at(unix_ms) | u64::from(rank), device: DeviceId::BEFORE }
+        Stamp { clock: clock_at(unix_ms) | (u64::from(rank) * STEP), device: DeviceId::BEFORE }
+    }
+
+    /// The stamp of what is left of the value given at this one, when something else took some of it away (a note
+    /// its text quoted). That is no change of a user's: whatever one gave since, anywhere, is later, and whoever
+    /// deleted the object having seen that value does not miss this one. Every device gives it the same.
+    pub(crate) fn follow(self) -> Stamp {
+        Stamp { clock: self.clock | FOLLOWS, ..self }
+    }
+
+    /// The stamp of the value it follows from; that of any other value is its own.
+    pub(crate) fn origin(self) -> Stamp {
+        Stamp { clock: self.clock & !FOLLOWS, ..self }
+    }
+
+    /// Whether two devices may give it to different values: those they had before they were linked, or what is left
+    /// of one, which two versions of Khairan may not say the same way.
+    pub(crate) fn is_shared(self) -> bool {
+        self.device == DeviceId::BEFORE || self.clock & FOLLOWS != 0
     }
 
     /// Whether it was given at `unix_ms` or later.
@@ -133,7 +156,7 @@ fn clock_at(unix_ms: i64) -> u64 {
 /// The clock of a new stamp: `now_ms`, or just after `last`, the greatest clock given or seen so far,
 /// when the computer's clock is behind it.
 pub(crate) fn next_clock(last: u64, now_ms: i64) -> u64 {
-    clock_at(now_ms).max(last.saturating_add(1)).min(CLOCK_END - 1)
+    clock_at(now_ms).max((last | FOLLOWS).saturating_add(1)).min(CLOCK_END - STEP)
 }
 
 /// The texts one was written from, at one path: for each device, its latest clock. A device's later text
@@ -151,7 +174,7 @@ impl Seen {
     }
 
     pub(crate) fn covers(&self, s: Stamp) -> bool {
-        self.0.get(&s.device).is_some_and(|&clock| clock >= s.clock)
+        self.0.get(&s.device).is_some_and(|&clock| clock >= s.origin().clock)
     }
 
     pub(crate) fn add(&mut self, s: Stamp) {
@@ -197,7 +220,7 @@ pub(crate) enum SeenValue {
 impl SeenValue {
     fn covers(&self, s: Stamp) -> bool {
         match self {
-            SeenValue::Value(at) => s <= *at,
+            SeenValue::Value(at) => s.origin() <= *at,
             SeenValue::Text(seen) => seen.covers(s),
         }
     }
@@ -289,6 +312,11 @@ mod tests {
         Stamp { clock, device: DeviceId(device) }
     }
 
+    /// The stamp of the change number `n` of all.
+    fn change(n: u64, device: u32) -> Stamp {
+        stamp(n * STEP, device)
+    }
+
     #[test]
     fn the_text_of_stamps_sorts_as_the_stamps() {
         let mut stamps = [stamp(9, 1), stamp(10, 0xffff_ffff), stamp(10, 2), stamp(1 << 40, 0), stamp(CLOCK_END - 1, 7)];
@@ -328,43 +356,66 @@ mod tests {
         // Twice in the same millisecond, then with the computer's clock set back.
         let first = next_clock(0, now);
         let second = next_clock(first, now);
-        assert_eq!(second, first + 1);
-        assert_eq!(next_clock(second, now - 60_000), second + 1);
+        assert_eq!(second, first + STEP);
+        assert_eq!(next_clock(second, now - 60_000), second + STEP);
         // A device years ahead: what is written after seeing it still comes after.
         let ahead = clock_at(now + 100 * 365 * 86_400_000);
-        assert_eq!(next_clock(ahead, now), ahead + 1);
-        assert_eq!(next_clock(0, -5), 1);
+        assert_eq!(next_clock(ahead, now), ahead + STEP);
+        assert_eq!(next_clock(0, -5), STEP);
         assert!(next_clock(u64::MAX, i64::MAX) < CLOCK_END);
     }
 
     #[test]
+    fn what_is_left_of_a_value_comes_just_after_it() {
+        let given = Stamp { clock: next_clock(0, 1_766_500_000_000), device: DeviceId(7) };
+        let left = given.follow();
+        assert!(given < left && left.clock < next_clock(given.clock, 0));
+        assert_eq!((left.follow(), left.origin(), given.origin()), (left, given, given));
+        // No change of any device has that clock, whatever it saw before.
+        assert_eq!(next_clock(left.clock, 0), next_clock(given.clock, 0));
+        // The start of its digest announces it, as what was there before the devices were linked.
+        assert!(left.is_shared() && Stamp::before(1_766_500_000_000, 1).is_shared() && !given.is_shared());
+        // What matters more was not guessed at the same instant, whatever is left of that.
+        assert!(Stamp::before(5, 0).follow() < Stamp::before(5, 1));
+
+        // Whoever had seen the value does not miss what is left of it.
+        for seen in [SeenValue::Value(given), SeenValue::Text(Seen::of([given]))] {
+            assert!(seen.covers(left) && seen.covers(given));
+            assert!(!seen.covers(Stamp { clock: given.clock + STEP, ..given }.follow()));
+        }
+        // Two devices may write in the same instant: one did not see the other's.
+        let other = Stamp { device: DeviceId(8), ..given };
+        assert!(!SeenValue::Value(given).covers(other) && !SeenValue::Value(given).covers(other.follow()));
+    }
+
+    #[test]
     fn a_later_change_of_a_device_stands_for_its_earlier_ones_only() {
-        let mut seen = Seen::of([stamp(10, 1), stamp(5, 1), stamp(3, 2)]);
-        assert!(seen.covers(stamp(10, 1)) && seen.covers(stamp(7, 1)));
-        assert!(!seen.covers(stamp(11, 1)));
-        assert!(!seen.covers(stamp(4, 2)) && !seen.covers(stamp(1, 3)));
-        assert!(seen.join(&Seen::of([stamp(4, 2), stamp(1, 1)])));
-        assert!(!seen.join(&Seen::of([stamp(4, 2), stamp(1, 1)])));
-        assert_eq!(seen, Seen::of([stamp(10, 1), stamp(4, 2)]));
-        assert_eq!(seen.latest_clock(), 10);
+        let mut seen = Seen::of([change(10, 1), change(5, 1), change(3, 2)]);
+        assert!(seen.covers(change(10, 1)) && seen.covers(change(7, 1)));
+        assert!(!seen.covers(change(11, 1)));
+        assert!(!seen.covers(change(4, 2)) && !seen.covers(change(1, 3)));
+        assert!(seen.join(&Seen::of([change(4, 2), change(1, 1)])));
+        assert!(!seen.join(&Seen::of([change(4, 2), change(1, 1)])));
+        assert_eq!(seen, Seen::of([change(10, 1), change(4, 2)]));
+        assert_eq!(seen.latest_clock(), change(10, 1).clock);
     }
 
     #[test]
     fn what_was_seen_at_a_path_says_nothing_of_another_one() {
         let of = |values: &[(&str, SeenValue)]| values.iter().map(|(path, v)| ((*path).to_string(), v.clone())).collect::<SeenValues>();
         let text = |stamps: &[Stamp]| SeenValue::Text(Seen::of(stamps.iter().copied()));
-        let mut seen = of(&[("secret", SeenValue::Value(stamp(11, 2))), ("body", text(&[stamp(5, 1)]))]);
-        assert!(seen.covers("secret", stamp(11, 2)) && seen.covers("secret", stamp(9, 3)));
-        assert!(!seen.covers("body", stamp(10, 2)) && !seen.covers("title", stamp(1, 1)));
+        let mut seen = of(&[("secret", SeenValue::Value(change(11, 2))), ("body", text(&[change(5, 1)]))]);
+        assert!(seen.covers("secret", change(11, 2)) && seen.covers("secret", change(9, 3)));
+        assert!(!seen.covers("body", change(10, 2)) && !seen.covers("title", change(1, 1)));
         // An earlier text it was not written from was not seen either.
-        assert!(!seen.covers("body", stamp(3, 2)));
-        assert_eq!(seen.latest_clock(), 11);
+        assert!(!seen.covers("body", change(3, 2)));
+        assert_eq!(seen.latest_clock(), change(11, 2).clock);
 
         let more =
-            of(&[("secret", SeenValue::Value(stamp(4, 1))), ("body", text(&[stamp(10, 2)])), ("title", SeenValue::Value(stamp(1, 1)))]);
+            of(&[("secret", SeenValue::Value(change(4, 1))), ("body", text(&[change(10, 2)])), ("title", SeenValue::Value(change(1, 1)))]);
         assert!(seen.join(&more) && !seen.join(&more));
-        assert!(seen.covers("body", stamp(10, 2)) && seen.covers("body", stamp(5, 1)) && seen.covers("title", stamp(1, 1)));
-        assert!(!seen.covers("secret", stamp(12, 1)));
+        assert!(seen.covers("body", change(10, 2)) && seen.covers("body", change(5, 1)) && seen.covers("title", change(1, 1)));
+        assert!(!seen.covers("secret", change(12, 1)));
 
         let json = serde_json::to_string(&seen).unwrap();
         assert_eq!(serde_json::from_str::<SeenValues>(&json).unwrap(), seen);
@@ -373,11 +424,11 @@ mod tests {
 
     #[test]
     fn a_value_a_version_makes_a_text_of_is_joined_the_same_both_ways() {
-        let (value, text) = (SeenValue::Value(stamp(9, 1)), SeenValue::Text(Seen::of([stamp(4, 2)])));
+        let (value, text) = (SeenValue::Value(change(9, 1)), SeenValue::Text(Seen::of([change(4, 2)])));
         let (mut a, mut b) = (value.clone(), text.clone());
         assert!(a.join(&text) && b.join(&value));
         assert_eq!(a, b);
-        assert!(a.covers(stamp(9, 1)) && a.covers(stamp(4, 2)) && !a.covers(stamp(5, 2)));
+        assert!(a.covers(change(9, 1)) && a.covers(change(4, 2)) && !a.covers(change(5, 2)));
         assert!(!a.join(&value));
     }
 

@@ -70,6 +70,8 @@ pub(super) struct Counters {
     pub seq: u64,
     /// The greatest clock given or seen.
     clock: u64,
+    /// See [`Counters::took_back`].
+    taken_back: u64,
     /// Something was given here since this was read, or is told again: no other device says it.
     pub gave: bool,
     now_ms: i64,
@@ -90,9 +92,10 @@ impl Counters {
             held: bool,
             seq: u64,
             clock: u64,
+            taken_back: u64,
         }
         let row = t
-            .prepare_cached("SELECT device, writer, former, since, told_at, epoch, mode, held, seq, clock FROM sync_state")?
+            .prepare_cached("SELECT device, writer, former, since, told_at, epoch, mode, held, seq, clock, taken_back FROM sync_state")?
             .query_row([], |r| {
                 Ok(Row {
                     device: r.get(0)?,
@@ -105,10 +108,13 @@ impl Counters {
                     held: r.get(7)?,
                     seq: count(r.get(8)?),
                     clock: count(r.get(9)?),
+                    taken_back: count(r.get(10)?),
                 })
             })
             .optional()?;
-        let Some(Row { device, writer, former, since, told_at, epoch, mode, held, seq, clock }) = row else { return Ok(None) };
+        let Some(Row { device, writer, former, since, told_at, epoch, mode, held, seq, clock, taken_back }) = row else {
+            return Ok(None);
+        };
         let id = |s: &str| DeviceId::parse(s).context("état de la synchronisation illisible");
         Ok(Some(Counters {
             device: id(&device)?,
@@ -121,6 +127,7 @@ impl Counters {
             held,
             seq,
             clock,
+            taken_back,
             gave: false,
             now_ms: jiff::Timestamp::now().as_millisecond(),
             before: (seq, clock),
@@ -194,10 +201,17 @@ impl Counters {
         self.clock = self.clock.max(clock);
     }
 
+    /// Something was taken out of an object: what this device wrote in the online space until now says too much.
+    pub(super) fn took_back(&mut self) {
+        self.seq += 1;
+        self.taken_back = self.seq;
+    }
+
     /// Writes back what was given and seen.
     pub(super) fn save(&mut self, t: &Connection) -> Result<()> {
         if self.before != (self.seq, self.clock) {
-            t.prepare_cached("UPDATE sync_state SET seq=?1, clock=?2")?.execute([integer(self.seq), integer(self.clock)])?;
+            t.prepare_cached("UPDATE sync_state SET seq=?1, clock=?2, taken_back=?3")?
+                .execute([self.seq, self.clock, self.taken_back].map(integer))?;
             self.before = (self.seq, self.clock);
         }
         Ok(())

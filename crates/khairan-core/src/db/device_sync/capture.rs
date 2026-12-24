@@ -128,14 +128,25 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
     if now.locked {
         known.state.keep_back(kind, |s| counters.is_untold(s));
     }
+    let read = now.reading();
+    let took_back = known.state.says_too_much(kind, &read);
+    let left = known.state.follow(kind, &read);
+    if took_back || left {
+        counters.took_back();
+    }
     let (mut stamp, over) = (None, known.state.latest_clock());
     let was: HashMap<String, Stamp> = match since {
         Since::With(_) => known.state.f.iter().map(|(path, f)| (path.clone(), f.s)).collect(),
         Since::Written(_) | Since::Before | Since::Always => HashMap::new(),
     };
-    let news = known.state.notice(kind, &now.reading(), |path| match since {
+    let news = known.state.notice(kind, &read, |path| match since {
         // As old as that is. Later, it would undo what was given there since, or bring back a meeting deleted since.
-        Since::With(at) if !kind.is_text(path) => was.get(path).map_or(at, |s| end_of(*s, counters, Some(at))),
+        Since::With(at) if !kind.is_text(path) => match was.get(path) {
+            // What is there instead depends on what was, which may not be the same on every device.
+            Some(s) if now.values.contains_key(path) => s.follow(),
+            Some(s) => end_of(*s, counters, Some(at)),
+            None => at.follow(),
+        },
         Since::With(_) => *stamp.get_or_insert_with(|| counters.stamp()),
         Since::Written(at) => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
         Since::Before => now.before(path),
@@ -143,7 +154,7 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
     });
     known.arrived(id.to_string());
     known.remember(now);
-    news
+    news | left | std::mem::take(&mut known.state.r)
 }
 
 /// The object `known`, whose row is `id`, as the user of this device left it: `None` when it is not there any

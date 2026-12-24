@@ -36,14 +36,13 @@ fn only(db: &Db, id: &str, prefix: &str) -> String {
     path.clone()
 }
 
-/// How many changes `write` gives to tell.
-fn news(db: &Db, write: impl FnOnce(&Db)) -> u64 {
-    let last = || texts(db, "SELECT seq FROM sync_state")[0].parse::<u64>().unwrap();
+/// How many things `write` gives to tell again.
+fn news(db: &Db, write: impl FnOnce(&Db)) -> i64 {
     capture(db);
-    let before = last();
+    let before = &texts(db, "SELECT seq FROM sync_state")[0];
     write(db);
     capture(db);
-    last() - before
+    texts(db, &format!("SELECT count(*) FROM sync_objects WHERE seq > {before}"))[0].parse().unwrap()
 }
 
 /// Everything the device keeps for the others, as text.

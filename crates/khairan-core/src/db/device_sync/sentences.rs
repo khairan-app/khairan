@@ -85,11 +85,16 @@ pub(crate) fn about_to_purge(t: &Connection, filter: &str, params: impl rusqlite
     let Some(mut counters) = Counters::load(t)? else { return Ok(()) };
     let concerned = "kind = 'meeting' AND here = 1 AND state <> '{}' \
                      AND local_id IN (SELECT s.meeting_id FROM segments s JOIN meetings ON meetings.id = s.meeting_id WHERE ";
-    for mut known in objects::select(t, &format!("{concerned}{filter})"), params)? {
+    let concerned = objects::select(t, &format!("{concerned}{filter})"), params)?;
+    if !concerned.is_empty() {
+        // Nor do the files this computer has in the online space keep them.
+        counters.took_back();
+    }
+    for mut known in concerned {
         known.state.leave_transcript(known.kind);
         known.save(t, &mut counters, false)?;
     }
-    Ok(())
+    counters.save(t)
 }
 
 /// What the user changed in the sentences, by number, with the sentence it was made on.

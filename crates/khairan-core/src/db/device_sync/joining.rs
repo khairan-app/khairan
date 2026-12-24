@@ -14,7 +14,7 @@ use super::apply::Values;
 use super::objects::Known;
 use super::projects::KEEP_DAYS;
 use super::{folders, projects};
-use crate::device_sync::stamp::{DeviceId, Seen, Stamp};
+use crate::device_sync::stamp::{DeviceId, STEP, Seen, Stamp};
 use crate::device_sync::state::{Kind, SECRET, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::Object;
@@ -38,7 +38,7 @@ pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Va
         if is_undated(known.kind, path) {
             f.s.clock = 0;
         } else if same_instant {
-            f.s.clock = f.s.clock.saturating_sub(1);
+            f.s.clock = f.s.clock.saturating_sub(STEP);
         }
         if f.b.is_some() {
             f.b = Some(Seen::of([f.s]));

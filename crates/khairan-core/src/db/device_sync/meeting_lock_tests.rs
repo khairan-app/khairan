@@ -619,21 +619,23 @@ fn of_meetings(d: &Device) -> Vec<(String, serde_json::Value)> {
     d.all().into_iter().filter(|(path, _)| path.starts_with("meeting ")).collect()
 }
 
+type Delete = fn(&Db, &str);
+const DELETES: [(&str, Delete); 2] = [("deleted", erase_meeting), ("thrown away", |d, id| ignore(d.trash_meeting(id).unwrap()))];
+
 #[test]
 fn what_a_withdrawal_takes_from_another_meeting_does_not_bring_it_back() {
-    let deletes: [(&str, fn(&Db, &str)); 2] = [("deleted", erase_meeting), ("thrown away", |d, id| ignore(d.trash_meeting(id).unwrap()))];
     let mut wrong = Vec::new();
     for (what, withdraw) in WITHDRAWS {
-        for (how, delete) in deletes {
+        for (how, delete) in DELETES {
             for heard_at_once in [true, false] {
                 let (a, b, p, meetings, read) = quoting_a_note();
                 let there = b.meeting_of(&a, &meetings[0]);
                 withdraw(&a, p, &meetings, read);
                 // The other computer may hear of it first, and be heard only afterwards.
                 if heard_at_once {
-                    capture(&a)
+                    capture(&a);
                 } else {
-                    b.read(&a)
+                    b.read(&a);
                 }
                 later();
                 delete(&a, &meetings[0]);
@@ -659,9 +661,9 @@ fn what_a_withdrawal_takes_from_another_meeting_undoes_nothing_written_there_sin
             let there = b.meeting_of(&a, &meetings[0]);
             withdraw(&a, p, &meetings, read);
             if heard_at_once {
-                capture(&a)
+                capture(&a);
             } else {
-                b.read(&a)
+                b.read(&a);
             }
             later();
             ignore(a.edit_report(&meetings[0], "# Relu").unwrap());
@@ -681,10 +683,98 @@ fn what_a_withdrawal_takes_from_another_meeting_undoes_nothing_written_there_sin
     assert_eq!(wrong, Vec::<String>::new());
 }
 
-/// The user listens to the meeting `id` again.
-fn listen_again(db: &Db, id: &str) {
-    db.reopen_meeting(id).unwrap();
-    assert_eq!(db.get_meeting(id).unwrap().unwrap().status, "live");
+/// The summary of the meeting `id`, as it is told.
+fn told_summary(d: &Device, id: &str) -> serde_json::Value {
+    d.all().remove(&format!("meeting {} summary", d.name(id))).unwrap_or_default()
+}
+
+#[test]
+fn the_later_of_two_summaries_stays_when_a_note_they_quote_is_withdrawn() {
+    let mut wrong = Vec::new();
+    for (what, withdraw) in &WITHDRAWS[3..] {
+        for (rewritten_on_its_side, heard_first) in [(true, true), (true, false), (false, true), (false, false)] {
+            let (a, b, p, meetings, read) = quoting_a_note();
+            let there = b.meeting_of(&a, &meetings[0]);
+            // Written again on one of them, before the other hears of it.
+            later();
+            let rewritten = format!("# Relu\n\nLe point relu.\n\n## {}\n\nVu dans une note.\n", crate::correlate::SECTION);
+            let (d, id) = if rewritten_on_its_side { (&a, &meetings[0]) } else { (&b, &there) };
+            ignore(d.edit_report(id, &rewritten).unwrap());
+            capture(d);
+            later();
+            withdraw(&a, p, &meetings, read);
+            if heard_first {
+                b.read(&a);
+            }
+            a.read(&b);
+            sync(&a, &b);
+            let told = [told_summary(&a, &meetings[0]), told_summary(&b, &there)];
+            let is_right =
+                |told: &serde_json::Value| told["markdown"].as_str().is_some_and(|text| text.trim_end() == "# Relu\n\nLe point relu.");
+            if !told.iter().all(is_right) || told[0] != told[1] || of_meetings(&a) != of_meetings(&b) {
+                wrong.push(format!("{what}, rewritten on its side: {rewritten_on_its_side}, heard first: {heard_first}: {told:#?}"));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// Two devices that have a meeting whose summary quotes a note. The meeting on each, and the note on the first.
+fn quoted() -> (Device, Device, String, String, i64) {
+    let (a, b) = pair();
+    let id = meeting(&a, "Hublot", &["On garde deux écrans."]);
+    summarize(&a, &id, "# Point\n\nLe point.\n", &[], &[]);
+    let read = quote_a_note(&a, &id);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    (a, b, id, there, read)
+}
+
+#[test]
+fn a_meeting_that_went_before_it_was_heard_that_its_summary_quotes_a_note_withdrawn_does_not_come_back() {
+    let mut wrong = Vec::new();
+    for (what, withdraw) in &WITHDRAWS[3..] {
+        for (how, delete) in DELETES {
+            let (a, b, id, there, read) = quoted();
+            withdraw(&a, 0, &[id.clone(), String::new()], read);
+            capture(&a);
+            later();
+            delete(&b, &there);
+            sync(&a, &b);
+            let left = [(&a, &id), (&b, &there)].map(|(d, id)| d.get_meeting(id).unwrap().is_some());
+            if left != [false, false] || of_meetings(&a) != of_meetings(&b) {
+                wrong.push(format!("{what}, {how}: {left:?}"));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn what_a_note_withdrawn_takes_from_a_confidential_meeting_was_not_typed_under_its_lock() {
+    let mut wrong = Vec::new();
+    for (what, withdraw) in &WITHDRAWS[3..] {
+        for opened_where_withdrawn in [true, false] {
+            let (a, b, id, there, read) = quoted();
+            a.set_confidential(&id, true).unwrap();
+            sync(&a, &b);
+            withdraw(&a, 0, &[id.clone(), String::new()], read);
+            sync(&a, &b);
+            later();
+            let (d, here) = if opened_where_withdrawn { (&a, &id) } else { (&b, &there) };
+            d.set_confidential(here, false).unwrap();
+            sync(&a, &b);
+            let locked = [is_confidential(&a, &id), is_confidential(&b, &there)];
+            let told = [told_summary(&a, &id), told_summary(&b, &there)];
+            if locked != [false, false]
+                || told[0] != told[1]
+                || told[0]["markdown"].as_str().map(str::trim_end) != Some("# Point\n\nLe point.")
+            {
+                wrong.push(format!("{what}, opened there: {opened_where_withdrawn}, locked: {locked:?}, {told:?}"));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
 }
 
 fn stop(db: &Db, id: &str) {

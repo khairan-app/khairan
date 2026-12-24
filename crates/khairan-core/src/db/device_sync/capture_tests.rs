@@ -4,7 +4,7 @@ use super::testing::*;
 use crate::db::Db;
 use crate::db::memo_files::NewMemoFile;
 use crate::db::memos::MemoChange;
-use crate::device_sync::stamp::{DeviceId, Stamp};
+use crate::device_sync::stamp::{DeviceId, STEP, Stamp};
 use crate::device_sync::state::Kind;
 use crate::model::ProjectSettings;
 use serde_json::{Value, json};
@@ -80,7 +80,7 @@ fn what_is_read_later_was_given_when_it_was_written() {
     write(&db, n, "Trois lignes");
     run(&db, "UPDATE sync_dirty SET at=1000", &[]);
     capture(&db);
-    assert_eq!(note_state(&db, n).state.f["body"].s, Stamp { clock: before.clock + 1, ..before });
+    assert_eq!(note_state(&db, n).state.f["body"].s, Stamp { clock: before.clock + STEP, ..before });
     // Nor after now.
     write(&db, n, "Quatre lignes");
     run(&db, "UPDATE sync_dirty SET at=at + 86400000", &[]);

@@ -1,7 +1,7 @@
 //! What devices send each other about their objects, whatever carries it (a direct connection, the
 //! files of an online space): `docs/contracts.md` §10.
 
-use super::stamp::{DeviceId, Seen, SeenValues, Stamp};
+use super::stamp::{Seen, SeenValues, Stamp};
 use super::state::{Kind, ObjectState, Tombstone};
 use super::value::Digest;
 use serde::de::Error as _;
@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 /// What announces a value: its stamp, and the start of its digest when the stamp alone does not name
-/// one value (two devices may have given different ones before they were linked).
+/// one value ([`Stamp::is_shared`]).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Mark {
     // The order of the fields is the order of the marks.
@@ -25,14 +25,14 @@ const MARK_DIGITS: usize = 8;
 impl Mark {
     pub(crate) fn of(s: Stamp, h: &Digest) -> Mark {
         let start = || if h.is_none() { "0".repeat(MARK_DIGITS) } else { h.to_string().chars().take(MARK_DIGITS).collect() };
-        Mark { s, h: (s.device == DeviceId::BEFORE).then(start) }
+        Mark { s, h: s.is_shared().then(start) }
     }
 
     fn parse(text: &str) -> Option<Mark> {
         let (stamp, digest) = text.split_at_checked(24)?;
         let s = Stamp::parse(stamp)?;
         let digits = digest.len() == MARK_DIGITS && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        match s.device == DeviceId::BEFORE {
+        match s.is_shared() {
             true => digits.then(|| Mark { s, h: Some(digest.to_string()) }),
             false => digest.is_empty().then_some(Mark { s, h: None }),
         }
@@ -108,10 +108,7 @@ pub(crate) struct Object {
 impl Object {
     /// What announces it.
     pub(crate) fn header(&self) -> Header {
-        let mark = |f: &FieldValue| {
-            let is_told_apart = f.s.device == DeviceId::BEFORE;
-            Mark::of(f.s, &if is_told_apart { Digest::of(&f.v) } else { Digest::none() })
-        };
+        let mark = |f: &FieldValue| Mark::of(f.s, &if f.s.is_shared() { Digest::of(&f.v) } else { Digest::none() });
         Header { k: self.k, u: self.u.clone(), d: self.d.clone(), f: self.f.iter().map(|(path, f)| (path.clone(), mark(f))).collect() }
     }
 }
@@ -173,26 +170,32 @@ impl ObjectState {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stamp::DeviceId;
     use super::*;
     use serde_json::json;
 
     #[test]
-    fn a_mark_holds_a_digest_only_for_what_was_there_before() {
+    fn a_mark_holds_a_digest_only_for_what_two_devices_may_say_differently() {
         let h = Digest::of(&json!("Budget"));
-        let later = Mark::of(Stamp { clock: 5, device: DeviceId::of_key(b"a key") }, &h);
+        let given = Stamp { clock: 6, device: DeviceId::of_key(b"a key") };
+        let later = Mark::of(given, &h);
         assert_eq!(later.h, None);
-        let before = Mark::of(Stamp { clock: 5, device: DeviceId::BEFORE }, &h);
-        assert!(before.to_string().ends_with(&h.to_string()[..8]));
-        assert_eq!(Mark::of(Stamp { clock: 5, device: DeviceId::BEFORE }, &Digest::none()).to_string(), format!("{:016x}{:016x}", 5, 0));
-        for m in [later, before] {
+        let before = Mark::of(Stamp { clock: 6, device: DeviceId::BEFORE }, &h);
+        let left = Mark::of(given.follow(), &h);
+        for m in [&before, &left] {
+            assert!(m.to_string().ends_with(&h.to_string()[..8]));
+        }
+        assert_eq!(Mark::of(Stamp { clock: 6, device: DeviceId::BEFORE }, &Digest::none()).to_string(), format!("{:016x}{:016x}", 6, 0));
+        for m in [later, before, left] {
             assert_eq!(serde_json::from_value::<Mark>(json!(m.to_string())).unwrap(), m);
         }
         for bad in [
             "",
-            "000000000000000500000000",
-            "0000000000000005000000001234567",
-            "0000000000000005000000ab12345678",
-            "00000000000000050000000012345xyz",
+            "000000000000000600000000",
+            "0000000000000006000000001234567",
+            "0000000000000006000000ab12345678",
+            "00000000000000060000000012345xyz",
+            "0000000000000007000000ab",
         ] {
             assert!(serde_json::from_value::<Mark>(json!(bad)).is_err(), "{bad}");
         }
@@ -202,7 +205,7 @@ mod tests {
     fn an_object_of_a_later_version_is_read_as_unknown() {
         let page: Page = serde_json::from_value(json!({
             "epoch": "e", "next": 3, "left": 0,
-            "objects": [{"k": "habit", "u": "x", "f": {}}, {"k": "note", "u": "y", "f": {"title": "0000000000000005000000ab"}, "later": 1}],
+            "objects": [{"k": "habit", "u": "x", "f": {}}, {"k": "note", "u": "y", "f": {"title": "0000000000000006000000ab"}, "later": 1}],
         }))
         .unwrap();
         assert_eq!(page.objects[0].k, Kind::Unknown);
@@ -214,20 +217,21 @@ mod tests {
     /// In the online space, a device gives its objects whole: they are announced as over the direct way.
     #[test]
     fn an_object_is_announced_by_its_marks() {
-        let (before, later) = (Stamp { clock: 5, device: DeviceId::BEFORE }, Stamp { clock: 7, device: DeviceId::of_key(b"a key") });
+        let (before, later) = (Stamp { clock: 6, device: DeviceId::BEFORE }, Stamp { clock: 8, device: DeviceId::of_key(b"a key") });
         let mut state = ObjectState::default();
         let mut object = Object { k: Kind::Note, u: "u".into(), all: true, d: None, f: BTreeMap::new() };
-        for (path, v, s) in [("title", json!("Cygne"), before), ("pinned", Value::Null, before), ("body", json!("Budget"), later)] {
+        let values = [("title", json!("Cygne"), before), ("pinned", Value::Null, before), ("body", json!("Budget"), later)];
+        for (path, v, s) in values.into_iter().chain([("source", json!("Hublot"), later.follow())]) {
             state.set_here(Kind::Note, [(path.to_string(), Digest::of(&v))], s, false);
             object.f.insert(path.to_string(), FieldValue::new(s, v));
         }
         assert_eq!(object.header(), state.header(Kind::Note, "u", |_| true));
-        assert_eq!(object.header().f.len(), 3);
+        assert_eq!(object.header().f.len(), 4);
     }
 
     #[test]
     fn a_removed_value_is_null() {
-        let v = FieldValue::new(Stamp { clock: 1, device: DeviceId::BEFORE }, Value::Null);
+        let v = FieldValue::new(Stamp { clock: 2, device: DeviceId::BEFORE }, Value::Null);
         assert_eq!(serde_json::from_str::<FieldValue>(&serde_json::to_string(&v).unwrap()).unwrap(), v);
     }
 }

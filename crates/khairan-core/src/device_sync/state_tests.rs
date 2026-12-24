@@ -1,4 +1,5 @@
 use super::super::memory::Dice;
+use super::super::stamp::STEP;
 use super::super::wire::FieldValue;
 use super::*;
 use serde_json::json;
@@ -8,8 +9,9 @@ fn device(n: u64) -> DeviceId {
     if n == 0 { DeviceId::BEFORE } else { DeviceId::parse(&format!("{n:08x}")).unwrap() }
 }
 
-fn at(clock: u64, dev: u64) -> Stamp {
-    Stamp { clock, device: device(dev) }
+/// The stamp of the change number `n` of all.
+fn at(n: u64, dev: u64) -> Stamp {
+    Stamp { clock: n * STEP, device: device(dev) }
 }
 
 fn value(s: Stamp, v: Value) -> FieldValue {
@@ -161,10 +163,10 @@ fn the_later_value_stays_and_equal_stamps_are_told_apart_by_the_value() {
     let mut s = absorbing(&[&object(None, [("title", value(at(5, 1), json!("Cygne")))])]);
     assert_eq!(s.absorb(&object(None, [("title", value(at(4, 2), json!("Hublot")))])), Absorbed::default());
     let done = s.absorb(&object(None, [("title", value(at(5, 2), json!("Hublot")))]));
-    assert_eq!(done, Absorbed { taken: vec!["title".into()], lost: vec![], changed: true });
+    assert_eq!(done, Absorbed { taken: vec!["title".into()], changed: true, ..Default::default() });
     // The same value given again by another device: announced, but nothing to write.
     let done = s.absorb(&object(None, [("title", value(at(6, 1), json!("Hublot")))]));
-    assert_eq!(done, Absorbed { taken: vec![], lost: vec![], changed: true });
+    assert_eq!(done, Absorbed { changed: true, ..Default::default() });
 
     let place = |v: &str| object(None, [("place", value(at(3, 0), json!(v)))]);
     let (mut a, mut b) = (absorbing(&[&place("a")]), absorbing(&[&place("b")]));
@@ -669,7 +671,7 @@ fn what_waits_for_the_end_of_a_meeting_is_neither_asked_for_again_nor_lost() {
     mine.put_off(&arrived, true);
     assert!(!mine.a, "nothing more came while the user is to be asked");
     assert!(!mine.is_blank() && mine.is_pending());
-    assert_eq!((mine.q.len(), mine.latest_clock()), (1, 9));
+    assert_eq!((mine.q.len(), mine.latest_clock()), (1, at(9, 2).clock));
     assert_eq!(mine.wants(&header), None);
     assert!(!mine.lacks_deletion(&header));
     // A later value is another matter.

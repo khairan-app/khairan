@@ -1,3 +1,4 @@
+use super::meeting_testing::{line, meeting};
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memo_files::NewMemoFile;
@@ -90,6 +91,55 @@ fn what_is_only_derived_or_the_same_marks_nothing() {
         Vec::<String>::new()
     );
     assert!(p > 0);
+}
+
+#[test]
+fn what_a_line_cites_marks_its_meeting_once_it_is_not_confidential_any_more() {
+    let db = synced(1);
+    let p = db.insert_project("Cygne").unwrap();
+    let (n, other) = (note(&db, "Budget", ""), note(&db, "Courses", ""));
+    let of_the_project = note_in(&db, "Devis", "", Some(p), None);
+    let cited = meeting(&db, "Budget", &["Trois écrans."]);
+    let ids = [format!("note/{n}"), format!("note/{of_the_project}"), format!("meeting/{cited}"), format!("project/{p}")];
+    let [by_note, by_note_of_the_project, by_meeting, by_project] = ids.map(|target| {
+        let id = meeting(&db, &format!("Cite {target}"), &["On livre mardi."]);
+        line(&db, &id, &format!("Voir [ici](steno:{target})"));
+        format!("meeting {id}")
+    });
+    // The meetings that `write` marks, but the one that is cited.
+    let marked = |write: &dyn Fn(&Db)| -> Vec<String> {
+        let all = marks(&db, write);
+        all.into_iter().filter(|m| m.starts_with("meeting") && *m != format!("meeting {cited}")).collect()
+    };
+    let in_order = |mut all: Vec<&String>| {
+        all.sort();
+        all.into_iter().cloned().collect::<Vec<_>>()
+    };
+
+    lock(&db, n, true);
+    lock(&db, other, true);
+    assert_eq!(marked(&|db| lock(db, n, false)), [by_note.clone()]);
+    // Nobody cites that one, and what was not confidential says nothing new.
+    assert_eq!(marked(&|db| lock(db, other, false)), Vec::<String>::new());
+    assert_eq!(marked(&|db| ignore(db.set_memo_tags(n, &["à relire".into()]).unwrap())), Vec::<String>::new());
+
+    db.set_confidential(&cited, true).unwrap();
+    assert_eq!(marked(&|db| ignore(db.set_confidential(&cited, false).unwrap())), [by_meeting.clone()]);
+
+    // The notes of a project are as confidential as it is.
+    lock_project(&db, p, true);
+    let of_it = in_order(vec![&by_note_of_the_project, &by_project]);
+    let marked_by_it = marked(&|db| lock_project(db, p, false));
+    assert!(of_it.iter().all(|m| marked_by_it.contains(m)), "{marked_by_it:?}");
+    lock_project(&db, p, true);
+    let away = MemoChange { project_id: Some(None), ..Default::default() };
+    assert_eq!(marked(&|db| ignore(db.update_memo(of_the_project, &away).unwrap())), [by_note_of_the_project.clone()]);
+
+    // Gone, it is not confidential any more.
+    lock(&db, n, true);
+    assert_eq!(marked(&|db| erase(db, n)), [by_note]);
+    db.set_confidential(&cited, true).unwrap();
+    assert_eq!(marked(&|db| run(db, "DELETE FROM meetings WHERE id=?1", &[&cited])), [by_meeting]);
 }
 
 #[test]

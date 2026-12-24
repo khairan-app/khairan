@@ -1,11 +1,12 @@
 use super::*;
 use crate::db::device_sync::files_tests::{PNG, attach, stored};
 use crate::db::device_sync::group::Described;
+use crate::db::device_sync::meeting_testing::{END, correct, hide, line, listen_again, meeting, sentence, summarize};
 use crate::db::device_sync::objects::Mode;
 use crate::db::device_sync::testing::*;
 use crate::db::device_sync::{NewSync, OwnFiles};
 use crate::device_sync::exchange::{Engine, Source};
-use crate::device_sync::state::{BODY, SECRET};
+use crate::device_sync::state::{BODY, SECRET, TRANSCRIPT};
 use crate::device_sync::wire::{Place, epoch_in_names};
 
 /// All that `d` says of the numbers after `since`, `limit` objects at once.
@@ -14,6 +15,7 @@ fn batches(d: &Device, since: u64, limit: usize) -> Vec<Batch> {
     let mut all = Vec::new();
     let mut at = since;
     loop {
+        assert!(all.len() < 50, "there is always more to say");
         let batch = d.space_batch(at, limit, 1 << 20, Duration::MAX).unwrap();
         at = batch.last;
         let is_last = batch.last == batch.upto;
@@ -91,6 +93,35 @@ fn an_object_written_while_it_is_read_is_said_as_it_is_and_again_with_its_new_nu
 }
 
 #[test]
+fn a_meeting_listened_to_again_is_said_as_far_as_it_holds_and_whole_when_it_ends() {
+    let a = Device::first(1);
+    let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+    // Which of these values each says of the meeting.
+    let said = |batches: &[Batch]| -> Vec<Vec<&str>> {
+        let objects = batches.iter().flat_map(|b| &b.objects).filter(|(o, _)| o.k == Kind::Meeting);
+        objects.map(|(o, _)| ["title", "when", TRANSCRIPT].into_iter().filter(|path| o.f.contains_key(*path)).collect()).collect()
+    };
+    let whole = vec!["title", "when", TRANSCRIPT];
+    assert_eq!(said(&batches(&a, 0, 100)), [whole.clone()]);
+    let was = a.shown();
+    listen_again(&a, &id);
+    a.rename_meeting(&id, "Point du port").unwrap();
+    // All is written again meanwhile, without what is not as it is known any more.
+    let end = a.seq();
+    assert_eq!(said(&batches(&a, 0, 100)), [vec![TRANSCRIPT]]);
+    // Once: a file every minute would say the same.
+    assert_eq!((said(&batches(&a, end, 100)), a.seq()), (vec![], end));
+    // The files that said the rest are gone: it is said even if nothing changed in the end.
+    a.rename_meeting(&id, "Point").unwrap();
+    a.end_meeting(&id, END).unwrap();
+    a.set_meeting_status(&id, "done").unwrap();
+    assert_eq!(a.shown(), was);
+    let last = batches(&a, end, 100);
+    assert_eq!(said(&last), [whole]);
+    assert_eq!(said(&batches(&a, last.last().unwrap().last, 100)), Vec::<Vec<&str>>::new());
+}
+
+#[test]
 fn of_what_is_confidential_a_file_says_that_it_is_and_nothing_of_a_folder() {
     let a = Device::first(1);
     let p = project(&a, "Cygne", "Le contexte");
@@ -126,6 +157,64 @@ fn what_was_said_then_deleted_or_locked_is_said_too_much() {
     erase(&a, m);
     capture(&a);
     assert!(a.space_says_too_much(end).unwrap());
+}
+
+/// Whether what `d` had said until now says too much once `act` is done; what it says from then on does not.
+fn takes_back(d: &Device, act: &dyn Fn()) -> bool {
+    capture(d);
+    let end = d.seq();
+    act();
+    capture(d);
+    assert!(!d.space_says_too_much(d.seq()).unwrap());
+    d.space_says_too_much(end).unwrap()
+}
+
+#[test]
+fn what_was_said_then_taken_out_of_an_object_is_said_too_much() {
+    let a = Device::first(1);
+    let n = note(&a, "Budget", "Trois écrans");
+    let (file, _) = attach(&a, n, "plan.png", PNG);
+    let p = project(&a, "Cygne", "Le contexte");
+    let doc = a.add_project_file(p, "devis.md", "md", 5, "Devis", false).unwrap();
+    let id = meeting(&a, "Point", &["On livre mardi.", "Qui prévient le client ?", "Moi."]);
+    let code = line(&a, &id, "Le code de la salle est 4512");
+    summarize(&a, &id, "On livre mardi.", &["Livrer mardi"], &["Camille: Prévenir le client"]);
+
+    // Something more, or said otherwise.
+    assert!(!takes_back(&a, &|| write(&a, n, "Quatre écrans")));
+    assert!(!takes_back(&a, &|| correct(&a, &id, 1, "On livre lundi.")));
+    assert!(!takes_back(&a, &|| ignore(line(&a, &id, "Rappeler Camille"))));
+    assert!(!takes_back(&a, &|| summarize(&a, &id, "On livre lundi.", &["Livrer lundi"], &[])));
+    // Taken away, or no more to be seen.
+    assert!(takes_back(&a, &|| ignore(a.delete_segment(sentence(&a, &id, 2)).unwrap())));
+    assert!(takes_back(&a, &|| hide(&a, &id, 3)));
+    assert!(takes_back(&a, &|| a.delete_note(code).unwrap()));
+    assert!(takes_back(&a, &|| ignore(a.delete_memo_file(file).unwrap())));
+    assert!(takes_back(&a, &|| ignore(a.delete_project_file(doc).unwrap())));
+    // The retention of this computer deletes nothing on the others, which hear nothing of it.
+    assert!(takes_back(&a, &|| ignore(a.purge_transcripts_before("2027-01-01T00:00:00+01:00").unwrap())));
+}
+
+#[test]
+fn what_another_device_takes_out_of_an_object_is_said_too_much_here_too() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["On livre mardi.", "Qui prévient le client ?"]);
+    let code = line(&a, &id, "Le code de la salle est 4512");
+    sync(&a, &b);
+    let reads = |act: &dyn Fn()| {
+        act();
+        takes_back(&b, &|| b.read(&a))
+    };
+    assert!(!reads(&|| ignore(line(&a, &id, "Rappeler Camille"))));
+    assert!(!reads(&|| correct(&a, &id, 1, "On livre lundi.")));
+    assert!(reads(&|| ignore(a.delete_segment(sentence(&a, &id, 2)).unwrap())));
+    assert!(reads(&|| a.delete_note(code).unwrap()));
+    // Here and gone between two exchanges: nothing of it was ever written.
+    assert!(!reads(&|| {
+        let line = line(&a, &id, "Le code de la salle est 7788");
+        capture(&a);
+        a.delete_note(line).unwrap();
+    }));
 }
 
 #[test]
