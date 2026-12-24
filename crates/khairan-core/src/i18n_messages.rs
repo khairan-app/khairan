@@ -1353,6 +1353,11 @@ const ON_A_PHONE: &[(&str, &str, &str)] = &[
         "le son de cette réunion n'est pas sur ce téléphone",
         "this meeting's audio is not on this phone",
     ),
+    (
+        "ce type de fichier ne s'ouvre pas depuis Khairan : enregistrez-le pour l'ouvrir",
+        "Ce type de fichier ne s'ouvre pas dans Khairan : enregistrez-le sur le téléphone ou envoyez-le.",
+        "Khairan does not open this type of file: save it on the phone or send it.",
+    ),
 ];
 
 /// [`localize`] on a phone.

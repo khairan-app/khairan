@@ -107,6 +107,16 @@ class PhonePlugin: Plugin {
     }
   }
 
+  /// The copy goes once the sheet is closed.
+  @objc public func shareFile(_ invoke: Invoke) throws {
+    let path = try invoke.parseArgs(FolderArgs.self).path
+    DispatchQueue.main.async {
+      guard let screen = self.manager.viewController else { return invoke.reject("no screen") }
+      ShareSheet.show(file: URL(fileURLWithPath: path), from: screen)
+      invoke.resolve()
+    }
+  }
+
   @objc public func openUrl(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(UrlArgs.self)
     guard let url = URL(string: args.url) else { return invoke.reject("invalid address") }

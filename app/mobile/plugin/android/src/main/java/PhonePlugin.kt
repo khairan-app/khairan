@@ -10,8 +10,11 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Environment
 import android.provider.Settings
+import android.util.Log
 import android.webkit.WebView
+import androidx.activity.result.ActivityResult
 import app.tauri.PermissionState
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -20,6 +23,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.File
 
 @InvokeArg
 class AppearanceArgs {
@@ -76,6 +80,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // The photos taken from a note went through this folder (`file_paths.xml`): the note has its
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
+        Sharing.forget(activity)
     }
 
     /** The size of the system's text, 1 as the phone was sold. */
@@ -84,17 +89,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Back, where there is nothing left to leave: the app stays ready behind the home screen. */
     @Command
-    fun leaveApp(invoke: Invoke) {
-        activity.runOnUiThread {
-            activity.moveTaskToBack(true)
-            invoke.resolve()
-        }
+    fun leaveApp(invoke: Invoke) = onScreen(invoke) {
+        activity.moveTaskToBack(true)
+        invoke.resolve()
     }
 
     @Command
     fun sharePdf(invoke: Invoke) {
         val args = invoke.parseArgs(PdfArgs::class.java)
-        activity.runOnUiThread {
+        onScreen(invoke) {
             paper.print(args.title, args.html) { shown -> if (shown) invoke.resolve() else invoke.reject("no print service") }
         }
     }
@@ -106,7 +109,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun setAppearance(invoke: Invoke) {
         val mode = invoke.parseArgs(AppearanceArgs::class.java).mode
-        activity.runOnUiThread {
+        onScreen(invoke) {
             Appearance.apply(mode)
             invoke.resolve()
         }
@@ -115,12 +118,32 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun shareText(invoke: Invoke) {
         val args = invoke.parseArgs(ShareArgs::class.java)
-        start(invoke, Sharing.text(args.title, args.text))
+        // Off the screen's thread: a long text is written to a file.
+        aside(invoke) { start(invoke, Sharing.text(activity, args.title, args.text)) }
     }
 
     @Command
     fun openFile(invoke: Invoke) {
         start(invoke, Sharing.view(activity, invoke.parseArgs(PathArgs::class.java).path))
+    }
+
+    @Command
+    fun shareFile(invoke: Invoke) {
+        start(invoke, Sharing.file(activity, File(invoke.parseArgs(PathArgs::class.java).path)))
+    }
+
+    /** The system's own window asks where. */
+    @Command
+    fun saveFile(invoke: Invoke) {
+        val file = File(invoke.parseArgs(PathArgs::class.java).path)
+        onScreen(invoke) { startActivityForResult(invoke, Sharing.save(file), "afterPlaceChosen") }
+    }
+
+    @ActivityCallback
+    fun afterPlaceChosen(invoke: Invoke, result: ActivityResult) = aside(invoke) {
+        val place = result.data?.data?.takeIf { result.resultCode == Activity.RESULT_OK }
+        if (place != null) Sharing.copy(activity, File(invoke.parseArgs(PathArgs::class.java).path), place)
+        invoke.resolve(JSObject().put("saved", place != null))
     }
 
     @Command
@@ -133,14 +156,29 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         start(invoke, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
     }
 
-    private fun start(invoke: Invoke, intent: Intent) {
-        activity.runOnUiThread {
-            try {
-                activity.startActivity(intent)
-                invoke.resolve()
-            } catch (_: ActivityNotFoundException) {
-                invoke.reject("no app opens it")
-            }
+    private fun start(invoke: Invoke, intent: Intent) = onScreen(invoke) {
+        try {
+            activity.startActivity(intent)
+            invoke.resolve()
+        } catch (_: ActivityNotFoundException) {
+            invoke.reject("no app opens it")
+        }
+    }
+
+    /** On the thread of the screen, where nothing catches what is thrown: that would close the app. */
+    private fun onScreen(invoke: Invoke, act: () -> Unit) = activity.runOnUiThread { guarded(invoke, act) }
+
+    /** The same on a thread of its own, for what reads or writes. */
+    private fun aside(invoke: Invoke, act: () -> Unit) {
+        Thread { guarded(invoke, act) }.start()
+    }
+
+    private fun guarded(invoke: Invoke, act: () -> Unit) {
+        try {
+            act()
+        } catch (e: Exception) {
+            Log.w("khairan", "${invoke.command} failed", e)
+            invoke.reject(e.message ?: e.toString())
         }
     }
 
@@ -165,6 +203,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             PermissionState.DENIED -> "denied"
             else -> "unknown"
         }
-        Thread { invoke.resolve(PhoneCalendar.answer(activity, state, days)) }.start()
+        aside(invoke) { invoke.resolve(PhoneCalendar.answer(activity, state, days)) }
     }
 }

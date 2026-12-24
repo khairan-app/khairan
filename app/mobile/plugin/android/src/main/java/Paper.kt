@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.Context
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
 
@@ -21,9 +22,17 @@ class Paper(private val activity: Activity) {
         view.webViewClient = object : WebViewClient() {
             override fun onPageFinished(shown: WebView, url: String?) {
                 shown.webViewClient = WebViewClient()
-                val service = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-                val sheet = PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()
-                done(service?.print(title, shown.createPrintDocumentAdapter(title), sheet) != null)
+                done(
+                    // Thrown here, it would close the app.
+                    try {
+                        val service = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                        val sheet = PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()
+                        service?.print(title, shown.createPrintDocumentAdapter(title), sheet) != null
+                    } catch (e: Exception) {
+                        Log.w("khairan", "the print screen did not open", e)
+                        false
+                    },
+                )
             }
         }
         view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)

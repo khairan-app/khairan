@@ -44,7 +44,12 @@ export async function sharePdf(title: string, html: string): Promise<void> {
   else window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank', 'noopener');
 }
 
-export const openAttachedFile = (id: number) => (isTauri ? call<void>('open_attached_file', { id }) : Promise.resolve());
+/** Shows an attached file with the system's viewer. `false`: nothing opens it on this phone (a program, an archive, a web page…). */
+export const openAttachedFile = (id: number) => (isTauri ? call<boolean>('open_attached_file', { id }) : Promise.resolve(true));
+/** The share sheet on an attached file, whatever it is. */
+export const shareAttachedFile = (id: number) => (isTauri ? call<void>('share_attached_file', { id }) : Promise.resolve());
+/** Android: saves an attached file where the user says. `false`: they changed their mind. */
+export const saveAttachedFile = (id: number) => (isTauri ? call<boolean>('save_attached_file', { id }) : Promise.resolve(true));
 
 export const openAppSettings = () => (isTauri ? call<void>('open_app_settings') : Promise.resolve());
 

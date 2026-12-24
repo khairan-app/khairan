@@ -155,15 +155,43 @@ pub async fn leave_app<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
     app.phone().leave_app().await.map_err(|e| e.to_string().into())
 }
 
-/// Shows a file attached to a note with the system's viewer, from a private copy the core removes.
+/// Runs `what` off the async threads: a file may be long to copy.
+async fn with_core<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    what: impl FnOnce(&Core) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, CallError> {
+    let core = core(app).await?;
+    let done = tauri::async_runtime::spawn_blocking(move || what(&core)).await.map_err(|e| e.to_string())?;
+    done.map_err(|e| format!("{e:#}").into())
+}
+
+/// Shows a file attached to a note with the system's viewer, from a private copy the core removes. `false`: a program,
+/// a web page or an archive, that nothing opens from here, or a file no app of the phone reads. The user may still
+/// save it or send it.
 #[tauri::command]
-pub async fn open_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Result<(), CallError> {
-    let core = core(&app).await?;
-    let copy = tauri::async_runtime::spawn_blocking(move || core.memo_file_copy_to_open(id))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))?;
-    app.phone().open_file(&copy.to_string_lossy()).await.map_err(|e| e.to_string().into())
+pub async fn open_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Result<bool, CallError> {
+    let copy =
+        with_core(&app, move |core| if core.memo_file_opens(id)? { core.memo_file_copy_to_open(id).map(Some) } else { Ok(None) }).await?;
+    let Some(copy) = copy else { return Ok(false) };
+    match app.phone().open_file(&copy.to_string_lossy()).await {
+        Err(e) if e.no_app() => Ok(false),
+        done => done.map(|()| true).map_err(|e| e.to_string().into()),
+    }
+}
+
+/// Gives a file attached to a note to the system's share sheet, whatever it is.
+#[tauri::command]
+pub async fn share_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Result<(), CallError> {
+    let copy = with_core(&app, move |core| core.memo_file_copy_to_share(id)).await?;
+    app.phone().share_file(&copy.to_string_lossy()).await.map_err(|e| e.to_string().into())
+}
+
+/// Android: saves a file attached to a note where the user says. `false`: they changed their mind. The iPhone's share
+/// sheet does it.
+#[tauri::command]
+pub async fn save_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Result<bool, CallError> {
+    let copy = with_core(&app, move |core| core.memo_file_copy_to_share(id)).await?;
+    app.phone().save_file(&copy.to_string_lossy()).await.map_err(|e| e.to_string().into())
 }
 
 /// Whether a link may leave the app: a web or mail address, never a file or another app's scheme.

@@ -26,6 +26,11 @@ struct TextScale {
     scale: f64,
 }
 
+#[derive(Debug, Deserialize)]
+struct Saved {
+    saved: bool,
+}
+
 /// The phone's calendar as the system gives it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct PhoneCalendar {
@@ -38,6 +43,16 @@ pub struct PhoneCalendar {
 /// The system could not do it, or there is no phone here.
 #[derive(Debug)]
 pub struct Unavailable(String);
+
+/// What the native side answers when no app of the phone does what is asked.
+const NO_APP: &str = "no app opens it";
+
+impl Unavailable {
+    #[must_use]
+    pub fn no_app(&self) -> bool {
+        self.0.contains(NO_APP)
+    }
+}
 
 impl std::fmt::Display for Unavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -108,6 +123,16 @@ impl<R: Runtime> Phone<R> {
         self.tell("openFile", serde_json::json!({ "path": path })).await
     }
 
+    /// Opens the share sheet on a file of the app.
+    pub async fn share_file(&self, path: &str) -> Result<(), Unavailable> {
+        self.tell("shareFile", serde_json::json!({ "path": path })).await
+    }
+
+    /// Android: copies a file of the app where the user says, in the system's own window. Whether they did.
+    pub async fn save_file(&self, path: &str) -> Result<bool, Unavailable> {
+        self.ask::<Saved>("saveFile", serde_json::json!({ "path": path })).await.map(|s| s.saved)
+    }
+
     /// Opens a web or mail address outside the app.
     pub async fn open_url(&self, url: &str) -> Result<(), Unavailable> {
         self.tell("openUrl", serde_json::json!({ "url": url })).await
@@ -160,6 +185,15 @@ mod tests {
         assert_eq!((c.state.as_str(), c.events[0].title.as_str(), c.events[0].all_day), ("granted", "Point Cygne", false));
         let refused: PhoneCalendar = serde_json::from_str(r#"{"state":"denied"}"#).unwrap();
         assert!(refused.events.is_empty());
+    }
+
+    #[test]
+    fn a_file_no_app_reads_is_told_apart() {
+        assert!(Unavailable(format!("plugin error: {NO_APP}")).no_app());
+        assert!(!Unavailable("no screen".into()).no_app());
+        for native in [include_str!("../android/src/main/java/PhonePlugin.kt"), include_str!("../ios/Sources/PhonePlugin.swift")] {
+            assert!(native.contains(NO_APP));
+        }
     }
 
     #[test]

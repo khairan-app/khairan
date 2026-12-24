@@ -26,6 +26,8 @@ pub(crate) fn run() {
             commands::share_pdf,
             commands::leave_app,
             commands::open_attached_file,
+            commands::share_attached_file,
+            commands::save_attached_file,
             commands::open_url,
             commands::open_app_settings,
             commands::read_calendar,

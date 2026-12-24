@@ -592,11 +592,30 @@ impl Core {
     /// « pièce jointe introuvable », and a file that is not a document or a media file
     /// (`file_name::openable`): programs, scripts, web pages and archives are saved, never opened.
     pub fn memo_file_copy_to_open(&self, id: i64) -> Result<PathBuf> {
-        let (file, path) = self.stored_file(id)?;
-        let name = file_name::disk_name(&file.name);
-        if !file_name::openable(&name) {
+        if !self.memo_file_opens(id)? {
             bail!("ce type de fichier ne s'ouvre pas depuis Khairan : enregistrez-le pour l'ouvrir");
         }
+        self.memo_file_copy_to_share(id)
+    }
+
+    /// Whether attachment `id` is a document or a media file, that an app may show.
+    ///
+    /// # Errors
+    ///
+    /// « pièce jointe introuvable ».
+    pub fn memo_file_opens(&self, id: i64) -> Result<bool> {
+        Ok(file_name::openable(&file_name::disk_name(&self.stored_file(id)?.0.name)))
+    }
+
+    /// The same copy of any attachment, for a phone's share sheet: the user saves it or sends it, and
+    /// nothing opens it here.
+    ///
+    /// # Errors
+    ///
+    /// « pièce jointe introuvable », and a write that fails.
+    pub fn memo_file_copy_to_share(&self, id: i64) -> Result<PathBuf> {
+        let (file, path) = self.stored_file(id)?;
+        let name = file_name::disk_name(&file.name);
         let dir = crate::paths::opened_files_dir().join(uuid::Uuid::new_v4().to_string());
         crate::paths::create_private_dir(&crate::paths::opened_files_dir())?;
         crate::paths::create_private_dir(&dir)?;

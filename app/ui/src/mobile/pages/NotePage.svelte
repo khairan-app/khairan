@@ -31,7 +31,7 @@
   import NavBar from '../components/NavBar.svelte';
   import { fileChange, Places, withFiles, type Place } from '../filePlace';
   import { fit } from '../fit';
-  import { openAttachedFile } from '../native';
+  import { showFile } from '../files';
   import { become, guardLeave, pop, push, type Entry, type Page } from '../nav.svelte';
   import { registerOpenNote, sheets } from '../sheets.svelte';
   import { isAndroid, screen, setWriting } from '../system.svelte';
@@ -447,7 +447,7 @@
   const attachments: AttachmentHost = {
     fileUrl: (id) => api.memoFileUrl(id),
     // The system's own viewer also keeps, sends or prints the file.
-    open: (f) => void openAttachedFile(f.id).catch(toastError),
+    open: (f) => void showFile(f).catch(toastError),
     attachFiles: (items, at) => void attach(items, at ?? view?.state.selection.main.head ?? 0),
     onDragState: () => {},
   };
