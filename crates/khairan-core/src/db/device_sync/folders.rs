@@ -126,7 +126,7 @@ pub(super) enum Spot {
     Here { project: Option<i64>, folder: Option<i64> },
     /// The folder or the project it names is not here yet.
     Missing,
-    /// It was deleted.
+    /// It was deleted, and is not to come.
     Gone,
 }
 
@@ -144,7 +144,7 @@ pub(super) fn find(t: &Connection, place: &Value) -> Result<Spot> {
                 _ => Spot::Here { project: Some(id), folder: None },
             });
         }
-        let gone = objects::by_uid(t, kind, uid)?.is_some_and(|k| k.state.is_dead());
+        let gone = objects::by_uid(t, kind, uid)?.is_some_and(|k| k.state.is_not_to_come());
         return Ok(if gone { Spot::Gone } else { Spot::Missing });
     }
     Ok(Spot::Here { project: None, folder: None })

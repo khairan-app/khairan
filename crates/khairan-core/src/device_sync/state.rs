@@ -249,6 +249,12 @@ impl ObjectState {
         self.d.as_ref().is_some_and(|d| self.f.iter().all(|(path, f)| f.x || d.covers(path, f.s)))
     }
 
+    /// Whether a device that does not have it has nothing to wait for: it was deleted, and all that its author had not
+    /// seen, if anything, is a lock. Whoever gave that one keeps the object to itself.
+    pub(crate) fn is_not_to_come(&self) -> bool {
+        self.d.as_ref().is_some_and(|d| self.f.iter().all(|(path, f)| f.x || path == SECRET || d.covers(path, f.s)))
+    }
+
     /// Whether a value is not what the tables hold: to be tried again when what it waits for changes.
     pub(crate) fn is_pending(&self) -> bool {
         self.f.values().any(|f| f.l.is_some())

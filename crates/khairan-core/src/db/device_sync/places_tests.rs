@@ -197,6 +197,36 @@ fn what_was_put_in_a_project_deleted_elsewhere_is_in_none_for_all() {
 }
 
 #[test]
+fn what_is_in_a_deleted_project_that_only_a_lock_came_to_since_does_not_wait_for_it() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let ateliers = a.create_memo_folder("Ateliers", None, None).unwrap();
+    sync(&a, &b);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    // At the same time, three computers put the folder in the project, delete this one, and make it confidential.
+    move_folder(&a, ateliers, None, Some(p));
+    ignore(b.delete_project(b.same(&a, Kind::Project, p), false).unwrap());
+    let confidential = c.same(&a, Kind::Project, p);
+    lock_project(&c, confidential, true);
+    b.read(&a);
+    b.read(&c);
+    // The one that made it confidential keeps it to itself: a computer that comes then has nothing to wait for.
+    let d = Device::joining(4);
+    sync(&b, &d);
+    for device in [&b, &d] {
+        assert_eq!(tree(device), ["Ateliers < -"]);
+    }
+    lock_project(&c, confidential, false);
+    for _ in 0..2 {
+        sync(&c, &b);
+        sync(&b, &d);
+    }
+    agree(&[&b, &c, &d]);
+    assert_eq!(tree(&d), ["Ateliers < Cygne"]);
+}
+
+#[test]
 fn folders_that_would_be_too_deep_together_are_at_one_place_for_all() {
     use crate::db::memo_folders::MAX_FOLDER_DEPTH;
     let (a, b) = pair();
