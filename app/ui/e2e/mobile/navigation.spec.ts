@@ -7,6 +7,8 @@ test('each tab keeps its place, and its pages, while another is shown', async ({
   await shown(page).getByText('Idées pour la reprise sur erreur').tap();
   await tab(page, 'meetings').tap();
   await expect(shown(page).locator('.ln').nth(4)).toBeAttached();
+  // The coming meetings arrive on their own, above.
+  await page.clock.runFor(500);
   await shown(page).evaluate((el) => el.scrollTo(0, 300));
   await tab(page, 'notes').tap();
   await expect(shown(page).getByLabel('Titre de la note')).toHaveValue('Idées pour la reprise sur erreur');
@@ -140,4 +142,33 @@ test('the words of the lists follow the day, past midnight and when the app come
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await tab(page, 'actions').tap();
   await expect(line.locator('em')).toHaveText('vendredi');
+});
+
+test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  const tabs = page.getByRole('navigation');
+  const half = 457;
+  const { width, height } = page.viewportSize()!;
+  for (const size of [{ width: height, height: width }, { width, height: half }, { width, height }]) {
+    await page.setViewportSize(size);
+    await page.clock.runFor(500);
+    await expect(tabs).toBeVisible();
+    await expect(page.locator('html')).not.toHaveClass(/\bkb\b/);
+  }
+  const fingers = await page.context().newCDPSession(page);
+  await fingers.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+  expect(await page.evaluate(() => visualViewport!.scale)).toBe(2);
+  await page.clock.runFor(500);
+  await expect(page.locator('html')).not.toHaveClass(/\bkb\b/);
+  await fingers.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+
+  // In half a screen, the keyboard is still seen, and its end too.
+  await page.setViewportSize({ width, height: half });
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.setViewportSize({ width, height: half - 200 });
+  await expect(page.locator('html')).toHaveClass(/\bkb\b/);
+  await page.setViewportSize({ width, height: half });
+  await expect(tabs).toBeVisible();
 });

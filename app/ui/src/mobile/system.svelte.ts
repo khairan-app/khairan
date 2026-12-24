@@ -30,15 +30,31 @@ function applyScale(scale: number) {
 
 /** Less than this is the browser's own furniture, not a keyboard. */
 const KEYBOARD_PX = 120;
+/** The time a keyboard takes to go away. */
+const CLOSING_MS = 350;
+const NO_TEXT = ['button', 'checkbox', 'color', 'date', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'];
+/** Whether a keyboard may be up for `el`. */
+function takesText(el: Element | null): boolean {
+  if (el instanceof HTMLInputElement) return !NO_TEXT.includes(el.type);
+  return el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
+}
 function followKeyboard() {
   const view = window.visualViewport;
   if (!view) return;
   const root = document.documentElement;
+  /** The page without a keyboard, as last seen. */
   let tallest = 0;
+  let width = 0;
   const fit = () => {
-    tallest = Math.max(tallest, window.innerHeight, view.height);
+    // Zoomed by two fingers: it is the same page, of which less is seen.
+    if (Math.abs(view.scale - 1) > 0.01) return;
     const was = screen.keyboard;
-    screen.keyboard = tallest - view.height > KEYBOARD_PX;
+    const writing = takesText(document.activeElement);
+    const turned = width !== window.innerWidth;
+    width = window.innerWidth;
+    // A phone turned, or an app given half of the screen, is smaller for good.
+    tallest = Math.max(writing && !turned ? tallest : 0, window.innerHeight, view.height);
+    screen.keyboard = writing && tallest - view.height > KEYBOARD_PX;
     // Android's back button closes the keyboard and leaves the caret where it was: the writing is
     // over all the same, and the tabs come back. An app sent to the background keeps its caret.
     if (isAndroid && was && !screen.keyboard && document.visibilityState === 'visible') (document.activeElement as HTMLElement | null)?.blur();
@@ -48,6 +64,8 @@ function followKeyboard() {
   };
   view.addEventListener('resize', fit);
   view.addEventListener('scroll', fit);
+  // The size may have changed for another reason meanwhile: nothing else would say that no keyboard is left.
+  document.addEventListener('focusout', () => setTimeout(fit, CLOSING_MS));
   fit();
 }
 
