@@ -138,12 +138,12 @@ mod tests {
 
         let written = note(&phone, "Liste", "Du pain");
         let locked = note(&phone, "Privée", "Un secret");
-        ignore(phone.set_memo_confidential(locked, true).unwrap());
+        phone.set_memo_confidential(locked, true).unwrap();
         let thrown = note(&phone, "Brouillon", "Rien");
         ignore(phone.trash_memo(thrown).unwrap());
         let (here, renamed) = (phone.meeting_of(&computer, &held), phone.meeting_of(&computer, &other));
         let ticked = action(&phone, &here, "Écrire à Karim");
-        ignore(phone.set_action_status(ticked, "done").unwrap());
+        phone.set_action_status(ticked, "done").unwrap();
         phone.rename_meeting(&renamed, "Point Hublot, suite").unwrap();
         assert_eq!(waiting(&phone), Waiting { notes: vec![written], meetings: vec![renamed.clone()], actions: vec![ticked] });
         // What the computer wrote meanwhile does not wait here.
@@ -153,7 +153,7 @@ mod tests {
         computer.read(&phone);
         assert_eq!(waiting(&phone), Waiting::default());
         // Written in twice, and in one of its actions: one meeting.
-        ignore(phone.set_action_status(ticked, "open").unwrap());
+        phone.set_action_status(ticked, "open").unwrap();
         phone.rename_meeting(&here, "Cadrage").unwrap();
         assert_eq!(waiting(&phone), Waiting { meetings: vec![here], ..Waiting::default() });
     }

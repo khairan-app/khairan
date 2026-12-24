@@ -3,8 +3,10 @@
 // and folder is made up. A page opens on a given state with `?deviceSync=<scene>`, a test sets any other
 // with `mockApi.setDeviceSync`. Kept out of `mock.ts`, which is long enough. In the phone app, this device
 // is « iPhone de Camille », whose computer is « MacBook de Camille ».
-import { isPhone } from './api';
 import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
+
+/** The phone app's page. Read here and not in `api.ts`, which many tests replace by one of their own. */
+const isPhone = typeof document !== 'undefined' && document.documentElement.dataset.app === 'phone';
 
 const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();

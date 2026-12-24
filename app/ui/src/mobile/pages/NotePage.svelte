@@ -659,7 +659,7 @@
   /* Above the bar of the keyboard, whatever part of the note is on screen; it moves nothing of it. */
   .adding { position: sticky; bottom: calc(var(--tabs-h) + var(--safe-b) + var(--above-tabs) + 13px); z-index: 2; height: 0; margin: 0; display: grid; align-content: end; justify-content: center; pointer-events: none; }
   :global(.kb) .adding { bottom: 60px; }
-  .adding span { padding: 6px 14px; border: 1px solid var(--border); border-radius: 99px; background: var(--surface); color: var(--text-2); font-size: 1.4rem; animation: said 0.2s 0.3s both; }
+  .adding span { padding: 6px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--text-2); font-size: 1.4rem; animation: said 0.2s 0.3s both; }
   @keyframes said { from { opacity: 0; } to { opacity: 1; } }
   .two { display: flex; flex-wrap: wrap; gap: 14px 8px; margin-top: 10px; }
   .bad { background: var(--warn-soft); }
