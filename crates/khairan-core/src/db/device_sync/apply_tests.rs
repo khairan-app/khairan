@@ -361,6 +361,33 @@ fn a_note_thrown_away_is_thrown_away_everywhere_and_comes_back_everywhere() {
 }
 
 #[test]
+fn a_note_of_the_day_is_an_ordinary_note_on_the_other_computer() {
+    const DAY: &str = "2026-12-15";
+    let line = |d: &Device, line: &str| d.add_day_note_line(DAY, "Mardi 15 décembre 2026", line).unwrap().2.id;
+    let of_the_day = |d: &Device| d.day_note(DAY).unwrap().map(|card| card.id);
+    let (a, b) = pair();
+    let n = line(&a, "- **09:10** Appeler Inès");
+    sync(&a, &b);
+    let there = b.same(&a, Kind::Note, n);
+    assert_eq!((text_of(&b, there), of_the_day(&b)), (text_of(&a, n), None));
+    // Each computer has its own, and a line goes to that one.
+    let own = line(&b, "- **10:00** Relire le plan");
+    line(&a, "- **11:00** Répondre à Thomas");
+    sync(&a, &b);
+    assert_eq!((of_the_day(&a), of_the_day(&b)), (Some(n), Some(own)));
+    assert_eq!((titles(&a).len(), titles(&b).len()), (2, 2));
+    assert_eq!(text_of(&b, there).1, "- **09:10** Appeler Inès\n- **11:00** Répondre à Thomas");
+    // Thrown away there, one is begun again here: the first one comes back without its day.
+    ignore(b.trash_memo(there).unwrap());
+    sync(&a, &b);
+    assert_eq!(of_the_day(&a), None);
+    let again = line(&a, "- **14:00** Préparer la réunion");
+    ignore(b.restore_memo(there).unwrap());
+    sync(&a, &b);
+    assert_eq!((titles(&a).len(), of_the_day(&a)), (3, Some(again)));
+}
+
+#[test]
 fn a_note_written_while_it_was_thrown_away_elsewhere_comes_back() {
     let (a, b) = pair();
     let n = note(&a, "Budget", "Une ligne");
