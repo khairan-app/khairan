@@ -24,6 +24,8 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   }, os === 'android');
   await page.goto(`/mobile.html?os=${os}${o.scale ? `&scale=${o.scale}` : ''}`);
   await expect(page.getByRole('navigation')).toBeVisible();
+  // The frame is drawn before the fake backend has been loaded.
+  await page.waitForFunction(() => '__stenoMock' in window);
   if (o.lang) await call(page, 'save_settings', { settings: await withLanguage(page, o.lang) });
   if (o.empty) await emptyPhone(page);
 }

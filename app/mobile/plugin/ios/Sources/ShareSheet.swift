@@ -42,6 +42,8 @@ enum ShareSheet {
     let host = UIViewController()
     let over = UIWindow(windowScene: scene)
     over.rootViewController = host
+    // Light or dark as chosen in the app, which only told the windows of the moment.
+    over.overrideUserInterfaceStyle = screen.view.window?.overrideUserInterfaceStyle ?? .unspecified
     over.makeKeyAndVisible()
     window = over
     let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
