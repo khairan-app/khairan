@@ -1,6 +1,6 @@
 <script lang="ts">
   // A meeting: its summary, read from the core and followed.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import { findTrashed } from '../../lib/meetingTrash';
@@ -13,6 +13,7 @@
   import NavBar from '../components/NavBar.svelte';
   import { reportText, shareReport } from '../meetingActions';
   import { push, type Entry, type Page } from '../nav.svelte';
+  import { isSecretProject, secretPage } from '../secret.svelte';
   import { sheets } from '../sheets.svelte';
 
   let { entry, page }: { entry: Entry; page: Extract<Page, { kind: 'meeting' }> } = $props();
@@ -20,6 +21,8 @@
   let detail = $state.raw<MeetingDetail | null>(null);
   let failed = $state<string | null>(null);
   let binned = $state(false);
+
+  secretPage(untrack(() => entry.key), () => !!detail && (detail.meeting.confidential || isSecretProject(detail.meeting.project_id)));
 
   let seq = 0;
   async function load() {

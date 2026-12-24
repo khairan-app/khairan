@@ -51,6 +51,12 @@ export const shareAttachedFile = (id: number) => (isTauri ? call<void>('share_at
 /** Android: saves an attached file where the user says. `false`: they changed their mind. */
 export const saveAttachedFile = (id: number) => (isTauri ? call<boolean>('save_attached_file', { id }) : Promise.resolve(true));
 
+/** What is on screen is left out of the system's list of open apps. In a browser: only noted, for the tests. */
+export async function hideInSwitcher(on: boolean): Promise<void> {
+  if (isTauri) await call('hide_in_switcher', { on });
+  else document.documentElement.toggleAttribute('data-hidden-in-switcher', on);
+}
+
 export const openAppSettings = () => (isTauri ? call<void>('open_app_settings') : Promise.resolve());
 
 /** Reads the phone's calendar into the core. `ask`: on the user's tap only, the system asks once. */

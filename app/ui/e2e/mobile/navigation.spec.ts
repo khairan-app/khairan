@@ -209,3 +209,48 @@ test('while the core opens, the page says it is loading, then that it prepares t
   await expect(page.locator('.start')).toContainText('Échec simulé');
   await expect(page.getByRole('navigation')).toHaveCount(0);
 });
+
+test('a confidential note, meeting or project on screen is left out of the list of open apps', async ({ page }) => {
+  await openPhone(page);
+  const hidden = () => page.evaluate(() => document.documentElement.hasAttribute('data-hidden-in-switcher'));
+  const { memos } = await call<{ memos: { id: number; title: string; confidential: boolean }[] }>(page, 'list_memo_summaries', { filter: { limit: 200 } });
+  const note = memos.find((m) => m.title === 'Idées pour la reprise sur erreur')!;
+  await tab(page, 'notes').tap();
+  await shown(page).getByText(note.title).first().tap();
+  await expect(shown(page).getByLabel('Titre de la note')).toHaveValue(note.title);
+  expect(await hidden()).toBe(false);
+  // Made confidential while it is open, here or on another device.
+  await call(page, 'update_memo', { id: note.id, confidential: true });
+  await expect.poll(hidden).toBe(true);
+  // Another tab, and back.
+  await tab(page, 'today').tap();
+  await expect.poll(hidden).toBe(false);
+  await tab(page, 'notes').tap();
+  await expect.poll(hidden).toBe(true);
+  // Its earlier texts say as much.
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  await sheet(page).getByRole('button', { name: 'Historique' }).tap();
+  await expect(shown(page)).toHaveAttribute('data-kind', 'history');
+  await expect.poll(hidden).toBe(true);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await expect.poll(hidden).toBe(false);
+
+  const [held] = await call<{ id: string }[]>(page, 'list_meetings', { filter: { limit: 1 } });
+  await call(page, 'set_confidential', { id: held!.id, on: true });
+  await tab(page, 'meetings').tap();
+  await shown(page).locator(`.ln [data-meeting="${held!.id}"]`).tap();
+  await expect.poll(hidden).toBe(true);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await expect.poll(hidden).toBe(false);
+
+  // The meetings of one project.
+  await tab(page, 'meetings').tap();
+  const projects = await call<{ id: number; name: string; confidential: boolean }[]>(page, 'list_projects');
+  const project = projects.find((p) => !p.confidential && p.name.startsWith('Cygne')) ?? projects[0]!;
+  await shown(page).getByRole('button', { name: project.name, exact: true }).first().tap();
+  expect(await hidden()).toBe(false);
+  const settings = { repoIds: null, connectors: null, correlation: null, confidential: true, retentionDays: null };
+  await call(page, 'set_project_settings', { id: project.id, settings });
+  await expect.poll(hidden).toBe(true);
+});

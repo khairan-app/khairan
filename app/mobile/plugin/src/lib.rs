@@ -97,6 +97,11 @@ impl<R: Runtime> Phone<R> {
         self.tell("setAppearance", serde_json::json!({ "mode": mode })).await
     }
 
+    /// While `on`, the system's list of open apps shows nothing of the screen.
+    pub async fn hide_in_switcher(&self, on: bool) -> Result<(), Unavailable> {
+        self.tell("hideInSwitcher", serde_json::json!({ "on": on })).await
+    }
+
     /// Opens the share sheet on a text.
     pub async fn share_text(&self, title: &str, text: &str) -> Result<(), Unavailable> {
         self.tell("shareText", serde_json::json!({ "title": title, "text": text })).await

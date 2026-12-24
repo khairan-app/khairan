@@ -8,9 +8,11 @@ import android.content.ComponentCallbacks
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.util.Log
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import app.tauri.PermissionState
@@ -28,6 +30,11 @@ import java.io.File
 @InvokeArg
 class AppearanceArgs {
     lateinit var mode: String
+}
+
+@InvokeArg
+class SwitchArgs {
+    var on: Boolean = false
 }
 
 @InvokeArg
@@ -111,6 +118,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val mode = invoke.parseArgs(AppearanceArgs::class.java).mode
         onScreen(invoke) {
             Appearance.apply(mode)
+            invoke.resolve()
+        }
+    }
+
+    /** The system's list of open apps shows nothing of the screen meanwhile. Before Android 13, nothing of the app can be captured either. */
+    @Command
+    fun hideInSwitcher(invoke: Invoke) {
+        val on = invoke.parseArgs(SwitchArgs::class.java).on
+        onScreen(invoke) {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> activity.setRecentsScreenshotEnabled(!on)
+                on -> activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else -> activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
             invoke.resolve()
         }
     }

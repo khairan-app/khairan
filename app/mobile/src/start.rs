@@ -22,6 +22,7 @@ pub(crate) fn run() {
             commands::system_language,
             commands::set_appearance,
             commands::text_scale,
+            commands::hide_in_switcher,
             commands::share_text,
             commands::share_pdf,
             commands::leave_app,

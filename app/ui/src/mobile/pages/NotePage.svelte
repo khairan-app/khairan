@@ -33,6 +33,7 @@
   import { fit } from '../fit';
   import { showFile } from '../files';
   import { become, guardLeave, pop, push, type Entry, type Page } from '../nav.svelte';
+  import { isSecretProject, secretPage } from '../secret.svelte';
   import { registerOpenNote, sheets } from '../sheets.svelte';
   import { isAndroid, screen, setWriting } from '../system.svelte';
 
@@ -76,8 +77,9 @@
   const folder = $derived(first.folder == null ? null : (memoFolders.tree.folders.find((f) => f.id === first.folder) ?? null));
   const project = $derived(folder ? folder.project_id : first.project != null && projects.list.some((p) => p.id === first.project && !p.archived) ? first.project : null);
   const projectId = $derived(memo ? memo.project_id : project);
-  const locked = $derived(projectId !== null && !!projects.list.find((p) => p.id === projectId)?.confidential);
+  const locked = $derived(isSecretProject(projectId));
   const confidential = $derived(locked || !!memo?.confidential);
+  secretPage(key, () => confidential);
 
   // This page's own writes, told apart in `steno://memos`.
   const ownWrites = new Set<number>();

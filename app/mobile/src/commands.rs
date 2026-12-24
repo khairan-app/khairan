@@ -194,6 +194,12 @@ pub async fn save_attached_file<R: Runtime>(app: AppHandle<R>, id: i64) -> Resul
     app.phone().save_file(&copy.to_string_lossy()).await.map_err(|e| e.to_string().into())
 }
 
+/// Something confidential is on screen, or no longer is.
+#[tauri::command]
+pub async fn hide_in_switcher<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), CallError> {
+    app.phone().hide_in_switcher(on).await.map_err(|e| e.to_string().into())
+}
+
 /// Whether a link may leave the app: a web or mail address, never a file or another app's scheme.
 fn may_open(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();

@@ -21,13 +21,14 @@
   import TagsSheet from './components/TagsSheet.svelte';
   import Toasts from './components/Toasts.svelte';
   import { edgeBack } from './gestures';
-  import { onSystemBack, setAppearance, tellLanguage } from './native';
+  import { hideInSwitcher, onSystemBack, setAppearance, tellLanguage } from './native';
   import { back, nav, shownLayers, startNavigation, TABS, topEntry, type Tab } from './nav.svelte';
   import ActionsPage from './pages/ActionsPage.svelte';
   import MeetingsPage from './pages/MeetingsPage.svelte';
   import NotesPage from './pages/NotesPage.svelte';
   import TodayPage from './pages/TodayPage.svelte';
   import { refreshCalendar } from './phoneCalendar.svelte';
+  import { secretShown } from './secret.svelte';
   import { sheets } from './sheets.svelte';
   import { isAndroid } from './system.svelte';
 
@@ -69,6 +70,11 @@
   $effect(() => {
     document.documentElement.lang = i18n.lang;
     void tellLanguage(i18n.lang).catch(() => {});
+  });
+
+  const secret = $derived(secretShown());
+  $effect(() => {
+    void hideInSwitcher(secret).catch(toastError);
   });
 
   /** A tab is made the first time it is shown, and stays. */

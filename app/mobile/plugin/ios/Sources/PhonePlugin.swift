@@ -13,6 +13,10 @@ struct AppearanceArgs: Decodable {
   let mode: String
 }
 
+struct SwitchArgs: Decodable {
+  let on: Bool
+}
+
 struct ShareArgs: Decodable {
   let title: String
   let text: String
@@ -39,10 +43,12 @@ struct CalendarArgs: Decodable {
 class PhonePlugin: Plugin {
   private let viewer = FileViewer()
   private let pdf = PdfMaker()
+  private var cover: Cover?
   private var textSize: (any NSObjectProtocol)?
 
   override func load(webview: WKWebView) {
     PageView.prepare(webview)
+    cover = MainActor.assumeIsolated { Cover() }
     // Also changed from the Control Centre, over the app: the page is told (`system.svelte.ts`).
     textSize = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak webview] _ in
       webview?.evaluateJavaScript("window.dispatchEvent(new Event('textsizechange'))", completionHandler: nil)
@@ -59,6 +65,14 @@ class PhonePlugin: Plugin {
     let mode = try invoke.parseArgs(AppearanceArgs.self).mode
     DispatchQueue.main.async {
       Appearance.apply(mode)
+      invoke.resolve()
+    }
+  }
+
+  @objc public func hideInSwitcher(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(SwitchArgs.self).on
+    DispatchQueue.main.async {
+      self.cover?.wanted = on
       invoke.resolve()
     }
   }

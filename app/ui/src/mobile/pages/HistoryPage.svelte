@@ -1,11 +1,12 @@
 <script lang="ts">
   // The earlier texts of a note, and what restoring one would change (`routes/notes/MemoHistory.svelte`).
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { computeEditHunks } from '../../lib/assistDiff';
   import { time } from '../../lib/format';
   import { t, tn } from '../../lib/i18n.svelte';
   import { foldHunks, type DiffBlock } from '../../lib/memoHistory';
+  import type { MemoMeta } from '../../lib/memos';
   import type { MemoVersion, MemoVersionReason } from '../../lib/types';
   import { confirmDialog, toast, toastError } from '../../lib/ui.svelte';
   import Empty from '../components/Empty.svelte';
@@ -15,21 +16,26 @@
   import Sheet from '../components/Sheet.svelte';
   import { dayName } from '../days';
   import { pop, type Entry } from '../nav.svelte';
+  import { isSecretProject, secretPage } from '../secret.svelte';
   import { openNote } from '../sheets.svelte';
 
   let { entry, id }: { entry: Entry; id: number } = $props();
   let versions = $state.raw<MemoVersion[] | null>(null);
   let picked = $state.raw<{ version: MemoVersion; body: string; blocks: DiffBlock[]; same: boolean } | null>(null);
   let busy = $state(false);
+  let note = $state.raw<MemoMeta | null>(null);
+  secretPage(untrack(() => entry.key), () => !!note && (note.confidential || isSecretProject(note.project_id)));
 
-  const load = () =>
-    api.listMemoVersions(id).then(
+  const load = () => {
+    void api.getMemo(id).then((m) => (note = m), () => {});
+    return api.listMemoVersions(id).then(
       (l) => (versions = l ?? []),
       (e) => {
         versions ??= [];
         toastError(e);
       },
     );
+  };
   onMount(() => {
     void load();
     return onEvent('steno://memos', (ev) => ev.id === id && void load());
