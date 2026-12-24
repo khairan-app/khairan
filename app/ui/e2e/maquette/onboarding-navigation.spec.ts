@@ -8,7 +8,9 @@ const DEFAULT = { width: 1200, height: 780 };
 const MINIMUM = { width: 860, height: 560 };
 // Each platform has its own first step, and so its own height.
 const PLATFORMS = ['', 'linux', 'windows'] as const;
-const STEPS = 6;
+const STEPS = 3;
+// The three steps, then the optional page behind the last one (#1318).
+const SCREENS = STEPS + 1;
 /** Clear space, in px, between « Passer l’assistant » and the « Précédent » / « Suivant » group. */
 const GAP = 24;
 
@@ -21,6 +23,12 @@ const back = (page: Page) => page.getByRole('button', { name: 'Précédent', exa
 const forward = (page: Page) => page.getByRole('button', { name: /^(Suivant|Terminer)$/ });
 const row = (page: Page) => page.locator('main.pane .nav');
 const stepLabel = (page: Page, step: number) => page.getByText(`Étape ${step + 1} sur ${STEPS}`, { exact: true });
+
+const shown = (page: Page, step: number) => (step < STEPS ? stepLabel(page, step) : page.locator('main.pane .label', { hasText: 'Facultatif' }));
+async function advance(page: Page, step: number) {
+  if (step < STEPS - 1) await forward(page).click();
+  else if (step === STEPS - 1) await page.locator('main.pane').getByRole('button', { name: 'Relier Khairan à votre code et à vos outils', exact: true }).click();
+}
 
 /** The agents and the connectors load after their step opens: wait until the step stops growing. */
 async function settled(page: Page) {
@@ -63,7 +71,7 @@ test('first launch: « Passer l’assistant » leaves the assistant from any ste
   await open(page, '');
   await forward(page).click();
   await forward(page).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Dépôts lisibles' })).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1, name: 'Mot d’appel' })).toBeFocused();
   await leave(page).click();
   // It does not go on to the next step: the home screen opens, and nothing is announced.
   await expect(page).toHaveURL(/#\/today/);
@@ -77,22 +85,22 @@ for (const size of [DEFAULT, MINIMUM]) {
     test(`first launch at ${name}: « Précédent », « Suivant » and « Passer l’assistant » are in view on every step (#1282)`, async ({ page }) => {
       await page.setViewportSize(size);
       await open(page, platform);
-      for (let step = 0; step < STEPS; step++) {
-        await expect(stepLabel(page, step)).toBeVisible();
+      for (let step = 0; step < SCREENS; step++) {
+        await expect(shown(page, step)).toBeVisible();
         // Without scrolling: every button of the row is in the window, none clipped by the content.
         const buttons = row(page).getByRole('button');
         expect(await buttons.count(), `step ${step + 1}: buttons in the row`).toBeGreaterThanOrEqual(2);
         for (let i = 0; i < (await buttons.count()); i++) await expect(buttons.nth(i)).toBeInViewport({ ratio: 1 });
         await expect(forward(page)).toBeInViewport({ ratio: 1 });
-        if (step < STEPS - 1) await forward(page).click();
+        await advance(page, step);
       }
     });
 
     test(`first launch at ${name}: the last item of each step scrolls fully above the buttons (#1282)`, async ({ page }) => {
       await page.setViewportSize(size);
       await open(page, platform);
-      for (let step = 0; step < STEPS; step++) {
-        await expect(stepLabel(page, step)).toBeVisible();
+      for (let step = 0; step < SCREENS; step++) {
+        await expect(shown(page, step)).toBeVisible();
         await settled(page);
         // Scrolled as far as the step goes: its last item must end above the row of buttons.
         const last = page.locator('main.pane .inner > *:not(.nav)').last();
@@ -103,15 +111,15 @@ for (const size of [DEFAULT, MINIMUM]) {
             return item.y + item.height <= Math.min((await box(row(page))).y, size.height) + 1;
           }, { message: `step ${step + 1}: last item above the buttons` })
           .toBe(true);
-        if (step < STEPS - 1) await forward(page).click();
+        await advance(page, step);
       }
     });
 
     test(`first launch at ${name}: keyboard focus is never hidden behind the buttons (#1282)`, async ({ page }) => {
       await page.setViewportSize(size);
       await open(page, platform);
-      for (let step = 0; step < STEPS; step++) {
-        await expect(stepLabel(page, step)).toBeVisible();
+      for (let step = 0; step < SCREENS; step++) {
+        await expect(shown(page, step)).toBeVisible();
         await settled(page);
         // Each control of the step gets the focus, which scrolls it into view as Tab does, and
         // must end above the row of buttons. Focused directly, not by Tab presses: the permissions
@@ -136,7 +144,7 @@ for (const size of [DEFAULT, MINIMUM]) {
           expect(focus.rowTop, `step ${step + 1}: the row of buttons is on the page`).not.toBeNull();
           expect(focus.bottom, `step ${step + 1}: control ${i} under the buttons`).toBeLessThanOrEqual(focus.rowTop! + 1);
         }
-        if (step < STEPS - 1) await forward(page).click();
+        await advance(page, step);
       }
     });
   }

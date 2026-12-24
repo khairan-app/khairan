@@ -1203,21 +1203,19 @@ test('assistant de premier lancement', async ({ page }) => {
   await page.getByRole('button', { name: 'Tester l’agent' }).click();
   await expect(page.getByText(/a répondu « OK »/)).toBeVisible();
   await page.getByRole('button', { name: 'Suivant' }).click();
+  await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
+  await expect(page.getByText(/arrête l’écoute/)).toBeVisible();
+  // The third step is the last one: the rest is one optional page (#1318).
+  await page.locator('main.pane').getByRole('button', { name: 'Relier Khairan à votre code et à vos outils' }).click();
   await expect(page.getByRole('heading', { name: 'Dépôts lisibles' })).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
   await expect(page.getByRole('heading', { name: 'Connecteurs' })).toBeVisible();
   await expect(page.getByText('atlassian')).toBeVisible();
   await expect(page.getByText('Connexion requise', { exact: true })).toBeVisible();
   await expect(page.getByText('needs_auth')).toHaveCount(0);
   await expect(page.getByText(/connecteur masqué/)).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
-  await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
-  await expect(page.getByText(/arrête l’écoute/)).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
   await expect(page.getByRole('heading', { name: 'Vérification avec le code et les outils' })).toBeVisible();
   await page.getByRole('button', { name: 'Précédent' }).click();
   await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
   await page.getByRole('button', { name: 'Terminer' }).click();
   await expect(page.getByText('Khairan est prêt.')).toBeVisible();
   await expect(page).toHaveURL(/#\/today/);
@@ -1618,14 +1616,14 @@ test.describe('Windows', () => {
     await expect(perms.getByRole('button', { name: 'Paramètres de confidentialité' })).toBeVisible();
     await expect(perms.getByRole('button', { name: 'Paramètres du son' })).toBeVisible();
     let step = 1;
-    for (; step <= 6; step++) {
-      await expect(page.getByText(`Étape ${step} sur 6`)).toBeVisible();
+    for (; step <= 3; step++) {
+      await expect(page.getByText(`Étape ${step} sur 3`)).toBeVisible();
       await expectNoMacWording(page, `onboarding step ${step}`);
       const next = page.getByRole('button', { name: 'Suivant' });
       if (!(await next.isVisible()) || !(await next.isEnabled())) break;
       await next.click();
     }
-    expect(step).toBe(6);
+    expect(step).toBe(3);
   });
 
   test('settings: every section without macOS wording; call apps are programs', async ({ page }) => {

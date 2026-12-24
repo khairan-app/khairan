@@ -271,53 +271,8 @@ describe('first launch without an agent (#1309)', () => {
   it('« Continuer sans IA » goes on to the next step without changing the choice', async () => {
     await open();
     await click('Continuer sans IA');
-    expect(heading()).toBe('Dépôts lisibles');
+    expect(heading()).toBe('Mot d’appel');
     expect(saved.at(-1)!.agent).toEqual(settings.agent);
-  });
-});
-
-describe('« Connecteurs » without an agent (#1309)', () => {
-  const sentence = 'Les connecteurs viennent de votre agent IA. Sans agent, il n’y a rien à régler ici.';
-
-  it('asks for no connector and offers no refresh', async () => {
-    await open();
-    await click('Suivant');
-    await click('Suivant');
-    expect(heading()).toBe('Connecteurs');
-    expect(mocks.refreshConnectors).not.toHaveBeenCalled();
-    expect(text()).toContain(sentence);
-    expect(text()).not.toContain('Aucun connecteur activable.');
-    expect(button('Rafraîchir')).toBeUndefined();
-    expect(toasts.list).toEqual([]);
-  });
-
-  it('asks once when an agent was found since', async () => {
-    await open();
-    await click('Suivant');
-    await click('Suivant');
-    await click('Précédent');
-    await click('Précédent');
-    mocks.detectAgents.mockImplementation(async () => only('claude-code'));
-    await click('Détecter à nouveau');
-    await click('Suivant');
-    await click('Suivant');
-    expect(heading()).toBe('Connecteurs');
-    expect(text()).not.toContain(sentence);
-    await click('Précédent');
-    await click('Suivant');
-    expect(mocks.refreshConnectors).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ['still runs', () => new Promise<AgentInfo[]>(() => {})],
-    ['has failed', () => Promise.reject(new Error('détection impossible'))],
-  ])('asks as before while the detection %s', async (_, detection) => {
-    mocks.detectAgents.mockImplementation(detection);
-    await open();
-    await click('Suivant');
-    await click('Suivant');
-    expect(mocks.refreshConnectors).toHaveBeenCalledTimes(1);
-    expect(text()).not.toContain(sentence);
   });
 });
 

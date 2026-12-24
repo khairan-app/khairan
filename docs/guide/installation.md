@@ -173,12 +173,15 @@ kept from one update to the next. At each install, macOS asks to let `codesign` 
 choose "Allow", not "Always Allow" (see `SECURITY.md`). To install it elsewhere:
 `make install APP_DIR=~/Applications`.
 
-On first launch, the assistant walks you through: macOS permissions (microphone, system audio,
-optional accessibility) or, on Linux, a sound and shortcut check; choosing and testing the
-agent (that step also asks your name, optional); readable repositories; connectors; wake word and voice test. Command-line equivalent:
-`khairan init`. Diagnostics at any time: `khairan doctor`. Without any agent installed, the
-agent step offers to install one, to write the summaries with the local AI (a model downloaded
-only if you ask), or to continue without AI.
+On first launch, the assistant walks you through three steps: macOS permissions (microphone,
+system audio, optional accessibility) or, on Linux, a sound and shortcut check; choosing and
+testing the agent (that step also asks your name, optional); wake word and voice test. “Finish”
+is on the third one. Below it, one optional page, **Connect Khairan to your code and your
+tools**, holds the readable repositories, the connectors and the check against the code; all
+three are also in Settings. Command-line equivalent: `khairan init`. Diagnostics at any time:
+`khairan doctor`. Without any agent installed, the agent step offers to install one, to write the
+summaries with the local AI (a model downloaded only if you ask), or to continue without AI. The
+optional page is not offered then, nor when the local AI is chosen for everything.
 
 ## Linux (Debian, Ubuntu)
 

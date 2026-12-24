@@ -474,15 +474,13 @@ const SCREENS: Screen[] = [
   },
 ];
 
-/** What each step of the first launch loads. */
+/** What each step of the first launch loads, then its optional page (#1318). */
 const STEPS: ((page: Page) => Locator)[] = [
   (p) => p.getByRole('button', { name: /^(Autoriser|Allow)$/ }).first(),
   (p) => p.getByRole('button', { name: /^(Tester l’agent|Test agent)$/ }),
-  (p) => p.getByRole('button', { name: /ms-booking/ }),
-  (p) => p.locator('main.pane input.switch').first(),
   (p) => p.locator('#ob-wake-checks p').first(),
-  (p) => p.locator('main.pane input').first(),
 ];
+const EXTRAS = /^(Relier Khairan à votre code et à vos outils|Connect Khairan to your code and your tools)$/;
 
 /**
  * The fake backend's settings say French, whatever the browser's language: English is chosen in the
@@ -523,12 +521,18 @@ function checkScreens(locale: string, size: typeof DEFAULT) {
     await open(page, locale, '/onboarding');
     const next = page.getByRole('button', { name: locale === 'en-US' ? /^(Next|Finish)$/ : /^(Suivant|Terminer)$/ });
     for (const [i, loaded] of STEPS.entries()) {
-      await expect(page.getByText(new RegExp(`^(Étape ${i + 1} sur 6|Step ${i + 1} of 6)$`))).toBeVisible();
+      await expect(page.getByText(new RegExp(`^(Étape ${i + 1} sur 3|Step ${i + 1} of 3)$`))).toBeVisible();
       await expect(loaded(page)).toBeVisible();
       await expectNoDefect(page, 'body', `step ${i + 1}`);
       expect(await measureTargets(page), `step ${i + 1}`).toEqual([]);
       if (i < STEPS.length - 1) await next.click();
     }
+    await page.locator('main.pane').getByRole('button', { name: EXTRAS }).click();
+    // Folders and connectors both loaded.
+    await expect(page.getByRole('button', { name: /ms-booking/ })).toBeVisible();
+    await expect(page.locator('main.pane input.switch').first()).toBeVisible();
+    await expectNoDefect(page, 'body', 'optional page');
+    expect(await measureTargets(page), 'optional page').toEqual([]);
   });
 }
 

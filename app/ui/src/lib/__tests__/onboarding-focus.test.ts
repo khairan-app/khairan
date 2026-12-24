@@ -97,7 +97,7 @@ describe('first-launch assistant: focus when the step changes', () => {
 
     await press(button('Suivant'));
     await press(button('Suivant'));
-    expect(heading()?.textContent?.trim()).toBe('Dépôts lisibles');
+    expect(heading()?.textContent?.trim()).toBe('Mot d’appel');
 
     const railFirst = target.querySelector<HTMLButtonElement>('.steps li:first-child button');
     await press(railFirst ?? undefined);

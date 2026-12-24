@@ -2,6 +2,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Repo, Settings } from '../types';
 import { createMockBackend } from '../mock';
+import { seedAgents } from '../mock-data';
 import { upsertById } from '../group';
 import { router } from '../router.svelte';
 import { toasts } from '../ui.svelte';
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   pickFolder: vi.fn(),
   addRepo: vi.fn(),
   saveSettings: vi.fn(),
+  refreshConnectors: vi.fn(),
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -53,6 +55,7 @@ beforeEach(() => {
   mocks.pickFolder.mockResolvedValue(front.path);
   mocks.addRepo.mockImplementation(async () => structuredClone(front));
   mocks.saveSettings.mockImplementation(async (s: Settings) => s);
+  mocks.refreshConnectors.mockResolvedValue([]);
   toasts.list = [];
 });
 
@@ -100,16 +103,18 @@ describe('adding a folder already listed', () => {
   it('first-launch assistant: keeps one entry and says it is already there', async () => {
     location.hash = '#/onboarding';
     router.route = { path: '/onboarding', parts: ['onboarding'], query: {} };
+    // The folders sit behind the entry offered only with an agent (#1318).
+    mocks.detectAgents.mockResolvedValue(seedAgents());
     component = mount(Onboarding, { target });
     await settle();
-    button('Suivant')!.click();
-    await settle();
-    button('Suivant')!.click();
-    await settle();
+    for (const name of ['Suivant', 'Suivant', 'Relier Khairan à votre code et à vos outils']) {
+      button(name)!.click();
+      await settle();
+    }
 
     button('Ajouter un dossier…')!.click();
     await settle();
-    expect(target.querySelectorAll('.repos li').length).toBe(1);
+    expect(target.querySelector('.repos')!.querySelectorAll('li').length).toBe(1);
     expect(toastTexts()).toEqual(['« Mon front » est déjà dans la liste.']);
   });
 

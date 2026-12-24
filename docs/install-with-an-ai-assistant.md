@@ -225,7 +225,8 @@ The setup assistant opens. Guide the person through it:
    System Settings → Privacy & Security → the matching item → enable Sténo.
 2. **Agent**: pick the one signed in at step 4 and test it. The test should succeed, since the
    same check passed in the Terminal.
-3. The rest (repositories, connectors, wake word, voice test) is optional and can be skipped.
+3. **Wake word**: keep it or change it, then finish. Below it, linking their code and tools
+   (repositories, connectors, check against the code) is optional: skip it unless they write code.
 
 To try it: start listening from the menu bar, talk for a minute, stop. A transcript and a
 summary appear in the meeting's page.

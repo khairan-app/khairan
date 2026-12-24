@@ -83,12 +83,12 @@ describe('onboarding « Connecteurs » step with no connector', () => {
     router.route = { path: '/onboarding', parts: ['onboarding'], query: {} };
     component = mount(Onboarding, { target });
     await settle();
-    // Permissions, agent, repositories, then connectors.
-    for (let i = 0; i < 3; i++) {
-      button('Suivant')!.click();
+    // Permissions, agent, wake word, then the optional page with the connectors.
+    for (const name of ['Suivant', 'Suivant', 'Relier Khairan à votre code et à vos outils']) {
+      button(name)!.click();
       await settle();
     }
-    expect(heading()).toBe('Connecteurs');
+    expect(heading()).toBe('Relier Khairan à votre code et à vos outils');
     await settle();
 
     expect(mocks.refreshConnectors).toHaveBeenCalledTimes(1);

@@ -102,7 +102,7 @@ describe('the name in the first-launch assistant (#1319)', () => {
   it('left empty, goes on without an error or a warning', async () => {
     await open();
     await click('Suivant');
-    expect(heading()).toBe('Dépôts lisibles');
+    expect(heading()).toBe('Mot d’appel');
     expect(stored.profile.name).toBe('');
     expect(toasts.list).toEqual([]);
   });

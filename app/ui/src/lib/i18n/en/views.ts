@@ -365,6 +365,9 @@ const en: Record<string, string> = {
   'Votre nom': 'Your name',
   'Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers .khairan que vous partagez le portent.': 'Optional. Your AI agent receives it to know who you are, and the .khairan files you share carry it.',
   'Dépôts lisibles': 'Readable repositories',
+  'Facultatif': 'Optional',
+  'Relier Khairan à votre code et à vos outils': 'Connect Khairan to your code and your tools',
+  'Facultatif, et possible plus tard dans les Réglages : si vous écrivez du code, Khairan peut le consulter, avec vos outils de travail, pour répondre à vos questions.': 'Optional, and you can do it later in Settings: if you write code, Khairan can look at it, along with your work tools, to answer your questions.',
   'Les dossiers de code que l’agent peut lire (jamais modifier) pour répondre à vos questions.':
     'Code folders the agent can read (never modify) to answer your questions.',
   'Retirer {label}': 'Remove {label}',
