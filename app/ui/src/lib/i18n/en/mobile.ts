@@ -303,5 +303,6 @@ const mobile: Record<string, string> = {
   'Ce que vous partagez ou copiez, vers l’app que vous choisissez.': 'What you share or copy, to the app you choose.',
   'Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.':
     'If you link a computer: your notes, your projects and your finished meetings. They go directly from one device to the other, over Wi-Fi or over Tailscale, encrypted. Neither anything confidential nor the sound leaves.',
+  'Écrire une note…': 'Write a note…',
 };
 export default mobile;

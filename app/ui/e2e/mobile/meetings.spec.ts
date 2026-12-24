@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { call, longPress, openPhone, sheet, shown, slide, tab } from './phone';
+import { call, emit, longPress, openPhone, sheet, shown, slide, tab } from './phone';
 
 test('a meeting is read, and its transcript opened at the passage of a decision', async ({ page }) => {
   await openPhone(page);
@@ -9,6 +9,19 @@ test('a meeting is read, and its transcript opened at the passage of a decision'
   await shown(page).getByRole('button', { name: 'Voir dans la transcription' }).first().tap();
   await expect(sheet(page).getByRole('heading', { name: 'Transcription' })).toBeVisible();
   await expect(sheet(page).locator('[data-segment].hit').first()).toBeInViewport();
+});
+
+test('a sentence corrected on the computer changes in the transcript being read', async ({ page }) => {
+  await openPhone(page);
+  await shown(page).getByRole('button', { name: /^09:30\s+Daily CYGNE/ }).tap();
+  await shown(page).locator('[data-transcript]').tap();
+  const line = sheet(page).locator('[data-segment]').first();
+  const id = Number(await line.getAttribute('data-segment'));
+  await call(page, 'edit_segment', { id, text: 'Une phrase corrigée ailleurs.' });
+  await expect(line).not.toContainText('corrigée ailleurs');
+  await emit(page, 'steno://transcript', { meeting_id: 'another' });
+  await emit(page, 'steno://transcript', { meeting_id: 'daily-cygne' });
+  await expect(line).toContainText('Une phrase corrigée ailleurs.');
 });
 
 test('a meeting slid to the left goes to the trash, and comes back', async ({ page }) => {

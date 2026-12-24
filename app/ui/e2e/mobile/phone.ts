@@ -5,6 +5,7 @@ export type Mock = {
   setDeviceSync: (patch: Record<string, unknown>) => void;
   setDeviceSyncWaiting: (waiting: Record<string, unknown>) => void;
   invokeNow: (cmd: string, args?: Record<string, unknown>) => unknown;
+  emit: (name: string, payload: unknown) => void;
   permission: (kind: 'calendar', value: 'unknown' | 'granted') => void;
 };
 export type Os = 'ios' | 'android';
@@ -36,6 +37,10 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
 
 export const call = <T = unknown>(page: Page, cmd: string, args?: Record<string, unknown>) =>
   page.evaluate(([c, a]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.invokeNow(c as string, a as Record<string, unknown>), [cmd, args ?? {}] as const) as Promise<T>;
+
+/** An event of the core. */
+export const emit = (page: Page, name: string, payload: unknown) =>
+  page.evaluate(([n, p]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.emit(n as string, p), [name, payload] as const);
 
 async function withLanguage(page: Page, language: string) {
   const settings = await call<{ profile: Record<string, unknown> }>(page, 'get_settings');

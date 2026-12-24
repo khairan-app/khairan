@@ -116,7 +116,7 @@
 {/if}
 
 {#if transcript}
-  {#key transcript}<Transcript read={segments} {chapters} speakers={detail.speakers} at={transcript} onclose={() => (transcript = null)} />{/key}
+  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} at={transcript} onclose={() => (transcript = null)} />{/key}
 {/if}
 
 <style>

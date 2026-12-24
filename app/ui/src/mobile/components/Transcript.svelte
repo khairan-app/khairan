@@ -1,6 +1,7 @@
 <script lang="ts">
   // The transcript, in a sheet above the summary: who spoke, chapters, and a search in its words.
   import { onMount, tick } from 'svelte';
+  import { onEvent } from '../../lib/api';
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
   import { highlight } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
@@ -13,12 +14,15 @@
   import Sheet from './Sheet.svelte';
 
   let {
+    meeting,
     read,
     chapters: readChapters,
     speakers,
     at = [],
     onclose,
   }: {
+    /** Its id: what another device changes in it shows. */
+    meeting: string;
     read: () => Promise<Segment[]>;
     chapters: () => Promise<Chapter[]>;
     speakers: Speaker[];
@@ -48,16 +52,24 @@
   const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   const show = (id: number, behavior: ScrollBehavior = 'auto') => box?.querySelector(`[data-segment="${id}"]`)?.scrollIntoView({ block: 'center', behavior });
 
-  onMount(async () => {
-    void readChapters().then((c) => (chapters = c ?? []), () => {});
+  let turn = 0;
+  async function load() {
+    const my = ++turn;
     try {
-      segments = await read();
+      const got = await read();
+      if (my === turn) segments = got;
     } catch (e) {
-      segments = [];
+      if (my !== turn) return;
+      // What is on screen stays.
+      segments ??= [];
       toastError(e);
     }
-    await tick();
-    if (at.length) show(at[0]);
+  }
+  onMount(() => {
+    const off = onEvent('steno://transcript', ({ meeting_id }) => void (meeting_id === meeting && load()));
+    void readChapters().then((c) => (chapters = c ?? []), () => {});
+    void load().then(tick).then(() => at.length && show(at[0]));
+    return off;
   });
 
   async function toChapter() {
