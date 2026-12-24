@@ -440,9 +440,9 @@ Migrations after `001_init.sql` (the schema above):
 | `054_meeting_trash.sql` | 30-day trash for meetings (#1258, D-022): `meetings.deleted_at TEXT` (`NULL` outside the trash, RFC 3339 when trashed) with the partial index `meetings_trashed(id) WHERE deleted_at IS NOT NULL`; the views `live_meetings`, `live_decisions` (a decision replaced in a trashed meeting reads as not replaced) and `live_<table>` for every other table holding a `meeting_id` but `jobs`, which leave the trashed meetings out and through which [every read goes](#meetings-trash); triggers `jobs_not_for_trashed` and `requests_not_for_trashed` refuse to queue anything for a trashed meeting. A database opened read-only before this migration reads every meeting (temporary views). |
 | `055_note_templates.sql` | Note templates (#1172): `note_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, confidential INTEGER NOT NULL DEFAULT 0, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, tags TEXT NOT NULL DEFAULT '[]', body TEXT NOT NULL)`: a text to start a note from, saved from a note (`name_key`: the name in lower case; `tags`: a JSON array). A table of their own, never notes: no list of notes, search, « Récents », link menu, export, `.khairan` file, project template, linked folder or `khairan mcp` reads them, none is ever given to an AI, an agent or a server, and they **stay on this computer**: not in the settings export, not in the sync between devices. `confidential`: whether the note was confidential when saved, by itself, its project or what it cites; set for good, as a note's, when the template's project is made confidential, or when a merge moves the template into a confidential one (triggers `note_templates_of_a_confidential_project` and `note_templates_into_a_confidential_project`). A project's merge moves its templates to the project merged into. Deleting a template marks the backups outdated; replacing its text does not, as for a note's. A template carries no attached file. The lists read every column but `body`, which is last. Deleting or trashing the note does not touch the templates made from it; deleting a project clears `project_id`; "Delete everything" empties the table. |
 | `056_note_of_the_day.sql` | The note of the day (#1178): `memos.day TEXT`, the local date (`YYYY-MM-DD`) a note is the note of, `NULL` for every other note, with the partial unique index `memos_day(day) WHERE day IS NOT NULL AND deleted_at IS NULL` (one per day outside the trash). Such a note is an ordinary note in everything else: search, tags, project, confidentiality, history, exports, `khairan mcp`, linked folders. Only `add_day_note_line` sets `day`; a copy, a template, an import or a synced copy is an ordinary note (**the day is not synced between devices in this version**). A new day note clears the `day` of the same day's notes in the trash, which come back ordinary when restored. A database opened read-only before this migration reads no `day` anywhere. |
-| `057_device_sync.sql` | Sync between the user's own devices (#1180, D-023, [§10](#10-sync-between-the-users-devices)); every table is empty until the sync is turned on, which nothing in the interface does yet. `memo_folders.uid TEXT` (`NULL`: not named yet; unique index `memo_folders_uid`): the folder's name on every device, as `memos.uid`. `sync_state` (one row while the sync is on): the group, this device's id, the `epoch` and the last number of its numbering, the greatest clock given or seen, the format `level` of the version that last read the others, `mode` (`joining`: the group is read for the first time; `restored`: the database is an older copy), `held` (deletions wait for the user's answer). `sync_objects`: each exchanged object by `kind` and `uid`, its row here (`local_id`, kept once it is gone, `here`), whether its deletion is still to be announced (`gone`) or done (`dying`), whether a value waits for something (`pending`), its number `seq`, its `state` (JSON: the stamp and the SHA-256 of each value, never the value unless the tables hold another one). `sync_items`: the uids of the parts a link or a value names (attachment, project document, action, decision, extract), kept once the part is gone. `sync_dirty`: the rows written since they were last read, filled by `TEMP` triggers that only exist while the sync is on. `sync_waits`: what an object waits for (a project or a folder not here yet, the target of a link in a note, the content of an attachment). `sync_devices`: the devices of the group with their public keys. `sync_peers`: how far each one was read, and how the last exchange went. |
+| `057_device_sync.sql` | Sync between the user's own devices (#1180, D-023, [§10](#10-sync-between-the-users-devices)); every table is empty until the sync is turned on, which nothing in the interface does yet. `memo_folders.uid TEXT` (`NULL`: not named yet; unique index `memo_folders_uid`): the folder's name on every device, as `memos.uid`; `memo_folders.updated_at TEXT` (`NULL`: never): when the user last renamed or moved it; `memo_folders.private INTEGER NOT NULL DEFAULT 0` (partial index `memo_folders_private`): it left a confidential project, and is told to no device until the user puts there something that is not confidential; the migration sets it on the folders that left one before and hold nothing but confidential notes. `memo_sync_gone`: the row of `memo_sync_files` of a note another device deleted for good, by the note's id and `uid`, until its file is gone too or the note is back. `sync_state` (one row while the sync is on): the group, this device's id, the `epoch` and the last number of its numbering, the greatest clock given or seen, the format `level` of the version that last read the others, `mode` (`joining`: the group is read for the first time; `matching`: it was just read whole; `restored`: the database is an older copy), `held` (deletions wait for the user's answer), `writer` (what gives the values written here: the device, until its database turns out to be an older copy), `former` (the writer before it) and `since` (from when `writer` writes, in milliseconds), `told_at` (when another device was last told all there was), `file` (the file the database was in when it was last opened; `copy` in a copy Khairan made). `sync_objects`: each exchanged object by `kind` and `uid`, its row here (`local_id`, kept once it is gone, `here`), whether its deletion is still to be announced (`gone`) or done (`dying`), whether a value waits for something (`pending`), its number `seq`, its `state` (JSON: the stamp and the SHA-256 of each value, never the value unless the tables hold another one). `sync_items`: the uids of the parts a link or a value names (attachment, project document, action, decision, extract), kept once the part is gone. `sync_dirty`: the rows written since they were last read, when each was last written (`at`), when it was made (`made`, `0`: before the sync was turned on) and whether it is still to be read for the first time (`before`), filled by `TEMP` triggers that only exist while the sync is on. `sync_waits`: what an object waits for (a project or a folder not here yet, the target of a link in a note, the content of an attachment). `sync_devices`: the devices of the group with their public keys. `sync_peers`: how far each one was read, how far it was told this one (`told`), and how the last exchange went. |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`. The `sync_*` tables (`055`) have no foreign key: they keep the names and the stamps of what is gone.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables (`055`) have no foreign key: they keep the names and the stamps of what is gone.
 
 ---
 
@@ -3258,16 +3258,19 @@ which kind of object and which path (`title`, `files`), never the value nor the 
   object is left out.
 - An instant is written `YYYY-MM-DDTHH:MM:SSZ`, nothing else. No number has a fraction part. A value made
   of members is left out when it has one this version does not know: it would be written in part.
-- One line, not empty: a project's name (120 characters), a folder's (200), a note's title (600: what a
-  conflict adds to one of 500 is let through), a device's name (60), the words `template`, `language`,
-  `source` and a document's `kind` (60).
+- A value or a deletion stamped in the year 2200 or later is left out: nothing given here would ever come
+  after it.
+- One line, not empty: a project's name (120 characters, then the `…` of one that was cut), a folder's (200),
+  a note's title (600: what a conflict adds to one of 500 is let through), a document's name (255, then its
+  `…`), a device's name (60), a project's `template` (200), the words `language`, `source` and a document's
+  `kind` (60).
 - Texts: a note's body, 1.5 MiB (a body of 1 MiB whose links became longer); a project's context,
   100,000 characters; its status, 200,000; the text of a document, 100,000.
 - Numbers: `keep_days` 0 to 36,500; `port` 1 to 65,535; `size` 20 MB, the limit of an attachment.
 - `tags/<key>`: a tag as `inbound::tags` cleans it, 40 characters at most, under its own key.
 - `files/<uid>`: a name `inbound::file_name` accepts as it is (never a path), a media type, a SHA-256 of 64
   hexadecimal digits, at most 1,000 paths by which the note shows it (2,000 characters each). A name of
-  a sound or video file is left out.
+  a sound or video file (`inbound::recording`) is left out.
 - The content of an attachment is kept only when it is the one its SHA-256 names, and goes through the
   checks of [Note attachments](#note-attachments): one that turns out to be a sound or a video is not
   stored.
@@ -3774,11 +3777,20 @@ turned on, which nothing in the interface does yet.
 
 ### What never leaves
 
-Audio, kept or not, and the sound or video files attached to a note; the content of a confidential note or
-project, and the folders of a confidential project; whatever was typed under a lock, until the user
-unlocks it on that same device; meetings that are not finished, asides and echoes. An object that was
-always confidential, or that is blank or in the trash and that no other device knows, is not even
-mentioned. What is received starts nothing: no AI call, no notification, no export.
+- Audio, kept or not, and the sound or video files attached to a note, known by their name or by their
+  first bytes (not one inside an archive).
+- The content of a confidential note or project, and the folders of a confidential project. Of a
+  confidential object the others know, only its lock, that it went to the trash and its deletion are told.
+  One that was always confidential, or that is blank or in the trash and that no other device knows, is not
+  even mentioned.
+- What was typed under a lock, or before it and not told to any device yet, until the user unlocks it on
+  that same device.
+- The folders that left a confidential project, deleted since or not (`memo_folders.private`), and a new
+  folder made or moved in one of them. The user of this device opens them by putting there a note that is
+  not confidential, or a folder the other devices have; what another device puts there opens nothing.
+- Meetings that are not finished, asides and echoes.
+
+What is received starts nothing: no AI call, no notification, no export.
 
 ### Objects
 
@@ -3793,40 +3805,104 @@ Kinds are written here in this order, since an object may name those before it.
 | `note` | `title`, **`body`**, `place` (as a folder's), `created`, `updated`, `source`, `pinned`, `trashed`, `secret`, `tags/<key>`, `files/<uid>` (`{name, mime, size, sha256, added, as}`) |
 
 - A name (`uid`) is a UUID kept with the thing: `memos.uid`, `memo_folders.uid`, `project_shares.share_id`.
-  What was there when the sync was turned on is named after what it is, so that a computer set up by
-  copying another one names the same things the same.
+  A device's is its id, the first 8 hexadecimal digits of the SHA-256 of its public key.
+  - What was there when the sync was turned on is named after what it is, so that a computer set up by
+    copying another one names the same things the same.
+  - What is made later is named after the device, its number and the instant it was made: an older copy of
+    the database gives it the same name.
+  - A document that goes to another project has another name there: the project it left may come back, with it.
 - `secret` is what the object is in the end: its own flag, or its project's. `place` of a note in a folder
-  names the folder only; the folder says which project it is of. A `place` that names something
-  confidential is `null`.
+  names the folder only; the folder says which project it is of.
+- What is in something no device read so far has (another one holds it back, or was not read yet) waits for
+  it: a note stays where it was, at the root when it is new, and so does a folder once all was read. What is
+  in something deleted goes to the root of the project it was in, or to none, on every device.
 - In a note's text, the address of a thing of Khairan (`steno:note/12`) travels as `steno:note/~<uid>`: the
   number is this computer's. One whose target is not here is kept, and becomes a real address when the
-  target arrives; this changes the text here, not the value.
+  target arrives; this changes the text here, not the value. A thing that comes back takes the number it had.
 
 ### Stamps and merge
 
 Each value carries the **stamp** of whoever gave it: 16 hexadecimal digits of a hybrid clock (the
-milliseconds since 1970 and a 16-bit counter, never behind a clock already seen), then the 8 digits of the
-device. Of two values the one with the later stamp stays. What was there when the sync was turned on is
-stamped with the device `00000000` and the instant the object was last changed; two such values with one
-stamp are ordered by their digests. The merge does not depend on the order, the way or the number of times
-things arrive.
+milliseconds since 1970 and a 16-bit counter, never behind a clock already seen), then the 8 digits of its
+**writer**. Of two values the one with the later stamp stays. The merge does not depend on the order, the way
+or the number of times things arrive.
 
-- **Texts** (a note's `body`, a project's `context`) also carry what they were written from (`b`: the latest
-  clock seen of each device). Of two texts neither of which knew the other, the later one stays and the
-  other is kept: a note « … (conflit …) » next to the first, a document of the project. The same on every
-  device, once.
-- **Deletion**: `d`, a stamp and what its author had seen (`{"s", "seen"}`). A change the author had not seen
-  wins, and the object comes back whole. A note thrown in the trash comes back from it the same way.
-- **Many deletions at once** (more than 20 notes and more than a fifth of them, or any while the group is
-  read for the first time or after a restored backup) wait for the user's answer.
+- The writer is the device, until its database is put back to [an older copy](#an-older-copy-of-the-database).
+- What is written here is read a little later, and stamped with the instant it was written: what another
+  device wrote meanwhile comes after it.
+- What was there when the sync was turned on is stamped with the writer `00000000` and the instant the value,
+  else the object, was last changed; two such values with one stamp are ordered by their digests. What
+  nothing dates (the place of a note, the position of a folder, whether a project is archived) has the clock 0
+  once the object meets the group's.
+
+What the merge does with some of the values:
+
+- **Texts** (a note's `body`, a project's `context`) also carry what they were written from: `b`, the latest
+  clock seen of each writer (`{writer: clock}`). Of two texts neither of which knew the other, the later one
+  stays and the other is kept: a note « … (conflit …) » next to the first, a document « Contexte remplacé
+  le … » of the project. Named after what it says, it is the same on every device, once, and one the user
+  deleted is not made again. A text typed here under a lock is always kept aside, even when the one that
+  replaces it says it knew it.
+- **Deletion**: `d`, a stamp and what its author had seen of the object: `{"s": stamp, "seen": {path: seen}}`,
+  `seen` being the stamp of a value or, for a text, `{writer: clock}` as in `b`. It says when, never what.
+  - A value the author had not seen wins, and the object comes back whole, with the number it had here. One
+    with the clock 0 brings nothing back.
+  - A text the author had not seen is kept even when a later one, seen, takes its place: a note's in a copy
+    next to it, a project's in a document, which brings the project back.
+  - A sound attached to a note never left: a note deleted elsewhere leaves a copy of itself, with its
+    attachments, in the trash of the device that has it.
+- **Trash**: `trashed` is the instant the note went there, and `o` what its author had seen of the title and
+  the text, as `seen` above. One of these written elsewhere, unknown to the author, takes the note out of the
+  trash. A note thrown away on one device and deleted for good on another stays deleted. One that came back
+  from its deletion and is thrown away again gives its `created` again: it has its 30 days in the trash. A
+  note with something typed here under a lock stays out of the trash here.
+- **Many deletions at once** wait for the user's answer: more than 20 notes and more than a fifth of them, or
+  any note, folder or project while the group is read for the first time or after an older copy was put back.
+  Those of the notes already in the trash do not count. Refused, what was deleted is given to the others again.
 - **Lock**: a confidential object announces `secret`, `trashed` and its deletion only. A lock received is
-  applied before the rest; an unlock received does not unlock a copy where something was typed under the
-  lock.
-- **First link**: until the group was read whole, this device announces nothing but itself. A public project
-  that is not archived, or a folder at the same place, with the name of one of the group becomes that one;
-  its context, if different, becomes a document. `keep_days` stays each computer's own.
-- What cannot be written here (a folder whose name is taken, a project not here yet) is kept with the
-  object, and is no change of this device: nothing goes back and forth.
+  applied before the rest. An unlock received does not unlock a copy that holds something typed here under the
+  lock, or before it and not told yet: only the user of this device makes that public.
+- **Places and names that cannot be**: a folder moved into itself through others (the one with the greatest
+  `uid` goes to the root), one that would be deeper than 24 levels, and what was in something deleted get
+  another place, for every device, stamped just after the one it replaces: whatever a user did since comes
+  later. Of two folders of one name at one place, the one with the greater `uid` is shown with a number, on
+  every device, until the other leaves it.
+- What cannot be written here (that number, a project not here yet) is kept with the object, and is no
+  change of this device: nothing goes back and forth.
+
+### First link
+
+Until the group was read whole (`mode` `joining`, then `matching`), this device announces nothing but itself
+and what the group has already. Then nothing of either side goes without a word.
+
+- **Under one name on both** (a copied database, a group left then joined again): one object, with what either
+  holds. Of two values the last written stays, the group's when nothing says when, or when both were at one
+  instant. Of two texts, the one that does not stay goes to the note's history, or to a document of the
+  project; one this history has already does not come back. A note is in the trash when it was there on both,
+  or when the user agrees; the group says whether a project is archived.
+- **Called the same**: a project that is neither confidential nor archived, when only one here has that name,
+  or a folder at the same place, becomes the group's, once all was read. The group's values stay; a context
+  that differs becomes a document. What named it here (what is in it, the notes that cite it) is told again
+  under the group's name, just after.
+- `keep_days` stays each computer's own, so that joining deletes no transcript; one the user chooses since is
+  everyone's.
+- What was taken away on one side before the link, and is still on the other, comes back.
+
+### An older copy of the database
+
+A backup put back, or a file restored by the system, knows less than what the others read of it. It is
+recognized when it is opened (`sync_state.file`: the file the database was in; a copy made by Khairan says it
+is one), or when another device says it read further than it was told (`sync_peers.told`). From then on:
+
+- it announces everything again under another `epoch`, reads the others, and asks before it deletes anything;
+- what it writes is another writer's (`writer`): a text typed on it is never taken for a later version of what
+  the same device had written since the copy. What it holds from before, not told yet, keeps the former one.
+
+### Notes kept in a folder of Markdown files
+
+A note deleted for good by another device leaves its file to the next pass of its link (`memo_sync_gone`):
+the file goes as for a deletion made here, unless it was changed since, which brings the note back. A note
+that comes back takes its file again.
 
 ### Messages
 
@@ -3836,14 +3912,17 @@ that a reading that was cut goes on from the last page. JSON, whatever carries i
 | Asked | Answered |
 |---|---|
 | the changes since a place `{"epoch", "next"}` (none: from the first) | a page `{"epoch", "objects", "next", "left"}`: at most 500 objects `{"k": kind, "u": uid, "d"?, "f": {path: mark}}`, without any value. A mark is the stamp, followed by 8 digits of the value's SHA-256 when the stamp is of `00000000`. `left`: how many come after `next` |
-| values: `[{"k", "u", "p": [paths]}]` | objects `{"k", "u", "d"?, "f": {path: {"s": stamp, "v": value, "b"?}}}`, about 4 MiB at most and one object at least; the reader asks for the rest again. An object locked since the page is there, empty |
+| values: `[{"k", "u", "all"?, "p": [paths]}]`; `all`: the reader holds nothing of the object, and asks for all it has | objects `{"k", "u", "all"?, "d"?, "f": {path: {"s": stamp, "v": value, "b"?, "o"?}}}`, about 4 MiB at most and one object at least; the reader asks for the rest again. An object locked since the page is there, empty |
 | the content of an attachment by its SHA-256 | its bytes, when a note that may leave names it; nothing when the file is gone or damaged there: another device may have it whole |
 
 - `epoch` names a numbering: an unknown one is read from the first object. Every change of an object, made
-  here or received, gives it the next number, so a device passes on what it received.
-- Each side says how far it read the other. Further than the other's numbering goes: that one's database is
-  an older copy; it starts a new `epoch`, and asks before deleting anything.
-- What is asked is read in the very transaction that checks its lock.
+  here or received, gives it the next number, so a device passes on what it received. A reading stops, with
+  an error, when the numbering does not move or changes more than twice.
+- Each side says how far it read the other: further than it was told, that one's database is an older copy.
+- What is asked is read in the very transaction that checks its lock. What was written in the object meanwhile
+  is taken in first, and a value that is not the one its digest names is corrected before it leaves.
+- An object deleted here while it was read, that comes back without all it had (`all`), is left out: the
+  next reading asks for it whole.
 - Something received that cannot be written (`LeftOut`) holds nothing else back: the rest is there, the
   exchange ends with an error the user sees, and the next one asks for it again.
 
@@ -3852,4 +3931,18 @@ that a reading that was cut goes on from the last page. JSON, whatever carries i
 A kind, a path or a field of a message this version does not know is ignored, never sent back as removed. A
 version that starts reading something it left aside raises `FORMAT_LEVEL` (`db/device_sync/mod.rs`), and
 reads the other devices again from the first object. A kind, a path or the shape of a value never changes
-its meaning: a new shape takes a new path.
+its meaning: a new shape takes a new path. A deletion says nothing of the paths its author did not know: a
+version that adds one must also write in `d` the level of whoever deletes (none: 1), or what an older version
+deletes would come back.
+
+### Known limits
+
+- What was written before the link has one writer for all devices, `00000000`, and an instant to the second. A
+  note or a project deleted for good on one computer (or a project merged into another) takes with it the
+  version another computer wrote before the link and that was never read, even when that one is linked later.
+- After an older copy was put back: what was only on the lost file is lost, a few deletions that only one
+  other device had heard of may come later without a question, and a thing whose place no device has any more
+  is at the root or where it was.
+- The history of a note goes with the note, on every device.
+- A page that was sent and never received counts as told: what was typed just before it in a note then locked
+  is public again once another device unlocks that note.
