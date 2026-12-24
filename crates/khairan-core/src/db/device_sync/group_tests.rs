@@ -111,6 +111,8 @@ fn how_the_last_exchange_with_each_device_went_is_kept() {
 fn a_device_that_joins_knows_its_host_and_leaves_it_to_speak_for_itself() {
     let a = Device::first(1);
     a.sync_describe("Portable de Camille", Some(47_474), HOME).unwrap();
+    // It said so a while ago: what its code says is written here later, and yet wins over nothing.
+    run(&a, "UPDATE sync_dirty SET at = at - 5000 WHERE at > 0", &[]);
     note(&a, "Cygne", "Le plan");
     let ((host_key, host), (key, id)) = (key(1), key(2));
     let db = Db::open_in_memory().unwrap();
