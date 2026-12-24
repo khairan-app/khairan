@@ -18,8 +18,8 @@
 Khairan keeps your notes, transcribes your meetings and writes sourced summaries of them;
 everything stays on your Mac or Linux computer (Debian, Ubuntu).
 
-Notes come first. The home screen, "Today", starts with a field to jot a note, then shows your day,
-your open actions and your recent notes. Notes are written in Markdown and can cite meetings,
+Notes come first. The home screen, "Today", starts with a field that adds a line to the note of the
+day, then shows your day, your open actions and your recent notes. Notes are written in Markdown and can cite meetings,
 extracts, people, projects, actions, decisions and other notes. When you start listening during a
 call (Teams, Slack, Zoom, Webex, Discord, FaceTime, Google Meet…) or an in-person meeting, Khairan
 transcribes it, and the meeting page reads as one document, with the transcript in a side panel.
@@ -360,10 +360,17 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   its field is empty (latest first, by project), also from "See all" in the menu bar panel.
 - **Today**: Khairan opens on "Today" (first in the sidebar, then Notes, Meetings, Projects,
   Decisions & actions, Live and Settings, ⌘1 to ⌘7). It lists the day's meetings, notes and calendar
-  events in time order, with a "now" line, a field to write a note straight away, five open actions
-  (overdue first, marked as such) and the recent notes. "New note" (⌘N) sits at the top of the sidebar, and "Recent" there mixes the
-  latest notes and meetings. What you type in the note field stays there as a draft, on this
-  computer only, even when the window closes or Khairan restarts, until Enter turns it into a note;
+  events in time order, with a "now" line, a field to write straight away, five open actions
+  (overdue first, marked as such) and the recent notes. "New note" (⌘N) sits at the top of the
+  sidebar, and "Recent" there mixes the latest notes and meetings. **The note of the day**: beside
+  the field, "Today’s note" (the choice at first) or "New note"; the last choice is kept on this
+  computer. With "Today’s note", Enter adds a line with its time at the end of today's note and you
+  stay on the home screen; the note is created with its first line, titled with the date (you may
+  rename it). It is a note like any other (search, tags, project, confidentiality, history, export):
+  what you choose there applies to the whole note. In "The day", a card shows its last three lines
+  and opens it; a confidential one shows none. With "New note", Enter creates a separate note and
+  opens it. What you type in the field stays there as a draft, on this computer only, even when the
+  window closes or Khairan restarts, until Enter sends it;
   Escape clears it, and the toast's "Restore the draft" brings it back. A draft is not a note yet:
   it has no "Confidential" switch. While there is no note and no meeting yet, a card says where to
   start (see an example meeting, write a note, listen to a meeting, import one, show your calendar),

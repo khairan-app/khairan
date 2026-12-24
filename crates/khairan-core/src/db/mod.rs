@@ -3,6 +3,7 @@
 mod backlinks;
 mod chapters;
 pub(crate) mod corrections;
+mod day_notes;
 mod domain;
 mod drain;
 pub(crate) mod embeds;
@@ -127,6 +128,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/053_corrections.sql"),
     include_str!("migrations/054_meeting_trash.sql"),
     include_str!("migrations/055_note_templates.sql"),
+    include_str!("migrations/056_note_of_the_day.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

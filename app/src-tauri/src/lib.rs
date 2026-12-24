@@ -629,6 +629,8 @@ pub fn run() {
             commands::set_memo_tags,
             commands::set_memo_pinned,
             commands::duplicate_memo,
+            commands::get_day_note,
+            commands::add_day_note_line,
             commands::list_note_templates,
             commands::get_note_template,
             commands::save_note_template,

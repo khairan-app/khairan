@@ -262,6 +262,10 @@ export type MemoPage = { memos: MemoSummary[]; pinned?: MemoSummary[]; next: Mem
 
 /** What `delete_memo` did (#1169): `trashed` false for a blank note deleted outright (nothing to restore). */
 export type MemoDeletion = { trashed: boolean };
+/** A line of the note of the day as the home screen shows it (#1178): plain text, `time` (`HH:MM`) for a line added from there. */
+export type DayNoteLine = { time: string | null; text: string };
+/** What the home screen shows of today's note: its last three lines, none when the note or its project is confidential. */
+export type DayNote = { id: number; day: string; confidential: boolean; lines: DayNoteLine[]; line_count: number };
 
 /** What `delete_memos` did with several notes (#1242), each list in the order given. */
 export type MemosDeletion = {

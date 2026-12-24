@@ -4,9 +4,9 @@ use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
 use khairan_core::core::{MemoInput, NoteTemplate, NoteTemplateText};
 use khairan_core::model::{
-    BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
-    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoTrashPage, MemoVersion,
-    MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove, ResolvedLink,
+    BacklinkPage, DayNote, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage,
+    MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoTrashPage,
+    MemoVersion, MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -26,6 +26,18 @@ pub(crate) fn list_memo_summaries(window: tauri::WebviewWindow, st: State<'_, Ap
 pub(crate) fn get_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
     main_window_only(&window)?;
     st.core.memo(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn get_day_note(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<Option<DayNote>> {
+    main_window_only(&window)?;
+    st.core.day_note().map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn add_day_note_line(window: tauri::WebviewWindow, st: State<'_, AppState>, text: String, write_id: Option<i64>) -> R<DayNote> {
+    main_window_only(&window)?;
+    st.core.add_day_note_line(&text, write_id).map_err(er)
 }
 
 #[tauri::command(async)]

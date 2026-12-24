@@ -10,7 +10,7 @@ type Mock = {
 
 const main = (page: Page) => page.locator('main');
 const card = (page: Page) => main(page).getByRole('region', { name: 'Pour commencer' });
-const capture = (page: Page) => main(page).getByRole('textbox', { name: 'Écrire une note…' });
+const capture = (page: Page) => main(page).getByRole('textbox', { name: 'Ajouter à la note du jour…' });
 
 /** Leaves the screen and comes back, as a new visit (the fake backend keeps its state). */
 async function visitAgain(page: Page) {
@@ -53,13 +53,16 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
     test('the card takes the width of the screen, without the empty rail', async ({ page }) => {
       await expect(main(page).getByRole('heading', { level: 2 })).toHaveText(['Pour commencer', 'La journée']);
       const width = async (l: ReturnType<typeof card>) => (await l.boundingBox())!.width;
-      expect(await width(main(page).getByRole('region', { name: 'La journée' }))).toBeCloseTo(await width(capture(page)), 0);
+      expect(await width(main(page).getByRole('region', { name: 'La journée' }))).toBeCloseTo(await width(capture(page).locator('..')), 0);
       const overflow = await main(page).locator('.page').evaluate((e) => e.scrollWidth - e.clientWidth);
       expect(overflow).toBe(0);
     });
 
     test('the keyboard goes through the entries in order', async ({ page }) => {
       await capture(page).focus();
+      // The choice beside the field (#1178) comes first: one stop for its two options.
+      await page.keyboard.press('Tab');
+      await expect(main(page).getByRole('radio', { name: 'Note du jour' })).toBeFocused();
       for (const name of ['Masquer', 'Voir un exemple de réunion', 'Écrire une note', 'Écouter une réunion', 'Importer un enregistrement…', 'Importer une transcription…', 'Afficher les réunions de mon calendrier']) {
         await page.keyboard.press('Tab');
         await expect(card(page).getByRole('button', { name, exact: true })).toBeFocused();
@@ -71,9 +74,12 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
       await expect(capture(page)).toBeFocused();
       await page.keyboard.type('Penser au budget');
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/#\/notes\/\d+/);
+      // A line of the note of the day (#1178): on this screen, in its card.
+      const dayNote = main(page).locator('a[data-day-note]');
+      await expect(dayNote).toContainText('Penser au budget');
+      await expect(card(page)).toHaveCount(0);
       await visitAgain(page);
-      await expect(main(page).getByRole('region', { name: 'Notes récentes' })).toContainText('Penser au budget');
+      await expect(dayNote).toContainText('Penser au budget');
       await expect(card(page)).toHaveCount(0);
     });
 

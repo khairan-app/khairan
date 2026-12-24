@@ -99,7 +99,8 @@ test('the home screen loads against the real core', async ({ page }) => {
   try {
     await go(page, '/today');
     await expect(main(page).getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
-    const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
+    await main(page).getByRole('radio', { name: 'Nouvelle note' }).click();
+    const field = main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' });
     await expect(field).toBeVisible();
     await field.fill('Note écrite depuis l’accueil');
     await field.press('Enter');
@@ -108,6 +109,39 @@ test('the home screen loads against the real core', async ({ page }) => {
     await expect(main(page).getByRole('textbox', { name: 'Texte de la note' })).toHaveText('Note écrite depuis l’accueil');
   } finally {
     if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+  }
+});
+
+test('the note of the day: lines typed on the home screen, against the real core (#1178)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  let id: number | null = null;
+  try {
+    await go(page, '/today');
+    await expect(main(page).getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
+    expect(await invoke('get_day_note')).toBeNull();
+    const field = main(page).getByRole('textbox', { name: 'Ajouter à la note du jour…' });
+    const card = main(page).locator('a[data-day-note]');
+    for (const text of ['Vérifier les balises', 'Appeler la capitainerie']) {
+      await field.fill(text);
+      await field.press('Enter');
+      await expect(card).toContainText(text);
+    }
+    await expect(card).toContainText('2 lignes');
+    id = (await invoke('get_day_note')).id as number;
+    const memo = await invoke('get_memo', { id });
+    // The server's own date and time zone: only their shape is checked.
+    expect(memo.title).toMatch(/^\p{L}+ \d{1,2}(er)? \p{L}+ \d{4}$/u);
+    expect(memo.body).toMatch(/^- \*\*\d\d:\d\d\*\* Vérifier les balises\n- \*\*\d\d:\d\d\*\* Appeler la capitainerie$/);
+    // A line added by another client shows without a reload.
+    await invoke('add_day_note_line', { text: 'Ajoutée ailleurs' });
+    await expect(card).toContainText('Ajoutée ailleurs');
+  } finally {
+    if (id !== null) await page.request.post('/api/invoke/delete_memo', { data: { id } });
   }
 });
 

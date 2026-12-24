@@ -18,8 +18,8 @@
 Khairan garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
 sur votre Mac ou votre ordinateur Linux (Debian, Ubuntu).
 
-Les notes passent d’abord. L’écran d’accueil, « Aujourd’hui », commence par un champ pour noter une
-idée, puis montre votre journée, vos actions ouvertes et vos notes récentes. Les notes s’écrivent en
+Les notes passent d’abord. L’écran d’accueil, « Aujourd’hui », commence par un champ qui ajoute une
+ligne à la note du jour, puis montre votre journée, vos actions ouvertes et vos notes récentes. Les notes s’écrivent en
 Markdown et peuvent citer des réunions, des extraits, des personnes, des projets, des actions, des
 décisions et d’autres notes. Quand vous lancez l’écoute pendant un appel (Teams, Slack, Zoom, Webex,
 Discord, FaceTime, Google Meet…) ou une réunion en présentiel, Khairan la transcrit, et la page de la
@@ -396,11 +396,19 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - **Aujourd’hui** : Khairan s'ouvre sur « Aujourd’hui » (premier dans la barre latérale, puis Notes,
   Réunions, Projets, Décisions & actions, En direct et Réglages, ⌘1 à ⌘7). Il liste dans l'ordre
   du temps les réunions, les notes et les événements du calendrier du jour, avec une ligne
-  « maintenant », un champ pour écrire une note tout de suite, cinq actions ouvertes (celles en retard
+  « maintenant », un champ pour écrire tout de suite, cinq actions ouvertes (celles en retard
   d'abord, signalées comme telles) et les notes récentes. « Nouvelle note » (⌘N) est en haut de la barre latérale, et « Récents » y mélange les
-  dernières notes et réunions. Ce que vous tapez dans le champ de note y reste en brouillon, sur cet
-  ordinateur seulement, même si la fenêtre se ferme ou si Khairan redémarre, jusqu'à ce qu'Entrée en
-  fasse une note ; Échap l'efface, et « Rétablir le brouillon » dans le message qui s'affiche le
+  dernières notes et réunions.
+  **La note du jour** : à côté du champ, « Note du jour » (le choix au départ) ou « Nouvelle note » ;
+  le dernier choix est gardé sur cet ordinateur. Avec « Note du jour », Entrée ajoute une ligne
+  précédée de l'heure à la fin de la note d'aujourd'hui et vous restez sur l'accueil ; la note est
+  créée à sa première ligne, avec pour titre la date (vous pouvez la renommer). C'est une note comme
+  les autres (recherche, étiquettes, projet, confidentialité, historique, export) : ce que vous y
+  choisissez vaut pour la note entière. Dans « La journée », une carte en montre les trois dernières
+  lignes et l'ouvre ; confidentielle, elle n'en montre aucune. Avec « Nouvelle note », Entrée crée
+  une note séparée et l'ouvre. Ce que vous tapez dans le champ y reste en brouillon, sur cet
+  ordinateur seulement, même si la fenêtre se ferme ou si Khairan redémarre, jusqu'à ce qu'Entrée
+  l'envoie ; Échap l'efface, et « Rétablir le brouillon » dans le message qui s'affiche le
   ramène. Un brouillon n'est pas encore une note : il n'a pas d'interrupteur « Confidentielle ».
   Tant qu'il n'y a ni note ni réunion, une carte dit par où commencer (voir un
   exemple de réunion, écrire une note, écouter une réunion, en importer une, afficher votre

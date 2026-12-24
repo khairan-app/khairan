@@ -8,6 +8,8 @@ async function openToday(page: Page, at = '2026-11-26T11:40:00+01:00') {
   await expect(page.locator('main').getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
 }
 const main = (page: Page) => page.locator('main');
+/** « Nouvelle note » beside the field: a line typed there is a note of its own, not the day's (#1178). */
+const chooseNewNote = (page: Page) => main(page).getByRole('radio', { name: 'Nouvelle note' }).click();
 
 test('shows today’s meetings and notes in time order, with the now line', async ({ page }) => {
   await openToday(page);
@@ -31,7 +33,8 @@ test('a coming event can be prepared', async ({ page }) => {
 
 test('capture field creates a note and opens it', async ({ page }) => {
   await openToday(page);
-  await main(page).getByRole('textbox', { name: 'Écrire une note…' }).fill('Penser au budget');
+  await chooseNewNote(page);
+  await main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' }).fill('Penser au budget');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/notes\/\d+/);
   const body = main(page).getByRole('region', { name: 'Détail de la note' }).getByRole('textbox', { name: 'Texte de la note' });
@@ -43,7 +46,8 @@ test('capture field creates a note and opens it', async ({ page }) => {
 
 test('capture field: Enter during composition does nothing; Enter twice creates one note', async ({ page }) => {
   await openToday(page);
-  const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await chooseNewNote(page);
+  const field = main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' });
   await field.fill('Brouillon');
   await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
   await expect(page).toHaveURL(/#\/today/);
@@ -60,7 +64,8 @@ test('capture field: Enter during composition does nothing; Enter twice creates 
 
 test('empty Enter opens a new note; Escape clears, and a toast brings the draft back', async ({ page }) => {
   await openToday(page);
-  const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await chooseNewNote(page);
+  const field = main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' });
   await field.fill('à effacer');
   await field.press('Escape');
   await expect(field).toHaveValue('');
@@ -75,7 +80,8 @@ test('empty Enter opens a new note; Escape clears, and a toast brings the draft 
 
 test('the draft survives the window being reloaded (destroyed, or the app restarted)', async ({ page }) => {
   await openToday(page);
-  const field = () => main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await chooseNewNote(page);
+  const field = () => main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' });
   await field().fill('Relire le plan CYGNE avant jeudi');
   await page.reload();
   await expect(field()).toHaveValue('Relire le plan CYGNE avant jeudi');
@@ -88,7 +94,8 @@ test('the draft survives the window being reloaded (destroyed, or the app restar
 
 test('a draft in the capture field survives starting to listen and coming back', async ({ page }) => {
   await openToday(page);
-  const field = () => main(page).getByRole('textbox', { name: 'Écrire une note…' });
+  await chooseNewNote(page);
+  const field = () => main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' });
   await field().fill('Idée pour Paul : démo du jalon CYGNE');
   // The sidebar's button starts listening and moves to « En direct ».
   const nav = page.getByRole('navigation', { name: 'Navigation principale' });
@@ -125,7 +132,8 @@ test('open actions: checking one marks it done', async ({ page }) => {
 
 test('a confidential note shows « Confidentielle » in the timeline and never its text', async ({ page }) => {
   await openToday(page);
-  await main(page).getByRole('textbox', { name: 'Écrire une note…' }).fill('Budget secret du trimestre');
+  await chooseNewNote(page);
+  await main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' }).fill('Budget secret du trimestre');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/notes\/\d+/);
   const editor = main(page).getByRole('region', { name: 'Détail de la note' });
