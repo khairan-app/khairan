@@ -3,6 +3,7 @@
 //! A device that answers is talked to every minute, and as soon as there is something new to tell it.
 //! One that does not is tried less and less often. One that listens nowhere, a phone, comes by itself.
 
+use super::passes::Pace;
 use crate::device_sync::stamp::DeviceId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -35,6 +36,9 @@ pub(super) struct Rhythm {
     pub goodbye: Duration,
     /// To tell them what was written last, when Khairan quits.
     pub last_word: Duration,
+    /// For the computer that shows a code to answer by the online space.
+    pub answer: Duration,
+    pub space: Pace,
 }
 
 impl Default for Rhythm {
@@ -52,6 +56,8 @@ impl Default for Rhythm {
             out_of_reach: Duration::from_secs(150),
             goodbye: Duration::from_secs(5),
             last_word: Duration::from_millis(500),
+            answer: Duration::from_mins(2),
+            space: Pace::default(),
         }
     }
 }
@@ -136,6 +142,11 @@ impl Turns {
     /// Since when each of those under way is.
     pub(super) fn under_way(&self) -> impl Iterator<Item = Instant> + '_ {
         self.all.values().filter_map(|t| t.running)
+    }
+
+    /// Those under way.
+    pub(super) fn at_it(&self) -> impl Iterator<Item = DeviceId> + '_ {
+        self.all.iter().filter(|(_, t)| t.running.is_some()).map(|(id, _)| *id)
     }
 
     /// How many times in a row `id` failed.

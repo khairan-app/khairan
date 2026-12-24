@@ -443,6 +443,7 @@ Migrations after `001_init.sql` (the schema above):
 | `055_note_templates.sql` | Note templates (#1172): `note_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, confidential INTEGER NOT NULL DEFAULT 0, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, tags TEXT NOT NULL DEFAULT '[]', body TEXT NOT NULL)`: a text to start a note from, saved from a note (`name_key`: the name in lower case; `tags`: a JSON array). A table of their own, never notes: no list of notes, search, « Récents », link menu, export, `.khairan` file, project template, linked folder or `khairan mcp` reads them, none is ever given to an AI, an agent or a server, and they **stay on this computer**: not in the settings export, not in the sync between devices. `confidential`: whether the note was confidential when saved, by itself, its project or what it cites; set for good, as a note's, when the template's project is made confidential, or when a merge moves the template into a confidential one (triggers `note_templates_of_a_confidential_project` and `note_templates_into_a_confidential_project`). A project's merge moves its templates to the project merged into. Deleting a template marks the backups outdated; replacing its text does not, as for a note's. A template carries no attached file. The lists read every column but `body`, which is last. Deleting or trashing the note does not touch the templates made from it; deleting a project clears `project_id`; "Delete everything" empties the table. |
 | `056_note_of_the_day.sql` | The note of the day (#1178): `memos.day TEXT`, the local date (`YYYY-MM-DD`) a note is the note of, `NULL` for every other note, with the partial unique index `memos_day(day) WHERE day IS NOT NULL AND deleted_at IS NULL` (one per day outside the trash). Such a note is an ordinary note in everything else: search, tags, project, confidentiality, history, exports, `khairan mcp`, linked folders. Only `add_day_note_line` sets `day`; a copy, a template, an import or a synced copy is an ordinary note (**the day is not synced between devices in this version**). A new day note clears the `day` of the same day's notes in the trash, which come back ordinary when restored. A database opened read-only before this migration reads no `day` anywhere. |
 | `057_device_sync.sql` | Sync between the user's own devices (#1180, D-023, [§10](#10-sync-between-the-users-devices)); every table is empty until the sync is turned on, which nothing in the interface does yet. `memo_folders.uid TEXT` (`NULL`: not named yet; unique index `memo_folders_uid`): the folder's name on every device, as `memos.uid`; `memo_folders.updated_at TEXT` (`NULL`: never): when the user last renamed or moved it; `memo_folders.private INTEGER NOT NULL DEFAULT 0` (partial index `memo_folders_private`): it left a confidential project, and is told to no device until the user puts there something that is not confidential; the migration sets it on the folders that left one before and hold nothing but confidential notes. `memo_sync_gone`: the row of `memo_sync_files` of a note another device deleted for good, by the note's id and `uid`, until its file is gone too or the note is back. `sync_state` (one row while the sync is on): the group, this device's id, the `epoch` and the last number of its numbering, the greatest clock given or seen, the format `level` of the version that last read the others, `mode` (`joining`: the group is read for the first time; `matching`: it was just read whole; `restored`: the database is an older copy), `held` (deletions wait for the user's answer), `writer` (what gives the values written here: the device, until its database turns out to be an older copy), `former` (the writer before it) and `since` (from when `writer` writes, in milliseconds), `told_at` (all that was written here before that instant, in milliseconds, was told to another device), `file` (the file the database was in when it was last opened; `copy` in a copy Khairan made). `sync_objects`: each exchanged object by `kind` and `uid`, its row here (`local_id`, kept once it is gone, `here`), whether its deletion is still to be announced (`gone`) or done (`dying`), whether a value waits for something (`pending`), its number `seq`, its `state` (JSON: the stamp and the SHA-256 of each value, never the value unless the tables hold another one). `sync_items`: the uids of the parts a link or a value names (attachment, project document, action, decision, extract), kept once the part is gone. `sync_dirty`: the rows written since they were last read, when each was last written (`at`), when it was made (`made`, `0`: before the sync was turned on) and whether it is still to be read for the first time (`before`), filled by `TEMP` triggers that only exist while the sync is on. `sync_waits`: what an object waits for (a project or a folder not here yet, the target of a link in a note, the content of an attachment). `sync_devices`: the devices of the group with their public keys. `sync_peers`: how far each one was read, how far it was told this one (`told`), and how the last exchange went. |
+| `058_device_sync_space.sql` | What the database remembers of the online space of that sync ([§10](#the-online-space)); empty until the user picks one. `sync_space_own`: the files this device has there, by their number (`written`), noted before each is there, with the start of the name of their numbering (`epoch`), `lost` (1: there, and unknown to this database: it is an older copy of the one that wrote it, and reads it) and `seen` (when it was last there, in seconds since 1970; `NULL`: it may never have been); forgotten a month after it went. `sync_space_read`: how far the files of each other device were read (`epoch`, `next`), and `after`, the number of the file the device that let this one in must have there before it is read. `sync_space_unnamed`: the contents of attachments nothing names any more, and since when. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -1330,11 +1331,12 @@ as the main engine, `ask` with a question, `ask_history`, `correlate`, `check_pr
 `refresh_project_status`, `prepare_questions`, `prepare_apply` and `template_from_example` are
 refused, whatever calls them: app, menu bar panel, CLI, HTTP backend) or `PasswordRequired` (a
 `.khairan` file protected by a password, read without one: `inspect_meeting_file`,
-`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, and an archive of `.khairan` files holding a protected file: `inspect_archive`, `import_archive`) or `MemoConflict` (`update_memo` with a `baseRevision` the note has moved past); the HTTP backend (§7) answers a status from it.
+`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, and an archive of `.khairan` files holding a protected file: `inspect_archive`, `import_archive`) or `MemoConflict` (`update_memo` with a `baseRevision` the note has moved past) or `SpaceOfOthers` (`device_sync_set_space` given a folder that devices this computer is not linked to use); the HTTP backend (§7) answers a status from it.
 The failures the interface tells apart carry a stable **code**, which it matches instead of the
-text: `password_required` (`ApiError::code`), and `memo_conflict` (`ApiError::MemoConflict`: `update_memo`
-made on an older revision of the note than the stored one, #1152). The app's `inspect_meeting_file`,
-`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, `inspect_archive`, `import_archive` and `update_memo` reject with `{ message: string, code: string | null }`
+text: `password_required` (`ApiError::code`), `memo_conflict` (`ApiError::MemoConflict`: `update_memo`
+made on an older revision of the note than the stored one, #1152), and `space_of_others` (`ApiError::SpaceOfOthers`: the
+interface then asks for the code of one of those devices). The app's `inspect_meeting_file`,
+`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, `inspect_archive`, `import_archive`, `update_memo` and `device_sync_set_space` reject with `{ message: string, code: string | null }`
 instead of a string, the HTTP backend adds `"code"` to its error body, and the interface reads
 both into an `ApiError` (`app/ui/src/lib/errors.ts`).
 
@@ -1489,25 +1491,34 @@ type PendingWikilinks = { notes: number; renamed: number; title: string };
 type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number; truncated: boolean };
 // What to do with the notes of the files gone at once (`resume_memo_sync`).
 type MemoSyncDeletions = "trash" | "restore";
-// Sync between the user's own devices (§10). Nothing is on by default. An address another device can join this computer
-// by: on its local network, with or without a cable (`wifi`), or Tailscale's.
+// Sync between the user's own devices (§10): directly from one to the other, through encrypted files in an online space, or
+// both. Nothing is on by default. An address another device can join this computer by: on its local network, with or without
+// a cable (`wifi`), or Tailscale's.
 type DeviceSyncAddress = { kind: "wifi" | "tailscale"; value: string };
 // A device linked to this computer. `state`: `never`, no exchange since it was linked; `unreachable`, by no way for now.
-// `via`: the way of its last exchange. `last_at`: its last complete exchange (RFC 3339). `error`: what keeps it from being
-// synced, in the interface's language.
+// `via`: the way the two are in step by, else that of their last exchange. `last_at`: the last complete one (RFC 3339); by
+// the space, when the other device wrote what was read last. `error`: what keeps it from being synced, in the interface's
+// language.
 type DeviceSyncDevice = { id: string; name: string; type: "computer" | "phone";
-  state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | null;
+  state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | "space" | null;
   last_at: string | null; error: string | null };
+// `folder`: a folder that is not one of a known service.
+type DeviceSyncService = "icloud" | "google_drive" | "onedrive" | "dropbox" | "nextcloud" | "folder";
 // What became of the code made last on this computer: it can be used until its time is over (`shown`), it linked `device`
 // (`used`), or it was tried too many times with something wrong (`over`).
 type DeviceSyncCodeState = { state: "shown" | "over" } | { state: "used"; device: string };
 // The whole state. `name`: this computer, as the others show it. `direct.error`: why it cannot listen, in the interface's
-// language. `progress`: the first exchange after a link, under way. `held`: deletions made on another device that wait for
-// the user, not done here (`device_sync_answer_deletions`). `code`: `null` without one, or once it is cancelled. `paused`:
-// the sync stopped until this computer is linked again, its data having been copied from another computer (`copied`) or
-// another device having taken it out of the group (`removed`).
+// language. `space`: `null` without an online space; its `dir` is the folder given to `device_sync_set_space`; `missing`:
+// that folder is not there for now, the sync goes on once it is back; its `error`, in the interface's language too, says
+// what keeps it from being used, or that something in it could not be saved here; `last_at`: when it was last read and
+// written to the end, to the minute. `progress`: the first exchange after a link, under way. `held`: deletions made on
+// another device that wait for the user, not done here (`device_sync_answer_deletions`). `code`: `null` without one, or
+// once it is cancelled. `paused`: the sync stopped until this computer is linked again, its data having been copied from
+// another computer (`copied`) or another device having taken it out of the group (`removed`).
 type DeviceSyncStatus = { name: string;
   direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
+  space: { service: DeviceSyncService; dir: string; state: "active" | "missing" | "error"; last_at: string | null;
+    error: string | null } | null;
   devices: DeviceSyncDevice[]; progress: { done: number; total: number } | null;
   held: { notes: number; meetings: number; projects: number; folders: number } | null; code: DeviceSyncCodeState | null;
   paused: "copied" | "removed" | null };
@@ -1515,6 +1526,8 @@ type DeviceSyncStatus = { name: string;
 // path of its dark squares, one unit each, on a grid of `size` by `size`, without the margin of 4 squares a reader needs
 // around it; `expires_at`: RFC 3339.
 type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
+// An online space found on this computer.
+type DeviceSyncSpaceChoice = { service: DeviceSyncService; dir: string };
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
 // main window) and `GET /api/files/<id>` (`khairan serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
 // shown in the note; any other file is served as a download. `embeds`: the paths by which the note's body embeds it, as
@@ -1920,7 +1933,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `rename_memo_folder` | `id: number, name: string` | `MemoFolder` (#1221), with the name rules of `create_memo_folder`. Emits `steno://memos` (several notes) when the name changed |
 | `move_memo_folder` | `id: number, parentId?: number, projectId?: number, position?: number` | `MemoFolder` (#1221): moves the folder under `parentId`, or to the root of `projectId` (absent: « No project »), at `position` among its new siblings (absent: after them; siblings renumbered from 0). Its sub-folders and its notes, trashed ones included, go with it: to another project, the notes take it, with the project rules (a confidential project makes them confidential, in the same transaction: their jobs cancelled, what cites them flagged, `notes_rev` raised when one was public; leaving a confidential project never makes them public), their `revision` goes up, not their `updated_at`. Refused: the folder itself or one of its sub-folders as parent (« un dossier ne peut pas aller dans l'un de ses sous-dossiers »), a name a new sibling has, an unknown or archived new project, more than 24 levels, and a move that would put a folder linked with a folder on disk (or holding one) inside another linked scope (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »). Emits `steno://memos` (several notes) |
 | `delete_memo_folder` | `id: number` | `number` (#1221): deletes the folder and its sub-folders and moves their notes to the 30-day trash (D-018), returning how many: their jobs are removed, their waiting AI proposals dropped, `notes_rev` raised when one was public (as `delete_memo`, blank notes included). A note restored later goes back to its project's root. Emits `steno://memos` (several notes). A link of the folder or of a sub-folder with a folder on disk is dropped with it; its files stay |
-| `inspect_memo_sync_folder` | `dir: string` | `MemoSyncPreview` (#1245): what the folder holds, reading only names and sizes (no file opened). Refused: a path that is not absolute (« le chemin du dossier doit être absolu »), missing or not a folder, Khairan's data folder or a folder inside or around it (« le dossier de données de Khairan ne peut pas être synchronisé »), a folder already linked (« ce dossier est déjà synchronisé ») or inside or around a linked one (« ce dossier est dans un dossier déjà synchronisé, ou en contient un ») |
+| `inspect_memo_sync_folder` | `dir: string` | `MemoSyncPreview` (#1245): what the folder holds, reading only names and sizes (no file opened). Refused: a path that is not absolute (« le chemin du dossier doit être absolu »), missing or not a folder, Khairan's data folder or a folder inside or around it (« le dossier de données de Khairan ne peut pas être synchronisé »), a folder already linked (« ce dossier est déjà synchronisé ») or inside or around a linked one (« ce dossier est dans un dossier déjà synchronisé, ou en contient un »), the folder of the online space ([§10](#the-online-space)) or one inside or around it (« ce dossier contient les fichiers chiffrés de votre espace en ligne, ou en fait partie ») |
 | `link_memo_folder` | `dir: string, projectId?: number, folderId?: number` | `MemoSyncLink` (#1245), state `syncing`: links the folder to the root of `projectId` or to the note folder `folderId`, exactly one of them (« choisissez un projet ou un dossier de notes à synchroniser »). Refused: an unknown, confidential (« un projet confidentiel ne peut pas être synchronisé ») or archived project (a folder's: its project's), a scope inside or around a linked one (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »), and the refusals of `inspect_memo_sync_folder`. « No project » has no root to link; one of its folders may be. The first pass runs in the background (in the process that owns the heartbeat): the notes are written to the folder, its Markdown files become notes ([§9 Linked note folders](#linked-note-folders)). Emits `steno://memo-sync` |
 | `unlink_memo_folder` | `id: number` | `null` (#1245): drops the link and what it knew of its files; the notes and the files stay as they are. « dossier synchronisé introuvable » for an unknown link |
 | `list_memo_sync_links` | — | `MemoSyncLink[]` (#1245), oldest first |
@@ -1928,11 +1941,13 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `update_renamed_wikilinks` | `id: number, update: boolean` | `MemoSyncLink` (#1279): the user's choice about the wikilinks of the link `id` that still name renamed notes by their old name (`pending_wikilinks`): the new name written in the notes that hold one (`update: true`; their files follow at the next passes), or the links left as they are and not asked about again. Notes that could not be written still wait: `pending_wikilinks` is then not `null`. Nothing waiting: nothing changes. « dossier synchronisé introuvable » for an unknown link |
 | `device_sync_status` | — | `DeviceSyncStatus`: the sync between the user's own devices, everything off until they turn something on. Then followed by `steno://device-sync`: of the answers and the events, the newest one received wins |
 | `device_sync_set_direct` | `on: boolean` | `DeviceSyncStatus`: turns the direct way on (this computer listens for the user's other devices) or off; the devices linked stay so. As every command below but `device_sync_cancel_code`, refused while another Khairan process of this computer is the one that syncs (« Khairan est ouvert deux fois sur cet ordinateur… ») |
-| `device_sync_new_code` | `wifi: boolean, tailscale: boolean` | `DeviceSyncCode`: a code to paste on another computer (`device_sync_join`), with this computer's addresses of the kinds chosen. It links one device and lasts 10 minutes, less after 5 wrong tries; the one made before it no longer works. Refused while the direct way is off (« Activez d'abord… ») and without an address (« Choisissez au moins une adresse. ») |
+| `device_sync_new_code` | `wifi: boolean, tailscale: boolean` | `DeviceSyncCode`: a code to paste on another computer (`device_sync_join`), with this computer's addresses of the kinds chosen. It links one device and lasts 10 minutes, less after 5 wrong tries; the one made before it no longer works. With an online space the other computer can also be let in there, and the code may then have no address: refused with the space's `error` when it cannot be used for now. Without one, refused while the direct way is off (« Activez d'abord… ») or cannot listen (`direct.error`), and without an address (« Choisissez au moins une adresse. ») |
 | `device_sync_cancel_code` | — | `null`: the code made last no longer works. Called when the interface hides it or leaves its page; the app does it when its window closes |
-| `device_sync_join` | `code: string` | `DeviceSyncStatus`: links this computer to the one that made `code`; it leaves the devices it was linked to before. Answers once the other one accepted: the first exchange goes on in the background (`progress`). The data of both is joined, nothing is erased |
+| `device_sync_join` | `code: string, dir?: string` | `DeviceSyncStatus`: links this computer to the one that made `code`; it leaves the devices it was linked to before. Answers once the other one accepted: the first exchange goes on in the background (`progress`). The data of both is joined, nothing is erased. `dir`: the folder, on this computer, of the online space the other one uses. It becomes this computer's, and the link is made there when no address of the code answers or when it has none, which takes up to 2 minutes. Without `dir`, the online space this computer has already serves |
 | `device_sync_remove_device` | `id: string` | `DeviceSyncStatus`: takes a device out of the group, whose devices no longer exchange with it; what it already has stays there. « Appareil introuvable. » for an unknown one, and for this computer |
-| `device_sync_now` | — | `null`: exchanges now with every device that can be reached, without waiting for the next time. « Aucun appareil relié. » without one |
+| `device_sync_spaces` | — | `DeviceSyncSpaceChoice[]`: the online spaces found on this computer, by the names of their folders alone |
+| `device_sync_set_space` | `dir: string \| null` | `DeviceSyncStatus`: exchanges encrypted files through the folder `dir` (one of `device_sync_spaces`, or any other), in place of the one before; `null` stops, the files stay. A folder the user's other devices use, when this computer is not linked to them, is refused with the code `space_of_others`: `device_sync_join` with this `dir` links it to them. Khairan works in a `Khairan` sub-folder of it, unless it is such a folder. Refused too: a folder where that one would be inside, around or equal to one linked to notes (`link_memo_folder`, which refuses the reverse) or to the data folder, one that is not there, that Khairan may not read or where nothing can be written, one written by a later version. The same folder again: what kept it from being used is looked at once more |
+| `device_sync_now` | — | `null`: exchanges now with every device that can be reached and through the online space, without waiting for the next time, whatever failed before. « Aucun appareil relié. » without a device nor a space |
 | `device_sync_answer_deletions` | `delete: boolean` | `DeviceSyncStatus`: the user's answer to `held`: the same deletions done here (`true`), or everything kept here and put back on the other devices (`false`). « Aucune suppression n'attend votre réponse. » when `held` is `null` |
 | `device_sync_leave` | — | `DeviceSyncStatus`: this computer leaves the group: nothing is exchanged any more. Its data stays, here and on the others; the folders of `link_memo_folder` stay linked |
 | `rewrite_memo` | `id: number` | `Memo` (#1084): queues a `rewrite_memo` job to fix punctuation and obvious transcription mistakes without editing the note until accepted. Public note: `quick` agent tier (project agent overrides apply), or the local AI when `quick` is `local`. Confidential note: local AI only (D-016); refused if no local model is ready. Emits `steno://memos` (`meta`) |
@@ -2763,7 +2778,8 @@ interface on the same origin. Open the address it prints at start,
   engine, §4) → 409, `PasswordRequired` (a protected `.khairan` file without its password) → 422,
   its body also carrying `"code": "password_required"` (the interface matches the code, never the
   text), `MemoConflict` (`update_memo` on an older revision of the note) → 409 with
-  `"code": "memo_conflict"`. A body that is not valid JSON is refused with 400 before the dispatcher. A body
+  `"code": "memo_conflict"`, `SpaceOfOthers` (the online space of devices this computer is not linked to) → 409 with
+  `"code": "space_of_others"`. A body that is not valid JSON is refused with 400 before the dispatcher. A body
   of more than 48 MB (50,331,648 bytes), room for a `.khairan` file (or an archive of them) of 32 MB in base64 inside its
   arguments, is refused with 413 and `{"error": "…"}` before the dispatcher.
 - `GET /api/events`: SSE stream; `event:` = name of the §5 event, `data:` = JSON payload.
@@ -3813,7 +3829,8 @@ user linked them (`docs/decisions.md`, D-023). Finished meetings come in a later
 fixes **what** they exchange; it does not depend on what carries it. Code: `device_sync/` (stamps, merge,
 messages, no database) and `db/device_sync/` (the only place that reads the ordinary tables for the other
 devices and writes what they send) in `crates/khairan-core/src/`. Nothing here runs until the sync is
-turned on (`device_sync_set_direct`, `device_sync_join`), which nothing in the interface does yet.
+turned on (`device_sync_set_direct`, `device_sync_set_space`, `device_sync_join`), which nothing in the
+interface does yet.
 
 ### What never leaves
 
@@ -3936,7 +3953,8 @@ and what the group has already. Then nothing of either side goes without a word.
 
 A backup put back, or a file restored by the system, knows less than what the others read of it. It is
 recognized when it is opened (`sync_state.file`: the file the database was in; a copy made by Khairan says it
-is one), or when another device says it read further than it was told (`sync_peers.told`). From then on:
+is one), when another device says it read further than it was told (`sync_peers.told`), or when files of its own
+are in the online space that it does not know, or are not there any more. From then on:
 
 - it announces everything again under another `epoch`, reads the others, and asks before it deletes anything;
 - the text of a note it holds goes to the note's history when a later one replaces it: it may be what the
@@ -4007,6 +4025,72 @@ comes from the code that linked the two, or from the `device` objects.
   at once, those of Tailscale a quarter of a second later, and the first that proves the right key is used.
 - **Limits.** 16 connections at once, 10 s to open one, 30 s without a byte.
 
+### The online space
+
+The devices exchange through encrypted files in a folder an online drive keeps on each computer (iCloud
+Drive, Google Drive, OneDrive, Dropbox, Nextcloud, or any other folder), without being on at the same time
+(`device_sync/space/`). It is a letter box: each device writes there, in a folder of its own, **all it has**
+and may tell, what it received included. To read that folder is to read the device as it was when it wrote
+its last file, with the messages and the merge of the direct way. The drive may be late, bring files in any
+order, in part, or not at all: nothing waits for it, and nothing is deduced from a file that is not there.
+
+Khairan works in the `Khairan` sub-folder of the folder the user picked, or in that one when it is a space:
+
+| File | What it holds |
+|---|---|
+| `khairan-sync.json` | `{"format": 1, "group": "<id>"}`: whose space it is. One of a higher format is left alone |
+| `LISEZ-MOI.txt`, `READ-ME.txt` | a word for the user who opens the folder |
+| `devices/<device>/<written>-<epoch>-<first>-<last>-<upto>.kdat` | objects of the device |
+| `files/<xx>/<name>.kdat` | the content of an attachment |
+| `join/<id>.kdat`, `join/<id>-answer.kdat` | a computer that joins, for as long as it takes |
+
+- **No file is ever changed.** Each is written aside (`~$<16 hexadecimal digits>.tmp`), then renamed.
+- **Sealing.** `KHAIRSYN`, a version (1), 24 random bytes, then XChaCha20-Poly1305. A key for each use, by
+  HKDF-SHA256 from the group's key, salted with the group's id: `khairan-sync/1 records`, `… files`,
+  `… names`. Associated data: `KHAIRSYN`, the version, the group's id and the place of the file with `/`. A
+  file that was cut, moved, renamed or taken from another group does not open. The drive sees the names, the
+  sizes and the times: how many devices there are, and how much they change.
+- **A file of a device** holds the objects that had the numbers `first` to `last`, as they were when its
+  numbering had reached `upto` (10 digits each). `written` is the seconds since 1970, or one more than its last
+  file (10 digits); `epoch`, the first 8 digits of the numbering's name. The text is raw deflate of
+  `{"device", "epoch", "first", "last", "upto", "objects"}`, the first five as in the name, but the epoch,
+  whole. `objects` are those of an answer to `values`, `all` set, with all that may leave. At most 500 objects
+  and about 4 MiB of JSON, one object at least; nothing over 64 MiB is read, nor written.
+- **Reading.** Files that hold every number after the reader's place, up to an **end** (`last` = `upto`), none
+  of them of a later moment, say the device as it was at that end: nothing of it is read before they are all
+  there. Of several, the last one that has an object gives it. A reader has a place for each way
+  (`sync_peers`, `sync_space_read`): the space goes on from the direct one when it is further, never the
+  reverse. A file that does not open is tried again after 5 minutes, or once it changes, and so is something
+  that could not be saved.
+- **Writing.** A device writes what its own files, by their names, do not say yet. What was written last is
+  written again with it, as long as it does not take more than twice the new part: the files are few, and take
+  less than twice the largest one. Those that say nothing more then go. All is written again once the oldest is
+  more than a day old and says something that was deleted or locked since: it is in no file any more about a day
+  later, as soon as Khairan is open.
+- **Its own files.** Each is noted in the database before it is there. One that is there and not in the
+  database was written by a later state of it, an [older copy](#an-older-copy-of-the-database): all is said
+  again, and that file is read as another device's, then goes (after 30 days when it never opens). So is all
+  when files that were there are not any more, unless the user picked another folder. When it was written since
+  Khairan is open, a copy of the data is at work on this very computer: nothing is written any more, and the
+  interface says so.
+- **Contents.** `name` is the HMAC-SHA256 of the 32 bytes of the content's SHA-256, under the key of the names;
+  `xx`, its first 2 digits. The device that added an attachment writes its content before the file that names
+  it; another one does when that device has no folder there, or 20 hours after. One that only confidential notes
+  name goes at the next check, one that nothing names any more 30 days later, never before all that is there
+  was read.
+- **Joining.** The secret of the code (16 bytes) names and seals two files: `id` is the first 32 digits of the
+  HMAC-SHA256 of `join` under it. The newcomer writes `{"newcomer": {"key", "name", "type", "port"?,
+  "addresses"?}, "key"}`, the second `key` being a one-time X25519 one, sealed under the secret (HKDF-SHA256,
+  `khairan-sync/1 join`). The computer that shows the code lets it in, writes all it has, then answers: its own
+  one-time key, and, sealed under the secret and the key the two share (salted with both one-time keys,
+  `khairan-sync/1 join group`), `{"group": {"id", "key"}, "key", "name", "file"}`, the whole sealed under the
+  secret (`khairan-sync/1 join answer`). The newcomer checks that `key` is the one the code names, deletes the two
+  files, and reads that computer first, once its file number `file` is there. Without the one-time keys, which
+  nobody keeps, the code and a copy of the two files do not give the group.
+- **Leaving.** A device that leaves the group writes that it did, with what it wrote last; the others delete its
+  folder 7 days later. The last one deletes everything Khairan wrote there. When the user only stops using the
+  space, the files of this computer stay there.
+
 ### When
 
 One process does it, the one that owns the heartbeat (`device_sync/service/`), from 3 s after it opens. What
@@ -4014,11 +4098,18 @@ was written here goes to the other devices 2 s after the last change, 10 s after
 exchange brought here goes on to the others at once. Whatever happens, each device is gone to every minute,
 4 at a time. One that does not answer is tried again after 5, 15, 30, 60, 120, then every 300 s, and at once
 when this computer changes network or wakes up. A device is shown out of reach once its last exchange is
-2 minutes 30 old. When Khairan quits, what was written last is told first, for half a second at most.
+2 minutes 30 old, unless the two are in step by the space. When Khairan quits, what was written last is told
+first, for half a second at most.
 
-What is turned on is about this computer alone: `runtime` key `device_sync`, `{"direct": bool, "port": u16?}`
-(the port of the last time, which the others know). The database and `sync/identity.json` name the same
-device and the same group, else the sync is paused (`copied`).
+The online space is read every 15 s (3 s while a code is on show). What is new here is written there 10 s
+after, 30 s at least after the last file; what the others can read there already, 10 minutes after, for those
+that will not. What failed is tried again after 15, 30, 60, 120, then every 300 s; a folder that is not there is
+looked for every 15 s. What is to go, and what is missing, is checked at the start and every hour.
+
+What is turned on is about this computer alone: `runtime` key `device_sync`, `{"direct": bool, "port": u16?,
+"space": path?}` (the port of the last time, which the others know; the folder as the user gave it). The
+database and `sync/identity.json` name the same device and the same group, else the sync is paused
+(`copied`).
 
 ### Between versions
 
@@ -4041,3 +4132,10 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
 - The history of a note goes with the note, on every device.
 - A page that was sent and never received counts as told: what was typed just before it in a note then locked
   is public again once another device unlocks that note.
+- A whole disk put back to an earlier state keeps the identity of its files: the older copy is recognized only
+  when it meets another device, finds files of its own in the space that it does not know, or misses some that
+  were there. What it writes before that in a text it had changed since replaces that text without keeping it.
+- A computer that stopped using the space but left its files there counts as one that uses it: what comes from it
+  directly is said in the space 10 minutes later, and the others show it in step by the space.
+- A computer that quits during its first exchange after a link by the space alone does not say there that it left
+  or what it wrote last.

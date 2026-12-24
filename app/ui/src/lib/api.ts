@@ -18,7 +18,7 @@ import type {
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
   RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, DayNote, DayNotePage, DayNoteAround, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
-import type { DeviceSyncCode, DeviceSyncStatus } from './types';
+import type { DeviceSyncCode, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
 import { t } from './i18n.svelte';
@@ -556,11 +556,16 @@ export const api = {
   deviceSyncCancelCode: () => call<null>('device_sync_cancel_code'),
   /**
    * Links this computer to the one that gave `code`: answers once the other accepted, the first exchange goes on in the
-   * background (`progress`). It leaves the devices it was linked to before.
+   * background (`progress`). It leaves the devices it was linked to before. `dir`: the folder of the other one's online
+   * space, to join it there when no address answers.
    */
-  deviceSyncJoin: (code: string) => call<DeviceSyncStatus>('device_sync_join', { code }),
+  deviceSyncJoin: (code: string, dir?: string) => call<DeviceSyncStatus>('device_sync_join', { code, dir }),
   /** Takes a device out: it keeps what it already has, and gets nothing more. */
   deviceSyncRemoveDevice: (id: string) => call<DeviceSyncStatus>('device_sync_remove_device', { id }),
+  /** The online spaces found on this computer. */
+  deviceSyncSpaces: () => call<DeviceSyncSpaceChoice[]>('device_sync_spaces'),
+  /** The folder the encrypted files go through (code `SPACE_OF_OTHERS`: join them instead); `null` stops using one. */
+  deviceSyncSetSpace: (dir: string | null) => call<DeviceSyncStatus>('device_sync_set_space', { dir }),
   /** Exchanges now with every device that can be reached, without waiting for the next time. */
   deviceSyncNow: () => call<null>('device_sync_now'),
   /** Answers `held`: does the same deletions here, or keeps everything, which brings it back on the other devices. */

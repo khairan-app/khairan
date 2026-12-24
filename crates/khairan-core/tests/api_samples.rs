@@ -178,6 +178,17 @@ fn device_sync_devices() -> Vec<DeviceSyncDevice> {
     [UpToDate, Syncing, Unreachable, Never].map(device_sync_device).into()
 }
 
+fn device_sync_space(state: DeviceSyncSpaceState) -> DeviceSyncSpace {
+    let active = state == DeviceSyncSpaceState::Active;
+    DeviceSyncSpace {
+        service: DeviceSyncService::Icloud,
+        dir: "/home/demo/iCloudDrive".into(),
+        state,
+        last_at: active.then(|| AT.into()),
+        error: if active { None } else { some("Le dossier n'est pas accessible.") },
+    }
+}
+
 fn device_sync_code_states() -> [DeviceSyncCodeState; 3] {
     [DeviceSyncCodeState::Shown, DeviceSyncCodeState::Used { device: "0a1b2c3d".into() }, DeviceSyncCodeState::Over]
 }
@@ -195,6 +206,7 @@ fn device_sync_status(full: bool) -> DeviceSyncStatus {
             addresses: [DeviceSyncAddressKind::Wifi, DeviceSyncAddressKind::Tailscale].map(device_sync_address).into(),
             error: some("Aucun port n'est libre."),
         },
+        space: Some(device_sync_space(DeviceSyncSpaceState::Active)),
         devices: device_sync_devices(),
         progress: Some(DeviceSyncProgress { done: 340, total: 1_200 }),
         held: Some(DeviceSyncHeld { notes: 25, meetings: 3, projects: 1, folders: 4 }),
@@ -1434,11 +1446,15 @@ fn nested_samples() -> Value {
         "MemoSyncDeletions": variants!(MemoSyncDeletions: Trash, Restore),
         "DeviceSyncAddress": pair(device_sync_address(DeviceSyncAddressKind::Wifi), device_sync_address(DeviceSyncAddressKind::Tailscale)),
         "DeviceSyncDevice": device_sync_devices(),
+        "DeviceSyncService": variants!(DeviceSyncService: Icloud, GoogleDrive, Onedrive, Dropbox, Nextcloud, Folder),
+        "DeviceSyncSpaceChoice": [DeviceSyncSpaceChoice { service: DeviceSyncService::Dropbox, dir: "/home/demo/Dropbox".into() }],
         "DeviceSyncCodeState": device_sync_code_states(),
         "DeviceSyncStatus": [
             device_sync_status(true),
             device_sync_status(false),
             DeviceSyncStatus { paused: Some(DeviceSyncPause::Removed), ..device_sync_status(false) },
+            DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Missing)), ..device_sync_status(false) },
+            DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Error)), ..device_sync_status(false) },
         ],
         "DeviceSyncCode": [DeviceSyncCode {
             code: "khairan://link#AbCdEf".into(),

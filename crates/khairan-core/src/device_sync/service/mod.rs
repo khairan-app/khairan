@@ -1,24 +1,33 @@
-//! What keeps the user's devices in step while Khairan is open: the way between them is opened and
-//! closed here, each one is gone to when its time comes ([`turns`]), and the settings page is told where
-//! things are ([`status`]) and says what is to change ([`commands`]).
+//! What keeps the user's devices in step while Khairan is open: the ways between them are opened and
+//! closed here, each device is gone to when its time comes ([`turns`]), the online space is used when it
+//! is time ([`online`], [`passes`]), and the settings page is told where things are ([`status`]) and says
+//! what is to change ([`commands`]).
 //!
 //! One process does it, the one that owns the heartbeat. Everything blocks, on threads of its own;
 //! [`worker`] says when. Two locks:
 //!
 //! - `acting`, held by whoever turns something on or off: it may wait for an exchange to end, so the
-//!   threads of the exchanges never take it;
-//! - `now`, what is going on: held for a moment, never while the database is asked something.
+//!   threads of the exchanges and of the space never take it;
+//! - `now`, what is going on: held for a moment, never while the database or a disk is asked something.
 
 mod commands;
+mod online;
+#[cfg(test)]
+mod online_tests;
+#[cfg(test)]
+mod pass_tests;
+mod passes;
 mod status;
 #[cfg(test)]
 mod tests;
 mod turns;
 mod worker;
 
+pub use commands::SpaceOfOthers;
+pub(crate) use commands::is_by_the_space;
 pub(crate) use worker::spawn;
 
-use super::direct::{self, Address, DirectError, DirectEvent, Events, Listener, Peer, Peers, Via};
+use super::direct::{self, Address, DirectError, DirectEvent, Events, Listener, OnShow, Peer, Peers, Via};
 use super::engine::Stored;
 use super::exchange::{Engine, LeftOut, Progress};
 use super::host::{CoreHost, as_json, peer_of};
@@ -26,11 +35,13 @@ use super::identity::Identity;
 use super::stamp::DeviceId;
 use crate::core::Inner;
 use crate::db::Db;
-use crate::db::device_sync::SLICE;
+use crate::db::device_sync::space::InSpace;
 use crate::model::{DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
 use anyhow::{Error, Result, anyhow};
+use online::Online;
+use passes::Pass;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -55,6 +66,9 @@ struct Ways {
     direct: bool,
     /// The port of the last time: the other devices know it.
     port: Option<u16>,
+    /// The folder of the online space, as the user gave it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    space: Option<PathBuf>,
 }
 
 impl Ways {
@@ -71,7 +85,10 @@ impl Ways {
 }
 
 /// As [`Listener::start`].
-type Listen = fn(Option<u16>, Arc<Identity>, Arc<dyn Engine>, Arc<dyn Peers>, Events) -> Result<Listener>;
+type Listen = fn(Option<u16>, Arc<Identity>, Arc<dyn Engine>, Arc<dyn Peers>, Arc<OnShow>, Events) -> Result<Listener>;
+
+/// How far a reading is, and when the interface was last told.
+type Reading = (Progress, Instant);
 
 /// The network, as this computer has it. The tests have one of their own, that does not leave it.
 #[derive(Debug, Clone, Copy)]
@@ -94,6 +111,8 @@ type CoreEngine = Stored<Arc<CoreHost>>;
 struct Open {
     identity: Arc<Identity>,
     engine: Arc<CoreEngine>,
+    /// The code this computer shows.
+    code: Arc<OnShow>,
     /// Whether the direct way is on.
     direct: bool,
     /// `None` when it is off, or when no port could be opened.
@@ -113,11 +132,32 @@ struct Now {
     turns: Turns,
     /// Since when the others are at it with this one.
     visits: BTreeMap<DeviceId, Instant>,
-    /// How far the reading of each device under way is, and when that was last told.
-    reading: BTreeMap<DeviceId, (Progress, Instant)>,
+    /// How far the reading of each device under way is.
+    reading: BTreeMap<DeviceId, Reading>,
+    /// The online space, when the user picked one.
+    online: Option<Online>,
     code: Option<DeviceSyncCodeState>,
-    /// The numbering of this device the last time the others were told of something new.
-    seen: u64,
+    /// This device, the last time the others were told of something new.
+    seen: Option<InSpace>,
+}
+
+impl Now {
+    /// Every device is tried again, and the online space, whatever failed before.
+    fn at_once(&mut self) {
+        let t = Instant::now();
+        self.turns.everyone(t);
+        if let Some(online) = &mut self.online {
+            online.at_once(t);
+        }
+    }
+}
+
+/// What the user reads of `e`, when it lasts until someone does something about it.
+fn reason(e: &Error) -> Option<String> {
+    if e.chain().any(|cause| cause.is::<LeftOut>()) {
+        return Some(e.to_string());
+    }
+    e.chain().any(|cause| cause.is::<rusqlite::Error>()).then(|| "Khairan n'a pas pu lire ou écrire ses données.".into())
 }
 
 /// The sync of a process.
@@ -126,6 +166,8 @@ pub(crate) struct Service {
     dir: PathBuf,
     rhythm: Rhythm,
     network: Network,
+    /// Held for as long as this computer asks another one to let it in: once at a time.
+    joining: Mutex<()>,
     acting: Mutex<()>,
     now: Mutex<Now>,
     /// Told each time an exchange ends.
@@ -156,6 +198,7 @@ impl Service {
             dir,
             rhythm,
             network,
+            joining: Mutex::default(),
             acting: Mutex::default(),
             now: Mutex::new(Now { turns: Turns::new(rhythm), ..Now::default() }),
             ended: Condvar::new(),
@@ -210,21 +253,25 @@ impl Service {
         };
         let ways = Ways::load(&inner.db)?;
         let group = |i: &Identity| i.group().map(|g| g.id.clone());
-        let same = |o: &Open| (o.identity.id(), group(&o.identity), o.direct) == (identity.id(), group(&identity), ways.direct);
-        if !self.now().open.as_ref().is_some_and(same) {
+        let is_open = {
+            let now = self.now();
+            let is_same = |o: &Open| (o.identity.id(), group(&o.identity), o.direct) == (identity.id(), group(&identity), ways.direct);
+            now.open.as_ref().is_some_and(is_same) && now.online.as_ref().map(|online| &online.dir) == ways.space.as_ref()
+        };
+        if !is_open {
             self.close();
             self.open(inner, identity, ways)?;
         }
         self.meet_the_group(&inner.db)
     }
 
-    /// Opens the way to the other devices.
+    /// Opens the ways to the other devices.
     fn open(&self, inner: &Arc<Inner>, identity: Identity, mut ways: Ways) -> Result<()> {
         let Some(group) = identity.group().cloned() else { return Ok(()) };
-        let seen = inner.db.sync_place()?.next;
+        let seen = inner.db.space_state()?;
         let (identity, direct) = (Arc::new(identity), ways.direct);
         let host = Arc::new(CoreHost::new(inner.db.clone(), Arc::downgrade(inner), group));
-        let engine = Arc::new(Stored::new(host.clone()));
+        let (engine, code) = (Arc::new(Stored::new(host.clone())), Arc::new(OnShow::default()));
         let events: Events = {
             let (inner, engine) = (Arc::downgrade(inner), Arc::downgrade(&engine));
             Arc::new(move |event| {
@@ -233,7 +280,8 @@ impl Service {
                 }
             })
         };
-        let listener = direct.then(|| (self.network.listen)(ways.port, identity.clone(), engine.clone(), host, events)).transpose();
+        let listen = || (self.network.listen)(ways.port, identity.clone(), engine.clone(), host, code.clone(), events);
+        let listener = direct.then(listen).transpose();
         let (listener, error) = match listener {
             Ok(listener) => (listener, None),
             Err(e) => {
@@ -247,8 +295,9 @@ impl Service {
             ways.save(&inner.db)?;
         }
         let mut now = self.now();
-        now.open = Some(Open { identity, engine, direct, listener });
-        (now.error, now.seen) = (error, seen);
+        now.open = Some(Open { identity, engine, code, direct, listener });
+        now.online = ways.space.map(|dir| Online::new(dir, self.rhythm.space));
+        (now.error, now.seen) = (error, Some(seen));
         Ok(())
     }
 
@@ -311,27 +360,38 @@ impl Service {
     /// Takes in what was written here, for `most` at most, and has the others told of it. Whether some
     /// is left.
     fn capture(&self, inner: &Inner, most: Duration) -> Result<bool> {
-        if !self.is_open() {
-            return Ok(false);
-        }
-        let start = Instant::now();
-        let mut left = true;
-        while left && start.elapsed() < most {
-            left = inner.db.capture_changes(SLICE)?.unwrap_or(false);
-        }
+        let Some(engine) = self.now().open.as_ref().map(|open| open.engine.clone()) else { return Ok(false) };
+        let left = match engine.take_in(most) {
+            // Closed meanwhile.
+            Err(_) if !self.is_current(&engine) => return Ok(false),
+            left => left?,
+        };
         self.tell_the_news(inner, None)?;
         Ok(left)
     }
 
-    /// Has the others told when there is something new here; `from`: an exchange with it has just ended.
+    /// Has the others told when there is something new here; `from`: a device that may just have brought it.
     fn tell_the_news(&self, inner: &Inner, from: Option<DeviceId>) -> Result<()> {
-        let place = inner.db.sync_place()?.next;
-        let mut now = self.now();
-        if now.open.is_some() && place > now.seen {
-            now.seen = place;
-            // It has what came from it, unless something of another one is among the rest.
-            let alone = now.visits.is_empty() && now.turns.under_way().next().is_none();
-            now.turns.news(from.filter(|_| alone), Instant::now());
+        let own = inner.db.space_state()?;
+        let (mut now, t) = (self.now(), Instant::now());
+        let Some(engine) = now.open.as_ref().map(|open| open.engine.clone()) else { return Ok(()) };
+        // All it has is told again once it is numbered again, and for the first time once it knows the group.
+        let is_whole = |seen: &InSpace| seen.at.epoch != own.at.epoch || (seen.is_joining && !own.is_joining);
+        // Of this computer's own.
+        let is_own = engine.had_news() || now.seen.as_ref().is_none_or(is_whole);
+        if !is_own && now.seen.as_ref() == Some(&own) {
+            return Ok(());
+        }
+        now.seen = Some(own);
+        let devices: BTreeSet<DeviceId> = now.visits.keys().copied().chain(now.turns.at_it()).chain(from).collect();
+        let by_space = now.online.as_ref().is_some_and(|online| online.passes.under_way().is_some());
+        // A device has what came from it, unless something of another one is among the rest.
+        let alone = !is_own && !by_space && devices.len() == 1;
+        now.turns.news(devices.first().copied().filter(|_| alone), t);
+        if let Some(online) = &mut now.online {
+            // What the space brought is there already, and so is what a device that writes there says.
+            let is_there = !is_own && (by_space || !devices.is_empty()) && devices.is_subset(&online.there);
+            online.passes.news(is_there, t);
         }
         Ok(())
     }
@@ -364,26 +424,35 @@ impl Service {
         Ok(())
     }
 
-    /// Whether `engine` is still the one of the group this computer is in.
+    /// What is going on, while `engine` is still the one of the group this computer is in.
+    fn current(&self, engine: &Arc<CoreEngine>) -> Option<MutexGuard<'_, Now>> {
+        Some(self.now()).filter(|now| now.open.as_ref().is_some_and(|open| Arc::ptr_eq(&open.engine, engine)))
+    }
+
     fn is_current(&self, engine: &Arc<CoreEngine>) -> bool {
-        self.now().open.as_ref().is_some_and(|open| Arc::ptr_eq(&open.engine, engine))
+        self.current(engine).is_some()
     }
 
     /// `peer` is being read.
     fn reading(&self, inner: &Inner, engine: &Arc<CoreEngine>, peer: DeviceId, p: Progress) {
-        if !self.is_current(engine) {
-            return;
+        let tell = {
+            let Some(mut now) = self.current(engine) else { return };
+            let mut reading = now.reading.remove(&peer);
+            let tell = self.note(&mut reading, p);
+            now.reading.extend(reading.map(|reading| (peer, reading)));
+            tell
+        };
+        if tell {
+            self.publish(inner);
         }
+    }
+
+    /// A reading is at `p`. Whether the interface is to be told: not at each step.
+    fn note(&self, reading: &mut Option<Reading>, p: Progress) -> bool {
         let t = Instant::now();
-        {
-            let mut now = self.now();
-            let told = now.reading.get(&peer).map(|(_, told)| *told).filter(|told| t - *told < self.rhythm.progress);
-            now.reading.insert(peer, (p, told.unwrap_or(t)));
-            if told.is_some() {
-                return;
-            }
-        }
-        self.publish(inner);
+        let told = reading.map(|(_, told)| told).filter(|told| t - *told < self.rhythm.progress);
+        *reading = Some((p, told.unwrap_or(t)));
+        told.is_none()
     }
 
     /// Something happened on a connection another device opened.
@@ -394,11 +463,15 @@ impl Service {
             DirectEvent::Joined { peer } => DeviceSyncCodeState::Used { device: peer.to_string() },
             DirectEvent::CodeGone => DeviceSyncCodeState::Over,
         };
-        if self.is_current(engine) {
-            self.now().code = Some(code);
-            self.group_changed();
-            self.publish(inner);
+        {
+            let Some(mut now) = self.current(engine) else { return };
+            now.code = Some(code);
+            if let Some(online) = &mut now.online {
+                online.hide_code();
+            }
         }
+        self.group_changed();
+        self.publish(inner);
     }
 
     /// The exchange with `peer` is over; `went`: this computer had gone to it.
@@ -446,19 +519,20 @@ impl Service {
             // One that has just heard of the group hears of this computer in a moment.
             Some(DirectError::NotInGroup) if self.now().turns.failures(peer) < UNKNOWN => return Ok(()),
             Some(why) => why.to_string(),
-            None if e.chain().any(|cause| cause.is::<LeftOut>()) => e.to_string(),
-            None if e.chain().any(|cause| cause.is::<rusqlite::Error>()) => "Khairan n'a pas pu lire ou écrire ses données.".into(),
-            // A connection cut short, most often.
-            None => return Ok(()),
+            None => match reason(e) {
+                Some(why) => why,
+                // A connection cut short, most often.
+                None => return Ok(()),
+            },
         };
         tracing::warn!("device sync: the exchange with {peer} failed: {e:#}");
         inner.db.sync_exchanged(peer, Err(&why))
     }
 
-    /// Tells what was written last to the devices that answer, for `most` at most: this one is about to
-    /// close, or to leave them. `acting` is held.
-    fn farewell(&self, inner: &Arc<Inner>, most: Duration) {
-        let until = Instant::now() + most;
+    /// Tells what was written last to the devices that answer, and in the space by the pass `last`, for
+    /// `most` at most: this one is about to close, or to leave them. `acting` is held.
+    fn farewell(&self, inner: &Arc<Inner>, most: Duration, last: Pass) {
+        let (until, mut last) = (Instant::now() + most, Some(last));
         let mut told = self.capture(inner, most).map(|_left| ());
         loop {
             // One that is at it already, whoever went, is gone to again for what came since.
@@ -467,8 +541,9 @@ impl Service {
                 tracing::warn!("device sync: what was written last is not told: {e:#}");
                 return;
             }
-            let (now, left) = (self.now(), until.saturating_duration_since(Instant::now()));
-            if left.is_zero() || (now.visits.is_empty() && now.turns.under_way().next().is_none()) {
+            let (mut now, left) = (self.now(), until.saturating_duration_since(Instant::now()));
+            let is_online = Self::last_pass(inner, &mut now, &mut last);
+            if left.is_zero() || (!is_online && now.visits.is_empty() && now.turns.under_way().next().is_none()) {
                 return;
             }
             drop(self.ended.wait_timeout(now, left));
@@ -490,7 +565,7 @@ impl Service {
     fn round(&self, inner: &Arc<Inner>, written: bool, clocks: &mut Clocks) -> Option<Instant> {
         if clocks.slept() {
             // The computer may be somewhere else, and so may the others.
-            self.now().turns.everyone(Instant::now());
+            self.now().at_once();
         }
         let more = self.keep_up(inner, written).unwrap_or_else(|e| {
             tracing::warn!("device sync: {e:#}");
@@ -504,7 +579,8 @@ impl Service {
         }
         // An exchange that lasts is shown.
         let shown = now.turns.under_way().chain(now.visits.values().copied()).map(|since| since + self.rhythm.shown).filter(|at| *at > t);
-        shown.chain(now.turns.next()).chain([t + self.rhythm.look]).min()
+        let online = now.online.as_ref().and_then(|online| online.passes.next());
+        shown.chain(now.turns.next()).chain(online).chain([t + self.rhythm.look]).min()
     }
 
     /// Whether some of what was written here is left to take in.
@@ -531,6 +607,7 @@ impl Service {
         drop(acting);
         let left = if written || moved { self.capture(inner, self.rhythm.capture)? } else { false };
         self.go(inner)?;
+        self.go_online(inner);
         let host = self.now().open.as_ref().map(|o| o.engine.host.clone());
         if let Some(host) = host {
             host.tell_the_rest();

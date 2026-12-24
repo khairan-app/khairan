@@ -69,6 +69,7 @@ mod tags_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use crate::device_sync::service::SpaceOfOthers;
 pub(crate) use agent_run::{AgentCall, reads_notes};
 pub use bulk::{BulkOutcome, MAX_BULK_IDS, SkipReason, Skipped};
 pub(crate) use bulk::{checked_meeting_ids, checked_memo_ids, checked_project_ids};

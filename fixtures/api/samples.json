@@ -872,6 +872,20 @@
       "via": null
     }
   ],
+  "DeviceSyncService": [
+    "icloud",
+    "google_drive",
+    "onedrive",
+    "dropbox",
+    "nextcloud",
+    "folder"
+  ],
+  "DeviceSyncSpaceChoice": [
+    {
+      "dir": "/home/demo/Dropbox",
+      "service": "dropbox"
+    }
+  ],
   "DeviceSyncStatus": [
     {
       "code": {
@@ -941,6 +955,13 @@
       "progress": {
         "done": 340,
         "total": 1200
+      },
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": null,
+        "last_at": "2026-03-02T09:00:00+01:00",
+        "service": "icloud",
+        "state": "active"
       }
     },
     {
@@ -955,7 +976,8 @@
       "held": null,
       "name": "MacBook de Camille",
       "paused": null,
-      "progress": null
+      "progress": null,
+      "space": null
     },
     {
       "code": null,
@@ -969,7 +991,50 @@
       "held": null,
       "name": "MacBook de Camille",
       "paused": "removed",
-      "progress": null
+      "progress": null,
+      "space": null
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": null,
+      "progress": null,
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": "Le dossier n'est pas accessible.",
+        "last_at": null,
+        "service": "icloud",
+        "state": "missing"
+      }
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": null,
+      "progress": null,
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": "Le dossier n'est pas accessible.",
+        "last_at": null,
+        "service": "icloud",
+        "state": "error"
+      }
     }
   ],
   "DictationStatus": [
@@ -1097,6 +1162,13 @@
       "progress": {
         "done": 340,
         "total": 1200
+      },
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": null,
+        "last_at": "2026-03-02T09:00:00+01:00",
+        "service": "icloud",
+        "state": "active"
       }
     }
   ],
