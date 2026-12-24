@@ -3939,6 +3939,8 @@ export function createMockBackend(): Backend {
     export_meeting: (a) => {
       const s = find(a.id as string);
       const report = s.reports.at(-1)?.markdown ?? `# ${s.meeting.title ?? s.meeting.id}`;
+      // A Word file travels in base64; the fake one is not a real document.
+      if (a.format === 'docx') return utf8Base64(report);
       const segs = s.segments.filter((x) => !x.private && !x.is_echo);
       const who = (l: string) => s.speakers.find((p) => p.label === l)?.display_name ?? l;
       const st = (t: number, sep: string) => {

@@ -1,5 +1,6 @@
 //! Exports d'une réunion : markdown complet (compte rendu, actions, transcription sans
-//! apartés) et transcription seule (texte, sous-titres SRT / WebVTT).
+//! apartés), compte rendu en document Word (`docx`, sans transcription) et transcription seule
+//! (texte, sous-titres SRT / WebVTT).
 
 use crate::db::Db;
 use crate::model::{Memo, Segment};
@@ -7,11 +8,15 @@ use anyhow::{Context, Result, bail};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+mod docx;
+#[cfg(test)]
+mod docx_tests;
 pub(crate) mod vault;
 pub use vault::AutoExportStyle;
 
-/// Formats d'export : `markdown` (complet), `txt`, `srt`, `vtt` (transcription seule).
-pub const FORMATS: [&str; 4] = ["markdown", "txt", "srt", "vtt"];
+/// Formats d'export : `markdown` (complet), `txt`, `srt`, `vtt` (transcription seule), `docx`
+/// (compte rendu Word, sans transcription).
+pub const FORMATS: [&str; 5] = ["markdown", "txt", "srt", "vtt", "docx"];
 
 pub fn extension(format: &str) -> Result<&'static str> {
     Ok(match format {
@@ -19,16 +24,26 @@ pub fn extension(format: &str) -> Result<&'static str> {
         "txt" => "txt",
         "srt" => "srt",
         "vtt" => "vtt",
+        "docx" => "docx",
         other => bail!("format d'export inconnu : {other}"),
     })
 }
 
-/// Contenu de l'export au format demandé.
+/// The export as the file holds it: [`meeting_export`]'s text, or the Word file itself.
+pub(crate) fn meeting_export_bytes(db: &Db, id: &str, format: &str, lang: &str) -> Result<Vec<u8>> {
+    match format {
+        "docx" => docx::meeting(db, id, lang),
+        _ => Ok(meeting_export(db, id, format, lang)?.into_bytes()),
+    }
+}
+
+/// Contenu de l'export au format demandé ; en base64 pour `docx`, un fichier binaire.
 /// `lang`: the interface language, for the title line (date format, untitled meeting), the fixed
 /// headings and the speaker labels.
 pub(crate) fn meeting_export(db: &Db, id: &str, format: &str, lang: &str) -> Result<String> {
     match format {
         "markdown" => meeting_markdown(db, id, lang),
+        "docx" => Ok(crate::share::encode_base64(&docx::meeting(db, id, lang)?)),
         "txt" | "srt" | "vtt" => {
             let d = db.meeting_detail(id)?.context("réunion introuvable")?;
             let segs: Vec<Segment> = db.segments(id, false, false)?;
@@ -55,7 +70,7 @@ pub(crate) fn file_name(db: &Db, id: &str, format: &str) -> Result<String> {
     let m = db.get_meeting(id)?.context("réunion introuvable")?;
     let date = m.started_at.get(..10).unwrap_or("reunion");
     let title = crate::text::slugify(m.title.as_deref().unwrap_or("reunion"));
-    let suffix = if format == "markdown" { "" } else { "-transcription" };
+    let suffix = if matches!(format, "markdown" | "docx") { "" } else { "-transcription" };
     Ok(format!("{date}-{}{suffix}.{}", if title.is_empty() { "reunion" } else { &title }, extension(format)?))
 }
 
@@ -460,11 +475,8 @@ fn markdown_with(
     let title = crate::report::meeting_title(m, lang);
     let mut out = String::new();
     let stale_corr = d.report.as_ref().is_some_and(|r| r.correlation_stale);
-    match &d.report {
-        Some(r) => {
-            // Its decisions and actions as corrected by hand (#1290).
-            let md = d.corrected_report.as_ref().unwrap_or(&r.markdown);
-            let md = if r.correlation_stale { crate::report::remove_section(md, crate::correlate::SECTION) } else { md.clone() };
+    match summary_markdown(d) {
+        Some(md) => {
             out.push_str(md.trim());
             out.push('\n');
         }
@@ -512,6 +524,14 @@ fn markdown_with(
         out.push_str(&transcript_markdown(segs, &db.chapters(&d.meeting.id)?, &names, lang));
     }
     Ok(out)
+}
+
+/// The summary as it leaves in an export: its decisions and actions as corrected by hand (#1290),
+/// without a correlation that no longer holds.
+fn summary_markdown(d: &crate::model::MeetingDetail) -> Option<String> {
+    let r = d.report.as_ref()?;
+    let md = d.corrected_report.as_ref().unwrap_or(&r.markdown);
+    Some(if r.correlation_stale { crate::report::remove_section(md, crate::correlate::SECTION) } else { md.clone() })
 }
 
 /// The transcript section of the Markdown export (`segments`: without asides or echoes): its
@@ -685,7 +705,7 @@ pub fn export_to_dir_as(db: &Db, id: &str, dir: &Path, format: &str, lang: &str)
     let ext = extension(format)?;
     std::fs::create_dir_all(dir)?;
     let p = dir.join(format!("{id}.{ext}"));
-    std::fs::write(&p, meeting_export(db, id, format, lang)?)?;
+    std::fs::write(&p, meeting_export_bytes(db, id, format, lang)?)?;
     Ok(p)
 }
 

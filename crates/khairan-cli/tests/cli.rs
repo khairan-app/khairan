@@ -857,6 +857,22 @@ fn export_transcript_formats_without_asides() {
     assert!(!out.status.success());
 }
 
+/// A Word file (#1033) is binary: written in a folder, or to a standard output that is not a
+/// terminal.
+#[test]
+fn export_word_documents() {
+    let h = &home();
+    let id = meeting_id(h);
+    let out = steno(h).args(["export", &id, "--format", "docx"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.stdout.starts_with(b"PK"));
+
+    let dir = h.join("export-docx");
+    let all = steno(h).args(["export", "--all", "--format", "docx", "--out", dir.to_str().unwrap()]).output().unwrap();
+    assert!(all.status.success(), "{}", String::from_utf8_lossy(&all.stderr));
+    assert_eq!(std::fs::read(dir.join(format!("{id}.docx"))).unwrap(), out.stdout);
+}
+
 /// Output piped to a reader that already left (`steno … | head -n 1`): the command ends
 /// quietly with success instead of panicking.
 #[test]

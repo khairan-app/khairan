@@ -423,9 +423,14 @@ impl Core {
         Ok(())
     }
 
-    /// Export au format demandé (`markdown`, `txt`, `srt`, `vtt`).
+    /// Export au format demandé (`markdown`, `txt`, `srt`, `vtt` ; `docx` en base64).
     pub fn export_meeting_as(&self, id: &str, format: &str) -> Result<String> {
         crate::export::meeting_export(&self.inner.db, id, format, self.inner.lang())
+    }
+
+    /// [`Core::export_meeting_as`] as the file holds it: a Word file (`docx`) is binary.
+    pub fn export_meeting_bytes(&self, id: &str, format: &str) -> Result<Vec<u8>> {
+        crate::export::meeting_export_bytes(&self.inner.db, id, format, self.inner.lang())
     }
 
     /// Nom de fichier proposé pour un export.
@@ -435,7 +440,7 @@ impl Core {
 
     /// Écrit l'export dans `path` (choisi par l'utilisateur dans la fenêtre d'enregistrement).
     pub fn write_export(&self, id: &str, format: &str, path: &std::path::Path) -> Result<()> {
-        std::fs::write(path, self.export_meeting_as(id, format)?).with_context(|| format!("écriture de {}", path.display()))
+        std::fs::write(path, self.export_meeting_bytes(id, format)?).with_context(|| format!("écriture de {}", path.display()))
     }
 
     /// Adds a line to a meeting's notepad. While the meeting is being listened to, the line takes

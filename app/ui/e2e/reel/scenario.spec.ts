@@ -150,6 +150,11 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   const md = fs.readFileSync((await download.path())!, 'utf8');
   expect(md).toContain('verrou de créneau');
   await expect(page.getByText(/Enregistré : .*daily-cygne\.md/)).toBeVisible();
+  // The same summary as a Word file: a zip, written by the core.
+  await detail.getByRole('button', { name: 'Exporter' }).click();
+  const [word] = await Promise.all([page.waitForEvent('download'), detail.getByRole('menuitem', { name: /Enregistrer en Word/ }).click()]);
+  expect(word.suggestedFilename()).toMatch(/daily-cygne\.docx$/);
+  expect(fs.readFileSync((await word.path())!).subarray(0, 2).toString()).toBe('PK');
   // Transcription en sous-titres.
   await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
   await expect(page.locator('#transcript-panel')).toBeVisible();
