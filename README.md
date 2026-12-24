@@ -498,6 +498,11 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   restoration replaces the text. Pick a version to see what would change, then **Restore this
   version** (the text only: the title, tags and project stay as they are; the text it replaces joins
   the history). 50 versions a note, for 90 days at most; **Delete the history** erases them.
+  A note you write again and again can be kept as a **template** (`⋯` menu → **Save as template…**:
+  its text, tags and project). Start a note from one with the arrow next to **New note**, or insert
+  one while writing with `/` → **Template…**; `{date}`, `{time}` and `{title}` are filled in. Three
+  are provided (one-to-one, weekly review, reading note). A template of a confidential note gives
+  confidential notes only; attached files stay with their note. Templates stay on this computer.
   Notes are filed in **folders**: under "Notes" in the sidebar, one tree holds your projects and
   "No project", each with nested folders you create, rename, move (drag and drop, or "Move…") and
   delete (its notes go to the Trash). A note is in one place: move it from the list (drag it onto

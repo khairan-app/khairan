@@ -557,6 +557,12 @@ propose un message à coller dans le chat de l'appel. Détails dans
   qui changerait, puis **Restaurer cette version** (texte seul : le titre, les étiquettes et le
   projet ne bougent pas ; le texte remplacé rejoint l'historique). 50 versions par note, pendant
   90 jours au plus ; **Supprimer l'historique** les efface.
+  Une note que vous réécrivez souvent peut être gardée comme **modèle** (menu `⋯` → **Enregistrer
+  comme modèle…** : son texte, ses étiquettes et son projet). Partez d'un modèle avec la flèche à
+  côté de **Nouvelle note**, ou insérez-en un en écrivant avec `/` → **Modèle…** ; `{date}`,
+  `{heure}` et `{titre}` sont remplis. Trois sont fournis (entretien en tête-à-tête, revue de la
+  semaine, fiche de lecture). Le modèle d'une note confidentielle ne donne que des notes
+  confidentielles ; les fichiers joints restent à leur note. Les modèles restent sur cet ordinateur.
   Les notes se rangent dans des **dossiers** : sous « Notes » dans la barre latérale, un seul arbre
   réunit vos projets et « Sans projet », chacun avec des dossiers imbriqués que vous créez,
   renommez, déplacez (glisser-déposer ou « Déplacer… ») et supprimez (ses notes vont dans la

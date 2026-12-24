@@ -31,6 +31,8 @@ pub(crate) use memo_folders::imported_folder_name;
 mod memo_folders_tests;
 mod memos;
 pub(crate) use memos::MAX_BODY_BYTES;
+mod note_templates;
+pub use note_templates::{NoteTemplate, NoteTemplateText};
 #[cfg(test)]
 mod memos_tests;
 #[cfg(test)]

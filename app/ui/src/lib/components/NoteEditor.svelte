@@ -5,6 +5,7 @@
   // `onchange` carries no text: the caller reads it with `getValue()` when it needs it (a save),
   // never at every key, which would copy a large note each time.
   import { onMount, untrack } from 'svelte';
+  import { isolateHistory } from '@codemirror/commands';
   import { EditorSelection, Prec, type Text } from '@codemirror/state';
   import { EditorView, keymap } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
@@ -32,6 +33,7 @@
     extracts: extractHost,
     files = [],
     onAttachFile,
+    onInsertTemplate,
   }: {
     value: string;
     label: string;
@@ -51,6 +53,8 @@
     files?: readonly MemoFile[];
     /** When given, the `/` menu offers « Joindre un fichier… ». */
     onAttachFile?: () => void;
+    /** When given, the `/` menu offers « Modèle… » (#1172). */
+    onInsertTemplate?: () => void;
   } = $props();
 
   let host: HTMLDivElement;
@@ -63,8 +67,7 @@
     const att = untrack(() => attachmentHost);
     const ext = untrack(() => extractHost);
     const attachAction = untrack(() => onAttachFile);
-    const autoOpts =
-      attachAction || (refs && ext) ? { attachFile: attachAction, embedExtract: Boolean(refs && ext) } : undefined;
+    const autoOpts = { attachFile: attachAction, embedExtract: Boolean(refs && ext), insertTemplate: untrack(() => onInsertTemplate) };
     view = createNoteEditor(host, {
       doc: untrack(() => value),
       label: untrack(() => label),
@@ -197,7 +200,7 @@
    * Inserts `text` at `at` (or the current cursor/selection when omitted), places the caret after
    * it and focuses the editor. For block Markdown (standalone images), puts it on its own line.
    */
-  export function insertText(text: string, options: { at?: number; block?: boolean } = {}): void {
+  export function insertText(text: string, options: { at?: number; block?: boolean; alone?: boolean } = {}): void {
     if (!view) return;
     const doc = view.state.doc;
     const from = options.at !== undefined ? Math.max(0, Math.min(options.at, doc.length)) : view.state.selection.main.from;
@@ -214,6 +217,8 @@
       changes: { from, to, insert },
       selection: EditorSelection.cursor(from + insert.length),
       scrollIntoView: true,
+      // `alone`: one undo takes this text back, and nothing typed around it.
+      annotations: options.alone ? isolateHistory.of('full') : [],
     });
     view.focus();
   }

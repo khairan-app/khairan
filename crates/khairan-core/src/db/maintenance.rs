@@ -70,6 +70,7 @@ impl Db {
                 "connectors",
                 "meetings",
                 "project_files",
+                "note_templates",
                 "projects",
             ] {
                 t.execute(&format!("DELETE FROM {table}"), [])?;

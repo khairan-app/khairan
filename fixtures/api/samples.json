@@ -2763,6 +2763,30 @@
       "ts": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "NoteTemplate": [
+    {
+      "builtin": false,
+      "confidential": true,
+      "id": 3,
+      "name": "Revue de la semaine"
+    }
+  ],
+  "NoteTemplateText": [
+    {
+      "body": "## {date}\n",
+      "confidential": true,
+      "project_id": 1,
+      "tags": [
+        "revue"
+      ]
+    },
+    {
+      "body": "",
+      "confidential": false,
+      "project_id": null,
+      "tags": []
+    }
+  ],
   "OldApp": [
     {
       "path": "/Applications/Steno.app",

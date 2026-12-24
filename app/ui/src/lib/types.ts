@@ -303,6 +303,12 @@ export type MemoFile = {
   embeds: string[];
 };
 
+/** A note template as the menus list it (#1172): no text. `id` is negative for a built-in one. */
+export type NoteTemplate = { id: number; name: string; confidential: boolean; builtin: boolean };
+
+/** What a note made from a template takes (#1172). `project_id`: `null` when gone or archived. */
+export type NoteTemplateText = { body: string; tags: string[]; project_id: number | null; confidential: boolean };
+
 /** Space the attached files take on disk (`files/` in the data folder), each content once. */
 export type MemoFilesUsage = { files: number; bytes: number };
 

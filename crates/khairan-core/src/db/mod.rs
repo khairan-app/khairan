@@ -24,6 +24,7 @@ mod plain_line;
 pub(crate) use plain_line::plain_line;
 pub(crate) mod memos;
 mod merges;
+pub(crate) mod note_templates;
 mod people;
 mod privacy;
 mod projects;
@@ -125,6 +126,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/052_memo_versions.sql"),
     include_str!("migrations/053_corrections.sql"),
     include_str!("migrations/054_meeting_trash.sql"),
+    include_str!("migrations/055_note_templates.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

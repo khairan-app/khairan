@@ -6,6 +6,7 @@
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { attachToPlannedMeeting } from '../../lib/attachToMeeting';
+  import { pickTemplateText, saveAsTemplate } from '../../lib/noteTemplates.svelte';
   import { api, isHttp, isTauri, MAX_DOCUMENT_BYTES, onEvent } from '../../lib/api';
   import { ApiError } from '../../lib/errors';
   import type {
@@ -34,7 +35,7 @@
   import { registerMemoDrop } from '../../lib/memoDrop.svelte';
   import { copyNote, printNote } from '../../lib/noteExport';
   import { announceMemoDeletion } from '../../lib/memoDeletion';
-  import { fileMarkdown, refKey, scanExternalLinks, scanReferences, type ExternalLink } from '../../lib/references';
+  import { fileMarkdown, refKey, scanExternalLinks, scanFileReferences, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
   import { shortDate, time } from '../../lib/format';
   import { i18n, t, tn } from '../../lib/i18n.svelte';
@@ -1527,6 +1528,23 @@
     }
   }
 
+  /** « Enregistrer comme modèle… » (#1172): the core reads the note as stored. */
+  async function keepAsTemplate() {
+    await saver.save();
+    if (destroyed || saver.id === null || saver.conflicted || saver.failing) return;
+    const body = bodyText();
+    // An untitled confidential note's text is never shown in a list: no name is proposed from it.
+    const proposed = title.trim() || (confidential ? '' : memoFirstLine(body));
+    await saveAsTemplate(saver.id, proposed, scanFileReferences(body).length > 0);
+  }
+
+  /** `/` then « Modèle… » (#1172). */
+  async function insertTemplate() {
+    const text = await pickTemplateText(confidential, title.trim());
+    if (text === null || destroyed) return;
+    bodyEditor?.insertText(text.replace(/\n+$/, ''), { block: true, alone: true });
+  }
+
   async function attach() {
     await saver.save();
     if (destroyed || saver.id === null || !memo) return;
@@ -1536,6 +1554,7 @@
   const menuItems = $derived([
     { label: memo?.pinned_at ? t('Désépingler') : t('Épingler'), icon: 'pin', action: togglePin },
     { label: t('Dupliquer'), icon: 'copy', action: duplicate },
+    { label: t('Enregistrer comme modèle…'), icon: 'notes', action: keepAsTemplate },
     { label: t('Associer à une réunion prévue…'), icon: 'calendar', action: attach },
     {
       label: t('Exporter en Markdown'),
@@ -1780,6 +1799,7 @@
         extracts={extractHost}
         {files}
         onAttachFile={pickAttachFile}
+        onInsertTemplate={insertTemplate}
       />
       {#if historyOpen && memo}
         <MemoHistory
