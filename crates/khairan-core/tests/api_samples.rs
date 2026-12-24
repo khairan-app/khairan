@@ -1668,7 +1668,7 @@ fn samples() -> Value {
         keep_audio: full,
         recorded_s: full.then_some(1_458.0),
         interrupted: full.then(|| Interruption { reason: "call".into(), at_s: 1_458.0 }),
-        writing: full.then(|| Writing { meeting_id: "m0".into(), done_s: 600.0, total_s: 2_520.0 }),
+        writing: full.then(|| Writing { meeting_id: "m0".into(), speakers: false, done_s: 600.0, total_s: 2_520.0 }),
         ..LiveState::default()
     };
     let audio = MeetingAudio {

@@ -2,6 +2,7 @@
 
 use crate::commands;
 use crate::files;
+use crate::speech::phone as speech;
 use crate::started::Started;
 use anyhow::{Context, anyhow};
 use khairan_core::core::{Core, CoreOptions, DeviceKind};
@@ -43,6 +44,10 @@ pub(crate) fn run() {
             commands::open_url,
             commands::open_app_settings,
             commands::read_calendar,
+            speech::speech_state,
+            speech::speech_fetch,
+            speech::speech_cancel,
+            speech::speech_any_network,
         ])
         .setup(|app| {
             // Off the main thread: an older database takes a while to bring up to date, and a system stops an app that
@@ -99,6 +104,7 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     tauri::async_runtime::spawn(async move { background.start_background() });
     forward_events(app.clone(), &core);
     crate::life::follow(app, &core);
+    speech::start(app, &data);
     Ok(core)
 }
 

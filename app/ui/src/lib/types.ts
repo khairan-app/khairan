@@ -902,7 +902,7 @@ export type LiveState = {
   /** Same: paused by something else than the user, until they resume. `at_s`: the second of the recording it stopped at. */
   interrupted?: { reason: 'call' | 'app' | 'microphone'; at_s: number } | null;
   /** Same: how far the text of a stopped meeting is, in seconds of sound. */
-  writing?: { meeting_id: string; done_s: number; total_s: number } | null;
+  writing?: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null;
 };
 
 /** State of an in-progress or last-finished voice dictation (`steno://dictation`, #1083). */

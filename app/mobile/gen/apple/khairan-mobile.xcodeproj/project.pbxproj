@@ -177,6 +177,7 @@
 				F54C42F9EA2087C81473BB87 /* Sources */,
 				D5A49A8B16B7AD9AA8FEA54F /* Resources */,
 				0A321B04848FF91C47ADCD90 /* Frameworks */,
+				6E1B5C0B7C2A4B17A0D3F912 /* Ship the speech library */,
 			);
 			buildRules = (
 			);
@@ -235,6 +236,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		6E1B5C0B7C2A4B17A0D3F912 /* Ship the speech library */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Ship the speech library";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nto=\"${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}\"\nmkdir -p \"$to\"\nrm -rf \"$to/SherpaOnnxC.framework\"\nditto \"${PROJECT_DIR:?}/Externals/speech/${PLATFORM_NAME:?}/SherpaOnnxC.framework\" \"$to/SherpaOnnxC.framework\"\nif [ \"${CODE_SIGNING_ALLOWED:-NO}\" = YES ] && [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \"$to/SherpaOnnxC.framework\"\nfi\n";
+		};
 		AAD050B5C015CD93B2F2FA92 /* Build Rust Code */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -294,10 +314,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\".\"",
-				);
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/Externals/speech/$(PLATFORM_NAME)";
 				INFOPLIST_FILE = "khairan-mobile_iOS/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -305,6 +322,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				OTHER_LDFLAGS = "$(inherited) -framework SherpaOnnxC";
 				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile;
 				PRODUCT_NAME = "Khairan";
 				SDKROOT = iphoneos;
@@ -381,10 +399,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"\".\"",
-				);
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/Externals/speech/$(PLATFORM_NAME)";
 				INFOPLIST_FILE = "khairan-mobile_iOS/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -392,6 +407,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				OTHER_LDFLAGS = "$(inherited) -framework SherpaOnnxC";
 				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile;
 				PRODUCT_NAME = "Khairan";
 				SDKROOT = iphoneos;

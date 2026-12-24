@@ -406,7 +406,7 @@ impl Settings {
 
     /// Spoken language hinted to the live recognizer: the end-of-meeting retranscription
     /// language when one is set, otherwise the interface language.
-    pub(crate) fn live_language(&self) -> String {
+    pub fn live_language(&self) -> String {
         self.final_language().unwrap_or_else(|| self.lang().to_string())
     }
 

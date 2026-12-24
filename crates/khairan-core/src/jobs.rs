@@ -1194,9 +1194,12 @@ async fn write_up(inner: &Inner, mid: &str, superseded: &CancellationToken) -> R
     if superseded.is_cancelled() {
         return Ok(());
     }
+    let speakers = crate::events::Writing { meeting_id: mid.into(), speakers: true, done_s: 0.0, total_s: 0.0 };
+    inner.set_live_state(|s| s.writing = Some(speakers));
     if let Err(e) = crate::live::diarize(inner, mid, superseded).await {
         tracing::warn!("the speakers of meeting {mid} are not told apart: {e:#}");
     }
+    inner.set_live_state(|s| s.writing = None);
     if !superseded.is_cancelled() && inner.db.settle_without_summary(mid)? {
         inner.emit(CoreEvent::MeetingsChanged);
     }

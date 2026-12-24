@@ -80,7 +80,7 @@ never captures real audio. Check that the macOS job ran and passed, and try capt
 a real Mac. A change to the sidecar protocol must land in both sidecars.
 On Windows (same path filter, `windows` output), CI runs `npm run check`, Vitest, the UI build,
 and clippy, build and tests for the crates that already pass there (the app builds with `.exe`
-sidecar placeholders; `khairan-audio-common --features speech,aec` and the Windows sidecar need
+sidecar placeholders; `khairan-audio-common --features download,aec` and the Windows sidecar need
 `RUSTFLAGS="-C target-feature=+crt-static"` and `--target`); the job's comment lists what is not
 covered yet and which issue adds it. When your change makes one of them pass, add it to the job.
 A `windows-installer` job builds the NSIS installer (debug) and installs, reinstalls and

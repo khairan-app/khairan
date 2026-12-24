@@ -10,7 +10,7 @@ import type {
   MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncWaiting, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
-  ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
+  ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, RecordedHere, LocalDownload, LocalModelStatus,
   ImportOutcome, MeetingImport, Report, ReportRef, SharePreview, BulkOutcome,
   LeftOutMeeting, ProjectFileExport, ProjectFilePreview, ProjectImportOutcome, MergeCandidate, MergeOutcome,
   ArchiveFileOutcome, ArchiveFilePreview, ArchiveImportOutcome, ArchivePreview, SelectionArchive, SelectionShare, Extract,
@@ -608,6 +608,33 @@ export function createMockBackend(): Backend {
   }
 
   // --- Simulation de la réunion en direct ---
+  /** The phone app's page: the recorder is inside the app, and a stopped meeting has its text written there. */
+  const onPhone = typeof location !== 'undefined' && location.pathname.endsWith('/mobile.html');
+  const recordedHere = new Map<string, RecordedHere>();
+  if (onPhone) live.call = { active: false, app: null, app_name: null, title: null };
+  /** The recorder starts from here: a new meeting, or the same one going on. */
+  const recordsFrom = (seconds: number) => {
+    if (onPhone) Object.assign(live, { recorded_s: seconds, interrupted: null, writing: null });
+  };
+  let writingHere: ReturnType<typeof setTimeout> | undefined;
+  /** As the core on a phone: the rest of the text, then who speaks, then the meeting is done, without a summary. */
+  const writeHere = (store: MeetingStore) => {
+    const id = store.meeting.id;
+    const total_s = Math.max(60, live.recorded_s ?? 0);
+    let step = 0;
+    const next = () => {
+      step += 1;
+      const over = step > 5 || !meetings.includes(store);
+      recordedHere.set(id, { ...recordedHere.get(id)!, text: over ? 'written' : 'writing', error: null });
+      live.writing = over ? null : { meeting_id: id, speakers: step === 5, done_s: (total_s * Math.min(step, 4)) / 4, total_s };
+      if (over) store.meeting.status = 'done';
+      else writingHere = setTimeout(next, 1000);
+      emitLive();
+      if (over) emit('steno://meetings', null);
+    };
+    recordedHere.set(id, { cut_at_s: null, ...recordedHere.get(id), text: 'waiting', error: null });
+    writingHere = setTimeout(next, 1000);
+  };
   let scriptPos = 0;
   let speaking = { me: false, them: false };
   const levelTimer = () => {
@@ -620,6 +647,7 @@ export function createMockBackend(): Backend {
       me: Math.round((live.levels.me * 0.35 + target(speaking.me || live.aside) * 0.65) * 10) / 10,
       them: Math.round((live.levels.them * 0.35 + target(speaking.them) * 0.65) * 10) / 10,
     };
+    if (onPhone) live.recorded_s = (live.recorded_s ?? 0) + 0.25;
     emit('steno://live', live);
   };
   setInterval(levelTimer, 250);
@@ -952,9 +980,10 @@ export function createMockBackend(): Backend {
     live.meeting = clone(store.meeting);
     emitLive();
     emit('steno://meetings', null);
-    const prompt = !!settings.report?.ask_context_on_stop && !store.meeting.confidential;
+    const prompt = !onPhone && !!settings.report?.ask_context_on_stop && !store.meeting.confidential;
     const delay = settings.report?.context_delay_s ?? 0;
-    if (store.meeting.confidential && !confidentialSummary()) store.meeting.status = 'ended';
+    if (onPhone) writeHere(store);
+    else if (store.meeting.confidential && !confidentialSummary()) store.meeting.status = 'ended';
     else if (!settings.report?.auto_summary) store.meeting.status = 'done';
     else if (store.meeting.confidential) scheduleReport(store, Date.now() + 3000);
     // An immediate summary waits for the window after the stop, ten minutes at most.
@@ -3357,6 +3386,7 @@ export function createMockBackend(): Backend {
         lastStopped = null;
         clearTimeout(draining);
         live.state = 'listening';
+        recordsFrom(0);
         cancelImportForListening();
         emitLive();
         emit('steno://meetings', null);
@@ -3378,6 +3408,7 @@ export function createMockBackend(): Backend {
       lastStopped = null;
       clearTimeout(draining);
       live.state = 'listening';
+      recordsFrom(0);
       cancelImportForListening();
       emitLive();
       emit('steno://meetings', null);
@@ -3393,9 +3424,12 @@ export function createMockBackend(): Backend {
       clearTimeout(draining);
       stopPrompt = null;
       lastStopped = null;
+      clearTimeout(writingHere);
+      recordedHere.delete(id);
       s.meeting.status = 'live';
       s.meeting.ended_at = null;
       live.state = 'listening';
+      recordsFrom(live.recorded_s ?? 0);
       cancelImportForListening();
       live.meeting = clone(s.meeting);
       emitLive();
@@ -4381,6 +4415,7 @@ export function createMockBackend(): Backend {
     resume_meeting: () => {
       if (live.state !== 'paused') throw 'L’écoute n’est pas en pause.';
       live.state = 'listening';
+      if (onPhone) live.interrupted = null;
       if (callEndHeldByPause) live.call_ended = true;
       callEndHeldByPause = false;
       emitLive();
@@ -5191,6 +5226,12 @@ export function createMockBackend(): Backend {
       oldApp = null;
       return null;
     },
+    retry_transcription: (a) => {
+      const s = meetings.find((x) => x.meeting.id === String(a.id));
+      if (!s) throw 'Réunion introuvable.';
+      writeHere(s);
+      return null;
+    },
     get_meeting_context: (a) => {
       const p = pendingReports.get(String(a.id));
       const q = quotaWaits.get(String(a.id));
@@ -5198,7 +5239,7 @@ export function createMockBackend(): Backend {
       const pid = projectOfMeeting(String(a.id));
       const fromProject = !c.template && pid ? projects.find((x) => x.id === pid)?.template ?? null : null;
       return {
-        ...c, report_at: p && p.at > Date.now() + 1000 ? new Date(p.at).toISOString() : null,
+        ...c, recorded_here: clone(recordedHere.get(String(a.id)) ?? null), report_at: p && p.at > Date.now() + 1000 ? new Date(p.at).toISOString() : null,
         resumable_until: resumableUntil(String(a.id)),
         inherited_template: fromProject, inherited_source: fromProject ? 'project' : null,
         series: meetingSeries.get(String(a.id))?.series ?? null,
@@ -5517,6 +5558,18 @@ export function createMockBackend(): Backend {
     },
     setDeviceSyncWaiting(waiting: DeviceSyncWaiting): void {
       deviceSync().setWaiting(waiting);
+    },
+    /** Test helper: the recorder of the phone is there (`live`), and the text of this meeting stands so (`here`). */
+    recorder(o: { live?: Partial<LiveState>; here?: RecordedHere & { id: string; status: Meeting['status'] } }): void {
+      clearTimeout(writingHere);
+      if (o.here) {
+        const { id, status, ...here } = o.here;
+        recordedHere.set(id, here);
+        meetings.find((x) => x.meeting.id === id)!.meeting.status = status;
+      }
+      Object.assign(live, o.live);
+      emitLive();
+      emit('steno://meetings', null);
     },
     /** Raccourci : appel Teams (ou fin d'appel avec `false`). */
     teams(active: boolean, title: string | null = TEAMS_TITLE): boolean {

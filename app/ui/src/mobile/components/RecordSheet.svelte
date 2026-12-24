@@ -10,11 +10,13 @@
   import { readClock } from '../clock.svelte';
   import { meetingTitle } from '../meetingActions';
   import { openAppSettings } from '../native';
+  import { push } from '../nav.svelte';
   import { writeNote } from '../noteActions';
   import { time } from '../numbers';
   import { rec, startRecording } from '../recording.svelte';
   import { isSecretProject } from '../secret.svelte';
   import { sheets } from '../sheets.svelte';
+  import { readSpeech, speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
   import { isAndroid } from '../system.svelte';
   import { choices, eventChoice, meetingChoice, type Choice } from '../toRecord';
@@ -40,6 +42,7 @@
   const when = (c: Choice) => [`${time(c.at)}${c.until ? ` – ${time(c.until)}` : ''}`, c.event?.location].filter(Boolean).join(', ');
 
   onMount(() => {
+    void readSpeech();
     void api.upcoming(1).then((u) => {
       offered = choices(u, readClock(), asked);
       if (!touched && !chosen && offered.length) choose(offered[0], false);
@@ -67,7 +70,17 @@
 </script>
 
 <Sheet title={t('Enregistrer une réunion')} onclose={close} closeButton>
-  {#if denied}
+  {#if speech.now?.state === 'unsupported'}
+    <Notice
+      icon="phonedev"
+      title={t('Ce téléphone ne peut pas écrire le texte d’une réunion')}
+      text={t('Il n’est pas assez récent, et le son ne part jamais ailleurs. Khairan n’enregistre donc pas de réunion ici. Tout le reste marche.')}
+    />
+    <div class="cd instead">
+      <Row icon="pencil" label={t('Prendre des notes')} sub={t('Dans une note, pendant la réunion')} onclick={() => (close(), writeNote())} />
+    </div>
+    {#if sync.isOn}<div class="inf"><Ico name="laptop" size={19} /><p>{t('Votre ordinateur peut l’enregistrer : posé dans la pièce, il écoute par son micro.')}</p></div>{/if}
+  {:else if denied}
     <Notice
       icon="mic"
       bad
@@ -103,6 +116,11 @@
     {#if prefs.consentReminder}
       <div class="inf"><Ico name="info" size={19} /><p>{t('Prévenez les personnes présentes que la réunion est enregistrée, et demandez leur accord.')}</p></div>
     {/if}
+    {#if speech.missing}
+      <button type="button" class="inf model" onclick={() => (close(), push({ kind: 'settings', part: 'transcription' }))}>
+        <Ico name="download" size={19} /><p>{speech.coming ? t('Le modèle qui écrit le texte se télécharge. Vous pouvez enregistrer : le texte viendra après.') : t('Le modèle qui écrit le texte n’est pas encore là. Vous pouvez enregistrer, et le télécharger ensuite.')}</p>
+      </button>
+    {/if}
     <button type="button" class="bt big pri wide" data-start disabled={rec.asking} onclick={() => void start()}><Ico name="mic" size={20} stroke={1.8} />{t('Démarrer l’enregistrement')}</button>
     <p class="pp foot">{confidential || closed ? t('Ni le son, ni le texte, ni vos notes ne quittent ce téléphone.') : sync.isOn ? t('Le son reste sur ce téléphone. Seul le texte va à votre ordinateur.') : t('Le son reste sur ce téléphone, et le texte y est écrit.')}</p>
   {/if}
@@ -114,5 +132,7 @@
   .which.on { background: var(--accent-soft) !important; }
   label.which { grid-template-columns: 30px minmax(0, 1fr); }
   .inp { font-size: 1.65rem !important; }
+  .instead { margin-top: 22px; }
+  .model { width: calc(100% - 2 * var(--side)); text-align: left; color: inherit; }
   .foot { margin: 14px 12px 0 !important; text-align: center; font-size: 1.45rem; }
 </style>

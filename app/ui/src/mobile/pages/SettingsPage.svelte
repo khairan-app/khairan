@@ -14,6 +14,7 @@
   import { microphone, openAppSettings, type Allowed } from '../native';
   import { push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
+  import { speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
   import { settingsLine } from '../syncWords';
   import { isAndroid } from '../system.svelte';
@@ -99,7 +100,7 @@
   <div class="cd first"><Row icon="mic" label={isAndroid ? t('Micro de ce téléphone') : t('Micro de l’iPhone')} value={MICROPHONE[heard]} more onclick={() => void (heard === 'unknown' ? hear() : openAppSettings().catch(toastError))} /></div>
   <p class="pp said">{t('Khairan écoute par le micro de ce téléphone, posé près de vous. Un casque Bluetooth qui se connecte n’y change rien.')}</p>
 {:else if part === 'transcription'}
-  <TranscriptionPart />
+  <TranscriptionPart {settings} {save} />
 {:else if part === 'about'}
   <h1 class="t1 inner">{t('À propos')}</h1>
   <div class="cd first text">
@@ -120,7 +121,7 @@
   <div class="cd">
     <Row icon="calendar" label={t('Agenda de ce téléphone')} value={CALENDAR[calendarRead.state]} more onclick={() => void (calendarRead.state === 'granted' ? openAppSettings().catch(toastError) : showCalendar())} />
     <Row icon="mic" label={t('Micro')} value={isAndroid ? t('Ce téléphone') : 'iPhone'} more onclick={() => open('mic')} />
-    <Row icon="wave" label={t('Transcription')} sub={t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
+    <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
     <Row icon="speaker" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement')} checked={!!settings?.privacy.keep_meeting_audio} disabled={!settings} onclick={() => void save((s) => (s.privacy.keep_meeting_audio = !s.privacy.keep_meeting_audio))} />
     <Row icon="info" label={t('Rappel de prévenir')} sub={t('Avant chaque enregistrement')} checked={!!settings?.privacy.consent_reminder} disabled={!settings} onclick={() => void save((s) => (s.privacy.consent_reminder = !s.privacy.consent_reminder))} />
   </div>

@@ -74,6 +74,50 @@ pub struct MicrophoneAnswer {
     pub message: Option<String>,
 }
 
+/// Whether the phone's own engine can write a language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextState {
+    Ready,
+    /// The system still has to fetch the language.
+    Missing,
+    Unsupported,
+}
+
+/// What the phone has, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Room {
+    /// What the app may still write.
+    pub free: u64,
+    /// The memory of the phone, all of it.
+    pub memory: u64,
+}
+
+/// Where a download is, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Fetching {
+    pub done: u64,
+    /// 0: not known yet.
+    pub total: u64,
+    /// For a network it may use.
+    pub waits: bool,
+}
+
+/// Words, in seconds of the recording.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Word {
+    pub t0: f64,
+    pub t1: f64,
+    pub text: String,
+}
+
+/// What an engine understood. Nothing will be added before `until`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct TextHeard {
+    pub words: Vec<Word>,
+    pub until: f64,
+}
+
 /// Tells `then` what the native side sends, for as long as the app runs.
 fn channel<T: serde::de::DeserializeOwned>(then: impl Fn(T) + Send + Sync + 'static) -> Channel<serde_json::Value> {
     Channel::new(move |sent| {
@@ -258,6 +302,82 @@ impl<R: Runtime> Phone<R> {
     /// Closes it. All it heard is on the disk once this returns.
     pub async fn close_microphone(&self) -> Result<(), Unavailable> {
         self.tell("closeMicrophone", serde_json::json!({})).await
+    }
+
+    pub async fn room(&self) -> Result<Room, Unavailable> {
+        self.ask("room", serde_json::json!({})).await
+    }
+
+    /// Has the system download `url`, which goes on with the app closed and after a cut. `to` names the file, and says
+    /// where it goes: Android keeps it in a folder of its own. The answer is where it is. `cellular`: also over the
+    /// phone's own network.
+    pub async fn fetch_file(
+        &self,
+        url: &str,
+        to: &std::path::Path,
+        cellular: bool,
+        progress: impl Fn(Fetching) + Send + Sync + 'static,
+    ) -> Result<std::path::PathBuf, Unavailable> {
+        #[derive(Deserialize)]
+        struct Fetched {
+            path: std::path::PathBuf,
+        }
+        let payload = serde_json::json!({ "url": url, "path": to.to_string_lossy(), "cellular": cellular, "channel": channel(progress) });
+        self.ask::<Fetched>("fetchFile", payload).await.map(|f| f.path)
+    }
+
+    /// Stops the download of `to`; also once its file is no longer needed.
+    pub async fn stop_fetch(&self, to: &std::path::Path) -> Result<(), Unavailable> {
+        self.tell("stopFetch", serde_json::json!({ "path": to.to_string_lossy() })).await
+    }
+
+    /// iPhone: whether the system's engine can write `language`.
+    pub async fn text_state(&self, language: &str) -> Result<TextState, Unavailable> {
+        #[derive(Deserialize)]
+        struct State {
+            state: TextState,
+        }
+        self.ask::<State>("textState", serde_json::json!({ "language": language })).await.map(|s| s.state)
+    }
+
+    /// iPhone: has the system fetch what `language` needs. `progress`: 0 to 1.
+    pub async fn fetch_text(&self, language: &str, progress: impl Fn(f64) + Send + Sync + 'static) -> Result<(), Unavailable> {
+        #[derive(Deserialize)]
+        struct Fetched {
+            done: f64,
+        }
+        self.tell("fetchText", serde_json::json!({ "language": language, "channel": channel(move |f: Fetched| progress(f.done)) })).await
+    }
+
+    /// iPhone: has the system's engine listen to a recording. `which` names this listening in the calls that follow.
+    pub async fn open_text(
+        &self,
+        which: i64,
+        file: &std::path::Path,
+        from: f64,
+        language: &str,
+        vocabulary: &[String],
+        heard: impl Fn(TextHeard) + Send + Sync + 'static,
+    ) -> Result<(), Unavailable> {
+        let payload = serde_json::json!({
+            "which": which, "path": file.to_string_lossy(), "from": from, "language": language, "vocabulary": vocabulary, "channel": channel(heard),
+        });
+        self.tell("openText", payload).await
+    }
+
+    /// Listens up to the second `to`. `silence`: nobody speaks at that second, all that was said before it is given.
+    pub async fn go_on_text(&self, which: i64, to: f64, silence: Option<f64>) -> Result<(), Unavailable> {
+        self.tell("goOnText", serde_json::json!({ "which": which, "to": to, "silence": silence })).await
+    }
+
+    /// Gives all that is left.
+    pub async fn finish_text(&self, which: i64) -> Result<(), Unavailable> {
+        self.tell("finishText", serde_json::json!({ "which": which })).await
+    }
+
+    /// Stops listening, finished or not.
+    pub async fn close_text(&self, which: i64) -> Result<(), Unavailable> {
+        self.tell("closeText", serde_json::json!({ "which": which })).await
     }
 
     /// Opens a web or mail address outside the app.

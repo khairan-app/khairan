@@ -162,7 +162,7 @@
   .what { flex: 1; display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 1.3rem; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--live-text); }
   .what.paused { color: var(--warn-text); }
   .what i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--live-solid); box-shadow: 0 0 0 4px var(--live-soft); }
-  .about { min-height: 30px !important; max-width: 45%; }
+  .about { justify-content: center; min-width: 40px; min-height: 30px !important; max-width: 45%; }
   .clock { padding: 10px var(--side) 0; font: 300 min(7.4rem, 21vw) / 1.1 var(--font-display); letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
   .clock.paused { color: var(--text-2); }
   .mic { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 0 var(--side); font-size: 1.45rem; line-height: 1.4; color: var(--text-2); }

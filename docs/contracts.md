@@ -1753,7 +1753,7 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   recorded_s: number | null /* seconds of sound recorded so far, pauses left out: the time shown, and the time of a note */;
   interrupted: { reason: "call" | "app" | "microphone"; at_s: number } | null /* paused by something else than the
      user, at this second of the recording; `resume_meeting` only, on the user's tap */;
-  writing: { meeting_id: string; done_s: number; total_s: number } | null /* text of a stopped meeting being written */ };
+  writing: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null /* text of a stopped meeting being written; `speakers`: the text is there, who speaks is being told apart */ };
 type AgentInfo = { id: string; name: string; support: "supported" | "experimental" | "generic";
   installed: boolean; version: string | null; error: string | null;
   capabilities: { resume_session: boolean; stream_json: boolean; read_only_files: boolean;

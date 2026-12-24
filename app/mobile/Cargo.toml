@@ -44,16 +44,18 @@ zip = { version = "9", default-features = false, optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 async-trait = { workspace = true }
-khairan-audio-phone = { workspace = true }
+khairan-audio-phone = { workspace = true, features = ["models"] }
 khairan-protocol = { workspace = true }
+# Named here only so that its library is downloaded before build.rs looks for it. MIT OR Apache-2.0, as sherpa-onnx.
+sherpa-onnx-sys = "2.0.4"
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
 async-trait = { workspace = true }
-khairan-audio-phone = { workspace = true }
+khairan-audio-phone = { workspace = true, features = ["models"] }
 khairan-protocol = { workspace = true }
 tempfile = "3"
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
 
 [lints]
 workspace = true

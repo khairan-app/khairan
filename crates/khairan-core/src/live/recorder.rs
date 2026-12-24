@@ -132,7 +132,8 @@ impl Session {
 
     pub(super) fn on_rest_progress(&self, meeting_id: String, done_s: f64, total_s: f64) {
         if self.rest_waiters.contains_key(&meeting_id) && total_s > 0.0 && done_s.is_finite() && total_s.is_finite() {
-            self.inner.set_live_state(|s| s.writing = Some(Writing { meeting_id, done_s: done_s.clamp(0.0, total_s), total_s }));
+            self.inner
+                .set_live_state(|s| s.writing = Some(Writing { meeting_id, speakers: false, done_s: done_s.clamp(0.0, total_s), total_s }));
         }
     }
 

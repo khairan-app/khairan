@@ -592,8 +592,8 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
           RUSTDOCFLAGS: -C target-feature=+crt-static
         run: |
-          cargo clippy -p khairan-audio-common --features speech,aec --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
-          cargo test -p khairan-audio-common --features speech,aec --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
+          cargo clippy -p khairan-audio-common --features download,aec --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
+          cargo test -p khairan-audio-common --features download,aec --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
       # The Windows sidecar links the speech code, so it takes the same flags and target folder.
       # Its default features include `aec`.
       - name: Windows audio sidecar (clippy, test)
@@ -601,7 +601,7 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
           RUSTDOCFLAGS: -C target-feature=+crt-static
         run: |
-          cargo clippy -p khairan-audio-common -p khairan-audio-windows --features khairan-audio-common/speech,khairan-audio-common/test-support --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
+          cargo clippy -p khairan-audio-common -p khairan-audio-windows --features khairan-audio-common/download,khairan-audio-common/test-support --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
           cargo test -p khairan-audio-windows --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
 
   # The Windows installer (issue #971): the per-user NSIS bundle (tauri.windows.conf.json) that

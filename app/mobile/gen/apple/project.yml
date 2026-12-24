@@ -37,7 +37,7 @@ targets:
       # resources ("Multiple commands produce …/libapp.a"). They are linked
       # via LIBRARY_SEARCH_PATHS, never bundled as resources.
       - path: Externals
-        excludes: ["**/*.a"]
+        excludes: ["**/*.a", "speech/**"]
       - path: khairan-mobile_iOS
       # The permission texts in each language.
       - path: Strings
@@ -78,6 +78,9 @@ targets:
         LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
         ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        # The speech library, put there by app/mobile/build.rs.
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Externals/speech/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: $(inherited) -framework SherpaOnnxC
       groups: [app]
     dependencies:
       - framework: libapp.a
@@ -97,3 +100,16 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+    postBuildScripts:
+      # By hand: Xcode checks that a framework it embeds is there before the Rust build brings it.
+      - script: |
+          set -e
+          to="${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}"
+          mkdir -p "$to"
+          rm -rf "$to/SherpaOnnxC.framework"
+          ditto "${PROJECT_DIR:?}/Externals/speech/${PLATFORM_NAME:?}/SherpaOnnxC.framework" "$to/SherpaOnnxC.framework"
+          if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$to/SherpaOnnxC.framework"
+          fi
+        name: Ship the speech library
+        basedOnDependencyAnalysis: false

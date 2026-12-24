@@ -96,3 +96,52 @@ export async function keepScreenOn(on: boolean): Promise<void> {
   if (isTauri) await call('keep_screen_on', { on });
   else document.documentElement.toggleAttribute('data-screen-on', on);
 }
+
+/** What writes the text of the meetings (`app/mobile/src/speech.rs`). `total`: bytes, all files together. */
+export type SpeechState = {
+  state: 'unsupported' | 'missing' | 'fetching' | 'waiting' | 'installing' | 'failed' | 'ready';
+  done: number;
+  total: number;
+  any_network: boolean;
+  why: 'network' | 'space' | 'damaged' | null;
+};
+
+// In a browser: `?speech=missing`, and so on. Only the state asked for by the page changes it.
+const played: SpeechState = { state: 'ready', done: 0, total: 529_000_000, any_network: false, why: null };
+const playing = new Set<(s: SpeechState) => void>();
+function play(change: Partial<SpeechState> = {}): Promise<SpeechState> {
+  if (!playedOnce) {
+    playedOnce = true;
+    const query = new URLSearchParams(location.search);
+    const asked = query.get('speech') as SpeechState['state'] | null;
+    if (asked) Object.assign(played, { state: asked, done: asked === 'missing' || asked === 'failed' ? 0 : 214_000_000, why: asked === 'failed' ? (query.get('why') ?? 'network') : null });
+  }
+  Object.assign(played, change);
+  playing.forEach((then) => then({ ...played }));
+  return Promise.resolve({ ...played });
+}
+let playedOnce = false;
+
+export const speechState = () => (isTauri ? call<SpeechState>('speech_state') : play());
+/** Downloads what is missing: on the user's tap only. Goes on with the app closed. */
+export const fetchSpeech = async () => void (await (isTauri ? call('speech_fetch') : play({ state: 'fetching', why: null })));
+export const cancelSpeech = async () => void (await (isTauri ? call('speech_cancel') : play({ state: 'missing', done: 0 })));
+export const speechOverAnyNetwork = async (on: boolean) => void (await (isTauri ? call('speech_any_network', { on }) : play({ any_network: on })));
+
+/** Follows [`speechState`]. */
+export function onSpeech(then: (s: SpeechState) => void): () => void {
+  if (!isTauri) {
+    playing.add(then);
+    return () => playing.delete(then);
+  }
+  let off: (() => void) | null = null;
+  let over = false;
+  void import('@tauri-apps/api/event').then(async ({ listen }) => {
+    off = await listen<SpeechState>('phone://speech', (e) => then(e.payload));
+    if (over) off();
+  });
+  return () => {
+    over = true;
+    off?.();
+  };
+}

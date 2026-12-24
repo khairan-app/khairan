@@ -3,7 +3,7 @@
   // actions. On the first day, where to start.
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
-  import { duration, isoDate } from '../../lib/format';
+  import { isoDate } from '../../lib/format';
   import { overdueFirst } from '../../lib/group';
   import { i18n, locale, t } from '../../lib/i18n.svelte';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../../lib/memos';
@@ -22,7 +22,7 @@
   import { meetingTitle } from '../meetingActions';
   import { nav, push, switchTab } from '../nav.svelte';
   import { openNotePage, writeNote } from '../noteActions';
-  import { time, tn } from '../numbers';
+  import { duration, time, tn } from '../numbers';
   import { calendarRead } from '../phoneCalendar.svelte';
   import { sheets } from '../sheets.svelte';
   import { sync } from '../sync.svelte';

@@ -38,6 +38,13 @@ impl Reader {
         Ok(Reader { file: File::open(file)?, at })
     }
 
+    /// How many samples of the recording come before the next one.
+    #[cfg(feature = "models")]
+    #[expect(clippy::cast_possible_truncation, reason = "a recording holds fewer than 2^31 samples")]
+    pub(crate) fn sample(&self) -> usize {
+        self.at as usize
+    }
+
     /// The second the next sample is at.
     #[must_use]
     pub fn position(&self) -> f64 {

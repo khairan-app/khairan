@@ -1,5 +1,5 @@
 // Numbers and hours as the phone writes them: the thousands apart, and « 3:15 PM » where the day is cut in two.
-import { time as sharedTime } from '../lib/format';
+import { duration as sharedDuration, shortDuration, time as sharedTime } from '../lib/format';
 import { locale, tn as sharedTn } from '../lib/i18n.svelte';
 
 /** « 1 300 », « 1,300 ». */
@@ -25,6 +25,12 @@ export function time(iso: string | null | undefined): string {
   const clock = iso ? twelve() : null;
   const d = new Date(iso ?? '');
   return clock && Number.isFinite(d.getTime()) ? clock.format(d) : sharedTime(iso);
+}
+
+/** « 45 min », « 1 h 05 »; « 23 s » for a meeting stopped at once. */
+export function duration(from: string, to: string): string {
+  const short = new Date(to).getTime() - new Date(from).getTime() < 59_500;
+  return (short && shortDuration(from, to)) || sharedDuration(from, to);
 }
 
 /** A second of a recording: « 08:12 », « 1:02:03 ». */

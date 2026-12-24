@@ -8,14 +8,36 @@
 
 mod engine;
 mod journal;
+#[cfg(feature = "models")]
+mod local;
 #[cfg(any(test, feature = "made-up"))]
 pub mod made_up;
+#[cfg(feature = "models")]
+mod phones;
 mod recorder;
 mod sound;
+#[cfg(feature = "models")]
+mod system;
+#[cfg(feature = "models")]
+mod utterances;
+#[cfg(feature = "models")]
+mod voices;
+#[cfg(feature = "models")]
+mod words;
 
 pub use engine::{Engine, Said, Work};
+#[cfg(feature = "models")]
+pub use khairan_audio_common::models::{Asset, install, keep_in, models_dir};
+#[cfg(all(feature = "models", feature = "made-up"))]
+pub use phones::Scripted;
+#[cfg(feature = "models")]
+pub use phones::{Android, Iphone};
 pub use recorder::{Channels, Lost, Microphone, NotOpened, start};
 pub use sound::{RATE, Reader, seconds};
+#[cfg(feature = "models")]
+pub use system::{SystemEngine, Words};
+#[cfg(feature = "models")]
+pub use words::Heard;
 
 #[cfg(all(feature = "made-up", not(debug_assertions)))]
 compile_error!("`made-up` replaces the microphone by a file: never in a build for users");

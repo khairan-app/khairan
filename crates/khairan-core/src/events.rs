@@ -49,6 +49,8 @@ pub struct LiveState {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Writing {
     pub meeting_id: String,
+    /// The text is there: its speakers are being told apart, which says nothing of where it stands.
+    pub speakers: bool,
     pub done_s: f64,
     pub total_s: f64,
 }

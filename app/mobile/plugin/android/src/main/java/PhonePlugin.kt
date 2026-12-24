@@ -4,6 +4,7 @@ package app.khairan.phone
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks
 import android.content.Intent
@@ -79,6 +80,14 @@ class MicrophoneArgs {
     lateinit var channel: Channel
 }
 
+@InvokeArg
+class FetchArgs {
+    lateinit var url: String
+    lateinit var path: String
+    var cellular: Boolean = false
+    lateinit var channel: Channel
+}
+
 /** Android 17: going to the other devices of the local network is the user's choice. */
 private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
 
@@ -92,6 +101,7 @@ private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val paper = Paper(activity)
     private var life: Channel? = null
+    private val files by lazy { FileFetch(activity.applicationContext) }
     private val microphone = Microphones.make(activity.applicationContext)
 
     /** The page follows the size of the system's text itself (`textScale`): Android would only enlarge a part of it. */
@@ -123,6 +133,29 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val system = activity.contentResolver
         val name = Settings.Global.getString(system, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
         invoke.resolve(JSObject().put("name", name).put("machine", Settings.Secure.getString(system, Settings.Secure.ANDROID_ID)))
+    }
+
+    /** What the app may still write, and the memory of the phone. */
+    @Command
+    fun room(invoke: Invoke) {
+        val memory = ActivityManager.MemoryInfo().also { activity.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        invoke.resolve(JSObject().put("free", activity.filesDir.usableSpace).put("memory", memory.totalMem))
+    }
+
+    @Command
+    fun fetchFile(invoke: Invoke) {
+        val args = invoke.parseArgs(FetchArgs::class.java)
+        files.fetch(
+            args.url, args.path, args.cellular,
+            { args.channel.send(JSObject().put("done", it.done).put("total", it.total).put("waits", it.waits)) },
+            { it.fold({ path -> invoke.resolve(JSObject().put("path", path)) }, { why -> invoke.reject(why.message ?: "download failed") }) },
+        )
+    }
+
+    @Command
+    fun stopFetch(invoke: Invoke) {
+        files.stop(invoke.parseArgs(PathArgs::class.java).path)
+        invoke.resolve()
     }
 
     @Command

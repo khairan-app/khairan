@@ -36,6 +36,7 @@
   import { pullDown } from './pull';
   import { secretShown } from './secret.svelte';
   import { followRecording, rec } from './recording.svelte';
+  import { followSpeech } from './speech.svelte';
   import { sheets } from './sheets.svelte';
   import { startSync, sync, syncNow } from './sync.svelte';
   import { isAndroid, screen } from './system.svelte';
@@ -63,6 +64,7 @@
     void read();
     const stopSync = startSync();
     const stopRecording = followRecording();
+    const stopSpeech = followSpeech();
     void refreshCalendar();
     if (isAndroid) void onSystemBack(back);
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
@@ -75,6 +77,7 @@
       for (const off of offs) off();
       stopSync();
       stopRecording();
+      stopSpeech();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('languagechange', relearn);
     };

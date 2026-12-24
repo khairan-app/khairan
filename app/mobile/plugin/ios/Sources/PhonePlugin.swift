@@ -53,6 +53,20 @@ struct MicrophoneArgs: Decodable {
 struct SleptArgs: Decodable {
   let which: Int
 }
+
+struct LanguageArgs: Decodable {
+  let language: String
+}
+
+struct FetchTextArgs: Decodable {
+  let language: String
+  let channel: Channel
+}
+
+struct WhichArgs: Decodable {
+  let which: Int
+}
+
 struct AskArgs: Decodable {
   let ask: Bool
 }
@@ -65,6 +79,8 @@ class PhonePlugin: Plugin {
   private let viewer = FileViewer()
   private let pdf = PdfMaker()
   private let microphone = Microphone()
+  private let texts = Texts()
+  private lazy var files = FileFetch()
   private var cover: Cover?
   private var life: Life?
   private var camera: CodeCamera?
@@ -167,6 +183,76 @@ class PhonePlugin: Plugin {
 
   @objc public func closeMicrophone(_ invoke: Invoke) {
     microphone.close { invoke.resolve() }
+  }
+
+  /// What the app may still write, what iOS can throw away for it included, and the memory of the phone.
+  @objc public func room(_ invoke: Invoke) throws {
+    let home = URL(fileURLWithPath: NSHomeDirectory())
+    let free = try home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
+    invoke.resolve(["free": max(0, free), "memory": Int64(ProcessInfo.processInfo.physicalMemory)])
+  }
+
+  @objc public func fetchFile(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(FetchArgs.self)
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    files.fetch(args, progress: { done, total, waits in channel.send(["done": done, "total": total, "waits": waits] as JsonObject) }) {
+      switch $0 {
+      case .success(let path): invoke.resolve(["path": path])
+      case .failure(let why): invoke.reject(why.localizedDescription)
+      }
+    }
+  }
+
+  @objc public func stopFetch(_ invoke: Invoke) throws {
+    files.stop(try invoke.parseArgs(FolderArgs.self).path)
+    invoke.resolve()
+  }
+
+  @objc public func textState(_ invoke: Invoke) throws {
+    let language = try invoke.parseArgs(LanguageArgs.self).language
+    Task { invoke.resolve(StateAnswer(state: await PhoneText.state(language))) }
+  }
+
+  @objc public func fetchText(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(FetchTextArgs.self)
+    Task {
+      do {
+        try await PhoneText.fetch(args.language) { args.channel.send(["done": $0] as JsonObject) }
+        invoke.resolve()
+      } catch { invoke.reject(error.localizedDescription) }
+    }
+  }
+
+  @objc public func openText(_ invoke: Invoke) throws {
+    let work = try invoke.parseArgs(ListenArgs.self)
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    Task {
+      do {
+        let listening = try await PhoneText.listen(work) { words, until in
+          let words = words.map { ["t0": $0.t0, "t1": $0.t1, "text": $0.text] as JsonObject }
+          channel.send(["words": words, "until": until] as JsonObject)
+        }
+        await texts.add(listening, as: work.which)
+        invoke.resolve()
+      } catch { invoke.reject(error.localizedDescription) }
+    }
+  }
+
+  @objc public func goOnText(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(GoOnArgs.self)
+    texts.use(args.which, invoke) { try await $0.goOn(to: args.to, silence: args.silence) }
+  }
+
+  @objc public func finishText(_ invoke: Invoke) throws {
+    texts.use(try invoke.parseArgs(WhichArgs.self).which, invoke) { try await $0.finish() }
+  }
+
+  @objc public func closeText(_ invoke: Invoke) throws {
+    let which = try invoke.parseArgs(WhichArgs.self).which
+    Task {
+      await texts.close(which)
+      invoke.resolve()
+    }
   }
 
   @objc public func startScan(_ invoke: Invoke) throws {

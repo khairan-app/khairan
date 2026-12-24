@@ -1907,6 +1907,7 @@
       "writing": {
         "done_s": 600.0,
         "meeting_id": "m0",
+        "speakers": false,
         "total_s": 2520.0
       }
     },

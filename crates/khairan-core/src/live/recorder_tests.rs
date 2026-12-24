@@ -151,7 +151,7 @@ async fn a_meeting_is_over_once_its_text_and_its_speakers_are_written() {
     });
     phone.says(SidecarEvent::RestDone { meeting_id: m.id.clone() });
     assert!(matches!(phone.asked().await, SidecarCommand::Diarize { file: Some(f), .. } if f == "me.wav"));
-    assert_eq!(phone.core.live_state().writing, None);
+    assert!(phone.core.live_state().writing.is_some_and(|w| w.speakers));
     assert!(wav(&m.id).is_file());
     let turn = |speaker: &str, t0, t1| Turn { speaker: speaker.into(), t0, t1 };
     phone.says(SidecarEvent::Diarization { meeting_id: m.id.clone(), turns: vec![turn("a", 0.0, 5.0), turn("b", 5.5, 10.0)] });
@@ -159,6 +159,7 @@ async fn a_meeting_is_over_once_its_text_and_its_speakers_are_written() {
     let written = phone.core.db().segments(&m.id, false, false).unwrap();
     let speakers: Vec<_> = written.into_iter().map(|s| s.speaker).collect();
     assert_eq!(speakers, ["Eux-1", "Eux-2"]);
+    assert_eq!(phone.core.live_state().writing, None);
     until(|| (!wav(&m.id).exists()).then_some(())).await;
 }
 

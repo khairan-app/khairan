@@ -3,7 +3,6 @@
   // summary with its decisions and actions apart, and the notes taken.
   import Markdown from '../../lib/components/Markdown.svelte';
   import { speakerName } from '../../lib/components/speakers';
-  import { duration } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import { projectName, projects } from '../../lib/projects.svelte';
   import { isEmptyBody, notesMarkdown, splitReport } from '../../lib/report';
@@ -11,7 +10,7 @@
   import type { Action, Chapter, MeetingDetail, Segment } from '../../lib/types';
   import { dayName } from '../days';
   import { meetingTitle, reportText } from '../meetingActions';
-  import { count, time } from '../numbers';
+  import { count, duration, time } from '../numbers';
   import { rec } from '../recording.svelte';
   import { isRoom } from '../toRecord';
   import ActionLine from './ActionLine.svelte';

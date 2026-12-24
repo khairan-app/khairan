@@ -2,51 +2,37 @@
 
 use async_trait::async_trait;
 use khairan_audio_phone::{Lost, Microphone, NotOpened};
-use khairan_core::live::InAppRecorder;
 use khairan_phone::{MicrophoneAnswer, PhoneExt};
 use std::path::Path;
-use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 use tokio::sync::mpsc::UnboundedSender;
+#[cfg(mobile)]
+use {khairan_core::live::InAppRecorder, std::sync::Arc};
 
 /// The recorder of this phone, for the core. `data`: the app's folder.
-pub(crate) fn recorder<R: Runtime>(app: &AppHandle<R>, data: &Path) -> InAppRecorder {
+#[cfg(mobile)]
+pub(crate) fn recorder(app: &AppHandle, data: &Path) -> InAppRecorder {
+    khairan_audio_phone::keep_in(data.join("models"));
     let (app, data) = (app.clone(), data.to_path_buf());
-    InAppRecorder::new(move || khairan_audio_phone::start(Arc::new(PhoneMicrophone(app.clone())), engine(&data)))
+    InAppRecorder::new(move || khairan_audio_phone::start(Arc::new(PhoneMicrophone(app.clone())), engine(&app, &data)))
 }
 
-#[cfg(feature = "made-up")]
-fn engine(data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
-    Arc::new(khairan_audio_phone::made_up::MadeUp { script: made_up(data).join("script.json") })
+#[cfg(all(mobile, feature = "made-up"))]
+fn engine(_app: &AppHandle, data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
+    Arc::new(khairan_audio_phone::Scripted(khairan_audio_phone::made_up::MadeUp { script: made_up(data).join("script.json") }))
 }
 
-/// No text can be written here yet.
-#[cfg(not(feature = "made-up"))]
-fn engine(_data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
-    Arc::new(NoText)
-}
-
-#[cfg(not(feature = "made-up"))]
-struct NoText;
-
-#[cfg(not(feature = "made-up"))]
-#[async_trait]
-impl khairan_audio_phone::Engine for NoText {
-    async fn ready(&self) -> String {
-        std::future::pending().await
-    }
-
-    async fn write(&self, _: khairan_audio_phone::Work, _: UnboundedSender<khairan_audio_phone::Said>) -> anyhow::Result<()> {
-        anyhow::bail!("no text can be written here")
-    }
-
-    async fn speakers(&self, _: &Path) -> anyhow::Result<Vec<khairan_protocol::Turn>> {
-        anyhow::bail!("no text can be written here")
+#[cfg(all(mobile, not(feature = "made-up")))]
+fn engine(app: &AppHandle, data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
+    if cfg!(target_os = "ios") {
+        Arc::new(khairan_audio_phone::Iphone::new(Arc::new(crate::speech::phone::ThisPhone::new(app, data))))
+    } else {
+        Arc::new(khairan_audio_phone::Android::default())
     }
 }
 
 /// Where the made-up sound and its text are put, by hand, in a simulator.
-#[cfg(feature = "made-up")]
+#[cfg(all(mobile, feature = "made-up"))]
 fn made_up(data: &Path) -> std::path::PathBuf {
     data.join("made-up")
 }
@@ -110,14 +96,17 @@ mod tests {
     #[test]
     fn a_build_for_users_holds_no_made_up_sound() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin");
-        let swift = std::fs::read_to_string(folder.join("ios/Sources/MadeUpMicrophone.swift")).unwrap();
-        let code: Vec<&str> = swift.lines().filter(|l| !l.starts_with("//") && !l.trim().is_empty()).collect();
-        assert_eq!((code[0], *code.last().unwrap()), ("#if targetEnvironment(simulator)", "#endif"));
-        assert_eq!(swift.matches("#endif").count(), 1);
+        let made_up = ["MadeUpMicrophone.swift", "MadeUpText.swift"];
+        for name in made_up {
+            let swift = std::fs::read_to_string(folder.join("ios/Sources").join(name)).unwrap();
+            let code: Vec<&str> = swift.lines().filter(|l| !l.starts_with("//") && !l.trim().is_empty()).collect();
+            assert_eq!((code[0], *code.last().unwrap()), ("#if targetEnvironment(simulator)", "#endif"));
+            assert_eq!(swift.matches("#endif").count(), 1);
+        }
         for built in ["ios/Sources", "android/src/main", "android/src/release"] {
             for file in files(&folder.join(built)) {
                 let text = std::fs::read_to_string(&file).unwrap();
-                assert!(file.ends_with("MadeUpMicrophone.swift") || !text.contains("made-up"), "{}", file.display());
+                assert!(made_up.iter().any(|name| file.ends_with(name)) || !text.contains("made-up"), "{}", file.display());
             }
         }
         assert!(

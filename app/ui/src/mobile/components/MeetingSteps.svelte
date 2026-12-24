@@ -2,31 +2,47 @@
   // Where a meeting without a summary is: recorded, its text written here, sent to the computer, summarised.
   import { api } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
-  import type { Meeting } from '../../lib/types';
+  import type { Meeting, RecordedHere } from '../../lib/types';
+  import { toastError } from '../../lib/ui.svelte';
+  import { second } from '../numbers';
   import { rec, resumeStopped } from '../recording.svelte';
+  import { push } from '../nav.svelte';
+  import { speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
   import { mainDevice } from '../syncWords';
   import Ico from './Ico.svelte';
 
   let { meeting: m, onread }: { meeting: Meeting; onread: () => void } = $props();
   const writing = $derived(m.status !== 'done');
-  const share = $derived.by(() => {
-    const w = rec.state?.writing;
-    return w?.meeting_id === m.id && w.total_s > 0 ? Math.min(1, w.done_s / w.total_s) : null;
-  });
+  const now = $derived(rec.state?.writing?.meeting_id === m.id ? rec.state.writing : null);
+  const share = $derived(now && now.total_s > 0 ? Math.min(1, now.done_s / now.total_s) : null);
   const computer = $derived(sync.isOn && sync.status ? mainDevice(sync.status.devices) : null);
   const unsent = $derived(sync.isUnsent('meetings', m.id));
   /** « Arrêter » is undone for a while: the same meeting goes on. */
   let resumable = $state(false);
+  let here = $state<RecordedHere | null>(null);
   $effect(() => {
     void m.status;
     void rec.meeting;
+    void now?.meeting_id;
+    void again;
     const id = m.id;
-    if (m.confidential && m.status === 'done') return void (resumable = false);
-    void api.getMeetingContext(id).then((c) => id === m.id && (resumable = !!c.resumable_until), () => {});
+    void api.getMeetingContext(id).then((c) => {
+      if (id !== m.id) return;
+      resumable = !!c.resumable_until && !(m.confidential && m.status === 'done');
+      here = c.recorded_here ?? null;
+    }, () => {});
   });
+  let again = $state(0);
+  async function retry() {
+    await api.retryTranscription(m.id).catch(toastError);
+    again++;
+  }
 </script>
 
+{#if here?.cut_at_s != null}
+  <p class="cut"><Ico name="warn" size={18} stroke={1.8} /><span>{t('L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) })}</span></p>
+{/if}
 <ol class="plain steps">
   <li class="done">
     <i><Ico name="check" size={16} stroke={2.6} /></i>
@@ -38,17 +54,32 @@
       </span>
     </div>
   </li>
-  {#if writing}
-    <li class="now">
+  {#if writing && here?.text === 'failed'}
+    <li class="bad">
+      <i><Ico name="warn" size={16} stroke={2.2} /></i>
+      <div>
+        <b>{t('Le texte n’a pas pu être écrit')}</b><p>{t('Le son est gardé sur ce téléphone.')}{#if here.error}{' '}{here.error}{/if}</p>
+        <span class="does"><button type="button" class="bt sm tap" onclick={() => void retry()}>{t('Réessayer')}</button></span>
+      </div>
+    </li>
+  {:else if writing}
+    <li class="doing">
       <i></i>
       <div>
-        <b>{t('Transcription en cours')}</b><p>{t('Sur ce téléphone, sans rien envoyer ailleurs.')}</p>
-        <span class="bar" role="progressbar" aria-label={t('Transcription en cours')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share === null ? undefined : Math.round(share * 100)}><i style:width="{(share ?? 0) * 100}%"></i></span>
+        {#if now?.speakers}<b>{t('Qui parle, et quand')}</b><p>{t('Le texte est écrit. Les voix sont distinguées sur ce téléphone.')}</p>
+        {:else if now || here?.text === 'writing'}
+          <b>{t('Transcription en cours')}</b><p>{t('Sur ce téléphone, sans rien envoyer ailleurs.')}</p>
+          <span class="bar" role="progressbar" aria-label={t('Transcription en cours')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share === null ? undefined : Math.round(share * 100)}><i style:width="{(share ?? 0) * 100}%"></i></span>
+        {:else if speech.missing}
+          <b>{t('Transcription en attente')}</b>
+          <p>{speech.coming ? t('Le modèle arrive. Le son est gardé, et le texte sera écrit dès qu’il est prêt.') : t('Il manque le modèle qui écrit le texte. Le son est gardé d’ici là.')}</p>
+          <span class="does"><button type="button" class="bt sm tap" onclick={() => push({ kind: 'settings', part: 'transcription' })}><Ico name="download" size={18} stroke={1.8} />{speech.coming ? t('Voir le téléchargement') : t('Télécharger le modèle')}</button></span>
+        {:else}<b>{t('Transcription en attente')}</b><p>{t('Le son est gardé. Le texte sera écrit dès que ce téléphone peut le faire.')}</p>{/if}
       </div>
     </li>
   {/if}
-  {#if !m.confidential}
-    <li class:done={!writing && !!computer && !unsent} class:now={!writing && unsent}>
+  {#if !m.confidential && sync.isOn}
+    <li class:done={!writing && !!computer && !unsent} class:doing={!writing && unsent}>
       <i>{#if !writing && computer && !unsent}<Ico name="check" size={16} stroke={2.6} />{/if}</i>
       <div>
         {#if !writing && unsent && computer}
@@ -57,10 +88,14 @@
       </div>
     </li>
     <li><i></i><div><b>{t('Compte rendu')}</b>{#if !writing}<p>{t('Avec l’IA choisie sur l’ordinateur, à votre demande.')}</p>{/if}</div></li>
+  {:else if !m.confidential}
+    <li><i></i><div><b>{t('Compte rendu')}</b><p>{t('Reliez ce téléphone à votre ordinateur pour en demander un.')}</p></div></li>
   {/if}
 </ol>
 
 <style>
+  .cut { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; margin: 17px var(--side) 0; padding: 12px 14px; border-radius: 14px; background: var(--warn-soft); color: var(--warn-text); font-size: 1.5rem; line-height: 1.42; }
+  .bad > i { border-color: transparent; background: var(--live-soft); color: var(--live-text); }
   .steps { margin: 19px var(--side) 0; }
   li { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 13px; padding-bottom: 20px; }
   li::before { content: ''; position: absolute; left: 13.5px; top: 30px; bottom: 2px; width: 1.5px; background: var(--line-strong); }
@@ -69,11 +104,11 @@
   li:last-child::before { display: none; }
   li > i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line-strong); }
   .done > i { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  .now > i { border: 2px solid var(--accent); }
-  .now > i::after { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
+  .doing > i { border: 2px solid var(--accent); }
+  .doing > i::after { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
   li > div { min-width: 0; padding-top: 2px; }
   b { display: block; font-size: 1.65rem; line-height: 1.4; font-weight: 500; color: var(--text-2); }
-  :is(.done, .now) b { font-weight: 600; color: var(--text); }
+  :is(.done, .doing, .bad) b { font-weight: 600; color: var(--text); }
   p { font-size: 1.5rem; line-height: 1.42; color: var(--text-2); }
   .does { display: flex; flex-wrap: wrap; gap: 9px; }
   .does .bt { margin-top: 9px; }

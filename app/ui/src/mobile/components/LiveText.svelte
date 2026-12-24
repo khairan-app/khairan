@@ -1,13 +1,15 @@
 <script lang="ts">
   // The text as it is written, the last sentence at the bottom. It follows while its end is on screen.
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Segment } from '../../lib/types';
   import { second } from '../numbers';
   import { rec } from '../recording.svelte';
 
-  let { meeting }: { meeting: string } = $props();
+  let { meeting: of }: { meeting: string } = $props();
+  // Of one meeting: a sentence may still come while the page closes, when there is no meeting any more.
+  const meeting = untrack(() => of);
   /** Hours of talk: the page of the meeting has it all. */
   const SHOWN = 120;
   let said = $state.raw<Segment[]>([]);
