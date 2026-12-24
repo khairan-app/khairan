@@ -4103,7 +4103,7 @@ comes from the code that linked the two, or from the `device` objects.
 - **The code.** `khairan://link#` and, in base64url: a version (1), the port, up to 8 addresses, the first
   16 bytes of the SHA-256 of the key of the device that shows it, and 16 random bytes. Good for 10 minutes
   and one device; it ends after 5 wrong secrets. Without an address, it links two devices that only meet in
-  an online space.
+  an online space. What it says of its host is told to nobody, and gives way to what the host says of itself.
 - **Addresses** given to the others: the private IPv4 addresses of the network interfaces, Tailscale's, and
   the computer's `.local` name; never those of containers, virtual machines or another VPN. All are tried
   at once, those of Tailscale a quarter of a second later, and the first that proves the right key is used.
