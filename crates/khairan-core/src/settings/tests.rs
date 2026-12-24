@@ -1556,3 +1556,26 @@ fn save_keeps_unchanged_duplicate_shortcuts() {
     s.voice.wake_word = "Greffier".into();
     assert!(core.save_settings(s).is_ok());
 }
+
+/// « Capture rapide » (#1179): its default, and settings saved before it existed. A shortcut the
+/// user already gave the same combination keeps it, and the new one is off: no duplicate.
+#[test]
+fn capture_shortcut_default_gives_way_to_a_saved_one() {
+    assert_eq!(Shortcuts::default().capture, "Ctrl+Alt+C");
+    assert_eq!(shortcut_label("capture"), "Capture rapide");
+    assert!(SHORTCUT_IDS.contains(&("capture", false)));
+    let load = |stored: &str| {
+        let db = Db::open_in_memory().unwrap();
+        db.set_setting("audio", stored).unwrap();
+        Settings::load(&db).unwrap().audio.shortcuts
+    };
+    assert_eq!(load(r#"{"shortcuts":{"toggle":"Ctrl+Alt+S"}}"#).capture, "Ctrl+Alt+C");
+    for id in ["toggle", "aside", "quick_note", "mark", "dictate", "new_note"] {
+        let sc = load(&format!(r#"{{"shortcuts":{{"{id}":"Alt+Ctrl+c"}}}}"#));
+        assert_eq!(sc.get(id), Some("Alt+Ctrl+c"), "{id} keeps its combination");
+        assert_eq!(sc.capture, "", "{id}: « Capture rapide » is off");
+    }
+    // Once saved, whatever was chosen is read back.
+    assert_eq!(load(r#"{"shortcuts":{"capture":"Ctrl+Alt+K"}}"#).capture, "Ctrl+Alt+K");
+    assert_eq!(load(r#"{"shortcuts":{"capture":""}}"#).capture, "");
+}

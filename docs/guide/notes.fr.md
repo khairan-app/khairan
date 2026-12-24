@@ -38,6 +38,16 @@ Au-dessus d'une note du jour ouverte, des flèches vont aux jours précédents e
 une, avec « Aujourd'hui » et « Jours précédents » (les sept derniers) ; se déplacer ne crée rien.
 L'accueil propose « Notes des jours précédents » dès qu'il y en a.
 
+### La capture rapide
+
+**La capture rapide** (⌃⌥C, Ctrl+Alt+C sous Linux et Windows ; « Écrire une note » dans le panneau
+de la barre de menu) : une petite fenêtre par-dessus l'application où vous êtes, avec le même choix
+entre « Note du jour » et « Nouvelle note » (son projet et « Confidentielle »). ⌘↩ (Ctrl+Entrée)
+enregistre et la ferme, Entrée va à la ligne ; sous macOS, l'application où vous étiez reprend la
+main. Échap la ferme en gardant le texte, qui revient à l'ouverture suivante. Elle reste ouverte
+pendant que vous copiez depuis une autre application. Pendant une réunion confidentielle, elle
+s'ouvre sur une nouvelle note confidentielle. Elle n'écoute jamais et n'appelle jamais l'IA.
+
 ### Brouillons, premiers pas et barre latérale
 
 Ce que vous tapez dans le champ y reste en brouillon, sur cet ordinateur seulement, même si la
@@ -54,7 +64,7 @@ envoyé. Les actions ouvertes et les notes récentes n'apparaissent que lorsqu'i
 Rien ne démarre seul : l'écran n'écoute pas, n'appelle pas l'IA et ne demande l'accès au calendrier
 que si vous cliquez sur le bouton de cette carte.
 
-Réduire la barre latérale (⌘\, Ctrl+\ sous Linux et Windows, ou le bouton) laisse un étroit rail
+Réduire la barre latérale (`⌘\`, `Ctrl+\` sous Linux et Windows, ou le bouton) laisse un étroit rail
 d’icônes (recherche, nouvelle note, sections, écoute) au lieu de la masquer.
 
 ## Notes hors réunion

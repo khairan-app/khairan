@@ -34,6 +34,15 @@ keeps, a pinned one sits with the pinned notes. Above an opened note of the day,
 previous and next days that have one, with "Today" and "Previous days" (the last seven); moving
 around creates nothing. The home screen has "Notes from previous days" once there are some.
 
+### Quick capture
+
+**Quick capture** (⌃⌥C, Ctrl+Alt+C on Linux and Windows; « Write a note » in the menu bar panel): a
+small window over the app you are in, with the same choice between "Today’s note" and "New note"
+(its project and "Confidential"). ⌘↩ (Ctrl+Enter) saves and closes it, Enter is a new line; on
+macOS the app you were in gets the focus back. Escape closes it and keeps the text, which is there
+again next time. It stays open while you copy from another app. During a confidential meeting it
+starts on a new confidential note. It never listens and never calls an AI.
+
 ### Drafts, first start and sidebar
 
 What you type in the field stays there as a draft, on this computer only, even when the window
@@ -49,7 +58,7 @@ they hold something.
 Nothing starts by itself: the screen never listens or calls the AI, and asks for the calendar
 permission only if you click that card's button.
 
-Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or the button) leaves a narrow icon rail
+Collapsing the sidebar (`⌘\`, `Ctrl+\` on Linux and Windows, or the button) leaves a narrow icon rail
 (search, new note, the sections, listening) instead of hiding it.
 
 ## Notes outside meetings

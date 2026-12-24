@@ -8,6 +8,7 @@
   import { navigate } from '../../lib/router.svelte';
   import { clearOpened } from '../../lib/opened.svelte';
   import { clearHomeDraft } from '../../lib/homeDraft.svelte';
+  import { forgetCaptureDraft } from '../../lib/draft';
   import Icon from '../../lib/components/Icon.svelte';
   import TagInput from '../../lib/components/TagInput.svelte';
   import NumberInput from '../../lib/components/NumberInput.svelte';
@@ -103,6 +104,7 @@
       clearOpened();
       // The home's draft, kept locally: user text too.
       clearHomeDraft();
+      forgetCaptureDraft();
       toast(t('Toutes les données ont été supprimées.'));
       navigate('/meetings');
     } catch (e) {

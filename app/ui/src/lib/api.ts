@@ -955,6 +955,13 @@ export const api = {
     call<number | null>('suggest_project', { ...(title ? { title } : {}), ...(meetingId ? { meetingId } : {}) }),
   dismissProjectSuggestion: (key: string) => call<null>('dismiss_project_suggestion', { key }),
 
+  /**
+   * The quick capture window (#1179): `open` it (menu bar panel), say its field is `ready` to
+   * receive keys, or `close` it (the focus goes back to the app in front before). Nothing outside
+   * the app.
+   */
+  captureWindow: (action: 'open' | 'ready' | 'close') => call<null>('capture_window', { action }),
+
   // Réglages
   getSettings: () => call<Settings>('get_settings').then(normalizeSettings),
   saveSettings: (settings: Settings) => call<Settings>('save_settings', { settings }).then(normalizeSettings),

@@ -27,6 +27,7 @@
     { flag: '--mark', label: tk('Marquer ce moment'), key: 'mark' },
     { flag: '--dictate', label: tk('Dicter une note (démarrer / arrêter)'), key: 'dictate' },
     { flag: '--new-note', label: tk('Nouvelle note'), key: 'new_note' },
+    { flag: '--capture', label: tk('Capture rapide'), key: 'capture' },
     { flag: '--show', label: tk('Afficher Khairan'), key: null },
   ] as const;
 

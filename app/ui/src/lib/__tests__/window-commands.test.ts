@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize, relative } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // The menu bar panel and the island may only call the commands listed for them in
@@ -12,7 +12,7 @@ const RUST = readFileSync(join(SRC, '../../src-tauri/src/window_commands.rs'), '
 
 /** The string list of `pub(crate) const NAME: &[&str] = &[…];`. */
 function rustList(name: string): string[] {
-  const m = RUST.match(new RegExp(`const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\]`));
+  const m = RUST.match(new RegExp(`const ${name}: &\\[&str\\] =\\s*&\\[([^\\]]*)\\]`));
   if (!m) throw new Error(`${name} not found in window_commands.rs`);
   return [...m[1].matchAll(/"(\w+)"/g)].map((x) => x[1]);
 }
@@ -57,16 +57,19 @@ function apiCommands(): Map<string, string> {
 /** Commands the page of a window can call: `api.…` methods, direct `invoke('…')` calls, and
  * `open_main` (`openMain`, called by the Tauri backend). */
 function commandsOf(page: string): string[] {
-  const others = ['routes/Shell.svelte', 'routes/Onboarding.svelte', 'routes/Tray.svelte', 'routes/Island.svelte'].filter((f) => f !== page);
-  const files = reachable(['main.ts', 'App.svelte', page], [...others, 'lib/mock.ts', 'lib/mock-data.ts']);
+  const others = ['routes/Shell.svelte', 'routes/Onboarding.svelte', 'routes/Tray.svelte', 'routes/Island.svelte', 'routes/Capture.svelte'].filter((f) => f !== page);
+  // The quick capture window has its own page (`capture.html`), without `App.svelte`.
+  const entry = page === 'routes/Capture.svelte' ? ['capture-main.ts'] : ['main.ts', 'App.svelte'];
+  const files = reachable([...entry, page], [...others, 'lib/mock.ts', 'lib/mock-data.ts']);
   const methods = apiCommands();
   const out = new Set<string>();
   for (const f of files) {
     const src = readFileSync(f, 'utf8');
-    if (relative(SRC, f) !== 'lib/api.ts') {
-      for (const m of src.matchAll(/\bapi\s*\.(\w+)/g)) if (methods.has(m[1])) out.add(methods.get(m[1])!);
-      if (/\bopenMain\(/.test(src)) out.add('open_main');
-    }
+    // `api.ts` defines the calls: a page makes one only through a method or `openMain` (its one
+    // direct `invoke`).
+    if (f === join(SRC, 'lib/api.ts')) continue;
+    for (const m of src.matchAll(/\bapi\s*\.(\w+)/g)) if (methods.has(m[1])) out.add(methods.get(m[1])!);
+    if (/\bopenMain\(/.test(src)) out.add('open_main');
     for (const m of src.matchAll(/\binvoke\(\s*'(\w+)'/g)) out.add(m[1]);
   }
   return [...out].sort();
@@ -80,6 +83,10 @@ describe('commands each window may call (window_commands.rs)', () => {
 
   it('the menu bar panel gets exactly what Tray.svelte can call', () => {
     expect(rustList('TRAY')).toEqual(commandsOf('routes/Tray.svelte'));
+  });
+
+  it('the quick capture window gets exactly what Capture.svelte can call', () => {
+    expect(rustList('CAPTURE')).toEqual(commandsOf('routes/Capture.svelte'));
   });
 
   it('the island gets exactly what Island.svelte can call', () => {

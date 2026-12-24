@@ -41,7 +41,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`khairan mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/khairan-cli/src/mcp.rs` |
 | `khairan` CLI (also run as `steno`, the link the installers keep for Sténo 1.x's scripts and MCP configurations) | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `khairan settings show`, the files `khairan export` writes, the one-line JSON of `khairan listen status` (`{"listening", "app_running"}`), the exit codes of `khairan listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `khairan mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
+| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--capture`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
 | Linked folder files (notes kept in step with a folder on disk) | One note per `.md` file named after its title, a note folder per sub-folder; the front matter first, `khairan_id` its first key (the note's identity), the keys Khairan owns (`khairan_id`, `title`, `created`, `updated`, `tags`) and their formats, every other front-matter line kept verbatim. A file written by any 1.x is read by every later 1.x as the same note. Not stable: the order of the owned keys after `khairan_id`, how a name is made safe, and when a file is written again. | [Linked folder files](#linked-folder-files) |
@@ -1079,7 +1079,7 @@ Structure (default values):
     ],
     "silence_ms": 1000,
     "vocabulary": [],
-    "shortcuts": { "toggle": "Ctrl+Alt+S", "aside": "Ctrl+Alt+Space", "quick_note": "Ctrl+Alt+N", "mark": "Ctrl+Alt+M", "dictate": "Ctrl+Alt+D", "new_note": "Ctrl+Alt+J" }, // mark: "mark this moment"; dictate: "dictate a note (hold)"; new_note: "new note" (absent from older files: default unless it collides with an existing saved shortcut)
+    "shortcuts": { "toggle": "Ctrl+Alt+S", "aside": "Ctrl+Alt+Space", "quick_note": "Ctrl+Alt+N", "mark": "Ctrl+Alt+M", "dictate": "Ctrl+Alt+D", "new_note": "Ctrl+Alt+J", "capture": "Ctrl+Alt+C" }, // mark: "mark this moment"; dictate: "dictate a note (hold)"; new_note: "new note" (absent from older files: default unless it collides with an existing saved shortcut); capture: "quick capture", the small note window (#1179), same rule
     "final_transcription": "auto", // end-of-meeting retranscription language: "auto" (interface language), an ISO code ("fr"…) or "off"
     "island": true                // macOS: island at the top centre of the screen while listening
   },
@@ -1242,7 +1242,7 @@ Structure (default values):
   detaching it (`delete_project` without its meetings) queues its export again, so the file is
   rewritten under its new name. Switching `auto_export_vault` or `auto_export_wikilinks` (same
   folder) queues the export of every summarized, non-confidential meeting in the new format.
-- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`, `dictate`, `new_note`): each is empty (off) or one of two forms.
+- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`, `dictate`, `new_note`, `capture`): each is empty (off) or one of two forms.
   - One or two different modifiers (`Ctrl`, `Alt`/`Option`, `Shift`, `Cmd`/`Command`/`Super`) and exactly one other key: `Ctrl+Alt+D`, `Cmd+Shift+Space`. Names are case-insensitive; the canonical order is Ctrl, Alt, Shift, Cmd, then the key. Fn is not accepted with a key.
   - The same modifier twice, a double press (second press within 400 ms): `Alt+Alt`, `Fn+Fn` (macOS only). The audio sidecar watches it; the global shortcut plugin cannot.
   - Everything else is refused (a key alone, modifiers only, three modifiers, two regular keys). `save_settings` refuses a shortcut that changed and is invalid, or equal (once canonical) to another shortcut's, with the message « Un raccourci doit combiner… » (naming the keys as the system does: ⌃ ⌥ ⇧ ⌘ on macOS, Ctrl, Alt, Maj and Super on Linux, Win instead of Super on Windows) or « Ce raccourci est déjà utilisé par « <label> » ». An unchanged invalid value saved by an older version passes, and `import_settings` and loading never refuse: the app reports it when registering the shortcuts and leaves it unregistered. The rules are `settings/shortcut.rs`, copied in the UI and kept identical by `fixtures/shortcuts/rules.json`.
@@ -1374,13 +1374,38 @@ runs: any other command, a new one included, is refused. The menu bar panel call
 `get_settings`, `get_permissions`, `agent_capabilities`, `start_meeting`, `stop_meeting`,
 `pause_meeting`, `resume_meeting`, `set_mic_muted`, `set_live_confidential`, `ask` (live
 meeting only), `recent_requests`, `list_projects`, `suggest_project`, `log_ui_error` and
-`open_main`; `start_meeting` may carry `projectId` (picked in the panel, preselected with
+`open_main` and `capture_window` (`action: "open"`); `start_meeting` may carry `projectId` (picked in the panel, preselected with
 `suggest_project`). The island (macOS, `audio.island`, window `island`) calls `live_state`,
 `get_settings`, `get_permissions`, `agent_capabilities`, `get_transcript` (`include_private:
 false` only), `stop_meeting`, `ask` (live meeting only), `log_ui_error` and `open_main` (`/live`,
 when its sentences are clicked);
 it receives the `steno://island` event (`{ expanded: boolean, notch: { width, height } | null }`,
 points) when it is placed and when the cursor enters or leaves it.
+
+**Quick capture window** (`capture`, `capture.html`, #1179): a small window over the current app to
+write a note. It calls `add_day_note_line`, `create_memo`, `list_projects` (when its project
+picker opens), `live_state`, `get_settings`, `log_ui_error` and `capture_window`, and nothing
+else: it reads no note, meeting or transcript. Its page is its own HTML
+entry, which loads only what it needs, not the rest of the interface.
+- Opened by the `capture` shortcut, `khairan-app --capture` and the panel's « Écrire une note ».
+  Before the first-run wizard is over, these open the main window on the wizard instead.
+- Created on demand, destroyed after 5 minutes hidden (`windows.rs`), placed each time on the
+  screen under the pointer, centred, a bit above the middle. Its position is not saved. Hidden
+  from screen sharing where the system honours it.
+- Shown once the page says its field can receive keys (`capture_window`, `action: "ready"`), or
+  after 3 s if it never does; `steno://navigate` `{ route: "/capture" }` tells a page already
+  loaded that it is shown again, and `"/capture/closed"` that it was closed (a meeting that
+  changes meanwhile then leaves the draft as it is). The time to show it is logged (`capture: shown after … ms`).
+- It stays open when it loses the focus. The shortcut again focuses it; pressed while it has the
+  focus, it closes it, as Escape and a save do (`action: "close"`). The text not saved is kept in
+  the webview's storage (`khairan.capture.draft`: text, confidentiality and a project chosen by
+  hand), apart from the home screen's draft.
+- macOS: it shows on every Space and over full-screen apps; when it closes, the app that was in
+  front gets the focus back, unless the user has moved to another app meanwhile. Not guaranteed:
+  activating it over a full-screen app or with the main window open may still bring that window's
+  Space forward (only a non-activating panel would rule it out).
+- Linux and Windows: the window manager decides who gets the focus when it closes. Wayland gives
+  an app no control over focus or position: it may open behind, elsewhere, or without the focus.
 
 ### Types (TypeScript)
 
@@ -2058,6 +2083,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `inspect_archive` | `data: string` (base64, 32 MB at most), `password?: string` | `ArchivePreview`: each `.khairan` file of the archive and what it holds, as `inspect_meeting_file` says it (the local meetings and project it already is), or why it cannot be read; nothing is written. An archive holding a protected file, without `password`: `PasswordRequired` (code `password_required`); a password that does not open its first protected file: « mot de passe incorrect ou fichier endommagé » (`Failed`) |
 | `import_archive` | `data: string` (base64, 32 MB at most), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ArchiveImportOutcome`: each file imported in its own transaction ("`.khairan` files", Archives): a meeting file as by `import_meeting_file`, into `projectId` (none: no project); a project file as by `import_project_file`, into the project already imported from a file of the same project when it is not archived, otherwise into a new one; `confidential` and `update` as there. A file that cannot be read, or whose import fails, is listed with its reason and nothing of it is written; the others are imported. Never merged. One `steno://meetings` at the end, when something was written. Refused, writing nothing, for an unknown or archived `projectId`, and as `inspect_archive` refuses the archive |
 | `print_window` | — | `null` (app: prints the window, hence PDF; outside the app: `window.print()` in the interface) |
+| `capture_window` | `action: "open" \| "ready" \| "close"` | `null` (app only: the quick capture window, see above; `ready` and `close` act only when the `capture` window calls them; nothing outside the app) |
 | `open_main` | `route?: string` | `null` (app: shows the main window with the Dock icon and opens `route` in it; called by the menu bar panel; outside the app the UI navigates by itself) |
 | `search` | `query, projectId?: number, tag?: string` | `SearchHit[]`: at most 100 sentences (`segment`), then at most 100 notes (`note`, none typed during an aside; `ts`: when it was started), then at most 100 summary hits (`report`), then at most 100 extracts found by their title or comment (`extract`, the user's own search only: never in what the agent or the MCP server reads), then at most 100 notes outside meetings found by their title or body (`memo`, `meeting_id: ""` and `memo_id`, `title` null when the note has none, `started_at`: when it was last changed; confidential notes included, and like extracts the user's own search only: never in what the agent or the MCP server reads), then at most 100 files attached to them found by their name or text (`memo_file`, under their note: `memo_id` and its `title` and `started_at`, with `file_id` and `file_name`; from their own index, never mixed into the notes' one, so `list_memo_summaries { query }` never finds a note by its attachments; the user's own search only), each kind by relevance, not by date. With `projectId`: that project's meetings and notes only; with `tag`: the meetings and notes with that tag only (as the `tag` of `list_meetings`). The search screen says when a kind reached 100 and shows the date range of the earliest and latest meeting found |
 | `list_actions` | `filter: { status?, owner?, from?, to?, projectId?: number }` | `Action[]` |
@@ -2736,9 +2762,10 @@ Trois postes à revoir, voir [Recette](steno:note/42).
 | `steno://stop-prompt` | `null`: the user stopped listening and the window after a stop waits (`take_stop_prompt`); the interface also asks when it starts |
 | `steno://quitting` | `null`: the app is quitting or restarting (« Quitter Sténo », ⌘Q, a restart after an update). Sent to the main window only, which saves its open notes at once and answers with `notes_saved`; the app waits for that answer while the core winds down, 2 s at most. Not sent on Dock → Quit, logout or a Mac restart, which end the app without asking it |
 | `steno://update` | `UpdateStatus` (new version, installation in progress, finished or failed) |
-| `steno://navigate` | `{ route: string }` (e.g. `"/meetings/<id>?tab=requests&request=<rid>"`; the meeting page is one document: `tab=report`, `tab=notes` and `tab=requests` scroll to that section (`tab=notes`, and `focus=notes` without a `tab`, also unfold the notes), `tab=transcript` opens the transcript panel; the values are unchanged, and `tab=transcript&at=<RFC 3339 time>` opens it at the first sentence said at or after that time) |
+| `steno://navigate` | `{ route: string }` (e.g. `"/meetings/<id>?tab=requests&request=<rid>"`; the meeting page is one document: `tab=report`, `tab=notes` and `tab=requests` scroll to that section (`tab=notes`, and `focus=notes` without a `tab`, also unfold the notes), `tab=transcript` opens the transcript panel; the values are unchanged, and `tab=transcript&at=<RFC 3339 time>` opens it at the first sentence said at or after that time; `"/capture"` and `"/capture/closed"`, sent to the `capture` window only, say it is shown again or was closed) |
 | `steno://settings` | `Settings` (settings saved: every window and the native menu follow the language, wake word and shortcuts; an open Settings screen shows them, keeping the fields being edited) |
 | `steno://local-model` | `LocalDownload` (download of a local model: progress, checksum check, end) |
+| `steno://data-deleted` | `null` (« Tout supprimer » emptied the database, `delete_all_data`): the quick capture window, hidden or on screen, forgets its draft, the text « Rétablir » offers included; the Settings screen removes the stored one itself, for a window that does not exist |
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
 | `steno://memo-sync` | `MemoSyncLink` (#1245): a link was made, changed state, or one of its passes wrote, moved or removed a file or changed a note (the notes changed come as `steno://memos` too). Sent to the desktop app's main window only (it carries the folder's path) and to `khairan serve`'s event stream |
@@ -2808,7 +2835,7 @@ interface on the same origin. Open the address it prints at start,
   the `token` query parameter). The desktop app serves the same answers on
   `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Windows), to its main window
   only (403 for another window); the CSP `img-src` of both `app/src-tauri/tauri.conf.json` and
-  `app/ui/index.html` allows it.
+  `app/ui/index.html` allows it (`app/ui/capture.html` has the same policy).
 - Every `/api/*` route refuses (403) a `Host` header other than `127.0.0.1`, `localhost` or
   `[::1]` (with or without the server's port), an `Origin` header other than
   `http://127.0.0.1:<port>` or `http://localhost:<port>`, and a `Sec-Fetch-Site` other than
@@ -2839,7 +2866,8 @@ exactly the dispatcher's commands, no more, no less.
 meeting only, no effect otherwise), `--note` (quick request), `--mark` ("mark this moment" in the meeting
 being listened to, with a short notification), `--dictate` (voice dictation as a toggle: first call starts
 dictation without hold guard, second call stops it; no-op while transcribing), `--new-note` (open the main
-window on a new empty note), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
+window on a new empty note), `--capture` (the quick capture window, §5: opens or focuses it,
+closes it when it has the focus), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
 nothing is being listened to, otherwise no effect; the title is one line of at most 200 characters
 as in §9, given as a single `--title=` argument so that it is never read as an action or a file;
 with `--project`, in that project: refused and notified when it is archived or gone) and `--stop`

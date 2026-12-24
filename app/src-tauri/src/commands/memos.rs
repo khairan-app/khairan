@@ -1,6 +1,7 @@
-//! Notes outside meetings (`memos`, issue #1081): the user's own notes, main window only.
+//! Notes outside meetings (`memos`, issue #1081): the user's own notes, main window only, except
+//! the two writes of the quick capture window (#1179).
 
-use super::{CodedError, R, coded, e, er, main_window_only};
+use super::{CodedError, R, coded, e, er, main_or_capture_window, main_window_only};
 use crate::AppState;
 use khairan_core::core::{MemoInput, NoteTemplate, NoteTemplateText};
 use khairan_core::model::{
@@ -36,7 +37,7 @@ pub(crate) fn get_day_note(window: tauri::WebviewWindow, st: State<'_, AppState>
 
 #[tauri::command(async)]
 pub(crate) fn add_day_note_line(window: tauri::WebviewWindow, st: State<'_, AppState>, text: String, write_id: Option<i64>) -> R<DayNote> {
-    main_window_only(&window)?;
+    main_or_capture_window(&window)?;
     st.core.add_day_note_line(&text, write_id).map_err(er)
 }
 
@@ -83,7 +84,7 @@ pub(crate) fn create_memo(
     confidential: Option<bool>,
     write_id: Option<i64>,
 ) -> R<Memo> {
-    main_window_only(&window)?;
+    main_or_capture_window(&window)?;
     let input = MemoInput { title, body, project_id: project_id.map(Some), confidential, ..Default::default() };
     st.core.create_memo_in(input, folder_id, write_id).map_err(er)
 }

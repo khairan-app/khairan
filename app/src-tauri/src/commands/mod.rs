@@ -82,6 +82,11 @@ fn main_window_only(window: &tauri::WebviewWindow) -> R<()> {
     if window.label() == "main" { Ok(()) } else { Err(reserved_to_main_window()) }
 }
 
+/// The two writes the quick capture window makes too (#1179).
+fn main_or_capture_window(window: &tauri::WebviewWindow) -> R<()> {
+    if window.label() == crate::capture::LABEL { Ok(()) } else { main_window_only(window) }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
