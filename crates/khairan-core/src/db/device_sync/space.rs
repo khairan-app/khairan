@@ -1,9 +1,8 @@
 //! What the online space asks of the database: what this device puts in its files, and what is remembered of the
 //! files that are there. The files themselves are `device_sync::space`'s.
 
-use super::apply::SLICE;
 use super::notes::{Attachment, FILES};
-use super::objects::{self, integer};
+use super::objects::{self, Mode, integer};
 use super::reading::object;
 use super::{OFF, waits};
 use crate::db::Db;
@@ -14,7 +13,7 @@ use crate::device_sync::wire::{Object, Place};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeSet;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// `sync_peers.via` of a device last heard of by the space.
 pub(crate) const SPACE: &str = "space";
@@ -76,14 +75,14 @@ impl Db {
     }
 
     /// The objects whose number comes after `since`, in the order of the numbers: `limit` of them at most, about
-    /// `max_bytes` of JSON, and no longer than a transaction may take, but one at least.
-    pub(crate) fn space_batch(&self, since: u64, limit: usize, max_bytes: usize) -> Result<Batch> {
+    /// `max_bytes` of JSON, and what can be read in about `time`, but one at least.
+    pub(crate) fn space_batch(&self, since: u64, limit: usize, max_bytes: usize, time: Duration) -> Result<Batch> {
         self.with_sync(|t, counters| {
             let start = Instant::now();
             let mut batch = Batch { epoch: counters.epoch.clone(), last: since, ..Default::default() };
             let mut bytes = 0;
             for known in objects::select(t, "seq > ?1 ORDER BY seq LIMIT ?2", params![integer(since), i64::try_from(limit)?])? {
-                if batch.last > since && (bytes >= max_bytes || start.elapsed() >= SLICE) {
+                if batch.last > since && (bytes >= max_bytes || start.elapsed() >= time) {
                     break;
                 }
                 batch.last = known.seq;
@@ -126,6 +125,13 @@ impl Db {
         self.with(|c| {
             c.prepare_cached("SELECT written FROM sync_space_own WHERE lost=1")?.query_map([], |r| Ok(number(r.get(0)?)))?.collect()
         })
+    }
+
+    /// One of these files is about to be read. What was deleted since the copy is asked about, even when another device was
+    /// read to the end before the drive brought the file back.
+    pub(crate) fn space_reads_lost_file(&self) -> Result<()> {
+        self.with(|c| c.execute("UPDATE sync_state SET mode=?1 WHERE mode=?2", [Mode::Restored, Mode::Steady].map(Mode::as_str)))?;
+        Ok(())
     }
 
     /// The files numbered `read` say nothing any more that this database does not know.

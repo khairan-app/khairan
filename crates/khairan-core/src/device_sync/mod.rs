@@ -14,6 +14,7 @@
 //! - [`engine`]: what this device's own database answers to it (`db::device_sync`).
 //! - [`identity`]: the key that names this device, and the group it is in.
 //! - [`direct`]: the direct way, over a connection between two devices.
+//! - [`space`]: the other one, through encrypted files in a folder of their online space.
 //! - [`host`]: what both need of the core.
 //! - [`service`]: when each device is gone to, what the settings page shows, and what it asks.
 
@@ -25,6 +26,7 @@ pub(crate) mod identity;
 #[cfg(test)]
 pub(crate) mod memory;
 pub(crate) mod service;
+pub(crate) mod space;
 pub(crate) mod stamp;
 pub(crate) mod state;
 pub(crate) mod value;

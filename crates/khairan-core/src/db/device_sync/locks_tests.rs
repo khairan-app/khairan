@@ -187,7 +187,7 @@ fn a_folder_that_waits_for_a_confidential_project_is_told_to_nobody() {
     let said = |since: u64| {
         let since = Place { epoch: b.sync_place().unwrap().epoch, next: since };
         let page = b.engine.changes(a.id, Some(&since), PAGE_OBJECTS).unwrap().objects;
-        let batch = b.space_batch(since.next, 100, 1 << 20).unwrap().objects;
+        let batch = b.space_batch(since.next, 100, 1 << 20, Duration::MAX).unwrap().objects;
         let direct = page.iter().filter(|o| o.k == Kind::Folder).count();
         (direct, batch.iter().filter(|(o, _)| o.k == Kind::Folder).count())
     };

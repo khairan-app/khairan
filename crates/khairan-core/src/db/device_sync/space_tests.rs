@@ -1,4 +1,5 @@
 use super::*;
+use crate::db::device_sync::files_tests::{PNG, attach, stored};
 use crate::db::device_sync::group::Described;
 use crate::db::device_sync::objects::Mode;
 use crate::db::device_sync::testing::*;
@@ -13,7 +14,7 @@ fn batches(d: &Device, since: u64, limit: usize) -> Vec<Batch> {
     let mut all = Vec::new();
     let mut at = since;
     loop {
-        let batch = d.space_batch(at, limit, 1 << 20).unwrap();
+        let batch = d.space_batch(at, limit, 1 << 20, Duration::MAX).unwrap();
         at = batch.last;
         let is_last = batch.last == batch.upto;
         all.push(batch);
@@ -67,10 +68,10 @@ fn what_is_said_in_several_times_goes_by_the_numbers() {
     }
     let all = batches(&a, 0, 2);
     assert_eq!(all.iter().map(|b| (b.objects.len(), b.last, b.upto)).collect::<Vec<_>>(), [(2, 2, 6), (2, 4, 6), (2, 6, 6)]);
-    // An object that is alone too large comes alone, and one comes whatever little there is room for.
-    for room in [1, 0] {
-        let one = a.space_batch(0, 100, room).unwrap();
-        assert_eq!((one.objects.len(), one.last, one.upto), (1, 1, 6), "{room}");
+    // An object that is alone too large comes alone, and one comes whatever little room, or time, there is.
+    for (room, time) in [(1, Duration::MAX), (0, Duration::MAX), (1 << 20, Duration::ZERO)] {
+        let one = a.space_batch(0, 100, room, time).unwrap();
+        assert_eq!((one.objects.len(), one.last, one.upto), (1, 1, 6), "{room} {time:?}");
     }
 }
 
@@ -82,11 +83,11 @@ fn an_object_written_while_it_is_read_is_said_as_it_is_and_again_with_its_new_nu
     capture(&a);
     let end = a.seq();
     write(&a, n, "Deux");
-    let batch = a.space_batch(0, 100, 1 << 20).unwrap();
+    let batch = a.space_batch(0, 100, 1 << 20, Duration::MAX).unwrap();
     assert_eq!(batch.objects[1].0.f[BODY].v, "Deux");
     // Its number is a new one: it is not all said yet.
     assert_eq!((batch.last, batch.upto), (end, end + 1));
-    assert_eq!(named(&a.space_batch(batch.last, 100, 1 << 20).unwrap()), ["note \"Budget\""]);
+    assert_eq!(named(&a.space_batch(batch.last, 100, 1 << 20, Duration::MAX).unwrap()), ["note \"Budget\""]);
 }
 
 #[test]
@@ -103,6 +104,8 @@ fn of_what_is_confidential_a_file_says_that_it_is_and_nothing_of_a_folder() {
     assert_eq!(locked[0].f.keys().collect::<Vec<_>>(), [SECRET]);
     let said = serde_json::to_string(&all[0].objects.iter().map(|(o, _)| o).collect::<Vec<_>>()).unwrap();
     assert!(said.contains("Trois écrans") && !said.contains("Cygne") && !said.contains("contexte") && !said.contains("Ateliers"), "{said}");
+    // Not even that there is one.
+    assert!(all[0].objects.iter().all(|(o, _)| o.k != Kind::Folder), "{said}");
 }
 
 #[test]
@@ -135,7 +138,7 @@ fn what_a_file_says_counts_as_told() {
             batches(&a, 0, 100);
         }
         capture(&a);
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
         lock(&a, n, true);
         capture(&a);
         column(&a, "SELECT state ->> '$.f.body.p' IS NOT NULL FROM sync_objects WHERE kind='note'")
@@ -302,11 +305,33 @@ fn a_device_was_heard_of_when_it_wrote_not_when_it_was_read() {
     run(&a, "UPDATE sync_peers SET last_at='2026-05-04T09:12:00+02:00', via='wifi', error='x'", &[]);
     a.space_heard(b.id, 1_000).unwrap();
     assert_eq!(last(&a).0.as_deref(), Some("wifi"));
+    // Nor is it by the files of a device that answers directly: it wrote them since the last time.
+    let direct = u64::try_from(seconds(last(&a).1)).unwrap();
+    for (later, via) in [(149, "wifi"), (151, "space")] {
+        a.space_heard(b.id, direct + later).unwrap();
+        assert_eq!(last(&a).0.as_deref(), Some(via), "{later} s later");
+    }
     a.space_heard(b.id, 9_000_000_000).unwrap();
     assert!(seconds(last(&a).1) <= jiff::Timestamp::now().as_second());
     a.sync_remove_device(b.id).unwrap();
     a.space_heard(b.id, 9_000_000_000).unwrap();
     assert_eq!(last(&a), (None, None));
+}
+
+/// What the space has for them is of use, whether they are here or not yet.
+#[test]
+fn the_contents_that_notes_name_are_known_before_they_come() {
+    let (a, b) = pair();
+    let n = note(&a, "Plans", "Une ligne");
+    let (_, sha256) = attach(&a, n, "plan.png", PNG);
+    // Lost there: another device may have it.
+    std::fs::remove_file(stored(&sha256)).unwrap();
+    b.read(&a);
+    assert_eq!(b.space_named().unwrap(), [Named { sha256: sha256.clone(), is_public: true, added_at: None }]);
+    let on_a = || a.space_named().unwrap().remove(0);
+    assert!(on_a().is_public && on_a().added_at.is_some());
+    lock(&a, n, true);
+    assert_eq!((on_a().sha256, on_a().is_public), (sha256, false));
 }
 
 #[test]

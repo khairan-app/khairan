@@ -40,16 +40,17 @@ mod tls;
 
 pub(crate) use {
     addresses::{Address, AddressKind, Via, computer_name, local_addresses},
-    code::{Code, new_secret},
+    code::{Code, OnShow, SECRET_BYTES, Shown, new_secret},
     dialer::{exchange, join},
     listener::Listener,
     qr::qr,
 };
 
-use super::identity::Group;
+use super::identity::{Group, text};
 use super::stamp::DeviceId;
 use crate::inbound::text::single_line;
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -66,17 +67,34 @@ fn short(text: &str) -> String {
 }
 
 /// A device that asks to join the group.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Newcomer {
-    /// Its public key: the one it proved, whatever it says.
+    /// Its public key. Over a connection, the one it proved, whatever it says.
+    #[serde(with = "text")]
     pub key: [u8; 32],
-    /// On one line, never too long; may be empty.
     pub name: String,
     /// `computer` or `phone`, or what a later version of Khairan calls itself.
+    #[serde(rename = "type")]
     pub kind: String,
     /// Where it listens. A phone does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "addresses::known")]
     pub addresses: Vec<Address>,
+}
+
+impl Newcomer {
+    /// What the group may be told of a device that says this of itself: its name on one line, not too long,
+    /// and what an address can be.
+    pub(crate) fn checked(self) -> Newcomer {
+        Newcomer {
+            key: self.key,
+            name: short(&self.name),
+            kind: short(&self.kind),
+            port: self.port.filter(|port| *port != 0),
+            addresses: self.addresses.into_iter().filter(|a| a.target().is_some()).take(MAX_ADDRESSES).collect(),
+        }
+    }
 }
 
 /// What the group knows of a device that proved its key.
@@ -149,8 +167,6 @@ struct Limits {
     patience: Duration,
     /// What the addresses of the local network have before those of Tailscale, which may go through it.
     head_start: Duration,
-    /// A code is good for.
-    code: Duration,
 }
 
 impl Default for Limits {
@@ -161,7 +177,6 @@ impl Default for Limits {
             idle: Duration::from_secs(30),
             patience: Duration::from_secs(5),
             head_start: Duration::from_millis(250),
-            code: Duration::from_mins(10),
         }
     }
 }
@@ -207,7 +222,7 @@ impl fmt::Display for DirectError {
             DirectError::CodeUnreadable => "Ce n'est pas un code de Khairan. Copiez-le à nouveau sur l'autre ordinateur.",
             DirectError::CodeOwn => "Ce code est celui de cet ordinateur. Collez-le sur l'autre.",
             DirectError::CodeGone => "Ce code n'est plus valable. Faites-en un nouveau sur l'autre ordinateur.",
-            DirectError::NoAddress => "Ce code ne permet pas de joindre l'autre ordinateur en direct.",
+            DirectError::NoAddress => "Ce code passe par l'espace en ligne de l'autre ordinateur. Choisissez d'abord le même dossier ici.",
             DirectError::Unreachable => {
                 "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale."
             }
