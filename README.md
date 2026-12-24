@@ -381,7 +381,12 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   current line, and a `/` menu (not in code; its divider leaves a blank line under a line of text,
   which would otherwise become a heading), your own tags (the same list as meetings), an optional project and a "Confidential" switch. A note in a confidential project is
   confidential, and stays so if the project is deleted, moved or made public. Search, ⌘K (by title
-  or text), the tag filter and project pages find them, and "Export as Markdown" saves one as a file. Retention never deletes
+  or text), the tag filter and project pages find them, and "Export as Markdown" saves one as a file. A note's "⋯"
+  menu copies it formatted for a mail, Teams or Slack ("Copy the text") or as Markdown, and prints it or saves it as PDF;
+  copying a selection in the editor gives formatted text there and Markdown in a plain text field (past 100,000
+  characters, Markdown only). In a copy or a print of the whole note, a reference leaves as what it names is called now
+  (as typed in a public note when it is confidential), an embedded extract with its sentences, an attached file as its
+  file name, and images are shown on paper only. Retention never deletes
   notes; "Delete everything" does. Your agent reads the non-confidential ones through `khairan mcp`
   (`list_notes`, `get_note`). Saving a note only redoes what changed, and the `[[` menu never reads
   note texts; the `@` menu reads the people of your meetings once, then again only after something

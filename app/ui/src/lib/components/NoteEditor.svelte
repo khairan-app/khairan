@@ -13,6 +13,7 @@
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
   import { noteFindExtension, setFindHighlights, type MatchRange } from '../editor/noteTools';
   import { dictationInsertion } from '../dictation';
+  import { richCopy } from '../editor/richCopy';
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
   import { refreshReferences, refreshWikilinks, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
@@ -76,6 +77,7 @@
       extensions: [
         Prec.high(keymap.of(formatKeymap)),
         noteFindExtension(),
+        richCopy,
         EditorView.updateListener.of((u) => {
           if (u.selectionSet && onselection) {
             const { from, to } = u.state.selection.main;

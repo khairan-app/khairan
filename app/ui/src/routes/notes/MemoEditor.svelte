@@ -32,9 +32,11 @@
   import { extractAudio } from '../../lib/extractAudio.svelte';
   import { extractRoute } from '../../lib/extracts';
   import { registerMemoDrop } from '../../lib/memoDrop.svelte';
+  import { copyNote, printNote } from '../../lib/noteExport';
   import { announceMemoDeletion } from '../../lib/memoDeletion';
   import { fileMarkdown, refKey, scanExternalLinks, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
+  import { shortDate, time } from '../../lib/format';
   import { i18n, t, tn } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
   import { placeOptions } from '../../lib/memoFolders';
@@ -1443,6 +1445,33 @@
     }
   }
 
+  /** The note as on screen, what was typed a second ago included: copied or printed (#1175). */
+  const shownNote = () => ({ title, body: bodyText(), files });
+
+  /** `body` with its references read by the core, once saved: a note it made confidential is one. */
+  async function readBody(body: string): Promise<string> {
+    await saver.save();
+    return api.renderMemoCopy(saver.id!, body);
+  }
+
+  async function copyFormatted() {
+    const note = shownNote();
+    // `false` or a failure: nothing was copied.
+    const copied = await copyNote(note, readBody(note.body)).catch(() => false);
+    if (copied) toast(t('Note copiée.'));
+    else toastError(t('Copie impossible.'));
+  }
+
+  async function print() {
+    const note = shownNote();
+    const at = memo?.updated_at ?? new Date().toISOString();
+    try {
+      await printNote({ ...note, body: await readBody(note.body) }, t('{date} à {time}', { date: shortDate(at), time: time(at) }));
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   async function remove() {
     if (!(await confirmDialog({ title: t('Supprimer cette note ?'), message: label().slice(0, 140), confirm: t('Supprimer'), danger: true }))) return;
     const removedId = saver.id;
@@ -1520,14 +1549,16 @@
     ...(files.length > 0
       ? [{ label: t('Exporter avec les pièces jointes (.zip)'), icon: 'download', action: exportArchive }]
       : []),
+    { label: t('Copier le texte'), icon: 'copy', action: copyFormatted },
     {
-      label: t('Copier'),
+      label: t('Copier en Markdown'),
       icon: 'copy',
       action: async () => {
         const md = await markdown();
         if (md !== null && (await copyText(md))) toast(t('Note copiée.'));
       },
     },
+    { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', action: print },
     { label: t('Mettre à jour les titres'), icon: 'refresh', action: retitle },
     { label: t('Historique'), icon: 'clock', action: () => void (historyOpen = true) },
     { label: t('Supprimer'), icon: 'trash', separatorBefore: true, danger: true, action: remove },
