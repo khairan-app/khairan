@@ -190,3 +190,46 @@ test('a box is ticked by the left of its line, while the note is written too', a
   await expect(box).toBeChecked();
   await expect(shown(page).locator('.cm-task-done')).toHaveText(/Badges/);
 });
+
+/** One red pixel. */
+const PHOTO = { name: 'salle.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') };
+
+test('a photo goes below the line being written, never through a word', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.keyboard.type('Trois salles\nBadges');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  const asked = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Ajouter une photo' }).tap();
+  await (await asked).setFiles(PHOTO);
+  await expect(shown(page).locator('.cm-file-block')).toBeVisible();
+  // The system's own viewer keeps and sends the picture: one button opens it, not two.
+  await expect(shown(page).locator('.cm-file-btn')).toHaveCount(2);
+  await saved(page);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 1 } });
+  expect((await call<Memo>(page, 'get_memo', { id: memos[0].id })).body).toMatch(/^Trois salles\nBadges\n!\[/);
+});
+
+test('Android asks whether to take the photo or to choose it', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  for (const [choice, camera] of [['Prendre une photo', true], ['Choisir des photos', false]] as const) {
+    await page.getByRole('button', { name: 'Ajouter une photo' }).tap();
+    const asked = page.waitForEvent('filechooser');
+    await sheet(page).getByRole('radio', { name: choice }).tap();
+    expect(await (await asked).element().getAttribute('capture')).toBe(camera ? 'environment' : null);
+    // The camera gives its photo a long name of its own: the note shows a readable one.
+    await (await asked).setFiles({ ...PHOTO, name: 'JPEG_20261224_104354_8228226922270163007_8228226922270163007.jpg' });
+    await expect(shown(page).locator('.cm-file-block').last()).toContainText(camera ? 'photo-2026-11-26-1405.jpg' : 'JPEG_2026');
+    await shown(page).locator('.cm-line').first().tap();
+  }
+  // A long name is shortened: the page never slides sideways.
+  const wide = await shown(page).locator('.cm-scroller').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(wide).toBeLessThanOrEqual(0);
+  const button = (await shown(page).locator('.cm-file-btn').first().boundingBox())!;
+  expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(48);
+  if (process.env.PHONE_SHOTS) await page.screenshot({ path: `${process.env.PHONE_SHOTS}/photo.png` });
+});

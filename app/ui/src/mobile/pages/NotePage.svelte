@@ -22,7 +22,7 @@
   import { fileMarkdown, refKey, scanReferences } from '../../lib/references';
   import { navigate } from '../../lib/router.svelte';
   import type { LinkRef, Memo, MemoFile, MemosChanged, MemoVersionReason } from '../../lib/types';
-  import { confirmDialog, toast, toastError } from '../../lib/ui.svelte';
+  import { confirmDialog, selectDialog, toast, toastError } from '../../lib/ui.svelte';
   import { blockHere, type BlockHere } from '../blockHere';
   import Empty from '../components/Empty.svelte';
   import FormatStrip from '../components/FormatStrip.svelte';
@@ -33,7 +33,7 @@
   import { openAttachedFile } from '../native';
   import { become, guardLeave, pop, push, type Entry, type Page } from '../nav.svelte';
   import { registerOpenNote, sheets } from '../sheets.svelte';
-  import { screen, setWriting } from '../system.svelte';
+  import { isAndroid, screen, setWriting } from '../system.svelte';
 
   let { entry, page }: { entry: Entry; page: Extract<Page, { kind: 'note' }> } = $props();
   const first = untrack(() => ({ ...page }));
@@ -56,6 +56,7 @@
   let editor: NoteEditor | undefined = $state();
   let kept: NoteEditor | undefined;
   let photoInput: HTMLInputElement | undefined = $state();
+  let cameraInput: HTMLInputElement | undefined = $state();
   let fileInput: HTMLInputElement | undefined = $state();
   let writing = $state(false);
   let destroyed = false;
@@ -353,15 +354,30 @@
     }
   }
   function picked(e: Event & { currentTarget: HTMLInputElement }) {
-    const chosen = [...(e.currentTarget.files ?? [])].map((f) => ({ blob: f, name: f.name }));
+    const now = new Date();
+    const two = (n: number) => String(n).padStart(2, '0');
+    // Android's camera names its photo with some thirty digits.
+    const taken = `photo-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.jpg`;
+    const chosen = [...(e.currentTarget.files ?? [])].map((f) => ({ blob: f, name: e.currentTarget === cameraInput ? taken : f.name }));
+    // A photo goes below the line being written: at the caret, it would cut a word in two.
+    const below = e.currentTarget !== fileInput && view ? view.state.doc.lineAt(view.state.selection.main.head).to : undefined;
     e.currentTarget.value = '';
-    void attach(chosen);
+    void attach(chosen, below);
+  }
+  /** The iPhone asks by itself whether to take a photo or to choose one. Android only shows those it has. */
+  async function photo() {
+    if (!isAndroid) return photoInput?.click();
+    const options = [
+      { value: 'take', label: t('Prendre une photo') },
+      { value: 'choose', label: t('Choisir des photos') },
+    ];
+    const how = await selectDialog({ title: t('Ajouter une photo'), label: t('Ajouter une photo'), options, value: '' });
+    if (how) (how === 'take' ? cameraInput : photoInput)?.click();
   }
   const attachments: AttachmentHost = {
     fileUrl: (id) => api.memoFileUrl(id),
+    // The system's own viewer also keeps, sends or prints the file.
     open: (f) => void openAttachedFile(f.id).catch(toastError),
-    // The system's own viewer keeps, sends or prints the file.
-    save: (f) => void openAttachedFile(f.id).catch(toastError),
     attachFiles: (items, at) => void attach(items, at),
     onDragState: () => {},
   };
@@ -526,6 +542,7 @@
     />
   </div>
   <input bind:this={photoInput} type="file" accept="image/*" multiple hidden onchange={picked} data-pick="photo" />
+  <input bind:this={cameraInput} type="file" accept="image/*" capture="environment" hidden onchange={picked} data-pick="camera" />
   <input bind:this={fileInput} type="file" multiple hidden onchange={picked} data-pick="file" />
   {#if writing}
     <div use:strip>
@@ -533,7 +550,7 @@
         {view}
         {here}
         canTag={memo !== null}
-        onphoto={() => photoInput?.click()}
+        onphoto={() => void photo()}
         onfile={() => fileInput?.click()}
         ontags={() => memo && (sheets.tags = { of: 'note', id: String(memo.id), tags: memo.tags })}
       />
@@ -551,6 +568,13 @@
   .text :global(.cm-task:checked) { background: var(--accent); border-color: var(--accent); }
   .text :global(.cm-task:checked::after) { content: ''; position: absolute; left: 6.7px; top: 2.6px; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2.4px 2.4px 0; transform: rotate(45deg); }
   .text :global(.cm-task-done) { color: var(--text-2); text-decoration: line-through; }
+  /* As wide as the page, whatever it holds: the long name of a file made the note slide sideways. */
+  .text :global(.cm-content) { min-width: 0; }
+  .text :global(.cm-file-caption) { margin: 0 -8px -8px 0; font-size: 1.3rem; }
+  .text :global(.cm-file-caption:not(:has(.cm-file-btn))) { margin: 6px 0 0; }
+  .text :global(.cm-file-actions) { gap: 0; }
+  .text :global(.cm-file-btn) { width: var(--touch); height: var(--touch); }
+  .text :global(.cm-file-btn-icon) { width: 18px; height: 18px; }
   /* A chip longer than the line, with a large text. */
   .text :global(.cm-ref) { flex-wrap: wrap; overflow-wrap: anywhere; }
   .chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px var(--side) 0; }

@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- To find the camera's app, which takes the photo of a note: no permission of the camera is asked. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- The data stays on this phone: neither the system's backup nor a move to another phone takes it. -->
     <application
         android:allowBackup="false"

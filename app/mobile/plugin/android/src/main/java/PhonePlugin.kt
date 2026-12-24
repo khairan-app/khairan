@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.provider.Settings
 import android.webkit.WebView
 import app.tauri.PermissionState
@@ -58,6 +59,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** The page follows the size of the system's text itself (`textScale`): Android would only enlarge a part of it. */
     override fun load(webView: WebView) {
         webView.settings.textZoom = 100
+        // The photos taken from a note went through this folder (`file_paths.xml`): the note has its
+        // own copy, nothing is left outside the app's data.
+        activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
     }
 
     /** The size of the system's text, 1 as the phone was sold. */

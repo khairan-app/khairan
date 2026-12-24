@@ -21,6 +21,8 @@ const mobile: Record<string, string> = {
   'Pour retrouver vos notes et vos réunions': 'To find your notes and meetings here',
   'Voir une réunion d’exemple': 'See an example meeting',
   'Inventée, à effacer quand vous voulez': 'Made up, erase it whenever you like',
+  'Prendre une photo': 'Take a photo',
+  'Choisir des photos': 'Choose photos',
   'Un dossier': 'A folder',
   'Un projet': 'A project',
   'Où le ranger ?': 'Where does it go?',
