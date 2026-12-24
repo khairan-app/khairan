@@ -30,7 +30,7 @@
 mod addresses;
 mod code;
 mod dialer;
-mod frame;
+pub(in crate::device_sync) mod frame;
 mod listener;
 mod qr;
 mod session;

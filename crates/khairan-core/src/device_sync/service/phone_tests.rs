@@ -3,9 +3,12 @@
 use super::tests::{A_WHILE, Computer, LONG, RHYTHM, until};
 use super::turns::Rhythm;
 use crate::core::{Core, CoreOptions, DeviceKind, MemoInput};
-use crate::db::Db;
+use crate::db::{Db, NewSegment};
 use crate::device_sync::direct::DirectError;
-use crate::model::{DeviceSyncDeviceKind, DeviceSyncDeviceState};
+use crate::device_sync::direct::frame::sent;
+use crate::model::{DeviceSyncDeviceKind, DeviceSyncDeviceState, Meeting, MeetingFilter, MemoFilter, ProjectSettings};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -189,4 +192,152 @@ fn a_first_exchange_cut_by_sleep_goes_on_from_where_it_was() {
     phone.core.device_sync_wake();
     until("all of them came", || notes() == 1_200 && phone.is_in_step_with(&computer));
     assert!(phone.core.inner.db.sync_held().unwrap().is_none());
+}
+
+/// A finished meeting where `said` was said; the second sentence is an aside.
+fn holds_a_meeting(on: &Computer, id: &str, said: [&str; 2]) {
+    let at = "2026-12-01T09:30:00+01:00";
+    let db = on.core.db();
+    let meeting = Meeting {
+        id: id.into(),
+        title: Some(format!("Point {}", said[0])),
+        title_source: Some("user".into()),
+        started_at: at.into(),
+        ended_at: Some("2026-12-01T10:00:00+01:00".into()),
+        status: "live".into(),
+        confidential: false,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    };
+    db.insert_meeting(&meeting).unwrap();
+    for (n, text) in said.iter().enumerate() {
+        let sentence = NewSegment {
+            meeting_id: id.into(),
+            ts: at.into(),
+            t0: Some(f64::from(u8::try_from(n).unwrap()) * 5.0),
+            t1: Some(f64::from(u8::try_from(n).unwrap()) * 5.0 + 4.0),
+            channel: "me".into(),
+            speaker: "Moi".into(),
+            text: (*text).into(),
+            private: n == 1,
+            is_echo: false,
+        };
+        db.insert_segment(&sentence).unwrap();
+    }
+}
+
+fn is_over(on: &Computer, id: &str) {
+    on.core.db().set_meeting_status(id, "done").unwrap();
+}
+
+/// Every file of a data folder, searched as bytes.
+fn holds(of: &Computer, word: &str) -> bool {
+    fn within(dir: &std::path::Path, word: &[u8]) -> bool {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .any(|p| if p.is_dir() { within(&p, word) } else { std::fs::read(&p).is_ok_and(|b| b.windows(word.len()).any(|w| w == word)) })
+    }
+    within(of.dir.path(), word.as_bytes())
+}
+
+/// Read from what goes out, before it is deflated and encrypted, and from what the computer then holds.
+#[test]
+fn nothing_confidential_and_no_sound_leaves_a_phone() {
+    let computer = Computer::new();
+    let phone = Computer::phone();
+    sent::keep();
+    let note = |title: &str, project: Option<i64>, confidential: bool| {
+        let input = MemoInput {
+            title: Some(title.into()),
+            body: Some(format!("{title} corps")),
+            project_id: Some(project),
+            confidential: Some(confidential),
+            ..Default::default()
+        };
+        phone.core.create_memo(input).unwrap().id
+    };
+    // What may leave, so that the search is known to find.
+    let open = note("ouverte-tanagra", None, false);
+    // What may not, before the two are linked…
+    let hidden = note("secrete-tanagra", None, true);
+    phone.core.add_memo_file(hidden, "plan-tanagra.txt", &STANDARD.encode("contenu-tanagra")).unwrap();
+    let private = phone.core.create_project("Projet-tanagra").unwrap().project.id;
+    phone.core.set_project_settings(private, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    phone.core.create_memo_folder("dossier-tanagra", None, Some(private)).unwrap();
+    note("rangee-tanagra", Some(private), false);
+    holds_a_meeting(&phone, "2026-12-01-0930-ouverte", ["reunion-ouverte-tanagra", "aparte-tanagra"]);
+    is_over(&phone, "2026-12-01-0930-ouverte");
+    holds_a_meeting(&phone, "2026-12-01-0930-secrete", ["reunion-secrete-tanagra", "autre-tanagra"]);
+    phone.core.set_confidential("2026-12-01-0930-secrete", true).unwrap();
+    is_over(&phone, "2026-12-01-0930-secrete");
+    // … the sound of a meeting that does leave…
+    let sound = crate::paths::audio_dir().join("2026-12-01-0930-ouverte.wav");
+    std::fs::create_dir_all(sound.parent().unwrap()).unwrap();
+    std::fs::write(&sound, "son-tanagra").unwrap();
+    phone.joins(&computer);
+    computer.hears_of("ouverte-tanagra");
+    until("the meeting came", || holds(&computer, "reunion-ouverte-tanagra"));
+    // … nor once they are: a note the computer has, locked, then written in.
+    phone.core.update_memo(open, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    phone.core.update_memo(open, MemoInput { body: Some("tapee-sous-verrou-tanagra".into()), ..Default::default() }).unwrap();
+    let after = phone.writes("ensuite-tanagra");
+    computer.hears_of("ensuite-tanagra");
+    phone.core.update_memo(after, MemoInput { body: Some("fin-tanagra".into()), ..Default::default() }).unwrap();
+    until("the last words came", || holds(&computer, "fin-tanagra"));
+
+    for word in ["ouverte-tanagra corps", "reunion-ouverte-tanagra", "fin-tanagra"] {
+        assert!(sent::has(word), "« {word} » was not seen leaving: the search proves nothing");
+    }
+    let kept = [
+        "secrete-tanagra",
+        "plan-tanagra",
+        "contenu-tanagra",
+        "Projet-tanagra",
+        "dossier-tanagra",
+        "rangee-tanagra",
+        "reunion-secrete-tanagra",
+        "autre-tanagra",
+        "aparte-tanagra",
+        "son-tanagra",
+        "tapee-sous-verrou-tanagra",
+    ];
+    for word in kept {
+        assert!(!sent::has(word), "« {word} » left the phone");
+        assert!(!holds(&computer, word), "« {word} » is on the computer");
+    }
+    until("what was locked on the phone is locked on the computer", || locked(&computer).contains(&"ouverte-tanagra".to_string()));
+}
+
+/// The titles of the confidential notes of a device.
+fn locked(on: &Computer) -> Vec<String> {
+    let notes = on.core.list_memos(&MemoFilter::default()).unwrap();
+    notes.into_iter().filter(|m| m.confidential).map(|m| m.title).collect()
+}
+
+#[test]
+fn what_is_locked_on_the_computer_after_it_came_is_locked_on_the_phone() {
+    let (computer, phone) = linked();
+    let note = computer.writes("Cygne");
+    let project = computer.core.create_project("Brindille").unwrap().project.id;
+    computer.core.create_memo(MemoInput { title: Some("Serre".into()), project_id: Some(Some(project)), ..Default::default() }).unwrap();
+    holds_a_meeting(&computer, "2026-12-01-0930-cygne", ["Bonjour à tous.", "Entre nous."]);
+    is_over(&computer, "2026-12-01-0930-cygne");
+    let meetings = || phone.core.db().list_meetings(&MeetingFilter::default()).unwrap();
+    until("all came", || phone.titles() == ["Cygne", "Serre"] && meetings().len() == 1);
+    assert!(locked(&phone).is_empty() && !meetings()[0].meeting.confidential);
+
+    computer.core.update_memo(note, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    computer.core.set_confidential("2026-12-01-0930-cygne", true).unwrap();
+    computer.core.set_project_settings(project, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    until("the note and the project's are locked", || {
+        let mut titles = locked(&phone);
+        titles.sort();
+        titles == ["Cygne", "Serre"]
+    });
+    until("the meeting is locked", || meetings().iter().all(|m| m.meeting.confidential));
+    assert!(phone.core.list_projects(true).unwrap().iter().all(|p| p.project.confidential));
 }
