@@ -82,17 +82,27 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     return made
   }
 
+  // The forms with a function to call when done, never the `async` ones: those answer from another thread than the main
+  // one, and UIKit then ends the app when a notification is touched.
+
   /// Khairan is on the screen, which says it already.
-  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-    notification.request.identifier.hasPrefix("before ") ? [.banner] : []
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    done(notification.request.identifier.hasPrefix("before ") ? [.banner] : [])
   }
 
-  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void
+  ) {
     let info = response.notification.request.content.userInfo
-    guard let meeting = info["meeting"] as? String else { return }
     let reminder = info["reminder"] as? Bool ?? false
-    await MainActor.run {
-      if let opened { opened(meeting, reminder) } else { early = (meeting, reminder) }
+    DispatchQueue.main.async {
+      if let meeting = info["meeting"] as? String {
+        if let opened = self.opened { opened(meeting, reminder) } else { self.early = (meeting, reminder) }
+      }
+      done()
     }
   }
 }

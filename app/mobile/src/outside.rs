@@ -494,4 +494,14 @@ mod tests {
         let orders = f.meetings(&LiveState { sidecar: "starting".into(), ..LiveState::default() }, &p, "fr", t);
         assert!(matches!(orders.as_slice(), [Order::Tell { title, .. }, Order::Hide] if title == "Enregistrement arrêté"), "{orders:?}");
     }
+
+    /// The `async` form of these answers from another thread than the main one: iOS then ends the app when a
+    /// notification is touched.
+    #[test]
+    fn a_touched_notification_is_answered_from_the_main_thread_of_an_iphone() {
+        let swift = include_str!("../plugin/ios/Sources/Notices.swift");
+        let forms: Vec<&str> = swift.split("func userNotificationCenter(").skip(1).filter_map(|f| f.split('{').next()).collect();
+        assert_eq!(forms.len(), 2);
+        assert!(forms.iter().all(|f| f.contains("withCompletionHandler") && !f.contains("async")), "{forms:?}");
+    }
 }
