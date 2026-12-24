@@ -300,7 +300,7 @@ fn a_value_deleted_here_on_purpose_is_neither_asked_for_nor_announced() {
     give(&mut other, "transcript", json!(["… again"]), at(9, 2));
     assert_eq!(mine.wants(&other.header(Kind::Note, "u", |_| true)), None);
     assert!(mine.header(Kind::Note, "u", |_| true).f.is_empty());
-    // An online space gives it unasked: still not written.
+    // Given unasked, it is not written either.
     let done = mine.absorb(&object(None, [("transcript", value(at(9, 2), json!(["… again"])))]));
     assert!(done.taken.is_empty() && mine.f["transcript"].x);
 }
@@ -313,7 +313,6 @@ fn a_state_is_read_back_as_it_was_written() {
     let title = s.f.get_mut("title").unwrap();
     title.l = Some(Digest::none());
     title.v = Some(json!("Cygne"));
-    title.c = Some(device(2));
     s.d = Some(Tombstone { s: at(3, 1), seen: [("title".to_string(), SeenValue::Value(at(2, 1)))].into_iter().collect() });
     let text = serde_json::to_string(&s).unwrap();
     assert_eq!(serde_json::from_str::<ObjectState>(&text).unwrap(), s);

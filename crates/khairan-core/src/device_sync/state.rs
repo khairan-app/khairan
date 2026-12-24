@@ -133,14 +133,11 @@ pub(crate) struct Field {
     /// thrown away.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub o: Option<SeenValues>,
-    /// The device whose files of the online space hold this value.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub c: Option<DeviceId>,
 }
 
 impl Field {
     fn new(s: Stamp, h: Digest) -> Field {
-        Field { s, h, l: None, v: None, x: false, p: false, b: None, o: None, c: None }
+        Field { s, h, l: None, v: None, x: false, p: false, b: None, o: None }
     }
 
     /// The texts this one was written from, itself included.
@@ -330,7 +327,7 @@ impl ObjectState {
                 continue;
             }
             if f.h == was {
-                (f.s, f.h, f.c) = (after(f.s.clock), is, None);
+                (f.s, f.h) = (after(f.s.clock), is);
                 if k.is_text(path) {
                     f.b = Some(f.known());
                 }
@@ -375,7 +372,7 @@ impl ObjectState {
             }
             // It had been deleted for good and came back: it goes to the trash as anything else does.
             if let Some(f) = self.f.get_mut(CREATED).filter(|_| self.d.is_some()) {
-                (f.s, f.c, f.p) = (s, None, stays_private(CREATED, locked));
+                (f.s, f.p) = (s, stays_private(CREATED, locked));
             }
         }
     }
@@ -438,7 +435,6 @@ impl ObjectState {
     pub(crate) fn give_again(&mut self, k: Kind, s: Stamp) {
         for (path, f) in &mut self.f {
             f.s = s;
-            f.c = None;
             if k.is_text(path) {
                 f.b.get_or_insert_default().add(s);
             }
@@ -496,7 +492,6 @@ impl ObjectState {
             if new.h == mine.h {
                 // The same value given again: the tables have nothing to write.
                 mine.s = new.s;
-                mine.c = None;
                 mine.p = false;
                 mine.o = new.o;
                 continue;
