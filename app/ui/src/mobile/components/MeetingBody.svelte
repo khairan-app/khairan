@@ -56,6 +56,10 @@
   });
   // The example's actions are ticked on the page only.
   let own = $state<Record<number, Action['status']>>({});
+  // A meeting's own actions come with the label of their speaker, not with the name given to them.
+  const actions = $derived(
+    detail.actions.map((a) => ({ ...a, status: own[a.id] ?? a.status, owner_display_name: detail.speakers.find((s) => s.label === a.owner)?.display_name })),
+  );
 </script>
 
 {#snippet card(title: string, icon: string, count: string | null)}
@@ -100,8 +104,8 @@
 {#if detail.actions.length}
   <section class="cd sec">
     {@render card(t('Actions'), 'checkcircle', `${done}/${detail.actions.length}`)}
-    {#each detail.actions as a (a.id)}
-      <ActionLine action={example ? { ...a, status: own[a.id] ?? a.status } : a} show="meeting" onlocal={example ? (status) => (own[a.id] = status) : undefined} />
+    {#each actions as a (a.id)}
+      <ActionLine action={a} show="meeting" onlocal={example ? (status) => (own[a.id] = status) : undefined} />
     {/each}
   </section>
 {/if}

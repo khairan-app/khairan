@@ -112,3 +112,13 @@ test('each speaker has a colour, the same in the chips and in the words, and « 
   }
   expect(seen.size).toBeGreaterThan(2);
 });
+
+test('an action of a meeting is shown under the name given to its speaker', async ({ page }) => {
+  await openPhone(page);
+  await call(page, 'rename_speaker', { meetingId: 'daily-cygne', label: 'Eux-2', displayName: 'Thomas' });
+  await shown(page).getByRole('button', { name: /Daily CYGNE/ }).first().tap();
+  const action = shown(page).locator('.act', { hasText: 'Mettre à jour APP-1251' });
+  await expect(action.locator('small')).toContainText('Thomas');
+  await action.locator('.main').tap();
+  await expect(sheet(page).getByRole('button', { name: /^Pour/ })).toContainText('Thomas');
+});

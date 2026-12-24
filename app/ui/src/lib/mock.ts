@@ -3586,7 +3586,8 @@ export function createMockBackend(): Backend {
         report: s.reports.at(-1) ?? null,
         ...(correctedReport(s) ? { corrected_report: correctedReport(s) } : {}),
         report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
-        refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
+        // As the core sends them: a meeting's own actions carry neither its title nor the name of their owner.
+        refs: s.refs, decisions: s.decisions, actions: s.actions, drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
         ...(origins.has(s.meeting.id) ? { origin: origins.get(s.meeting.id) } : {}),
         ...(s.tags?.length ? { tags: sortTags(s.tags) } : {}),
