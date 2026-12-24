@@ -24,6 +24,16 @@ pub(crate) fn single_line(s: &str, max: usize) -> String {
     if t.chars().count() > max { format!("{}…", t.chars().take(max).collect::<String>()) } else { t }
 }
 
+/// [`single_line`] in `max` characters at most, the `…` of a longer text included; `None` when empty.
+pub(crate) fn fitted_line(s: &str, max: usize) -> Option<String> {
+    let mut t = single_line(s, max);
+    if t.chars().count() > max {
+        // `single_line` adds its `…` after `max` characters.
+        t = single_line(s, max.saturating_sub(1));
+    }
+    Some(t).filter(|t| !t.is_empty())
+}
+
 /// Line breaks written `\n` (`\r\n` and a lone `\r` included), and no control character other than
 /// `\n` and `\t`. Unicode line and paragraph separators are kept, and nothing is trimmed.
 fn lines(s: &str) -> String {

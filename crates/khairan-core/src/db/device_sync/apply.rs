@@ -6,17 +6,18 @@
 
 use super::capture::{self, Mark, Since, take_in, unmark};
 use super::conflicts::{self, Other};
-use super::ids;
+use super::ids::{self, Part};
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
 use super::waits::{self, Wait};
-use super::{devices, folders, joining, links, notes, projects};
+use super::{derived, devices, folders, joining, links, meetings, notepad, notes, projects, tracking};
 use crate::db::Db;
 use crate::db::memo_versions::had_text;
-use crate::db::privacy::Withdrawn;
+use crate::db::privacy::{TrashedRun, Withdrawn, make_confidential, notes_rev};
 use crate::device_sync::exchange::LeftOut;
-use crate::device_sync::stamp::DeviceId;
-use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, Reading, Side, TRASHED};
+use crate::device_sync::stamp::{DeviceId, Stamp};
+use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, PROJECT, Reading, SECRET, Side, TRANSCRIPT, TRASHED};
+use crate::device_sync::transcript::{self, Sentence};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
 use crate::model::MemoVersionReason;
@@ -38,6 +39,11 @@ pub(crate) struct Applied {
     pub notes: BTreeSet<i64>,
     /// Notes thrown away or deleted.
     pub notes_gone: BTreeSet<i64>,
+    /// Meetings created or changed, those of the trash included.
+    pub meetings: BTreeSet<String>,
+    /// Meetings deleted for good, with what is left to forget of their runs. Before `meetings`: the id of
+    /// one may have been given again.
+    pub meetings_gone: Vec<TrashedRun>,
     pub projects: bool,
     pub folders: bool,
     pub devices: bool,
@@ -53,9 +59,12 @@ impl Applied {
     fn then(mut self, later: Applied) -> Applied {
         self.notes.retain(|id| !later.notes_gone.contains(id));
         self.notes_gone.retain(|id| !later.notes.contains(id));
+        self.meetings.retain(|id| !later.meetings_gone.iter().any(|run| run.id == *id));
         self.withdrawn.extend(later.withdrawn);
         self.notes.extend(later.notes);
         self.notes_gone.extend(later.notes_gone);
+        self.meetings.extend(later.meetings);
+        self.meetings_gone.extend(later.meetings_gone);
         self.projects |= later.projects;
         self.folders |= later.folders;
         self.devices |= later.devices;
@@ -66,8 +75,9 @@ impl Applied {
 
     /// Nothing the interface shows changed.
     pub(crate) fn is_empty(&self) -> bool {
-        let Applied { withdrawn, notes, notes_gone, projects, folders, devices, released, gave: _ } = self;
-        withdrawn.is_empty() && notes.is_empty() && notes_gone.is_empty() && released.is_empty() && !(*projects || *folders || *devices)
+        let Applied { withdrawn, notes, notes_gone, meetings, meetings_gone, projects, folders, devices, released, gave: _ } = self;
+        let nothing_gone = notes_gone.is_empty() && meetings_gone.is_empty() && released.is_empty();
+        withdrawn.is_empty() && notes.is_empty() && meetings.is_empty() && nothing_gone && !(*projects || *folders || *devices)
     }
 }
 
@@ -77,7 +87,7 @@ pub(super) struct Values {
     all: BTreeMap<String, Value>,
     /// Something typed here under the lock is about to be kept in the object: it stays locked.
     pub stays_locked: bool,
-    /// The note is in the trash for the group, and stays out of it here.
+    /// The note or the meeting is in the trash for the group, and stays out of it here.
     pub stays_out: bool,
 }
 
@@ -116,6 +126,24 @@ impl Values {
         self.all.get(path).map(|v| v.as_str().map(crate::db::shares::local_text))
     }
 
+    /// The paths that `wanted` selects.
+    pub(super) fn paths(&self, wanted: impl Fn(&str) -> bool) -> Vec<String> {
+        self.all.keys().filter(|path| wanted(path)).cloned().collect()
+    }
+
+    /// Nothing is to be written at `path` any more: what was.
+    pub(super) fn take(&mut self, path: &str) -> Option<Value> {
+        self.all.remove(path)
+    }
+
+    /// What the tables of this device hold of `known` at `path` stays, and is given to the others again.
+    pub(super) fn keep_ours(&mut self, known: &mut Known, path: &str) {
+        self.all.remove(path);
+        if let Some(f) = known.state.f.get_mut(path) {
+            (f.l, f.v) = (None, None);
+        }
+    }
+
     /// The members whose path starts with `prefix`, by what follows it.
     pub(super) fn members<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a Value)> {
         self.all.range(prefix.to_string()..).map_while(move |(path, v)| path.strip_prefix(prefix).map(|key| (key, v)))
@@ -137,12 +165,25 @@ pub(super) struct Met {
     pub news: bool,
     /// The user said it may go to the trash.
     pub agreed: bool,
-    /// Another device heard of it, or tells of it now.
-    told: bool,
     /// It was here before the devices were linked, and another one tells of it for the first time.
     first: bool,
     /// The texts that did not stay.
     lost: Vec<Other>,
+    /// The transcripts of a meeting that did not: what they alone have is added to the one that did.
+    transcripts: Vec<LostTranscript>,
+    /// It is a meeting that is not finished here: nothing of it is read nor written, what arrives waits.
+    pub busy: bool,
+}
+
+/// The transcript of a meeting that did not stay.
+pub(super) struct LostTranscript {
+    /// Whose it was.
+    pub side: Side,
+    pub sentences: Vec<Sentence>,
+    /// Something was said or typed in it here under a lock.
+    private: bool,
+    /// Whoever deleted the meeting for good had seen it.
+    deleted: bool,
 }
 
 /// The content of an attachment, and what it says under each name it is attached by.
@@ -170,8 +211,8 @@ pub(super) struct Work<'t> {
 /// What is to be written again, because what it waited for is here.
 #[derive(Default)]
 struct Again {
-    /// The objects that have just come here: what waits for them is to be written again.
-    arrived: Vec<(Kind, String)>,
+    /// The objects and the parts of them that have just come here: what waits for them is to be written again.
+    arrived: Vec<(&'static str, String)>,
     waits: Vec<Wait>,
 }
 
@@ -311,8 +352,61 @@ impl Work<'_> {
         if met.known.state.lacks_the_rest(o) {
             bail!("un élément supprimé ici entre-temps est à relire en entier");
         }
-        self.merge(&mut met, o)?;
+        if met.busy {
+            self.put_off(&mut met, o)?;
+        } else {
+            self.merge(&mut met, o)?;
+        }
         self.write(met)
+    }
+
+    /// Keeps `o` until the meeting `met` is finished here. But a lock does not wait: what follows (a summary,
+    /// for one) would be asked of an agent.
+    fn put_off(&mut self, met: &mut Met, o: &Object) -> Result<()> {
+        if let Some(lock) = o.f.get(SECRET).filter(|f| f.v == Value::Bool(true))
+            && let Some(id) = met.known.here_as().map(String::from)
+            && !snapshot::is_locked(self.t, met.known.kind, &id)?
+        {
+            let alone = Object { k: o.k, u: o.u.clone(), all: false, d: None, f: [(SECRET.to_string(), lock.clone())].into() };
+            // Not known to the others yet, it is read whole once it is finished: locked, then.
+            let locks = met.known.state.is_unread() || {
+                let done = met.known.state.absorb(&alone);
+                met.news |= done.changed;
+                !done.taken.is_empty()
+            };
+            if locks {
+                self.with_what_follows(Some(lock.s), |w| {
+                    let mut withdrawn = Withdrawn::default();
+                    make_confidential(w.t, &id, &mut withdrawn)?;
+                    derived::withdraw(w, &id, withdrawn, Some(lock.s))
+                })?;
+                // It was not locked by the user of this device: another one may open it again.
+                met.known.state.opened(true);
+                self.out.meetings.insert(id);
+            }
+        }
+        met.known.state.put_off(o, self.counters.mode != Mode::Steady);
+        Ok(())
+    }
+
+    /// Runs `f`, which does to an object what another device did `at`: what that changes in the meetings is as
+    /// old ([`Since::With`]).
+    pub(super) fn with_what_follows(&mut self, at: Option<Stamp>, f: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        let Some(at) = at else { return f(self) };
+        let outer = tracking::follow_from(self.t, Some(at))?;
+        let was = notes_rev(self.t)?;
+        f(self)?;
+        let now = notes_rev(self.t)?;
+        if now != was {
+            derived::keep_what_came_since(self, at, was, now)?;
+        }
+        tracking::follow_from(self.t, outer)?;
+        Ok(())
+    }
+
+    /// The `part` named `uid` of a meeting has just come here.
+    pub(super) fn has_come(&mut self, part: Part, uid: &str) {
+        self.again.arrived.push((part.as_str(), uid.to_string()));
     }
 
     /// What is known of the object named `uid`, with what was written to it here taken in. `theirs`: the
@@ -320,29 +414,50 @@ impl Work<'_> {
     pub(super) fn meet(&mut self, kind: Kind, uid: &str, theirs: Option<&Object>) -> Result<Met> {
         let known = objects::by_uid(self.t, kind, uid)?.unwrap_or_else(|| Known::new(kind, uid.to_string()));
         let mut met = Met {
-            told: theirs.is_some() || !known.state.is_blank(),
             known,
             values: Values::default(),
             news: false,
             agreed: false,
             first: false,
             lost: Vec::new(),
+            transcripts: Vec::new(),
+            busy: false,
         };
         if met.known.gone {
             met.news = capture::take_deletion(self.counters, &mut met.known);
         }
         if let Some(id) = met.known.here_as().map(String::from) {
+            if self.is_busy(kind, &id)? {
+                met.busy = true;
+                return Ok(met);
+            }
             let mark = unmark(self.t, kind, &id)?;
-            let since = if met.known.state.is_blank() { Some(untold_since(kind, mark)) } else { mark.map(|m| Since::Written(m.at)) };
+            let since = match mark {
+                _ if met.known.state.is_unread() => Some(self.untold_since(kind, &id, mark)?),
+                // Made again here while it was not finished, once deleted elsewhere: nothing of it was read yet.
+                None if met.known.state.f.is_empty() => Some(Since::Written(0)),
+                mark => mark.map(Mark::since),
+            };
             if let Some(since) = since {
                 met.first = since == Since::Before;
                 self.take(&mut met, &id, since)?;
             }
+            self.merge_what_waited(&mut met)?;
             return Ok(met);
         }
         let Some((id, since)) = self.same_thing(&mut met.known, theirs)? else { return Ok(met) };
+        if self.is_busy(kind, &id)? {
+            if !met.known.state.is_blank() && !met.known.state.is_dead() {
+                let waiting = waiting_object(&met.known);
+                met.known.state = ObjectState::default();
+                met.known.state.put_off(&waiting, self.counters.mode != Mode::Steady);
+            }
+            met.known.arrived(id);
+            met.busy = true;
+            return Ok(met);
+        }
         let mark = unmark(self.t, kind, &id)?;
-        let since = if since == Since::Before { untold_since(kind, mark) } else { since };
+        let since = if since == Since::Before { self.untold_since(kind, &id, mark)? } else { since };
         if met.known.state.is_dead() {
             // Deleted, then made again here.
             self.take(&mut met, &id, Since::Written(mark.unwrap_or_default().at))?;
@@ -358,17 +473,46 @@ impl Work<'_> {
         Ok(met)
     }
 
-    /// Takes the row `id` into what is known of the object. Of one that always was confidential, nothing is: nobody
-    /// hears that it is there.
-    fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
-        let Some(now) = capture::written_here(self.t, met.known.kind, id, &met.known.uid)? else { return Ok(()) };
-        if !met.told && !now.worth {
-            met.known.arrived(id.to_string());
-            return Ok(());
+    /// Whether nothing of the object is to be read nor written for now.
+    fn is_busy(&self, kind: Kind, id: &str) -> Result<bool> {
+        Ok(kind == Kind::Meeting && meetings::is_busy(self.t, id)?)
+    }
+
+    /// Merges what arrived while the meeting `met` was not finished here.
+    fn merge_what_waited(&mut self, met: &mut Met) -> Result<()> {
+        let to_ask = std::mem::take(&mut met.known.state.a);
+        for waiting in std::mem::take(&mut met.known.state.q) {
+            self.merge(met, &waiting)?;
         }
-        let taken = take_in(self.counters, &mut met.known, id, &now, since);
-        self.counters.gave |= taken;
-        met.news |= taken;
+        if to_ask && (met.known.state.is_dead() || self.goes_to_the_trash(&met.known, &met.values)?) {
+            // Asked about, as all that went then was.
+            met.known.dying = true;
+            self.t.prepare_cached("UPDATE sync_state SET held=1")?.execute([])?;
+        }
+        Ok(())
+    }
+
+    /// Since when the row `id`, which was never told, holds what it does. Another device speaks of it: it was
+    /// there before, or it was made since the sync is on (the same file was imported on both, or this database is
+    /// an older copy, taken before the object was told).
+    fn untold_since(&self, kind: Kind, id: &str, mark: Option<Mark>) -> Result<Since> {
+        Ok(match mark {
+            // A meeting that is only planned here gives way to the one that took place.
+            _ if kind == Kind::Meeting && meetings::is_planned(self.t, id)? => Since::Always,
+            Some(Mark { made: true, at, .. }) => Since::Written(at),
+            // The host, as its code gave it: it knows better what it is.
+            _ if kind == Kind::Device => Since::Always,
+            _ => Since::Before,
+        })
+    }
+
+    /// Takes the row `id` into what is known of the object.
+    fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
+        if let Some(now) = capture::written_here(self.t, id, &met.known)? {
+            let taken = take_in(self.counters, &mut met.known, id, &now, since);
+            self.counters.gave |= taken;
+            met.news |= taken;
+        }
         Ok(())
     }
 
@@ -401,42 +545,59 @@ impl Work<'_> {
             known.save(self.t, self.counters, false)?;
         }
         for (mut other, before) in naming {
-            let now = self.read(&other)?.unwrap_or_default().reading();
+            let now = self.names_in(&other)?;
             let given = other.state.said_anew(other.kind, &before, &now, |clock| self.counters.stamp_after(clock));
             other.save(self.t, self.counters, given)?;
         }
-        self.again.arrived.push((known.kind, known.uid.clone()));
+        self.again.arrived.push((known.kind.as_str(), known.uid.clone()));
         Ok(Some((id, since)))
     }
 
     /// The objects already read whose values name the folder or the project `id` (what is right in it, the notes
-    /// that cite it), and what they hold.
+    /// and the meetings that cite it), and what they hold.
     fn naming(&self, kind: Kind, id: &str) -> Result<Vec<(Known, Reading)>> {
-        let (folders, notes) = match kind {
-            Kind::Folder => {
-                ("SELECT CAST(id AS TEXT) FROM memo_folders WHERE parent_id=?1", "SELECT CAST(id AS TEXT) FROM memos WHERE folder_id=?1")
-            }
-            Kind::Project => (
-                "SELECT CAST(id AS TEXT) FROM memo_folders WHERE project_id=?1 AND parent_id IS NULL",
-                "SELECT CAST(id AS TEXT) FROM memos WHERE project_id=?1 AND folder_id IS NULL \
-                 UNION SELECT CAST(memo_id AS TEXT) FROM memo_links WHERE kind='project' AND target=?1",
-            ),
-            Kind::Device | Kind::Note | Kind::Meeting | Kind::Unknown => return Ok(Vec::new()),
+        let named: &[(Kind, &str)] = match kind {
+            Kind::Folder => &[
+                (Kind::Folder, "SELECT CAST(id AS TEXT) FROM memo_folders WHERE parent_id=?1"),
+                (Kind::Note, "SELECT CAST(id AS TEXT) FROM memos WHERE folder_id=?1"),
+            ],
+            Kind::Project => &[
+                (Kind::Folder, "SELECT CAST(id AS TEXT) FROM memo_folders WHERE project_id=?1 AND parent_id IS NULL"),
+                (
+                    Kind::Note,
+                    "SELECT CAST(id AS TEXT) FROM memos WHERE project_id=?1 AND folder_id IS NULL \
+                     UNION SELECT CAST(memo_id AS TEXT) FROM memo_links WHERE kind='project' AND target=?1",
+                ),
+                (
+                    Kind::Meeting,
+                    "SELECT id FROM meetings WHERE project_id=?1 \
+                     UNION SELECT meeting_id FROM notes WHERE text LIKE '%steno:project/' || ?1 || '%'",
+                ),
+            ],
+            Kind::Device | Kind::Note | Kind::Meeting | Kind::Unknown => &[],
         };
         let mut all = Vec::new();
-        for (kind, ids) in [(Kind::Folder, folders), (Kind::Note, notes)] {
+        for (kind, ids) in named {
             let known = format!("kind='{}' AND here=1 AND state <> '{{}}' AND local_id IN ({ids})", kind.as_str());
             for known in objects::select(self.t, &known, [id])? {
-                let now = self.read(&known)?.unwrap_or_default().reading();
+                let now = self.names_in(&known)?;
                 all.push((known, now));
             }
         }
         Ok(all)
     }
 
+    /// What the tables hold of `known`: of a meeting, only what may name a project.
+    fn names_in(&self, known: &Known) -> Result<Reading> {
+        Ok(match known.here_as() {
+            Some(id) if known.kind == Kind::Meeting => meetings::read_names(self.t, id, &known.uid)?.reading(),
+            _ => self.read(known)?.unwrap_or_default().reading(),
+        })
+    }
+
     /// Merges `o` into what is known.
     fn merge(&mut self, met: &mut Met, o: &Object) -> Result<()> {
-        let mine = self.texts_at_stake(&met.known, o)?;
+        let mine = self.texts_at_stake(met, o)?;
         if self.counters.mode.is_first_reading() {
             joining::keep_ones_own(&mut met.known, o);
         }
@@ -453,7 +614,18 @@ impl Work<'_> {
         if !done.lost.is_empty() {
             let theirs = o.f.iter().map(|(path, f)| (path.clone(), f.v.clone())).collect();
             let whose = |side| if side == Side::Mine { &mine } else { &theirs };
-            met.lost.extend(done.lost.iter().filter_map(|lost| Other::of(lost, whose(lost.side), &private)));
+            for lost in &done.lost {
+                if met.known.kind == Kind::Meeting && lost.path == TRANSCRIPT {
+                    met.transcripts.push(LostTranscript {
+                        side: lost.side,
+                        sentences: whose(lost.side).get(TRANSCRIPT).map(transcript::from_value).unwrap_or_default(),
+                        private: lost.side == Side::Mine && private.contains(TRANSCRIPT),
+                        deleted: lost.deleted,
+                    });
+                } else {
+                    met.lost.extend(Other::of(lost, whose(lost.side), &private));
+                }
+            }
         }
         for path in done.taken {
             let value = o.f.get(&path).map(|f| f.v.clone()).unwrap_or_default();
@@ -504,9 +676,10 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// The values of `known` as they are now, when `o` has another version of one of its texts; else
-    /// none: nothing is read.
-    fn texts_at_stake(&self, known: &Known, o: &Object) -> Result<BTreeMap<String, Value>> {
+    /// The values of `met` as they are now, when `o` has another version of one of its texts; else none:
+    /// nothing is read.
+    fn texts_at_stake(&self, met: &Met, o: &Object) -> Result<BTreeMap<String, Value>> {
+        let known = &met.known;
         let differs = |path: &String| {
             let theirs = o.f.get(path).map(|f| Digest::of(&f.v));
             known.state.f.get(path).is_some_and(|f| !f.h.is_none() && Some(&f.h) != theirs.as_ref())
@@ -518,21 +691,42 @@ impl Work<'_> {
         for (path, f) in known.state.f.iter().filter(|(_, f)| f.l.is_some()) {
             values.insert(path.clone(), f.v.clone().unwrap_or_default());
         }
+        // Received just before, and not written yet.
+        values.extend(met.values.all.clone());
         Ok(values)
     }
 
     /// What the tables hold of `known`, `None` when it is not here.
     fn read(&self, known: &Known) -> Result<Option<Snapshot>> {
         match known.here_as() {
-            Some(id) => Ok(snapshot::read(self.t, known.kind, id, &known.uid)?),
+            Some(id) => Ok(snapshot::read(self.t, id, known)?),
             None => Ok(None),
         }
+    }
+
+    /// Whether `values`, once written, put the note or the meeting `known` in the trash.
+    fn goes_to_the_trash(&self, known: &Known, values: &Values) -> Result<bool> {
+        let thrown_away = values.get(TRASHED).is_some_and(|v| !v.is_null());
+        Ok(match known.here_as() {
+            Some(id) if thrown_away => snapshot::is_live(self.t, known.kind, id)?,
+            _ => false,
+        })
     }
 
     /// Writes what is to be written to the object, with what waits, and records what the tables hold
     /// instead of a value.
     pub(super) fn write(&mut self, met: Met) -> Result<()> {
-        let Met { mut known, mut values, mut news, agreed, mut lost, .. } = met;
+        let Met { mut known, mut values, mut news, agreed, mut lost, transcripts, busy, .. } = met;
+        if busy {
+            return known.save(self.t, self.counters, news);
+        }
+        // A text that did not stay is kept in the object, but a note's.
+        let kept_in_it = matches!(known.kind, Kind::Project | Kind::Meeting) && lost.iter().any(|other| other.private);
+        values.stays_locked = known.state.has_private() || kept_in_it || transcripts.iter().any(|lost| lost.private);
+        if known.here && known.state.is_dead() && transcripts.iter().any(|lost| !lost.deleted) {
+            // Whoever deleted the meeting had never seen what was said in one of them: it comes back.
+            news |= known.state.say_again(known.kind, TRANSCRIPT, self.counters.stamp());
+        }
         if known.here && known.state.is_dead() {
             // Deleted elsewhere: it goes once the whole reading is done (`deletions`), unless something kept in it
             // is not known there. Until then its row stays as it is.
@@ -550,9 +744,8 @@ impl Work<'_> {
         }
         let was_here = known.here;
         values.add_waiting(&known.state);
-        values.stays_locked = known.state.has_private() || (known.kind == Kind::Project && lost.iter().any(|other| other.private));
-        let thrown_away = known.kind == Kind::Note && values.get(TRASHED).is_some_and(|v| !v.is_null());
-        let thrown_away = thrown_away && known.number().filter(|_| known.here).map_or(Ok(false), |id| notes::is_live(self.t, id))?;
+        values.stays_locked |= known.state.has_private();
+        let thrown_away = self.goes_to_the_trash(&known, &values)?;
         // Whoever threw it away had not seen what was typed here under a lock, which only this device has.
         let missed = thrown_away && known.state.is_missed_here(known.kind);
         // The first time the group is read, or after an older copy was put back, the user is asked.
@@ -564,20 +757,24 @@ impl Work<'_> {
             && joining::called_the_same(self.t, known.kind, &|path| values.get(path))?.is_some();
         if has_a_namesake {
             news |= self.settle(&mut known, &values)?;
-        } else if !values.is_empty() {
-            match known.kind {
-                Kind::Device => devices::write(self, &mut known, &values)?,
-                Kind::Project => projects::write(self, &mut known, &values)?,
-                Kind::Folder => folders::write(self, &mut known, &values)?,
+        } else if !values.is_empty() || !transcripts.is_empty() {
+            // What may take something away from the AI, thus from other meetings.
+            let given = [SECRET, TRASHED, PLACE, PROJECT].iter().filter(|path| values.has(path));
+            let at = given.filter_map(|path| known.state.f.get(*path)).map(|f| f.s).max().filter(|_| was_here);
+            self.with_what_follows(at, |w| match known.kind {
+                Kind::Device => devices::write(w, &mut known, &values),
+                Kind::Project => projects::write(w, &mut known, &values),
+                Kind::Folder => folders::write(w, &mut known, &values),
                 Kind::Note => {
                     let replaced = lost.iter().any(|other| other.is_replaced_in(known.kind));
                     // The text of a backup may be what it was put back for: it stays within reach.
-                    let kept = replaced || self.counters.mode == Mode::Restored;
+                    let kept = replaced || w.counters.mode == Mode::Restored;
                     let why = if kept { MemoVersionReason::Conflict } else { MemoVersionReason::Sync };
-                    notes::write(self, &mut known, &values, why)?;
+                    notes::write(w, &mut known, &values, why)
                 }
-                Kind::Meeting | Kind::Unknown => {}
-            }
+                Kind::Meeting => meetings::write(w, &mut known, &mut values, &transcripts),
+                Kind::Unknown => Ok(()),
+            })?;
             news |= self.settle(&mut known, &values)?;
         }
         known.save(self.t, self.counters, news)?;
@@ -586,7 +783,7 @@ impl Work<'_> {
             conflicts::keep(self, &known, other)?;
         }
         if known.here && !was_here {
-            self.again.arrived.push((known.kind, known.uid));
+            self.again.arrived.push((known.kind.as_str(), known.uid));
         }
         Ok(())
     }
@@ -594,9 +791,12 @@ impl Work<'_> {
     /// `values` were just written: what the tables hold instead of one is recorded, and what the write
     /// changed besides is a change of this device. Whether there was some.
     fn settle(&mut self, known: &mut Known, values: &Values) -> Result<bool> {
-        let mut now = self.read(known)?.unwrap_or_default().reading();
+        let now = self.read(known)?.unwrap_or_default();
+        known.remember(&now);
+        let mut now = now.reading();
         // A folder that is not here is held back by the lock of what it waits for.
         now.locked |= !known.here && folders::waits_for_something_locked(self.t, known)?;
+        let typed_under_a_lock = values.stays_locked || known.state.has_private();
         let other = known.state.settle(&now, |path| values.get(path).cloned());
         // Public again by another device: what little was given under the lock is told.
         let mut news = known.state.opened(now.locked);
@@ -605,6 +805,10 @@ impl Work<'_> {
             let mut stamp = None;
             let counters = &mut *self.counters;
             news |= known.state.notice(known.kind, &now, |_| *stamp.get_or_insert_with(|| counters.stamp()));
+        }
+        if !typed_under_a_lock && known.kind != Kind::Folder {
+            // What a lock received changed besides was not typed here: it does not keep the object locked.
+            known.state.unlock();
         }
         if let Some(id) = known.here_as() {
             unmark(self.t, known.kind, id)?;
@@ -671,21 +875,27 @@ impl Work<'_> {
     /// changed only when something did.
     pub(super) fn retry(&mut self, kind: Kind, uid: &str) -> Result<()> {
         let met = self.meet(kind, uid, None)?;
-        if met.known.state.is_dead() || (met.known.state.is_blank() && !met.known.here) {
+        if met.known.state.is_blank() && !met.known.here {
             return Ok(());
+        }
+        if met.busy || met.known.state.is_dead() {
+            return self.write(met);
         }
         let known = met.known.clone();
         let before = self.read(&known)?.map(|s| s.values);
         let said = std::mem::take(&mut self.out);
         self.write(met)?;
-        let id = known.number().filter(|_| known.here);
-        if let Some(id) = id
+        let note = known.number().filter(|_| known.here && kind == Kind::Note);
+        if let Some(row) = known.here_as()
             && self.read(&known)?.map(|s| s.values) == before
         {
-            self.out.notes.remove(&id);
+            if let Some(id) = note {
+                self.out.notes.remove(&id);
+            }
+            self.out.meetings.remove(row);
             (self.out.projects, self.out.folders, self.out.devices) = (false, false, false);
         }
-        if let Some(id) = id.filter(|_| kind == Kind::Note)
+        if let Some(id) = note
             && let Some(local) = links::relink(self.t, id, &mut self.out.withdrawn)?
         {
             for (for_kind, for_uid) in &local.waits {
@@ -693,13 +903,18 @@ impl Work<'_> {
             }
             self.out.notes.insert(id);
         }
+        if let Some(row) = known.here_as().filter(|_| kind == Kind::Meeting)
+            && notepad::relink(self.t, &known, row)?
+        {
+            self.out.meetings.insert(row.to_string());
+        }
         self.out = said.then(std::mem::take(&mut self.out));
         Ok(())
     }
 
     /// What waits for the object named `uid` is to be written again, though it is not here.
     pub(super) fn look_again(&mut self, kind: Kind, uid: String) {
-        self.again.arrived.push((kind, uid));
+        self.again.arrived.push((kind.as_str(), uid));
     }
 
     /// What `wait` waited for is here: it is written again. One that cannot be waits still.
@@ -722,20 +937,8 @@ impl Work<'_> {
                 }
             }
             let Some((kind, uid)) = self.again.arrived.pop() else { return Ok(()) };
-            self.again.waits = waits::of(self.t, kind.as_str(), &uid)?;
+            self.again.waits = waits::of(self.t, kind, &uid)?;
         }
-    }
-}
-
-/// Since when the row of an object that was never told holds what it does. Another device speaks of it: it was
-/// there before, or it was made since the sync is on (the same file was imported on both, or this database is
-/// an older copy, taken before the object was told).
-fn untold_since(kind: Kind, mark: Option<Mark>) -> Since {
-    match mark {
-        Some(Mark { made: true, at, .. }) => Since::Written(at),
-        // The host, as its code gave it: it knows better what it is.
-        _ if kind == Kind::Device => Since::Always,
-        _ => Since::Before,
     }
 }
 

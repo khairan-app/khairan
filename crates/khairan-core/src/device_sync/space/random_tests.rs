@@ -521,8 +521,9 @@ impl Game {
             let mut too_much = Vec::new();
             for place in self.drive.there.keys().filter(|place| place.starts_with(&own)) {
                 for o in self.record_at(place).objects.iter().filter(|o| hidden.contains(&format!("{} {}", o.k.as_str(), o.u))) {
-                    let said = o.f.keys().filter(|path| !["secret", "trashed"].contains(&path.as_str()));
-                    too_much.extend(said.map(|path| format!("{place}: {} {}: {path}", o.k.as_str(), o.u)));
+                    // What went with the lock is said to be there no more.
+                    let said = o.f.iter().filter(|(path, f)| !["secret", "trashed"].contains(&path.as_str()) && !f.v.is_null());
+                    too_much.extend(said.map(|(path, _)| format!("{place}: {} {}: {path}", o.k.as_str(), o.u)));
                 }
             }
             if !too_much.is_empty() {

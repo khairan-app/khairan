@@ -1,0 +1,194 @@
+#![cfg(test)]
+//! What the tests of the finished meetings share.
+
+use super::testing::*;
+use super::{ids, objects};
+use crate::db::shares::local_text;
+use crate::db::{Db, NewChapter, NewNote, NewSegment, NewSummary};
+use crate::device_sync::state::Kind;
+use crate::model::{Meeting, NewAction};
+use std::time::Duration;
+
+/// When the meetings of the tests start and end.
+pub(super) const START: &str = "2026-12-01T09:30:00+01:00";
+pub(super) const END: &str = "2026-12-01T10:30:00+01:00";
+
+/// A finished meeting called `title`, where `said` was said, a sentence every ten seconds.
+pub(super) fn meeting(db: &Db, title: &str, said: &[&str]) -> String {
+    let start = khairan_protocol::parse_rfc3339(START).unwrap();
+    let id = db.new_meeting_id(&start, Some(title)).unwrap();
+    ignore(
+        db.insert_meeting(&Meeting {
+            id: id.clone(),
+            title: Some(title.into()),
+            title_source: Some("user".into()),
+            started_at: START.into(),
+            ended_at: Some(END.into()),
+            status: "done".into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: Some("teams".into()),
+            project_id: None,
+        })
+        .unwrap(),
+    );
+    for text in said {
+        say(db, &id, text);
+    }
+    id
+}
+
+/// One more sentence of the meeting `id`: its row.
+pub(super) fn say(db: &Db, id: &str, text: &str) -> i64 {
+    let spoken = i32::try_from(db.any_segments(id).unwrap().len()).unwrap();
+    let at = f64::from(spoken) * 10.0;
+    let sentence = NewSegment {
+        meeting_id: id.into(),
+        ts: format!("2026-12-01T09:{:02}:{:02}+01:00", 30 + spoken / 6, spoken % 6 * 10),
+        t0: Some(at),
+        t1: Some(at + 4.5),
+        channel: "them".into(),
+        speaker: "Eux-1".into(),
+        text: text.into(),
+        private: false,
+        is_echo: false,
+    };
+    db.insert_segment(&sentence).unwrap().id
+}
+
+/// The row of the sentence number `seq` that is to be seen.
+pub(super) fn sentence(db: &Db, id: &str, seq: i64) -> i64 {
+    db.segments(id, false, false).unwrap().iter().find(|s| s.seq == seq).unwrap_or_else(|| panic!("no sentence {seq}")).id
+}
+
+/// The user corrects the sentence number `seq`.
+pub(super) fn correct(db: &Db, id: &str, seq: i64, text: &str) {
+    ignore(db.edit_segment_text(sentence(db, id, seq), Some(text)).unwrap().unwrap());
+}
+
+/// The sentence number `seq` becomes an aside.
+pub(super) fn hide(db: &Db, id: &str, seq: i64) {
+    run(db, "UPDATE segments SET private=1 WHERE id=?1", &[&sentence(db, id, seq)]);
+}
+
+/// The sentences to be seen, as the user reads them: their number and their text.
+pub(super) fn transcript(db: &Db, id: &str) -> Vec<String> {
+    db.segments(id, false, false).unwrap().iter().map(|s| format!("{} {}", s.seq, s.text)).collect()
+}
+
+/// A line of the notepad, typed a minute after the start.
+pub(super) fn line(db: &Db, id: &str, text: &str) -> i64 {
+    line_at(db, id, text, "2026-12-01T08:31:00Z")
+}
+
+/// A line of the notepad, typed at `at`: the computer writes it in its own zone, and orders the lines by it.
+pub(super) fn line_at(db: &Db, id: &str, text: &str, at: &str) -> i64 {
+    let ts = local_text(at);
+    let line = NewNote { meeting_id: id, text, source: "user", kind: "text", at_s: Some(60.25), private: false, ts: Some(&ts) };
+    db.insert_note(&line).unwrap().id
+}
+
+/// The lines of the notepad, in their order.
+pub(super) fn lines(db: &Db, id: &str) -> Vec<String> {
+    db.notes(id).unwrap().into_iter().map(|n| n.text).collect()
+}
+
+/// The summary job writes the summary of the meeting `id`, with these decisions and actions (`owner:
+/// text`), each from the first sentence.
+pub(super) fn summarize(db: &Db, id: &str, markdown: &str, decisions: &[&str], actions: &[&str]) {
+    let decisions: Vec<String> = decisions.iter().map(|d| (*d).to_string()).collect();
+    let actions: Vec<NewAction> = actions
+        .iter()
+        .map(|a| {
+            let (owner, text) = a.split_once(": ").unwrap();
+            NewAction { owner: Some(owner.into()), text: text.into(), due: None }
+        })
+        .collect();
+    let first: Vec<i64> = db.segments(id, false, false).unwrap().first().map(|s| s.id).into_iter().collect();
+    let chapters: Vec<NewChapter> = first.iter().map(|&segment_id| NewChapter { segment_id, title: "Ouverture".into() }).collect();
+    db.save_summary(&NewSummary {
+        meeting_id: id,
+        scope: &Default::default(),
+        markdown,
+        provider: Some("claude"),
+        model: None,
+        decisions: &decisions,
+        actions: &actions,
+        continued: &[],
+        replaced: &[],
+        chapters: &chapters,
+        suggestions: &[],
+        decision_sources: &vec![first.clone(); decisions.len()],
+        action_sources: &vec![first.clone(); actions.len()],
+    })
+    .unwrap();
+}
+
+/// The actions of the meeting `id` as the user reads them, those done marked with a star.
+pub(super) fn actions(db: &Db, id: &str) -> Vec<String> {
+    let shown = |a: &crate::model::Action| {
+        format!("{}{}: {}", if a.status == "done" { "*" } else { "" }, a.owner.as_deref().unwrap_or_default(), a.text)
+    };
+    db.actions(id).unwrap().iter().map(shown).collect()
+}
+
+/// The row of the action or of the decision of the meeting `id` whose text is `text`.
+pub(super) fn action(db: &Db, id: &str, text: &str) -> i64 {
+    db.actions(id).unwrap().iter().find(|a| a.text == text).unwrap_or_else(|| panic!("no action « {text} »")).id
+}
+
+pub(super) fn decision(db: &Db, id: &str, text: &str) -> i64 {
+    db.decisions(id).unwrap().iter().find(|d| d.text == text).unwrap_or_else(|| panic!("no decision « {text} »")).id
+}
+
+pub(super) fn decisions(db: &Db, id: &str) -> Vec<String> {
+    db.decisions(id).unwrap().into_iter().map(|d| d.text).collect()
+}
+
+/// The paths where the object `id` has a value to tell, those that start with `prefix`.
+pub(super) fn paths(db: &Db, id: &str, prefix: &str) -> Vec<String> {
+    let known = db.with(|c| Ok(objects::by_local(c, Kind::Meeting, id).unwrap())).unwrap();
+    let told = known.map(|k| k.state.f).unwrap_or_default().into_iter().filter(|(_, f)| !f.x && !f.p && !f.h.is_none());
+    told.map(|(path, _)| path).filter(|path| path.starts_with(prefix)).collect()
+}
+
+/// What is given on another device from now on is later.
+pub(super) fn later() {
+    std::thread::sleep(Duration::from_millis(2));
+}
+
+/// What a user does to a meeting.
+pub(super) type Act<'a> = &'a dyn Fn(&Db, &str);
+
+/// What two users do to one meeting, each on a device that does not know of what the other does; the
+/// first one's is the earlier, unless it is `reversed`.
+pub(super) fn apart(mut acts: [(&Device, &str, Act<'_>); 2], reversed: bool) {
+    if reversed {
+        acts.reverse();
+    }
+    for (d, id, act) in acts {
+        act(d, id);
+        capture(d);
+        later();
+    }
+}
+
+impl Device {
+    /// The name of the meeting `id` on every device.
+    pub(super) fn name(&self, id: &str) -> String {
+        self.with(|c| ids::uid_of(c, Kind::Meeting, id)).unwrap().unwrap()
+    }
+
+    /// The meeting that is `id` on `other`, `None` when it is not here.
+    pub(super) fn try_meeting_of(&self, other: &Device, id: &str) -> Option<String> {
+        let uid = other.name(id);
+        self.with(|c| ids::local_of(c, Kind::Meeting, &uid)).unwrap()
+    }
+
+    /// The meeting that is `id` on `other`.
+    pub(super) fn meeting_of(&self, other: &Device, id: &str) -> String {
+        self.try_meeting_of(other, id).unwrap_or_else(|| panic!("{id} did not come"))
+    }
+}

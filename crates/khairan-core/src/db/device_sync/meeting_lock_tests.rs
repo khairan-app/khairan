@@ -1,0 +1,855 @@
+//! What takes a meeting away, from one device to the others: its lock, the trash, its deletion, and what its
+//! project had drawn from it. Made-up data only.
+
+use super::capture::Captured;
+use super::deletions::Held;
+use super::meeting_testing::*;
+use super::testing::*;
+use crate::db::{Db, ExtractFilter, FromTrash, Withdrawn};
+use crate::device_sync::state::Kind;
+use crate::model::{CheckStatus, JobKind, ReplacedDecision};
+use serde_json::json;
+use std::time::Duration;
+
+fn is_confidential(db: &Db, id: &str) -> bool {
+    db.get_meeting(id).unwrap().unwrap().confidential
+}
+
+/// Two meetings of a project, each with an action whose check says « En cours », and the status the project
+/// drew from them. The second one replaced the decision of the first.
+fn checked_project(db: &Db) -> (i64, [String; 2]) {
+    let p = project(db, "Cygne", "");
+    let meetings = ["Point", "Suite"].map(|title| {
+        let id = meeting(db, title, &["Bonjour.", "Hublot est prêt."]);
+        ignore(db.attach_meeting(&id, Some(p)).unwrap());
+        summarize(db, &id, "# Résumé", &["Livrer"], &["Camille: Relire"]);
+        id
+    });
+    let replaced = ReplacedDecision { id: decision(db, &meetings[0], "Livrer"), by: "Livrer mardi".into() };
+    db.set_replaced_decisions(&meetings[1], &[replaced]).unwrap();
+    derive(db, p, &meetings);
+    (p, meetings)
+}
+
+/// The agent checks the actions of the meetings and writes the status of their project `p`.
+fn derive(db: &Db, p: i64, meetings: &[String]) {
+    derive_as(db, p, meetings, "En cours", "Tout avance");
+}
+
+fn derive_as(db: &Db, p: i64, meetings: &[String], check: &str, status: &str) {
+    for id in meetings {
+        ignore(db.set_action_check(action(db, id, "Relire"), Some((CheckStatus::InProgress, check, None))).unwrap());
+    }
+    db.save_project_status(p, status, None).unwrap();
+}
+
+/// What the project `p` drew from its meetings: its status, and what the checks say.
+fn drawn(db: &Db, p: i64) -> Vec<String> {
+    let mut all = column(db, &format!("SELECT markdown FROM project_status WHERE project_id={p} AND markdown <> ''"));
+    all.extend(column(db, "SELECT check_evidence FROM actions WHERE check_evidence IS NOT NULL"));
+    all
+}
+
+#[test]
+fn a_lock_that_took_away_what_a_project_drew_comes_off_from_any_device() {
+    for (locks, unlocks) in [(0, 1), (1, 0), (0, 0), (1, 1)] {
+        let (a, b) = pair();
+        let (p, meetings) = checked_project(&a);
+        sync(&a, &b);
+        let there = meetings.each_ref().map(|id| b.meeting_of(&a, id));
+        let on = [(&a, p, &meetings), (&b, b.same(&a, Kind::Project, p), &there)];
+        assert_eq!(drawn(&b, on[1].1), ["Tout avance", "En cours", "En cours"]);
+
+        // A meeting alone.
+        let (d, _, ids) = on[locks];
+        d.set_confidential(&ids[0], true).unwrap();
+        sync(&a, &b);
+        for (d, p, ids) in on {
+            assert!(is_confidential(d, &ids[0]) && !is_confidential(d, &ids[1]));
+            assert_eq!(drawn(d, p), Vec::<String>::new());
+        }
+        let (d, _, ids) = on[unlocks];
+        d.set_confidential(&ids[0], false).unwrap();
+        sync(&a, &b);
+        for (d, _, ids) in on {
+            assert!(!is_confidential(d, &ids[0]), "locked by {locks}, unlocked by {unlocks}");
+        }
+        assert_eq!(a.all(), b.all());
+
+        // The whole project.
+        let (d, p, ids) = on[locks];
+        derive(d, p, ids);
+        sync(&a, &b);
+        later();
+        lock_project(d, p, true);
+        sync(&a, &b);
+        for (d, p, ids) in on {
+            assert!(d.get_project(p).unwrap().unwrap().confidential && ids.iter().all(|id| is_confidential(d, id)));
+            assert_eq!(drawn(d, p), Vec::<String>::new());
+        }
+        let (d, p, ids) = on[unlocks];
+        lock_project(d, p, false);
+        ids.iter().for_each(|id| d.set_confidential(id, false).unwrap());
+        sync(&a, &b);
+        for (d, p, ids) in on {
+            let project = d.get_project(p).unwrap().unwrap().confidential;
+            assert!(!project && ids.iter().all(|id| !is_confidential(d, id)), "locked by {locks}, unlocked by {unlocks}");
+        }
+        assert_eq!(a.all(), b.all());
+        assert_eq!(a.shown(), b.shown());
+    }
+}
+
+/// The passages kept of the meeting `id`.
+fn extracts(db: &Db, id: &str) -> usize {
+    db.extracts(&ExtractFilter { meeting_id: Some(id), ..Default::default() }).unwrap().len()
+}
+
+/// What the transactions of `d` withdrew since the last time.
+fn withdrawn(d: &Device) -> Vec<Withdrawn> {
+    d.told().into_iter().flat_map(|done| done.withdrawn).collect()
+}
+
+#[test]
+fn a_lock_received_takes_away_all_a_lock_of_the_user_does() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+    summarize(&a, &id, "# Point", &["Livrer"], &["Camille: Relire"]);
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 1)], None).unwrap());
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    let cites = note(&b, "Cite", &format!("Voir [Point](steno:meeting/{there})"));
+    assert_eq!((extracts(&b, &there), b.chapters(&there).unwrap().len(), is_secret(&b, cites)), (1, 1, false));
+    ignore(b.keep_meeting_audio(&there).unwrap());
+    ignore(b.enqueue_job(JobKind::Correlate, Some(&there), &json!({})).unwrap());
+    b.told();
+
+    a.set_confidential(&id, true).unwrap();
+    sync(&a, &b);
+    assert!(is_confidential(&b, &there) && is_secret(&b, cites));
+    assert_eq!((extracts(&b, &there), b.chapters(&there).unwrap().len()), (0, 0));
+    assert_eq!((count(&b, "meeting_audio"), column(&b, "SELECT status FROM jobs")), (0, vec!["cancelled".into()]));
+    // For the core to stop what runs, and to delete the audio it kept.
+    let all = withdrawn(&b);
+    assert!(all.iter().any(|w| w.confidential == [there.clone()] && w.memos == [cites] && w.notes_rev_raised), "{all:?}");
+    assert_eq!(a.all(), b.all());
+
+    // Public again, it has what it had, but for what the lock deleted.
+    b.set_confidential(&there, false).unwrap();
+    sync(&a, &b);
+    assert!(!is_confidential(&a, &id));
+    assert_eq!((transcript(&a, &id).len(), actions(&a, &id).len(), extracts(&a, &id)), (2, 1, 0));
+    assert_eq!(a.shown(), b.shown());
+}
+
+#[test]
+fn a_confidential_meeting_never_told_is_not_told_once_there_is_a_group() {
+    let (a, b) = pair();
+    let secret = meeting(&a, "Paie", &["Un montant."]);
+    a.set_confidential(&secret, true).unwrap();
+    summarize_locally(&a, &secret);
+    sync(&a, &b);
+    assert_eq!(count(&b, "meetings"), 0);
+    assert!(a.all().keys().all(|path| !path.starts_with("meeting ")));
+    a.set_confidential(&secret, false).unwrap();
+    sync(&a, &b);
+    assert_eq!(transcript(&b, &b.meeting_of(&a, &secret)), ["1 Un montant."]);
+}
+
+/// The AI of the computer writes the summary of a confidential meeting.
+fn summarize_locally(db: &Db, id: &str) {
+    ignore(db.save_report(id, "# Écrit ici", Some("local"), None, false).unwrap());
+}
+
+#[test]
+fn what_was_said_or_typed_under_a_lock_is_made_public_by_its_author_only() {
+    type Act = fn(&Db, &str);
+    let acts: [(&str, Act); 9] = [
+        ("a line", |d, id| ignore(line(d, id, "Tapé sous le verrou"))),
+        ("a line that cites the meeting", |d, id| ignore(line(d, id, &format!("Tapé sous le verrou, voir [ici](steno:meeting/{id})")))),
+        ("a line that cites it now", |d, id| {
+            d.update_note(d.notes(id).unwrap()[0].id, &format!("Tapé sous le verrou, voir [ici](steno:meeting/{id})")).unwrap();
+        }),
+        ("a line changed", |d, id| d.update_note(d.notes(id).unwrap()[0].id, "Tapé sous le verrou").unwrap()),
+        ("a correction", |d, id| correct(d, id, 1, "Tapé sous le verrou")),
+        ("a context", |d, id| d.set_meeting_context(id, "Tapé sous le verrou", None).unwrap()),
+        ("an action", |d, id| ignore(d.add_action(id, None, "Tapé sous le verrou", None).unwrap())),
+        ("a sentence", |d, id| ignore(say(d, id, "Tapé sous le verrou"))),
+        ("a title", |d, id| d.rename_meeting(id, "Tapé sous le verrou").unwrap()),
+    ];
+    for (what, act) in acts {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour."]);
+        line(&a, &id, "Une ligne");
+        sync(&a, &b);
+        let there = b.meeting_of(&a, &id);
+        a.set_confidential(&id, true).unwrap();
+        sync(&a, &b);
+        act(&b, &there);
+        sync(&a, &b);
+        a.set_confidential(&id, false).unwrap();
+        sync(&a, &b);
+        let says = |d: &Device| serde_json::to_string(&d.all()).unwrap().contains("Tapé sous le verrou");
+        assert!(!is_confidential(&a, &id) && is_confidential(&b, &there), "{what}");
+        assert!(!says(&a) && !says(&b), "{what}");
+        // What the other writes still comes.
+        line(&a, &id, "Une autre ligne");
+        sync(&a, &b);
+        assert!(lines(&b, &there).contains(&"Une autre ligne".to_string()) && !says(&b), "{what}");
+        b.set_confidential(&there, false).unwrap();
+        sync(&a, &b);
+        assert!(!is_confidential(&b, &there) && says(&a), "{what}");
+        assert_eq!(a.all(), b.all(), "{what}");
+        assert_eq!(a.shown(), b.shown(), "{what}");
+    }
+}
+
+#[test]
+fn what_was_typed_under_a_lock_stays_confidential_when_something_else_replaces_it() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    line(&a, &id, "Une ligne");
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    a.set_confidential(&id, true).unwrap();
+    sync(&a, &b);
+    // On the second computer, under the lock; then on the first, once it is public again.
+    let act = |d: &Db, id: &str, text: &str| {
+        d.update_note(d.notes(id).unwrap()[0].id, text).unwrap();
+        d.set_meeting_context(id, text, None).unwrap();
+        say(d, id, text);
+    };
+    act(&b, &there, "Caché ici");
+    // Not at the same moment as the other one: it would be the same sentence, understood otherwise.
+    run(&b, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE text='Caché ici'", &[]);
+    capture(&b);
+    later();
+    a.set_confidential(&id, false).unwrap();
+    act(&a, &id, "Écrit après");
+    sync(&a, &b);
+    sync(&a, &b);
+    assert!(is_confidential(&b, &there) && !is_confidential(&a, &id));
+    assert_eq!((lines(&a, &id), transcript(&a, &id)), (vec!["Écrit après".into()], vec!["1 Bonjour.".into(), "2 Écrit après".into()]));
+    assert!(!serde_json::to_string(&b.all()).unwrap().contains("Caché ici"));
+    let mut both = lines(&b, &there);
+    both.sort();
+    assert_eq!(both, ["Caché ici", "Écrit après"]);
+    assert_eq!(column(&b, "SELECT text FROM context_files"), ["Caché ici"]);
+    assert_eq!(transcript(&b, &there).len(), 3);
+    // Its user makes it public: the other has it all.
+    b.set_confidential(&there, false).unwrap();
+    sync(&a, &b);
+    let mut both = lines(&a, &id);
+    both.sort();
+    assert_eq!(both, ["Caché ici", "Écrit après"]);
+    assert_eq!((transcript(&a, &id).len(), column(&a, "SELECT text FROM context_files")), (3, vec!["Caché ici".into()]));
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn a_line_held_back_by_what_it_cites_is_neither_lost_nor_a_reason_to_stay_locked() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    line(&a, &id, "Une ligne");
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    // Typed in a public meeting: what they cite is confidential.
+    let pay = note(&b, "Paie", "Un montant");
+    lock(&b, pay, true);
+    b.update_note(b.notes(&there).unwrap()[0].id, &format!("Une ligne, selon [Paie](steno:note/{pay})")).unwrap();
+    // Two lines of the same second.
+    line_at(&b, &there, &format!("Voir [Paie](steno:note/{pay})"), "2026-12-01T08:40:00Z");
+    line_at(&a, &id, "Écrite ailleurs", "2026-12-01T08:40:00Z");
+    let held_back = |a: &Device, b: &Device| {
+        assert_eq!(lines(a, &id), ["Une ligne", "Écrite ailleurs"]);
+        let of_b =
+            [format!("Une ligne, selon [Paie](steno:note/{pay})"), format!("Voir [Paie](steno:note/{pay})"), "Écrite ailleurs".into()];
+        assert_eq!(lines(b, &there), of_b);
+    };
+    sync(&a, &b);
+    held_back(&a, &b);
+    for on in [true, false] {
+        a.set_confidential(&id, on).unwrap();
+        sync(&a, &b);
+        assert_eq!(is_confidential(&b, &there), on);
+        held_back(&a, &b);
+    }
+    // Told once they may leave, when the meeting changes next.
+    lock(&b, pay, false);
+    ignore(b.set_meeting_tags(&there, &["Relu".into()]).unwrap());
+    sync(&a, &b);
+    assert_eq!(lines(&a, &id).len(), 3);
+    assert_eq!(a.all(), b.all());
+    assert_eq!(a.shown(), b.shown());
+}
+
+#[test]
+fn a_meeting_moved_to_a_confidential_project_is_confidential_everywhere() {
+    let (a, b) = pair();
+    let (open, secret) = (project(&a, "Cygne", ""), project(&a, "Hublot", ""));
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    ignore(a.attach_meeting(&id, Some(open)).unwrap());
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    lock_project(&a, secret, true);
+    sync(&a, &b);
+    ignore(a.attach_meeting(&id, Some(secret)).unwrap());
+    sync(&a, &b);
+    // Where it went is only told once it is public again, as all that is done under a lock.
+    let project_of = |d: &Db, id: &str| d.get_meeting(id).unwrap().unwrap().project_id.map(|p| d.get_project(p).unwrap().unwrap().name);
+    assert_eq!((project_of(&b, &there).as_deref(), is_confidential(&b, &there)), (Some("Cygne"), true));
+    assert_eq!(project_of(&a, &id).as_deref(), Some("Hublot"));
+    // The lock of a project comes to the meetings the other device put in it meanwhile.
+    let other = meeting(&b, "Suite", &["Bonsoir."]);
+    let open_there = b.same(&a, Kind::Project, open);
+    ignore(b.attach_meeting(&other, Some(open_there)).unwrap());
+    lock_project(&a, open, true);
+    sync(&a, &b);
+    assert!(is_confidential(&b, &other));
+    assert!(a.try_meeting_of(&b, &other).is_none_or(|id| is_confidential(&a, &id)));
+}
+
+#[test]
+fn a_meeting_thrown_away_is_so_everywhere_and_comes_back_everywhere() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    summarize(&a, &id, "# Point", &[], &["Camille: Relire"]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    b.told();
+    ignore(a.trash_meeting(&id).unwrap());
+    sync(&a, &b);
+    assert!(b.get_meeting(&there).unwrap().is_none());
+    assert_eq!(count(&b, "meetings"), 1);
+    assert!(withdrawn(&b).iter().any(|w| w.trashed == [there.clone()]));
+    assert_eq!(a.shown(), b.shown());
+    // In the trash, it goes on being the same everywhere.
+    ignore(a.restore_meetings(std::slice::from_ref(&id)).unwrap());
+    a.set_action_status(action(&a, &id, "Relire"), "done").unwrap();
+    ignore(a.trash_meeting(&id).unwrap());
+    sync(&a, &b);
+    assert_eq!(column(&b, "SELECT status FROM actions"), ["done"]);
+    ignore(b.restore_meetings(std::slice::from_ref(&there)).unwrap());
+    sync(&a, &b);
+    assert_eq!((actions(&a, &id), transcript(&a, &id).len()), (vec!["*Camille: Relire".to_string()], 1));
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn a_meeting_written_to_while_it_was_thrown_away_elsewhere_comes_back() {
+    type Act = fn(&Db, &str);
+    let acts: [(&str, bool, Act); 10] = [
+        ("a line", true, |d, id| ignore(line(d, id, "Une ligne"))),
+        ("a correction", true, |d, id| correct(d, id, 1, "Bonsoir.")),
+        ("a context", true, |d, id| d.set_meeting_context(id, "Le site du port", None).unwrap()),
+        ("an action", true, |d, id| ignore(d.add_action(id, None, "Commander", None).unwrap())),
+        ("a decision", true, |d, id| ignore(d.update_decision(decision(d, id, "Livrer"), "Livrer mardi").unwrap())),
+        ("a summary", true, |d, id| summarize(d, id, "# Encore", &["Livrer"], &["Camille: Relire"])),
+        // Nothing the user would look for in the trash.
+        ("a tag", false, |d, id| ignore(d.set_meeting_tags(id, &["Relu".into()]).unwrap())),
+        ("a title", false, |d, id| d.rename_meeting(id, "Autre").unwrap()),
+        ("a tick", false, |d, id| d.set_action_status(action(d, id, "Relire"), "done").unwrap()),
+        ("a check", false, |d, id| {
+            ignore(d.set_action_check(action(d, id, "Relire"), Some((CheckStatus::Done, "Relu", None))).unwrap());
+        }),
+    ];
+    for (what, comes_back, act) in acts {
+        for thrown_first in [true, false] {
+            let (a, b) = pair();
+            let id = meeting(&a, "Point", &["Bonjour."]);
+            summarize(&a, &id, "# Point", &["Livrer"], &["Camille: Relire"]);
+            sync(&a, &b);
+            let there = b.meeting_of(&a, &id);
+            let throw = || {
+                ignore(a.trash_meeting(&id).unwrap());
+                capture(&a);
+            };
+            if thrown_first {
+                throw();
+                later();
+            }
+            act(&b, &there);
+            capture(&b);
+            later();
+            if !thrown_first {
+                throw();
+            }
+            sync(&a, &b);
+            sync(&a, &b);
+            let seen = [a.get_meeting(&id).unwrap().is_some(), b.get_meeting(&there).unwrap().is_some()];
+            assert_eq!(seen, [comes_back; 2], "{what}, thrown away first: {thrown_first}");
+            assert_eq!(a.all(), b.all(), "{what}");
+        }
+    }
+}
+
+/// The user deletes the meeting `id` for good.
+fn erase_meeting(db: &Db, id: &str) {
+    ignore(db.trash_meeting(id).unwrap());
+    ignore(db.delete_trashed_meetings(FromTrash::One(id)).unwrap());
+}
+
+#[test]
+fn a_meeting_deleted_for_good_goes_everywhere() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    run(&b, "UPDATE meetings SET agent_provider='claude', agent_session_id='session-1' WHERE id=?1", &[&there]);
+    sync(&a, &b);
+    b.told();
+    erase_meeting(&a, &id);
+    sync(&a, &b);
+    assert_eq!((count(&a, "meetings"), count(&b, "meetings"), count(&b, "segments")), (0, 0, 0));
+    // For the core to forget the session of its agent, and the rest of the runs.
+    let told = b.told();
+    let gone: Vec<_> = told.iter().flat_map(|done| &done.meetings_gone).collect();
+    assert_eq!(gone.iter().map(|run| (run.id.as_str(), run.session_id.as_deref())).collect::<Vec<_>>(), [(&*there, Some("session-1"))]);
+    assert!(told.iter().any(|done| done.withdrawn.iter().any(|w| w.deleted == [there.clone()])));
+    assert!(!told.iter().any(|done| done.meetings.contains(&there)));
+    // Another meeting may have the same id: it is another meeting.
+    let again = meeting(&a, "Point", &["Bonsoir."]);
+    assert_eq!(again, id);
+    sync(&a, &b);
+    assert_eq!(transcript(&b, &b.meeting_of(&a, &again)), ["1 Bonsoir."]);
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn a_meeting_deleted_elsewhere_stays_in_the_trash_with_the_lines_that_never_left() {
+    type Hold = fn(&Db, &str);
+    let holds: [(&str, Hold); 2] = [
+        ("a private line", |d, id| run(d, "UPDATE notes SET private=1 WHERE id=?1", &[&line(d, id, "Pour moi")])),
+        ("a line that cites something confidential", |d, id| {
+            let pay = note(d, "Paie", "Un montant");
+            lock(d, pay, true);
+            line(d, id, &format!("Pour moi, voir [Paie](steno:note/{pay})"));
+        }),
+    ];
+    for (what, hold) in holds {
+        for in_the_trash in [false, true] {
+            let (a, b) = pair();
+            let id = meeting(&a, "Point", &["Bonjour."]);
+            line(&a, &id, "Une ligne");
+            sync(&a, &b);
+            let there = b.meeting_of(&a, &id);
+            hold(&b, &there);
+            sync(&a, &b);
+            if in_the_trash {
+                ignore(a.trash_meeting(&id).unwrap());
+                sync(&a, &b);
+            }
+            b.told();
+            ignore(a.delete_meeting(&id).unwrap());
+            sync(&a, &b);
+            sync(&a, &b);
+            assert_eq!((count(&a, "meetings"), count(&b, "live_meetings"), count(&b, "notes")), (0, 0, 2), "{what}");
+            let told = b.told();
+            assert_eq!(told.iter().map(|done| done.meetings_gone.len()).sum::<usize>(), 0, "{what}");
+            assert!(told.iter().any(|done| done.meetings.contains(&there)), "{what}");
+            // Its user takes it out of the trash: a meeting like another.
+            ignore(b.restore_meetings(std::slice::from_ref(&there)).unwrap());
+            sync(&a, &b);
+            let back = a.meeting_of(&b, &there);
+            assert_eq!((lines(&a, &back), transcript(&a, &back)), (vec!["Une ligne".into()], vec!["1 Bonjour.".into()]), "{what}");
+            assert_eq!(a.all(), b.all(), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_meeting_written_to_elsewhere_survives_its_deletion() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    summarize(&a, &id, "# Point", &["Livrer"], &["Camille: Relire"]);
+    let extract = a.create_extract(&id, &[sentence(&a, &id, 1)], None).unwrap();
+    let names = |act: i64, dec: i64| {
+        format!("[1](steno:meeting/{id}) [2](steno:action/{id}/{act}) [3](steno:decision/{id}/{dec}) [4](steno:extract/{extract})")
+    };
+    let named = names(action(&a, &id, "Relire"), decision(&a, &id, "Livrer"));
+    let n = note(&a, "Suivi", &named);
+    // Another one has the next numbers.
+    let other = meeting(&a, "Suite", &["Bonsoir."]);
+    summarize(&a, &other, "# Suite", &["Attendre"], &["Camille: Ranger"]);
+    ignore(a.create_extract(&other, &[sentence(&a, &other, 1)], None).unwrap());
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    line(&b, &there, "Une ligne");
+    b.rename_meeting(&there, "Point du port").unwrap();
+    capture(&b);
+    later();
+    erase_meeting(&a, &id);
+    b.read(&a);
+    a.read(&b);
+    sync(&a, &b);
+    sync(&a, &b);
+    let back = a.meeting_of(&b, &there);
+    for (d, id) in [(&a, &back), (&b, &there)] {
+        assert_eq!(
+            (lines(d, id), transcript(d, id), actions(d, id)),
+            (vec!["Une ligne".to_string()], vec!["1 Bonjour.".to_string()], vec!["Camille: Relire".to_string()])
+        );
+    }
+    // What named it, and what is in it, still does.
+    assert_eq!((back.as_str(), text_of(&a, n).1), (id.as_str(), named.clone()));
+    assert_eq!(names(action(&a, &id, "Relire"), decision(&a, &id, "Livrer")), named);
+    assert_eq!(a.extracts(&ExtractFilter { meeting_id: Some(&id), ..Default::default() }).unwrap()[0].id, extract);
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn a_lot_of_meetings_deleted_waits_for_the_users_answer() {
+    for delete in [true, false] {
+        let (a, b) = pair();
+        let mut all: Vec<String> = (0..25).map(|n| meeting(&a, &format!("Point {n}"), &["Bonjour."])).collect();
+        sync(&a, &b);
+        // A few go without a word.
+        erase_meeting(&a, &all.pop().unwrap());
+        sync(&a, &b);
+        assert_eq!((count(&b, "meetings"), b.sync_held().unwrap()), (24, None));
+        for id in &all[..21] {
+            erase_meeting(&a, id);
+        }
+        sync(&a, &b);
+        assert_eq!((count(&b, "meetings"), b.sync_held().unwrap()), (24, Some(Held { meetings: 21, ..Held::default() })));
+        b.sync_answer(delete, "fr", &mut |_| {}).unwrap();
+        sync(&a, &b);
+        let left = if delete { 3 } else { 24 };
+        assert_eq!((count(&a, "meetings"), count(&b, "meetings"), b.sync_held().unwrap()), (left, left, None));
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// Two devices that have a project whose two meetings are checked: its number and its meetings on each.
+fn checked_on_both() -> (Device, Device, [(i64, [String; 2]); 2]) {
+    let (a, b) = pair();
+    let (p, meetings) = checked_project(&a);
+    sync(&a, &b);
+    let there = (b.same(&a, Kind::Project, p), meetings.each_ref().map(|id| b.meeting_of(&a, id)));
+    (a, b, [(p, meetings), there])
+}
+
+#[test]
+fn what_a_project_drew_since_a_meeting_was_withdrawn_stays() {
+    type Withdraw = fn(&Db, &str);
+    let ways: [(&str, Withdraw); 4] = [
+        ("a lock", |d, id| d.set_confidential(id, true).unwrap()),
+        ("the trash", |d, id| ignore(d.trash_meeting(id).unwrap())),
+        ("a deletion", erase_meeting),
+        ("a move", |d, id| ignore(d.attach_meeting(id, None).unwrap())),
+    ];
+    for (what, withdraw) in ways {
+        // Days later, the second computer hears of it all at once.
+        let (a, b, [(p, meetings), (p_there, _)]) = checked_on_both();
+        withdraw(&a, &meetings[0]);
+        capture(&a);
+        assert_eq!(drawn(&a, p), Vec::<String>::new(), "{what}");
+        later();
+        derive_as(&a, p, &meetings[1..], "Presque", "Tout avance sans elle");
+        sync(&a, &b);
+        for (d, p) in [(&a, p), (&b, p_there)] {
+            assert_eq!(drawn(d, p), ["Tout avance sans elle", "Presque"], "{what}");
+        }
+        assert_eq!(a.all(), b.all(), "{what}");
+
+        // What it had drawn itself, not knowing, goes: it was drawn from that meeting too.
+        let (a, b, [(p, meetings), (p_there, there)]) = checked_on_both();
+        withdraw(&a, &meetings[0]);
+        capture(&a);
+        later();
+        derive_as(&b, p_there, &there[1..], "Presque", "Ce qui fut dit dans la première");
+        sync(&a, &b);
+        sync(&a, &b);
+        for (d, p) in [(&a, p), (&b, p_there)] {
+            assert_eq!(drawn(d, p), Vec::<String>::new(), "{what}");
+        }
+        assert_eq!(a.all(), b.all(), "{what}");
+    }
+}
+
+#[test]
+fn a_meeting_deleted_after_another_of_its_project_was_withdrawn_does_not_come_back() {
+    for withdrawn in [0, 1] {
+        let (a, b, [(_, meetings), _]) = checked_on_both();
+        a.set_confidential(&meetings[withdrawn], true).unwrap();
+        capture(&a);
+        later();
+        erase_meeting(&a, &meetings[1 - withdrawn]);
+        // Both are heard of at once: that what the project drew from the first goes is no change of the
+        // second, whoever deleted it knew.
+        sync(&a, &b);
+        sync(&a, &b);
+        assert_eq!((count(&a, "meetings"), count(&b, "meetings")), (1, 1));
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// The agent put what it read in a note in the summary of the meeting `id`. The note.
+fn quote_a_note(db: &Db, id: &str) -> i64 {
+    let read = note(db, "Paie", "Un montant");
+    let markdown = format!("# Point\n\nLe point.\n\n## {}\n\nVu dans une note.\n", crate::correlate::SECTION);
+    let scope = crate::core::RunScope { notes_rev: Some(0), ..Default::default() };
+    db.save_correlation(id, &scope, &markdown, ("claude", None), &[]).unwrap();
+    read
+}
+
+/// What takes something from the first meeting without a word of it: the project they are in, the meeting
+/// that replaced its decision, a note its summary quotes.
+type Withdraws = fn(&Db, i64, &[String; 2], i64);
+const WITHDRAWS: [(&str, Withdraws); 5] = [
+    ("the lock of its project", |d, p, _, _| lock_project(d, p, true)),
+    ("the lock of another meeting", |d, _, ids, _| d.set_confidential(&ids[1], true).unwrap()),
+    ("the deletion of another meeting", |d, _, ids, _| erase_meeting(d, &ids[1])),
+    ("the lock of a note", |d, _, _, read| lock(d, read, true)),
+    ("the deletion of a note", |d, _, _, read| erase(d, read)),
+];
+
+/// Two devices that have a project, its two meetings and a note the summary of the first one quotes.
+fn quoting_a_note() -> (Device, Device, i64, [String; 2], i64) {
+    let (a, b) = pair();
+    let (p, meetings) = checked_project(&a);
+    let read = quote_a_note(&a, &meetings[0]);
+    sync(&a, &b);
+    assert_eq!(a.shown(), b.shown());
+    (a, b, p, meetings, read)
+}
+
+/// What the group knows of the meetings.
+fn of_meetings(d: &Device) -> Vec<(String, serde_json::Value)> {
+    d.all().into_iter().filter(|(path, _)| path.starts_with("meeting ")).collect()
+}
+
+#[test]
+fn what_a_withdrawal_takes_from_another_meeting_does_not_bring_it_back() {
+    let deletes: [(&str, fn(&Db, &str)); 2] = [("deleted", erase_meeting), ("thrown away", |d, id| ignore(d.trash_meeting(id).unwrap()))];
+    let mut wrong = Vec::new();
+    for (what, withdraw) in WITHDRAWS {
+        for (how, delete) in deletes {
+            for heard_at_once in [true, false] {
+                let (a, b, p, meetings, read) = quoting_a_note();
+                let there = b.meeting_of(&a, &meetings[0]);
+                withdraw(&a, p, &meetings, read);
+                // The other computer may hear of it first, and be heard only afterwards.
+                if heard_at_once {
+                    capture(&a)
+                } else {
+                    b.read(&a)
+                }
+                later();
+                delete(&a, &meetings[0]);
+                b.read(&a);
+                a.read(&b);
+                let is_left = [(&a, &meetings[0]), (&b, &there)].map(|(d, id)| d.get_meeting(id).unwrap().is_some());
+                sync(&a, &b);
+                if is_left != [false, false] || of_meetings(&a) != of_meetings(&b) {
+                    wrong.push(format!("{what}, then {how}, at once: {heard_at_once}, {is_left:?}"));
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn what_a_withdrawal_takes_from_another_meeting_undoes_nothing_written_there_since() {
+    let mut wrong = Vec::new();
+    for (what, withdraw) in &WITHDRAWS[1..] {
+        for heard_at_once in [true, false] {
+            let (a, b, p, meetings, read) = quoting_a_note();
+            let there = b.meeting_of(&a, &meetings[0]);
+            withdraw(&a, p, &meetings, read);
+            if heard_at_once {
+                capture(&a)
+            } else {
+                b.read(&a)
+            }
+            later();
+            ignore(a.edit_report(&meetings[0], "# Relu").unwrap());
+            ignore(a.set_action_check(action(&a, &meetings[0], "Relire"), Some((CheckStatus::Done, "Relu", None))).unwrap());
+            b.read(&a);
+            a.read(&b);
+            let read = [(&a, &meetings[0]), (&b, &there)].map(|(d, id)| {
+                let checks = column(d, &format!("SELECT coalesce(check_evidence, '') FROM actions WHERE meeting_id='{id}'"));
+                [d.get_report(id).unwrap().unwrap().markdown, checks.concat()]
+            });
+            sync(&a, &b);
+            if read.iter().any(|read| *read != ["# Relu", "Relu"]) || of_meetings(&a) != of_meetings(&b) {
+                wrong.push(format!("{what}, at once: {heard_at_once}, {read:?}"));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// The user listens to the meeting `id` again.
+fn listen_again(db: &Db, id: &str) {
+    db.reopen_meeting(id).unwrap();
+    assert_eq!(db.get_meeting(id).unwrap().unwrap().status, "live");
+}
+
+fn stop(db: &Db, id: &str) {
+    db.end_meeting(id, "2026-12-01T10:45:00+01:00").unwrap();
+    db.set_meeting_status(id, "done").unwrap();
+}
+
+#[test]
+fn what_arrives_for_a_meeting_listened_to_waits_until_it_ends() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+    let other = meeting(&a, "Suite", &["Bonsoir."]);
+    sync(&a, &b);
+    let (there, other_there) = (b.meeting_of(&a, &id), b.meeting_of(&a, &other));
+    listen_again(&b, &there);
+    say(&b, &there, "On reprend.");
+    a.rename_meeting(&id, "Point du port").unwrap();
+    correct(&a, &id, 1, "Bonjour à tous.");
+    line(&a, &id, "Une ligne");
+    line(&a, &other, "Une ligne ailleurs");
+    let seq = b.seq();
+    b.told();
+    sync(&a, &b);
+    // Nothing of it is written, nor told; the others are.
+    assert_eq!(b.get_meeting(&there).unwrap().unwrap().title.as_deref(), Some("Point"));
+    assert_eq!(transcript(&b, &there), ["1 Bonjour.", "2 Hublot est prêt.", "3 On reprend."]);
+    assert_eq!((lines(&b, &there), lines(&b, &other_there)), (vec![], vec!["Une ligne ailleurs".to_string()]));
+    assert!(b.told().iter().all(|done| !done.meetings.contains(&there)));
+    assert_eq!(transcript(&a, &id).len(), 2);
+    // Each sentence marks it, and costs nothing until it ends: the reading leaves it where it is.
+    let seq = seq.max(b.seq());
+    for text in ["Un.", "Deux."] {
+        say(&b, &there, text);
+        assert_eq!(b.capture_changes(Duration::ZERO).unwrap(), Some(Captured::default()));
+        assert_eq!(dirty(&b), [format!("meeting {there}")]);
+    }
+    // It is asked for once.
+    sync(&a, &b);
+    sync(&a, &b);
+    assert_eq!(b.seq(), seq);
+
+    stop(&b, &there);
+    sync(&a, &b);
+    let read = ["1 Bonjour à tous.", "2 Hublot est prêt.", "3 On reprend.", "4 Un.", "5 Deux."];
+    for (d, id) in [(&a, &id), (&b, &there)] {
+        assert_eq!(transcript(d, id), read);
+        assert_eq!((d.get_meeting(id).unwrap().unwrap().title.as_deref(), lines(d, id)), (Some("Point du port"), vec!["Une ligne".into()]));
+    }
+    assert_eq!(a.all(), b.all());
+    assert_eq!(a.shown(), b.shown());
+    assert_eq!(b.with(|c| c.query_row("SELECT count(*) FROM sync_objects WHERE pending=1", [], |r| r.get::<_, i64>(0))).unwrap(), 0);
+}
+
+#[test]
+fn a_lock_does_not_wait_for_the_end_of_a_meeting() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    summarize(&a, &id, "# Point", &[], &["Camille: Relire"]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    listen_again(&b, &there);
+    say(&b, &there, "On reprend.");
+    ignore(b.enqueue_job(JobKind::Correlate, Some(&there), &json!({})).unwrap());
+    a.set_confidential(&id, true).unwrap();
+    b.told();
+    sync(&a, &b);
+    assert!(is_confidential(&b, &there));
+    assert_eq!(b.get_meeting(&there).unwrap().unwrap().status, "live", "it goes on being listened to");
+    assert_eq!(column(&b, "SELECT status FROM jobs"), ["cancelled"]);
+    assert!(withdrawn(&b).iter().any(|w| w.confidential == [there.clone()]));
+    // Heard again, it does nothing more.
+    sync(&a, &b);
+    assert!(withdrawn(&b).is_empty());
+    say(&b, &there, "Entre nous.");
+    stop(&b, &there);
+    sync(&a, &b);
+    assert_eq!((transcript(&a, &id).len(), transcript(&b, &there).len()), (1, 3));
+    // Said under the lock: public only where it was said.
+    a.set_confidential(&id, false).unwrap();
+    sync(&a, &b);
+    assert!(is_confidential(&b, &there) && transcript(&a, &id).len() == 1);
+    b.set_confidential(&there, false).unwrap();
+    sync(&a, &b);
+    assert_eq!(transcript(&a, &id).len(), 3);
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn two_things_that_wait_for_the_end_of_a_meeting_are_put_together() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    line(&a, &id, "Une ligne");
+    sync(&a, &b);
+    let c = Device::joining(3);
+    c.read(&a);
+    a.read(&c);
+    let [on_b, on_c] = [&b, &c].map(|d| d.meeting_of(&a, &id));
+    listen_again(&b, &on_b);
+    say(&b, &on_b, "On reprend.");
+    // Neither of the two others knows of the other.
+    for (d, id, text) in [(&a, &id, "Écrite ici"), (&c, &on_c, "Écrite là")] {
+        d.update_note(d.notes(id).unwrap()[0].id, text).unwrap();
+        d.set_meeting_context(id, text, None).unwrap();
+        capture(d);
+        later();
+    }
+    b.read(&a);
+    b.read(&c);
+    b.read(&a);
+    assert_eq!(lines(&b, &on_b), ["Une ligne"]);
+    stop(&b, &on_b);
+    for _ in 0..2 {
+        sync(&a, &b);
+        sync(&b, &c);
+    }
+    for (d, id) in [(&a, &id), (&b, &on_b), (&c, &on_c)] {
+        let mut both = lines(d, id);
+        both.sort();
+        assert_eq!(both, ["Écrite ici", "Écrite là"]);
+        assert_eq!(column(d, "SELECT text FROM meeting_context"), ["Écrite là"]);
+        assert_eq!(column(d, "SELECT text FROM context_files"), ["Écrite ici"]);
+        assert_eq!(transcript(d, id), ["1 Bonjour.", "2 On reprend."]);
+    }
+    assert_eq!(a.all(), b.all());
+    assert_eq!(b.all(), c.all());
+}
+
+#[test]
+fn a_meeting_deleted_elsewhere_while_it_is_listened_to_goes_on() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    listen_again(&b, &there);
+    erase_meeting(&a, &id);
+    sync(&a, &b);
+    assert_eq!(transcript(&b, &there), ["1 Bonjour."]);
+    assert_eq!(b.sync_held().unwrap(), None);
+    say(&b, &there, "On reprend.");
+    stop(&b, &there);
+    sync(&a, &b);
+    sync(&a, &b);
+    // What was said since brings it back.
+    assert_eq!(transcript(&b, &there), ["1 Bonjour.", "2 On reprend."]);
+    assert_eq!(transcript(&a, &a.meeting_of(&b, &there)), ["1 Bonjour.", "2 On reprend."]);
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn a_meeting_whose_summary_is_being_written_waits() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    b.set_meeting_status(&there, "processing").unwrap();
+    ignore(b.enqueue_job(JobKind::Report, Some(&there), &json!({})).unwrap());
+    let job = b.claim_job(&[JobKind::Report]).unwrap().unwrap();
+    correct(&a, &id, 1, "Bonsoir.");
+    sync(&a, &b);
+    assert_eq!(transcript(&b, &there), ["1 Bonjour."]);
+    summarize(&b, &there, "# Point", &[], &["Camille: Relire"]);
+    assert!(b.finish_job(&job, "done", None).unwrap());
+    b.set_meeting_status(&there, "done").unwrap();
+    sync(&a, &b);
+    assert_eq!(transcript(&b, &there), ["1 Bonsoir."]);
+    assert_eq!(actions(&a, &id), ["Camille: Relire"]);
+    assert_eq!(a.all(), b.all());
+}

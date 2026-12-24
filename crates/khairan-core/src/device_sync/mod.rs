@@ -8,7 +8,7 @@
 //! AI call, no notification, no export.
 //!
 //! - [`stamp`], [`value`], [`state`]: what a device knows of each object, and how what two devices know
-//!   is merged. No database, no network.
+//!   is merged; [`transcript`]: how the sentences of a meeting are. No database, no network.
 //! - [`wire`]: what they send each other.
 //! - [`exchange`]: how one reads the other, whatever links them.
 //! - [`engine`]: what this device's own database answers to it (`db::device_sync`).
@@ -29,5 +29,6 @@ pub(crate) mod service;
 pub(crate) mod space;
 pub(crate) mod stamp;
 pub(crate) mod state;
+pub(crate) mod transcript;
 pub(crate) mod value;
 pub(crate) mod wire;

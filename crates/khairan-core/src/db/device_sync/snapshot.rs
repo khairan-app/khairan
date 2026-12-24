@@ -1,10 +1,13 @@
 //! What the tables of this device hold of an object: its values, read the same way to see what
 //! changed here, to check what was just written, and to send.
 
-use super::{devices, folders, notes, projects};
+use super::objects::Known;
+use super::{devices, folders, meetings, notes, projects};
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::{Kind, Reading};
+use crate::device_sync::transcript::Told;
 use crate::device_sync::value::Digest;
+use crate::inbound::text::fitted_line;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,10 +23,14 @@ pub(super) struct Snapshot {
     pub worth: bool,
     /// It is confidential.
     pub locked: bool,
+    /// Of a meeting: its sentences that were exchanged, once this reading is; `None` when it may not say.
+    pub told: Option<Told>,
     /// When it was last changed, in milliseconds.
     at: i64,
     /// When the values that have an instant of their own were given.
     instants: BTreeMap<String, i64>,
+    /// The values that matter more than others given at the same instant, and how much.
+    ranks: BTreeMap<String, u16>,
 }
 
 impl Snapshot {
@@ -49,9 +56,20 @@ impl Snapshot {
         self.set(path, value);
     }
 
+    /// What `withheld` selects does not leave this device.
+    pub(super) fn keep_apart(&mut self, withheld: impl Fn(&str) -> bool) {
+        self.apart.extend(self.values.extract_if(.., |path, _| withheld(path)).map(|(path, _)| path));
+    }
+
+    /// The value at `path` matters more than another given at the same instant, before the sync was turned
+    /// on: the higher, the more.
+    pub(super) fn rank(&mut self, path: impl Into<String>, rank: u16) {
+        self.ranks.insert(path.into(), rank);
+    }
+
     /// The stamp of the value at `path`, given before the sync was turned on.
     pub(super) fn before(&self, path: &str) -> Stamp {
-        Stamp::before(self.instants.get(path).copied().unwrap_or(self.at), 0)
+        Stamp::before(self.instants.get(path).copied().unwrap_or(self.at), self.ranks.get(path).copied().unwrap_or(0))
     }
 
     /// What tells whether something changed.
@@ -64,15 +82,16 @@ impl Snapshot {
     }
 }
 
-/// The object `id`, named `uid`, as the tables hold it; `None`: it is not there.
-pub(super) fn read(t: &Connection, kind: Kind, id: &str, uid: &str) -> rusqlite::Result<Option<Snapshot>> {
-    match kind {
+/// The object `known`, whose row is `id`, as the tables hold it; `None`: it is not there.
+pub(super) fn read(t: &Connection, id: &str, known: &Known) -> rusqlite::Result<Option<Snapshot>> {
+    match known.kind {
         Kind::Device => devices::read(t, id),
-        Kind::Project => projects::read(t, id, uid),
+        Kind::Project => projects::read(t, id, &known.uid),
         Kind::Folder => folders::read(t, id),
-        Kind::Note => notes::read(t, id, uid),
-        // Meetings come later; the rest is of another version.
-        Kind::Meeting | Kind::Unknown => Ok(None),
+        Kind::Note => notes::read(t, id, &known.uid),
+        Kind::Meeting => meetings::read(t, id, known),
+        // Of another version.
+        Kind::Unknown => Ok(None),
     }
 }
 
@@ -91,6 +110,16 @@ pub(super) fn is_locked(t: &Connection, kind: Kind, id: &str) -> rusqlite::Resul
     Ok(t.prepare_cached(&sql)?.query_row([id], |r| r.get(0)).optional()?.unwrap_or(false))
 }
 
+/// Whether the note or the meeting `id` is there, out of the trash.
+pub(super) fn is_live(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<bool> {
+    let table = match kind {
+        Kind::Note => "memos",
+        Kind::Meeting => "meetings",
+        Kind::Device | Kind::Project | Kind::Folder | Kind::Unknown => return Ok(false),
+    };
+    t.prepare_cached(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id=?1 AND deleted_at IS NULL)"))?.query_row([id], |r| r.get(0))
+}
+
 /// The instant `at`, as the tables write it, in milliseconds.
 fn millis(at: &str) -> Option<i64> {
     khairan_protocol::parse_rfc3339(at).map(|t| t.timestamp().as_millisecond())
@@ -105,6 +134,17 @@ pub(super) fn instant(at: &str) -> Value {
 /// A text of the tables, none when it is empty.
 pub(super) fn text(s: String) -> Value {
     if s.is_empty() { Value::Null } else { Value::String(s) }
+}
+
+/// A short text of the tables as another device accepts it, on one line of `max` characters at most; none
+/// when it is empty.
+pub(super) fn line(s: Option<String>, max: usize) -> Value {
+    s.and_then(|s| fitted_line(&s, max)).map_or(Value::Null, Value::String)
+}
+
+/// An object of these members, without those that have no value.
+pub(super) fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
+    Value::Object(members.into_iter().filter(|(_, v)| !v.is_null()).map(|(key, v)| (key.to_string(), v)).collect())
 }
 
 /// A flag: `true`, or nothing.
