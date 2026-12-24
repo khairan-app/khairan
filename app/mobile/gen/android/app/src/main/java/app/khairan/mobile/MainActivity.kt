@@ -1,5 +1,6 @@
 package app.khairan.mobile
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.ViewGroup
@@ -41,6 +42,12 @@ class MainActivity : TauriActivity() {
       (parent as? ViewGroup)?.removeView(this)
       destroy()
     }
+  }
+
+  /** Kept until the plugin is there to read it: a notification touched may bring back a screen whose process was gone. */
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 
   /** The page stays through a change of the system (`configChanges`): the icons of the status bar follow the light or dark by hand. */
