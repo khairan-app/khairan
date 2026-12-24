@@ -215,6 +215,7 @@ pub const COMMANDS: &[&str] = &[
     "save_export",
     "print_window",
     "open_main",
+    "capture_window",
     "set_unsaved_changes",
     "notes_saved",
     "pause_meeting",
@@ -979,6 +980,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         | "save_extract_audio"
         | "print_window"
         | "open_main"
+        | "capture_window"
         | "set_unsaved_changes"
         | "notes_saved" => ok(Value::Null),
         "search" => ok(db.search_filtered(&a.s("query")?, 100, a.opt("projectId")?, a.opt::<String>("tag")?.as_deref()).map_err(e)?),

@@ -648,7 +648,7 @@ impl Settings {
     }
 }
 
-/// Clears newly added shortcut defaults (`dictate`, `new_note`) when upgrading from settings
+/// Clears newly added shortcut defaults (`dictate`, `new_note`, `capture`) when upgrading from settings
 /// saved before they existed and the user had already assigned that same binding to an existing
 /// shortcut (#1083): prevents a duplicate-shortcut error on upgrade.
 fn resolve_new_shortcut_defaults(stored: &serde_json::Map<String, serde_json::Value>, shortcuts: &mut Shortcuts) {
@@ -678,6 +678,17 @@ fn resolve_new_shortcut_defaults(stored: &serde_json::Map<String, serde_json::Va
                 .is_some_and(|d| !matches!(d, ShortcutKind::Off) && d.canonical() == kind.canonical()))
     {
         shortcuts.new_note.clear();
+    }
+    // `capture` (#1179) gives way to every shortcut that existed before it.
+    if !stored_sc.contains_key("capture")
+        && let Ok(kind) = parse_shortcut(&shortcuts.capture)
+        && SHORTCUT_IDS
+            .iter()
+            .filter(|(id, _)| *id != "capture")
+            .any(|(id, _)| shortcuts.get(id).and_then(|t| parse_shortcut(t).ok()).is_some_and(|k| k.canonical() == kind.canonical()))
+        && !matches!(kind, ShortcutKind::Off)
+    {
+        shortcuts.capture.clear();
     }
 }
 

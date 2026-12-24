@@ -30,6 +30,7 @@ static TABLE: &[(&str, &str)] = &[
     ("Ce raccourci est déjà utilisé par « Marquer ce moment »", "This shortcut is already used by “Mark this moment”"),
     ("Ce raccourci est déjà utilisé par « Dicter une note (maintenir) »", "This shortcut is already used by “Dictate a note (hold)”"),
     ("Ce raccourci est déjà utilisé par « Nouvelle note »", "This shortcut is already used by “New note”"),
+    ("Ce raccourci est déjà utilisé par « Capture rapide »", "This shortcut is already used by “Quick capture”"),
     ("Ce raccourci est déjà utilisé par « {} »", "This shortcut is already used by “{}”"),
     ("Dictée indisponible pendant une réunion en personne", "Dictation is unavailable during an in-person meeting"),
     ("une dictée est déjà en cours", "a dictation is already in progress"),
@@ -977,8 +978,8 @@ static TABLE: &[(&str, &str)] = &[
         "Install PipeWire with pipewire-pulse (`sudo apt install pipewire-pulse`) or PulseAudio, then log in again.",
     ),
     (
-        "Paramètres → Clavier → Raccourcis personnalisés : « {} --toggle » (démarrer/arrêter l'écoute), « {} --aside » (aparté), « {} --note » (demande rapide).",
-        "Settings → Keyboard → Custom Shortcuts: “{} --toggle” (start/stop listening), “{} --aside” (aside), “{} --note” (quick request).",
+        "Paramètres → Clavier → Raccourcis personnalisés : « {} --toggle » (démarrer/arrêter l'écoute), « {} --aside » (aparté), « {} --note » (demande rapide), « {} --capture » (capture rapide).",
+        "Settings → Keyboard → Custom Shortcuts: “{} --toggle” (start/stop listening), “{} --aside” (aside), “{} --note” (quick request), “{} --capture” (quick capture).",
     ),
     (
         "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec KHAIRAN_MODELS_DIR.",
@@ -1353,9 +1354,9 @@ pub(crate) mod tests {
         assert_eq!(
             localize(
                 "en",
-                "Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l'écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (demande rapide)."
+                "Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l'écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (demande rapide), « /usr/bin/khairan-app --capture » (capture rapide)."
             ),
-            "Settings → Keyboard → Custom Shortcuts: “/usr/bin/khairan-app --toggle” (start/stop listening), “/usr/bin/khairan-app --aside” (aside), “/usr/bin/khairan-app --note” (quick request)."
+            "Settings → Keyboard → Custom Shortcuts: “/usr/bin/khairan-app --toggle” (start/stop listening), “/usr/bin/khairan-app --aside” (aside), “/usr/bin/khairan-app --note” (quick request), “/usr/bin/khairan-app --capture” (quick capture)."
         );
     }
 

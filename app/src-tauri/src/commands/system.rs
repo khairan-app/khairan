@@ -84,6 +84,20 @@ pub(crate) fn open_main(app: AppHandle, route: Option<String>) {
     crate::tray::show_main(&app, route.as_deref());
 }
 
+/// The quick capture window (#1179): `open` (the menu bar panel), `ready` (its page's field can
+/// receive keys) and `close` (the focus goes back to the app in front before). Synchronous: it
+/// only asks the main thread.
+#[tauri::command]
+pub(crate) fn capture_window(window: tauri::WebviewWindow, app: AppHandle, action: String) -> R<()> {
+    match action.as_str() {
+        "open" => crate::capture::open(&app, window.label() == "tray"),
+        "ready" if window.label() == crate::capture::LABEL => crate::capture::ready(&app),
+        "close" if window.label() == crate::capture::LABEL => crate::capture::close(&app),
+        _ => {}
+    }
+    Ok(())
+}
+
 /// The main window saved its open notes after `steno://quitting`: the quit under way goes on
 /// (`quit::save_open_notes`). Synchronous: it only wakes the waiting quit.
 #[tauri::command]

@@ -13,5 +13,7 @@ export default defineConfig({
     target: 'safari16',
     sourcemap: false,
     chunkSizeWarningLimit: 600,
+    // `capture.html`: the quick capture window's own page (#1179).
+    rollupOptions: { input: ['index.html', 'capture.html'] },
   },
 });

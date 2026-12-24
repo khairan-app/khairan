@@ -83,6 +83,9 @@ pub struct Shortcuts {
     /// "New note" (#1083). Absent from older saved settings: default unless it collides with an
     /// already saved shortcut.
     pub new_note: String,
+    /// "Quick capture" (#1179): a small window to write a note from any app. Absent from older
+    /// saved settings: default unless it collides with an already saved shortcut.
+    pub capture: String,
 }
 
 impl Default for Shortcuts {
@@ -94,6 +97,7 @@ impl Default for Shortcuts {
             mark: "Ctrl+Alt+M".into(),
             dictate: "Ctrl+Alt+D".into(),
             new_note: "Ctrl+Alt+J".into(),
+            capture: "Ctrl+Alt+C".into(),
         }
     }
 }

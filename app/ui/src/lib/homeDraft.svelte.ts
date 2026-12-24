@@ -9,77 +9,38 @@
 // the webview's own storage (as the language and the theme), until it is sent or cleared.
 import { t } from './i18n.svelte';
 import { dismissToast, toast } from './ui.svelte';
+import { DRAFT_MAX_CHARS, capped, keptDraft, readDraft } from './draft';
 
 const KEY = 'steno.home-draft';
-/** The longest draft kept across a restart: 64 KiB as `localStorage` stores it (UTF-16). */
-export const HOME_DRAFT_MAX_CHARS = 32_768;
+/** The longest draft kept across a restart (`draft.ts`). */
+export const HOME_DRAFT_MAX_CHARS = DRAFT_MAX_CHARS;
 /** Wait after the last key before the draft is written: never once per key. */
 export const HOME_DRAFT_SAVE_AFTER_MS = 500;
 /** How long « Rétablir le brouillon » is offered after Escape. */
 const UNDO_MS = 8000;
 
-function stored(): string {
-  try {
-    return localStorage.getItem(KEY) ?? '';
-  } catch {
-    return ''; // Storage unavailable: the draft lives as long as the window.
-  }
-}
+export const homeDraft = $state({ text: readDraft(KEY) ?? '' });
 
-export const homeDraft = $state({ text: stored() });
-
-/** At most [`HOME_DRAFT_MAX_CHARS`], never ending on half a surrogate pair. */
-function capped(text: string): string {
-  if (text.length <= HOME_DRAFT_MAX_CHARS) return text;
-  const cut = text.slice(0, HOME_DRAFT_MAX_CHARS);
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
-}
-
-let timer: ReturnType<typeof setTimeout> | undefined;
-let listening = false;
-
-/** Writes the draft now (removed when it holds nothing but white space). */
-function write(): void {
-  clearTimeout(timer);
-  timer = undefined;
-  try {
-    const text = homeDraft.text;
-    if (text.trim()) localStorage.setItem(KEY, capped(text));
-    else localStorage.removeItem(KEY);
-  } catch {
-    // Storage unavailable or full: the draft lives as long as the window.
-  }
-}
+/** Removed when it holds nothing but white space. */
+const kept = keptDraft(KEY, HOME_DRAFT_SAVE_AFTER_MS, () => (homeDraft.text.trim() ? capped(homeDraft.text) : null));
 
 /** Writes now a draft still waiting for its delay (the window is hidden or goes away, the app quits). */
-export function flushHomeDraft(): void {
-  if (timer !== undefined) write();
-}
+export const flushHomeDraft = kept.flush;
 
 /** The user typed in the capture field: the draft is written [`HOME_DRAFT_SAVE_AFTER_MS`] after the last key. */
-export function homeDraftTyped(): void {
-  clearTimeout(timer);
-  timer = setTimeout(write, HOME_DRAFT_SAVE_AFTER_MS);
-  if (listening || typeof window === 'undefined') return;
-  listening = true;
-  // A window is hidden for minutes before it is destroyed: the draft is written when it hides.
-  window.addEventListener('pagehide', flushHomeDraft);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushHomeDraft();
-  });
-}
+export const homeDraftTyped = kept.typed;
 
 /** The draft became a note: nothing is kept. */
 export function clearHomeDraft(): void {
   homeDraft.text = '';
-  write();
+  kept.write();
 }
 
 /** `was` is the draft again, put before what was typed since, if anything. */
 export function restoreHomeDraft(was: string): void {
   const now = homeDraft.text;
   homeDraft.text = now.trim() ? `${was} ${now}` : was;
-  write();
+  kept.write();
 }
 
 let undoToast: number | undefined;

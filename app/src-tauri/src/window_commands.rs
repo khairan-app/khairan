@@ -22,10 +22,11 @@ use tauri::ipc::Invoke;
 /// Menu bar panel (`#/tray`, `Tray.svelte`): listening, the live meeting, its requests and the
 /// project picker. `agent_capabilities`, `get_permissions`, `get_settings`, `live_state` and
 /// `log_ui_error` come from the code every window shares (`live.svelte.ts`, `prefs.svelte.ts`,
-/// `capabilities.svelte.ts`, `main.ts`).
+/// `capabilities.svelte.ts`, `lib/boot.ts`).
 pub(crate) const TRAY: &[&str] = &[
     "agent_capabilities",
     "ask",
+    "capture_window",
     "get_permissions",
     "get_settings",
     "list_projects",
@@ -61,12 +62,19 @@ pub(crate) const ISLAND: &[&str] = &[
     "stop_meeting",
 ];
 
+/// Quick capture window (`capture.html`, `Capture.svelte`, #1179): adding a line to the note of the
+/// day or creating a note, the project picker, the live meeting's project and confidentiality, and
+/// closing itself. No reading of notes, meetings or transcripts.
+pub(crate) const CAPTURE: &[&str] =
+    &["add_day_note_line", "capture_window", "create_memo", "get_settings", "list_projects", "live_state", "log_ui_error"];
+
 /// Whether the window labelled `window` may call `command`. Unknown windows may call nothing.
 pub(crate) fn allowed(window: &str, command: &str) -> bool {
     match window {
         "main" => true,
         "tray" => TRAY.contains(&command),
         "island" => ISLAND.contains(&command),
+        "capture" => CAPTURE.contains(&command),
         _ => false,
     }
 }
@@ -104,6 +112,7 @@ mod tests {
         let sources = [
             include_str!("commands/live.rs"),
             include_str!("commands/meetings.rs"),
+            include_str!("commands/memos.rs"),
             include_str!("commands/projects.rs"),
             include_str!("commands/settings.rs"),
             include_str!("commands/system.rs"),
@@ -125,7 +134,7 @@ mod tests {
     #[test]
     fn listed_commands_exist_and_are_listed_once() {
         let registered = registered();
-        for (window, list) in [("tray", TRAY), ("island", ISLAND)] {
+        for (window, list) in [("tray", TRAY), ("island", ISLAND), ("capture", CAPTURE)] {
             let mut sorted = list.to_vec();
             sorted.sort_unstable();
             sorted.dedup();
@@ -140,7 +149,7 @@ mod tests {
     fn listed_commands_are_not_reserved_to_the_main_window() {
         let reserved = reserved_to_main();
         assert!(reserved.len() > 50, "the scan of commands/*.rs found too few reserved commands: {}", reserved.len());
-        for (window, list) in [("tray", TRAY), ("island", ISLAND)] {
+        for (window, list) in [("tray", TRAY), ("island", ISLAND), ("capture", CAPTURE)] {
             for command in list {
                 assert!(!reserved.iter().any(|r| r == command), "{window}: `{command}` starts with main_window_only");
             }
@@ -153,7 +162,12 @@ mod tests {
             assert!(allowed("main", command));
             assert_eq!(allowed("tray", command), TRAY.contains(&command), "{command}");
             assert_eq!(allowed("island", command), ISLAND.contains(&command), "{command}");
+            assert_eq!(allowed("capture", command), CAPTURE.contains(&command), "{command}");
             assert!(!allowed("onboarding", command), "an unknown window may call nothing");
+        }
+        // The quick capture window writes notes and reads none, nor any meeting or transcript.
+        for command in ["list_memos", "get_memo", "get_day_note", "list_meetings", "get_meeting", "get_transcript", "search"] {
+            assert!(!allowed("capture", command), "{command}");
         }
         // Read before running anything: administration, agent CLIs, network, other meetings.
         for command in ["doctor", "detect_agents", "list_models", "check_update", "export_meeting", "list_repos", "get_meeting"] {

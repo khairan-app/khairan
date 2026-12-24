@@ -210,7 +210,7 @@ Linux specifics:
   "Browser" entry. Khairan captures the audio of the call app only, not other apps.
 - **Global shortcuts**: they work under X11, including double presses such as `Alt+Alt`. Under Wayland (Ubuntu's default session), create
   them in Settings › Keyboard › Custom Shortcuts with the commands Khairan shows
-  (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--start [--title=…] [--project=<id>]`, `--stop`). The tray icon menu and the desktop entry also
+  (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--capture`, `--start [--title=…] [--project=<id>]`, `--stop`). The tray icon menu and the desktop entry also
   offer these actions.
 - **Status bar**: under GNOME, Khairan's icon needs the "AppIndicator" extension (installed by
   default on Ubuntu). The icon, white on a dark outline, reads on dark and light panels (KDE

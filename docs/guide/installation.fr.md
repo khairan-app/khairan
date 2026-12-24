@@ -217,7 +217,7 @@ Particularités de Linux :
   « Navigateur ». Khairan capte le son de l'app de l'appel seule, pas celui des autres apps.
 - **Raccourcis globaux** : ils fonctionnent sous X11, double appui compris (`Alt+Alt`). Sous Wayland (session par défaut
   d'Ubuntu), créez-les dans Paramètres › Clavier › Raccourcis personnalisés avec les commandes
-  que Khairan affiche (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--start [--title=…] [--project=<id>]`, `--stop`). Le menu de l'icône et le
+  que Khairan affiche (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--capture`, `--start [--title=…] [--project=<id>]`, `--stop`). Le menu de l'icône et le
   raccourci de bureau proposent aussi ces actions.
 - **Barre d'état** : sous GNOME, l'icône de Khairan demande l'extension « AppIndicator »
   (installée par défaut sur Ubuntu). L'icône, blanche sur un contour sombre, se lit sur les

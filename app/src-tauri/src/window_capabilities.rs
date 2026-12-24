@@ -6,7 +6,7 @@
 //! send another `steno://navigate` or a fake `steno://live`), no window control the page never
 //! uses (showing, focusing and un-minimising the main window is done in Rust, `open_main`).
 //!
-//! What the interface uses, through `@tauri-apps/api` (`app/ui/src/lib/api.ts`, `main.ts`)
+//! What the interface uses, through `@tauri-apps/api` (`app/ui/src/lib/api.ts`, `main.ts`, `lib/boot.ts`)
 //! and the scripts Tauri injects itself:
 //! - every window: `listen` / `unlisten` (`onEvent`); `core:webview:allow-internal-toggle-devtools`
 //!   is the devtools shortcut Tauri adds to debug builds only;
@@ -30,6 +30,13 @@ use serde_json::{Value, json};
 /// Per capability file: the windows it applies to and its exact permission list.
 fn expected() -> BTreeMap<&'static str, (Value, Value)> {
     BTreeMap::from([
+        (
+            "capture.json",
+            (
+                json!(["capture"]),
+                json!(["core:event:allow-listen", "core:event:allow-unlisten", "core:webview:allow-internal-toggle-devtools"]),
+            ),
+        ),
         (
             "default.json",
             (

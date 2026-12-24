@@ -9,6 +9,7 @@ mod actions;
 mod app_icon;
 mod audio_stream;
 mod autostart;
+mod capture;
 mod commands;
 mod file_stream;
 mod island;
@@ -575,6 +576,8 @@ pub fn run() {
                 api.prevent_close();
                 if win.label() == "main" {
                     tray::hide_main(win.app_handle());
+                } else if win.label() == capture::LABEL {
+                    capture::close(win.app_handle());
                 } else {
                     let _ = win.hide();
                 }
@@ -582,6 +585,9 @@ pub fn run() {
             WindowEvent::Focused(false) if win.label() == "tray" => {
                 let _ = win.hide();
             }
+            // Stays open (something may be copied from the app behind), which is then the app to
+            // return to.
+            WindowEvent::Focused(false) if win.label() == capture::LABEL => capture::lost_focus(win.app_handle()),
             // The island hides while the main window is in the foreground.
             WindowEvent::Focused(focused) if win.label() == "main" => island::main_focused(win.app_handle(), *focused),
             _ => {}
@@ -855,6 +861,7 @@ pub fn run() {
             commands::set_unsaved_changes,
             commands::notes_saved,
             commands::open_main,
+            commands::capture_window,
             commands::pause_meeting,
             commands::resume_meeting,
         ]))
