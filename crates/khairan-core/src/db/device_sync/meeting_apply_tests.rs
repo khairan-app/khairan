@@ -5,6 +5,7 @@ use super::meeting_testing::*;
 use super::testing::*;
 use super::{ids, meetings};
 use crate::db::{Db, ExtractFilter};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
 use crate::device_sync::state::Kind;
 use crate::model::{CheckStatus, JobKind, ReplacedDecision, ReportRef};
 use crate::planning::Participant;
@@ -373,6 +374,11 @@ fn a_planned_meeting_of_a_copied_database_becomes_the_one_that_took_place() {
 fn lines_and_items_come_in_their_order() {
     let a = Device::first(1);
     let id = meeting(&a, "Point Cygne", &["Bonjour."]);
+    let docs = ["ordre-du-jour.md", "plan.md", "devis.md", "horaires.md", "acces.md", "budget.md"];
+    for (minute, name) in docs.iter().enumerate() {
+        let doc = a.add_context_file(&id, name, "md", 4, "Texte", false).unwrap();
+        run(&a, "UPDATE context_files SET added_at=?2 WHERE id=?1", &[&doc, &format!("2026-12-01T08:{:02}:00+01:00", 10 + minute)]);
+    }
     let said: Vec<String> = (0..40).map(|i| format!("Ligne {i:02}")).collect();
     for text in &said {
         line(&a, &id, text);
@@ -393,6 +399,65 @@ fn lines_and_items_come_in_their_order() {
     let there = b.meeting_of(&a, &id);
     assert_eq!(lines(&b, &there), said);
     assert_eq!((actions(&b, &there), decisions(&b, &there)), (tasks, decided));
+    assert_eq!(column(&b, "SELECT name FROM context_files ORDER BY id"), docs);
+}
+
+#[test]
+fn a_meeting_that_comes_before_its_project_goes_there_once_it_is_here() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    ignore(a.attach_meeting(&id, Some(p)).unwrap());
+    // As when the project is in the next answer.
+    let page = a.engine.changes(b.id, None, PAGE_OBJECTS).unwrap();
+    let wants: Vec<_> = b.engine.missing(&page).unwrap().into_iter().filter(|want| want.k == Kind::Meeting).collect();
+    b.engine.apply(&a.engine.values(&wants, ANSWER_BYTES).unwrap()).unwrap();
+    b.engine.finish().unwrap();
+    let there = b.meeting_of(&a, &id);
+    let project_of = || b.get_meeting(&there).unwrap().unwrap().project_id;
+    assert_eq!((project_of(), count(&b, "projects")), (None, 0));
+    sync(&a, &b);
+    assert_eq!(project_of(), Some(b.same(&a, Kind::Project, p)));
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn a_context_taken_back_before_anyone_read_it_leaves_nothing() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    a.set_meeting_context(&id, "Le contexte", Some("daily")).unwrap();
+    capture(&a);
+    a.set_meeting_context(&id, "", None).unwrap();
+    sync(&a, &b);
+    assert_eq!((b.meeting_of(&a, &id).is_empty(), count(&b, "meeting_context")), (false, 0));
+    // Of one that had come, what is taken back is.
+    a.set_meeting_context(&id, "Le contexte", Some("daily")).unwrap();
+    sync(&a, &b);
+    let context = |d: &Db| column(d, "SELECT text || ' ' || coalesce(template, '?') FROM meeting_context");
+    assert_eq!(context(&b), ["Le contexte daily"]);
+    a.set_meeting_context(&id, "", None).unwrap();
+    sync(&a, &b);
+    assert_eq!(context(&b), [" ?"]);
+}
+
+#[test]
+fn a_line_changed_elsewhere_keeps_the_very_instant_it_was_typed_at() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    // Devices tell it to the second, and its place to the millisecond.
+    for (text, ts, at) in [("Un", "2026-12-01T09:31:00.250+01:00", 60.2504), ("Deux", "2026-12-01T09:31:00.750+01:00", 60.7504)] {
+        let row = line(&a, &id, text);
+        run(&a, "UPDATE notes SET ts=?2, at_s=?3 WHERE id=?1", &[&row, &ts, &at]);
+    }
+    let written = || column(&a, "SELECT ts || ' ' || at_s FROM notes ORDER BY id");
+    let before = written();
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    let second = b.notes(&there).unwrap().iter().find(|n| n.text == "Deux").unwrap().id;
+    b.update_note(second, "Deux, puis trois").unwrap();
+    sync(&a, &b);
+    assert_eq!((lines(&a, &id), written()), (vec!["Un".to_string(), "Deux, puis trois".into()], before));
+    assert_eq!(a.all(), b.all());
 }
 
 #[test]
