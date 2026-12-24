@@ -455,6 +455,7 @@ const en: Record<string, string> = {
   'Copier le markdown': 'Copy Markdown',
   'Imprimer ou enregistrer en PDF…': 'Print or save as PDF…',
   'Enregistrer en Markdown…': 'Save as Markdown…',
+  'Enregistrer en Word…': 'Save as Word…',
   '.md, avec la transcription': '.md, with transcript',
   'Transcription en texte…': 'Transcript as text…',
   'contexte': 'context',

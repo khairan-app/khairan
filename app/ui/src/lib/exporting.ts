@@ -5,17 +5,18 @@ import { api, isTauri } from './api';
 import { offset } from './format';
 import { renderMarkdown } from './markdown';
 import type { Chapter, Segment } from './types';
-import { downloadText } from './ui.svelte';
+import { downloadBase64, downloadText } from './ui.svelte';
 
-export type ExportFormat = 'markdown' | 'txt' | 'srt' | 'vtt';
+export type ExportFormat = 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx';
 
 const MIME: Record<ExportFormat, string> = {
   markdown: 'text/markdown',
   txt: 'text/plain',
   srt: 'application/x-subrip',
   vtt: 'text/vtt',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
-const EXT: Record<ExportFormat, string> = { markdown: 'md', txt: 'txt', srt: 'srt', vtt: 'vtt' };
+const EXT: Record<ExportFormat, string> = { markdown: 'md', txt: 'txt', srt: 'srt', vtt: 'vtt', docx: 'docx' };
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -152,6 +153,8 @@ export async function printDocument(html: string): Promise<void> {
 export async function saveExport(meetingId: string, format: ExportFormat, fallbackName: string): Promise<string | null> {
   if (isTauri) return api.saveExport(meetingId, format);
   const content = await api.exportMeeting(meetingId, format);
-  downloadText(`${fallbackName}.${EXT[format]}`, content, MIME[format]);
+  // A Word file is binary: it comes in base64.
+  const download = format === 'docx' ? downloadBase64 : downloadText;
+  download(`${fallbackName}.${EXT[format]}`, content, MIME[format]);
   return `${fallbackName}.${EXT[format]}`;
 }

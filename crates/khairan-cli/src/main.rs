@@ -168,14 +168,14 @@ enum Cmd {
         prebuilt: bool,
     },
     /// Exports a meeting (or all of them): the full summary in markdown, or the transcript only
-    /// (txt, srt / vtt subtitles).
+    /// (txt, srt / vtt subtitles), or the summary as a Word document (docx).
     Export {
         /// Id of the meeting (`khairan meetings` lists them).
         id: Option<String>,
         /// Every meeting (needs --out).
         #[arg(long)]
         all: bool,
-        /// md (or markdown), txt, srt, vtt, or khairan: a `<id>.khairan` file that another Khairan user
+        /// md (or markdown), txt, srt, vtt, docx (Word, never to a terminal), or khairan: a `<id>.khairan` file that another Khairan user
         /// imports with `khairan import` (one meeting, never to the standard output; `steno`, the former
         /// name, still works).
         #[arg(long, default_value = "md")]
@@ -1131,7 +1131,11 @@ async fn run() -> Result<ExitCode> {
                 bail!("--password-file ne s'applique qu'au format khairan");
             }
             if !khairan_core::export::FORMATS.contains(&format.as_str()) {
-                bail!("format non pris en charge : {format} (md, txt, srt, vtt ou khairan)");
+                bail!("format non pris en charge : {format} (md, txt, srt, vtt, docx ou khairan)");
+            }
+            // A Word file is binary: it would only garble a terminal.
+            if format == "docx" && out.is_none() && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                bail!("un document Word ne s'affiche pas dans un terminal : précisez --out <dossier> ou redirigez la sortie");
             }
             let core = open_core(None)?;
             let ids: Vec<String> = if all {
@@ -1146,7 +1150,7 @@ async fn run() -> Result<ExitCode> {
                         eprintln!("{}", p.display());
                     }
                 }
-                None if ids.len() == 1 => out!("{}", core.export_meeting_as(&ids[0], &format)?)?,
+                None if ids.len() == 1 => std::io::stdout().write_all(&core.export_meeting_bytes(&ids[0], &format)?)?,
                 None => bail!("--all demande --out <dossier>"),
             }
         }

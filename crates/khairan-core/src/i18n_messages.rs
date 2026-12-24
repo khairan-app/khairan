@@ -1078,7 +1078,12 @@ static TABLE: &[(&str, &str)] = &[
     ("fichier protégé : précisez --password-file", "protected file: give --password-file"),
     ("--transcript ne s'applique qu'au format khairan", "--transcript only applies to the khairan format"),
     ("--password-file ne s'applique qu'au format khairan", "--password-file only applies to the khairan format"),
-    ("format non pris en charge : {} (md, txt, srt, vtt ou khairan)", "unsupported format: {} (md, txt, srt, vtt or khairan)"),
+    ("écriture du document Word", "writing the Word document"),
+    (
+        "un document Word ne s'affiche pas dans un terminal : précisez --out <dossier> ou redirigez la sortie",
+        "a Word document cannot be shown in a terminal: give --out <folder> or redirect the output",
+    ),
+    ("format non pris en charge : {} (md, txt, srt, vtt, docx ou khairan)", "unsupported format: {} (md, txt, srt, vtt, docx or khairan)"),
     ("--all demande --out <dossier>", "--all needs --out <folder>"),
     ("base Khairan introuvable ({}) : lancez Khairan une première fois", "Khairan database not found ({}): start Khairan once first"),
     ("l'app Khairan tourne : c'est elle qui traite la file", "the Khairan app is running: it processes the queue"),

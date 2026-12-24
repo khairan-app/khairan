@@ -685,9 +685,10 @@ export const api = {
   /** Le compte rendu (ou la corrélation) qui attend le quota part tout de suite avec cet agent, cette fois seulement. */
   retryWithAgent: (id: string, agent: string) => call<null>('retry_with_agent', { id, agent }),
   correlate: (id: string) => call<null>('correlate', { id }),
-  exportMeeting: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' = 'markdown') =>
+  /** The export's text; a Word file (`docx`) in base64. */
+  exportMeeting: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx' = 'markdown') =>
     call<string>('export_meeting', format === 'markdown' ? { id } : { id, format }),
-  saveExport: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt') => call<string | null>('save_export', { id, format }),
+  saveExport: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx') => call<string | null>('save_export', { id, format }),
   /**
    * The meeting as a `.steno` file (base64), with its transcript (never the asides) when asked,
    * protected by `password` when one is given.

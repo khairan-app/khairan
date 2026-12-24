@@ -201,7 +201,7 @@
   }
   async function save(format: ExportFormat) {
     try {
-      const where = await saveExport(m.id, format, format === 'markdown' ? baseName : `${baseName}-transcription`);
+      const where = await saveExport(m.id, format, format === 'markdown' || format === 'docx' ? baseName : `${baseName}-transcription`);
       if (where) toast(t('Enregistré : {file}', { file: where.split('/').pop() ?? '' }));
     } catch (e) {
       toastError(e);
@@ -222,6 +222,7 @@
     { label: t('Copier le markdown'), icon: 'copy', action: copyMarkdown },
     { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', action: print, separatorBefore: true },
     { label: t('Enregistrer en Markdown…'), icon: 'download', hint: t('.md, avec la transcription'), action: () => save('markdown') },
+    { label: t('Enregistrer en Word…'), icon: 'download', hint: '.docx', action: () => save('docx') },
     { label: t('Transcription en texte…'), icon: 'download', hint: '.txt', action: () => save('txt'), separatorBefore: true },
     { label: t('Sous-titres SRT…'), icon: 'download', hint: '.srt', action: () => save('srt') },
     { label: t('Sous-titres WebVTT…'), icon: 'download', hint: '.vtt', action: () => save('vtt') },
