@@ -611,6 +611,8 @@ export type MeetingDetail = {
   report: Report | null;
   /** The current summary with its decisions and actions as corrected, when that differs from `report.markdown`. */
   corrected_report?: string;
+  /** The summary in other languages (#1028); absent without a summary. */
+  translations?: ReportTranslations;
   report_versions: ReportVersion[];
   refs: ReportRef[];
   decisions: Decision[];
@@ -624,6 +626,26 @@ export type MeetingDetail = {
   tags?: string[];
   /** The people of the meeting (#1035), links to their page, in reading order; absent when none. */
   people?: PersonRef[];
+};
+
+/**
+ * The translations of a meeting's summary (#1028), without their text (`report_translation`).
+ * `job`: the one being written (no `error`) or the last one that failed; `unavailable`: why none can
+ * be asked, in the interface language.
+ */
+export type ReportTranslations = {
+  source_language?: string;
+  list: ReportTranslation[];
+  job?: TranslationJob;
+  unavailable?: string;
+};
+export type ReportTranslation = { language: string; agent: string; created_at: string; outdated: boolean };
+export type TranslationJob = {
+  language: string;
+  error?: string;
+  quota_agent?: string;
+  quota_until?: string;
+  waiting_local?: boolean;
 };
 
 /** Where a meeting imported from another tool's file comes from. */

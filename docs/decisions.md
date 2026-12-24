@@ -1016,3 +1016,46 @@ had a 30-day trash since D-018.
 ### Related
 
 #1258, #1169, D-004, D-018. Decided by the maintainer.
+
+---
+
+## D-024 — A meeting's summary can be translated on request, by the local AI only when confidential
+
+- **Date**: 2026-12-24
+- **Status**: accepted (#1028)
+- **Replaces**: D-016's consequence that the local AI runs summaries and note rewrites only, and the
+  matching sentences of `AGENTS.md` (rule 3), `SECURITY.md`, `docs/local-model.md` and both READMEs.
+  Nothing else in D-001, D-007 or D-016 changes.
+
+### Context
+
+A summary is often read by people who speak another language than the meeting (#1028). The summary
+is written in the project's language, one language a meeting. The maintainer decided on #1028 how a
+translation behaves when the meeting changes, and which languages are offered.
+
+### Decision
+
+1. On request only, the current summary is written in another language among those a project's
+   language offers. The summary itself never changes, and decisions, actions, sources, search,
+   prompts, `.khairan` files and `khairan mcp` keep reading it.
+2. The agent that writes the meeting's summaries translates it, with the summary as its only input
+   and no tool, connector or repository.
+3. A confidential meeting or project's summary is translated by the local AI only, never by another
+   agent nor the quota's backup, and refused with the reason when the local AI cannot. This is
+   decided when the job runs. A meeting made confidential while another agent translates it has the
+   run cancelled and its text dropped.
+4. A translation written before the meeting became confidential stays, like the summary it comes from.
+5. A summary that changes keeps its translations, marked as of an earlier version.
+
+### Consequences
+
+- Updated in the pull request that implements the summary's translation: `AGENTS.md` (rule 3),
+  `SECURITY.md`, `docs/local-model.md`, `docs/contracts.md`, `docs/HANDOFF.md`, `README.md` and
+  `README.fr.md`.
+- `JobKind::runs_on_the_local_ai` returns `true` for `Report`, `RewriteMemo` and `TranslateReport`
+  only (tested).
+- The transcript and the subtitle files are a second step, not covered here.
+
+### Related
+
+#1028; amends D-007 and D-016. Decided by the maintainer.

@@ -4,6 +4,9 @@
 
 <script lang="ts">
   import AgentGate from '../../lib/components/AgentGate.svelte';
+  import TranslateMenu from './TranslateMenu.svelte';
+  import TranslationBar from './TranslationBar.svelte';
+  import { Translation } from '../../lib/translation.svelte';
   import { api, openExternal } from '../../lib/api';
   import type { MeetingDetail, Report } from '../../lib/types';
   import { time, shortDate } from '../../lib/format';
@@ -13,6 +16,7 @@
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
   import { isEmptyBody, notesMarkdown, splitReport } from '../../lib/report';
+  import { languageName } from '../../lib/languages';
   import { reportLang } from '../../lib/contentLang.svelte';
   import Markdown from '../../lib/components/Markdown.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -56,12 +60,18 @@
   const report = $derived(version && shown && shown.version === version ? shown : current);
   // The summary as read and shared: the current one with its decisions and actions as corrected
   // (#1290). The editor and the older versions show the text as written.
-  const text = $derived((!version && detail.corrected_report) || report?.markdown || '');
+  // A translation of the current summary, when the user picked one (#1028): shown, copied and saved
+  // in its place, read-only.
+  const translation = new Translation(() => detail);
+  const translated = $derived(version ? null : translation.shown);
+  const original = $derived((!version && detail.corrected_report) || report?.markdown || '');
+  const text = $derived(translated ? translation.text : original);
   const corrections = new Corrections(() => reload());
   // Listening to the meeting again: nothing to correct until it stops.
-  const canCorrect = $derived(!readOnly && !version && m.status !== 'live');
+  const canCorrect = $derived(!readOnly && !version && !translated && m.status !== 'live');
 
   async function pickVersion(v: number) {
+    translation.show(null);
     if (!current || v === current.version) {
       version = null;
       return;
@@ -201,7 +211,11 @@
   }
   async function save(format: ExportFormat) {
     try {
-      const where = await saveExport(m.id, format, format === 'markdown' || format === 'docx' ? baseName : `${baseName}-transcription`);
+      // The transcript is not translated: only the files holding the summary take the language.
+      const withSummary = format === 'markdown' || format === 'docx';
+      const language = withSummary ? (translated ?? undefined) : undefined;
+      const name = withSummary ? [baseName, language].filter(Boolean).join('-') : `${baseName}-transcription`;
+      const where = await saveExport(m.id, format, name, language);
       if (where) toast(t('Enregistré : {file}', { file: where.split('/').pop() ?? '' }));
     } catch (e) {
       toastError(e);
@@ -217,12 +231,15 @@
       toastError(e);
     }
   }
+  // The entries that hold the summary name the language shown, in their hint: short, so that the
+  // labels stay readable in a narrow window.
+  const inLanguage = (hint?: string) => (translated ? [hint, languageName(translated)].filter(Boolean).join(' · ') : undefined);
   const exportItems: MenuItem[] = $derived([
-    { label: t('Copier pour Teams, Slack ou un mail'), icon: 'copy', hint: t('mis en forme'), action: copy },
-    { label: t('Copier le markdown'), icon: 'copy', action: copyMarkdown },
-    { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', action: print, separatorBefore: true },
-    { label: t('Enregistrer en Markdown…'), icon: 'download', hint: t('.md, avec la transcription'), action: () => save('markdown') },
-    { label: t('Enregistrer en Word…'), icon: 'download', hint: '.docx', action: () => save('docx') },
+    { label: t('Copier pour Teams, Slack ou un mail'), icon: 'copy', hint: inLanguage() ?? t('mis en forme'), action: copy },
+    { label: t('Copier le markdown'), icon: 'copy', hint: inLanguage(), action: copyMarkdown },
+    { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', hint: inLanguage(), action: print, separatorBefore: true },
+    { label: t('Enregistrer en Markdown…'), icon: 'download', hint: inLanguage('.md') ?? t('.md, avec la transcription'), action: () => save('markdown') },
+    { label: t('Enregistrer en Word…'), icon: 'download', hint: inLanguage('.docx') ?? '.docx', action: () => save('docx') },
     { label: t('Transcription en texte…'), icon: 'download', hint: '.txt', action: () => save('txt'), separatorBefore: true },
     { label: t('Sous-titres SRT…'), icon: 'download', hint: '.srt', action: () => save('srt') },
     { label: t('Sous-titres WebVTT…'), icon: 'download', hint: '.vtt', action: () => save('vtt') },
@@ -389,7 +406,7 @@
   // for the current version, when every item is a plain list item and at least one matches a row
   // (same text). Otherwise the body is shown as written.
   const decisionRows = $derived.by(() => {
-    if (version || !decisions) return null;
+    if (version || translated || !decisions) return null;
     const items = decisionItems(decisions.body);
     if (!items) return null;
     const rows = matchDecisions(items, detail.decisions);
@@ -403,7 +420,7 @@
   const ownerNames = $derived([...new Set([...detail.speakers.map((s) => speakerName(s.label, detail.speakers)), ...detail.actions.flatMap((a) => (a.owner ? [speakerName(a.owner, detail.speakers)] : []))])]);
   const mdActions = $derived(parts?.actions && !isEmptyBody(parts.actions.body) ? parts.actions : null);
   /** Actions extraites (cases à cocher) : seulement pour la version courante du compte rendu. */
-  const liveActions = $derived(!version && detail.actions.length ? detail.actions : null);
+  const liveActions = $derived(!version && !translated && detail.actions.length ? detail.actions : null);
   const openCount = $derived(detail.actions.filter((a) => statusOf(a) !== 'done').length);
   const countItems = (md: string) => md.split('\n').filter((l) => /^\s*([-*+]|\d+\.)\s+\S/.test(l)).length;
 
@@ -476,7 +493,12 @@
         {#if version}
           <button class="btn sm" onclick={restoreVersion} disabled={!!busy || m.status === 'live'} title={t('Rendre cette version courante : elle est recopiée comme nouvelle version')}>{t('Restaurer cette version')}</button>
         {:else}
-          <button class="btn sm" onclick={startEdit} disabled={!canEdit} title={t('Corriger le texte du compte rendu à la main (nouvelle version)')}><Icon name="pencil" size={14} />{t('Modifier')}</button>
+          {#if translated}
+            <span class="small muted" title={t('Une traduction ne se modifie pas : modifiez l’original.')}>{t('Lecture seule')}</span>
+          {:else}
+            <button class="btn sm" onclick={startEdit} disabled={!canEdit} title={t('Corriger le texte du compte rendu à la main (nouvelle version)')}><Icon name="pencil" size={14} />{t('Modifier')}</button>
+          {/if}
+          <TranslateMenu meetingId={m.id} translations={detail.translations} {reload} />
         {/if}
         <AgentGate align="end">
           {#snippet children(off)}
@@ -493,6 +515,10 @@
         <Menu icon="share" items={exportItems} title={t('Exporter')} />
       {/if}
     </div>{/if}
+
+    {#if !editing && !version}
+      <TranslationBar meetingId={m.id} {translation} translations={detail.translations} {readOnly} {reload} />
+    {/if}
 
     {#if report.correlation_stale && !busy}
       <div class="quota row" role="status" data-correlation-stale>
@@ -541,7 +567,7 @@
         <p class="faint small hint">{t('Le texte modifié remplace l’ancien dans les exports, la copie pour Teams, Slack ou un mail, les fichiers .khairan et khairan mcp.')} {t('Les actions et les décisions se corrigent avec le crayon à côté de chacune, pas dans ce texte.')}</p>
       </section>
     {:else}
-    <article class="report" aria-busy={busy ? 'true' : undefined} lang={reportLang(m.project_id)}>
+    <article class="report" aria-busy={busy ? 'true' : undefined} lang={translated ?? reportLang(m.project_id)}>
       {#if changes}
         <section class="rcard chg" aria-labelledby="rp-chg">
           <h3 class="rc-h" id="rp-chg"><span class="rc-ic"><Icon name="warn" size={14} stroke={1.8} /></span>{t('Changements importants')}</h3>

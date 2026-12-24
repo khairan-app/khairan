@@ -115,7 +115,7 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
 
 - `ON DELETE CASCADE` foreign keys on every child table of `meetings`
   (`segments`, `speakers`, `notes`, `requests`, `reports`, `report_refs`, `decisions`,
-  `actions`, `report_versions`, `drafts`). `jobs.meeting_id` has no foreign key.
+  `actions`, `report_versions`, `drafts`, `report_translations`). `jobs.meeting_id` has no foreign key.
 - Indexes: `segments(meeting_id, seq)`, `requests(meeting_id, created_at)`,
   `jobs(status, id)`, `actions(status)`, `meetings(started_at)`.
 - FTS5 `segments_fts` and `reports_fts` are external-content tables: they are kept up to date
@@ -288,13 +288,23 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   `ActionCheck.stale`) and offers to rerun them. The quota's backup agent never takes a job
   of a confidential or deleted note.
 - **What the local AI may run** is decided on the job's kind (`JobKind::runs_on_the_local_ai`):
-  `report` only. A run for another kind, or outside the queue, never reaches it, whatever the
+  `report`, `rewrite_memo` and `translate_report`. A run for another kind, or outside the queue, never reaches it, whatever the
   settings or the run's tier.
+- **Summary translations** (`jobs.type = 'translate_report'`, payload `{"language": …}`, #1028):
+  queued only by `translate_report`, never on its own, one a meeting at a time; a background AI job.
+  Who writes it is decided when the job **runs**: for a confidential meeting or project, the local AI
+  only, never another agent nor the quota's backup, unless that backup is the local AI. A run by
+  another agent is stopped and its text dropped when the meeting becomes confidential (the job fails
+  and says to ask again); a translation already written stays. The agent gets the summary alone,
+  between data delimiters, without the transcript, notes, documents, tools or a session. A summary
+  too long for the local AI is cut on headings and translated part by part; one with a section it
+  cannot hold is refused, never cut in the middle. A failed or cancelled run leaves the previous
+  translation.
 - **Policy reads fail closed**: a project, or its `repo_ids`, `connectors` or `agent`, that cannot be
   read is an error, never "no restriction"; an agent run is refused when its meeting or its project
   is confidential or missing.
 - **Texts of another version**: `jobs.type` is one of `request | report | correlate | check_actions |
-  project_status | diarize | control | export`; a job of any other type is neither run nor listed (it
+  project_status | diarize | control | export | translate_report`; a job of any other type is neither run nor listed (it
   is still recovered at startup, and deleted with its meeting). A `correlation` (of a meeting, a project
   or the saved settings) other than `off | on_demand | auto` reads as `on_demand`, and is refused when it
   is saved or imported (a project template drops it). A `check_status` other than `done | in_progress |
@@ -311,7 +321,7 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   after a request is `running` ends it. The payload of a question about a project also holds its
   `project_id`.
 - **Agent out of quota** (`AgentError::QuotaExhausted`, see §3): a `report`, `correlate`,
-  `check_actions` or `project_status` job does not fail. It goes back to `pending` with
+  `check_actions`, `project_status` or `translate_report` job does not fail. It goes back to `pending` with
   `not_before` set just after the reset time the CLI gave (one minute later), or, without one, after
   15 min, 30 min, 1 h, then every 2 h; its `attempts` start over, `error` keeps the cause, and its
   payload holds `quota: {agent, tries, since}`. Its meeting stays `processing`; the user is told once
@@ -437,6 +447,7 @@ Migrations after `001_init.sql` (the schema above):
 | `054_meeting_trash.sql` | 30-day trash for meetings (#1258, D-022): `meetings.deleted_at TEXT` (`NULL` outside the trash, RFC 3339 when trashed) with the partial index `meetings_trashed(id) WHERE deleted_at IS NOT NULL`; the views `live_meetings`, `live_decisions` (a decision replaced in a trashed meeting reads as not replaced) and `live_<table>` for every other table holding a `meeting_id` but `jobs`, which leave the trashed meetings out and through which [every read goes](#meetings-trash); triggers `jobs_not_for_trashed` and `requests_not_for_trashed` refuse to queue anything for a trashed meeting. A database opened read-only before this migration reads every meeting (temporary views). |
 | `055_note_templates.sql` | Note templates (#1172): `note_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, confidential INTEGER NOT NULL DEFAULT 0, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, tags TEXT NOT NULL DEFAULT '[]', body TEXT NOT NULL)`: a text to start a note from, saved from a note (`name_key`: the name in lower case; `tags`: a JSON array). A table of their own, never notes: no list of notes, search, « Récents », link menu, export, `.khairan` file, project template, linked folder or `khairan mcp` reads them, none is ever given to an AI, an agent or a server, and they **stay on this computer**: not in the settings export, not in the sync between devices. `confidential`: whether the note was confidential when saved, by itself, its project or what it cites; set for good, as a note's, when the template's project is made confidential, or when a merge moves the template into a confidential one (triggers `note_templates_of_a_confidential_project` and `note_templates_into_a_confidential_project`). A project's merge moves its templates to the project merged into. Deleting a template marks the backups outdated; replacing its text does not, as for a note's. A template carries no attached file. The lists read every column but `body`, which is last. Deleting or trashing the note does not touch the templates made from it; deleting a project clears `project_id`; "Delete everything" empties the table. |
 | `056_note_of_the_day.sql` | The note of the day (#1178): `memos.day TEXT`, the local date (`YYYY-MM-DD`) a note is the note of, `NULL` for every other note, with the partial unique index `memos_day(day) WHERE day IS NOT NULL AND deleted_at IS NULL` (one per day outside the trash). Such a note is an ordinary note in everything else: search, tags, project, confidentiality, history, exports, `khairan mcp`, linked folders. Only `add_day_note_line` sets `day`; a copy, a template, an import or a synced copy is an ordinary note (**the day is not synced between devices in this version**). A new day note clears the `day` of the same day's notes in the trash, which come back ordinary when restored. A database opened read-only before this migration reads no `day` anywhere. |
+| `057_report_translations.sql` | A meeting's summary written in another language (#1028, D-024): `report_translations(meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, language TEXT NOT NULL, markdown TEXT NOT NULL, source_hash TEXT NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (meeting_id, language))` and its view `live_report_translations`. One translation a language, replaced once a newer one is written. `source_hash`: SHA-256 (lowercase hexadecimal) of the text translated, the current summary as read outside its editor; a translation is out of date while it differs. `agent`: the agent that wrote it (`local` for the local AI). Never read by search, a prompt, an export on its own, a `.khairan` file or `khairan mcp`, and not synced between devices. Deleted with its meeting and by "Delete everything"; hidden while the meeting is in the trash. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`.
 
@@ -1610,6 +1621,15 @@ type Action = { id: number; meeting_id: string; owner: string | null; text: stri
 type ActionCheck = { status: "done" | "in_progress" | "not_started" | "unknown"; evidence: string;
   url: string | null; checked_at: string;
   stale?: boolean /* true when the check ran with `khairan` ticked and a public note turned confidential or was deleted since (#1191) */ };
+// A meeting's summary in other languages (#1028). `source_language`: the summary's own, when known
+// (not offered). `list`: the translations written, without their text (`report_translation`), by
+// language; `outdated`: the summary changed since. `job`: the translation being written (no `error`)
+// or the last one that failed. `unavailable`: why none can be asked, in the settings' language.
+type ReportTranslation = { language: string; agent: string; created_at: string; outdated: boolean };
+type TranslationJob = { language: string; error?: string; quota_agent?: string; quota_until?: string;
+  waiting_local?: boolean };
+type ReportTranslations = { source_language?: string; list: ReportTranslation[]; job?: TranslationJob;
+  unavailable?: string };
 type Draft = { id: number; kind: string; target: string | null; body: string; created_at: string };
 type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; requests: Request[];
   report: Report | null; report_versions: ReportVersion[]; refs: ReportRef[];
@@ -1617,6 +1637,7 @@ type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; req
     `khairan mcp`, prompts, search) when corrected decisions or actions make it differ from `report.markdown`:
     their sections are written from the rows (#1290). Never given by `khairan mcp`'s `get_meeting` */;
   decisions: Decision[]; actions: Action[]; drafts: Draft[];
+  translations?: ReportTranslations /* the app only, absent without a summary */;
   import?: MeetingImport | null /* imported from a `.khairan` file; absent for the user's own meetings */;
   origin?: MeetingOrigin | null /* imported from another tool's file (`import_transcript`); absent otherwise */;
   tags?: string[] /* as in MeetingSummary */;
@@ -1843,6 +1864,10 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `get_transcript` | `id, includePrivate: boolean` | `Segment[]` |
 | `get_report_version` | `id, version: number` | `Report` |
 | `edit_report` | `id: string, markdown: string` | `Report`: the summary's text as the user wrote it (at most 2 MiB, cleaned as a multi-line text; empty refused: « le compte rendu est vide »). It is a new version marked `edited`, from the current one's agent and correlation, next to the versions regeneration keeps; the same text adds nothing. No AI is asked, so a confidential meeting may be edited. Refused while the meeting is being listened to (`live`), and when it has no summary yet. Event `steno://report`; the automatic exports are queued again and, for a meeting of a project whose status is followed, the status is written again, as after a new summary. The decisions and actions are not changed: `update_action`, `update_decision` and `remove_action` correct them |
+| `translate_report` | `meetingId: string, language: string` | `null` (#1028): queues a `translate_report` job that writes the current summary (as read outside its editor) in `language`: `fr`, `en`, `es`, `de`, `it`, `pt` or `nl`; any other code is refused. The summary itself never changes. Written by the agent that writes this meeting's summaries (project settings included), without any tool, connector nor repository; for a confidential meeting or project, by the local AI only, refused with the reason when no local model is ready or when the local summary of confidential meetings is off (checked again when the job runs). Refused without a summary, in the summary's own language when known, and while a translation of this meeting is pending or running. Event `steno://meetings` |
+| `report_translation` | `meetingId: string, language: string` | `string`: the Markdown of the stored translation (`MeetingDetail.translations` lists them without their text) |
+| `cancel_report_translation` | `meetingId: string` | `null`: cancels the waiting or running translation and stops its run; the translations already written stay |
+| `delete_report_translation` | `meetingId: string, language: string` | `null`: removes that translation and marks the database backups outdated |
 | `restore_report_version` | `id: string, version: number` | `Report`: makes an earlier version the current one again, as a copy added as the newest version with its text, agent, date, correlation and `edited` mark, so every version stays in the history; the same text as the current one adds nothing; `version introuvable` for an unknown number. Same refusals and effects as `edit_report` |
 | `rename_meeting` | `id, title` | `null` (an empty title is refused; unknown meeting: "meeting not found") |
 | `set_meeting_tags` | `id, tags: string[]` | `string[]`: the meeting's tags as saved (#1034), replacing its previous ones. Each tag on one line, white space collapsed, a leading `#` removed; empty ones and repeats (compared without case) left out; a tag already used on another meeting or a note takes the spelling it has there, unless that meeting or note is confidential (its spelling shows nowhere else). Refused: a tag of more than 40 characters, more than 30 tags, an unknown meeting. Emits `steno://meetings`; the meeting's note-vault export is written again (its `tags` header) |
@@ -1973,8 +1998,8 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `template_from_example` | `example` | `TemplateDraft` `{name, instructions}`: format the agent infers (tier `quick`, no tool) from a pasted summary; nothing is saved |
 | `list_report_templates` | — | `Template[]` `{id, name, description, instructions, builtin}`: built-in formats (`standard`, `daily`, `client`, `atelier`, `arbitrage`, `mail`, `slack`; their `name` and `description` in the interface language), then custom formats (`report.templates`) |
 | `correlate` | `id` | `null` (refused while a correlation of the meeting is queued or running; one `steno://meetings`) |
-| `export_meeting` | `id, format?: "markdown" \| "txt" \| "srt" \| "vtt" \| "docx"` | `string` (full Markdown by default, with a "Notes taken during the meeting" section before the transcript: the user's notes as typed, without those of an aside, their headings two levels down, each followed by the last two sentences said in the 30 s before it; `txt`/`srt`/`vtt`: transcript only; `docx`: a Word file in base64, holding the title, date, participants, summary, the actions as a table and the user's notes, without the transcript or any aside). Fixed headings, reference status and speaker labels in the interface language, as the interface shows them (`Moi` → "Me", `Eux-2` → "Speaker 2"; a speaker's name as given); the summary stays as written. The automatic export and `khairan export` follow it too |
-| `save_export` | `id, format` | `string \| null` (app: « Enregistrer sous… » ("Save as…") window, then write; null if cancelled or outside the app) |
+| `export_meeting` | `id, format?: "markdown" \| "txt" \| "srt" \| "vtt" \| "docx", language?: string` | `string` (full Markdown by default, with a "Notes taken during the meeting" section before the transcript: the user's notes as typed, without those of an aside, their headings two levels down, each followed by the last two sentences said in the 30 s before it; `txt`/`srt`/`vtt`: transcript only; `docx`: a Word file in base64, holding the title, date, participants, summary, the actions as a table and the user's notes, without the transcript or any aside). Fixed headings, reference status and speaker labels in the interface language, as the interface shows them (`Moi` → "Me", `Eux-2` → "Speaker 2"; a speaker's name as given); the summary stays as written. The automatic export and `khairan export` follow it too. With `language` (`markdown` and `docx` only, refused otherwise), the summary is that stored translation; everything else stays as it is. The automatic export, `khairan export`, `.khairan` files, `khairan mcp`, search and prompts only ever hold the original summary |
+| `save_export` | `id, format, language?: string` | `string \| null` (app: « Enregistrer sous… » ("Save as…") window, then write; null if cancelled or outside the app) |
 | `export_meeting_file` | `id, transcript?: boolean` (default `false`), `password?: string` | `string`: the meeting as a `.khairan` file, in base64 (see "`.khairan` files" below), protected by `password` when one is given ("Protected files" below). Gives the meeting its share id the first time. Refused for a confidential meeting, for a planned or live one, and for a password of fewer than 8 or more than 1,024 characters (checked first: no share id is given then) |
 | `inspect_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string` | `SharePreview`: what the file holds, of either kind (a meeting, or a project: "`.khairan` files", Project files), and the local meetings (and project) it already is; nothing is written. A protected file without `password`: `PasswordRequired` (code `password_required`); with a wrong one, or a damaged file: « mot de passe incorrect ou fichier endommagé » (`Failed`). A plain file ignores `password` |
 | `import_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ImportOutcome`: `created` (a new meeting), `existing` (already there, or merged into one of the user's meetings: nothing written) or `updated` (with `update`, a newer export of a meeting imported or merged before; see "`.khairan` files", Merge). Refused, writing nothing, for an unknown or archived project, for a project file (« ce fichier Sténo contient un projet, pas une réunion »: `import_project_file` imports it), and for a protected file without its password or with a wrong one (as `inspect_meeting_file`) |
@@ -2944,6 +2969,16 @@ for them (a device or a pipe reports none): at most the bound and one byte are r
 A file over its bound is refused with an error that gives the bound, and so is a file that cannot
 be read or, where text is expected, is not UTF-8: nothing is imported or replayed. The
 policy file of `khairan policy-hook` is the « Policy file » input above.
+
+### Summary translation answer
+
+The answer of a `translate_report` run (#1028) is data, checked in
+`crates/khairan-core/src/translate.rs` before anything keeps it: at most 2 MiB, cleaned as a
+multi-line text (control characters removed), the data delimiters taken off. It must have the
+summary's shape: the same headings (number and levels), list items and checkboxes, table rows,
+quoted and code lines, code spans, transcript times, ticket keys, links and addresses. One that
+differs is asked for once more, then the job fails and nothing is replaced. A translation is shown
+as Markdown, like a summary.
 
 ### Imported recordings
 

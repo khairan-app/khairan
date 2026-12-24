@@ -38,6 +38,7 @@ impl Db {
                 "requests",
                 "report_refs",
                 "report_versions",
+                "report_translations",
                 "reports",
                 "decisions",
                 "actions",

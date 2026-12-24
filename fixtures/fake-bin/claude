@@ -31,6 +31,21 @@ if args[:2] == ["mcp", "list"]:
     sys.exit(0)
 
 
+# A fake translation (made-up data): headings and a few sentences, the structure untouched.
+TRANSLATED = [("## En bref", "## Summary"), ("## Décisions", "## Decisions"),
+              ("## Actions — qui / quoi / échéance", "## Actions — who / what / due"),
+              ("## Questions ouvertes", "## Open questions"), ("## Points techniques", "## Technical points"),
+              ("## Recherches faites pendant la réunion", "## Searches during the meeting"), ("## Mes notes", "## My notes"),
+              ("Daily d'équipe", "Team daily"), ("verrou de créneau", "slot lock"), ("vendredi", "Friday"), ("jeudi", "Thursday")]
+
+
+def translation(prompt):
+    body = re.search(r"<<<SUMMARY_DATA[^>]*>>>\n(.*)\n<<<END_SUMMARY_DATA[^>]*>>>", prompt, re.S).group(1)
+    for french, english in TRANSLATED:
+        body = body.replace(french, english)
+    return body
+
+
 def opt(name):
     if name in args:
         i = args.index(name)
@@ -98,6 +113,9 @@ def finish(text):
     out({"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": session})
     sys.exit(0)
 
+
+if "<<<SUMMARY_DATA" in prompt:
+    finish(translation(prompt))
 
 if "Compte rendu à rédiger" in prompt:
     title = re.search(r"Titre : (.*)", prompt).group(1)

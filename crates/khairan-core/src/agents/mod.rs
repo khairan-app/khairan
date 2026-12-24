@@ -34,7 +34,7 @@ pub(crate) use custom::Custom;
 pub(crate) use error::AgentError;
 pub(crate) use gemini::Gemini;
 pub(crate) use grok::Grok;
-pub(crate) use local::{Local, TooLong as LocalTooLong, reserve as reserve_local};
+pub(crate) use local::{CutOff as LocalCutOff, Local, TooLong as LocalTooLong, reserve as reserve_local};
 pub(crate) use opencode::OpenCode;
 pub(crate) use sessions::{RunTrace, valid_session_id};
 

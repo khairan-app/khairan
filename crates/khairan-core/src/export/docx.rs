@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Write};
 
 /// The Word file of a meeting. Every database read is done before the file is built.
-pub(super) fn meeting(db: &Db, id: &str, lang: &str) -> Result<Vec<u8>> {
-    let d = db.meeting_detail(id)?.context("réunion introuvable")?;
+pub(super) fn meeting(db: &Db, id: &str, lang: &str, translation: Option<&str>) -> Result<Vec<u8>> {
+    let d = super::exported_detail(db, id, translation)?;
     let invited = db.participants(id)?;
     let notes = db.public_notes(id, lang)?;
     let names = super::export_names(&d.speakers, &[], lang);

@@ -594,6 +594,48 @@ pub struct Draft {
     pub created_at: String,
 }
 
+/// The translations of a meeting's summary (#1028), without their text.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReportTranslations {
+    /// Language the summary is written in (ISO 639-1), when it can be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_language: Option<String>,
+    pub list: Vec<ReportTranslation>,
+    /// The translation being written, or the one that failed last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<TranslationJob>,
+    /// Why the summary cannot be translated, in the interface's language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+/// One translation of a summary.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReportTranslation {
+    pub language: String,
+    /// Id of the agent that wrote it.
+    pub agent: String,
+    pub created_at: String,
+    /// The summary changed since: the translation is of an earlier text.
+    pub outdated: bool,
+}
+
+/// A translation being written, waiting or failed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslationJob {
+    pub language: String,
+    /// Why it failed; `None` while it is being written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The agent whose quota it waits for, and the next try.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_until: Option<String>,
+    /// Waiting for the local AI (a meeting is being listened to, or it is busy).
+    pub waiting_local: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeetingDetail {
     pub meeting: Meeting,
@@ -606,6 +648,9 @@ pub struct MeetingDetail {
     /// their sections are then written from the rows (#1290).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corrected_report: Option<String>,
+    /// The summary's translations (#1028), absent without a summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translations: Option<ReportTranslations>,
     pub report_versions: Vec<ReportVersion>,
     pub refs: Vec<ReportRef>,
     pub decisions: Vec<Decision>,

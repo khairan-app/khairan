@@ -440,8 +440,36 @@ pub(crate) async fn retry_with_agent(window: tauri::WebviewWindow, st: State<'_,
 }
 
 #[tauri::command(async)]
-pub(crate) fn export_meeting(st: State<'_, AppState>, id: String, format: Option<String>) -> R<String> {
-    st.core.export_meeting_as(&id, format.as_deref().unwrap_or("markdown")).map_err(er)
+pub(crate) fn export_meeting(st: State<'_, AppState>, id: String, format: Option<String>, language: Option<String>) -> R<String> {
+    st.core.export_meeting_in(&id, format.as_deref().unwrap_or("markdown"), language.as_deref()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn translate_report(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, language: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.translate_report(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn report_translation(st: State<'_, AppState>, meeting_id: String, language: String) -> R<String> {
+    st.core.report_translation(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn cancel_report_translation(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.cancel_report_translation(&meeting_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn delete_report_translation(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    language: String,
+) -> R<()> {
+    main_window_only(&window)?;
+    st.core.delete_report_translation(&meeting_id, &language).map_err(er)
 }
 
 /// Fenêtre « Enregistrer sous… » puis écriture de l'export ; chemin choisi, ou null si annulé.
@@ -452,10 +480,11 @@ pub(crate) async fn save_export(
     st: State<'_, AppState>,
     id: String,
     format: String,
+    language: Option<String>,
 ) -> R<Option<String>> {
     main_window_only(&window)?;
     use tauri_plugin_dialog::DialogExt;
-    let name = st.core.export_file_name(&id, &format).map_err(er)?;
+    let name = st.core.export_file_name_in(&id, &format, language.as_deref()).map_err(er)?;
     let ext = khairan_core::export::extension(&format).map_err(er)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     let title = khairan_core::i18n::tr(st.core.settings().lang(), "Enregistrer l'export", "Save export");
@@ -469,7 +498,7 @@ pub(crate) async fn save_export(
         let _ = tx.send(f);
     });
     let Some(path) = rx.await.map_err(e)?.and_then(|p| p.into_path().ok()) else { return Ok(None) };
-    st.core.write_export(&id, &format, &path).map_err(er)?;
+    st.core.write_export_in(&id, &format, language.as_deref(), &path).map_err(er)?;
     Ok(Some(path.display().to_string()))
 }
 

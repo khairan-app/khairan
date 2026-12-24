@@ -18,6 +18,7 @@ impl Core {
         let Some(mut d) = self.inner.db.meeting_detail(id)? else { return Ok(None) };
         d.requests = d.requests.into_iter().map(|r| self.inner.localized_request(r)).collect();
         d.people = self.meeting_people(id)?;
+        d.translations = super::report_translations::of(&self.inner, &d)?;
         Ok(Some(d))
     }
 

@@ -52,6 +52,9 @@ mod projects;
 mod report_edits;
 #[cfg(test)]
 mod report_edits_tests;
+mod report_translations;
+#[cfg(test)]
+mod report_translations_tests;
 mod requests;
 mod run_scope;
 #[cfg(test)]

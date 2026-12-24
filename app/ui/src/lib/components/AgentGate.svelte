@@ -12,6 +12,7 @@
     children,
     align = 'center',
     block = false,
+    reason,
   }: {
     /** Renders the control; its argument tells whether it must be disabled. */
     children: Snippet<[boolean]>;
@@ -19,10 +20,12 @@
     align?: 'start' | 'center' | 'end';
     /** The wrapper takes the full width (a form row). */
     block?: boolean;
+    /** Another reason than the local AI: the control is greyed out while it is a string, already translated. */
+    reason?: string | null;
   } = $props();
 
   const uid = `gate-${Math.random().toString(36).slice(2, 10)}`;
-  const off = $derived(!capabilities.agent_features);
+  const off = $derived(reason === undefined ? !capabilities.agent_features : reason !== null);
   let hidden = $state(false);
 </script>
 
@@ -37,7 +40,7 @@
     tabindex="0"
     role="group"
     aria-describedby={uid}
-    data-unavailable="local-ai"
+    data-unavailable={reason === undefined ? 'local-ai' : 'reason'}
     onkeydown={(e) => {
       if (e.key === 'Escape') hidden = true;
     }}
@@ -45,7 +48,7 @@
     onmouseenter={() => (hidden = false)}
   >
     {@render children(true)}
-    <span class="tip" role="tooltip" id={uid}>{t(LOCAL_ONLY_REASON)}</span>
+    <span class="tip" role="tooltip" id={uid}>{reason ?? t(LOCAL_ONLY_REASON)}</span>
   </span>
 {:else}
   {@render children(false)}

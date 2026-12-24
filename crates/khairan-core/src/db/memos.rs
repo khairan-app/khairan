@@ -440,7 +440,7 @@ fn dismiss_proposal(t: &rusqlite::Transaction<'_>, memo_id: i64, table: &str, ki
 
 /// Refuses to save what `job` wrote unless this run of it is still running: the user dismissed its
 /// proposal or asked for a new one meanwhile (the row was cancelled), or another run took it over.
-fn require_running(t: &rusqlite::Transaction<'_>, job: &Job) -> Result<()> {
+pub(super) fn require_running(t: &rusqlite::Transaction<'_>, job: &Job) -> Result<()> {
     let running: bool = t
         .prepare_cached("SELECT EXISTS (SELECT 1 FROM jobs WHERE id=?1 AND claim IS ?2 AND status='running')")?
         .query_row(rusqlite::params![job.id, job.claim], |r| r.get(0))?;

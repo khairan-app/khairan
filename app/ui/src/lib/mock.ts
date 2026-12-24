@@ -3,6 +3,7 @@
 
 import { mockNoteTemplates } from './mock-note-templates';
 import { daysAgo, mockDayNotes } from './mock-day-note';
+import { createMockTranslations } from './mock-translations';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import type { Backend, Unlisten } from './api';
 import type {
@@ -2082,6 +2083,15 @@ export function createMockBackend(): Backend {
   const cutTitle = (t: string) => ([...t].length > LINK_TITLE_MAX ? `${[...t].slice(0, LINK_TITLE_MAX - 1).join('')}…` : t);
   const projectConfidential = (id: number | null | undefined) => !!projects.find((p) => p.id === id)?.confidential;
   const meetingConfidential = (s: MeetingStore) => s.meeting.confidential || projectConfidential(s.meeting.project_id);
+  // Translations of a summary (#1028): the original is never touched.
+  const translations = createMockTranslations(() => emit('steno://meetings', null));
+  const summaryText = (s: MeetingStore) => correctedReport(s) ?? s.reports.at(-1)?.markdown ?? '';
+  const cannotTranslate = (s: MeetingStore) => {
+    if (!meetingConfidential(s) || confidentialSummary()) return null;
+    return settings.privacy.confidential_local_summary
+      ? 'Réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour traduire son compte rendu.'
+      : 'Réunion confidentielle : « Compte rendu local pour les réunions confidentielles » est désactivé, aucune traduction.';
+  };
   /** « Note du <date of creation> » (`export::dated_note_title`): the date as written, at its own offset. */
   const datedNoteTitle = (createdAt: string, en: boolean) => {
     const [, y, mo, d, h, mi] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(createdAt) ?? [];
@@ -3563,6 +3573,7 @@ export function createMockBackend(): Backend {
         meeting: s.meeting, speakers: s.speakers, notes: s.notes, requests: s.requests,
         report: s.reports.at(-1) ?? null,
         ...(correctedReport(s) ? { corrected_report: correctedReport(s) } : {}),
+        ...(s.reports.length ? { translations: translations.of(s.meeting.id, summaryText(s), cannotTranslate(s)) } : {}),
         report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
@@ -3986,9 +3997,29 @@ export function createMockBackend(): Backend {
       }, 3000);
       return null;
     },
+    translate_report: (a) => {
+      const s = find(a.meetingId as string);
+      if (!s.reports.length) throw 'Pas encore de compte rendu à traduire.';
+      const reason = cannotTranslate(s);
+      if (reason) throw reason;
+      const agent = meetingConfidential(s) ? 'local' : tierAgent('summary');
+      translations.start(s.meeting.id, summaryText(s), String(a.language), agent);
+      return null;
+    },
+    report_translation: (a) => translations.text(a.meetingId as string, String(a.language)),
+    cancel_report_translation: (a) => {
+      translations.cancel(a.meetingId as string);
+      return null;
+    },
+    delete_report_translation: (a) => {
+      translations.remove(a.meetingId as string, String(a.language));
+      return null;
+    },
     export_meeting: (a) => {
       const s = find(a.id as string);
-      const report = s.reports.at(-1)?.markdown ?? `# ${s.meeting.title ?? s.meeting.id}`;
+      const report = a.language
+        ? translations.text(s.meeting.id, String(a.language))
+        : s.reports.at(-1)?.markdown ?? `# ${s.meeting.title ?? s.meeting.id}`;
       // A Word file travels in base64; the fake one is not a real document.
       if (a.format === 'docx') return utf8Base64(report);
       const segs = s.segments.filter((x) => !x.private && !x.is_echo);
@@ -5277,6 +5308,7 @@ export function createMockBackend(): Backend {
       return next;
     },
     delete_all_data: () => {
+      translations.forget();
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       meetings = [];
       trashedMeetings = [];

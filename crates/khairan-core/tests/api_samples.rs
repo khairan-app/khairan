@@ -417,6 +417,28 @@ fn note(full: bool) -> Note {
     }
 }
 
+fn translations(full: bool) -> ReportTranslations {
+    ReportTranslations {
+        source_language: full.then(|| "fr".into()),
+        list: vec![
+            ReportTranslation { language: "en".into(), agent: "claude-code".into(), created_at: AT.into(), outdated: true };
+            usize::from(full)
+        ],
+        job: full.then(|| translation_job(true)),
+        unavailable: full.then(|| "installez un modèle local".into()),
+    }
+}
+
+fn translation_job(full: bool) -> TranslationJob {
+    TranslationJob {
+        language: "de".into(),
+        error: full.then(|| "jeton expiré".into()),
+        quota_agent: full.then(|| "Claude Code".into()),
+        quota_until: full.then(|| AT.into()),
+        waiting_local: full,
+    }
+}
+
 fn detail(full: bool) -> MeetingDetail {
     let list = |n: usize| if full { n } else { 0 };
     MeetingDetail {
@@ -436,6 +458,7 @@ fn detail(full: bool) -> MeetingDetail {
             correlation_stale: true,
         }),
         corrected_report: full.then(|| "# Revue".into()),
+        translations: full.then(|| translations(true)),
         report_versions: vec![ReportVersion { version: 1, generated_at: AT.into(), correlated: false, edited: false }; list(1)],
         refs: vec![
             ReportRef {
@@ -1296,6 +1319,9 @@ fn nested_samples() -> Value {
         "MeetingImport": pair(detail.import.clone().unwrap(), bare_import),
         "MeetingOrigin": detail.origin.clone().map(|o| vec![o]).unwrap_or_default(),
         "ActionCheck": checks,
+        "ReportTranslations": pair(translations(true), translations(false)),
+        "ReportTranslation": translations(true).list,
+        "TranslationJob": pair(translation_job(true), translation_job(false)),
         "LiveCall": pair(
             CallState { active: true, app: some("teams"), app_name: some("Teams"), title: some("Point Nova") },
             CallState::default(),

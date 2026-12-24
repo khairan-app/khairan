@@ -140,6 +140,10 @@ pub const COMMANDS: &[&str] = &[
     "correlate",
     "export_meeting",
     "export_meeting_file",
+    "translate_report",
+    "report_translation",
+    "cancel_report_translation",
+    "delete_report_translation",
     "inspect_meeting_file",
     "import_meeting_file",
     "merge_meeting_file",
@@ -808,8 +812,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "correlate" => ok(core.correlate(&a.s("id")?).map_err(e)?),
         "export_meeting" => {
             let format: Option<String> = a.opt("format")?;
-            ok(core.export_meeting_as(&a.s("id")?, format.as_deref().unwrap_or("markdown")).map_err(e)?)
+            let language: Option<String> = a.opt("language")?;
+            ok(core.export_meeting_in(&a.s("id")?, format.as_deref().unwrap_or("markdown"), language.as_deref()).map_err(e)?)
         }
+        "translate_report" => ok(core.translate_report(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "report_translation" => ok(core.report_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "cancel_report_translation" => ok(core.cancel_report_translation(&a.s("meetingId")?).map_err(e)?),
+        "delete_report_translation" => ok(core.delete_report_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
         // `.steno` files travel in base64; zipping, encrypting and reading them is blocking work.
         // A password is never logged, and is wiped once used (`share::Password`).
         "export_meeting_file" => {

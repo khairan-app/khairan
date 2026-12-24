@@ -434,6 +434,16 @@ const SCREENS: Screen[] = [
     root: '[role="menu"]',
   },
   {
+    name: 'meeting with a translation shown',
+    route: '/meetings/daily-cygne',
+    loaded: (p) => inContent(p, 'article.report[lang="en"]', '.seg-ctl button[aria-pressed="true"]'),
+    act: async (p) => {
+      await content(p).getByRole('button', { name: /^(Traduire…|Translate…)$/ }).click();
+      await p.getByRole('menuitem', { name: /^(Anglais|English)$/ }).click();
+      await content(p).locator('.seg-ctl').getByRole('button', { name: /^(Anglais|English)$/ }).click();
+    },
+  },
+  {
     name: 'meetings trash',
     route: '/meetings/daily-cygne',
     loaded: (p) => inContent(p, '[data-trashed-meeting] button'),

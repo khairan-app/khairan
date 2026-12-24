@@ -49,6 +49,7 @@ pub mod sidecar;
 pub(crate) mod text;
 pub mod transcript_batch;
 pub mod transcript_import;
+pub(crate) mod translate;
 pub mod updates;
 pub mod wake;
 #[cfg(windows)]

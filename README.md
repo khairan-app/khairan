@@ -98,6 +98,13 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   a copy. Exports, the copy for chat and mail, `.khairan` files and `khairan mcp` read the edited text.
   « Regenerate » asks before it replaces your edits. Editing this text does not change the decisions and
   actions tables: they are corrected on their own, see below.
+- **Translate the summary** (Summary section, "Translate…"): the summary in French, English,
+  Spanish, German, Italian, Portuguese or Dutch, written on request by the agent that writes your
+  summaries, without any tool. The original never changes: a switch shows one or the other, the
+  translation is read-only and marked when the summary has changed since, and copying, PDF,
+  Markdown and Word take what is on screen. A confidential meeting is translated by the local AI
+  only (its translations have not been measured yet). The transcript and subtitles are not
+  translated.
 - **Correct an action or a decision** where it is shown (pencil): an action's text, owner and due date,
   a decision's text, on the Summary tab, in « Decisions & actions », on a project and on a person.
   An action that was never agreed can be removed, and brought back from the message that follows. What
@@ -154,7 +161,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   in the Markdown and PDF exports, `.khairan` files (with the transcript) and search.
 - **Local AI for summaries and note rewrites** (optional, supported in 1.0; the measurements are in
   [`docs/local-model.md`](docs/local-model.md)): a model that runs on your computer writes the
-  summaries and rewrites notes on request ("Rewrite" button, confidential notes included), offline
+  summaries, translates them and rewrites notes on request ("Rewrite" button, confidential notes included), offline
   and without a subscription. A note too long for it is refused with a message, never rewritten in
   part. Settings → AI agent → Local AI lists
   a catalogue of models (fast, balanced, best quality) with their download size, the memory
@@ -162,7 +169,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
   estimated time per meeting. The model recommended for this computer comes first: one
   Khairan has tested, when this computer can run it, since a measured model is better advice than an
   untried one. A model not tested yet is marked as such; download the one you want (nothing is downloaded at install
-  time), delete it any time. It only writes summaries and rewrites notes: as the default agent, questions,
+  time), delete it any time. It only writes and translates summaries and rewrites notes: as the default agent, questions,
   correlation, action checks, project status and meeting preparation are greyed out (choose an
   AI agent for "Searches" and "Notes" to keep them). It runs after the meeting, at a lower
   priority than transcription.

@@ -150,9 +150,9 @@ export async function printDocument(html: string): Promise<void> {
  * Enregistre un export. Dans l'app : fenêtre « Enregistrer sous… » (renvoie le chemin, ou
  * null si annulé). Hors app : téléchargement du fichier.
  */
-export async function saveExport(meetingId: string, format: ExportFormat, fallbackName: string): Promise<string | null> {
-  if (isTauri) return api.saveExport(meetingId, format);
-  const content = await api.exportMeeting(meetingId, format);
+export async function saveExport(meetingId: string, format: ExportFormat, fallbackName: string, language?: string): Promise<string | null> {
+  if (isTauri) return api.saveExport(meetingId, format, language);
+  const content = await api.exportMeeting(meetingId, format, language);
   // A Word file is binary: it comes in base64.
   const download = format === 'docx' ? downloadBase64 : downloadText;
   download(`${fallbackName}.${EXT[format]}`, content, MIME[format]);
