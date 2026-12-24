@@ -6,7 +6,7 @@
   // never at every key, which would copy a large note each time.
   import { onMount, untrack } from 'svelte';
   import { isolateHistory } from '@codemirror/commands';
-  import { EditorSelection, Prec, type Text } from '@codemirror/state';
+  import { EditorSelection, Prec, type Extension, type Text } from '@codemirror/state';
   import { EditorView, keymap } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
   import { attachments, setAttachments, type AttachmentHost } from '../editor/attachments';
@@ -34,6 +34,7 @@
     files = [],
     onAttachFile,
     onInsertTemplate,
+    extensions = [],
   }: {
     value: string;
     label: string;
@@ -55,6 +56,8 @@
     onAttachFile?: () => void;
     /** When given, the `/` menu offers « Modèle… » (#1172). */
     onInsertTemplate?: () => void;
+    /** What the page itself adds to the editor (read once): the phone's margins around the caret. */
+    extensions?: Extension[];
   } = $props();
 
   let host: HTMLDivElement;
@@ -91,6 +94,7 @@
         ...(refs ? [references(refs)] : []),
         ...(att ? [attachments(att)] : []),
         ...(ext ? [extractEmbeds(ext)] : []),
+        ...untrack(() => extensions),
       ],
     });
     if (att) {
