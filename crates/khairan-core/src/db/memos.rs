@@ -2263,6 +2263,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let m = db.insert_memo(&new("Comité", "\nPoint budget\nRelire\nfin")).unwrap();
         db.set_memo_tags(m.id, &["Cygne".to_string()]).unwrap();
+        // As it is now: its tags moved its date.
+        let m = db.memo(m.id).unwrap().unwrap();
         let s = db.memo_summary(m.id).unwrap().unwrap();
         assert_eq!((s.title.as_str(), s.first_line.as_str(), s.excerpt.as_str()), ("Comité", "Point budget", "Relire"));
         assert_eq!((s.tags.as_slice(), s.source.as_str(), s.confidential), (["Cygne".to_string()].as_slice(), "typed", false));
