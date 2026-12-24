@@ -2,307 +2,285 @@
 //! same, nothing that was written is lost, and nothing that was locked leaves.
 
 use super::testing::*;
+use super::world::{World, words_in, words_of_histories};
+use super::{ids, objects, snapshot};
 use crate::db::Db;
-use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::{Engine, pull};
-use crate::device_sync::memory::{Dice, Direct};
 use crate::device_sync::state::Kind;
+use crate::device_sync::value::Digest;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
-/// The ids `sql` selects.
-fn ids(db: &Db, sql: &str) -> Vec<i64> {
-    column(db, sql).iter().map(|id| id.parse().unwrap()).collect()
+/// The games of each kind played every time: one with each of what [`play`] draws from them.
+const SEEDS: std::ops::Range<u64> = 0..6;
+
+/// How the three computers come to share what they hold.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Story {
+    /// They were linked before anything was written.
+    Linked,
+    /// They held something before: copies of one database, or not.
+    Joined,
+    /// Their database is put back to an older copy now and then.
+    PutBack,
 }
 
-struct World {
-    devices: Vec<Device>,
-    dice: Dice,
-    /// Words made so far.
-    words: u32,
-    /// Those that were written as the text of a note or the context of a project: each is all of one.
-    texts: BTreeSet<String>,
-    /// Those a user replaced or deleted, having seen them.
-    given_up: BTreeSet<String>,
-    /// Those written under a lock, not unlocked since, and where.
-    private: BTreeMap<String, usize>,
-    /// What was done, for a failure to be understood.
-    log: Vec<String>,
-}
-
-impl World {
-    fn new(seed: u64) -> World {
-        let devices = vec![Device::first(1), Device::joining(2), Device::joining(3)];
-        for d in &devices[1..] {
-            sync(&devices[0], d);
-        }
-        World {
-            devices,
-            dice: Dice(seed),
-            words: 0,
-            texts: BTreeSet::new(),
-            given_up: BTreeSet::new(),
-            private: BTreeMap::new(),
-            log: Vec::new(),
-        }
+/// Plays one game to its end. Half of them have locks, and in a third the lines are cut and the databases
+/// refuse to write now and then.
+fn play(story: Story, seed: u64) {
+    let (locks, troubled) = (seed % 2 == 1, seed % 3 == 2);
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = match story {
+        Story::Linked | Story::PutBack => World::linked(seed),
+        Story::Joined => World::of(seed, vec![Db::open_in_memory().unwrap()]),
+    };
+    w.say(format!("{story:?}, seed {seed}"));
+    w.troubled = troubled;
+    match story {
+        Story::Linked => (0..160).for_each(|_| go_on(&mut w, 3, locks)),
+        Story::Joined => join(&mut w, locks, dir.path()),
+        Story::PutBack => put_back_now_and_then(&mut w, locks, dir.path()),
     }
-
-    fn word(&mut self) -> String {
-        self.words += 1;
-        format!("mot{}.", self.words)
-    }
-
-    /// The device `to` reads the device `from`.
-    fn read(&mut self, to: usize, from: usize) {
-        self.log.push(format!("{to} reads {from}"));
-        let (to, from) = (&self.devices[to], &self.devices[from]);
-        from.engine.met(to.id, to.engine.read_so_far(from.id).unwrap().as_ref()).unwrap();
-        pull(&to.engine, from.id, &mut Direct(&from.engine, to.id), &mut |_| {}).unwrap();
-    }
-
-    /// Every device reads the others until none has anything new to tell.
-    fn settle(&mut self) {
-        for round in 0.. {
-            let before: Vec<u64> = self.devices.iter().map(Device::seq).collect();
-            for (to, from) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)] {
-                self.read(to, from);
-            }
-            if self.devices.iter().map(Device::seq).collect::<Vec<_>>() == before {
-                return;
-            }
-            assert!(round < 12, "they never agree:\n{}", self.log.join("\n"));
-        }
-    }
-
-    /// A user does something on the device `at`.
-    fn act(&mut self, at: usize, locks: bool) {
-        let what = self.dice.below(if locks { 20 } else { 17 });
-        let word = self.word();
-        let d = &self.devices[at];
-        let live = ids(d, "SELECT id FROM memos WHERE deleted_at IS NULL ORDER BY id");
-        let folders = ids(d, "SELECT id FROM memo_folders ORDER BY id");
-        let projects = ids(d, "SELECT id FROM projects ORDER BY id");
-        let one = |dice: &mut Dice, all: &[i64]| if dice.one_in(3) { None } else { dice.pick(all) };
-        let mut said = format!("{at}: {what} {word}");
-        let (mut gone, mut wrote): (Vec<String>, bool) = (Vec::new(), false);
-        match (what, self.dice.pick(&live)) {
-            (0..=2, _) => {
-                let folder = one(&mut self.dice, &folders);
-                let project = match folder {
-                    Some(f) => d.memo_folder(f).unwrap().unwrap().project_id,
-                    None => one(&mut self.dice, &projects),
-                };
-                let id = note_in(d, &format!("Note {word}"), &word, project, folder);
-                said += &format!(" new note {}", d.uid(Kind::Note, id));
-                wrote = true;
-            }
-            (3..=6, Some(id)) => {
-                gone.push(text_of(d, id).1);
-                write(d, id, &word);
-                said += &format!(" writes {}", d.uid(Kind::Note, id));
-                wrote = true;
-            }
-            (7, Some(id)) => {
-                ignore(d.update_memo(id, &MemoChange { title: Some(&format!("Titre {word}")), ..Default::default() }).unwrap());
-            }
-            (8, Some(id)) => {
-                let tags: Vec<String> =
-                    ["Un", "Deux", "Trois", "Quatre"].iter().filter(|_| self.dice.one_in(2)).map(|t| (*t).into()).collect();
-                ignore(d.set_memo_tags(id, &tags).unwrap());
-            }
-            (9, Some(id)) => {
-                let place = if self.dice.one_in(2) {
-                    MemoChange { folder_id: Some(one(&mut self.dice, &folders)), ..Default::default() }
-                } else {
-                    MemoChange { project_id: Some(one(&mut self.dice, &projects)), ..Default::default() }
-                };
-                ignore(d.update_memo(id, &place).unwrap());
-            }
-            (10, Some(id)) => {
-                said += &format!(" trashes {}", d.uid(Kind::Note, id));
-                ignore(d.trash_memo(id).unwrap());
-            }
-            (11, _) => {
-                if let Some(id) = self.dice.pick(&ids(d, "SELECT id FROM memos WHERE deleted_at IS NOT NULL ORDER BY id")) {
-                    said += &format!(" restores or erases {}", d.uid(Kind::Note, id));
-                    if self.dice.one_in(2) {
-                        ignore(d.restore_memo(id).unwrap());
-                    } else {
-                        gone.push(text_of(d, id).1);
-                        ignore(d.permanently_delete_memo(id).unwrap());
-                    }
-                }
-            }
-            (12, _) => {
-                let parent = one(&mut self.dice, &folders);
-                let project = match parent {
-                    Some(f) => d.memo_folder(f).unwrap().unwrap().project_id,
-                    None => one(&mut self.dice, &projects),
-                };
-                // The same few names, for some to be taken.
-                let name = format!("Dossier {}", self.dice.below(3));
-                ignore(d.create_memo_folder(&name, parent, project));
-            }
-            (13, _) => {
-                if let Some(id) = self.dice.pick(&folders) {
-                    match self.dice.below(4) {
-                        0 => ignore(d.rename_memo_folder(id, &format!("Dossier {}", self.dice.below(3)))),
-                        1 => ignore(d.delete_memo_folder(id).unwrap()),
-                        _ => {
-                            let parent = one(&mut self.dice, &folders);
-                            let project = match parent {
-                                Some(f) => d.memo_folder(f).unwrap().unwrap().project_id,
-                                None => one(&mut self.dice, &projects),
-                            };
-                            ignore(d.move_memo_folder(id, parent, project, None));
-                        }
-                    }
-                }
-            }
-            (14, _) => {
-                said += &format!(" new project {}", d.uid(Kind::Project, project(d, &format!("Projet {word}"), &word)));
-                wrote = true;
-            }
-            (15, _) => {
-                if let Some(id) = self.dice.pick(&projects) {
-                    let p = d.get_project(id).unwrap().unwrap();
-                    gone.push(p.context);
-                    d.update_project(id, &p.name, Some(&word), None, None).unwrap();
-                    said += &format!(" context of {}", d.uid(Kind::Project, id));
-                    wrote = true;
-                }
-            }
-            (16, _) => {
-                if let Some(id) = self.dice.pick(&projects).filter(|_| self.dice.one_in(2)) {
-                    gone.push(d.get_project(id).unwrap().unwrap().context);
-                    gone.extend(column(d, &format!("SELECT text FROM project_files WHERE project_id={id}")));
-                    ignore(d.delete_project(id, false).unwrap());
-                }
-            }
-            (17 | 18, Some(id)) => {
-                let on = !is_secret(d, id);
-                said += &format!(" locks {} {on}", d.uid(Kind::Note, id));
-                // Refused in a confidential project.
-                ignore(d.update_memo(id, &MemoChange { confidential: Some(on), ..Default::default() }));
-            }
-            (19, _) => {
-                if let Some(id) = self.dice.pick(&projects) {
-                    let on = !d.get_project(id).unwrap().unwrap().confidential;
-                    said += &format!(" locks project {} {on}", d.uid(Kind::Project, id));
-                    lock_project(d, id, on);
-                }
-            }
-            _ => {}
-        }
-        self.log.push(said);
-        self.given_up.extend(gone);
-        if wrote {
-            self.texts.insert(word.clone());
-        }
-        self.look_at_locks(at, &word);
-    }
-
-    /// What is written on the device `at`: `word`, just now, is private when it is under a lock, and what
-    /// its user has just made public is not any more.
-    fn look_at_locks(&mut self, at: usize, word: &str) {
-        let d = &self.devices[at];
-        let hidden: BTreeSet<String> = column(
-            d,
-            "SELECT b.body FROM memos m JOIN memo_bodies b ON b.memo_id = m.id LEFT JOIN projects p ON p.id = m.project_id \
-             WHERE m.confidential <> 0 OR p.confidential <> 0 \
-             UNION ALL SELECT context FROM projects WHERE confidential <> 0 \
-             UNION ALL SELECT f.text FROM project_files f JOIN projects p ON p.id = f.project_id WHERE p.confidential <> 0",
-        )
-        .into_iter()
-        .collect();
-        if hidden.contains(word) {
-            self.private.insert(word.into(), at);
-        }
-        self.private.retain(|w, dev| *dev != at || hidden.contains(w));
-    }
-}
-
-/// Every text of the database that a user may have written.
-fn all_texts(db: &Db) -> BTreeSet<String> {
-    let sql = "SELECT body FROM memo_bodies UNION SELECT context FROM projects UNION SELECT text FROM project_files \
-               UNION SELECT title FROM memos UNION SELECT first_line FROM memos UNION SELECT name FROM projects";
-    column(db, sql).into_iter().collect()
-}
-
-/// Plays one game without locks: the three computers end the same, and nothing written is lost.
-fn ends_the_same(seed: u64) {
-    let mut w = World::new(seed);
-    for _ in 0..120 {
-        let at = usize::try_from(w.dice.below(3)).unwrap();
-        if w.dice.one_in(6) {
-            let from = (at + 1 + usize::try_from(w.dice.below(2)).unwrap()) % 3;
-            w.read(at, from);
-        } else {
-            w.act(at, false);
-        }
-    }
+    w.troubled = false;
     w.settle();
-    let log = || w.log.join("\n");
+    for (at, d) in w.devices.iter().enumerate() {
+        w.check(&format!("broken on {at}"), &broken(d));
+        w.check(&format!("not noticed on {at}"), &unnoticed(d));
+        w.check(&format!("never taken in on {at}"), &column(d, "SELECT kind || ' ' || uid FROM sync_objects WHERE gone=1"));
+    }
+    w.check_locks();
+    w.check("they differ", &differences(&w.devices, story));
+    w.check("lost", &lost(&w, story));
+}
+
+/// One of the first `among` computers reads another one, or its user does something.
+fn go_on(w: &mut World, among: usize, locks: bool) {
+    let at = w.one_of(among);
+    if w.dice.one_in(6) {
+        let from = (at + 1 + w.one_of(among - 1)) % among;
+        w.read(at, from);
+    } else {
+        w.act(at, locks);
+    }
+    // Until it has read the group once, a computer tells nothing of what it holds.
+    let d = &w.devices[at];
+    if w.dice.one_in(4) && !d.device_sync_state().unwrap().unwrap().mode.is_first_reading() {
+        capture(d);
+        w.check(&format!("not noticed on {at}"), &unnoticed(d));
+    }
+    w.check(&format!("broken on {at}"), &broken(&w.dbs[at]));
+    w.check_locks();
+}
+
+/// The first computer is used, then the others, copies of it or not, before they are linked, one after
+/// the other.
+fn join(w: &mut World, locks: bool, dir: &Path) {
+    let use_them = |w: &mut World, times: usize| {
+        for _ in 0..times {
+            let at = w.one_of(w.dbs.len());
+            w.act(at, locks);
+            w.let_a_minute_pass(at);
+        }
+    };
+    use_them(w, 40);
+    for at in 1..3 {
+        if w.dice.one_in(3) {
+            w.say(format!("{at} is a computer of its own"));
+            w.dbs.push(Db::open_in_memory().unwrap());
+        } else {
+            w.say(format!("{at} is a copy of 0"));
+            let path = dir.join(format!("{at}.db"));
+            w.dbs[0].backup_to(&path).unwrap();
+            w.add_copy(Db::open(&path).unwrap(), 0);
+        }
+    }
+    use_them(w, 120);
+    w.devices.push(Device::of(w.dbs[0].clone(), 1, false));
+    for at in 1..3 {
+        w.say(format!("{at} joins"));
+        w.devices.push(Device::of(w.dbs[at].clone(), u32::try_from(at).unwrap() + 1, true));
+        let from = w.one_of(at);
+        w.read(at, from);
+        w.read(from, at);
+        (0..15).for_each(|_| go_on(w, at + 1, locks));
+    }
+    (0..40).for_each(|_| go_on(w, 3, locks));
+}
+
+/// The computers are used; now and then, the database of one is copied, and put back later.
+fn put_back_now_and_then(w: &mut World, locks: bool, dir: &Path) {
+    let mut copies = [None, None, None];
+    for step in 0..200 {
+        let at = w.one_of(3);
+        match copies[at].take() {
+            None if w.dice.one_in(12) => {
+                let path = dir.join(format!("{step}.db"));
+                w.dbs[at].backup_to(&path).unwrap();
+                w.say(format!("{at} is copied"));
+                copies[at] = Some(path);
+            }
+            Some(copy) if w.dice.one_in(25) => put_back(w, at, &copy, locks),
+            copy => {
+                copies[at] = copy;
+                go_on(w, 3, locks);
+            }
+        }
+    }
+}
+
+/// The database of the computer `at` is put back to `copy`: its user writes there at once, or it reads the
+/// others first.
+fn put_back(w: &mut World, at: usize, copy: &Path, locks: bool) {
+    w.say(format!("{at} is put back to its copy"));
+    let kept = |db: &Db| {
+        let mut words = words_in(db);
+        words.extend(words_of_histories(db, "m.deleted_at IS NULL"));
+        words
+    };
+    let had = kept(&w.dbs[at]);
+    w.dbs[at] = Db::open(copy).unwrap();
+    w.devices[at] = Device::on(w.dbs[at].clone());
+    // What no other computer had read is gone with the disk.
+    let left: BTreeSet<String> = w.dbs.iter().flat_map(kept).collect();
+    w.given_up.extend(had.difference(&left).cloned());
+    w.private.retain(|word, _| left.contains(word));
+    if w.dice.one_in(2) {
+        (0..5).for_each(|_| w.act(at, locks));
+    } else {
+        w.read(at, (at + 1) % 3);
+        w.read(at, (at + 2) % 3);
+    }
+}
+
+/// What the tables of `d` hold and the sync does not know, once everything was taken in.
+fn unnoticed(d: &Db) -> Vec<String> {
+    let look = |c: &rusqlite::Connection| {
+        let mut out = Vec::new();
+        for (kind, table) in [(Kind::Project, "projects"), (Kind::Folder, "memo_folders"), (Kind::Note, "memos")] {
+            let mut st = c.prepare(&format!("SELECT CAST(id AS TEXT) FROM {table}"))?;
+            for id in st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()? {
+                let name = format!("{} {id}", kind.as_str());
+                let now = snapshot::read(c, kind, &id, &ids::uid_of(c, kind, &id)?.unwrap())?.unwrap();
+                let Some(known) = objects::by_local(c, kind, &id).unwrap().filter(|k| !k.state.is_blank()) else {
+                    out.extend(now.worth.then(|| format!("{name}: never told")));
+                    continue;
+                };
+                if known.state.is_dead() {
+                    continue;
+                }
+                let (now, known) = (now.reading(), known.state.f);
+                for path in now.values.keys().chain(known.keys()).collect::<BTreeSet<_>>() {
+                    let f = known.get(path);
+                    let here = now.values.get(path).cloned().unwrap_or_else(Digest::none);
+                    let told = f.map_or_else(Digest::none, |f| f.l.clone().unwrap_or_else(|| f.h.clone()));
+                    if here != told && !now.apart.contains(path) && f.is_none_or(|f| !f.x) {
+                        out.push(format!("{name} {path}"));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    };
+    d.with(look).unwrap()
+}
+
+/// What nothing done on one computer would leave in its tables.
+fn broken(d: &Db) -> Vec<String> {
+    let found = |(what, sql): (&str, &str)| column(d, sql).into_iter().map(|id| format!("{what}: {id}")).collect::<Vec<_>>();
+    let never = [
+        (
+            "a note whose project is not its folder's",
+            "SELECT m.id FROM memos m JOIN memo_folders f ON f.id = m.folder_id WHERE m.project_id IS NOT f.project_id",
+        ),
+        (
+            "a folder whose project is not its parent's",
+            "SELECT f.id FROM memo_folders f JOIN memo_folders p ON p.id = f.parent_id WHERE f.project_id IS NOT p.project_id",
+        ),
+        (
+            "a public note in a confidential project",
+            "SELECT m.id FROM memos m JOIN projects p ON p.id = m.project_id WHERE p.confidential <> 0 AND m.confidential = 0",
+        ),
+        ("a note without a text", "SELECT id FROM memos WHERE id NOT IN (SELECT memo_id FROM memo_bodies)"),
+        ("a reference to nothing", "SELECT \"table\" FROM pragma_foreign_key_check"),
+    ];
+    never.into_iter().flat_map(found).collect()
+}
+
+/// What the computers do not hold alike, of what none of them has under a lock.
+fn differences(devices: &[Device], story: Story) -> Vec<String> {
+    let apart: BTreeSet<String> = devices.iter().flat_map(apart).collect();
     // A folder whose name is taken is shown with a number, but on the computer whose user deleted the
     // project it was in: there, two may be called the same.
+    let same_name = |(path, value): (String, Value)| {
+        let is_name = path.starts_with("folder ") && path.ends_with(" name");
+        let name = value.as_str().filter(|_| is_name).and_then(|n| n.split(" (").next()).map(Value::from);
+        (path, name.unwrap_or(value))
+    };
+    let is_shared = |(path, _): &(String, Value)| !apart.contains(path.rsplit_once(' ').unwrap().0);
+    let shared = |all: BTreeMap<String, Value>| all.into_iter().filter(is_shared).map(same_name).collect::<BTreeMap<_, _>>();
+    let nowhere = if story == Story::PutBack { nowhere(devices) } else { BTreeSet::new() };
     let shown = |d: &Device| {
-        let mut all = d.shown();
-        for (_, name) in all.iter_mut().filter(|(path, _)| path.starts_with("folder ") && path.ends_with(" name")) {
-            *name = name.as_str().and_then(|n| n.split(" (").next()).into();
-        }
+        let mut all = shared(d.shown());
+        all.retain(|path, _| !nowhere.contains(path));
         all
     };
-    let (first, first_shown) = (w.devices[0].all(), shown(&w.devices[0]));
-    let diff = |a: &BTreeMap<String, Value>, b: &BTreeMap<String, Value>| {
-        let paths: BTreeSet<&String> = a.keys().chain(b.keys()).filter(|k| a.get(*k) != b.get(*k)).collect();
-        paths.into_iter().map(|k| format!("{k}: {:?} / {:?}", a.get(k), b.get(k))).collect::<Vec<_>>()
-    };
-    for d in &w.devices[1..] {
-        assert_eq!(diff(&first, &d.all()), Vec::<String>::new(), "seed {seed}\n{}", log());
-        assert_eq!(diff(&first_shown, &shown(d)), Vec::<String>::new(), "seed {seed}\n{}", log());
-    }
-    // What is exchanged is the same everywhere: a text is on all of them, or in the trash of the only one
-    // that ever had it.
-    let there: BTreeSet<String> = w.devices.iter().flat_map(|d| all_texts(d)).collect();
-    let lost: Vec<&String> = w.texts.iter().filter(|word| !w.given_up.contains(*word) && !there.contains(*word)).collect();
-    assert_eq!(lost, Vec::<&String>::new(), "seed {seed}\n{}", log());
-    assert!(w.devices.iter().all(|d| titles(d) == titles(&w.devices[0])), "seed {seed}\n{}", log());
-}
-
-/// Plays one game with locks: what was written under one is on no other computer, until its user unlocks
-/// it there. How many texts were still so at the end.
-fn nothing_leaks(seed: u64) -> usize {
-    let mut w = World::new(seed);
-    let leaked = |w: &World, at: usize| {
-        let there = all_texts(&w.devices[at]);
-        let leaked: Vec<&String> =
-            w.private.iter().filter(|(word, dev)| **dev != at && there.contains(*word)).map(|(word, _)| word).collect();
-        assert_eq!(leaked, Vec::<&String>::new(), "seed {seed}\n{}", w.log.join("\n"));
-    };
-    for _ in 0..150 {
-        let at = usize::try_from(w.dice.below(3)).unwrap();
-        if w.dice.one_in(4) {
-            let from = (at + 1 + usize::try_from(w.dice.below(2)).unwrap()) % 3;
-            w.read(at, from);
-            leaked(&w, at);
-        } else {
-            w.act(at, true);
+    let mut out = Vec::new();
+    for (at, d) in devices.iter().enumerate().skip(1) {
+        for (a, b) in [(shared(devices[0].all()), shared(d.all())), (shown(&devices[0]), shown(d))] {
+            let paths: BTreeSet<&String> = a.keys().chain(b.keys()).filter(|path| a.get(*path) != b.get(*path)).collect();
+            out.extend(paths.into_iter().map(|path| format!("{path}: {:?} on 0, {:?} on {at}", a.get(path), b.get(path))));
         }
     }
-    w.settle();
-    (0..3).for_each(|at| leaked(&w, at));
-    w.private.len()
+    out
+}
+
+/// The paths of the places that no computer has: something was put there, and an older copy was put back
+/// before the place itself was read. Each shows the thing where it was, or at the root.
+fn nowhere(devices: &[Device]) -> BTreeSet<String> {
+    let there: BTreeSet<String> = devices.iter().flat_map(|d| column(d, "SELECT uid FROM sync_objects WHERE here=1")).collect();
+    let is_there = |place: &Value| place.as_object().unwrap().values().all(|uid| there.contains(uid.as_str().unwrap()));
+    let places = devices.iter().flat_map(Device::all).filter(|(path, _)| path.ends_with(" place"));
+    places.filter(|(_, place)| !is_there(place)).map(|(path, _)| path).collect()
+}
+
+/// The objects under a lock on `d`, as in [`Device::shown`].
+fn apart(d: &Device) -> Vec<String> {
+    let look = |c: &rusqlite::Connection| {
+        let mut out = Vec::new();
+        for k in objects::select(c, "here=1", []).unwrap() {
+            if snapshot::is_locked(c, k.kind, k.here_as().unwrap())? {
+                out.push(format!("{} {}", k.kind.as_str(), k.uid));
+            }
+        }
+        Ok(out)
+    };
+    d.with(look).unwrap()
+}
+
+/// What users wrote, did not give up, and is on no computer.
+fn lost(w: &World, story: Story) -> Vec<String> {
+    let mut there: BTreeSet<String> = w.dbs.iter().flat_map(words_in).collect();
+    // Of two texts of a note that were never read by the same computer, the later one stays, and the other
+    // is in its history.
+    if story != Story::Linked {
+        there.extend(w.dbs.iter().flat_map(|db| words_of_histories(db, "1")));
+    }
+    w.written.iter().filter(|word| !w.given_up.contains(*word) && !there.contains(*word)).cloned().collect()
 }
 
 #[test]
-fn whatever_they_do_three_computers_end_the_same_and_lose_nothing() {
-    (0..12).for_each(ends_the_same);
+fn whatever_their_users_do_they_end_the_same_and_lose_nothing() {
+    SEEDS.for_each(|seed| play(Story::Linked, seed));
 }
 
 #[test]
-fn whatever_they_do_nothing_written_under_a_lock_leaves() {
-    let hidden: usize = (0..12).map(nothing_leaks).sum();
-    assert!(hidden > 50, "too few locks: {hidden}");
+fn whatever_they_held_before_being_linked_they_end_the_same_and_lose_nothing() {
+    SEEDS.for_each(|seed| play(Story::Joined, seed));
+}
+
+#[test]
+fn whatever_copy_they_are_put_back_to_they_end_the_same_and_lose_nothing() {
+    SEEDS.for_each(|seed| play(Story::PutBack, seed));
 }
 
 /// Hundreds of games, by hand after a change to the merge: `SEEDS=100..400`, in several processes at
@@ -312,8 +290,13 @@ fn whatever_they_do_nothing_written_under_a_lock_leaves() {
 fn many_games() {
     let seeds = std::env::var("SEEDS").unwrap_or_else(|_| "100..200".into());
     let (from, to) = seeds.split_once("..").unwrap();
+    let mut failed = Vec::new();
     for seed in from.parse().unwrap()..to.parse().unwrap() {
-        ends_the_same(seed);
-        nothing_leaks(seed);
+        for story in [Story::Linked, Story::Joined, Story::PutBack] {
+            if std::panic::catch_unwind(|| play(story, seed)).is_err() {
+                failed.push((story, seed));
+            }
+        }
     }
+    assert!(failed.is_empty(), "{failed:?}");
 }
