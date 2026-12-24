@@ -117,8 +117,8 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
 /// The object `id`, as the user of this device left it: `None` when it is not there any more.
 pub(super) fn written_here(t: &Connection, kind: Kind, id: &str, uid: &str) -> rusqlite::Result<Option<Snapshot>> {
     let now = snapshot::read(t, kind, id, uid)?;
-    if now.as_ref().is_some_and(|n| n.worth) {
-        folders::open_around(t, kind, id)?;
+    if now.as_ref().is_some_and(|n| n.worth) && folders::settle_around(t, kind, id)? {
+        return snapshot::read(t, kind, id, uid);
     }
     Ok(now)
 }

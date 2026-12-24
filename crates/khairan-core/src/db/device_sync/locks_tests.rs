@@ -246,6 +246,26 @@ fn a_folder_the_others_have_opens_the_private_one_it_goes_into_and_a_new_one_doe
 }
 
 #[test]
+fn a_new_folder_moved_into_a_private_one_is_as_private_until_it_holds_a_note() {
+    let (a, b) = pair();
+    let secret = project(&a, "Brindille", "Caché");
+    lock_project(&a, secret, true);
+    let dark = a.create_memo_folder("Juridique", None, Some(secret)).unwrap();
+    ignore(a.delete_project(secret, false).unwrap());
+    sync(&a, &b);
+    // Nobody has heard of it yet, nor of the one in it.
+    let new = a.create_memo_folder("Avocats", None, None).unwrap();
+    let inside = a.create_memo_folder("Paris", Some(new), None).unwrap();
+    note_in(&a, "", "", None, Some(inside));
+    ignore(a.move_memo_folder(new, Some(dark), None, None).unwrap());
+    sync(&a, &b);
+    assert_eq!((folders(&b), count(&b, "sync_waits")), (vec![], 0));
+    note_in(&a, "Compte rendu", "Une ligne", None, Some(inside));
+    sync(&a, &b);
+    assert_eq!((folders(&b), count(&b, "sync_waits")), (vec!["Avocats".to_string(), "Juridique".to_string(), "Paris".to_string()], 0));
+}
+
+#[test]
 fn a_folder_named_under_a_lock_stays_here_when_another_device_deletes_its_project() {
     let (a, b) = pair();
     let p = project(&a, "Hublot", "Public");

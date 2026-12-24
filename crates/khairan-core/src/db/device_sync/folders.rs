@@ -32,28 +32,69 @@ pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot
     Ok(Some(s))
 }
 
-/// The user of this device wrote the note `id`, which may be told, or moved the folder `id`: the folders it is
-/// in are told too from now on, were they private. A folder without such a note opens nothing, unless the
-/// others have it: they are to know where it is.
-pub(super) fn open_around(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<()> {
+/// The user of this device wrote the note `id`, which may be told, or the folder `id`, which is not private.
+/// What is told says where it is: the folders around it are told too from now on, were they private. A folder
+/// that nothing told is in opens nothing: it is as private as the one it is in. Whether it has just become so.
+pub(super) fn settle_around(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<bool> {
     let private = t.prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_folders WHERE private <> 0)")?.query_row([], |r| r.get(0))?;
-    let start = match kind {
-        Kind::Note if private => "SELECT folder_id FROM memos WHERE id=?1".to_string(),
-        Kind::Folder if private => format!(
-            "SELECT f.parent_id FROM memo_folders f WHERE f.id=?1 AND (EXISTS (SELECT 1 FROM memos m \
-             WHERE m.folder_id IN ({}) AND m.deleted_at IS NULL AND m.confidential = 0) OR EXISTS (SELECT 1 FROM sync_objects o \
-             WHERE o.kind = 'folder' AND o.local_id = CAST(f.id AS TEXT) AND o.here = 1 AND o.state <> '{{}}'))",
-            subtree_sql(1)
-        ),
-        _ => return Ok(()),
-    };
     let id: i64 = id.parse().unwrap_or(0);
-    t.prepare_cached(&format!(
-        "WITH RECURSIVE up(id) AS ({start} UNION SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id) \
-         UPDATE memo_folders SET private=0 WHERE private <> 0 AND id IN (SELECT id FROM up)"
-    ))?
+    match kind {
+        Kind::Note if private => {
+            let folder: Option<i64> = t.prepare_cached("SELECT folder_id FROM memos WHERE id=?1")?.query_row([id], |r| r.get(0))?;
+            folder.map_or(Ok(()), |folder| open(t, folder))?;
+            Ok(false)
+        }
+        Kind::Folder if private => {
+            let mut at = id;
+            while !holds_something_told(t, at)? {
+                let around: Option<(i64, bool)> = t
+                    .prepare_cached(
+                        "SELECT up.id, up.private <> 0 FROM memo_folders f JOIN memo_folders up ON up.id = f.parent_id WHERE f.id=?1",
+                    )?
+                    .query_row([at], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()?;
+                match around {
+                    None => return Ok(false),
+                    Some((_, true)) => {
+                        t.prepare_cached("UPDATE memo_folders SET private=1 WHERE id=?1")?.execute([id])?;
+                        return Ok(true);
+                    }
+                    Some((up, false)) => at = up,
+                }
+            }
+            open(t, at)?;
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// The folder `id` and those it is in are not private any more.
+fn open(t: &Connection, id: i64) -> rusqlite::Result<()> {
+    t.prepare_cached(
+        "WITH RECURSIVE up(id) AS (SELECT ?1 UNION SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id) \
+         UPDATE memo_folders SET private=0 WHERE private <> 0 AND id IN (SELECT id FROM up)",
+    )?
     .execute([id])?;
     Ok(())
+}
+
+/// Whether the other devices have the folder `id`, or something in it, and hear of what is done to it.
+fn holds_something_told(t: &Connection, id: i64) -> rusqlite::Result<bool> {
+    let told = |kind: Kind| {
+        format!(
+            "EXISTS (SELECT 1 FROM sync_objects o WHERE o.kind = '{}' AND o.local_id = CAST(x.id AS TEXT) AND o.here = 1 AND o.state <> '{{}}')",
+            kind.as_str()
+        )
+    };
+    t.prepare_cached(&format!(
+        "SELECT EXISTS (SELECT 1 FROM memo_folders x WHERE x.id IN ({sub}) AND x.private = 0 AND {}) \
+         OR EXISTS (SELECT 1 FROM memos x WHERE x.folder_id IN ({sub}) AND x.confidential = 0 AND {})",
+        told(Kind::Folder),
+        told(Kind::Note),
+        sub = subtree_sql(1)
+    ))?
+    .query_row([id], |r| r.get(0))
 }
 
 /// Where something is: in the folder `folder`, else at the root of `project`. The folder alone is named:
@@ -188,8 +229,6 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
                         }
                     },
                     Some(Spot::Here { project, folder }) => (project, folder),
-                    // What it was in was deleted meanwhile: at the root until the device that put it there says
-                    // where it goes.
                     Some(Spot::Gone) | None => (None, None),
                 };
                 t.prepare_cached(
@@ -202,8 +241,12 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
             }
         };
     w.out.folders = true;
-    if let Some(Spot::Here { project, folder }) = spot {
-        move_to(w, known, id, project, folder)?;
+    match spot {
+        Some(Spot::Here { project, folder }) => move_to(w, known, id, project, folder)?,
+        // What it was in was deleted meanwhile: at the root, until a device that had it there says where it
+        // goes, if one did.
+        Some(Spot::Gone) => move_to(w, known, id, None, None)?,
+        Some(Spot::Missing) | None => {}
     }
     if let Some(position) = values.number("position") {
         t.prepare_cached("UPDATE memo_folders SET position=?2 WHERE id=?1 AND position IS NOT ?2")?
