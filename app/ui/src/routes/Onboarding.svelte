@@ -602,4 +602,11 @@
   .nextbtn { min-width: 112px; gap: 4px; }
   .empty.full { height: 100%; }
   .empty .row { gap: 8px; margin-top: 8px; }
+
+  /* Short window (the smallest is 560 px): the room comes from above the title, so the end of the
+     last step is read without scrolling (#1424). */
+  @media (max-height: 640px) {
+    .inner { padding-top: 14px; }
+    .illus { width: 28px; height: 28px; border-radius: 9px; }
+  }
 </style>
