@@ -4177,9 +4177,9 @@ What the merge does with some of the values:
   or not: a lock deletes, in the name of whoever locked, what only another device had.
   - A value the author had not seen wins, and the object comes back whole, with the number it had here. One
     with the clock 0 brings nothing back. Nor does what the agent draws from the rest (a project's `status`, a
-    meeting's `chapters` and `actions/<uid>/check`), nor the end of a passage or of a `decisions/<uid>/replaced`
-    that a [lock](#stamps-and-merge) deleted: nobody misses it. The device that has it adds it to `seen`, for those
-    that still have the passage.
+    meeting's `chapters` and `actions/<uid>/check`), nor what quotes another meeting (`decisions/<uid>/replaced`),
+    nor the end of a passage that a [lock](#stamps-and-merge) deleted: nobody misses it. The device that has it adds
+    it to `seen`, for those that still have the passage.
   - What went with the object does not take the place of what brings it back, even when it is the later of the two,
     and a text that went is not kept in a copy: the user of its device deleted it. But a meeting comes back with all
     that was said: the sentences of a transcript that went are added to those of the one that brings it back.

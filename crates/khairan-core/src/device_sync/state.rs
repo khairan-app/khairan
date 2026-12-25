@@ -259,7 +259,7 @@ pub(crate) struct Tombstone {
 
 impl Tombstone {
     /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had given or seen it,
-    /// nothing says when it was given, or the agent drew it from the rest.
+    /// nothing says when it was given, or nobody would miss it.
     fn covers(&self, path: &str, s: Stamp) -> bool {
         s.origin().clock == 0 || self.by.covers(s) || self.seen.covers(path, s) || is_drawn(path)
     }
@@ -967,9 +967,11 @@ fn is_held_back(path: &str) -> bool {
     path.starts_with(LINES)
 }
 
-/// Whether the agent draws the value at `path` from the rest: nobody would miss it.
+/// Whether nobody would miss the value at `path`: the agent draws it from the rest, or it quotes the meeting that replaced a
+/// decision, which says it too.
 fn is_drawn(path: &str) -> bool {
-    matches!(path, STATUS | CHAPTERS) || (path.starts_with(ACTIONS) && path.ends_with(CHECK))
+    let is_of = |group: &str, part: &str| path.starts_with(group) && path.ends_with(part);
+    matches!(path, STATUS | CHAPTERS) || is_of(ACTIONS, CHECK) || is_of(DECISIONS, REPLACED)
 }
 
 /// Whether the value given at `path` at `theirs` takes the place of the one given at `mine`: the later one stays, but for

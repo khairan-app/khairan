@@ -924,7 +924,10 @@ fn nobody_misses_what_the_agent_drew_nor_what_a_lock_deleted() {
         ("actions/a/check", json!("x"), given, false),
         ("actions/a/status", json!("x"), given, true),
         ("actions/a", json!("x"), given, true),
-        ("decisions/a/replaced", json!("x"), given, true),
+        // It quotes another meeting.
+        ("decisions/a/replaced", json!("x"), given, false),
+        ("decisions/a/replaced", Value::Null, given, false),
+        ("decisions/a/from", json!("x"), given, true),
         ("extracts/a", json!("x"), given, true),
         // Its user took it away, not a lock.
         ("extracts/a", Value::Null, given, true),
