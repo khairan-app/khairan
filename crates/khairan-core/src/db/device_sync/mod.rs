@@ -11,8 +11,8 @@
 //! - [`reading`]: what this device tells the others;
 //! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here;
 //! - [`joining`]: the first time the group is read;
-//! - [`copies`]: a database put back to an older copy.
-#![cfg_attr(not(test), expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)"))]
+//! - [`copies`]: a database put back to an older copy;
+//! - [`group`]: the devices of the group, for what connects them.
 
 mod apply;
 mod capture;
@@ -22,6 +22,7 @@ mod deletions;
 mod devices;
 mod files;
 mod folders;
+pub(crate) mod group;
 mod ids;
 mod joining;
 mod links;
@@ -45,6 +46,8 @@ mod deletions_tests;
 mod documents_tests;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod group_tests;
 #[cfg(test)]
 mod joining_tests;
 #[cfg(test)]
@@ -88,7 +91,7 @@ const LONG: Duration = Duration::from_millis(10);
 const BREATH: Duration = Duration::from_millis(2);
 
 /// The sync was turned off while something was exchanged.
-const OFF: &str = "la synchronisation est arrêtée";
+pub(crate) const OFF: &str = "la synchronisation est arrêtée";
 
 /// The sync as it is turned on.
 #[derive(Debug, Clone, Copy)]
@@ -101,6 +104,8 @@ pub(crate) struct NewSync<'a> {
     pub name: &'a str,
     /// The group is another device's: it is read whole before anything of this one is said.
     pub joining: bool,
+    /// The device that showed the code, when this one joins its group.
+    pub host: Option<group::Described<'a>>,
 }
 
 /// The sync, as it is on.
@@ -182,6 +187,10 @@ impl Db {
                 ],
             )?;
             tracking::mark_all(t, true)?;
+            // Before the changes are followed: it is for the host itself to say what it is.
+            if let Some(host) = &new.host {
+                group::insert(t, host)?;
+            }
             tracking::start(t)?;
             t.execute(
                 "INSERT INTO sync_devices (id, key, name, added_at) VALUES (?1, ?2, ?3, ?4)",

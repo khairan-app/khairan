@@ -173,10 +173,6 @@ impl Seen {
     pub(crate) fn latest(&self) -> u64 {
         self.0.values().copied().max().unwrap_or(0)
     }
-
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
-    }
 }
 
 /// What had been seen at a path of an object.

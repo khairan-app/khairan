@@ -38,13 +38,12 @@ mod session;
 mod tests;
 mod tls;
 
-#[expect(unused_imports, reason = "used by the settings page, which comes next (#1180)")]
 pub(crate) use {
-    addresses::{Address, AddressKind, Via, local_addresses},
-    code::{Code, NewCode, hash_of, new_secret},
+    addresses::{Address, AddressKind, Via, computer_name, local_addresses},
+    code::{Code, new_secret},
     dialer::{exchange, join},
     listener::Listener,
-    qr::{Qr, qr},
+    qr::qr,
 };
 
 use super::identity::Group;
@@ -80,10 +79,20 @@ pub(crate) struct Newcomer {
     pub addresses: Vec<Address>,
 }
 
+/// What the group knows of a device that proved its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Member {
+    Here(DeviceId),
+    /// It was in the group, until the user took it out.
+    Removed,
+    /// Not in it. This device may not have heard of it yet.
+    Unknown,
+}
+
 /// What the direct way asks about the group.
 pub(crate) trait Peers: Send + Sync {
-    /// The device whose public key is `key`, when it is in the group and was not removed.
-    fn known(&self, key: &[u8; 32]) -> Result<Option<DeviceId>>;
+    /// The device whose public key is `key`.
+    fn known(&self, key: &[u8; 32]) -> Result<Member>;
 
     /// `newcomer` showed the secret of the code: it is in the group from now on, even if the connection
     /// is cut before it hears so. It may already be there.
@@ -136,6 +145,8 @@ struct Limits {
     handshake: Duration,
     /// Without anything coming, or leaving.
     idle: Duration,
+    /// For another reading of the same device to end: well within `idle`, the other side waits meanwhile.
+    patience: Duration,
     /// What the addresses of the local network have before those of Tailscale, which may go through it.
     head_start: Duration,
     /// A code is good for.
@@ -148,6 +159,7 @@ impl Default for Limits {
             connect: Duration::from_secs(5),
             handshake: Duration::from_secs(10),
             idle: Duration::from_secs(30),
+            patience: Duration::from_secs(5),
             head_start: Duration::from_millis(250),
             code: Duration::from_mins(10),
         }
@@ -167,12 +179,16 @@ pub(crate) enum DirectError {
     NoAddress,
     /// None of the addresses of the other device answers, or something else does there.
     Unreachable,
-    /// The other device does not count this one in its group: it was removed, or the other has not
-    /// heard of it yet (it was linked to a third one a moment ago).
+    /// The other device does not know this one: it was linked to a third one a moment ago, and the
+    /// other has not heard of it yet.
     NotInGroup,
+    /// The user took this device out of the group, from the other one or from a third.
+    Removed,
     /// The versions of Khairan of the two devices do not understand each other. `newer`: the other one
     /// has the later version, this one is to be updated.
     Version { newer: bool },
+    /// The two are at it on another connection, for longer than this one waits.
+    Busy,
     /// The other device failed; its own log says how.
     OtherFailed,
 }
@@ -195,9 +211,11 @@ impl fmt::Display for DirectError {
             DirectError::Unreachable => {
                 "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale."
             }
-            DirectError::NotInGroup => "L'autre appareil ne reconnaît pas celui-ci : il l'a retiré, ou ne le connaît pas encore.",
+            DirectError::NotInGroup => "L'autre appareil ne connaît pas encore celui-ci.",
+            DirectError::Removed => "Cet ordinateur a été retiré du groupe depuis un autre appareil.",
             DirectError::Version { newer: true } => "L'autre appareil a une version plus récente de Khairan. Mettez à jour celui-ci.",
             DirectError::Version { newer: false } => "L'autre appareil a une version plus ancienne de Khairan. Mettez-le à jour.",
+            DirectError::Busy => "Un échange avec l'autre appareil est déjà en cours.",
             DirectError::OtherFailed => "L'autre appareil a rencontré une erreur.",
         })
     }

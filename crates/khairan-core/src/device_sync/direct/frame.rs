@@ -99,15 +99,20 @@ fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Address>, D::Error> {
     Ok(all.into_iter().filter_map(|a| serde_json::from_value(a).ok()).collect())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "why", rename_all = "snake_case")]
 pub(super) enum Refused {
-    /// The device is not in the group, or not any more.
+    /// The device is not in the group.
     Unknown,
+    /// It is not any more. `last`: when it was taken out of it, for the device to tell whether it was
+    /// linked again since.
+    Removed { last: Box<Object> },
     /// The secret is not the one of the code on show, if there is one.
     Code,
     /// The messages of the device are not those of this one.
     Format { format: u32 },
+    /// The device is being read on another connection, for longer than this one waits.
+    Busy,
     /// Something failed here.
     #[serde(other)]
     Failed,
@@ -374,6 +379,8 @@ mod tests {
         assert_eq!(refused(r#"{"why": "format", "format": 2}"#), Refused::Format { format: 2 });
         assert_eq!(refused(r#"{"why": "tired", "until": "Monday"}"#), Refused::Failed);
         assert_eq!(serde_json::to_string(&Refused::Unknown).unwrap(), r#"{"why":"unknown"}"#);
+        let last = Box::new(Object { k: Kind::Device, u: "0a1b2c3d".into(), all: false, d: None, f: Default::default() });
+        assert_eq!(refused(r#"{"why": "removed", "last": {"k": "device", "u": "0a1b2c3d"}}"#), Refused::Removed { last });
     }
 
     #[test]

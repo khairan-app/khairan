@@ -28,7 +28,7 @@ pub(super) fn device(n: u32) -> DeviceId {
 /// Turns the sync of `db` on, as the device number `n`.
 pub(super) fn turn_on(db: &Db, n: u32) {
     let key = format!("{n:064x}");
-    db.start_device_sync(NewSync { group: GROUP, device: device(n), key: &key, name: "Ordinateur", joining: false }).unwrap();
+    db.start_device_sync(NewSync { group: GROUP, device: device(n), key: &key, name: "Ordinateur", joining: false, host: None }).unwrap();
 }
 
 /// An empty database whose sync is on, as the device number `n`, nothing left to read.
@@ -113,7 +113,7 @@ impl Host for Here {
         &self.db
     }
 
-    fn lang(&self) -> &str {
+    fn lang(&self) -> &'static str {
         "fr"
     }
 
@@ -127,7 +127,7 @@ impl std::ops::Deref for Device {
     type Target = Db;
 
     fn deref(&self) -> &Db {
-        &self.engine.0.db
+        &self.engine.host.db
     }
 }
 
@@ -138,14 +138,15 @@ impl Device {
         let mut key = [0; 32];
         key[28..].copy_from_slice(&n.to_be_bytes());
         let (id, key) = (DeviceId::of_key(&key), format!("{n:064x}"));
-        db.start_device_sync(NewSync { group: GROUP, device: id, key: &key, name: &format!("Ordinateur {n}"), joining }).unwrap();
+        db.start_device_sync(NewSync { group: GROUP, device: id, key: &key, name: &format!("Ordinateur {n}"), joining, host: None })
+            .unwrap();
         Device::on(db)
     }
 
     /// A device whose sync is on already.
     pub(super) fn on(db: Db) -> Device {
         let id = db.device_sync_state().unwrap().unwrap().device;
-        Device { id, engine: Stored(Here { db, told: Mutex::default() }) }
+        Device { id, engine: Stored::new(Here { db, told: Mutex::default() }) }
     }
 
     pub(super) fn first(n: u32) -> Device {
@@ -170,7 +171,7 @@ impl Device {
 
     /// What the transactions told since the last time.
     pub(super) fn told(&self) -> Vec<Applied> {
-        std::mem::take(&mut *self.engine.0.told.lock().unwrap())
+        std::mem::take(&mut *self.engine.host.told.lock().unwrap())
     }
 
     /// The name of the object `id` on every device.

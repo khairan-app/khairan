@@ -1,7 +1,9 @@
 //! Types de données partagés (base, app, CLI). Voir docs/contracts.md §5.
 
+mod device_sync;
 mod domain;
 
+pub use device_sync::*;
 pub use domain::{CheckStatus, CorrelationMode, JobKind, RequestScope};
 
 use serde::{Deserialize, Serialize};

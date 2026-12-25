@@ -6,7 +6,7 @@ use super::frame::{self, Frame, MAX_FRAME, Message, Pair, Refused};
 use super::listener::Listener;
 use super::session::{FORMAT, receive};
 use super::tls::{self, Dialed, Expected};
-use super::{Address, AddressKind, DirectError, DirectEvent, Limits, Newcomer, Peer, Peers, Via};
+use super::{Address, AddressKind, DirectError, DirectEvent, Limits, Member, Newcomer, Peer, Peers, Via};
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::{Group, Identity, encode};
 use crate::device_sync::memory::Memory;
@@ -23,9 +23,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Longer than anything takes on a busy computer: only what is broken lasts that long.
-const LONG: Duration = Duration::from_secs(20);
+pub(super) const LONG: Duration = Duration::from_secs(20);
 
-const LIMITS: Limits = Limits { connect: LONG, handshake: LONG, idle: LONG, head_start: Duration::from_millis(5), code: LONG };
+const LIMITS: Limits =
+    Limits { connect: LONG, handshake: LONG, idle: LONG, patience: LONG, head_start: Duration::from_millis(5), code: LONG };
 
 /// A new device.
 pub(super) fn identity() -> Identity {
@@ -47,14 +48,19 @@ pub(super) fn sockets() -> (TcpStream, TcpStream) {
 struct Known {
     group: Group,
     keys: Mutex<BTreeSet<[u8; 32]>>,
+    removed: Mutex<BTreeSet<[u8; 32]>>,
     welcomed: Mutex<Vec<Newcomer>>,
     /// Newcomers cannot be written down.
     full: bool,
 }
 
 impl Peers for Known {
-    fn known(&self, key: &[u8; 32]) -> Result<Option<DeviceId>> {
-        Ok(self.keys.lock().unwrap().contains(key).then(|| DeviceId::of_key(key)))
+    fn known(&self, key: &[u8; 32]) -> Result<Member> {
+        Ok(match self.keys.lock().unwrap().contains(key) {
+            true => Member::Here(DeviceId::of_key(key)),
+            false if self.removed.lock().unwrap().contains(key) => Member::Removed,
+            false => Member::Unknown,
+        })
     }
 
     fn welcome(&self, newcomer: &Newcomer) -> Result<Group> {
@@ -83,7 +89,13 @@ impl Device {
     fn new() -> Device {
         let identity = identity();
         let memory = Memory::new(u32::from_str_radix(&identity.id().to_string(), 16).unwrap());
-        let known = Known { group: Group::new().unwrap(), keys: Mutex::default(), welcomed: Mutex::default(), full: false };
+        let known = Known {
+            group: Group::new().unwrap(),
+            keys: Mutex::default(),
+            removed: Mutex::default(),
+            welcomed: Mutex::default(),
+            full: false,
+        };
         Device { identity: Arc::new(identity), memory: Arc::new(memory), known: Arc::new(known) }
     }
 
@@ -126,6 +138,11 @@ impl Device {
 
     fn join(&self, code: &Code) -> Result<super::Joined> {
         join_within(LIMITS, &self.identity, code, &phone())
+    }
+
+    /// When it was taken out of the group, as far as it knows.
+    fn said_removed(&self) -> Option<serde_json::Value> {
+        self.memory.read(Kind::Device, &self.id().to_string()).remove("removed")
     }
 
     fn notes(&self, from: usize, to: usize) {
@@ -262,11 +279,22 @@ fn a_device_removed_from_the_group_reads_no_more() {
     let open = a.listen(LIMITS);
     a.notes(0, 2);
     b.exchange(&a.at(open.port()), &mut |_| {}).unwrap();
-    a.known.keys.lock().unwrap().clear();
+    let keys = std::mem::take(&mut *a.known.keys.lock().unwrap());
     a.notes(2, 4);
     b.notes(10, 11);
     assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::NotInGroup));
-    assert_eq!((a.memory.count(), b.memory.count()), (2 + 2, 2 + 1));
+    assert_eq!(b.said_removed(), None);
+    // Taken out by the user: it is told so, and nothing else.
+    *a.known.removed.lock().unwrap() = keys;
+    a.memory.write(Kind::Device, &b.id().to_string(), "removed", json!("2026-12-23T10:00:00Z"));
+    assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::Removed));
+    assert_eq!(b.said_removed(), Some(json!("2026-12-23T10:00:00Z")));
+    // Linked again by a third device, `a` has not heard of it yet: `b` knows better.
+    b.memory.write(Kind::Device, &b.id().to_string(), "removed", json!(null));
+    assert_eq!(why(b.exchange(&a.at(open.port()), &mut |_| {})), Some(DirectError::Removed));
+    assert_eq!(b.said_removed(), None);
+    // Its notes, and `b` itself.
+    assert_eq!((a.memory.count(), b.memory.count()), (2 + 2 + 1, 2 + 1 + 1));
 }
 
 #[test]
@@ -545,8 +573,10 @@ fn what_the_user_is_told_is_a_sentence_in_both_languages() {
         DirectError::NoAddress,
         DirectError::Unreachable,
         DirectError::NotInGroup,
+        DirectError::Removed,
         version(true),
         version(false),
+        DirectError::Busy,
         DirectError::OtherFailed,
     ] {
         let french = why.to_string();

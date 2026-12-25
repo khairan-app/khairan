@@ -1,6 +1,7 @@
 //! The addresses this computer can be reached at by the user's other devices, and what an address
 //! goes through.
 
+use super::short;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
@@ -15,6 +16,14 @@ pub(crate) enum Via {
 }
 
 impl Via {
+    /// As the tables and the interface write it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Via::Wifi => "wifi",
+            Via::Tailscale => "tailscale",
+        }
+    }
+
     /// What a connection to `ip`, or from it, goes through.
     pub(super) fn of(ip: IpAddr) -> Via {
         if is_tailscales(ip.to_canonical()) { Via::Tailscale } else { Via::Wifi }
@@ -194,14 +203,41 @@ fn local_name() -> Option<String> {
     NAME.get_or_init(|| on_local_network(&host_name()?)).clone()
 }
 
+/// What the user calls this computer, as the other devices show it. `None` when the system has no name
+/// for it.
+pub(crate) fn computer_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let name = scutil("ComputerName");
+    #[cfg(target_os = "linux")]
+    let name = std::fs::read_to_string("/etc/machine-info")
+        .ok()
+        .and_then(|info| pretty_hostname(&info))
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok());
+    #[cfg(windows)]
+    let name = host_name();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    let name: Option<String> = None;
+    name.map(|name| short(&name)).filter(|name| !name.is_empty() && name != "localhost")
+}
+
+/// `PRETTY_HOSTNAME` in `/etc/machine-info`: the name with its spaces and its accents.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "only Linux has this file, tested everywhere"))]
+fn pretty_hostname(info: &str) -> Option<String> {
+    let name = info.lines().find_map(|line| line.trim().strip_prefix("PRETTY_HOSTNAME="))?;
+    let name = name.trim_matches(['"', '\'']).trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// A name of this computer, as macOS keeps it.
+#[cfg(target_os = "macos")]
+fn scutil(which: &str) -> Option<String> {
+    let said = crate::paths::command("/usr/sbin/scutil").args(["--get", which]).stdin(std::process::Stdio::null()).output().ok()?;
+    String::from_utf8(said.stdout).ok()
+}
+
 fn host_name() -> Option<String> {
     #[cfg(target_os = "macos")]
-    let host = crate::paths::command("/usr/sbin/scutil")
-        .args(["--get", "LocalHostName"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok());
+    let host = scutil("LocalHostName");
     // Avahi is what answers to it.
     #[cfg(target_os = "linux")]
     let host = std::path::Path::new("/run/avahi-daemon/socket")

@@ -83,6 +83,7 @@ pub(crate) struct FieldValue {
     pub o: Option<SeenValues>,
 }
 
+#[cfg(test)]
 impl FieldValue {
     /// The value `v` given at `s`, with nothing else to say of it.
     pub(crate) fn new(s: Stamp, v: Value) -> FieldValue {

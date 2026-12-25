@@ -14,7 +14,7 @@ import type {
   NotePoint,
   PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -39,6 +39,7 @@ import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
 import { LINK_KINDS, referenceText, scanFileReferences, scanReferences, withActionStatuses } from './references';
 import { meetingNotesPage } from './mock-meeting-notes';
+import { mockDeviceSync } from './mock-device-sync';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
 // Skill « Khairan » simulé : pas encore installé.
@@ -1808,6 +1809,9 @@ export function createMockBackend(): Backend {
     }
     return d;
   };
+  // Made at its first use: this function can run while the imports of this file are still loading (a test that starts by it).
+  let syncState: ReturnType<typeof mockDeviceSync> | undefined;
+  const deviceSync = () => (syncState ??= mockDeviceSync((status) => emit('steno://device-sync', status)));
   let nextFolderId = 1;
   const MAX_FOLDER_DEPTH = 24;
   const MAX_FOLDER_NAME = 200;
@@ -3086,6 +3090,21 @@ export function createMockBackend(): Backend {
       emit('steno://memo-sync', clone(l));
       return clone(l);
     },
+    device_sync_status: () => deviceSync().status(),
+    device_sync_set_direct: (a) => deviceSync().setDirect(a.on === true),
+    device_sync_new_code: (a) => deviceSync().newCode({ wifi: a.wifi === true, tailscale: a.tailscale === true }),
+    device_sync_cancel_code: () => {
+      deviceSync().cancelCode();
+      return null;
+    },
+    device_sync_join: (a) => deviceSync().join(String(a.code ?? '')),
+    device_sync_remove_device: (a) => deviceSync().removeDevice(String(a.id ?? '')),
+    device_sync_now: () => {
+      deviceSync().now();
+      return null;
+    },
+    device_sync_answer_deletions: (a) => deviceSync().answerDeletions(a.delete),
+    device_sync_leave: () => deviceSync().leave(),
     delete_memo_folder: (a) => {
       const f = findFolder(a.id);
       const sub = new Set(folderSubtree(f.id));
@@ -5424,6 +5443,7 @@ export function createMockBackend(): Backend {
       memoVersions.clear();
       memoFolders = [];
       memoSyncLinks = [];
+      deviceSync().leave();
       memoLinks.clear();
       searchIndex.clear();
       memoFiles = [];
@@ -5612,6 +5632,10 @@ export function createMockBackend(): Backend {
       const l = findSyncLink(id);
       Object.assign(l, patch);
       emit('steno://memo-sync', clone(l));
+    },
+    /** Test helper: the sync between the user's devices takes this state, and says so. */
+    setDeviceSync(patch: Partial<DeviceSyncStatus>): void {
+      deviceSync().set(patch);
     },
     /** Raccourci : appel Teams (ou fin d'appel avec `false`). */
     teams(active: boolean, title: string | null = TEAMS_TITLE): boolean {
