@@ -1843,6 +1843,15 @@ mod tests {
         .unwrap();
     }
 
+    /// A `Core` opens the folders of whoever runs it. For cargo that is the repository's `.dev-home`
+    /// (`.cargo/config.toml`), never the data folder of the app installed on this computer.
+    #[test]
+    fn tests_keep_away_from_the_data_folder_of_the_installed_app() {
+        let home = std::env::var_os("KHAIRAN_HOME").filter(|home| !home.is_empty());
+        let home = home.expect("run by cargo, or with KHAIRAN_HOME set to a test folder");
+        assert_eq!(khairan_core::paths::logs_dir(), std::path::Path::new(&home).join("logs"));
+    }
+
     /// `export --all` reads every meeting, page after page, not only the first page: with a page
     /// of 2, seven meetings (some starting at the same time, across page boundaries) all come back
     /// once, a planned one included.
