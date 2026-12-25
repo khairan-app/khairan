@@ -30,7 +30,7 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
 
     await name(page).fill('Camille Durand');
     await forward(page).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Dépôts lisibles' })).toBeFocused();
+    await expect(page.getByRole('heading', { level: 1, name: 'Mot d’appel' })).toBeFocused();
     await page.getByRole('button', { name: 'Passer l’assistant', exact: true }).click();
     await expect(page).toHaveURL(/#\/today/);
     await page.evaluate(() => (location.hash = '#/settings?section=profile'));

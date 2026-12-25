@@ -142,8 +142,8 @@ describe('sentences with markup are translated whole', () => {
     router.route = { path: '/onboarding', parts: ['onboarding'], query: {} };
     component = mount(Onboarding, { target });
     await settle();
-    // Permissions, agent, repositories, connectors, then the wake word.
-    for (let i = 0; i < 4; i++) {
+    // Permissions, agent, then the wake word.
+    for (let i = 0; i < 2; i++) {
       [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Suivant')!.click();
       await settle();
     }

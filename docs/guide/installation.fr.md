@@ -180,12 +180,16 @@ système…) soient conservées d'une mise à jour à l'autre. À chaque install
 d'autoriser `codesign` à utiliser cette clé : choisissez « Autoriser », pas « Toujours
 autoriser » (voir `SECURITY.md`). Pour l'installer ailleurs : `make install APP_DIR=~/Applications`.
 
-Au premier lancement, l'assistant vous guide : permissions macOS (micro, audio du système,
-accessibilité facultative) ou, sous Linux, vérification du son et des raccourcis, choix et test de l'agent (cette étape demande aussi votre nom, facultatif), dépôts lisibles, connecteurs, mot
-d'appel et test vocal. Équivalent en ligne de commande : `khairan init`. Diagnostic à tout
-moment : `khairan doctor`. Sans aucun agent installé, l'étape de l'agent propose d'en installer
-un, de rédiger les comptes rendus avec l'IA locale (modèle téléchargé seulement à votre demande)
-ou de continuer sans IA.
+Au premier lancement, l'assistant vous guide en trois étapes : permissions macOS (micro, audio
+du système, accessibilité facultative) ou, sous Linux, vérification du son et des raccourcis ;
+choix et test de l'agent (cette étape demande aussi votre nom, facultatif) ; mot d'appel et test
+vocal. « Terminer » est sur la troisième. En dessous, une page facultative, **Relier Khairan à
+votre code et à vos outils**, rassemble les dépôts lisibles, les connecteurs et la vérification
+avec le code ; les trois sont aussi dans les Réglages. Équivalent en ligne de commande :
+`khairan init`. Diagnostic à tout moment : `khairan doctor`. Sans aucun agent installé, l'étape
+de l'agent propose d'en installer un, de rédiger les comptes rendus avec l'IA locale (modèle
+téléchargé seulement à votre demande) ou de continuer sans IA. La page facultative n'est alors
+pas proposée, ni quand l'IA locale est choisie pour tout.
 
 ## Linux (Debian, Ubuntu)
 

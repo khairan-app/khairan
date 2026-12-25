@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Assistant de premier lancement (PLAN §14) : 6 étapes.
+  // First-launch assistant (PLAN §14): three steps, then one optional page (#1318).
   import { onMount, tick } from 'svelte';
   import { api } from '../lib/api';
   import { prefs, setPrefs } from '../lib/prefs.svelte';
@@ -13,7 +13,7 @@
   import AgentLogo from '../lib/components/AgentLogo.svelte';
   import DiskReadWarning from '../lib/components/DiskReadWarning.svelte';
   import NoAgentHelp from '../lib/components/NoAgentHelp.svelte';
-  import { resolveTierAgent, sortAgents } from '../lib/agents';
+  import { resolveTierAgent, sortAgents, TIER_ROWS } from '../lib/agents';
   import { isDownloading } from '../lib/localModels.svelte';
   import { connectorStatus } from '../lib/connectors';
   import { upsertById } from '../lib/group';
@@ -27,13 +27,14 @@
     // Linux : pas de droits à accorder ; l'étape montre le son et les raccourcis du bureau.
     { id: 'permissions', label: isLinux ? tk('Son et raccourcis') : isWindows ? tk('Micro et son') : tk('Permissions macOS'), icon: 'shield' },
     { id: 'agent', label: tk('Agent IA'), icon: 'agent' },
-    { id: 'repos', label: tk('Dépôts'), icon: 'folder' },
-    { id: 'connectors', label: tk('Connecteurs'), icon: 'plug' },
     { id: 'wake', label: tk('Mot d’appel'), icon: 'mic' },
-    { id: 'correlation', label: tk('Vérification du code'), icon: 'link2' },
   ] as const;
+  // What only speaks to developers: one page after the steps, not counted among them.
+  const EXTRAS = STEPS.length;
+  const EXTRAS_PAGE = { id: 'extras', label: tk('Relier Khairan à votre code et à vos outils'), icon: 'link2' } as const;
 
   let step = $state(0);
+  const current = $derived(step === EXTRAS ? EXTRAS_PAGE : STEPS[step]);
   let settings = $state<Settings | null>(null);
   let agents = $state<AgentInfo[]>([]);
   // « No agent » is only said once a detection has answered: not while it runs, nor when it failed.
@@ -109,6 +110,13 @@
 
   /** A program on this computer: the local AI, offered on its own, is not one. */
   const noAgent = $derived(detection === 'done' && !agents.some((a) => a.installed && a.id !== 'local'));
+
+  /** The local AI alone, for everything: it reads no code. */
+  const localOnly = $derived(
+    !!settings && TIER_ROWS.every((r) => resolveTierAgent(settings!.agent.tiers[r.id], settings!.agent.provider) === 'local'),
+  );
+  // Offered unless we know nothing can read code; a page already open does not vanish under the user.
+  const showExtras = $derived(step === EXTRAS || (!noAgent && !localOnly));
 
   async function detectAgain() {
     redetecting = true;
@@ -218,14 +226,14 @@
     } catch {}
   }, 350);
   $effect(() => {
-    if (settings && STEPS[step].id === 'wake') checkWake(settings.voice.wake_word);
+    if (settings && current.id === 'wake') checkWake(settings.voice.wake_word);
   });
-  // Detected once, when the step is first shown (the agent CLI runs each time); « Rafraîchir »
+  // Detected once, when the page is first shown (the agent CLI runs each time); « Rafraîchir »
   // asks again. Not keyed on an empty list: an agent with no MCP server answers [] (issue #451).
   // Without any agent there is nobody to ask: only once one is found (#1309).
   let connectorsAsked = false;
   $effect(() => {
-    if (STEPS[step].id === 'connectors' && !noAgent && !connectorsAsked) {
+    if (current.id === 'extras' && !noAgent && !connectorsAsked) {
       connectorsAsked = true;
       refreshConnectors();
     }
@@ -248,6 +256,19 @@
         // Not awaited: a slow detection does not hold the user in the assistant.
         if (settings) void announceReady($state.snapshot(settings) as Settings);
       }
+    } catch (e) {
+      toastError(e);
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Saves the last step, as « Suivant » does, then opens the optional page. */
+  async function openExtras() {
+    saving = true;
+    try {
+      await persist();
+      await goTo(EXTRAS);
     } catch (e) {
       toastError(e);
     } finally {
@@ -297,8 +318,8 @@
 <div class="ob">
   <aside class="rail">
     <div class="brand"><span class="btile"><Logo size={40} tile icon={prefs.appIcon} /></span><div><strong>Khairan</strong><p class="tiny">{t('Premier lancement')}</p></div></div>
-    <div class="prog" role="progressbar" aria-label={t('Progression')} aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}>
-      <span style="width: {((step + 1) / STEPS.length) * 100}%"></span>
+    <div class="prog" role="progressbar" aria-label={t('Progression')} aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={Math.min(step + 1, STEPS.length)}>
+      <span style="width: {(Math.min(step + 1, STEPS.length) / STEPS.length) * 100}%"></span>
     </div>
     <ol class="steps">
       {#each STEPS as s, i (s.id)}
@@ -309,6 +330,14 @@
           </button>
         </li>
       {/each}
+      {#if showExtras}
+        <li class="extras" class:cur={step === EXTRAS}>
+          <button onclick={openExtras} disabled={step < STEPS.length - 1 || saving} aria-current={step === EXTRAS ? 'step' : undefined}>
+            <span class="num"><Icon name={EXTRAS_PAGE.icon} size={12} stroke={2} /></span>
+            <span>{t(EXTRAS_PAGE.label)}<span class="opt tiny">{t('Facultatif')}</span></span>
+          </button>
+        </li>
+      {/if}
     </ol>
     <p class="tiny note">{t('Tout reste sur cet ordinateur. Vous pourrez tout modifier dans les Réglages.')}</p>
   </aside>
@@ -318,27 +347,27 @@
     <div class="scroll-area scroll" bind:this={scrollArea}>
     {#if settings}
       <div class="inner">
-        {#key step}<span class="illus" aria-hidden="true"><Icon name={STEPS[step].icon} size={24} stroke={1.6} /></span>{/key}
-        <p class="label">{t('Étape {n} sur {total}', { n: step + 1, total: STEPS.length })}</p>
+        {#key step}<span class="illus" aria-hidden="true"><Icon name={current.icon} size={24} stroke={1.6} /></span>{/key}
+        <p class="label">{step === EXTRAS ? t('Facultatif') : t('Étape {n} sur {total}', { n: step + 1, total: STEPS.length })}</p>
 
-        {#if STEPS[step].id === 'permissions' && isLinux}
+        {#if current.id === 'permissions' && isLinux}
           <h1>{t('Son et raccourcis')}</h1>
           <p class="lead">{t('Khairan capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…) par le serveur son, sans autorisation à accorder. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
           <Permissions />
           <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
           <p class="small faint">{t('Vous retrouverez ces informations dans Réglages → Son et raccourcis.')}</p>
-        {:else if STEPS[step].id === 'permissions' && isWindows}
+        {:else if current.id === 'permissions' && isWindows}
           <h1>{t('Micro et son')}</h1>
           <p class="lead">{t('Khairan capte votre micro et le son de l’app de l’appel (Teams, Slack, Zoom…). Windows demande seulement que les applications de bureau aient accès au micro. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
           <Permissions />
           <p class="small faint">{t('Vous retrouverez ces informations dans Réglages → Micro et son.')}</p>
-        {:else if STEPS[step].id === 'permissions'}
+        {:else if current.id === 'permissions'}
           <h1>{t('Permissions macOS')}</h1>
           <p class="lead">{t('Khairan a besoin du micro et de l’audio du système (pour entendre l’app de l’appel : Teams, Slack, Zoom…) ; l’accessibilité lui permet de lire le titre de l’appel. Il n’écoute que lorsque vous démarrez l’écoute.')}</p>
           <Permissions />
           <p class="small faint">{t('Vous retrouverez ces droits dans Réglages → Permissions.')}</p>
 
-        {:else if STEPS[step].id === 'agent'}
+        {:else if current.id === 'agent'}
           <h1>{t('Agent IA')}</h1>
           {#if noAgent}
             <NoAgentHelp {settings} detecting={redetecting} ondetect={detectAgain} onuselocal={chooseLocal} onundolocal={undoLocal} oncontinue={next} />
@@ -373,38 +402,7 @@
             <p class="small faint" id="ob-name-hint">{t('Facultatif. Votre agent IA le reçoit pour savoir qui vous êtes, et les fichiers .khairan que vous partagez le portent.')}</p>
           </div>
 
-        {:else if STEPS[step].id === 'repos'}
-          <h1>{t('Dépôts lisibles')}</h1>
-          <p class="lead">{t('Les dossiers de code que l’agent peut lire (jamais modifier) pour répondre à vos questions.')}</p>
-          <ul class="repos">
-            {#each repos as r (r.id)}
-              <li><Icon name="folder" size={15} /><strong>{r.label}</strong><span class="faint small mono grow ellipsis">{r.path}</span><button class="btn ghost sm icon" onclick={() => removeRepo(r)} aria-label={t('Retirer {label}', { label: r.label })}><Icon name="x" size={13} /></button></li>
-            {:else}
-              <li class="faint">{t('Aucun dossier pour l’instant (facultatif).')}</li>
-            {/each}
-          </ul>
-          <button class="btn" onclick={addRepo}><Icon name="plus" size={14} />{t('Ajouter un dossier…')}</button>
-
-        {:else if STEPS[step].id === 'connectors'}
-          <h1>{t('Connecteurs')}</h1>
-          <p class="lead">{t('Serveurs MCP de votre agent (Jira, Datadog…). Seuls ceux dont l’écriture peut être bloquée sont proposés.')}</p>
-          {#if noAgent}
-            <p class="faint">{t('Les connecteurs viennent de votre agent IA. Sans agent, il n’y a rien à régler ici.')}</p>
-          {:else}
-            <ul class="repos">
-              {#each blockable as c (c.id)}
-                <li>
-                  <label class="check toggle grow"><span><Icon name="plug" size={14} /> <strong>{c.name}</strong> <span class="faint small">{connectorStatus(c.status).label}</span></span><input class="switch" type="checkbox" role="switch" checked={c.use_live || c.use_correlation} onchange={(e) => setConnector(c, e.currentTarget.checked)} /></label>
-                </li>
-              {:else}
-                <li class="faint">{refreshing ? t('Détection…') : t('Aucun connecteur activable.')}</li>
-              {/each}
-            </ul>
-            {#if hiddenCount}<p class="faint small">{tn(hiddenCount, '{n} connecteur masqué : l’agent ne sait pas bloquer leurs outils d’écriture.', '{n} connecteurs masqués : l’agent ne sait pas bloquer leurs outils d’écriture.')}</p>{/if}
-            <button class="btn" onclick={refreshConnectors} disabled={refreshing}><Icon name="refresh" size={14} />{t('Rafraîchir')}</button>
-          {/if}
-
-        {:else if STEPS[step].id === 'wake'}
+        {:else if current.id === 'wake'}
           <h1>{t('Mot d’appel')}</h1>
           <p class="lead"><Translated text={t('Pendant l’écoute, dites « {word}, cherche… » pour lancer une recherche, et « {word}, arrête l’écoute » pour terminer la réunion. Seul votre micro peut le déclencher.')}>{#snippet word()}<strong>{settings?.voice.wake_word || '…'}</strong>{/snippet}</Translated></p>
           <div class="row">
@@ -420,20 +418,60 @@
             {/if}
           </div>
           <label class="check strict"><input class="switch" type="checkbox" role="switch" bind:checked={settings.voice.strict} /> {t('Mode strict (exiger « OK {w} »)', { w: settings.voice.wake_word })}</label>
+          {#if showExtras}
+            <div class="offer">
+              <p class="small">{t('Facultatif, et possible plus tard dans les Réglages : si vous écrivez du code, Khairan peut le consulter, avec vos outils de travail, pour répondre à vos questions.')}</p>
+              <button class="btn" onclick={openExtras} disabled={saving}>{t(EXTRAS_PAGE.label)}</button>
+            </div>
+          {/if}
 
         {:else}
-          <h1>{t('Vérification avec le code et les outils')}</h1>
-          <p class="lead">{t('Après le compte rendu, Khairan peut le croiser avec le code et les connecteurs pour repérer les contradictions.')}</p>
-          <div class="choices" role="radiogroup" aria-label={t('Mode de vérification avec le code et les outils')}>
-            {#each [['off', t('Désactivée'), t('Jamais.')], ['on_demand', t('À la demande'), t('Bouton « Vérifier avec le code » sur chaque compte rendu. Recommandé.')], ['auto', t('Automatique'), t('Après chaque réunion. Consomme davantage de quota.')]] as [v, l, h]}
-              <label class="choice" class:sel={settings.correlation.mode === v}>
-                <input type="radio" name="ob-corr" value={v} bind:group={settings.correlation.mode} />
-                <span class="grow"><strong>{l}</strong><span class="faint small block">{h}</span></span>
-              </label>
-            {/each}
-          </div>
+          <h1>{t(EXTRAS_PAGE.label)}</h1>
+          <section class="part">
+            <h2>{t('Dépôts lisibles')}</h2>
+            <p class="lead">{t('Les dossiers de code que l’agent peut lire (jamais modifier) pour répondre à vos questions.')}</p>
+            <ul class="repos">
+              {#each repos as r (r.id)}
+                <li><Icon name="folder" size={15} /><strong>{r.label}</strong><span class="faint small mono grow ellipsis">{r.path}</span><button class="btn ghost sm icon" onclick={() => removeRepo(r)} aria-label={t('Retirer {label}', { label: r.label })}><Icon name="x" size={13} /></button></li>
+              {:else}
+                <li class="faint">{t('Aucun dossier pour l’instant (facultatif).')}</li>
+              {/each}
+            </ul>
+            <button class="btn" onclick={addRepo}><Icon name="plus" size={14} />{t('Ajouter un dossier…')}</button>
+          </section>
+          <section class="part">
+            <h2>{t('Connecteurs')}</h2>
+            <p class="lead">{t('Serveurs MCP de votre agent (Jira, Datadog…). Seuls ceux dont l’écriture peut être bloquée sont proposés.')}</p>
+            {#if noAgent}
+              <p class="faint">{t('Les connecteurs viennent de votre agent IA. Sans agent, il n’y a rien à régler ici.')}</p>
+            {:else}
+              <ul class="repos">
+                {#each blockable as c (c.id)}
+                  <li>
+                    <label class="check toggle grow"><span><Icon name="plug" size={14} /> <strong>{c.name}</strong> <span class="faint small">{connectorStatus(c.status).label}</span></span><input class="switch" type="checkbox" role="switch" checked={c.use_live || c.use_correlation} onchange={(e) => setConnector(c, e.currentTarget.checked)} /></label>
+                  </li>
+                {:else}
+                  <li class="faint">{refreshing ? t('Détection…') : t('Aucun connecteur activable.')}</li>
+                {/each}
+              </ul>
+              {#if hiddenCount}<p class="faint small">{tn(hiddenCount, '{n} connecteur masqué : l’agent ne sait pas bloquer leurs outils d’écriture.', '{n} connecteurs masqués : l’agent ne sait pas bloquer leurs outils d’écriture.')}</p>{/if}
+              <button class="btn" onclick={refreshConnectors} disabled={refreshing}><Icon name="refresh" size={14} />{t('Rafraîchir')}</button>
+            {/if}
+          </section>
+          <section class="part">
+            <h2>{t('Vérification avec le code et les outils')}</h2>
+            <p class="lead">{t('Après le compte rendu, Khairan peut le croiser avec le code et les connecteurs pour repérer les contradictions.')}</p>
+            <div class="choices" role="radiogroup" aria-label={t('Mode de vérification avec le code et les outils')}>
+              {#each [['off', t('Désactivée'), t('Jamais.')], ['on_demand', t('À la demande'), t('Bouton « Vérifier avec le code » sur chaque compte rendu. Recommandé.')], ['auto', t('Automatique'), t('Après chaque réunion. Consomme davantage de quota.')]] as [v, l, h]}
+                <label class="choice" class:sel={settings.correlation.mode === v}>
+                  <input type="radio" name="ob-corr" value={v} bind:group={settings.correlation.mode} />
+                  <span class="grow"><strong>{l}</strong><span class="faint small block">{h}</span></span>
+                </label>
+              {/each}
+            </div>
+          </section>
         {/if}
-        {#if STEPS[step].id === 'permissions'}
+        {#if current.id === 'permissions'}
           <label class="check toggle login">
             <span>{t('Ouvrir Khairan à l’ouverture de session')}<span class="faint small block">{isLinux ? t('Khairan démarre dans la barre d’état, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : isWindows ? t('Khairan démarre dans la zone de notification, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.') : t('Khairan démarre dans la barre des menus, sans fenêtre. Il n’écoute que lorsque vous démarrez l’écoute.')}</span></span>
             <input class="switch" type="checkbox" role="switch" bind:checked={settings.profile.launch_at_login} />
@@ -460,7 +498,7 @@
           <button class="btn ghost" onclick={skip}>{t('Passer l’assistant')}</button>
           <span class="grow"></span>
           {#if step > 0}<button class="btn" onclick={() => goTo(step - 1)}>{t('Précédent')}</button>{/if}
-          <button class="btn primary nextbtn" onclick={next} disabled={saving}>{step === STEPS.length - 1 ? t('Terminer') : t('Suivant')}{#if step < STEPS.length - 1}<Icon name="chevron" size={14} stroke={2} />{/if}</button>
+          <button class="btn primary nextbtn" onclick={next} disabled={saving}>{step >= STEPS.length - 1 ? t('Terminer') : t('Suivant')}{#if step < STEPS.length - 1}<Icon name="chevron" size={14} stroke={2} />{/if}</button>
         </div>
       </div>
     {/if}
@@ -502,6 +540,12 @@
   .num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.18); flex: none; font-variant-numeric: tabular-nums; transition: background var(--t) var(--ease); }
   .cur .num { background: var(--side-accent-strong); color: var(--side-3); box-shadow: 0 0 0 4px color-mix(in srgb, var(--side-accent-strong) 20%, transparent); }
   .done .num { background: color-mix(in srgb, var(--side-accent-strong) 22%, transparent); color: color-mix(in srgb, var(--side-accent) 40%, var(--side-accent-text)); box-shadow: none; }
+  .steps .extras { margin-top: 10px; }
+  /* Not a step still to come: once it can be opened, as readable as a done one. */
+  .steps .extras:not(.cur) button:not(:disabled) { color: var(--side-text); }
+  .steps .extras button { height: auto; min-height: 36px; padding-block: 7px; line-height: 1.35; }
+  .opt { display: block; color: var(--side-text-2); font-weight: 500; }
+  .steps .cur .opt { color: inherit; }
   .note { color: var(--side-text-2); padding: 0 6px; line-height: 1.5; }
   .pane { background: var(--surface); margin: 8px 8px 8px 0; border-radius: 12px; box-shadow: var(--content-ring); display: flex; flex-direction: column; overflow: hidden; }
   .scroll-area { flex: 1; min-height: 0; }
@@ -521,6 +565,12 @@
   .inner h1 { font-size: 26px; margin-top: -8px; }
   /* Focused by goTo() to read the new step; not a control, so no focus ring. */
   .inner h1:focus { outline: none; }
+  .part { display: flex; flex-direction: column; gap: 12px; }
+  .part + .part { border-top: 1px solid var(--line); padding-top: 16px; }
+  .part h2 { margin: 0; font-size: 16px; }
+  .part > :global(.btn) { align-self: flex-start; }
+  .offer { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
+  .offer p { color: var(--text-2); line-height: 1.5; }
   .lead { color: var(--text-2); font-size: 14.5px; line-height: 1.6; }
   .repos { list-style: none; margin: 0; padding: 4px 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
   .repos li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); animation: appear var(--t) var(--ease) both; }

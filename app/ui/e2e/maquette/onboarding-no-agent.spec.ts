@@ -41,7 +41,7 @@ test('first launch without an agent: the local model downloads and the assistant
   await page.getByRole('button', { name: 'Télécharger et utiliser pour les comptes rendus' }).click();
   await expect(page.getByRole('progressbar', { name: 'Téléchargement de Petit modèle 3B' })).toBeVisible();
   await expect(page.getByText('L’IA locale rédigera vos comptes rendus.')).toBeVisible();
-  for (let i = 0; i < 4; i++) await forward(page).click();
+  await forward(page).click();
   await forward(page).click();
   await expect(page).toHaveURL(/#\/today/);
   await expect(page.getByText('Khairan est prêt.', { exact: true })).toBeVisible();
@@ -49,7 +49,7 @@ test('first launch without an agent: the local model downloads and the assistant
 
 test('first launch without an agent: the end says what summaries still need', async ({ page }) => {
   await openStep(page);
-  for (let i = 0; i < 4; i++) await forward(page).click();
+  await forward(page).click();
   await forward(page).click();
   await expect(page.getByText('Pour les comptes rendus, il faut encore un agent IA ou l’IA locale.')).toBeVisible();
   await page.getByRole('button', { name: 'Ouvrir les Réglages', exact: true }).click();
@@ -68,12 +68,3 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   });
 }
-
-test('first launch without an agent: « Connecteurs » asks for nothing and shows no error', async ({ page }) => {
-  await openStep(page);
-  await forward(page).click();
-  await forward(page).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Connecteurs' })).toBeFocused();
-  await expect(page.getByText('Les connecteurs viennent de votre agent IA.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Rafraîchir' })).toHaveCount(0);
-});

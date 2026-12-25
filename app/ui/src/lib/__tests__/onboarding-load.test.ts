@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   detectAgents: vi.fn(),
   listRepos: vi.fn(),
   saveSettings: vi.fn(),
+  refreshConnectors: vi.fn(),
   completeOnboarding: vi.fn(),
 }));
 vi.mock('../api', () => ({
@@ -50,6 +51,7 @@ beforeEach(() => {
   mocks.listRepos.mockResolvedValue([repo]);
   mocks.saveSettings.mockImplementation(async (s: Settings) => s);
   mocks.completeOnboarding.mockResolvedValue(null);
+  mocks.refreshConnectors.mockResolvedValue([]);
   toasts.list = [];
 });
 
@@ -98,13 +100,13 @@ describe('first-launch assistant when detecting the agents fails', () => {
     component = mount(Onboarding, { target });
     await settle();
 
-    // Permissions, agent, then repositories.
-    button('Suivant')!.click();
-    await settle();
-    button('Suivant')!.click();
-    await settle();
+    // Permissions, agent, wake word, then the optional page.
+    for (const name of ['Suivant', 'Suivant', 'Relier Khairan à votre code et à vos outils']) {
+      button(name)!.click();
+      await settle();
+    }
 
-    expect(heading()).toBe('Dépôts lisibles');
+    expect(heading()).toBe('Relier Khairan à votre code et à vos outils');
     expect(target.querySelector('.repos')?.textContent).toContain('atelier-demo');
   });
 });
