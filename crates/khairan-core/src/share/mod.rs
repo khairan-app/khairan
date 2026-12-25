@@ -86,31 +86,31 @@ const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// Bytes decompressed from `project.json`: a base context at its limit (60,000 characters) fits,
 /// whatever its script, written as JSON.
 const MAX_PROJECT_BYTES: u64 = 1024 * 1024;
-const MAX_SEGMENTS: usize = 200_000;
+pub(crate) const MAX_SEGMENTS: usize = 200_000;
 /// Notes of a meeting.
 const MAX_SHARED_NOTES: usize = 5_000;
 /// Characters of a note.
-const MAX_NOTE_TEXT: usize = 20_000;
+pub(crate) const MAX_NOTE_TEXT: usize = 20_000;
 /// Chapters of a transcript.
-const MAX_CHAPTERS: usize = 500;
+pub(crate) const MAX_CHAPTERS: usize = 500;
 /// Characters of a chapter's title.
-const MAX_CHAPTER_TITLE: usize = 120;
+pub(crate) const MAX_CHAPTER_TITLE: usize = 120;
 /// Decisions, actions.
 const MAX_ITEMS: usize = 5_000;
 /// Speakers, participants.
-const MAX_PEOPLE: usize = 1_000;
+pub(crate) const MAX_PEOPLE: usize = 1_000;
 /// Tags of a meeting, as read: more are refused (only the first 30, cleaned, are kept).
 const MAX_FILE_TAGS: usize = 1_000;
 /// Characters of a title.
 pub(crate) const MAX_TITLE: usize = 500;
 /// Characters of a name, an owner, a due date, a provider, a model, a call app.
-const MAX_NAME: usize = 200;
+pub(crate) const MAX_NAME: usize = 200;
 /// Characters of a sentence of the transcript.
-const MAX_SEGMENT_TEXT: usize = 20_000;
+pub(crate) const MAX_SEGMENT_TEXT: usize = 20_000;
 /// Characters of a decision or an action.
-const MAX_ITEM_TEXT: usize = 5_000;
+pub(crate) const MAX_ITEM_TEXT: usize = 5_000;
 /// Bytes of a summary.
-const MAX_SUMMARY_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_SUMMARY_BYTES: usize = 2 * 1024 * 1024;
 /// References of a summary (links to code and tools).
 pub(crate) const MAX_REFS: usize = 500;
 /// Characters of a reference's kind or identifier (`kind`, `ref`).

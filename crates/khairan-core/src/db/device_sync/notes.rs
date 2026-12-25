@@ -17,7 +17,7 @@ use crate::device_sync::state::{BODY, Kind, SECRET, TRASHED};
 use crate::inbound::tags::MAX_MEETING_TAGS;
 use crate::model::MemoVersionReason;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use serde_json::{Value, json};
 
 /// Where the tags of a note are, by their key.
@@ -126,11 +126,6 @@ fn before(t: &Connection, id: i64) -> rusqlite::Result<Before> {
     })
 }
 
-/// Whether the note `id` is out of the trash.
-pub(super) fn is_live(t: &Connection, id: i64) -> rusqlite::Result<bool> {
-    t.prepare_cached("SELECT deleted_at IS NULL FROM memos WHERE id=?1")?.query_row([id], |r| r.get(0))
-}
-
 pub(super) fn body_of(t: &Connection, id: i64) -> rusqlite::Result<String> {
     Ok(t.prepare_cached("SELECT body FROM memo_bodies WHERE memo_id=?1")?.query_row([id], |r| r.get(0)).optional()?.unwrap_or_default())
 }
@@ -196,7 +191,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, replac
         body = Some(local.text);
     }
     show_files(t, id, values)?;
-    let retagged = write_tags(t, id, values)?;
+    let retagged = write_tags(t, "memo_tags", "memo_id", &id, values)?;
 
     let title = values.text("title").unwrap_or(&was.title);
     let created = values.time("created").flatten().unwrap_or_else(|| was.created.clone());
@@ -269,20 +264,21 @@ fn unlock(t: &rusqlite::Transaction<'_>, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Writes the tags of `values`, as far as a note may have as many. Whether that changed some.
-fn write_tags(t: &Connection, id: i64, values: &Values) -> rusqlite::Result<bool> {
+/// Writes the tags of `values` to `table`, for the note or the meeting `id` (`whose` names its column), as
+/// far as it may have as many. Whether that changed some.
+pub(super) fn write_tags(t: &Connection, table: &str, whose: &str, id: &dyn ToSql, values: &Values) -> rusqlite::Result<bool> {
     let mut changed = 0;
     let (gone, given): (Vec<_>, Vec<_>) = values.members(TAGS).partition(|(_, tag)| tag.is_null());
     for (key, _) in gone {
-        changed += t.prepare_cached("DELETE FROM memo_tags WHERE memo_id=?1 AND tag_key=?2")?.execute(params![id, key])?;
+        changed += t.prepare_cached(&format!("DELETE FROM {table} WHERE {whose}=?1 AND tag_key=?2"))?.execute(params![id, key])?;
     }
     for (key, tag) in given {
         changed += t
-            .prepare_cached(
-                "INSERT INTO memo_tags (memo_id, tag, tag_key) SELECT ?1, ?2, ?3 \
-                 WHERE (SELECT count(*) FROM memo_tags WHERE memo_id=?1 AND tag_key<>?3) < ?4 \
-                 ON CONFLICT(memo_id, tag_key) DO UPDATE SET tag=excluded.tag WHERE tag<>excluded.tag",
-            )?
+            .prepare_cached(&format!(
+                "INSERT INTO {table} ({whose}, tag, tag_key) SELECT ?1, ?2, ?3 \
+                 WHERE (SELECT count(*) FROM {table} WHERE {whose}=?1 AND tag_key<>?3) < ?4 \
+                 ON CONFLICT({whose}, tag_key) DO UPDATE SET tag=excluded.tag WHERE tag<>excluded.tag"
+            ))?
             .execute(params![id, tag.as_str().unwrap_or_default(), key, i64::try_from(MAX_MEETING_TAGS).unwrap_or(i64::MAX)])?;
     }
     Ok(changed > 0)

@@ -5,6 +5,7 @@ use super::turns::Rhythm;
 use super::{Network, Service};
 use crate::core::{Core, CoreOptions, MemoInput};
 use crate::db::Db;
+use crate::db::device_sync::meeting_testing::{meeting, sentence};
 use crate::device_sync::direct::{Address, AddressKind, Listener};
 use crate::device_sync::identity::Identity;
 use crate::events::CoreEvent;
@@ -483,4 +484,30 @@ fn everything_deleted_here_stays_on_the_others() {
     assert!(b.titles().is_empty() && !b.state().direct.on && Identity::load(b.dir.path()).unwrap().is_none());
     thread::sleep(A_WHILE);
     assert_eq!(a.titles(), ["Cygne"]);
+}
+
+/// The transcript on screen is told when one of its sentences was corrected on the other computer.
+#[test]
+fn a_sentence_corrected_elsewhere_is_told_to_the_transcript_on_screen() {
+    let (a, b) = Computer::linked();
+    let id = meeting(&a.core.inner.db, "Hublot", &["Bonjour Camille.", "Hublot est pret."]);
+    // Its id there is made of the time it was on that computer.
+    let there = || b.core.inner.db.with(|c| c.query_row("SELECT max(id) FROM meetings", [], |r| r.get::<_, Option<String>>(0))).unwrap();
+    until("the meeting came", || there().is_some());
+    let there = there().unwrap();
+    let sentences = || -> Vec<String> { b.core.inner.db.segments(&there, false, false).unwrap().into_iter().map(|s| s.text).collect() };
+    assert_eq!(sentences(), ["Bonjour Camille.", "Hublot est pret."]);
+    until("the two are in step", || a.is_in_step_with(&b) && b.is_in_step_with(&a));
+
+    let mut events = b.core.subscribe();
+    a.core.edit_segment(sentence(&a.core.inner.db, &id, 2), Some("Hublot est prêt.")).unwrap();
+    until("the correction came", || sentences()[1] == "Hublot est prêt.");
+    let mut told = Vec::new();
+    until("it is told", || {
+        while let Ok(e) = events.try_recv() {
+            told.extend(e.to_wire().filter(|(name, _)| *name == "steno://transcript").map(|(_, payload)| payload));
+        }
+        !told.is_empty()
+    });
+    assert_eq!(told, [serde_json::json!({ "meeting_id": there })]);
 }

@@ -237,32 +237,41 @@ pub(super) enum Part {
     /// An attachment of a note.
     File,
     ProjectDoc,
+    /// A line of a meeting's notepad.
+    Line,
+    MeetingDoc,
 }
 
 impl Part {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Part::Action => "action",
             Part::Decision => "decision",
             Part::Extract => "extract",
             Part::File => "file",
             Part::ProjectDoc => "project_doc",
+            Part::Line => "line",
+            Part::MeetingDoc => "meeting_doc",
         }
     }
 
-    fn table(self) -> &'static str {
+    /// Where its rows are.
+    fn tables(self) -> &'static [&'static str] {
         match self {
-            Part::Action => "actions",
-            Part::Decision => "decisions",
-            Part::Extract => "extracts",
-            Part::File => "memo_files",
-            Part::ProjectDoc => "project_files",
+            // An action the user removed keeps its id there.
+            Part::Action => &["actions", "removed_actions"],
+            Part::Decision => &["decisions"],
+            Part::Extract => &["extracts"],
+            Part::File => &["memo_files"],
+            Part::ProjectDoc => &["project_files"],
+            Part::Line => &["notes"],
+            Part::MeetingDoc => &["context_files"],
         }
     }
 }
 
 /// The name of the part `id`, and the object it was named in.
-fn known_part(t: &Connection, part: Part, id: i64) -> rusqlite::Result<Option<(String, String)>> {
+pub(super) fn known_part(t: &Connection, part: Part, id: i64) -> rusqlite::Result<Option<(String, String)>> {
     t.prepare_cached("SELECT uid, owner FROM sync_items WHERE kind=?1 AND local_id=?2")?
         .query_row(params![part.as_str(), id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
@@ -293,8 +302,7 @@ pub(super) fn part_uid(t: &Connection, part: Part, id: i64, owner: &str, seed: &
     }
     let mut rank = 0_u32;
     loop {
-        let n = rank.to_string();
-        let uid = derived(&[&[part.as_str(), owner, n.as_str()], seed].concat());
+        let uid = nth_part_uid(part, owner, rank, seed);
         if part_local(t, part, &uid)?.is_none() {
             name_part(t, part, id, owner, &uid)?;
             return Ok(uid);
@@ -303,14 +311,25 @@ pub(super) fn part_uid(t: &Connection, part: Part, id: i64, owner: &str, seed: &
     }
 }
 
+/// The name [`part_uid`] gives to the part number `rank` of those of `owner` that hold `seed`.
+pub(super) fn nth_part_uid(part: Part, owner: &str, rank: u32, seed: &[&str]) -> String {
+    derived(&[&[part.as_str(), owner, rank.to_string().as_str()], seed].concat())
+}
+
 /// The part named `uid`, when it is there (the latest one: a part taken away and added again is
 /// another row).
 pub(super) fn part_local(t: &Connection, part: Part, uid: &str) -> rusqlite::Result<Option<i64>> {
-    t.prepare_cached(&format!(
-        "SELECT max(i.local_id) FROM sync_items i JOIN {} x ON x.id = i.local_id WHERE i.kind=?1 AND i.uid=?2",
-        part.table()
-    ))?
-    .query_row([part.as_str(), uid], |r| r.get(0))
+    let there: Vec<String> = part.tables().iter().map(|table| format!("EXISTS (SELECT 1 FROM {table} WHERE id = i.local_id)")).collect();
+    t.prepare_cached(&format!("SELECT max(i.local_id) FROM sync_items i WHERE i.kind=?1 AND i.uid=?2 AND ({})", there.join(" OR ")))?
+        .query_row([part.as_str(), uid], |r| r.get(0))
+}
+
+/// The number the part named `uid` had here, when it is gone and that number still means it: as
+/// [`number_it_had`], it takes it again.
+pub(super) fn part_it_had(t: &Connection, part: Part, uid: &str) -> rusqlite::Result<Option<i64>> {
+    let there: Vec<String> = part.tables().iter().map(|table| format!("EXISTS (SELECT 1 FROM {table} WHERE id = i.local_id)")).collect();
+    t.prepare_cached(&format!("SELECT max(i.local_id) FROM sync_items i WHERE i.kind=?1 AND i.uid=?2 AND NOT ({})", there.join(" OR ")))?
+        .query_row([part.as_str(), uid], |r| r.get(0))
 }
 
 /// The name of the part `id` that a link names, whether it is there or not (then remembered from now
@@ -319,22 +338,26 @@ pub(super) fn linked_part_uid(t: &Connection, part: Part, id: i64) -> rusqlite::
     if let Some((uid, _)) = known_part(t, part, id)? {
         return Ok(uid);
     }
-    let (kind, sql) = match part {
-        Part::Action => {
-            (Kind::Meeting, "SELECT meeting_id, coalesce(summary_owner, owner, ''), coalesce(summary_text, text, '') FROM actions")
-        }
-        Part::Decision => (Kind::Meeting, "SELECT meeting_id, '', coalesce(summary_text, text, '') FROM decisions"),
-        Part::Extract => (Kind::Meeting, "SELECT meeting_id, created_at, coalesce(title, '') FROM extracts"),
-        Part::File => (Kind::Note, "SELECT CAST(memo_id AS TEXT), name, sha256 FROM memo_files"),
-        Part::ProjectDoc => (Kind::Project, "SELECT CAST(project_id AS TEXT), name, text FROM project_files"),
+    let (kind, columns) = match part {
+        Part::Action => (Kind::Meeting, "meeting_id, coalesce(summary_owner, owner, ''), coalesce(summary_text, text, '')"),
+        Part::Decision => (Kind::Meeting, "meeting_id, '', coalesce(summary_text, text, '')"),
+        Part::Extract => (Kind::Meeting, "meeting_id, created_at, coalesce(title, '')"),
+        Part::File => (Kind::Note, "CAST(memo_id AS TEXT), name, sha256"),
+        Part::ProjectDoc => (Kind::Project, "CAST(project_id AS TEXT), name, text"),
+        // No link names one.
+        Part::Line | Part::MeetingDoc => return Ok(derived(&["gone", part.as_str(), &id.to_string()])),
     };
-    let found: Option<(String, String, String)> =
-        t.prepare_cached(&format!("{sql} WHERE id=?1"))?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-    if let Some((owner, a, b)) = found
-        && let Some(owner) = uid_of(t, kind, &owner)?
-    {
-        let b = if part == Part::ProjectDoc { hex_prefix(b.as_bytes(), 32) } else { b };
-        return part_uid(t, part, id, &owner, &[&a, &b]);
+    for table in part.tables() {
+        let found: Option<(String, String, String)> = t
+            .prepare_cached(&format!("SELECT {columns} FROM {table} WHERE id=?1"))?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        if let Some((owner, a, b)) = found
+            && let Some(owner) = uid_of(t, kind, &owner)?
+        {
+            let b = if part == Part::ProjectDoc { hex_prefix(b.as_bytes(), 32) } else { b };
+            return part_uid(t, part, id, &owner, &[&a, &b]);
+        }
     }
     let uid = derived(&["gone", part.as_str(), &id.to_string()]);
     name_part(t, part, id, "", &uid)?;

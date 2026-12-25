@@ -12,6 +12,7 @@ use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::i18n::tr;
 use crate::inbound::device_sync::key_bytes;
 use anyhow::{Context, Result};
+use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
@@ -38,6 +39,8 @@ struct Telling {
     notes: bool,
     /// The lists of meetings and of projects did.
     meetings: bool,
+    /// The meetings some of whose sentences did.
+    transcripts: BTreeSet<String>,
 }
 
 impl CoreHost {
@@ -58,6 +61,9 @@ impl CoreHost {
             inner.settle(withdrawn);
         }
         crate::memo_files::release(&self.db, &what.released);
+        if !what.meetings_gone.is_empty() {
+            Core { inner: inner.clone() }.forget_deleted_meetings(&what.meetings_gone);
+        }
         if what.devices {
             inner.device_sync.group_changed();
         }
@@ -67,7 +73,8 @@ impl CoreHost {
             let busy = t.last.is_some_and(|last| now - last < APART);
             let one_by_one = some > 0 && some <= FEW && !what.folders && !t.notes && !busy;
             t.notes |= what.folders || (some > 0 && !one_by_one);
-            t.meetings |= what.projects;
+            t.meetings |= what.projects || !(what.meetings.is_empty() && what.meetings_gone.is_empty());
+            t.transcripts.extend(what.transcripts);
             if one_by_one {
                 t.last = Some(now);
             }
@@ -89,16 +96,19 @@ impl CoreHost {
 
     /// Tells what was held back: a lot comes in as many small transactions.
     pub(crate) fn tell_the_rest(&self) {
-        let (notes, meetings) = {
+        let (notes, meetings, transcripts) = {
             let mut t = self.telling();
             if t.notes || t.meetings {
                 t.last = Some(Instant::now());
             }
-            (std::mem::take(&mut t.notes), std::mem::take(&mut t.meetings))
+            (std::mem::take(&mut t.notes), std::mem::take(&mut t.meetings), std::mem::take(&mut t.transcripts))
         };
         let Some(inner) = self.inner.upgrade() else { return };
         if meetings {
             inner.emit(CoreEvent::MeetingsChanged);
+        }
+        for meeting_id in transcripts {
+            inner.emit(CoreEvent::Transcript { meeting_id });
         }
         if notes {
             inner.emit(CoreEvent::Memos(MemosChanged::many()));

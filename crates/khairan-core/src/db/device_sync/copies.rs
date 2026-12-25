@@ -47,25 +47,25 @@ pub(in crate::db) fn mark_copy(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The database at `path` is being opened, the sync on: whether its file is the one it was in.
-pub(super) fn recognize(c: &Connection, path: &Path) -> rusqlite::Result<()> {
-    let Some(file) = identity(path) else { return Ok(()) };
+/// The database at `path` is being opened, the sync on. Whether its file is not the one it was in: it is an older copy.
+pub(super) fn recognize(c: &Connection, path: &Path) -> rusqlite::Result<bool> {
+    let Some(file) = identity(path) else { return Ok(false) };
     let known = |c: &Connection| c.query_row("SELECT file FROM sync_state", [], |r| r.get::<_, String>(0));
     if known(c)? == file {
-        return Ok(());
+        return Ok(false);
     }
     // Another process may be opening it too.
     let t = Transaction::new_unchecked(c, TransactionBehavior::Immediate)?;
     let was = known(&t)?;
-    if was != file {
-        // Never opened from a file: nothing to compare.
-        if !was.is_empty() {
-            tracing::warn!("sync: this database is a copy put in the place of the one the other devices know");
-            put_back(&t, jiff::Timestamp::now().as_millisecond())?;
-        }
-        t.execute("UPDATE sync_state SET file=?1", [&file])?;
+    // Never opened from a file: nothing to compare.
+    let is_older = was != file && !was.is_empty();
+    if is_older {
+        tracing::warn!("sync: this database is a copy put in the place of the one the other devices know");
+        put_back(&t, jiff::Timestamp::now().as_millisecond())?;
     }
-    t.commit()
+    t.execute("UPDATE sync_state SET file=?1", [&file])?;
+    t.commit()?;
+    Ok(is_older)
 }
 
 /// This database is an older copy. All is told again under another numbering, what the others deleted since

@@ -104,32 +104,12 @@ impl Db {
 
     /// Moves an action out of `actions`, so that nothing reads it any more.
     pub(crate) fn remove_action(&self, id: i64) -> Result<()> {
-        self.tx(|t| {
-            t.execute(
-                &format!(
-                    "INSERT INTO removed_actions (id, {KEPT}, segments, removed_at) \
-                     SELECT id, {KEPT}, (SELECT json_group_array(segment_id) FROM action_sources WHERE action_id = a.id), ?2 \
-                     FROM live_actions a WHERE id=?1"
-                ),
-                params![id, now_iso()],
-            )?;
-            t.execute("DELETE FROM actions WHERE id=?1", [id])?;
-            Ok(())
-        })
+        self.tx(|t| remove_action(t, id, &now_iso()))
     }
 
     /// Puts a removed action back under its id, with its sources (the agent's check is not kept).
     pub(crate) fn restore_action(&self, id: i64) -> Result<()> {
-        self.tx(|t| {
-            t.execute(&format!("INSERT INTO actions (id, {KEPT}) SELECT id, {KEPT} FROM live_removed_actions WHERE id=?1"), [id])?;
-            t.execute(
-                "INSERT INTO action_sources (action_id, segment_id) SELECT r.id, s.id FROM live_removed_actions r, json_each(r.segments) j \
-                 JOIN live_segments s ON s.id = j.value WHERE r.id=?1",
-                [id],
-            )?;
-            t.execute("DELETE FROM removed_actions WHERE id=?1", [id])?;
-            Ok(())
-        })
+        self.tx(|t| restore_action(t, id))
     }
 
     /// `markdown`, a summary of the meeting, as it is read outside the summary editor: once a
@@ -138,6 +118,32 @@ impl Db {
     pub(crate) fn corrected_summary(&self, meeting_id: &str, markdown: String) -> Result<String> {
         self.with(|c| corrected_summary(c, meeting_id, markdown))
     }
+}
+
+/// [`Db::remove_action`], removed at `at`.
+pub(super) fn remove_action(t: &Connection, id: i64, at: &str) -> rusqlite::Result<()> {
+    t.execute(
+        &format!(
+            "INSERT INTO removed_actions (id, {KEPT}, segments, removed_at) \
+             SELECT id, {KEPT}, (SELECT json_group_array(segment_id) FROM action_sources WHERE action_id = a.id), ?2 \
+             FROM live_actions a WHERE id=?1"
+        ),
+        params![id, at],
+    )?;
+    t.execute("DELETE FROM actions WHERE id=?1", [id])?;
+    Ok(())
+}
+
+/// [`Db::restore_action`].
+pub(super) fn restore_action(t: &Connection, id: i64) -> rusqlite::Result<()> {
+    t.execute(&format!("INSERT INTO actions (id, {KEPT}) SELECT id, {KEPT} FROM live_removed_actions WHERE id=?1"), [id])?;
+    t.execute(
+        "INSERT INTO action_sources (action_id, segment_id) SELECT r.id, s.id FROM live_removed_actions r, json_each(r.segments) j \
+         JOIN live_segments s ON s.id = j.value WHERE r.id=?1",
+        [id],
+    )?;
+    t.execute("DELETE FROM removed_actions WHERE id=?1", [id])?;
+    Ok(())
 }
 
 /// [`Db::corrected_summary`] on an open connection.

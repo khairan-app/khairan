@@ -116,7 +116,7 @@ pub(super) fn share_row(c: &Connection, share_id: &str) -> rusqlite::Result<Opti
 
 /// A time of the file (RFC 3339, checked when it was read) in the local zone, as the user's own
 /// meetings store theirs; now if it cannot be read.
-fn local(t: &str) -> jiff::ZonedDateTime {
+pub(super) fn local(t: &str) -> jiff::ZonedDateTime {
     khairan_protocol::parse_rfc3339(t)
         .map(|t| t.timestamp().to_zoned_datetime(jiff::tz::TimeZone::system()))
         .unwrap_or_else(jiff::ZonedDateTime::now)
@@ -421,7 +421,9 @@ impl Db {
     ///
     /// Fails, writing nothing, when the chosen project does not exist or is archived.
     pub(crate) fn import_shared_meeting(&self, m: &ImportedMeeting<'_>) -> Result<(ImportOutcome, Vec<i64>)> {
-        self.try_tx(|t| import_meeting(t, m))
+        let (outcome, flagged) = self.try_tx(|t| import_meeting(t, m))?;
+        self.read_what_was_imported(None, &created([&outcome]));
+        Ok((outcome, flagged))
     }
 
     /// Project that has this share id (the user's own, or one a file of that project made or
@@ -457,7 +459,7 @@ impl Db {
     /// Also returns the notes creating the project or a meeting confidential made confidential
     /// (`links::spread`).
     pub(crate) fn import_shared_project(&self, p: &ImportedProject<'_>) -> Result<(ProjectImportOutcome, Vec<i64>)> {
-        self.try_tx(|t| {
+        let (outcome, flagged) = self.try_tx(|t| {
             let (project_id, project_created, mut flagged) = match &p.into {
                 ProjectInto::New(n) => {
                     let (id, flagged) = insert_project(t, n, &SettingsJson::new(n.settings)?)?;
@@ -493,8 +495,15 @@ impl Db {
                 meetings.push(outcome);
             }
             Ok((ProjectImportOutcome { project_id, project_created, meetings }, flagged))
-        })
+        })?;
+        self.read_what_was_imported(Some(outcome.project_id), &created(&outcome.meetings));
+        Ok((outcome, flagged))
     }
+}
+
+/// The meetings that an import made.
+fn created<'a>(outcomes: impl IntoIterator<Item = &'a ImportOutcome>) -> Vec<&'a str> {
+    outcomes.into_iter().filter(|o| o.status == ImportStatus::Created).map(|o| o.meeting_id.as_str()).collect()
 }
 
 /// [`Db::import_shared_meeting`] within a transaction. A newer export of a file merged into one of

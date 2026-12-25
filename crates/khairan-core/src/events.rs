@@ -217,6 +217,11 @@ pub enum CoreEvent {
     Notes {
         meeting_id: String,
     },
+    /// Sentences of a meeting were corrected, hidden, deleted or added on another of the user's devices:
+    /// its transcript, when it is on screen, is read again.
+    Transcript {
+        meeting_id: String,
+    },
     /// A link between notes and a folder on disk changed state, or a pass of it synced something
     /// (`steno://memo-sync`, main window only, #1245).
     MemoSync(crate::model::MemoSyncLink),
@@ -248,6 +253,7 @@ impl CoreEvent {
             CoreEvent::LocalModel(d) => ("steno://local-model", serde_json::to_value(d).ok()?),
             CoreEvent::RecordingImport(r) => ("steno://recording-import", serde_json::to_value(r).ok()?),
             CoreEvent::Notes { meeting_id } => ("steno://notes", serde_json::json!({ "meeting_id": meeting_id })),
+            CoreEvent::Transcript { meeting_id } => ("steno://transcript", serde_json::json!({ "meeting_id": meeting_id })),
             CoreEvent::MemoSync(l) => ("steno://memo-sync", serde_json::to_value(l).ok()?),
             CoreEvent::DeviceSync(s) => ("steno://device-sync", serde_json::to_value(s).ok()?),
             CoreEvent::Notify { .. } | CoreEvent::CallEndNotify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => {

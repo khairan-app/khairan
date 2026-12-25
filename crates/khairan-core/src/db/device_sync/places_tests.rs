@@ -1,5 +1,6 @@
-//! Where a folder or a note goes when what it was put in is gone, or is in itself.
+//! Where a folder, a note or a meeting goes when what it was put in is gone, or is in itself.
 
+use super::meeting_testing::{later, meeting};
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
@@ -16,13 +17,14 @@ fn put_in(db: &Db, note: i64, folder: i64) {
     ignore(db.update_memo(note, &MemoChange { folder_id: Some(Some(folder)), ..Default::default() }).unwrap());
 }
 
-/// Each folder and note out of the trash, with what it is in.
+/// Each folder, note and meeting out of the trash, with what it is in.
 fn tree(db: &Db) -> Vec<String> {
     column(
         db,
         "SELECT x.name || ' < ' || coalesce(f.name || ' < ', '') || coalesce(p.name, '-') FROM \
          (SELECT name, parent_id AS folder, project_id AS project FROM memo_folders \
-          UNION ALL SELECT title, folder_id, project_id FROM memos WHERE deleted_at IS NULL) x \
+          UNION ALL SELECT title, folder_id, project_id FROM memos WHERE deleted_at IS NULL \
+          UNION ALL SELECT title, NULL, project_id FROM live_meetings) x \
          LEFT JOIN memo_folders f ON f.id = x.folder LEFT JOIN projects p ON p.id = x.project ORDER BY 1",
     )
 }
@@ -271,4 +273,182 @@ fn a_folder_joined_to_another_of_its_name_leaves_its_own_to_a_copy() {
     agree(&[&a, &b, &c]);
     assert_eq!(a.sync_held().unwrap(), None);
     assert!(tree(&b).contains(&"De la copie < Clients < -".to_string()), "{:?}", tree(&b));
+}
+
+/// Each of three devices reads the two others until they have nothing left to say.
+fn all_agree(a: &Device, b: &Device, c: &Device) {
+    for _ in 0..3 {
+        sync(a, b);
+        sync(b, c);
+        sync(c, a);
+    }
+    agree(&[a, b, c]);
+}
+
+/// The user puts things elsewhere on one computer, then deletes what they were in on another one, that has not heard
+/// of it: they were not to go nowhere.
+#[test]
+fn what_was_put_elsewhere_stays_there_when_what_it_was_in_is_deleted_on_another_device() {
+    for reads_first in 0..3 {
+        let (a, b) = pair();
+        let (p, q) = (project(&a, "Cygne", ""), project(&a, "Brindille", ""));
+        let [mars, avril] = ["Mars", "Avril"].map(|name| a.create_memo_folder(name, None, Some(q)).unwrap());
+        let ateliers = a.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+        let budget = note_in(&a, "Budget", "Une ligne", Some(p), None);
+        let planning = note_in(&a, "Planning", "Une ligne", Some(q), Some(mars));
+        let point = meeting(&a, "Point", &["Bonjour."]);
+        ignore(a.attach_meeting(&point, Some(p)).unwrap());
+        sync(&a, &b);
+        let c = Device::joining(3);
+        sync(&a, &c);
+        later();
+        ignore(a.update_memo(budget, &MemoChange { project_id: Some(Some(q)), ..Default::default() }).unwrap());
+        move_folder(&a, ateliers, None, Some(q));
+        put_in(&a, planning, avril);
+        ignore(a.attach_meeting(&point, Some(q)).unwrap());
+        capture(&a);
+        later();
+        ignore(b.delete_project(b.same(&a, Kind::Project, p), false).unwrap());
+        ignore(b.delete_memo_folder(b.same(&a, Kind::Folder, mars)).unwrap());
+        match reads_first {
+            0 => a.read(&b),
+            1 => b.read(&a),
+            _ => c.read(&b),
+        }
+        all_agree(&a, &b, &c);
+        let there =
+            ["Ateliers < Brindille", "Avril < Brindille", "Budget < Brindille", "Planning < Avril < Brindille", "Point < Brindille"];
+        assert_eq!(tree(&a), there, "{reads_first}");
+    }
+}
+
+/// Nobody put them anywhere: whoever deleted them did not miss anything.
+#[test]
+fn what_was_deleted_for_good_does_not_come_back_when_what_it_was_in_is_deleted_elsewhere() {
+    for reads_first in [true, false] {
+        let (a, b) = pair();
+        let p = project(&a, "Cygne", "");
+        let [mars, ateliers] = [None, Some(p)].map(|project| a.create_memo_folder("Ateliers", None, project).unwrap());
+        let budget = note_in(&a, "Budget", "Une ligne", Some(p), None);
+        let planning = note_in(&a, "Planning", "Une ligne", None, Some(mars));
+        let point = meeting(&a, "Point", &["Bonjour."]);
+        ignore(a.attach_meeting(&point, Some(p)).unwrap());
+        sync(&a, &b);
+        later();
+        ignore(b.delete_project(b.same(&a, Kind::Project, p), false).unwrap());
+        ignore(b.delete_memo_folder(b.same(&a, Kind::Folder, mars)).unwrap());
+        capture(&b);
+        later();
+        for note in [budget, planning] {
+            erase(&a, note);
+        }
+        ignore(a.delete_memo_folder(ateliers).unwrap());
+        ignore(a.delete_meeting(&point).unwrap());
+        if reads_first {
+            a.read(&b);
+        } else {
+            b.read(&a);
+        }
+        for _ in 0..2 {
+            sync(&a, &b);
+        }
+        agree(&[&a, &b]);
+        for table in ["projects", "memo_folders", "memos", "meetings"] {
+            assert_eq!([count(&a, table), count(&b, table)], [0, 0], "{table} {reads_first}");
+        }
+    }
+}
+
+/// Where it goes only follows from where it was: whoever deleted it for good, having seen it there, does not miss that.
+#[test]
+fn a_note_deleted_for_good_does_not_come_back_from_a_folder_that_goes_after_it() {
+    let (a, b) = pair();
+    let mars = a.create_memo_folder("Mars", None, None).unwrap();
+    let budget = note(&a, "Budget", "Une ligne");
+    sync(&a, &b);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    later();
+    put_in(&b, b.same(&a, Kind::Note, budget), b.same(&a, Kind::Folder, mars));
+    capture(&b);
+    later();
+    ignore(a.delete_memo_folder(mars).unwrap());
+    c.read(&b);
+    erase(&c, c.same(&a, Kind::Note, budget));
+    b.read(&a);
+    assert_eq!(tree(&b), ["Budget < -"]);
+    all_agree(&a, &b, &c);
+    assert_eq!([&a, &b, &c].map(|d| count(d, "memos")), [0; 3]);
+}
+
+/// Only where it is follows from the end of its project: what is typed in it, before that is read, is of then.
+#[test]
+fn what_is_typed_in_a_note_whose_project_has_just_gone_is_a_change_like_any_other() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let budget = note_in(&a, "Budget", "Une ligne", Some(p), None);
+    sync(&a, &b);
+    let call = |d: &Db, id, title| ignore(d.update_memo(id, &MemoChange { title: Some(title), ..Default::default() }).unwrap());
+    later();
+    call(&b, b.same(&a, Kind::Note, budget), "Budget de mars");
+    capture(&b);
+    later();
+    ignore(a.delete_project(p, false).unwrap());
+    call(&a, budget, "Budget signé");
+    sync(&a, &b);
+    agree(&[&a, &b]);
+    assert_eq!(tree(&a), ["Budget signé < -"]);
+}
+
+/// What takes the place of a value that cannot stay comes just after it, however many times it must: before whatever a
+/// user gives. It is given here all the same: no other device says it.
+#[test]
+fn what_replaces_a_place_that_cannot_be_comes_just_after_it() {
+    let d = Device::first(1);
+    d.with_sync(|_, counters| {
+        let was = counters.stamp();
+        let mut all = vec![was];
+        for _ in 0..3 {
+            counters.gave = false;
+            all.push(counters.stamp_instead_of(all[all.len() - 1]));
+            assert!(counters.gave);
+        }
+        assert!(all[1].only_follows() && all[1].origin() == was);
+        all.push(counters.stamp());
+        assert!(all.is_sorted_by(|one, next| one < next), "{all:?}");
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The meeting comes back, for whoever deleted it had not seen it there: in no project, for every device.
+#[test]
+fn a_meeting_put_in_a_project_deleted_elsewhere_with_its_meetings_is_in_none_for_all() {
+    for reads_first in 0..3 {
+        let (a, b) = pair();
+        let p = project(&a, "Cygne", "");
+        let point = meeting(&a, "Point", &["Bonjour."]);
+        ignore(a.attach_meeting(&point, Some(p)).unwrap());
+        sync(&a, &b);
+        let c = Device::joining(3);
+        sync(&a, &c);
+        // Taken out of it, and put in it again.
+        for project in [None, Some(p)] {
+            later();
+            ignore(a.attach_meeting(&point, project).unwrap());
+            capture(&a);
+        }
+        later();
+        ignore(b.delete_project(b.same(&a, Kind::Project, p), true).unwrap());
+        match reads_first {
+            0 => a.read(&b),
+            1 => b.read(&a),
+            _ => {
+                c.read(&a);
+                c.read(&b);
+            }
+        }
+        all_agree(&a, &b, &c);
+        assert_eq!(tree(&a), ["Point < -"], "{reads_first}");
+    }
 }

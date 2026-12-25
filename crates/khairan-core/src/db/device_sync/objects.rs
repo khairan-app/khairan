@@ -1,6 +1,7 @@
 //! The rows of `sync_state` and `sync_objects`: the counters of a transaction, and what is known of
 //! each object.
 
+use super::snapshot::Snapshot;
 use crate::device_sync::stamp::{DeviceId, Stamp, next_clock};
 use crate::device_sync::state::{Kind, ObjectState};
 use anyhow::{Context, Result};
@@ -69,6 +70,8 @@ pub(super) struct Counters {
     pub seq: u64,
     /// The greatest clock given or seen.
     clock: u64,
+    /// See [`Counters::took_back`].
+    taken_back: u64,
     /// Something was given here since this was read, or is told again: no other device says it.
     pub gave: bool,
     now_ms: i64,
@@ -89,9 +92,10 @@ impl Counters {
             held: bool,
             seq: u64,
             clock: u64,
+            taken_back: u64,
         }
         let row = t
-            .prepare_cached("SELECT device, writer, former, since, told_at, epoch, mode, held, seq, clock FROM sync_state")?
+            .prepare_cached("SELECT device, writer, former, since, told_at, epoch, mode, held, seq, clock, taken_back FROM sync_state")?
             .query_row([], |r| {
                 Ok(Row {
                     device: r.get(0)?,
@@ -104,10 +108,13 @@ impl Counters {
                     held: r.get(7)?,
                     seq: count(r.get(8)?),
                     clock: count(r.get(9)?),
+                    taken_back: count(r.get(10)?),
                 })
             })
             .optional()?;
-        let Some(Row { device, writer, former, since, told_at, epoch, mode, held, seq, clock }) = row else { return Ok(None) };
+        let Some(Row { device, writer, former, since, told_at, epoch, mode, held, seq, clock, taken_back }) = row else {
+            return Ok(None);
+        };
         let id = |s: &str| DeviceId::parse(s).context("état de la synchronisation illisible");
         Ok(Some(Counters {
             device: id(&device)?,
@@ -120,6 +127,7 @@ impl Counters {
             held,
             seq,
             clock,
+            taken_back,
             gave: false,
             now_ms: jiff::Timestamp::now().as_millisecond(),
             before: (seq, clock),
@@ -156,9 +164,25 @@ impl Counters {
         Stamp { clock, device: self.writer }
     }
 
-    /// Whether what was given at `s` was given here, and no other device was told of it.
+    /// The stamp of what takes the place of a value given at `was`, when nobody typed it: where something is now that its
+    /// place cannot be, what is left of what quoted a sentence. That only follows from it ([`Stamp::follow`]): whatever a
+    /// user gives, before hearing of it or not, is later, and whoever deleted the thing having seen that value does not
+    /// miss this one. Every device gives it the same, however many times one follows from another.
+    pub(super) fn stamp_instead_of(&mut self, was: Stamp) -> Stamp {
+        self.gave = true;
+        let last = if was.only_follows() { Stamp { clock: next_clock(was.clock, 0), ..was } } else { was };
+        self.saw(last.clock);
+        last.follow()
+    }
+
+    /// Whether what was given at `s` was given here, since the sync is on.
+    pub(super) fn is_ours(&self, s: Stamp) -> bool {
+        s.device == self.writer || Some(s.device) == self.former
+    }
+
+    /// The same, and no other device was told of it.
     pub(super) fn is_untold(&self, s: Stamp) -> bool {
-        (s.device == self.writer || Some(s.device) == self.former) && s.is_since(self.told_at)
+        self.is_ours(s) && s.is_since(self.told_at)
     }
 
     /// `peer` is told how far this device's numbering goes as far as `next`, which is `all` there is, or not.
@@ -188,10 +212,17 @@ impl Counters {
         self.clock = self.clock.max(clock);
     }
 
+    /// Something was taken out of an object: what this device wrote in the online space until now says too much.
+    pub(super) fn took_back(&mut self) {
+        self.seq += 1;
+        self.taken_back = self.seq;
+    }
+
     /// Writes back what was given and seen.
     pub(super) fn save(&mut self, t: &Connection) -> Result<()> {
         if self.before != (self.seq, self.clock) {
-            t.prepare_cached("UPDATE sync_state SET seq=?1, clock=?2")?.execute([integer(self.seq), integer(self.clock)])?;
+            t.prepare_cached("UPDATE sync_state SET seq=?1, clock=?2, taken_back=?3")?
+                .execute([self.seq, self.clock, self.taken_back].map(integer))?;
             self.before = (self.seq, self.clock);
         }
         Ok(())
@@ -216,14 +247,21 @@ pub(super) struct Known {
     pub news: bool,
     pub seq: u64,
     pub state: ObjectState,
+    /// What this device read of it for itself, while the others are not to hear that it is here: it always was
+    /// confidential, for one. `state` is blank then. Told one day, each of its values is as old as it is.
+    own: Option<ObjectState>,
 }
 
-const COLUMNS: &str = "id, kind, uid, local_id, here, gone, dying, seq, state";
+const COLUMNS: &str = "id, kind, uid, local_id, here, gone, dying, seq, state, own";
+
+/// The state in the column `i`.
+fn state_in(r: &Row<'_>, i: usize) -> rusqlite::Result<ObjectState> {
+    let unreadable = |e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e));
+    serde_json::from_str(r.get_ref(i)?.as_str()?).map_err(unreadable)
+}
 
 fn known_row(r: &Row<'_>) -> rusqlite::Result<Known> {
-    let state = r.get_ref(8)?.as_str()?;
-    let state =
-        serde_json::from_str(state).map_err(|e| rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, Box::new(e)))?;
+    let own = if r.get_ref(9)? == rusqlite::types::ValueRef::Null { None } else { Some(state_in(r, 9)?) };
     Ok(Known {
         row: Some(r.get(0)?),
         kind: Kind::parse(r.get_ref(1)?.as_str()?),
@@ -234,7 +272,8 @@ fn known_row(r: &Row<'_>) -> rusqlite::Result<Known> {
         dying: r.get(6)?,
         news: false,
         seq: count(r.get(7)?),
-        state,
+        state: state_in(r, 8)?,
+        own,
     })
 }
 
@@ -252,6 +291,7 @@ impl Known {
             news: false,
             seq: 0,
             state: ObjectState::default(),
+            own: None,
         }
     }
 
@@ -272,26 +312,81 @@ impl Known {
         self.gone = false;
     }
 
+    /// What `now`, a reading of its row, says of the sentences that were exchanged.
+    pub(super) fn remember(&mut self, now: &Snapshot) {
+        if let Some(told) = &now.told {
+            self.state.m = told.clone();
+        }
+    }
+
     /// Its row is no longer there.
     pub(super) fn left(&mut self) {
         self.here = false;
         self.gone = false;
         self.dying = false;
+        self.own = None;
+    }
+
+    /// Whether it was read for this device alone.
+    pub(super) fn is_apart(&self) -> bool {
+        self.own.is_some()
+    }
+
+    /// What it was read as, for this device alone or not.
+    #[cfg(test)]
+    pub(super) fn read_as(&self) -> Option<&ObjectState> {
+        self.own.as_ref().or(Some(&self.state).filter(|state| !state.is_unread()))
+    }
+
+    /// The others are not to hear that it is here: what was just read of it is for this device alone.
+    pub(super) fn set_apart(&mut self) {
+        let mut own = std::mem::take(&mut self.state);
+        own.never_told();
+        self.own = Some(own);
+    }
+
+    /// What was read of it for this device alone is what is known of it from now on: it is told, or read again. Whether
+    /// there was something.
+    pub(super) fn bring_out(&mut self) -> bool {
+        let Some(own) = self.own.take() else { return false };
+        (self.state.f, self.state.w, self.state.m) = (own.f, own.w, own.m);
+        true
+    }
+
+    /// The retention of this device deletes its sentences: see [`ObjectState::leave_transcript`].
+    pub(super) fn leave_transcript(&mut self) {
+        for state in std::iter::once(&mut self.state).chain(&mut self.own) {
+            state.leave_transcript(self.kind);
+        }
     }
 
     /// Writes what is known. `changed`: something the other devices should hear of did.
     pub(super) fn save(&mut self, t: &Connection, counters: &mut Counters, changed: bool) -> Result<()> {
-        if std::mem::take(&mut self.news) || changed {
+        // Deleted elsewhere, it stayed for a value whoever deleted it had not seen: that one is over now.
+        self.dying |= self.here && self.state.is_dead();
+        if std::mem::take(&mut self.news) | self.state.take_along() || changed {
             counters.seq += 1;
             self.seq = counters.seq;
         }
         counters.saw(self.state.latest_clock());
         let pending = self.state.is_pending();
         let state = serde_json::to_string(&self.state)?;
+        if !self.state.is_unread() {
+            // The others hear of it.
+            self.own = None;
+        }
+        let own = self.own.as_ref().map(serde_json::to_string).transpose()?;
+        if self.row.is_none() {
+            // A text of the object that names it had its name remembered (`ids::linked_uid`).
+            self.row = t
+                .prepare_cached("SELECT id FROM sync_objects WHERE kind=?1 AND uid=?2")?
+                .query_row([self.kind.as_str(), self.uid.as_str()], |r| r.get(0))
+                .optional()?;
+        }
         match self.row {
             Some(row) => {
                 t.prepare_cached(
-                    "UPDATE sync_objects SET local_id=?1, here=?2, gone=?3, dying=?4, pending=?5, seq=?6, state=?7 WHERE id=?8",
+                    "UPDATE sync_objects SET local_id=?1, here=?2, gone=?3, dying=?4, pending=?5, seq=?6, state=?7, own=?8 WHERE id=?9",
                 )?
                 .execute(params![
                     self.local_id,
@@ -301,13 +396,14 @@ impl Known {
                     pending,
                     integer(self.seq),
                     state,
+                    own,
                     row
                 ])?;
             }
             None => {
                 t.prepare_cached(
-                    "INSERT INTO sync_objects (local_id, here, gone, dying, pending, seq, state, kind, uid) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    "INSERT INTO sync_objects (local_id, here, gone, dying, pending, seq, state, own, kind, uid) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 )?
                 .execute(params![
                     self.local_id,
@@ -317,6 +413,7 @@ impl Known {
                     pending,
                     integer(self.seq),
                     state,
+                    own,
                     self.kind.as_str(),
                     self.uid
                 ])?;

@@ -2,12 +2,16 @@
 //! what this version knows, of the type and the size the user could have given here. Whatever else is
 //! left out, with a warning that says where it was and nothing of what it said; the rest is kept.
 
+mod meetings;
+
+pub(crate) use meetings::MAX_LINE_CHARS;
+
 use super::links::valid_uid;
 use super::text::is_single_line;
 use super::{file_name, tags};
 use crate::context::{MAX_FILE_CHARS, MAX_PROJECT_CHARS};
 use crate::core::{MAX_BODY_BYTES, MAX_FOLDER_NAME_CHARS, MAX_PROJECT_NAME_CHARS};
-use crate::device_sync::stamp::DeviceId;
+use crate::device_sync::stamp::{DeviceId, is_centuries_away};
 use crate::device_sync::state::{BODY, CONTEXT, Kind, SECRET, TRASHED};
 use crate::device_sync::value::has_float;
 use crate::device_sync::wire::{Object, Page};
@@ -24,10 +28,10 @@ const MAX_MIRRORS: usize = 1_000;
 const MAX_TITLE_CHARS: usize = 600;
 /// Characters of a project's status.
 const MAX_STATUS_CHARS: usize = 200_000;
-/// Characters of the name of a project's document, as it is told.
+/// Characters of the name of a document of a project or a meeting, as it is told.
 pub(crate) const MAX_DOC_NAME_CHARS: usize = 255;
 /// Characters of a word this version may not know (a language, where a note comes from).
-const MAX_WORD_CHARS: usize = 60;
+pub(crate) const MAX_WORD_CHARS: usize = 60;
 /// Paths by which a note shows an attachment, and characters of each.
 const MAX_SHOWN_AS: usize = 1_000;
 const MAX_PATH_CHARS: usize = 2_000;
@@ -53,9 +57,9 @@ pub(crate) fn objects(objects: &[Object]) -> Vec<Object> {
         }
         let mut o = o.clone();
         // Nothing given here would ever come after it.
-        o.d = o.d.take().filter(|d| !d.s.is_centuries_away());
+        o.d = o.d.take().filter(|d| !is_centuries_away(d.latest_clock()));
         o.f.retain(|path, field| {
-            let fits = o.k.knows(path) && !field.s.is_centuries_away() && !has_float(&field.v) && fits(o.k, &o.u, path, &field.v);
+            let fits = o.k.knows(path) && !is_centuries_away(field.s.clock) && !has_float(&field.v) && fits(o.k, &o.u, path, &field.v);
             if !fits {
                 tracing::warn!("sync: a value of a {} left out ({})", o.k.as_str(), path.split('/').next().unwrap_or_default());
             }
@@ -83,17 +87,20 @@ fn fits(kind: Kind, uid: &str, path: &str, v: &Value) -> bool {
     }
     if let Some((group, key)) = path.split_once('/') {
         return match (kind, group) {
-            (Kind::Project, "docs") => valid_uid(key) && document(v),
+            (Kind::Project | Kind::Meeting, "docs") => valid_uid(key) && document(v),
             (Kind::Note, "files") => valid_uid(key) && attachment(v),
-            (Kind::Note, "tags") => v.as_str().is_some_and(|tag| {
+            (Kind::Note | Kind::Meeting, "tags") => v.as_str().is_some_and(|tag| {
                 tags::cleaned(tag).as_deref() == Some(tag) && tag.chars().count() <= tags::MAX_TAG_CHARS && tags::key(tag) == key
             }),
+            (Kind::Meeting, _) => meetings::part_fits(group, key, v),
             _ => false,
         };
     }
     match (kind, path) {
-        (_, "created" | "updated" | "added" | "removed" | "pinned") | (Kind::Note, TRASHED) => instant(v),
+        (_, TRASHED) => instant(v),
         (_, SECRET | "archived") => v.is_boolean(),
+        (Kind::Meeting, _) => meetings::fits(path, v),
+        (_, "created" | "updated" | "added" | "removed" | "pinned") => instant(v),
         (Kind::Device, "name") => line(v, MAX_DEVICE_NAME_CHARS),
         (Kind::Device, "type") => matches!(v.as_str(), Some("computer" | "phone")),
         (Kind::Device, "key") => v.as_str().and_then(key_bytes).is_some_and(|key| DeviceId::of_key(&key).to_string() == uid),
@@ -209,24 +216,24 @@ pub(crate) fn key_bytes(s: &str) -> Option<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device_sync::stamp::{SeenValues, Stamp};
+    use crate::device_sync::stamp::{Seen, SeenValue, Stamp};
     use crate::device_sync::state::Tombstone;
     use crate::device_sync::wire::{FieldValue, Header};
     use crate::inbound::text::single_line;
     use serde_json::json;
     use std::collections::BTreeMap;
 
-    const UID: &str = "0b9d7c1a-52e6-4a0c-9f2b-6d5c1e7a8f30";
+    pub(super) const UID: &str = "0b9d7c1a-52e6-4a0c-9f2b-6d5c1e7a8f30";
 
     /// The paths kept of an object given `values`.
-    fn kept(kind: Kind, uid: &str, values: &[(&str, Value)]) -> Vec<String> {
+    pub(super) fn kept(kind: Kind, uid: &str, values: &[(&str, Value)]) -> Vec<String> {
         let s = Stamp { clock: 1, device: DeviceId::of_key(b"another") };
         let f: BTreeMap<String, FieldValue> = values.iter().map(|(path, v)| ((*path).to_string(), FieldValue::new(s, v.clone()))).collect();
         let checked = objects(&[Object { k: kind, u: uid.into(), all: true, d: None, f }]);
         checked.into_iter().flat_map(|o| o.f.into_keys()).collect()
     }
 
-    fn fits_at(kind: Kind, path: &str, v: Value) -> bool {
+    pub(super) fn fits_at(kind: Kind, path: &str, v: Value) -> bool {
         kept(kind, UID, &[(path, v)]) == [path]
     }
 
@@ -300,8 +307,16 @@ mod tests {
             ]),
         };
         assert_eq!(objects(std::slice::from_ref(&o))[0].f.keys().collect::<Vec<_>>(), ["body"]);
-        o.d = Some(Tombstone { s: last, seen: SeenValues::default() });
-        assert_eq!(objects(&[o])[0].d, None);
+        let seen = |s: Stamp| [("title".to_string(), SeenValue::Value(s))].into_iter().collect();
+        let deleted = Tombstone { by: Seen::of([Stamp { clock: 5, ..last }]), seen: seen(Stamp { clock: 4, ..last }) };
+        for (d, kept) in [
+            (deleted.clone(), true),
+            (Tombstone { by: Seen::of([last]), ..deleted.clone() }, false),
+            (Tombstone { seen: seen(last), ..deleted.clone() }, false),
+        ] {
+            o.d = Some(d);
+            assert_eq!(objects(std::slice::from_ref(&o))[0].d.is_some(), kept);
+        }
     }
 
     #[test]

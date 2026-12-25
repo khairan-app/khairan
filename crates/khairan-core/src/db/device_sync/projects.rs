@@ -15,7 +15,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-/// Where the documents of a project are.
+/// Where the documents of a project or of a meeting are.
 pub(super) const DOCS: &str = "docs/";
 
 /// The project `id`, named `uid`.
@@ -41,6 +41,15 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Opti
         })
         .optional()?;
     let Some(mut s) = found else { return Ok(None) };
+    let file: Option<(String, String)> = t
+        .prepare_cached(
+            "SELECT exported_at, imported_at FROM project_shares WHERE project_id=?1 AND exported_at <> '' AND imported_at <> ''",
+        )?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    if let Some((exported, imported)) = file {
+        s.came_from_a_file(&exported, &imported);
+    }
 
     let status: Option<(String, String)> = t
         .prepare_cached("SELECT markdown, updated_at FROM project_status WHERE project_id=?1 AND trim(markdown) <> ''")?
@@ -50,19 +59,32 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Opti
         s.set_at("status", json!({ "markdown": markdown, "updated": instant(&updated) }), &updated);
     }
 
+    read_docs(t, Part::ProjectDoc, id, uid, &mut s)?;
+    Ok(Some(s))
+}
+
+/// Where the documents of a project or of a meeting ([`Part::MeetingDoc`]) are: the table, and its column
+/// that says whose they are.
+fn docs_of(part: Part) -> (&'static str, &'static str) {
+    if part == Part::MeetingDoc { ("context_files", "meeting_id") } else { ("project_files", "project_id") }
+}
+
+/// The documents of the project or the meeting `id`, named `uid`.
+pub(super) fn read_docs(t: &Connection, part: Part, id: &str, uid: &str, s: &mut Snapshot) -> rusqlite::Result<()> {
     type Doc = (i64, String, String, i64, String, bool, String);
+    let (table, whose) = docs_of(part);
     let docs: Vec<Doc> = t
-        .prepare_cached("SELECT id, name, kind, size, text, truncated <> 0, added_at FROM project_files WHERE project_id=?1 ORDER BY id")?
+        .prepare_cached(&format!("SELECT id, name, kind, size, text, truncated <> 0, added_at FROM {table} WHERE {whose}=?1 ORDER BY id"))?
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (doc, name, kind, size, content, truncated, added) in docs {
-        let key = ids::part_uid(t, Part::ProjectDoc, doc, uid, &[&name, &hex_prefix(content.as_bytes(), 32)])?;
+        let key = ids::part_uid(t, part, doc, uid, &[&name, &hex_prefix(content.as_bytes(), 32)])?;
         // The name of a file may be on two lines.
         let name = single_line(&name, MAX_DOC_NAME_CHARS);
         let value = json!({ "name": name, "kind": kind, "size": size, "text": content, "truncated": truncated, "added": instant(&added) });
         s.set_at(format!("{DOCS}{key}"), value, &added);
     }
-    Ok(Some(s))
+    Ok(())
 }
 
 /// The path of how many days the project keeps its transcripts. Never written later than it is received:
@@ -147,7 +169,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
         write_status(t, id, status)?;
     }
     for (key, doc) in values.members(DOCS) {
-        write_doc(t, id, &known.uid, key, doc)?;
+        write_doc(t, Part::ProjectDoc, &id.to_string(), &known.uid, key, doc)?;
     }
     // Public again last, unless something was typed here under the lock.
     if values.flag(SECRET) == Some(false) && !values.stays_locked && !holds_private_folder(t, id)? {
@@ -188,19 +210,21 @@ fn write_status(t: &Connection, project: i64, status: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Writes the document named `uid` of the project; `null` takes it away.
-pub(super) fn write_doc(t: &Connection, project: i64, owner: &str, uid: &str, doc: &Value) -> Result<()> {
-    let here: Option<i64> = match ids::part_local(t, Part::ProjectDoc, uid)? {
-        Some(id) => t
-            .prepare_cached("SELECT id FROM project_files WHERE id=?1 AND project_id=?2")?
-            .query_row([id, project], |r| r.get(0))
+/// Writes the document named `uid` of the project or the meeting `id`, which the group names `owner`;
+/// `null` takes it away.
+pub(super) fn write_doc(t: &Connection, part: Part, id: &str, owner: &str, uid: &str, doc: &Value) -> Result<()> {
+    let (table, whose) = docs_of(part);
+    let here: Option<i64> = match ids::part_local(t, part, uid)? {
+        Some(row) => t
+            .prepare_cached(&format!("SELECT id FROM {table} WHERE id=?1 AND {whose}=?2"))?
+            .query_row(params![row, id], |r| r.get(0))
             .optional()?,
         None => None,
     };
     let text = |key: &str| doc.get(key).and_then(Value::as_str);
     let Some(name) = text("name") else {
-        if let Some(id) = here {
-            t.prepare_cached("DELETE FROM project_files WHERE id=?1")?.execute([id])?;
+        if let Some(row) = here {
+            t.prepare_cached(&format!("DELETE FROM {table} WHERE id=?1"))?.execute([row])?;
         }
         return Ok(());
     };
@@ -208,14 +232,14 @@ pub(super) fn write_doc(t: &Connection, project: i64, owner: &str, uid: &str, do
     let truncated = doc.get("truncated").and_then(Value::as_bool).unwrap_or(false);
     let added = text("added").map_or_else(crate::now_iso, local_text);
     let content = text("text").unwrap_or_default();
-    if let Some(id) = here {
-        t.prepare_cached("UPDATE project_files SET name=?2, kind=?3, size=?4, text=?5, truncated=?6, added_at=?7 WHERE id=?1")?
-            .execute(params![id, name, kind, size, content, truncated, added])?;
+    if let Some(row) = here {
+        t.prepare_cached(&format!("UPDATE {table} SET name=?2, kind=?3, size=?4, text=?5, truncated=?6, added_at=?7 WHERE id=?1"))?
+            .execute(params![row, name, kind, size, content, truncated, added])?;
         return Ok(());
     }
-    t.prepare_cached(
-        "INSERT INTO project_files (project_id, name, kind, size, text, truncated, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    )?
-    .execute(params![project, name, kind, size, content, truncated, added])?;
-    Ok(ids::name_part(t, Part::ProjectDoc, t.last_insert_rowid(), owner, uid)?)
+    t.prepare_cached(&format!(
+        "INSERT INTO {table} ({whose}, name, kind, size, text, truncated, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+    ))?
+    .execute(params![id, name, kind, size, content, truncated, added])?;
+    Ok(ids::name_part(t, part, t.last_insert_rowid(), owner, uid)?)
 }

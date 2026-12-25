@@ -6,10 +6,12 @@
 //! - [`tracking`]: how a change made here is seen;
 //! - [`ids`], [`links`]: the names things have on every device, alone and in the texts of notes;
 //! - [`objects`]: what is known of each object;
-//! - [`snapshot`], with [`devices`], [`projects`], [`folders`] and [`notes`]: what the tables hold of it;
+//! - [`snapshot`], with [`devices`], [`projects`], [`folders`], [`notes`] and [`meetings`] ([`sentences`],
+//!   [`notepad`], [`outcomes`]): what the tables hold of it;
 //! - [`capture`]: what was written here, taken in;
 //! - [`reading`]: what this device tells the others;
-//! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here;
+//! - [`apply`], with [`conflicts`], [`deletions`], [`derived`], [`files`] and [`waits`]: what they tell,
+//!   written here;
 //! - [`joining`]: the first time the group is read;
 //! - [`copies`]: a database put back to an older copy;
 //! - [`space`]: what the online space asks;
@@ -20,6 +22,7 @@ mod capture;
 mod conflicts;
 mod copies;
 mod deletions;
+mod derived;
 mod devices;
 mod files;
 mod folders;
@@ -27,10 +30,14 @@ pub(crate) mod group;
 mod ids;
 mod joining;
 mod links;
+mod meetings;
+mod notepad;
 mod notes;
 mod objects;
+mod outcomes;
 mod projects;
 mod reading;
+mod sentences;
 mod snapshot;
 pub(crate) mod space;
 mod tracking;
@@ -59,6 +66,20 @@ mod links_tests;
 #[cfg(test)]
 mod locks_tests;
 #[cfg(test)]
+mod meeting_apply_tests;
+#[cfg(test)]
+mod meeting_import_tests;
+#[cfg(test)]
+mod meeting_lock_tests;
+#[cfg(test)]
+mod meeting_merge_tests;
+#[cfg(test)]
+mod meeting_reading_tests;
+#[cfg(test)]
+mod meeting_sentences_tests;
+#[cfg(test)]
+pub(crate) mod meeting_testing;
+#[cfg(test)]
 pub(crate) mod perf_tests;
 #[cfg(test)]
 mod places_tests;
@@ -69,11 +90,14 @@ pub(crate) mod testing;
 #[cfg(test)]
 mod tracking_tests;
 #[cfg(test)]
+mod untold_tests;
+#[cfg(test)]
 pub(crate) mod world;
 
 pub(crate) use apply::{Applied, SLICE};
 pub(crate) use copies::OwnFiles;
 pub(super) use copies::mark_copy;
+pub(super) use sentences::about_to_purge;
 
 use super::Db;
 use crate::device_sync::stamp::DeviceId;
@@ -131,11 +155,15 @@ pub(crate) struct SyncState {
 /// opened.
 pub(super) fn follow(c: &Connection, path: &Path) -> rusqlite::Result<()> {
     if tracking::is_on(c)? {
-        copies::recognize(c, path)?;
+        let is_older = copies::recognize(c, path)?;
         copies::name_what_was_made(c)?;
         tracking::start(c)?;
         tracking::catch_up(c)?;
         read_again(c)?;
+        if is_older && let Err(e) = capture::read_an_older_copy(c) {
+            // The user has all there is all the same: what was written last is read later.
+            tracing::error!("sync: what an older copy of the database holds could not be read: {e:#}");
+        }
     }
     Ok(())
 }

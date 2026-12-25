@@ -7,21 +7,22 @@ use super::seal::Keys;
 use super::testing::*;
 use super::{Space, SpaceError, disk, names};
 use crate::db::Db;
-use crate::db::device_sync::random_tests::{Story, broken, check_the_end, is_new, use_apart};
+use crate::db::device_sync::random_tests::{Story, broken, check_the_end, have_meetings, use_apart};
 use crate::db::device_sync::testing::{capture, column, killed_after, unnoticed};
-use crate::db::device_sync::world::{World, name_of, refuse_some, words_of, words_of_object};
+use crate::db::device_sync::world::{World, name_of, refuse_some, words_of_object, words_of_value};
 use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::memory::Dice;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{BODY, CONTEXT, Kind};
-use crate::device_sync::wire::Object;
+use crate::device_sync::wire::{FieldValue, Object};
+use rusqlite::OptionalExtension;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 /// The games of each kind played every time: one with each of what [`play`] draws from them.
-const SEEDS: std::ops::Range<u64> = 0..6;
+const SEEDS: std::ops::Range<u64> = 0..12;
 
 /// The folder of the space on each computer, and what the drive does of it.
 #[derive(Default)]
@@ -219,7 +220,7 @@ impl Game {
     /// The next computer joins the group by the space alone.
     fn link(&mut self) {
         let at = self.w.devices.len();
-        let knows: Vec<usize> = (0..at).filter(|i| !is_new(&self.w.devices[*i])).collect();
+        let knows: Vec<usize> = (0..at).filter(|i| !self.w.devices[*i].is_new()).collect();
         let host = self.w.dice.pick(&knows).unwrap();
         // The one that answers has written all it has.
         while !self.uses(host, Use::Write, None) {
@@ -296,9 +297,13 @@ impl Game {
     /// The client of the computer `at` looks at what it wrote: nothing that is under a lock anywhere is in it.
     fn look(&mut self, at: usize) {
         for place in self.drive.look(at).into_iter().filter(|place| is_record(place)) {
-            let text = serde_json::to_string(&self.record_at(&place)).unwrap();
-            let leaked: Vec<String> = self.w.private.keys().filter(|word| text.contains(word.as_str())).cloned().collect();
+            let record = self.record_at(&place);
+            let text = serde_json::to_string(&record).unwrap();
+            let out = self.w.private.keys().filter(|word| text.contains(word.as_str())).cloned().collect();
+            let leaked = self.w.leaked(out);
             self.w.check(&format!("leaked in {place}, written by {at}"), &leaked);
+            let heard = self.w.heard_of(at);
+            self.w.told_of(at, record.objects.into_iter().map(|o| o.u).collect(), &heard);
         }
     }
 
@@ -321,7 +326,7 @@ impl Game {
             0..=19 => {
                 self.w.act(at, locks);
                 self.give_up_what_is_written_over(at);
-                if is_new(&self.w.devices[at]) {
+                if self.w.devices[at].is_new() {
                     self.w.let_a_minute_pass(at);
                 }
             }
@@ -358,7 +363,7 @@ impl Game {
             _ => self.accident(at),
         }
         let d = &self.w.devices[at];
-        if self.w.dice.one_in(4) && !is_new(d) {
+        if self.w.dice.one_in(4) && !d.is_new() {
             capture(d);
             self.w.check(&format!("not noticed on {at}"), &unnoticed(d));
         }
@@ -408,11 +413,10 @@ impl Game {
         match self.copies[at].take() {
             None if self.w.dice.one_in(12) => {
                 let path = self.aside.path().join(format!("{step}.db"));
-                self.w.dbs[at].backup_to(&path).unwrap();
+                self.w.copy(at, &path);
                 if self.are_unmarked {
                     unmark(&path);
                 }
-                self.w.say(format!("{at} is copied"));
                 let mut known = self.written_on(at);
                 known.retain(|word| self.unaware[at].as_ref().is_none_or(|u| !u.lost.contains(word)));
                 self.copies[at] = Some((path, known));
@@ -448,26 +452,29 @@ impl Game {
             self.unaware[at] = None;
             return;
         }
-        let written = column(d, &format!("SELECT kind || ' ' || id FROM sync_dirty WHERE kind IN ('note', 'project') AND at >= {since}"));
-        let mut over = BTreeSet::new();
+        let written = "SELECT kind || ' ' || id FROM sync_dirty WHERE kind IN ('note', 'project', 'meeting')";
+        let written = column(d, &format!("{written} AND at >= {since}"));
+        let mut gone = BTreeSet::new();
         for written in written {
             let (kind, id) = written.split_once(' ').unwrap();
             let kind = Kind::parse(kind);
-            let Some(uid) = name_of(d, kind, id.parse().unwrap()) else { continue };
-            over.extend(self.w.devices.iter().flat_map(|d| words_of_object(d, kind, &uid)));
+            let Some(uid) = name_of(d, kind, id) else { continue };
+            let mut over: BTreeSet<String> = self.w.devices.iter().flat_map(|d| words_of_object(d, kind, &uid)).collect();
             for place in self.drive.there.keys().filter(|place| is_record(place)) {
-                let texts = self.record_at(place).objects.into_iter().filter(|o| o.k == kind && o.u == uid).flat_map(|o| o.f);
-                let texts = texts.filter(|(path, _)| [BODY, CONTEXT].contains(&path.as_str())).map(|(_, f)| f.v);
-                over.extend(texts.flat_map(|text| words_of(text.as_str().unwrap_or("")).collect::<Vec<_>>()));
+                let said = self.record_at(place).objects.into_iter().filter(|o| o.k == kind && o.u == uid).flat_map(|o| o.f);
+                let texts = said.filter(|(path, _)| kind == Kind::Meeting || [BODY, CONTEXT].contains(&path.as_str()));
+                over.extend(texts.flat_map(|(_, f)| words_of_value(&f.v)));
             }
             let here = words_of_object(d, kind, &uid);
             over.retain(|word| lost.contains(word) && !here.contains(word));
-            self.w.given_up.append(&mut over);
+            gone.append(&mut over);
         }
+        self.w.give_up(gone);
     }
 
     /// Everything arrives everywhere, and every computer reads and writes until none has anything new to say.
     fn settle(&mut self) {
+        (0..self.w.devices.len()).for_each(|at| self.w.stop_listening(at));
         // What could not be saved is tried again at once by an app that starts.
         self.spaces.iter_mut().for_each(|space| *space = None);
         for round in 0.. {
@@ -505,7 +512,7 @@ impl Game {
         self.link();
         self.drive.arrive_all(3);
         self.uses(3, Use::Read, None);
-        check_the_end(&self.w, story);
+        check_the_end(&mut self.w, story);
 
         wait(25);
         for at in 0..4 {
@@ -521,14 +528,31 @@ impl Game {
             let mut too_much = Vec::new();
             for place in self.drive.there.keys().filter(|place| place.starts_with(&own)) {
                 for o in self.record_at(place).objects.iter().filter(|o| hidden.contains(&format!("{} {}", o.k.as_str(), o.u))) {
-                    let said = o.f.keys().filter(|path| !["secret", "trashed"].contains(&path.as_str()));
-                    too_much.extend(said.map(|path| format!("{place}: {} {}: {path}", o.k.as_str(), o.u)));
+                    // What went with the lock is said to be there no more.
+                    let said = o.f.iter().filter(|(path, f)| !["secret", "trashed"].contains(&path.as_str()) && !f.v.is_null());
+                    too_much.extend(said.map(|(path, _)| format!("{place}: {} {}: {path}", o.k.as_str(), o.u)));
                 }
             }
             if !too_much.is_empty() {
                 too_much.extend(self.drive.there.keys().filter(|place| place.starts_with(&own)).cloned());
             }
             self.w.check(&format!("still in the files of {at}"), &too_much);
+            // A text written again since may still be there, with words that are also in something under a lock.
+            let is_there_no_more = |o: &Object, path: &str, f: &FieldValue| {
+                let sql = "SELECT state ->> ?3 FROM sync_objects WHERE kind=?1 AND uid=?2 AND state ->> ?4 <> '-'";
+                let of = [o.k.as_str(), &o.u, &format!("$.f.{path}.s"), &format!("$.f.{path}.h")];
+                let now: Option<String> = d.with(|c| c.query_row(sql, of, |r| r.get(0)).optional()).unwrap();
+                [BODY, CONTEXT].contains(&path) && now.is_some_and(|now| now != f.s.to_string())
+            };
+            let mut said = String::new();
+            for place in self.drive.there.keys().filter(|place| place.starts_with(&own)) {
+                for o in &self.record_at(place).objects {
+                    let still = o.f.iter().filter(|(path, f)| !is_there_no_more(o, path, f));
+                    said.extend(still.map(|(_, f)| f.v.to_string()));
+                }
+            }
+            let left: Vec<String> = self.w.in_no_file(at).into_iter().filter(|word| said.contains(word)).collect();
+            self.w.check(&format!("hidden or deleted on {at}, and still in its files"), &left);
         }
     }
 }
@@ -540,8 +564,8 @@ fn names_of(dir: &Path, id: &str) -> Vec<String> {
     own.filter(|name| name.ends_with(names::SEALED) && !name.contains(' ') && !name.starts_with("~$")).collect()
 }
 
-/// Plays one game to its end. Half of them have locks, in half the computers meet each other too, and in a third the
-/// databases refuse to write now and then. What happened.
+/// Plays one game to its end. Half of them have locks, half have meetings, in half the computers meet each other too, and
+/// in a third the databases refuse to write now and then. What happened.
 fn play(story: Story, seed: u64) -> BTreeMap<&'static str, usize> {
     let (locks, troubled) = (seed % 2 == 1, seed % 3 == 2);
     let dir = tempfile::tempdir().unwrap();
@@ -550,6 +574,7 @@ fn play(story: Story, seed: u64) -> BTreeMap<&'static str, usize> {
         Story::Joined => World::of(seed, vec![Db::open_in_memory().unwrap()]),
     };
     w.say(format!("{story:?}, seed {seed}"));
+    w.meetings = have_meetings(seed);
     if story == Story::Joined {
         use_apart(&mut w, locks, dir.path());
         w.link();
@@ -579,9 +604,9 @@ fn play(story: Story, seed: u64) -> BTreeMap<&'static str, usize> {
     }
     game.w.troubled = false;
     game.settle();
-    check_the_end(&game.w, story);
+    check_the_end(&mut game.w, story);
     game.check_the_files(story);
-    check_the_end(&game.w, story);
+    check_the_end(&mut game.w, story);
     game.seen
 }
 

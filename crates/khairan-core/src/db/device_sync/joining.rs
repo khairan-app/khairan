@@ -14,7 +14,7 @@ use super::apply::Values;
 use super::objects::Known;
 use super::projects::KEEP_DAYS;
 use super::{folders, projects};
-use crate::device_sync::stamp::{DeviceId, Seen, Stamp};
+use crate::device_sync::stamp::{DeviceId, STEP, Seen, Stamp};
 use crate::device_sync::state::{Kind, SECRET, TRASHED};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::Object;
@@ -23,7 +23,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 /// The path that says a project is archived.
-const ARCHIVED: &str = "archived";
+pub(super) const ARCHIVED: &str = "archived";
 
 /// Whether nothing in the tables says when the value at `path` was given.
 fn is_undated(kind: Kind, path: &str) -> bool {
@@ -31,14 +31,16 @@ fn is_undated(kind: Kind, path: &str) -> bool {
 }
 
 /// `known` is an object of this device from before the link, just taken in, and `theirs` the same one on
-/// another: readies it for their merge. `values`: what is to be written to it.
+/// another: readies it for their merge. `values`: what is to be written to it. What its user gave it since the link is
+/// a change like any other.
 pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Values) {
-    for (path, f) in &mut known.state.f {
-        let same_instant = theirs.f.get(path).is_some_and(|t| t.s == f.s);
+    let is_before = |s: Stamp| s.device == DeviceId::BEFORE;
+    for (path, f) in known.state.f.iter_mut().filter(|(_, f)| is_before(f.s)) {
+        let as_old = theirs.f.get(path).map(|t| t.s).filter(|t| t.is_as_old_as(f.s));
         if is_undated(known.kind, path) {
             f.s.clock = 0;
-        } else if same_instant {
-            f.s.clock = f.s.clock.saturating_sub(1);
+        } else if let Some(theirs) = as_old {
+            f.s.clock = theirs.clock.saturating_sub(STEP);
         }
         if f.b.is_some() {
             f.b = Some(Seen::of([f.s]));
@@ -52,7 +54,7 @@ pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Va
     // What is not said of a confidential project is not known.
     let locked = there(SECRET).is_some();
     for path in [TRASHED, ARCHIVED].into_iter().filter(|path| there(path).is_none() && (*path == TRASHED || !locked)) {
-        if known.state.f.remove(path).is_some_and(|f| !f.h.is_none()) {
+        if known.state.f.get(path).is_some_and(|f| is_before(f.s)) && known.state.f.remove(path).is_some_and(|f| !f.h.is_none()) {
             values.insert(path, Value::Null);
         }
     }
