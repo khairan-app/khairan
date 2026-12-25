@@ -15,10 +15,12 @@
     DictationStatus,
     LinkRef,
     Memo,
+    AgentInfo,
     MemoAssist,
     MemoAssistAction,
     MemoFile,
     MemoRewrite,
+    Settings,
     MemosChanged,
     MemoVersionReason,
   } from '../../lib/types';
@@ -50,6 +52,8 @@
   import MemoTags from '../../lib/components/MemoTags.svelte';
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
   import FormatBar from '../../lib/components/FormatBar.svelte';
+  import type { AiGroup } from '../../lib/components/AiMenu.svelte';
+  import { agentName, resolveTierAgent } from '../../lib/agents';
   import MemoAssistPanel from './MemoAssistPanel.svelte';
   import MemoHistory from './MemoHistory.svelte';
   import NoteFindBar from './NoteFindBar.svelte';
@@ -531,29 +535,78 @@
     if (findOpen) refreshFindSoon('keep');
   }
 
-  const needsLocalModelForRewrite = $derived((confidential || capabilities.local_only) && !capabilities.local_ready);
-  const rewriteReason = $derived(
-    needsLocalModelForRewrite
-      ? confidential
-        ? t('Installez un modèle local dans Réglages → Agent IA pour reformuler une note confidentielle.')
-        : t('Installez un modèle local dans Réglages → Agent IA pour reformuler cette note.')
-      : !hasBody
-        ? t('Écrivez du texte avant de reformuler.')
-        : undefined,
+  // Who reads the note for the « IA » menu (#1323). The core enforces it (`rewrite::target`,
+  // `assist::target`); this only says it beforehand.
+  let settings = $state.raw<Settings | null>(null);
+  let agents = $state.raw<AgentInfo[]>([]);
+  const readSettings = () => api.getSettings().then((s) => void (settings = s)).catch(() => {});
+  // Looking for the agents starts every agent's command: once for this editor, then again only while
+  // the note's agent is not known as installed, or when it changed.
+  let detectedFor: string | null | undefined;
+  let detecting = false;
+  async function aiMenuOpened() {
+    await readSettings();
+    const agent = quickAgent;
+    const known = agent === 'local' || !!agents.find((a) => a.id === agent)?.installed;
+    if (detecting || (agent === detectedFor && known)) return;
+    detecting = true;
+    try {
+      agents = (await api.detectAgents()) ?? [];
+      detectedFor = agent;
+    } catch {
+      // Looked for again at the next opening.
+      detectedFor = undefined;
+    } finally {
+      detecting = false;
+    }
+  }
+  const projectAgent = $derived(projects.list.find((p) => p.id === projectId)?.agent?.quick.agent.trim() ?? '');
+  const quickAgent = $derived(
+    projectAgent ||
+      (settings?.agent && resolveTierAgent(settings.agent.tiers?.quick, settings.agent.provider)) ||
+      null,
   );
-  const rewriteDisabled = $derived(startingRewrite || rewritePending || !hasBody || needsLocalModelForRewrite);
+  function readBy(agent: string | null): AiGroup {
+    if (!agent) return { blocked: false };
+    const name = agentName(agent, agents);
+    if (agents.find((a) => a.id === agent)?.installed === false) {
+      return {
+        blocked: true,
+        line: projectAgent
+          ? t('{agent} n’est pas installé : choisissez un autre agent IA dans les réglages du projet.', { agent: name })
+          : t('{agent} n’est pas installé : choisissez un agent IA dans Réglages → Agent IA.', { agent: name }),
+      };
+    }
+    return { blocked: false, line: t('Lu par {agent}, votre agent IA : le texte quitte cet ordinateur.', { agent: name }) };
+  }
+  const nothingToRead = (): AiGroup => ({ blocked: true, line: t('Écrivez du texte pour utiliser ces actions.') });
+  const rewriteGroup = $derived.by<AiGroup>(() => {
+    const local = confidential || quickAgent === 'local';
+    if (local && !capabilities.local_ready) {
+      return {
+        blocked: true,
+        line: confidential
+          ? t('Installez un modèle local dans Réglages → Agent IA pour reformuler une note confidentielle.')
+          : t('Installez un modèle local dans Réglages → Agent IA pour reformuler cette note.'),
+      };
+    }
+    if (!hasBody) return nothingToRead();
+    return local ? { blocked: false, line: t('Lu par l’IA locale, sur cet ordinateur.') } : readBy(quickAgent);
+  });
+  const assistGroup = $derived.by<AiGroup>(() => {
+    if (confidential) {
+      return { blocked: true, line: t('Note confidentielle : ces actions utilisent votre agent IA, qui ne la lit jamais.') };
+    }
+    if (capabilities.local_only || quickAgent === 'local') {
+      return { blocked: true, line: t('Indisponible avec l’IA locale : choisissez un agent IA dans Réglages → Agent IA.') };
+    }
+    return hasBody ? readBy(quickAgent) : nothingToRead();
+  });
+  const aiPending = $derived(startingRewrite || rewritePending ? 'rewrite' : startingAssist || assistPending ? 'assist' : null);
+  const rewriteDisabled = $derived(aiPending !== null || rewriteGroup.blocked);
   const rewriteStale = $derived(!!rewrite && !!memo && rewrite.base_revision !== memo.revision);
 
-  const assistReason = $derived(
-    confidential
-      ? t('Indisponible sur une note confidentielle : l’assistant utilise votre agent distant.')
-      : capabilities.local_only
-        ? t('Indisponible avec l’IA locale : choisissez un agent IA dans Réglages → Agent IA.')
-        : !hasBody
-          ? t('Écrivez du texte avant de solliciter votre agent.')
-          : undefined,
-  );
-  const assistDisabled = $derived(startingAssist || assistPending || !hasBody || confidential || capabilities.local_only);
+  const assistDisabled = $derived(aiPending !== null || assistGroup.blocked);
   const assistStale = $derived(!!assist && !!memo && assist.base_revision !== memo.revision);
 
   /**
@@ -1279,6 +1332,8 @@
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
     const offDictation = onEvent('steno://dictation', onDictationEvent);
+    void readSettings();
+    const offSettings = onEvent('steno://settings', () => void readSettings());
     api
       .dictationState()
       .then((d) => {
@@ -1298,6 +1353,7 @@
       off();
       offMeetings();
       offDictation();
+      offSettings();
       clearTimeout(citedRefresh);
       clearTimeout(linksTimer);
       clearTimeout(toolsTimer);
@@ -1747,17 +1803,12 @@
         toggle: () => void toggleDictation(),
         cancel: () => void cancelDictation(),
       }}
-      rewrite={{
-        pending: rewritePending,
-        disabled: rewriteDisabled,
-        reason: rewriteReason,
-        run: () => void requestRewrite(),
-      }}
-      assist={{
-        pending: assistPending,
-        disabled: assistDisabled,
-        reason: assistReason,
-        run: (action, targetLang) => void requestAssist(action, targetLang),
+      ai={{
+        pending: aiPending,
+        rewrite: rewriteGroup,
+        assist: assistGroup,
+        opened: aiMenuOpened,
+        run: (action, targetLang) => void (action === 'rewrite' ? requestRewrite() : requestAssist(action, targetLang)),
       }}
       find={{
         open: findOpen,

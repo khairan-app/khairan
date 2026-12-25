@@ -65,8 +65,8 @@ your spoken questions by searching your code, Jira, Confluence or Datadog.
 
 **Local AI for summaries and note rewrites** (optional, supported in 1.0; the measurements are in
 [`docs/local-model.md`](../local-model.md)): a model that runs on your computer writes the
-summaries, translates them and rewrites notes on request ("Rewrite" button, confidential notes
-included), offline and without a subscription. A note too long for it is refused with a message,
+summaries, translates them and rewrites notes on request ("Rewrite" in the note's AI menu, confidential
+notes included), offline and without a subscription. A note too long for it is refused with a message,
 never rewritten in part.
 
 Settings → AI agent → Local AI lists a catalogue of models (fast, balanced, best quality) with their

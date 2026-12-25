@@ -5,6 +5,7 @@
   // - Extract actions: tickable checklist items (`- [ ] ...`).
   import Icon from '../../lib/components/Icon.svelte';
   import { untrack } from 'svelte';
+  import { agentName } from '../../lib/agents';
   import { t } from '../../lib/i18n.svelte';
   import { buildEditedText, computeEditHunks, type EditHunk } from '../../lib/assistDiff';
   import type { AssistActionItem, AssistLinkSuggestion, LinkKind, MemoAssist, MemoAssistAction } from '../../lib/types';
@@ -126,7 +127,7 @@
       <Icon name="agent" size={14} />
       <strong class="grow">{actionTitle(assist.action)}</strong>
       <span class="pill">{assist.selection ? t('Sélection') : t('Note entière')}</span>
-      <span class="pill">{assist.agent}</span>
+      <span class="pill">{agentName(assist.agent)}</span>
     </div>
     {#if stale}
       <p class="assist-stale" role="status">{t('La note a été modifiée depuis cette proposition.')}</p>
