@@ -7,7 +7,7 @@ use super::world::{Meetings, World, name_of, words_in, words_of_histories};
 use super::{ids, snapshot};
 use crate::db::Db;
 use crate::device_sync::state::Kind;
-use crate::device_sync::transcript::{Print, Quoted};
+use crate::device_sync::transcript::Quoted;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -208,6 +208,7 @@ fn differences(w: &World, story: Story) -> Vec<String> {
         let quotes = path.strip_prefix("meeting ").and_then(|path| path.split_once(' '));
         quotes.is_some_and(|(uid, path)| purged.contains(uid) && Kind::Meeting.quotes_the_transcript(path))
     }));
+    kept.extend(quotes_what_is_gone(devices, story));
     // A folder whose name is taken is shown with a number, but on the computer whose user deleted the
     // project it was in: there, two may be called the same.
     let same_name = |(path, value): (String, Value)| {
@@ -232,8 +233,7 @@ fn differences(w: &World, story: Story) -> Vec<String> {
     // Nothing else is known and not written: the name of a folder is, when another has it there; and the correction of
     // a sentence, at the number it had before two transcripts were put together.
     let in_reserve = |path: &String| path.starts_with("folder ") && path.ends_with(" name") || path.contains(" fixes/");
-    let of_nothing = quotes_what_is_gone(devices, story);
-    let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path) && !of_nothing.contains(path);
+    let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path);
     let mut out = Vec::new();
     for (at, d) in devices.iter().enumerate() {
         out.extend(d.waiting().into_iter().filter(waits).map(|path| format!("{path}: waits on {at}, {}", known_of(d, &path))));
@@ -260,9 +260,9 @@ fn known_of(d: &Device, path: &str) -> String {
     format!("{field}, here: {}, held back: {}, deleted: {deleted}", known.here, known.state.w)
 }
 
-/// The paths of the places some computer cannot show, where the thing is at its former place or at the root; and
-/// those of the decisions replaced in a meeting some computer cannot show.
-/// - The one that has the folder, the project or the meeting holds it back (`apart`).
+/// The paths of the places some computer cannot show, where the thing is at its former place or at the root; and those of
+/// the decisions replaced in a meeting that only one computer has, in its trash, and never told of.
+/// - The one that has the folder or the project holds it back (`apart`).
 /// - None has it: an older copy was put back before it was read; or the thing was deleted before what it was in
 ///   was joined to another of its name, and came back since.
 fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> BTreeSet<String> {
@@ -272,12 +272,14 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
     };
     let there: Vec<BTreeSet<String>> = devices.iter().map(|d| named(d, &|k| k.here)).collect();
     let deleted: BTreeSet<String> = devices.iter().flat_map(|d| named(d, &|k| k.state.d.is_some())).collect();
+    let withdrawn: BTreeSet<String> = devices.iter().flat_map(|d| named(d, &|k| k.state.is_secret() || k.state.is_dead())).collect();
     let is_out = |(path, place): &(String, Value)| {
         let (thing, place) = match (path.strip_suffix(" place"), path.strip_suffix(" project")) {
             (Some(thing), _) => (thing, place.clone()),
             (_, Some(meeting)) if meeting.starts_with("meeting ") => (meeting, serde_json::json!({ "project": place })),
             _ if path.starts_with("meeting ") && path.ends_with("/replaced") => {
-                (path.as_str(), serde_json::json!({ "meeting": place["in"] }))
+                let meeting = format!("meeting {}", place["in"].as_str().unwrap());
+                return apart.contains(&meeting) && !withdrawn.contains(&meeting);
             }
             _ => return false,
         };
@@ -286,8 +288,7 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
             let on = there.iter().filter(|names| names.contains(&around)).count();
             match on {
                 0 => apart.contains(&around) || story == Story::PutBack || deleted.contains(thing),
-                // Where the meeting is under a lock, the decision is not told to be replaced in it.
-                _ => apart.contains(&around) && (on < devices.len() || key == "meeting"),
+                _ => apart.contains(&around) && on < devices.len(),
             }
         })
     };
@@ -296,16 +297,11 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
 
 /// The paths of what quotes a sentence that no computer shows any more. When a meeting is listened to again, or when a
 /// sentence is deleted, the one that shows a quotation tells what it became; that one was put back to a copy made before
-/// the quotation, or had deleted the meeting, that came back.
+/// the quotation, or had deleted the meeting, that came back. A computer that had it earlier shows it as it was then.
 fn quotes_what_is_gone(devices: &[Device], story: Story) -> BTreeSet<String> {
-    let sentences = "SELECT meeting_id || ' ' || seq || ' ' || coalesce(original_text, text) FROM segments \
-                     WHERE private = 0 AND is_echo = 0";
     let said = |d: &Device| -> Vec<(String, Quoted)> {
-        let quoted = |row: String| {
-            let [id, seq, text] = row.splitn(3, ' ').collect::<Vec<_>>().try_into().unwrap();
-            Some((name_of(d, Kind::Meeting, id)?, Quoted { seq: seq.parse().unwrap(), of: Print::of(text) }))
-        };
-        column(d, sentences).into_iter().filter_map(quoted).collect()
+        let shown = sentences_of(d).into_iter().filter(|(_, r)| !r.hidden);
+        shown.filter_map(|(id, r)| Some((name_of(d, Kind::Meeting, &id)?, r.sentence.quoted()))).collect()
     };
     let said: BTreeSet<(String, Quoted)> = devices.iter().flat_map(said).collect();
     let deleted = "SELECT uid FROM sync_objects WHERE kind = 'meeting' AND state ->> '$.d' IS NOT NULL";
