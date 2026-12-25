@@ -1448,7 +1448,7 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoRewrite": json!([memo_rewrite()]),
-        "MemoVersionReason": variants!(MemoVersionReason: Edit, Ai, Restore, Conflict, Sync),
+        "MemoVersionReason": variants!(MemoVersionReason: Edit, Ai, Restore, Conflict, Sync, Device),
         "MemoVersion": json!([memo_version(MemoVersionReason::Ai)]),
         "MemoVersionText": json!([MemoVersionText { version: memo_version(MemoVersionReason::Edit), body: "Trois écrans.".into() }]),
         "MemoAssistAction": variants!(MemoAssistAction: Fix, Clarify, Shorten, Expand, Translate, Structure, Link, ExtractActions),
@@ -1540,6 +1540,10 @@ fn nested_samples() -> Value {
         "DeviceSyncDevice": device_sync_devices(),
         "DeviceSyncService": variants!(DeviceSyncService: Icloud, GoogleDrive, Onedrive, Dropbox, Nextcloud, Folder),
         "DeviceSyncSpaceChoice": [DeviceSyncSpaceChoice { service: DeviceSyncService::Dropbox, dir: "/home/demo/Dropbox".into() }],
+        "DeviceSyncHeldItem": pair(
+            DeviceSyncHeldItem { kind: DeviceSyncItemKind::Note, id: "1".into(), title: "Idée Hublot".into(), at: Some(AT.into()), confidential: true },
+            DeviceSyncHeldItem { kind: DeviceSyncItemKind::Project, id: "2".into(), title: "Cygne".into(), at: None, confidential: false },
+        ),
         "DeviceSyncCodeState": device_sync_code_states(),
         "DeviceSyncStatus": [
             device_sync_status(true),

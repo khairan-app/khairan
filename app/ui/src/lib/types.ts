@@ -37,7 +37,7 @@ export type TagCount = { tag: string; meetings: number; memos: number };
 
 /** A note outside meetings (#1081): typed by the user, filed in a project or not, tagged, confidential or not. */
 /** What replaced the text a version of a note keeps, or what a new text is (`updateMemo`, `replacing`, #1168). */
-export type MemoVersionReason = 'edit' | 'ai' | 'restore' | 'conflict' | 'sync';
+export type MemoVersionReason = 'edit' | 'ai' | 'restore' | 'conflict' | 'sync' | 'device';
 
 /** An earlier text of a note, without the text (#1168). */
 export type MemoVersion = {
@@ -308,6 +308,9 @@ export type DeviceSyncStatus = {
   /** Stopped until this computer is linked again: its data was `copied` from another one, or another device `removed` it. */
   paused: 'copied' | 'removed' | null;
 };
+
+/** One of the things `held` counts. `title`: empty for a note without a word, or a confidential one without a title; `at`: when a note was last written or a meeting started. */
+export type DeviceSyncHeldItem = { kind: 'note' | 'meeting' | 'project' | 'folder'; id: string; title: string; at: string | null; confidential: boolean };
 
 /** What links another device: good for 10 minutes, once. `qr`: the same as a QR code, one path on a grid of `size`, without its margin. */
 export type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };

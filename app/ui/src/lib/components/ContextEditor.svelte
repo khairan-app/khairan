@@ -9,6 +9,7 @@
   import { refocusList, toastError } from '../ui.svelte';
   import Icon from './Icon.svelte';
   import { t, tk } from '../i18n.svelte';
+  import { isUnknownFormat } from '../reportFormats';
 
   let { meetingId, compact = false, onchange }: { meetingId: string; compact?: boolean; onchange?: (c: MeetingContext) => void } = $props();
 
@@ -190,9 +191,12 @@
         {#each templates.filter((x) => !x.builtin) as tpl (tpl.id)}<option value={tpl.id}>{tpl.name}</option>{/each}
       </optgroup>
     {/if}
+    {#if isUnknownFormat(ctx?.template, templates)}<option value={ctx?.template}>{t('Format absent de cet ordinateur')}</option>{/if}
     <option value="__new">＋ {t('Nouveau format…')}</option>
   </select>
-  {#if current && !creating}<p class="faint small">{current.description}</p>{/if}
+  {#if isUnknownFormat(ctx?.template, templates)}
+    <p class="faint small">{t('Un compte rendu écrit sur cet ordinateur suit le format « Standard ».')}</p>
+  {:else if current && !creating}<p class="faint small">{current.description}</p>{/if}
 
   {#if creating}
     <div class="newtpl">

@@ -19,7 +19,7 @@
   import ReportsSection from './settings/ReportsSection.svelte';
   import UpdatesSection from './settings/UpdatesSection.svelte';
   import ImportSection from './settings/ImportSection.svelte';
-  import NotesSyncSection from './settings/NotesSyncSection.svelte';
+  import SyncSection from './settings/SyncSection.svelte';
   import HelpSection from './settings/HelpSection.svelte';
   import SearchField from './settings/SearchField.svelte';
   import SearchResults from './settings/SearchResults.svelte';
@@ -232,7 +232,7 @@
         {:else if section.id === 'updates'}<UpdatesSection bind:settings={autosave.draft} />
         {:else if section.id === 'privacy'}<PrivacySection bind:settings={autosave.draft} />
         {:else if section.id === 'profile'}<ProfileSection bind:settings={autosave.draft} />
-        {:else if section.id === 'notes-sync'}<NotesSyncSection />
+        {:else if section.id === 'notes-sync'}<SyncSection />
         {:else if section.id === 'help'}<HelpSection settings={autosave.draft} />
         {:else}<ImportSection onimported={(r) => autosave.replace(r)} dirty={autosave.unsaved} />{/if}
       {:else}

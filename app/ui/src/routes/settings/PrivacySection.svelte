@@ -84,9 +84,11 @@
   }
 
   async function wipe() {
+    const linked = await api.deviceSyncStatus().then((s) => s.devices.length > 0).catch(() => false);
+    const message = t('Toutes les réunions, transcriptions, comptes rendus, demandes, notes et projets, les dépôts et connecteurs enregistrés, ainsi que les sauvegardes et les journaux de Khairan, seront effacés de cet ordinateur. Les réglages sont conservés, comme l’historique que votre agent IA garde de son côté. Cette action est irréversible.');
     if (!(await confirmDialog({
       title: t('Tout supprimer ?'),
-      message: t('Toutes les réunions, transcriptions, comptes rendus, demandes, notes et projets, les dépôts et connecteurs enregistrés, ainsi que les sauvegardes et les journaux de Khairan, seront effacés de cet ordinateur. Les réglages sont conservés, comme l’historique que votre agent IA garde de son côté. Cette action est irréversible.'),
+      message: linked ? `${message} ${t('Vos autres appareils gardent leurs données : cet ordinateur cesse d’abord de se synchroniser avec eux.')}` : message,
       confirm: t('Continuer'),
       danger: true,
     }))) return;

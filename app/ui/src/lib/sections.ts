@@ -17,7 +17,8 @@ export const SETTINGS_SECTIONS = [
   { id: 'updates', label: tk('Mises à jour'), icon: 'download' },
   { id: 'profile', label: tk('Profil'), icon: 'user' },
   { id: 'import', label: tk('Import / export'), icon: 'swap' },
-  { id: 'notes-sync', label: tk('Dossiers synchronisés'), icon: 'link2' },
+  // Its address dates from when it only held the folders on disk: the core's notifications open it.
+  { id: 'notes-sync', label: tk('Synchronisation'), icon: 'refresh' },
   { id: 'help', label: tk('Aide'), icon: 'info' },
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id'];

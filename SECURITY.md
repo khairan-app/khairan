@@ -44,7 +44,9 @@ tag or the latest `main`.
   it is permanently deleted (a meeting in the trash, up to 30 days, keeps its file), by
   the transcript retention, with "Delete the audio" and by "Delete everything".
 - **Data**: local SQLite database (`~/Library/Application Support/Khairan/khairan.db` on macOS,
-  `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry.
+  `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry. Your notes
+  and meetings reach your other devices only if you turn that on
+  ([Sync between your own devices](#sync-between-your-own-devices)).
 - **Backups**: full copies of the database (transcripts, summaries, notes, requests, settings),
   mode 600, in `backups/` next to it (`~/Library/Application Support/Khairan/backups` on macOS,
   `~/.local/share/Khairan/backups` on Linux):
@@ -118,7 +120,7 @@ tag or the latest `main`.
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), and
-  empties the log files (`logs/`). The database is then rewritten (`VACUUM`) and its
+  empties the log files (`logs/`). This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
   write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
   `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the
   excluded titles and summary templates), the downloaded audio models, the files you exported
@@ -161,7 +163,8 @@ tag or the latest `main`.
 ### What leaves your computer, and to whom
 
 - Only **text** (transcript excerpts, notes, context, text of attached documents) is sent, and
-  only to the **AI agent CLI you chose**, which forwards it to its vendor under its own terms.
+  only to the **AI agent CLI you chose**, which forwards it to its vendor under its own terms (your own
+  other devices, if you link some, are [another matter](#sync-between-your-own-devices)).
   This happens: when you ask (spoken or typed command, writing a summary), after a meeting if you
   turned automatic summaries on, and for correlation if it is enabled.
 - **Confidential meeting** (or project): no AI call that leaves the computer, neither search nor
@@ -377,6 +380,45 @@ its own vendor, under its own configuration, and is not listed here):
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
 | `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | Only `sh install.sh <version>` for a version before 0.7.1: the trust roots the GitHub CLI fetches for `gh attestation verify` |
+
+### Sync between your own devices
+
+Off until you turn it on in Settings → Sync (D-023). Your devices then exchange your notes, projects and
+finished meetings with one another, and with nobody else: there is no Khairan server and no account, and
+Khairan never looks for devices on the network. The exact rules are in
+[`docs/contracts.md`](docs/contracts.md), §10; what it does for you is in
+[Sync your devices](docs/guide/sync.md).
+
+- **What never leaves**: audio, kept or not, and the sound and video files attached to a note; the
+  content of a confidential note, meeting or project; asides, and that there is one; the private lines of
+  a meeting's notepad; a meeting that is not finished. Of something confidential that another device
+  already had, only its lock, that it went to the trash and its deletion are told. What is sent is read in
+  the same transaction that checks its lock, so nothing leaves between the two.
+- **Linking a device** takes a code that one of yours shows: good for 10 minutes and for one device, and
+  over after 5 wrong ones. Whoever has it while it is good can join and read what the devices exchange:
+  send it to yourself only. The devices of the group are all listed in Settings → Sync, on each of them.
+- **Keys**: each device makes its own key (Ed25519), kept with the one the group shares in
+  `sync/identity.json` of the data folder, readable by you only; neither is in the database nor in its
+  backups. A data folder copied to another computer does not sync until that computer is linked with a key
+  of its own.
+- **Directly between devices**: one TCP port, open while this way is on. TLS 1.3 only, where each side
+  proves its key; a device outside the group can only present a code (4 KB at most are read from it) and is
+  refused without it. Tailscale, when you use it, only carries these connections.
+- **Through your online storage**: files sealed on your computer (XChaCha20-Poly1305) before they are
+  written in the folder. The service sees their names, sizes and times, so how many devices there are and
+  how much they change, never what they hold. A file that was cut, moved, renamed or that comes from
+  another group does not open. What was deleted, made confidential or taken back since is in no file any
+  more about a day later, once Khairan is open on the device that wrote it; the service may keep older
+  versions of its own, still encrypted.
+- **Removing a device** stops every exchange with it, and it keeps what it already has. The key of the
+  online storage does not change: a lost computer that still reaches that storage can still read it, so
+  take away its access in the settings of the service too.
+- **What arrives is data**: it is checked and bounded before anything is written
+  (`crates/khairan-core/src/inbound/device_sync.rs`), and starts no AI call, no notification and no export.
+  Many deletions at once wait for your answer.
+- **A folder or a git repository** (the third way) encrypts nothing: notes are Markdown files there.
+  Confidential ones are never written in it, but the history of the repository, or a backup of the folder,
+  may keep an earlier version of a note made confidential since.
 
 ### The agent only reads
 
