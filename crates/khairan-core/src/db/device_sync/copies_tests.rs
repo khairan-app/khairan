@@ -6,6 +6,7 @@ use super::testing::*;
 use crate::db::Db;
 use crate::device_sync::exchange::{Engine, Source};
 use crate::device_sync::state::Kind;
+use crate::model::CheckStatus;
 use tempfile::TempDir;
 
 fn open(dir: &TempDir, name: &str) -> Db {
@@ -459,6 +460,37 @@ fn nobody_hears_of_what_was_being_said_during_a_backup_before_the_meeting_ends()
     for d in [&a, &b, &c] {
         assert_eq!(said(d), ["Bonjour.", "Zoé arrive."]);
     }
+}
+
+/// The other computer heard of the meeting while it was listened to again, and cannot show it yet: it alone knows what
+/// was summarized since the backup.
+#[test]
+fn a_summary_told_while_its_meeting_was_listened_to_again_comes_back_whole_to_an_older_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (Device::of(open(&dir, "1.db"), 1, false), Device::joining(2));
+    sync(&a, &b);
+    let id = meeting(&a, "Point", &["Bonjour.", "Hublot est prêt."]);
+    capture(&a);
+    back_up(&a, &dir);
+    summarize(&a, &id, "# Point", &["Livrer mardi"], &["Camille: Relire"]);
+    let relire = action(&a, &id, "Relire");
+    ignore(a.set_action_status(relire, "done"));
+    ignore(a.set_action_check(relire, Some((CheckStatus::Done, "Relu lundi", None))));
+    capture(&a);
+    listen_again(&a, &id);
+    b.read(&a);
+    assert_eq!((count(&b, "meetings"), count(&b, "sync_objects WHERE kind = 'meeting' AND pending = 1")), (0, 1));
+    let a = put_back(a, &dir);
+    sync(&a, &b);
+    for (d, id) in [(&a, id.clone()), (&b, b.meeting_of(&a, &id))] {
+        assert_eq!((actions(d, &id), decisions(d, &id)), (vec!["*Camille: Relire".to_string()], vec!["Livrer mardi".to_string()]));
+        assert_eq!(column(d, "SELECT check_evidence FROM actions"), ["Relu lundi"]);
+        for of in ["action", "decision"] {
+            let sources = format!("SELECT s.text FROM {of}_sources x JOIN segments s ON s.id = x.segment_id");
+            assert_eq!(column(d, &sources), ["Bonjour."], "{of} on {}", d.id);
+        }
+    }
+    assert_eq!(a.all(), b.all());
 }
 
 /// The backup was taken while the user listened to a meeting: it is finished on the copy, and says nothing of it before.

@@ -493,21 +493,35 @@ impl ObjectState {
     }
 
     /// The values that changed here while what the user had typed of them did not, now that the tables hold `read`: a
-    /// summary written again words an action otherwise, leaves it out or says it again, a call has another title. Nobody
-    /// typed that, and what was typed elsewhere meanwhile was not known.
+    /// summary written again words an action otherwise, leaves it out or says it again, a call has another title, a
+    /// sentence that a passage or the summary quoted is gone. Nobody typed that, and what was typed elsewhere meanwhile
+    /// was not known.
     pub(crate) fn rewritten(&self, k: Kind, read: &Reading) -> BTreeSet<String> {
-        let is_written_for_them = |path: &str| k.is_an_item(path) || (k == Kind::Meeting && path == "title");
-        let is_by_hand = |path: &str, f: &Field| {
-            if read.of(path).is_none() {
+        if k != Kind::Meeting {
+            return BTreeSet::new();
+        }
+        let summary = self.f.get(SUMMARY).map_or_else(Digest::none, |f| f.l.as_ref().unwrap_or(&f.h).clone());
+        let is_the_same_summary = summary == read.of(SUMMARY);
+        let nobody_typed_it = |path: &str, f: &Field| {
+            let is_as_typed = || read.typed.get(path) == f.u.as_ref();
+            if path == CHAPTERS || path.ends_with(FROM) {
+                // Written with the summary. What a lock deletes is over since that lock.
+                is_the_same_summary && !read.locked
+            } else if path.starts_with(EXTRACTS) {
+                // Only its user deletes a passage, or calls it something else.
+                !read.of(path).is_none() && is_as_typed()
+            } else if !(k.is_an_item(path) || path == "title") {
+                false
+            } else if read.of(path).is_none() {
                 // One that is in neither list was not removed by the user.
-                read.has(path)
+                !read.has(path)
             } else {
-                // They put it back in its list, or typed something of it.
-                (f.h.is_none() && self.has(path)) || read.typed.get(path) != f.u.as_ref()
+                // They did not put it back in its list, nor type anything of it.
+                !(f.h.is_none() && self.has(path)) && is_as_typed()
             }
         };
-        let changed = self.f.iter().filter(|(path, f)| is_written_for_them(path) && f.h != read.of(path));
-        changed.filter(|(path, f)| !is_by_hand(path, f)).map(|(path, _)| path.clone()).collect()
+        let rewritten = self.f.iter().filter(|(path, f)| nobody_typed_it(path, f) && f.h != read.of(path));
+        rewritten.map(|(path, _)| path.clone()).collect()
     }
 
     /// Takes in what the tables hold now: what differs from what is known was given here, at the
@@ -559,11 +573,16 @@ impl ObjectState {
     /// that reading it again is no change of the user's. `value` gives the value of a path that may
     /// not be in the tables: received, or read before the write. Whether the write changed something
     /// else, which is a change of this device like another (a lock it reached, for one).
-    pub(crate) fn settle(&mut self, read: &Reading, value: impl Fn(&str) -> Option<Value>) -> bool {
+    pub(crate) fn settle(&mut self, k: Kind, read: &Reading, value: impl Fn(&str) -> Option<Value>) -> bool {
         let mut other = false;
+        // What is said of an action or a decision that is known to be gone waits for nothing.
+        let is_of_nothing = |path: &&String| k.said_of(path).is_some_and(|item| !self.has(item));
+        let of_nothing: BTreeSet<String> = self.f.keys().filter(is_of_nothing).cloned().collect();
         for (path, f) in &mut self.f {
             let now = read.of(path);
-            if f.x || f.h == now {
+            if of_nothing.contains(path) {
+                (f.x, f.l, f.v) = (true, None, None);
+            } else if f.x || f.h == now {
                 f.l = None;
                 f.v = None;
                 // It may be told again.
@@ -963,11 +982,13 @@ fn is_somewhere(item: &str, holds: impl Fn(&str) -> bool) -> bool {
 }
 
 /// What the user typed of the value `v` at `path`, that something else may write too: the title of a meeting, the words of
-/// an action or a decision, whom it is for, and when they set its date, which a later meeting may move. `None`: nothing.
+/// an action or a decision, whom it is for, and when they set its date, which a later meeting may move; what they call a
+/// passage, whose sentences may go. `None`: nothing.
 pub(crate) fn typed(path: &str, v: &Value) -> Option<Digest> {
     let parts: &[(&str, &str)] = match path {
         "title" if v.get("source").is_some_and(|source| source == "user") => &[("source", "text")],
         path if Kind::Meeting.is_an_item(path) => &[("summary_text", "text"), ("owner_edited", "owner"), ("due_edited", "due_edited")],
+        path if path.starts_with(EXTRACTS) => &[("title", "title")],
         _ => &[],
     };
     let typed = parts

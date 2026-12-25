@@ -128,12 +128,13 @@ fn changes(rows: &[Row], known: &Known) -> Changes {
             all.insert(r.of, Fix::Text(text.clone()));
         }
     }
-    // As a device says it, when one does, whether the sentence was ever here or not.
+    // As a device says it, when one does, whether the sentence was ever here or not. A file imported again does not bring it
+    // back.
     let said = [Fix::Gone, Fix::Cut].map(|fix| (Digest::of(&fix.to_value()), fix));
-    for (of, f) in known.state.members(FIXES).filter(|(_, f)| !f.x) {
+    for (of, f) in known.state.members(FIXES) {
         let fix = said.iter().find(|(h, _)| *h == f.h).map(|(_, fix)| fix.clone());
-        if let Some((of, fix)) = Print::parse(of).filter(|of| !shown.contains(of)).zip(fix) {
-            all.insert(of, fix);
+        if let Some((of, fix)) = Print::parse(of).zip(fix) {
+            all.entry(of).or_insert(fix);
         }
     }
     for (of, number) in known.state.m.iter().filter(|(of, _)| !shown.contains(of)) {
@@ -202,15 +203,13 @@ pub(super) fn write_speakers(t: &Connection, id: &str, values: &Values) -> rusql
 /// The row each sentence of `all` goes to among `rows`, if any; `withdrawn`: those that go. It is the row that holds it,
 /// whatever its number was; or else, for one that is named after its number, the row of what was said otherwise there:
 /// what quotes that row goes on quoting it.
-fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool) -> Vec<Option<usize>> {
+pub(super) fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool) -> Vec<Option<usize>> {
     let mut places = vec![None; all.len()];
     let mut free = vec![true; rows.len()];
-    // The sentences that are to be seen first.
-    let (shown, hidden): (Vec<usize>, Vec<usize>) = (0..rows.len()).partition(|&i| !rows[i].hidden);
 
     let mut numbered: HashMap<i64, Vec<usize>> = HashMap::new();
-    for &i in shown.iter().chain(&hidden) {
-        numbered.entry(rows[i].sentence.seq).or_default().push(i);
+    for (i, r) in rows.iter().enumerate() {
+        numbered.entry(r.sentence.seq).or_default().push(i);
     }
     for (s, place) in all.iter().zip(&mut places) {
         let mut same = numbered.get(&s.seq).into_iter().flatten().filter(|&&i| free[i]);
@@ -218,7 +217,8 @@ fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool)
             (free[i], *place) = (false, Some(i));
         }
     }
-    // Under another number.
+    // Under another number. Of two said at the same moment, the one that is to be seen first.
+    let (shown, hidden): (Vec<usize>, Vec<usize>) = (0..rows.len()).partition(|&i| !rows[i].hidden);
     let mut alike: HashMap<_, Vec<usize>> = HashMap::new();
     for &i in hidden.iter().rev().chain(shown.iter().rev()).filter(|&&i| free[i]) {
         alike.entry(rows[i].sentence.identity()).or_default().push(i);
@@ -230,7 +230,7 @@ fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool)
     }
     for (s, place) in all.iter().zip(&mut places).filter(|(s, place)| place.is_none() && s.number().is_some()) {
         let mut same = numbered.get(&s.seq).into_iter().flatten().filter(|&&i| free[i] && !rows[i].hidden);
-        if let Some(&i) = same.find(|&&i| rows[i].sentence.number().is_some() && !withdrawn(&rows[i].sentence)) {
+        if let Some(&i) = same.find(|&&i| !withdrawn(&rows[i].sentence)) {
             (free[i], *place) = (false, Some(i));
         }
     }
@@ -311,15 +311,14 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
             known.state.m.insert(of, s.number());
             continue;
         }
-        let same = row.filter(|r| r.sentence.identity() == s.identity());
         let corrected = if shown.insert(of) {
             // Named after its number, it had another name.
-            match changes.get(&of).or_else(|| changes.get(&same?.of)) {
+            match changes.get(&of).or_else(|| changes.get(&row?.of)) {
                 Some(Fix::Text(text)) => Some(text.as_str()),
                 _ => None,
             }
         } else {
-            same.and_then(|r| r.corrected.as_deref())
+            row.and_then(|r| r.corrected.as_deref())
         };
         match row {
             Some(r) => rewrite(t, r, s, corrected)?,
@@ -343,24 +342,20 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
     Ok(t.total_changes() != before)
 }
 
+/// What is to be read of the sentence `s`, `corrected` being the text the user gave it; and what was said, when it is
+/// something else.
+fn texts<'a>(s: &'a Sentence, corrected: Option<&'a str>) -> (&'a str, Option<&'a str>) {
+    corrected.filter(|text| *text != s.text).map_or((&s.text, None), |text| (text, Some(&s.text)))
+}
+
 /// Adds the sentence `s` to the meeting `id`, `corrected` being the text the user gave it.
 fn add(t: &Connection, id: &str, s: &Sentence, corrected: Option<&str>) -> rusqlite::Result<()> {
-    let corrected = corrected.filter(|text| *text != s.text);
+    let (text, said) = texts(s, corrected);
     t.prepare_cached(
         "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text, original_text) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?
-    .execute(params![
-        id,
-        s.seq,
-        local_text(&s.ts),
-        seconds(s.start),
-        seconds(s.end),
-        s.channel,
-        s.speaker,
-        corrected.unwrap_or(&s.text),
-        corrected.map(|_| &s.text)
-    ])?;
+    .execute(params![id, s.seq, local_text(&s.ts), seconds(s.start), seconds(s.end), s.channel, s.speaker, text, said])?;
     Ok(())
 }
 
@@ -368,31 +363,20 @@ fn add(t: &Connection, id: &str, s: &Sentence, corrected: Option<&str>) -> rusql
 /// understood otherwise.
 fn rewrite(t: &Connection, r: &Row, s: &Sentence, corrected: Option<&str>) -> rusqlite::Result<()> {
     let was = &r.sentence;
-    let moved = (was.seq, was.start, was.end) != (s.seq, s.start, s.end);
-    if moved || (&was.ts, &was.channel, &was.speaker) != (&s.ts, &s.channel, &s.speaker) {
-        t.prepare_cached(
-            "UPDATE segments SET seq=?2, ts=coalesce(?3, ts), channel=coalesce(?4, channel), speaker=coalesce(?5, speaker), \
-             t0=CASE WHEN ?6 THEN ?7 ELSE t0 END, t1=CASE WHEN ?8 THEN ?9 ELSE t1 END WHERE id=?1",
-        )?
-        .execute(params![
+    if (was.seq, &was.ts, was.start, was.end, &was.channel, &was.speaker) != (s.seq, &s.ts, s.start, s.end, &s.channel, &s.speaker) {
+        t.prepare_cached("UPDATE segments SET seq=?2, ts=?3, t0=?4, t1=?5, channel=?6, speaker=?7 WHERE id=?1")?.execute(params![
             r.id,
             s.seq,
-            (was.ts != s.ts).then(|| local_text(&s.ts)),
-            (was.channel != s.channel).then_some(&s.channel),
-            (was.speaker != s.speaker).then_some(&s.speaker),
-            was.start != s.start,
+            local_text(&s.ts),
             seconds(s.start),
-            was.end != s.end,
             seconds(s.end),
+            s.channel,
+            s.speaker,
         ])?;
     }
-    let corrected = corrected.filter(|text| *text != s.text);
-    if was.text != s.text || corrected != r.corrected.as_deref() {
-        t.prepare_cached("UPDATE segments SET text=?2, original_text=?3 WHERE id=?1")?.execute(params![
-            r.id,
-            corrected.unwrap_or(&s.text),
-            corrected.map(|_| &s.text)
-        ])?;
+    let now = texts(s, corrected);
+    if now != texts(was, r.corrected.as_deref()) {
+        t.prepare_cached("UPDATE segments SET text=?2, original_text=?3 WHERE id=?1")?.execute(params![r.id, now.0, now.1])?;
     }
     Ok(())
 }

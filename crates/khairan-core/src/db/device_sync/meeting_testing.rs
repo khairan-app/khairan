@@ -127,19 +127,29 @@ pub(super) fn summarize(db: &Db, id: &str, markdown: &str, decisions: &[&str], a
             NewAction { owner: Some(owner.into()), text: text.into(), due: None }
         })
         .collect();
-    write_summary(db, id, markdown, (&decisions, &actions), &[]);
+    write_summary(db, id, markdown, (&decisions, &actions), &[], &opening(db, id));
 }
 
-/// The same, which also moves the dates of actions of the meetings before that one (`carried_on`).
+/// The only chapter of the meeting `id`, from its first sentence.
+pub(super) fn opening(db: &Db, id: &str) -> Vec<NewChapter> {
+    let first = db.segments(id, false, false).unwrap().into_iter().next();
+    first.map(|s| NewChapter { segment_id: s.id, title: "Ouverture".into() }).into_iter().collect()
+}
+
+/// The same, which also moves the dates of actions of the meetings before that one (`carried_on`). Each point is from the
+/// sentence one of the `chapters` starts at, in turn.
 pub(super) fn write_summary(
     db: &Db,
     id: &str,
     markdown: &str,
     (decisions, actions): (&[String], &[NewAction]),
     carried_on: &[ContinuedAction],
+    chapters: &[NewChapter],
 ) {
-    let first: Vec<i64> = db.segments(id, false, false).unwrap().first().map(|s| s.id).into_iter().collect();
-    let chapters: Vec<NewChapter> = first.iter().map(|&segment_id| NewChapter { segment_id, title: "Ouverture".into() }).collect();
+    let in_turn = |points: usize| -> Vec<Vec<i64>> {
+        let starts = chapters.iter().map(|chapter| vec![chapter.segment_id]).cycle();
+        starts.chain(std::iter::repeat(vec![])).take(points).collect()
+    };
     db.save_summary(&NewSummary {
         meeting_id: id,
         scope: &Default::default(),
@@ -150,10 +160,10 @@ pub(super) fn write_summary(
         actions,
         continued: carried_on,
         replaced: &[],
-        chapters: &chapters,
+        chapters,
         suggestions: &[],
-        decision_sources: &vec![first.clone(); decisions.len()],
-        action_sources: &vec![first.clone(); actions.len()],
+        decision_sources: &in_turn(decisions.len()),
+        action_sources: &in_turn(actions.len()),
     })
     .unwrap();
 }

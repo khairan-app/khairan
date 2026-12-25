@@ -4081,7 +4081,12 @@ What the merge does with some of the values:
   leaves out, or says again after another left it out, a due date that a later meeting moves (one the user had set,
   too), and the title an app gives its call, are stamped just after the one they replace, as long as what the user
   typed of it stays as it was: a correction made on another device stays, even one made before that summary was
-  written. So is what this device changes in putting two changes together, but a text, which is of the moment it does.
+  written. So is what is left of a passage, of the chapters and of the sources of a decision or an action when a
+  sentence they quote is deleted or hidden: the title given to that passage elsewhere stays, and so does what a later
+  summary quotes. So is what this device changes in putting two changes together, but a text, which is of the moment it
+  does. All of these have the last bit set too: every device that replaces the same value gives the same stamp. A
+  passage that quoted nothing any more before anyone was told of it is told once one of its sentences comes back: it is
+  then as old as when its user made it or called it something else.
   What only the new summary says, that summary, and what the user does (a correction, one taken back, an action
   removed or put back) have the instant they were written.
 - **Places and names that cannot be**: a folder moved into itself through others (the one with the greatest

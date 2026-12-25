@@ -2,13 +2,14 @@
 //! Made-up data only.
 
 use super::joining::ARCHIVED;
+use super::joining_tests::copied;
 use super::meeting_testing::*;
 use super::projects::KEEP_DAYS;
 use super::snapshot::Snapshot;
 use super::testing::*;
-use crate::db::Db;
 use crate::db::projects::NewProject;
 use crate::db::shares::{ImportedProject, ProjectInto};
+use crate::db::{Db, ExtractFilter};
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::{IMPORT, PROJECT as IN_PROJECT, SECRET, TRASHED};
 use crate::model::{CorrelationMode, ProjectSettings};
@@ -83,11 +84,11 @@ fn in_the_open(d: &Device) -> BTreeMap<String, Value> {
 }
 
 /// What the first of two computers did of the file, then the second: what `read` finds, the same on both whichever hears
-/// of the other first.
+/// of the other first, and when the second one was still to read the group for the first time.
 fn one_after_the_other<R: PartialEq + std::fmt::Debug>(one: Act<'_>, two: Act<'_>, read: impl Fn(&Db, &str) -> R) -> R {
     let mut found = Vec::new();
-    for the_first_reads_first in [true, false] {
-        let (a, b) = pair();
+    for (the_second_joins, the_first_reads_first) in [(false, true), (false, false), (true, true), (true, false)] {
+        let (a, b) = if the_second_joins { (Device::first(1), Device::joining(2)) } else { pair() };
         one(&a, "");
         capture(&a);
         later();
@@ -117,31 +118,45 @@ fn summary(db: &Db, id: &str) -> Option<String> {
     db.get_report(id).unwrap().map(|r| r.markdown)
 }
 
+/// Goes over the meeting `id`, just imported from its file: nothing says when most of that was changed.
+fn go_over(d: &Db, id: &str) {
+    later();
+    d.rename_meeting(id, "Point Cygne").unwrap();
+    ignore(d.edit_report(id, "# Relu").unwrap());
+    ignore(d.update_decision(decision(d, id, "Livrer mardi"), "Livrer jeudi").unwrap());
+    ignore(d.update_action(action(d, id, "Relire"), Some("Relire tout"), None, None).unwrap());
+    d.set_action_status(action(d, id, "Ranger"), "open").unwrap();
+    correct(d, id, 2, "On livre jeudi.");
+    d.update_note(d.notes(id).unwrap()[0].id, "Prévenir le port avant midi").unwrap();
+    run(d, "UPDATE chapters SET title='Accueil'", &[]);
+}
+
+/// All that the file says of the meeting `id`, and what that is once it was gone over.
+fn all_of(d: &Db, id: &str) -> Vec<String> {
+    let mut all: Vec<String> = [title(d, id), summary(d, id)].into_iter().flatten().collect();
+    for more in [decisions(d, id), actions(d, id), transcript(d, id), lines(d, id), column(d, "SELECT title FROM chapters")] {
+        all.extend(more);
+    }
+    all
+}
+const GONE_OVER: [&str; 9] = [
+    "Point Cygne",
+    "# Relu",
+    "Livrer jeudi",
+    "Camille: Relire tout",
+    "Paul: Ranger",
+    "1 Bonjour.",
+    "2 On livre jeudi.",
+    "Prévenir le port avant midi",
+    "Accueil",
+];
+
 #[test]
-fn what_was_changed_in_an_imported_meeting_outlives_a_later_import_of_its_file() {
-    let change = |d: &Db, _: &str| {
-        let id = &import(d);
-        later();
-        d.rename_meeting(id, "Point Cygne").unwrap();
-        ignore(d.edit_report(id, "# Relu").unwrap());
-        ignore(d.update_decision(decision(d, id, "Livrer mardi"), "Livrer jeudi").unwrap());
-        ignore(d.update_action(action(d, id, "Relire"), Some("Relire tout"), None, None).unwrap());
-        d.set_action_status(action(d, id, "Ranger"), "open").unwrap();
-        correct(d, id, 2, "On livre jeudi.");
-        d.update_note(d.notes(id).unwrap()[0].id, "Prévenir le port avant midi").unwrap();
-        run(d, "UPDATE chapters SET title='Accueil'", &[]);
-    };
-    let all = one_after_the_other(&change, &|d, _| ignore(import(d)), |d, id| {
-        (
-            (title(d, id), summary(d, id)),
-            (decisions(d, id), actions(d, id)),
-            (transcript(d, id), lines(d, id), column(d, "SELECT title FROM chapters")),
-        )
-    });
-    assert_eq!(all.0, (Some("Point Cygne".into()), Some("# Relu".into())));
-    assert_eq!(all.1, (vec!["Livrer jeudi".into()], vec!["Camille: Relire tout".into(), "Paul: Ranger".into()]));
-    let (said, typed) = (vec!["1 Bonjour.".into(), "2 On livre jeudi.".into()], vec!["Prévenir le port avant midi".into()]);
-    assert_eq!(all.2, (said, typed, vec!["Accueil".into()]));
+fn what_was_changed_in_an_imported_meeting_outlives_the_other_imports_of_its_file() {
+    let change = |d: &Db, _: &str| go_over(d, &import(d));
+    let again = |d: &Db, _: &str| ignore(import(d));
+    assert_eq!(one_after_the_other(&change, &again, all_of), GONE_OVER);
+    assert_eq!(one_after_the_other(&again, &change, all_of), GONE_OVER);
 }
 
 #[test]
@@ -218,17 +233,73 @@ fn what_was_changed_in_an_imported_project_outlives_a_later_import_of_its_file()
 
 /// Its meetings are read with it, before the user changes anything in them.
 #[test]
-fn what_was_typed_in_a_meeting_just_imported_with_its_project_outlives_a_later_import_of_its_file() {
+fn what_was_changed_in_a_meeting_imported_with_its_project_outlives_the_other_imports_of_its_file() {
     let change = |d: &Db, _: &str| {
         import_project(d, false);
-        later();
-        d.rename_meeting(&column(d, "SELECT id FROM meetings")[0], "Point du port").unwrap();
+        go_over(d, &column(d, "SELECT id FROM meetings")[0]);
     };
-    let title = one_after_the_other(&change, &|d, _| ignore(import_project(d, false)), title);
-    assert_eq!(title.as_deref(), Some("Point du port"));
+    let again = |d: &Db, _: &str| ignore(import_project(d, false));
+    assert_eq!(one_after_the_other(&change, &again, all_of), GONE_OVER);
+    assert_eq!(one_after_the_other(&again, &change, all_of), GONE_OVER);
+}
+
+/// On a computer that joins the group, that was there before stays as the group says. Not one imported since.
+#[test]
+fn a_project_archived_after_it_was_imported_stays_archived_wherever_its_file_was_imported() {
+    let again = |d: &Db, _: &str| ignore(import_project(d, false));
+    let archive = |d: &Db, _: &str| d.set_project_archived(import_project(d, false), true).unwrap();
+    let is_archived = |d: &Db, _: &str| column(d, "SELECT archived FROM projects");
+    assert_eq!(one_after_the_other(&archive, &again, is_archived), ["1"]);
+    assert_eq!(one_after_the_other(&again, &archive, is_archived), ["1"]);
+}
+
+/// Nobody had heard of the sentence from the computer where it was hidden: the meeting was confidential there.
+#[test]
+fn a_sentence_corrected_in_an_imported_meeting_and_hidden_in_another_import_of_its_file_is_hidden() {
+    let corrected = |d: &Db, _: &str| correct(d, &import(d), 2, "On livre jeudi.");
+    let hidden = |d: &Db, _: &str| {
+        let id = import_as(d, FIRST, &ImportOptions { confidential: true, ..Default::default() });
+        hide(d, &id, 2);
+        d.set_confidential(&id, false).unwrap();
+    };
+    // As it is where it was hidden: it is there, as an aside.
+    let read = |d: &Db, _: &str| column(d, "SELECT seq || ' ' || private FROM segments ORDER BY seq");
+    assert_eq!(one_after_the_other(&corrected, &hidden, read), ["1 0", "2 1"]);
+    assert_eq!(one_after_the_other(&hidden, &corrected, read), ["1 0", "2 1"]);
 }
 
 /// Until the whole group is read, what is here is not told from it: it may be the same thing.
+/// Its only sentence was deleted before the copy, and a later file brings it back on both: nobody typed the passage then.
+#[test]
+fn a_passage_that_a_file_shows_again_is_called_as_its_user_called_it_last() {
+    let before = |db: &Db| {
+        let id = import(db);
+        ignore(db.create_extract(&id, &[sentence(db, &id, 2)], Some("La date")).unwrap());
+        run(db, "UPDATE extracts SET created_at='2026-12-01T20:00:00+01:00', updated_at='2026-12-01T20:00:00+01:00'", &[]);
+        ignore(db.delete_segment(sentence(db, &id, 2)).unwrap());
+    };
+    for (renamed_on, imported_last) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let (a, b, (), _dir) = copied(before, |_, ()| {}, |_, ()| {});
+        sync(&a, &b);
+        let copies = [&a, &b];
+        let passage = copies[renamed_on].extracts(&ExtractFilter::default()).unwrap()[0].id;
+        ignore(copies[renamed_on].rename_extract(passage, Some("La livraison")).unwrap());
+        for at in [1 - imported_last, imported_last] {
+            capture(copies[at]);
+            later();
+            ignore(import_as(copies[at], SECOND, &ImportOptions { update: true, ..Default::default() }));
+            capture(copies[at]);
+        }
+        sync(&a, &b);
+        for d in copies {
+            let shown = "SELECT e.title || ': ' || s.text FROM extracts e JOIN extract_segments x ON x.extract_id = e.id \
+                         JOIN segments s ON s.id = x.segment_id";
+            assert_eq!(column(d, shown), ["La livraison: On livre mardi."], "{renamed_on} {imported_last}");
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
 #[test]
 fn a_project_imported_while_the_group_is_read_is_the_one_called_the_same() {
     let (a, b) = (Device::first(1), Device::joining(2));

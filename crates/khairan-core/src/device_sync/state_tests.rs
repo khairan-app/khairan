@@ -649,6 +649,7 @@ fn what_quotes_something_withdrawn_is_said_too_much_once_it_is_over() {
         assert!(took_back(k, path, words.clone(), over.clone(), at(8, 2).follow()), "{path}");
         assert!(!took_back(k, path, over.clone(), words.clone(), at(8, 2).follow()), "{path}: nothing was said");
         assert!(!took_back(k, path, words.clone(), json!("other words"), at(8, 2)), "{path}: replaced");
+        assert!(!took_back(k, path, words.clone(), words.clone(), at(8, 2).follow()), "{path}: it is not over");
     }
     for (k, path) in [(Kind::Note, PLACE), (Kind::Meeting, PROJECT), (Kind::Meeting, "actions/a"), (Kind::Meeting, "actions/a/status")] {
         assert!(!took_back(k, path, words.clone(), over.clone(), at(8, 2).follow()), "{path}");
@@ -677,7 +678,7 @@ fn what_the_tables_hold_is_a_change_when_it_is_neither_the_value_nor_what_stands
     // Received, and shown some other way: reading that is no change, until it is changed.
     mine.absorb(&object(None, [("title", value(at(8, 2), json!("Hublot")))]));
     let shown = reading(&[("title", json!("Hublot (2)")), (BODY, json!("text")), ("tags/x", json!("x"))]);
-    assert!(!mine.settle(&shown, |path| (path == "title").then(|| json!("Hublot"))));
+    assert!(!mine.settle(Kind::Note, &shown, |path| (path == "title").then(|| json!("Hublot"))));
     assert!(mine.is_pending() && !mine.notice(Kind::Note, &shown, |_, _| at(9, 1)));
     assert_eq!((&mine.f["title"].h, &mine.f["title"].v), (&Digest::of(&json!("Hublot")), &Some(json!("Hublot"))));
     let free = reading(&[("title", json!("Hublot")), (BODY, json!("text")), ("tags/x", json!("x"))]);
@@ -690,7 +691,30 @@ fn what_the_tables_hold_is_a_change_when_it_is_neither_the_value_nor_what_stands
     assert_eq!((mine.f["title"].s, mine.is_pending()), (at(10, 1), false));
 
     // The write changed something nobody asked for: a change of this device's.
-    assert!(mine.settle(&reading(&[("title", json!("Brindille")), (BODY, json!("text")), (SECRET, json!(true))]), |_| None));
+    assert!(mine.settle(Kind::Note, &reading(&[("title", json!("Brindille")), (BODY, json!("text")), (SECRET, json!(true))]), |_| None));
+}
+
+/// What this device cannot show yet is tried again, but not what is said of an action that is not there any more.
+#[test]
+fn what_is_said_of_an_action_that_goes_waits_for_nothing() {
+    const PATH: &str = "actions/a/check";
+    let check = || json!({"status": "a later version's word"});
+    let told = meeting_object([("actions/a", json!("x")), (PATH, check())].map(|(path, v)| (path, value(at(5, 2), v))));
+    let gone = meeting_object([("actions/a", value(at(6, 2), Value::Null))]);
+    let removed = meeting_object([("actions/a", value(at(6, 2), Value::Null)), ("removed/a", value(at(6, 2), json!("x")))]);
+    for (known, tables, waits) in [
+        (vec![&told], vec!["actions/a"], true),
+        (vec![&told, &removed], vec!["removed/a"], true),
+        // The meeting itself is not there yet: its actions wait too.
+        (vec![&told], vec![], true),
+        (vec![&told, &gone], vec![], false),
+    ] {
+        let mut mine = absorbing(&known);
+        let tables: Vec<_> = tables.into_iter().map(|path| (path, json!("x"))).collect();
+        mine.settle(Kind::Meeting, &reading(&tables), |path| (path == PATH).then(check));
+        let f = &mine.f[PATH];
+        assert_eq!((mine.is_pending(), f.x, f.v.is_some()), (waits, !waits, waits), "{known:?} {tables:?}");
+    }
 }
 
 /// What something else took of a value is no change of its user's: what is left is as old as it was, on every device. Of a
@@ -1082,6 +1106,13 @@ fn what_is_said_of_an_action_that_waits_is_asked_for() {
     let back = [("actions/a", value(at(8, 2), json!("y"))), ("actions/a/status", value(at(5, 1), json!("done")))];
     mine.put_off(&meeting_object(back), false);
     assert_eq!(mine.wants(&header), None);
+
+    // Nothing is asked of one that is to go.
+    let mut mine = ObjectState::default();
+    mine.put_off(&meeting_object([("actions/a", value(at(8, 3), Value::Null))]), false);
+    let mut theirs = ObjectState::default();
+    give_meeting(&mut theirs, &[("actions/a", json!("x")), ("actions/a/status", json!("done"))], at(7, 2), false);
+    assert_eq!(mine.wants(&theirs.header(Kind::Meeting, "u", |_| true)), None);
 }
 
 /// It says nothing here, but was heard of: whoever deletes the meeting then had seen it.
@@ -1233,6 +1264,42 @@ fn what_a_summary_writes_again_is_told_from_what_the_user_made_of_it() {
     let mut note = ObjectState::default();
     give(&mut note, "title", json!("Budget"), at(5, 1));
     assert!(note.rewritten(Kind::Note, &reading(&[("title", json!("Planning"))])).is_empty());
+}
+
+/// What is left of a passage, of the chapters and of where a point of the summary comes from, once a sentence they quote is
+/// gone, was typed by nobody. Another summary, another title, or a passage deleted was.
+#[test]
+fn what_is_left_of_what_quotes_a_sentence_is_told_from_what_is_written() {
+    type Values = Vec<(&'static str, Value)>;
+    let passage = |title: &str, quotes: Value| ("extracts/a", json!({"title": title, "sentences": quotes}));
+    let summary = |text: &str, quotes: Value| {
+        let quoting = [CHAPTERS, "actions/a/from", "decisions/a/from"].map(|path| (path, quotes.clone()));
+        [vec![(SUMMARY, json!(text))], quoting.to_vec()].concat()
+    };
+    let quoting = [CHAPTERS, "actions/a/from", "decisions/a/from"].as_slice();
+    // What there was, what there is now, whether that is under a lock, and what of it nobody typed.
+    let cases: [(Values, Values, bool, &[&str]); 10] = [
+        (vec![passage("Le hublot", json!([2, 3]))], vec![passage("Le hublot", json!([2]))], false, &["extracts/a"]),
+        (vec![passage("Le hublot", json!([2, 3]))], vec![passage("Le hublot", json!([2]))], true, &["extracts/a"]),
+        (vec![passage("Le hublot", json!([2, 3]))], vec![passage("Livraison", json!([2]))], false, &[]),
+        (vec![passage("Le hublot", json!([2, 3]))], vec![], false, &[]),
+        (vec![("extracts/a", json!({"sentences": [2, 3]}))], vec![], false, &[]),
+        (summary("a", json!([1, 2])), summary("a", json!([1])), false, quoting),
+        (summary("a", json!([1])), summary("a", Value::Null)[..1].to_vec(), false, quoting),
+        // They were written with it.
+        (summary("a", json!([1])), summary("b", json!([2])), false, &[]),
+        (summary("a", json!([1])), vec![], false, &[]),
+        // What a lock deletes is over since that lock.
+        (summary("a", json!([1])), summary("a", Value::Null)[..1].to_vec(), true, &[]),
+    ];
+    for (was, now, locked, nobody) in cases {
+        let mut mine = ObjectState::default();
+        now_holds(&mut mine, &was, at(5, 1));
+        let now = Reading { locked, ..reading(&now) };
+        let nobody: BTreeSet<String> = nobody.iter().map(|path| (*path).to_string()).collect();
+        assert_eq!(mine.rewritten(Kind::Meeting, &now), nobody, "{was:?} {now:?}");
+        assert!(mine.rewritten(Kind::Meeting, &reading(&was)).is_empty());
+    }
 }
 
 /// The device that deletes the meeting only knows that an action is over: what is said of it elsewhere, where nobody has

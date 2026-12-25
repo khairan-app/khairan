@@ -164,12 +164,15 @@ impl Counters {
         Stamp { clock, device: self.writer }
     }
 
-    /// The stamp of where something is now that the place it was given at `was` cannot be. That only follows from it
-    /// ([`Stamp::follow`]): whatever a user gives, before hearing of it or not, is later, and whoever deleted the thing
-    /// having seen that place does not miss this one.
+    /// The stamp of what takes the place of a value given at `was`, when nobody typed it: where something is now that its
+    /// place cannot be, what is left of what quoted a sentence. That only follows from it ([`Stamp::follow`]): whatever a
+    /// user gives, before hearing of it or not, is later, and whoever deleted the thing having seen that value does not
+    /// miss this one. Every device gives it the same, however many times one follows from another.
     pub(super) fn stamp_instead_of(&mut self, was: Stamp) -> Stamp {
         self.gave = true;
-        Some(was.follow()).filter(|s| *s > was).unwrap_or_else(|| self.stamp_after(was.clock))
+        let last = if was.only_follows() { Stamp { clock: next_clock(was.clock, 0), ..was } } else { was };
+        self.saw(last.clock);
+        last.follow()
     }
 
     /// Whether what was given at `s` was given here, since the sync is on.

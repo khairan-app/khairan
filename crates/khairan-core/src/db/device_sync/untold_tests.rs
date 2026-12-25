@@ -10,6 +10,7 @@ use crate::db::Db;
 use crate::db::memos::MemoChange;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::Want;
+use serde_json::json;
 use tempfile::TempDir;
 
 /// A confidential meeting, with its summary.
@@ -342,7 +343,8 @@ fn a_confidential_meeting_that_goes_on_in_a_backup_undoes_no_correction_of_its_c
     }
 }
 
-/// Until then this device had read it for itself alone: what it was is nothing the user said since.
+/// Until then this device had read it for itself alone: what it was is nothing the user said since, even put off here
+/// meanwhile.
 #[test]
 fn a_planned_meeting_is_no_more_what_it_was_once_it_took_place_on_the_other_computer() {
     let planned = |db: &Db| {
@@ -355,9 +357,12 @@ fn a_planned_meeting_is_no_more_what_it_was_once_it_took_place_on_the_other_comp
         db.rename_meeting(id, "Point Cygne").unwrap();
         db.set_meeting_status(id, "done").unwrap();
     };
-    let (a, b, id, _dir) = both(planned, true, &hold, &|_, _| ());
+    let put_off = |db: &Db, id: &String| run(db, "UPDATE meetings SET started_at='2026-12-08T09:30:00+01:00' WHERE id=?1", &[id]);
+    let (a, b, id, _dir) = both(planned, true, &hold, &put_off);
     let title = |d: &Device| d.get_meeting(&id).unwrap().unwrap().title.unwrap();
     assert_eq!((title(&b).as_str(), transcript(&b, &id)), ("Point Cygne", vec!["1 Bonjour Camille.".to_owned()]));
+    let took_place = json!({ "start": "2026-12-01T08:30:00Z", "end": "2026-12-01T09:30:00Z" });
+    assert_eq!([&a, &b].map(|d| value(d, Kind::Meeting, &id, "when")), [took_place.clone(), took_place]);
     a.rename_meeting(&id, "Point Cygne et Hublot").unwrap();
     capture(&a);
     later();
