@@ -378,7 +378,10 @@ async fn a_second_wrong_answer_fails_the_job_and_what_is_saved_stays() {
     assert_eq!(agent.pending(), 0);
     assert_eq!(done(&core, "en"), 3);
     let job = translations(&core).job.unwrap();
-    assert!(job.error.as_deref().is_some_and(|e| e.contains("réessayez") || e.contains("Continuer")), "{job:?}");
+    // The reason names no button: the line says which one, and it differs with what is written.
+    let reason = job.error.clone().unwrap_or_default();
+    assert_eq!(reason, "la traduction reçue ne correspond pas aux phrases envoyées", "{job:?}");
+    assert_eq!(crate::i18n_messages::localize("en", &reason), "the translation received does not match the sentences sent");
 }
 
 /// « Annuler », a failure, the quota and a restart leave the sentences translated; going on sends
@@ -752,4 +755,14 @@ mod local {
         assert!(translations(&core).job.unwrap().waiting_local);
         assert!(requests(&log).is_empty());
     }
+}
+
+/// The transcript tab shows the reason: in English it speaks of the transcript, not of a summary.
+#[test]
+fn the_reason_of_a_confidential_meeting_does_not_name_the_summary_in_english() {
+    let reason = "réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour la traduire";
+    assert_eq!(
+        crate::i18n_messages::localize("en", reason),
+        "confidential meeting: install a local model in Settings → AI agent to translate it"
+    );
 }

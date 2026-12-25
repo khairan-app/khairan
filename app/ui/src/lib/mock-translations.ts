@@ -141,7 +141,7 @@ export function createMockTranscriptTranslations(changed: () => void) {
       const half = () => Math.ceil((said().length - done(id, language, said()).length) / 2);
       job.timer = setTimeout(() => {
         write(half());
-        if (params().has('translationError')) job.error = 'La traduction ne correspond pas aux phrases envoyées : « Continuer » redemande les phrases manquantes.';
+        if (params().has('translationError')) job.error = 'La traduction reçue ne correspond pas aux phrases envoyées.';
         else if (!params().has('translationSlow')) {
           job.timer = setTimeout(() => {
             write(said().length);

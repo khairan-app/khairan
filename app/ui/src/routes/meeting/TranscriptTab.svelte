@@ -246,7 +246,7 @@
       const lang = translated ? (translated === 'fr' ? 'fr' : 'en') : null;
       const tr: typeof t = lang ? (fr, vars) => tIn(lang, fr, vars) : t;
       const said = translated ? kept.map((s) => ({ ...s, text: texts.get(s.id) ?? s.text })) : kept;
-      const date = tr('{date} à {time}', { date: shortDate(m.started_at), time: time(m.started_at) });
+      const date = tr('{date} à {time}', { date: shortDate(m.started_at, lang ?? undefined), time: time(m.started_at, lang ?? undefined) });
       const html = transcriptHtml(m.title ?? tr('Réunion'), date, said, chapters, (label) => speakerName(label, detail.speakers, tr), {
         chapters: tr('Chapitres'),
         transcript: tr('Transcription'),

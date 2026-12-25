@@ -186,3 +186,31 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
     await expect(dialog).not.toContainText('abonnement');
   });
 }
+
+// The header of the printed transcript is in the file's language, date and time included.
+for (const c of [
+  { ui: 'fr', target: 'Anglais', header: /^(22 Dec|Dec 22) at 09:30( AM)?$/ },
+  { ui: 'en', target: 'French', header: /^22 déc\. à 09:30$/ },
+] as const) {
+  test(`printed with a ${c.ui} interface, the translation's header is in its own language`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-22T11:00:00') });
+    await page.addInitScript(() => (window.print = () => {}));
+    const en = c.ui === 'en';
+    if (en) {
+      await page.goto('/#/settings?section=profile');
+      await page.getByLabel('Langue').selectOption('en');
+      // Reloading before the save has landed would lose it.
+      await expect(page.locator('[data-save-status]')).toHaveText('Saved');
+      await page.goto('/#/meetings/daily-cygne?tab=transcript');
+      await page.reload();
+    } else await page.goto('/#/meetings/daily-cygne?tab=transcript');
+    await expect(panel(page).locator('li.seg').first()).toBeVisible();
+    await panel(page).getByRole('button', { name: en ? 'Translate…' : 'Traduire…' }).click();
+    await page.getByRole('menuitem', { name: c.target }).click();
+    await page.getByRole('dialog').getByRole('button', { name: en ? 'Translate' : 'Traduire', exact: true }).click();
+    await panel(page).getByRole('button', { name: c.target, exact: true }).click();
+    await panel(page).getByRole('button', { name: en ? /^Export/ : /^Exporter/ }).click();
+    await page.getByRole('menuitem', { name: en ? /Print or save as PDF/ : /Imprimer ou enregistrer en PDF/ }).click();
+    await expect(page.locator('#print-doc > p em')).toHaveText(c.header);
+  });
+}

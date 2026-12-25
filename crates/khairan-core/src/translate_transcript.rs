@@ -30,7 +30,7 @@ const PART_BYTES: usize = 12_000;
 /// request, in the model's context window.
 const LOCAL_PART_BYTES: usize = 6_000;
 
-const WRONG: &str = "la traduction ne correspond pas aux phrases envoyées : « Continuer » redemande les phrases manquantes";
+const WRONG: &str = "la traduction reçue ne correspond pas aux phrases envoyées";
 const CUT: &str = "phrase trop longue pour l'IA locale : sa traduction serait coupée";
 
 /// A sentence still to translate: its row, and its text as stored.

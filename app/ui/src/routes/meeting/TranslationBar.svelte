@@ -9,7 +9,6 @@
   import { t } from '../../lib/i18n.svelte';
   import { languageName } from '../../lib/languages';
   import { confirmDialog, toastError } from '../../lib/ui.svelte';
-  
   import type { ReportTranslations, TranscriptTranslations } from '../../lib/types';
 
   let { meetingId, translation, translations: report, transcript, readOnly, reload }: {
@@ -134,7 +133,7 @@
       <p class="small"><strong>{t('La traduction a échoué : {language}.', { language: languageName(job.language) })}</strong></p>
       <!-- The core's reasons start with a small letter. -->
       {#if job.error}<p class="small why">{cap(job.error)}</p>{/if}
-      {#if transcript}<p class="small">{progress(job.language)}</p>{/if}
+      {#if transcript && started}<p class="small">{progress(job.language)}</p>{/if}
     </div>
     {#if !readOnly}
       {#if !translations?.unavailable}

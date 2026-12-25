@@ -1,15 +1,15 @@
 // Formatage des dates, durées et libellés (langue de l'interface).
 
-import { locale, t, tk } from './i18n.svelte';
+import { locale, t, tk, type Lang } from './i18n.svelte';
 import { plainText } from './markdown';
 import type { Request } from './types';
 
 /** Formateurs `Intl` mis en cache par locale et par options. */
 const cache = new Map<string, Intl.DateTimeFormat>();
-const dtf = (o: Intl.DateTimeFormatOptions) => {
-  const k = locale() + JSON.stringify(o);
+const dtf = (o: Intl.DateTimeFormatOptions, lang?: Lang) => {
+  const k = locale(lang) + JSON.stringify(o);
   let f = cache.get(k);
-  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(locale(), o)));
+  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(locale(lang), o)));
   return f;
 };
 const O_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
@@ -35,18 +35,18 @@ export function calendarDate(s: string): Date {
 }
 
 /** Formate une date ISO ; une valeur qui n'est pas une date (ex. « vendredi ») est rendue telle quelle. */
-function safe(o: Intl.DateTimeFormatOptions, iso: string | null | undefined): string {
+function safe(o: Intl.DateTimeFormatOptions, iso: string | null | undefined, lang?: Lang): string {
   if (!iso) return '';
   const d = calendarDate(iso);
-  return Number.isFinite(d.getTime()) ? dtf(o).format(d) : String(iso);
+  return Number.isFinite(d.getTime()) ? dtf(o, lang).format(d) : String(iso);
 }
 
-export const time = (iso: string | null | undefined) => safe(O_TIME, iso);
+export const time = (iso: string | null | undefined, lang?: Lang) => safe(O_TIME, iso, lang);
 export const timeS = (iso: string | null | undefined) => safe(O_TIME_S, iso);
 /** A date of another year than the current one shows its year (#429). */
 const otherYear = (d: Date) => d.getFullYear() !== new Date().getFullYear();
 /** « 24 nov. », « 24 nov. 2025 » for another year. */
-export const shortDate = (iso: string) => safe(otherYear(calendarDate(iso)) ? O_SHORT_Y : O_SHORT, iso);
+export const shortDate = (iso: string, lang?: Lang) => safe(otherYear(calendarDate(iso)) ? O_SHORT_Y : O_SHORT, iso, lang);
 export const fullDate = (iso: string) => cap(safe(O_FULL, iso));
 /** « 24 novembre 2026 », within a sentence. */
 export const longDate = (iso: string) => safe(O_LONG, iso);

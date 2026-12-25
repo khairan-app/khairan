@@ -187,10 +187,7 @@ static TABLE: &[(&str, &str)] = &[
     ("aucune phrase à traduire", "there is no sentence to translate"),
     ("la transcription est déjà traduite dans cette langue", "the transcript is already translated into this language"),
     ("une traduction de cette transcription est déjà en cours", "a translation of this transcript is already in progress"),
-    (
-        "la traduction ne correspond pas aux phrases envoyées : « Continuer » redemande les phrases manquantes",
-        "the translation does not match the sentences sent: “Continue” asks for the missing sentences again",
-    ),
+    ("la traduction reçue ne correspond pas aux phrases envoyées", "the translation received does not match the sentences sent"),
     (
         "phrase trop longue pour l'IA locale : sa traduction serait coupée",
         "sentence too long for the local AI: its translation would be cut off",
@@ -204,7 +201,7 @@ static TABLE: &[(&str, &str)] = &[
     ),
     (
         "réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour la traduire",
-        "confidential meeting: install a local model in Settings → AI agent to translate its summary",
+        "confidential meeting: install a local model in Settings → AI agent to translate it",
     ),
     ("une traduction de ce compte rendu est déjà en cours", "a translation of this summary is already in progress"),
     (

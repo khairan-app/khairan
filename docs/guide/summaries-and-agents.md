@@ -36,7 +36,7 @@ your spoken questions by searching your code, Jira, Confluence or Datadog.
   it takes and which agent gets them; it counts in your subscription. Asides are not sent, nor names,
   speakers or times. The original never changes: a switch shows one or the other, each translated
   sentence keeps its speaker, time and playback, and a sentence not translated yet stays in the
-  original. After a cancellation, a failure or a used-up quota, "Go on" sends only the missing ones;
+  original. After a cancellation, a failure or a used-up quota, "Continue" sends only the missing ones;
   correcting a sentence (in the original) removes its translation. Copying, text, `.srt`, `.vtt` and
   PDF take what is on screen, with the original times. A confidential meeting is translated by the
   local AI only, which can take a long time (not measured). Search and `khairan mcp` read the
