@@ -464,6 +464,72 @@ fn a_sentence_whose_number_is_given_again_at_once_stays_deleted() {
     }
 }
 
+/// The meeting is confidential on the second computer alone, where its user typed something since: what is said on the first one
+/// still arrives there. What they take out of it does not come back with what is said next, and nobody hears of it.
+#[test]
+fn what_is_taken_out_where_the_meeting_is_confidential_does_not_come_back_with_what_is_said_next() {
+    for take_out in [delete, hide] {
+        let (a, b, id, there) = shared();
+        b.set_confidential(&there, true).unwrap();
+        sync(&a, &b);
+        line(&b, &there, "Une ligne");
+        a.set_confidential(&id, false).unwrap();
+        resume(&a, &id, &["Zoé arrive."]);
+        sync(&a, &b);
+        assert_eq!(transcript(&b, &there), ["1 Bonjour Camille.", "2 Hublot est prêt.", "3 On livre mardi.", "4 Zoé arrive."]);
+        take_out(&b, &there, 4);
+        resume(&a, &id, &["On commence."]);
+        sync(&a, &b);
+        assert_eq!(transcript(&b, &there), ["1 Bonjour Camille.", "2 Hublot est prêt.", "3 On livre mardi.", "5 On commence."]);
+        assert_eq!(transcript(&a, &id).len(), 5);
+        assert!(b.get_meeting(&there).unwrap().unwrap().confidential);
+    }
+}
+
+/// The same for a meeting that is confidential as soon as it arrives, in a project that is on the second computer alone.
+#[test]
+fn what_is_taken_out_of_a_meeting_that_came_into_a_confidential_project_does_not_come_back() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "Public");
+    sync(&a, &b);
+    let project_there = b.same(&a, Kind::Project, p);
+    lock_project(&b, project_there, true);
+    sync(&a, &b);
+    b.update_project(project_there, "Cygne", Some("Contexte caché ici"), None, None).unwrap();
+    lock_project(&a, p, false);
+    let id = meeting(&a, "Point", &SAID);
+    ignore(a.attach_meeting(&id, Some(p)).unwrap());
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    assert!(b.get_meeting(&there).unwrap().unwrap().confidential);
+    delete(&b, &there, 2);
+    // The lock it took there reached the first computer, whose user takes it off.
+    a.set_confidential(&id, false).unwrap();
+    resume(&a, &id, &["Zoé arrive."]);
+    sync(&a, &b);
+    assert_eq!(transcript(&b, &there), ["1 Bonjour Camille.", "3 On livre mardi.", "4 Zoé arrive."]);
+    assert_eq!(transcript(&a, &id).len(), 4);
+    assert!(b.get_meeting(&there).unwrap().unwrap().confidential);
+}
+
+/// The same, where the retention deleted the transcript: what is said next is not there to be seen, and nothing says that it was
+/// taken out once the meeting is no longer confidential there.
+#[test]
+fn what_is_said_where_the_retention_left_nothing_of_a_confidential_meeting_is_deleted_nowhere() {
+    let (a, b, id, there) = shared();
+    b.set_confidential(&there, true).unwrap();
+    sync(&a, &b);
+    line(&b, &there, "Une ligne");
+    a.set_confidential(&id, false).unwrap();
+    purge(&b);
+    resume(&a, &id, &["Zoé arrive."]);
+    sync(&a, &b);
+    b.set_confidential(&there, false).unwrap();
+    sync(&a, &b);
+    assert_eq!(transcript(&a, &id), ["1 Bonjour Camille.", "2 Hublot est prêt.", "3 On livre mardi.", "4 Zoé arrive."]);
+    assert_eq!(transcript(&b, &there), [""; 0]);
+}
+
 /// The meeting goes on here while another computer goes on with it too, then deletes it for good: nobody there ever read
 /// what is said here. All of it is heard of once the meeting is over, whichever clock is ahead.
 #[test]

@@ -201,6 +201,11 @@ impl Told {
         self.0.insert(of, number);
     }
 
+    /// Adds those of `other`.
+    pub(crate) fn join(&mut self, other: Told) {
+        self.0.extend(other.0);
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = (Print, Option<i64>)> + '_ {
         self.0.iter().map(|(&of, &number)| (of, number))
     }
