@@ -87,9 +87,42 @@ test('the project filter keeps one project’s notes, or those filed in none', a
   await filter.selectOption({ label: 'Sans projet' });
   await expect(filed).toHaveCount(0);
   await expect(loose).toBeVisible();
-  await filter.selectOption({ label: 'Tous les projets' });
+  await filter.selectOption({ label: 'Projets' });
   await expect(filed).toBeVisible();
   await expect(loose).toBeVisible();
+});
+
+test('each filter of the notes shows its name in full, and hovering one gives what it is set to', async ({ page }) => {
+  await page.goto('/#/notes');
+  const list = page.locator('main').getByRole('region', { name: 'Liste des notes' });
+  const project = list.getByRole('combobox', { name: 'Projet', exact: true });
+  const tag = list.getByRole('combobox', { name: 'Étiquette', exact: true });
+  await expect(project).toBeVisible();
+  await expect(tag).toBeVisible();
+  // `scrollWidth` says nothing of a select's text: it is measured with the select's own font.
+  const cut = () =>
+    list.locator('.filters select').evaluateAll((els) =>
+      (els as HTMLSelectElement[]).flatMap((el) => {
+        const style = getComputedStyle(el);
+        const pen = document.createElement('canvas').getContext('2d')!;
+        pen.font = style.font;
+        const text = el.selectedOptions[0].textContent!.trim();
+        const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return pen.measureText(text).width > room ? [`${text}: ${pen.measureText(text).width} in ${room}`] : [];
+      }),
+    );
+  expect(await cut()).toEqual([]);
+
+  await expect(project).toHaveAttribute('title', 'Tous les projets');
+  await expect(tag).toHaveAttribute('title', 'Toutes les étiquettes');
+  await project.selectOption({ label: 'CYGNE' });
+  await expect(project).toHaveAttribute('title', 'CYGNE');
+  await project.selectOption({ label: 'Sans projet' });
+  await expect(project).toHaveAttribute('title', 'Sans projet');
+  await project.selectOption({ label: 'Projets' });
+  await tag.selectOption('idée');
+  await expect(tag).toHaveAttribute('title', 'idée');
+  expect(await cut()).toEqual([]);
 });
 
 test('a confidential note never shows its text in the notes lists, only its title or « Note confidentielle »', async ({ page }) => {
