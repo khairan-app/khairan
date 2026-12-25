@@ -4,7 +4,7 @@
 //! stamp first. What the tables cannot hold (a folder whose name is taken, a project not here yet, a
 //! lock kept here) is recorded next to the value, so that reading it again is no change of the user's.
 
-use super::capture::{self, Mark, Since, take_in, unmark};
+use super::capture::{self, Mark, Since, take_in_or_apart, unmark};
 use super::conflicts::{self, Other};
 use super::ids::{self, Part};
 use super::objects::{self, Counters, Known, Mode};
@@ -15,7 +15,7 @@ use crate::db::Db;
 use crate::db::memo_versions::had_text;
 use crate::db::privacy::{TrashedRun, Withdrawn, make_confidential, notes_rev};
 use crate::device_sync::exchange::LeftOut;
-use crate::device_sync::stamp::{DeviceId, STEP, Stamp};
+use crate::device_sync::stamp::{DeviceId, Stamp};
 use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, PROJECT, Reading, SECRET, Side, TRANSCRIPT, TRASHED};
 use crate::device_sync::transcript::{self, Sentence};
 use crate::device_sync::value::Digest;
@@ -447,9 +447,14 @@ impl Work<'_> {
                 None if met.known.state.f.is_empty() => Some(Since::Written(0)),
                 mark => mark.map(Mark::since),
             };
-            if let Some(since) = since {
+            if let Some(mut since) = since {
                 met.first = since == Since::Before;
-                self.take(&mut met, &id, since)?;
+                // Unless it gives way, planned only: what was read of it for this device alone is as old as it was then.
+                if (since != Since::Always || !met.told) && met.known.bring_out() {
+                    met.first = true;
+                    since = mark.map_or(Since::Written(0), Mark::since);
+                }
+                self.take(&mut met, &id, since, mark.is_some_and(|mark| mark.fell_out))?;
             }
             self.merge_what_waited(&mut met)?;
             return Ok(met);
@@ -469,13 +474,13 @@ impl Work<'_> {
         let since = if since == Since::Before { self.untold_since(kind, &id, mark)? } else { since };
         if met.known.state.is_dead() {
             // Deleted, then made again here.
-            self.take(&mut met, &id, Since::Written(mark.unwrap_or_default().at))?;
+            self.take(&mut met, &id, Since::Written(mark.unwrap_or_default().at), false)?;
             return Ok(met);
         }
         let waiting = waiting_object(&met.known);
         met.known.state = ObjectState::default();
         met.first = since == Since::Before;
-        self.take(&mut met, &id, since)?;
+        self.take(&mut met, &id, since, false)?;
         if !waiting.f.is_empty() {
             self.merge(&mut met, &waiting)?;
         }
@@ -515,15 +520,11 @@ impl Work<'_> {
         })
     }
 
-    /// Takes the row `id` into what is known of the object. Of one that always was confidential, nothing is: nobody
-    /// hears that it is there.
-    fn take(&mut self, met: &mut Met, id: &str, since: Since) -> Result<()> {
-        let Some(now) = capture::written_here(self.t, id, &met.known)? else { return Ok(()) };
-        if !met.told && !now.worth {
-            met.known.arrived(id.to_string());
-            return Ok(());
-        }
-        let taken = take_in(self.counters, &mut met.known, id, &now, since);
+    /// Takes the row `id` into what is known of the object. `fell_out`: see [`Mark::fell_out`].
+    fn take(&mut self, met: &mut Met, id: &str, since: Since, fell_out: bool) -> Result<()> {
+        let Some(mut now) = capture::written_here(self.t, id, &met.known)? else { return Ok(()) };
+        now.fell_out = fell_out;
+        let taken = take_in_or_apart(self.counters, &mut met.known, id, &now, since, met.told);
         self.counters.gave |= taken;
         met.news |= taken;
         Ok(())
@@ -804,8 +805,9 @@ impl Work<'_> {
     }
 
     /// `values` were just written: what the tables hold instead of one is recorded, and what the write
-    /// changed besides is a change of this device. But a lock it brought, and what that deletes, only follow from what
-    /// another device did `at`. Whether there was some.
+    /// changed besides is a change of this device, though nobody gave it now: it only comes from putting together what
+    /// several did. A lock it brought, and what that deletes, follow from what another device did `at`. Whether there was
+    /// some.
     fn settle(&mut self, known: &mut Known, values: &Values, at: Option<Stamp>) -> Result<bool> {
         let now = self.read(known)?.unwrap_or_default();
         known.remember(&now);
@@ -823,10 +825,14 @@ impl Work<'_> {
         self.counters.gave |= news;
         if other {
             let (kind, mut stamp) = (known.kind, None);
-            let follows = |path: &str| path == SECRET || (now.of(path).is_none() && kind.ends_with_the_lock(path));
+            let ends = |path: &str| now.of(path).is_none() && kind.ends_with_the_lock(path);
             let counters = &mut *self.counters;
-            news |= known.state.notice(kind, &now, |path, was| match at {
-                Some(at) if follows(path) => derived::following(at, was, counters),
+            news |= known.state.notice(kind, &now, |path, was| match (at, was) {
+                (Some(at), _) if path == SECRET || ends(path) => derived::following(at, was, counters),
+                (None, Some(was)) if ends(path) => counters.stamp_instead_of(was),
+                // What someone else gives meanwhile, not knowing, is later. Of a text, others take what this
+                // device gave it for all it had given before.
+                (_, Some(was)) if !kind.is_text(path) => counters.stamp_after(was.clock),
                 _ => *stamp.get_or_insert_with(|| counters.stamp()),
             });
         }
@@ -874,8 +880,8 @@ impl Work<'_> {
         let place = folders::place_now(self.t, known.kind, id)?;
         let now = Digest::of(&place);
         if was.h != now {
-            // Two devices may not know the same of it: a project counts for more than none.
-            let s = self.counters.stamp_after(if place.is_null() { was.s.clock } else { was.s.clock + STEP });
+            // Two devices may not know the same of it: a project counts for more than none, as its digest does.
+            let s = self.counters.stamp_instead_of(was.s);
             let locked = snapshot::is_locked(self.t, known.kind, id)?;
             known.state.set_here(known.kind, [(PLACE.to_string(), now)], s, locked);
             known.news = true;

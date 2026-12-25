@@ -2,7 +2,7 @@
 
 use super::objects::Known;
 use super::{Applied, NewSync};
-use super::{ids, meetings, objects, snapshot};
+use super::{ids, meetings, objects, sentences, snapshot};
 use crate::db::Db;
 use crate::db::links::MEMO_CONFIDENTIAL;
 use crate::db::memos::{MemoChange, NewMemo};
@@ -66,7 +66,17 @@ pub(crate) fn run(db: &Db, sql: &str, args: &[&dyn ToSql]) {
 
 /// The first column of the rows `sql` selects, as text.
 pub(crate) fn texts(db: &Db, sql: &str) -> Vec<String> {
-    db.with(|c| c.prepare(&format!("SELECT CAST(x AS TEXT) FROM (SELECT ({sql}) AS x)"))?.query_map([], |r| r.get(0))?.collect()).unwrap()
+    db.with(|c| c.prepare(&format!("WITH found(x) AS ({sql}) SELECT CAST(x AS TEXT) FROM found"))?.query_map([], |r| r.get(0))?.collect())
+        .unwrap()
+}
+
+/// The sentences of every meeting, each with the id of its meeting.
+pub(super) fn sentences_of(db: &Db) -> Vec<(String, sentences::Row)> {
+    let of = |id: String| {
+        let rows = db.with(|c| sentences::rows(c, &id)).unwrap();
+        rows.into_iter().map(move |r| (id.clone(), r))
+    };
+    column(db, "SELECT id FROM meetings").into_iter().flat_map(of).collect()
 }
 
 /// What `sql`, which selects one column, finds, as text.
@@ -413,8 +423,8 @@ pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
                     continue;
                 }
                 let now = snapshot::read(c, &id, &known)?.unwrap();
-                if known.state.is_blank() {
-                    out.extend(now.worth.then(|| format!("{name}: never told")));
+                if known.state.is_blank() && now.worth {
+                    out.push(format!("{name}: never told"));
                     continue;
                 }
                 // What came of it while it was listened to, before it was ever told, is merged first: at the next exchange.
@@ -422,13 +432,18 @@ pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
                 if waits || known.state.is_dead() {
                     continue;
                 }
+                // What nobody is to hear of is known too, for this device alone.
+                let Some(state) = known.read_as() else {
+                    out.push(format!("{name}: never read"));
+                    continue;
+                };
                 let values = now.values.clone();
                 let is_told = |path: &String, told: &Digest| {
                     values.get(path).map_or(Ok(false), |value| Ok::<_, rusqlite::Error>(as_told(c, value, told)?.is_some()))
                 };
-                let (now, known) = (now.reading(), known.state.f);
-                for path in now.values.keys().chain(known.keys()).collect::<BTreeSet<_>>() {
-                    let f = known.get(path);
+                let now = now.reading();
+                for path in now.values.keys().chain(state.f.keys()).collect::<BTreeSet<_>>() {
+                    let f = state.f.get(path);
                     let here = now.values.get(path).cloned().unwrap_or_else(Digest::none);
                     let told = f.map_or_else(Digest::none, |f| f.l.clone().unwrap_or_else(|| f.h.clone()));
                     if here != told && !now.apart.contains(path) && f.is_none_or(|f| !f.x) && !is_told(path, &told)? {
@@ -543,4 +558,14 @@ pub(crate) fn open_titles(db: &Db) -> Vec<String> {
 /// The ids of all the notes, the last ones first.
 pub(crate) fn notes(db: &Db) -> Vec<i64> {
     column(db, "SELECT id FROM memos ORDER BY id DESC").iter().map(|id| id.parse().unwrap()).collect()
+}
+
+/// Whether what `d` had said until now says too much once `act` is done; what it says from then on does not.
+pub(super) fn takes_back(d: &Device, act: &dyn Fn()) -> bool {
+    capture(d);
+    let end = d.seq();
+    act();
+    capture(d);
+    assert!(!d.space_says_too_much(d.seq()).unwrap());
+    d.space_says_too_much(end).unwrap()
 }

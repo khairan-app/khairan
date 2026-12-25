@@ -117,10 +117,12 @@ impl Db {
             self.sync_each(&dying, lang, done, |w, (kind, uid)| {
                 let mut met = w.meet(*kind, uid, None)?;
                 if let Some(id) = met.known.here_as().filter(|_| met.known.dying).map(String::from) {
-                    let s = w.counters.stamp();
                     if met.known.state.is_dead() {
-                        met.known.state.give_again(*kind, s);
-                    } else if snapshot::is_live(w.t, *kind, &id)? {
+                        met.known.state.give_again(*kind, |over| w.counters.stamp_after(over));
+                    }
+                    if snapshot::is_live(w.t, *kind, &id)? {
+                        // Nor is it in the trash, where it may have gone first.
+                        let s = w.counters.stamp();
                         met.known.state.set_here(*kind, [(TRASHED.to_string(), Digest::none())], s, false);
                     }
                     met.news = true;

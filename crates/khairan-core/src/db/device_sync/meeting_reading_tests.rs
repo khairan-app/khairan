@@ -8,7 +8,6 @@ use super::testing::*;
 use crate::db::{Db, NewSegment};
 use crate::device_sync::stamp::{DeviceId, Stamp};
 use crate::device_sync::state::Kind;
-use crate::device_sync::transcript::Print;
 use crate::device_sync::wire::Want;
 use crate::model::{CheckStatus, JobKind, ReportRef};
 use crate::planning::Participant;
@@ -51,8 +50,10 @@ fn kept(db: &Db) -> String {
     [column(db, "SELECT state FROM sync_objects"), column(db, "SELECT uid FROM sync_items")].concat().join("\n")
 }
 
-fn of(text: &str) -> String {
-    Print::of(text).to_string()
+/// What names the sentence number `seq` of the meeting `id`.
+fn of(db: &Db, id: &str, seq: i64) -> String {
+    let sentence = sentences_of(db).into_iter().find(|(meeting, r)| meeting == id && r.sentence.seq == seq);
+    sentence.unwrap().1.sentence.print().to_string()
 }
 
 #[test]
@@ -93,7 +94,7 @@ fn a_finished_meeting_is_told_whole() {
         told(&db, &id, "transcript"),
         json!([said(1, "2026-12-01T08:30:00Z", 0, "Bonjour Camille."), said(2, "2026-12-01T08:30:10Z", 10_000, "Hublot est prêt.")])
     );
-    assert_eq!(told(&db, &id, "fixes/2"), json!({"text": "Hublot est livré.", "of": of("Hublot est prêt.")}));
+    assert_eq!(told(&db, &id, "fixes/2"), json!({"text": "Hublot est livré.", "of": of(&db, &id, 2)}));
     assert_eq!(
         told(&db, &id, &only(&db, &id, "lines/")),
         json!({"ts": "2026-12-01T08:31:00Z", "at": 60_250, "kind": "text", "source": "user", "text": "Rappeler Camille"})
@@ -101,8 +102,8 @@ fn a_finished_meeting_is_told_whole() {
     let summary = told(&db, &id, "summary");
     assert_eq!((&summary["markdown"], &summary["provider"]), (&json!("# Point"), &json!("claude")));
     assert!(summary["generated"].as_str().unwrap().ends_with('Z') && summary.get("correlated").is_none());
-    assert_eq!(told(&db, &id, "chapters"), json!([{"seq": 1, "of": of("Bonjour Camille."), "title": "Ouverture"}]));
-    let the_first = json!([{"seq": 1, "of": of("Bonjour Camille.")}]);
+    assert_eq!(told(&db, &id, "chapters"), json!([{"seq": 1, "of": of(&db, &id, 1), "title": "Ouverture"}]));
+    let the_first = json!([{"seq": 1, "of": of(&db, &id, 1)}]);
     let it = only(&db, &id, "removed/").replace("removed/", "actions/");
     assert_eq!(told(&db, &id, &format!("{it}/from")), the_first);
     assert_eq!(told(&db, &id, &it), Value::Null);
@@ -240,8 +241,9 @@ fn a_private_sentence_or_line_leaves_no_trace() {
     assert_eq!(told(&db, &id, &format!("{}/from", only(&db, &id, "decisions/"))), Value::Null);
     let kept = kept(&db);
     for text in ["Un aparté.", "Un écho.", "Le salaire", "Une ligne privée", "Paie", "Sur les primes"] {
-        assert!(!kept.contains(text) && !kept.contains(&of(text)), "{text}");
+        assert!(!kept.contains(text), "{text}");
     }
+    assert_eq!([1, 2, 3, 4].map(|seq| kept.contains(&of(&db, &id, seq))), [true, false, false, true]);
     // Written again with it hidden: nothing new to say, not even that there is one.
     assert_eq!(news(&db, |db| run(db, "UPDATE segments SET text='Le montant' WHERE seq=2", &[])), 0);
 }
@@ -254,6 +256,7 @@ fn a_sentence_told_then_hidden_or_deleted_is_told_as_such() {
     correct(&db, &id, 5, "Merci à tous.");
     capture(&db);
     assert_eq!(paths(&db, &id, "fixes/"), ["fixes/2", "fixes/5"]);
+    let [salary, echo, bye] = [2, 3, 4].map(|seq| of(&db, &id, seq));
     assert_eq!(
         news(&db, |db| {
             hide(db, &id, 2);
@@ -264,9 +267,9 @@ fn a_sentence_told_then_hidden_or_deleted_is_told_as_such() {
     );
     let numbers: Vec<Value> = told(&db, &id, "transcript").as_array().unwrap().iter().map(|s| s["seq"].clone()).collect();
     assert_eq!(numbers, [1, 5]);
-    assert_eq!(told(&db, &id, "fixes/2"), json!({"gone": true, "of": of("Le salaire.")}));
-    assert_eq!(told(&db, &id, "fixes/3"), json!({"gone": true, "of": of("Un écho.")}));
-    assert_eq!(told(&db, &id, "fixes/4"), json!({"cut": true, "of": of("Au revoir.")}));
+    assert_eq!(told(&db, &id, "fixes/2"), json!({"gone": true, "of": salary}));
+    assert_eq!(told(&db, &id, "fixes/3"), json!({"gone": true, "of": echo}));
+    assert_eq!(told(&db, &id, "fixes/4"), json!({"cut": true, "of": bye}));
     assert_eq!(told(&db, &id, "fixes/5")["text"], "Merci à tous.");
     // Said once: the sentence deleted since, nothing more is known of it here.
     assert_eq!(news(&db, |db| run(db, "UPDATE segments SET text='x' WHERE seq=2", &[])), 0);
@@ -373,7 +376,7 @@ fn a_lock_tells_itself_and_what_it_deletes_only() {
     let typed = known(&db, &id).unwrap();
     assert!(typed.state.has_private());
     assert_eq!(typed.state.m, told_before, "a sentence said under the lock is not told");
-    assert!(!kept(&db).contains(&of("Le salaire.")));
+    assert!(!kept(&db).contains(&of(&db, &id, 3)));
     assert_eq!(news(&db, |db| db.set_confidential(&id, false).unwrap()), 1);
     let open = known(&db, &id).unwrap();
     assert!(!open.state.has_private() && open.state.m != told_before);
@@ -393,10 +396,11 @@ fn a_transcript_deleted_by_the_retention_is_no_change() {
     db.create_extract(&id, &[sentence(&db, &id, 1)], Some("Accueil")).unwrap();
     line(&db, &id, "Une ligne");
     capture(&db);
-    let before = known(&db, &id).unwrap();
+    let (before, second) = (known(&db, &id).unwrap(), of(&db, &id, 2));
+    assert!(kept(&db).contains(&second));
     assert_eq!(news(&db, |db| ignore(db.purge_transcripts_before("2027-01-01T00:00:00+01:00").unwrap())), 0);
     let after = known(&db, &id).unwrap();
-    assert!(after.state.m.is_empty() && !kept(&db).contains(&of("Hublot.")));
+    assert!(after.state.m.is_empty() && !kept(&db).contains(&second));
     let apart: Vec<&str> = after.state.f.iter().filter(|(_, f)| f.x).map(|(p, _)| p.split('/').next().unwrap()).collect();
     assert_eq!(apart, ["actions", "chapters", "decisions", "extracts", "fixes", "transcript"]);
     for (path, f) in &before.state.f {
@@ -529,7 +533,7 @@ fn a_passage_that_points_at_no_sentence_any_more_is_told_with_those_it_shows() {
     run(&db, "DELETE FROM extract_segments", &[]);
     run(&db, "UPDATE extracts SET t0 = t0 + 0.5, t1 = t1 - 0.5", &[]);
     capture(&db);
-    assert_eq!(told(&db, &id, &only(&db, &id, "extracts/"))["from"], json!([{"seq": 2, "of": of("Hublot est prêt.")}]));
+    assert_eq!(told(&db, &id, &only(&db, &id, "extracts/"))["from"], json!([{"seq": 2, "of": of(&db, &id, 2)}]));
 }
 
 #[test]

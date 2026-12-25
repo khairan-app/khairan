@@ -83,15 +83,15 @@ pub(super) fn rows(t: &Connection, id: &str) -> rusqlite::Result<Vec<Row>> {
 /// transaction that deletes them.
 pub(crate) fn about_to_purge(t: &Connection, filter: &str, params: impl rusqlite::Params) -> Result<()> {
     let Some(mut counters) = Counters::load(t)? else { return Ok(()) };
-    let concerned = "kind = 'meeting' AND here = 1 AND state <> '{}' \
+    let concerned = "kind = 'meeting' AND here = 1 AND (state <> '{}' OR own IS NOT NULL) \
                      AND local_id IN (SELECT s.meeting_id FROM segments s JOIN meetings ON meetings.id = s.meeting_id WHERE ";
     let concerned = objects::select(t, &format!("{concerned}{filter})"), params)?;
-    if !concerned.is_empty() {
+    if concerned.iter().any(|known| !known.state.is_blank()) {
         // Nor do the files this computer has in the online space keep them.
         counters.took_back();
     }
     for mut known in concerned {
-        known.state.leave_transcript(known.kind);
+        known.leave_transcript();
         known.save(t, &mut counters, false)?;
     }
     counters.save(t)
@@ -158,12 +158,7 @@ pub(super) fn read(t: &Connection, id: &str, known: &Known, s: &mut Snapshot) ->
 
 /// The ids of the sentences of the meeting `id` that are to be seen, by what names them.
 pub(super) fn seen(t: &Connection, id: &str) -> rusqlite::Result<HashMap<Quoted, i64>> {
-    t.prepare_cached("SELECT id, seq, coalesce(original_text, text) FROM segments WHERE meeting_id=?1 AND private=0 AND is_echo=0")?
-        .query_map([id], |r| {
-            let of = Print::of(&cut(r.get(2)?, MAX_SEGMENT_TEXT));
-            Ok((Quoted { seq: r.get(1)?, of }, r.get(0)?))
-        })?
-        .collect()
+    Ok(rows(t, id)?.into_iter().filter(|r| !r.hidden).map(|r| (r.sentence.quoted(), r.id)).collect())
 }
 
 /// Gives the speakers of the meeting `id` the names of `values`.
@@ -214,7 +209,7 @@ fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool)
     }
     for (s, place) in all.iter().zip(&mut places) {
         let mut same = numbered.get(&s.seq).into_iter().flatten().filter(|&&i| free[i]);
-        if let Some(&i) = same.find(|&&i| rows[i].sentence.is_at_the_same_moment(s)) {
+        if let Some(&i) = same.find(|&&i| rows[i].sentence.identity() == s.identity()) {
             (free[i], *place) = (false, Place::Own(i));
         }
     }
@@ -223,17 +218,13 @@ fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool)
     for &i in hidden.iter().rev().chain(shown.iter().rev()).filter(|&&i| free[i]) {
         alike.entry(rows[i].sentence.identity()).or_default().push(i);
     }
-    // One said when an aside was is that aside, however it was understood.
-    let asides: HashMap<_, usize> = hidden
-        .iter()
-        .map(|&i| (i, &rows[i].sentence))
-        .filter(|(_, s)| s.start.is_some())
-        .map(|(i, s)| ((&s.ts, s.start, &s.channel), i))
-        .collect();
+    // One said when an aside was is that aside.
+    let timed = hidden.iter().filter(|&&i| rows[i].sentence.start.is_some());
+    let asides: HashMap<_, usize> = timed.map(|&i| (rows[i].sentence.identity(), i)).collect();
     for (s, place) in all.iter().zip(&mut places).filter(|(_, place)| **place == Place::New) {
         if let Some(i) = alike.get_mut(&s.identity()).and_then(Vec::pop) {
             (free[i], *place) = (false, Place::Own(i));
-        } else if let Some(&i) = asides.get(&(&s.ts, s.start, &s.channel)) {
+        } else if let Some(&i) = asides.get(&s.identity()) {
             *place = Place::Own(i);
         }
     }
@@ -310,6 +301,13 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
     }
     let change_of = |s: &Sentence| changes.get(&s.seq).filter(|(_, of)| *of == s.print()).map(|(fix, _)| fix);
     let withdrawn = |s: &Sentence| change_of(s).is_some_and(Fix::withdraws);
+    // The correction of what a row holds, as it was last given: another one, or that it was taken back, may have just
+    // been received.
+    let corrected = |r: &Row| match changes.get(&r.sentence.seq) {
+        Some((Fix::Text(text), of)) if *of == r.sentence.print() => Some(text.clone()),
+        Some(_) => r.corrected.clone(),
+        None => None,
+    };
     let left = |all: &[Sentence]| -> Vec<Sentence> { all.iter().filter(|s| !withdrawn(s)).cloned().collect() };
 
     let received = values.get(TRANSCRIPT).map(from_value);
@@ -356,7 +354,7 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
                     // may have that one again.
                     values.insert(former, Fix::Text(text.clone()).to_value(r.sentence.print()));
                 }
-                (r.id, rewrite(t, r, &s, r.corrected.as_deref())?)
+                (r.id, rewrite(t, r, &s, corrected(r).as_deref())?)
             }
             Place::Numbered(i) => (rows[i].id, rewrite(t, &rows[i], &s, None)?),
             Place::New => (add(t, id, &s)?, None),

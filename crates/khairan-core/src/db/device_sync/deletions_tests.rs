@@ -1,6 +1,7 @@
 //! What is deleted for good on one device, and what that does on the others.
 
 use super::testing::*;
+use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Source};
 use crate::device_sync::state::Kind;
 use std::time::Duration;
@@ -120,6 +121,49 @@ fn a_note_of_the_trash_stays_there_when_the_user_keeps_what_was_deleted_elsewher
         assert_eq!(titles(d).len(), 30);
         assert_eq!(column(d, "SELECT title FROM memos WHERE deleted_at IS NOT NULL"), ["Brouillon"]);
     }
+}
+
+/// What the user keeps is as old as it was: what a third device made of it meanwhile, that whoever deleted it had not seen,
+/// stays. Nor is it opened, or left in the trash where only that had been heard.
+#[test]
+fn what_the_user_keeps_does_not_undo_what_another_device_changed_meanwhile() {
+    let (a, b, here, _) = with_notes(30);
+    let [renamed, written, secret, thrown, ours] = [here[0], here[1], here[2], here[3], here[4]];
+    for on in [true, false] {
+        lock(&a, secret, on);
+        sync(&a, &b);
+    }
+    let c = Device::joining(3);
+    sync(&a, &c);
+    let of = |d: &Device, id: i64| d.same(&a, Kind::Note, id);
+    // The first computer writes in one, and throws one away: only the third one hears of that before they are deleted.
+    write(&a, ours, "Écrit avant la suppression");
+    ignore(a.trash_memo(thrown).unwrap());
+    sync(&a, &c);
+    let there = [renamed, written, secret, thrown, ours].map(|id| of(&c, id));
+    let kept = [renamed, written, secret, thrown, ours].map(|id| of(&b, id));
+    for &id in &here[..25] {
+        erase(&a, id);
+    }
+    ignore(c.update_memo(there[0], &MemoChange { title: Some("Corrigé"), ..Default::default() }).unwrap());
+    write(&c, there[1], "Écrit entre-temps");
+    lock(&c, there[2], true);
+
+    b.read(&a);
+    assert_eq!(b.sync_held().unwrap().map(|held| held.notes), Some(25));
+    b.sync_answer(false, "fr", &mut |_| {}).unwrap();
+    sync(&b, &c);
+    sync(&a, &b);
+    for (d, ids) in [(&b, kept), (&c, there)] {
+        assert_eq!(text_of(d, ids[0]).0, "Corrigé");
+        assert_eq!(text_of(d, ids[1]).1, "Écrit entre-temps");
+        assert!(is_secret(d, ids[2]));
+        assert_eq!(text_of(d, ids[4]).1, "Écrit avant la suppression");
+        assert_eq!((titles(d).len(), count(d, "memos WHERE deleted_at IS NOT NULL")), (30, 0));
+    }
+    // What was locked meanwhile is not even mentioned where it is gone.
+    assert_eq!(titles(&a).len(), 29);
+    assert!(unnoticed(&b).is_empty() && unnoticed(&c).is_empty());
 }
 
 #[test]

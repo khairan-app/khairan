@@ -190,6 +190,45 @@ fn what_only_follows_from_another_device_is_told_apart() {
     assert_eq!(mark(), ["the user, now"]);
 }
 
+/// Where something is once what it was in is deleted is told from where the user puts it.
+#[test]
+fn what_falls_out_of_something_deleted_is_told_from_what_is_moved() {
+    let db = synced(1);
+    let [p, q] = ["Cygne", "Brindille"].map(|name| db.insert_project(name).unwrap());
+    let ateliers = db.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+    let mars = db.create_memo_folder("Mars", Some(ateliers), None).unwrap();
+    let [budget, devis] = ["Budget", "Devis"].map(|title| note_in(&db, title, "", Some(p), None));
+    let planning = note_in(&db, "Planning", "", Some(p), Some(mars));
+    let point = meeting(&db, "Point", &["Bonjour."]);
+    ignore(db.attach_meeting(&point, Some(p)).unwrap());
+    let fallen = || column(&db, "SELECT kind || ' ' || id FROM sync_dirty WHERE fell_out <> 0 ORDER BY 1");
+    let put_in = |note, project| ignore(db.update_memo(note, &MemoChange { project_id: Some(project), ..Default::default() }).unwrap());
+    forget_dirty(&db);
+
+    put_in(budget, None);
+    put_in(budget, Some(p));
+    ignore(db.attach_meeting(&point, None).unwrap());
+    ignore(db.attach_meeting(&point, Some(p)).unwrap());
+    assert_eq!(fallen(), Vec::<String>::new());
+
+    // What is in the folder stays in it.
+    ignore(db.delete_project(p, false).unwrap());
+    let [folder, note, other] = [format!("folder {ateliers}"), format!("note {budget}"), format!("note {devis}")];
+    let meeting = format!("meeting {point}");
+    assert_eq!(fallen(), [folder.as_str(), &meeting, &note, &other]);
+
+    // The user puts some of it elsewhere, and only changes the rest.
+    put_in(budget, Some(q));
+    ignore(db.update_memo(devis, &MemoChange { title: Some("Devis signé"), ..Default::default() }).unwrap());
+    ignore(db.rename_memo_folder(ateliers, "Ateliers de mars").unwrap());
+    ignore(db.attach_meeting(&point, Some(q)).unwrap());
+    assert_eq!(fallen(), [folder.as_str(), &other]);
+
+    // With its sub-folder.
+    ignore(db.delete_memo_folder(ateliers).unwrap());
+    assert_eq!(fallen(), [other, format!("note {planning}")]);
+}
+
 #[test]
 fn a_deleted_object_is_cut_from_its_row_at_once() {
     let db = synced(1);

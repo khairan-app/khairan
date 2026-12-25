@@ -122,10 +122,15 @@ impl Stamp {
         Stamp { clock: self.clock & !FOLLOWS, ..self }
     }
 
+    /// Whether it is that of what is left of another value ([`Stamp::follow`]).
+    pub(crate) fn only_follows(self) -> bool {
+        self.clock & FOLLOWS != 0
+    }
+
     /// Whether two devices may give it to different values: those they had before they were linked, or what is left
     /// of one, which two versions of Khairan may not say the same way.
     pub(crate) fn is_shared(self) -> bool {
-        self.device == DeviceId::BEFORE || self.clock & FOLLOWS != 0
+        self.device == DeviceId::BEFORE || self.only_follows()
     }
 
     /// Whether it was given at `unix_ms` or later.
@@ -279,6 +284,16 @@ impl SeenValue {
 pub(crate) struct SeenValues(BTreeMap<String, SeenValue>);
 
 impl SeenValues {
+    /// Whether something was seen at `path`.
+    pub(crate) fn has(&self, path: &str) -> bool {
+        self.0.contains_key(path)
+    }
+
+    /// The greatest clock seen at `path`.
+    pub(crate) fn clock(&self, path: &str) -> u64 {
+        self.0.get(path).map_or(0, SeenValue::latest_clock)
+    }
+
     /// Whether the value given at `s` at `path` had been seen, or one that replaces it.
     pub(crate) fn covers(&self, path: &str, s: Stamp) -> bool {
         self.0.get(path).is_some_and(|seen| seen.covers(s))

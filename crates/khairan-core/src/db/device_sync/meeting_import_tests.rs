@@ -9,6 +9,7 @@ use crate::db::shares::{ImportedProject, ProjectInto};
 use crate::model::{CorrelationMode, ProjectSettings};
 use crate::share::{FORMAT, ImportOptions, KIND_PROJECT, Manifest, SharedMeeting, SharedProject};
 use serde_json::{Value, from_value, json};
+use std::collections::BTreeMap;
 
 /// The meeting and the project of the files.
 const SHARED: &str = "a3f1c2d4-0000-4000-8000-000000000001";
@@ -68,6 +69,14 @@ fn import_project(db: &Db, confidential: bool) -> i64 {
     db.import_shared_project(&imported).unwrap().0.project_id
 }
 
+/// What it shows, but for what a confidential meeting keeps to it: each has its own, as it read it from the file, with the
+/// second it did.
+fn in_the_open(d: &Device) -> BTreeMap<String, Value> {
+    let secret: Vec<String> = column(d, "SELECT id FROM meetings WHERE confidential=1").iter().map(|id| d.name(id)).collect();
+    let stays = |path: &str| secret.iter().any(|name| path.contains(name.as_str())) && !path.ends_with(" secret");
+    d.shown().into_iter().filter(|(path, _)| !stays(path)).collect()
+}
+
 /// What the first of two computers did of the file, then the second: what `read` finds, the same on both whichever hears
 /// of the other first.
 fn one_after_the_other<R: PartialEq + std::fmt::Debug>(one: Act<'_>, two: Act<'_>, read: impl Fn(&Db, &str) -> R) -> R {
@@ -84,7 +93,7 @@ fn one_after_the_other<R: PartialEq + std::fmt::Debug>(one: Act<'_>, two: Act<'_
         }
         sync(&a, &b);
         assert_eq!((count(&a, "meetings"), count(&b, "meetings")), (1, 1));
-        assert_eq!(a.shown(), b.shown());
+        assert_eq!(in_the_open(&a), in_the_open(&b));
         for d in [&a, &b] {
             assert_eq!(d.waiting(), Vec::<String>::new());
             found.push(read(d, &column(d, "SELECT id FROM meetings")[0]));
@@ -161,8 +170,8 @@ fn whoever_imports_a_file_last_says_where_it_goes_and_that_it_is_confidential() 
     let secret = |d: &Db, _: &str| ignore(import_as(d, FIRST, &ImportOptions { confidential: true, ..Default::default() }));
     let is_secret = |d: &Db, id: &str| d.get_meeting(id).unwrap().unwrap().confidential;
     assert!(one_after_the_other(&opened, &secret, is_secret));
-    // Opened there or not, what was imported here as confidential stays so.
-    assert!(one_after_the_other(&secret, &opened, is_secret));
+    // Nothing was typed in it here: the file says it all, and it was opened since.
+    assert!(!one_after_the_other(&secret, &opened, is_secret));
 }
 
 #[test]

@@ -480,7 +480,7 @@ Migrations after `001_init.sql` (the schema above):
 | `058_note_points.sql` | Points to raise (#1098): `notes.point_state TEXT` (`covered`, `not_covered` or `unverified`), `notes.point_by TEXT` (`summary` or `user`), `notes.point_at_s REAL` (the passage a summary found) and `notes.carried_to TEXT` (the planned meeting a point was carried over to; index `idx_notes_carried_to`; a meeting id a line names is never given again). A **point** is not stored as such: it is a line prepared before the meeting (`Note::is_before`), not private, not a mark, that is a task item with some text (`points::of`); a ticked box means covered. The lines right under it that are indented deeper, prepared before the meeting and neither private nor marks, are its **details**, and so are the later lines of a row stored on several; a nested check box is a point of its own. These columns travel nowhere: no export, `.khairan` file, merge, server or `khairan mcp` reads them. |
 | `059_device_sync.sql` | Sync between the user's own devices (#1180, D-023, [§10](#10-sync-between-the-users-devices)); every table is empty until the sync is turned on, which nothing in the interface does yet. `memo_folders.uid TEXT` (`NULL`: not named yet; unique index `memo_folders_uid`): the folder's name on every device, as `memos.uid`; `memo_folders.updated_at TEXT` (`NULL`: never): when the user last renamed or moved it; `memo_folders.private INTEGER NOT NULL DEFAULT 0` (partial index `memo_folders_private`): it left a confidential project, and is told to no device until the user puts there something that is not confidential; the migration sets it on the folders that left one before and hold nothing but confidential notes. `memo_sync_gone`: the row of `memo_sync_files` of a note another device deleted for good, by the note's id and `uid`, until its file is gone too or the note is back. `sync_state` (one row while the sync is on): the group, this device's id, the `epoch` and the last number of its numbering, the greatest clock given or seen, the format `level` of the version that last read the others, `mode` (`joining`: the group is read for the first time; `matching`: it was just read whole; `restored`: the database is an older copy), `held` (deletions wait for the user's answer), `writer` (what gives the values written here: the device, until its database turns out to be an older copy), `former` (the writer before it) and `since` (from when `writer` writes, in milliseconds), `told_at` (all that was written here before that instant, in milliseconds, was told to another device), `file` (the file the database was in when it was last opened; `copy` in a copy Khairan made). `sync_objects`: each exchanged object by `kind` and `uid`, its row here (`local_id`, kept once it is gone, `here`), whether its deletion is still to be announced (`gone`) or done (`dying`), whether a value waits for something (`pending`), its number `seq`, its `state` (JSON: the stamp and the SHA-256 of each value, never the value unless the tables hold another one). `sync_items`: the uids of the parts a link or a value names (attachment, project document, action, decision, extract), kept once the part is gone. `sync_dirty`: the rows written since they were last read, when each was last written (`at`), when it was made (`made`, `0`: before the sync was turned on) and whether it is still to be read for the first time (`before`), filled by `TEMP` triggers that only exist while the sync is on. `sync_waits`: what an object waits for (a project or a folder not here yet, the target of a link in a note, the content of an attachment). `sync_devices`: the devices of the group with their public keys. `sync_peers`: how far each one was read, how far it was told this one (`told`), and how the last exchange went. |
 | `060_device_sync_space.sql` | What the database remembers of the online space of that sync ([§10](#the-online-space)); empty until the user picks one. `sync_space_own`: the files this device has there, by their number (`written`), noted before each is there, with the start of the name of their numbering (`epoch`), `lost` (1: there, and unknown to this database: it is an older copy of the one that wrote it, and reads it) and `seen` (when it was last there, in seconds since 1970; `NULL`: it may never have been); forgotten a month after it went. `sync_space_read`: how far the files of each other device were read (`epoch`, `next`), and `after`, the number of the file the device that let this one in must have there before it is read. `sync_space_unnamed`: the contents of attachments nothing names any more, and since when. |
-| `061_device_sync_meetings.sql` | The [meetings](#meetings) in that sync. `sync_dirty.follows TEXT`: of a meeting, the stamp of the change made on another device that all that was written to it only follows from (the lock of its project, for one); `NULL`: the user of this device wrote to it. `sync_state.taken_back INTEGER NOT NULL DEFAULT 0`: how far the numbering of this device went when something was last taken out of an object that is still there (a sentence deleted, for one): what it wrote in the online space before says too much. The state of a meeting (`sync_objects.state`) also holds the sentences it exchanged (each number with 8 digits of a SHA-256) and what arrived while it was not finished here; `sync_items` also names the lines of its notepad and its documents. |
+| `061_device_sync_meetings.sql` | The [meetings](#meetings) in that sync. `sync_dirty.follows TEXT`: of a meeting, the stamp of the change made on another device that all that was written to it only follows from (the lock of its project, for one); `NULL`: the user of this device wrote to it. `sync_dirty.fell_out INTEGER NOT NULL DEFAULT 0`: of a folder, a note or a meeting, `1` when it is where it is because the folder or the project it was in was deleted, the user having moved it nowhere since. `sync_objects.own TEXT`: what this device read, for itself alone, of an object the others are not to hear of (it always was confidential, or in the trash), as `state`, which says nothing then; `NULL`: nothing. `sync_state.taken_back INTEGER NOT NULL DEFAULT 0`: how far the numbering of this device went when something was last taken out of an object that is still there (a sentence deleted, for one): what it wrote in the online space before says too much. The state of a meeting (`sync_objects.state`) also holds the sentences it exchanged (each number with 8 digits of a SHA-256) and what arrived while it was not finished here; `sync_items` also names the lines of its notepad and its documents. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -3947,7 +3947,7 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the sync is turned 
 - The content of a confidential note, meeting or project, and the folders of a confidential project. Of a
   confidential object the others know, only its lock, what [that ends](#stamps-and-merge), that it went to the
   trash and its deletion are told. One that was always confidential, or that is blank or in the trash and that
-  no other device knows, is not even mentioned.
+  no other device knows, is not even mentioned: this device reads it for itself alone.
 - What was typed under a lock, or before it and not told to any device yet, until the user unlocks it on
   that same device.
 - The folders that left a confidential project, deleted since or not (`memo_folders.private`), and a new
@@ -4011,6 +4011,9 @@ follows](#stamps-and-merge) from the one given just before it.
 - The writer is the device, until its database is put back to [an older copy](#an-older-copy-of-the-database).
 - What is written here is read a little later, and stamped with the instant it was written: what another
   device wrote meanwhile comes after it.
+- So is what nobody else is to hear of. Told one day (made public, taken out of the trash), it is as old as it is, not
+  as that day: of a meeting that two computers have, one a copy of the other, opening it on one undoes nothing of what
+  was done in it on the other, whichever is told first.
 - What was there when the sync was turned on is stamped with the writer `00000000` and the instant the value,
   else the object, was last changed; two such values with one stamp are ordered by their digests. What
   nothing dates (the place of a note, the position of a folder, whether a project is archived) has the clock 0
@@ -4033,7 +4036,8 @@ What the merge does with some of the values:
   note « … (conflit …) » next to the first, a document « Contexte remplacé le … » of the project or the meeting,
   another line next to the first; [two transcripts](#meetings) become one. Named after what it says, it is the same
   on every device, once, and one the user deleted is not made again. A text typed here under a lock is always kept
-  aside, even when the one that replaces it says it knew it.
+  aside, even when the one that replaces it says it knew it; one from before the link is not, when the other was
+  written from it: that device had it too.
 - **Deletion**: `d`, who deleted the object, and what they had seen of it:
   `{"by": {writer: clock}, "seen": {path: seen}}`, `seen` being the stamp of a value or, for a text,
   `{writer: clock}` as in `b`. It says when, never what. What one of `by` gave until then goes with the object, seen
@@ -4053,30 +4057,45 @@ What the merge does with some of the values:
   - The sound a computer kept of a meeting goes with the meeting, wherever it was deleted.
 - **Trash**: `trashed` is the instant the note or the meeting went there, and `o` what its author had seen of what
   the user would miss, as `seen` above: the title and the text of a note; what was said in a meeting, with its
-  corrections, its summary, its context, its lines, its actions and its decisions, and that it was imported. One of
-  these given elsewhere, unknown to the author, takes it out of the trash. A note thrown away on one device and deleted
+  corrections, its summary, its context, its lines, its actions and its decisions, and that it was imported. With them,
+  the place of what went there with its folder or its project: only that sent it there. One of these given elsewhere,
+  unknown to the author, takes it out of the trash. A note thrown away on one device and deleted
   for good on another stays deleted. One that came back from its deletion and is thrown away again gives its `created`
   again: it has its 30 days in the trash. What holds something typed here under a lock stays out of the trash here.
 - **Many deletions at once** wait for the user's answer: more than 20 notes and more than a fifth of them, as many
   meetings, or any note, meeting, folder or project while the group is read for the first time or after an older copy
   was put back. What is already in the trash does not count. Meanwhile, the others hear from this device that they
-  were deleted, and nothing else of them. Refused, what was deleted is given to the others again.
+  were deleted, and nothing else of them. Refused, what was deleted is given to the others again: one value, stamped
+  just after what the author of the deletion had seen of it, brings all of it back (its lock when it is confidential
+  here, else when it was made or held), and what is not in the trash here says so. The rest is as old as it was: what
+  another device changed meanwhile stays, a lock above all.
 - **Lock**: a confidential object announces `secret`, `trashed` and its deletion only, and the end (`null`) of
   what the lock deletes: a project's `status`; a meeting's `chapters`, `extracts/`, `actions/<uid>/check` and
   `decisions/<uid>/replaced`. A lock received is applied before the rest. An unlock received does not unlock a copy
-  that holds something typed here under the lock, or before it and not told yet: only the user of this device makes
-  that public.
+  that holds something typed here under the lock, or before it and not told yet, that the other device does not say
+  too: only the user of this device makes that public.
+  - `decisions/<uid>/replaced` quotes another meeting: whoever knows that one to be confidential, or gone, ends it for
+    all, whoever said so and whichever meeting it is in; once all was read, when that one is not here. The user still
+    sees it on a device that has both, which says it again once that meeting is public.
 - **What only follows** from a change made on another device is no change of this one's user. A lock, a deletion
   or a note withdrawn there also ends things here that it does not name: what its author had not seen of the meeting's
   `chapters` and passages, the `status` of its project, the checks of that project's actions, what the summaries quote
   of the note. The end has the stamp of that change, or of the value when it is the later, and what is left of a value
   that of the value: with the last bit set. So it undoes nothing given since, anywhere, and brings nothing deleted
   back.
+- **What nobody typed** is no later than what it replaces. An action or a decision that a new summary words otherwise
+  or leaves out, a due date that a later meeting moves (one the user had set, too), and the title an app gives its
+  call, are stamped just after the one they replace, as long as what the user typed of it stays as it was: a
+  correction made on another device stays, even one made before that summary was written. So is what this device
+  changes in putting two changes together, but a text, which is of the moment it does.
+  What only the new summary says, that summary, and what the user does (a correction, one taken back, an action
+  removed or put back) have the instant they were written.
 - **Places and names that cannot be**: a folder moved into itself through others (the one with the greatest
-  `uid` goes to the root), one that would be deeper than 24 levels, and what was in something deleted get
-  another place, for every device, stamped just after the one it replaces: whatever a user did since comes
-  later. Of two folders of one name at one place, the one with the greater `uid` is shown with a number, on
-  every device, until the other leaves it.
+  `uid` goes to the root), one that would be deeper than 24 levels, and what was in something deleted (a
+  meeting, in its project) get another place, for every device, stamped just after the one it replaces, by
+  whoever deleted that too: whatever a user did since, or had done without the other knowing, comes later. Of
+  two folders of one name at one place, the one with the greater `uid` is shown with a number, on every
+  device, until the other leaves it.
 - What cannot be written here (that number, a project not here yet) is kept with the object, and is no
   change of this device: nothing goes back and forth.
 
@@ -4112,17 +4131,24 @@ announced. A summary received is one more version, and the one it replaces stays
 
 - **Asides.** Each device remembers the sentences that were exchanged, and says `gone` or `cut` of these alone: of
   the others, it says nothing. One hidden here stays hidden, whatever the others say of it.
-- **Two transcripts** neither of which knew the other (a meeting listened to again on one device, a sentence deleted on
-  another) become one: the sentences of both, but those that were taken out. The same moment of the recording is the same
-  sentence, whatever each understood; one whose number another has goes after all the others.
+- **Two transcripts** neither of which knew the other (a meeting listened to again on one device, a sentence deleted
+  on another) become one: the sentences of both, but those that were taken out. The same moment of the recording is
+  the same sentence, whatever each understood; one whose number another has goes after all the others.
 - **A number is not a sentence**: until two transcripts are one, the same number may be another sentence's on another
-  device. Whatever says something of a sentence names it by its number and by `of`, 8 digits of the SHA-256 of what was
-  transcribed. What is changed in it is changed in no other; what quotes it (`chapters`, `extracts/`, `…/from`) shows no
-  other, and waits for it while it is not here. A sentence that was corrected stays, whoever deleted it without knowing.
-- An action or a decision is named after what the summary wrote, a line after when it was typed, a passage after when it
-  was kept: two copies of a meeting name them the same. One the user typed or corrected stays when a summary written
-  elsewhere, without knowing, leaves it out. Of an action removed on one device and changed on another, neither knowing,
-  the later of the two decides.
+  device. Whatever says something of a sentence names it by its number and by `of`: the first 8 digits of the SHA-256
+  of `{ts}\n{start}\n{channel}`, or of what was transcribed when nothing says where it is in the recording. So it is
+  the same sentence whatever each device understood, and another one at the same number is not. What is changed in it
+  is changed in no other; what quotes it (`chapters`, `extracts/`, `…/from`) shows no other, and waits for it while it
+  is not here. Of two corrections of one sentence, the later stays. A sentence that was corrected stays, whoever
+  deleted it without knowing.
+- An action or a decision is named after what the summary wrote, a line after when it was typed, a passage after when
+  it was kept: two copies of a meeting name them the same. One the user typed or corrected stays when a summary
+  written elsewhere, without knowing, leaves it out. Of an action removed on one device and changed on another,
+  neither knowing, the later of the two decides. An action is one value: of two changes of it, neither knowing the
+  other, the later stays.
+- What is said of an action or a decision (`…/status`, `…/from`, `…/check`, `…/replaced`) says nothing without it.
+  Where a summary left it out, that is not told as over, only put aside: it is taken again, whatever its stamp, with
+  the action or the decision another device gives back.
 - **The retention** of a computer deletes a transcript there only, with what quotes it (`fixes/`, `chapters`,
   `extracts/`, `…/from`): that computer no longer tells any of it nor takes it back, and the others keep it.
 
@@ -4132,11 +4158,11 @@ Until the group was read whole (`mode` `joining`, then `matching`), this device 
 and what the group has already. Then nothing of either side goes without a word.
 
 - **Under one name on both** (a copied database, a group left then joined again): one object, with what either
-  holds. Of two values the last written stays, the group's when nothing says when, or when both were at one
-  instant. Of two texts, the one that does not stay goes to the note's history, to a document of the project or
-  the meeting, or to a line of its own in the notepad; one this history has already does not come back. A note or a
-  meeting is in the trash when it was there on both, or when the user agrees; the group says whether a project is
-  archived.
+  holds. Of two values the last written stays, before the link or since, the group's when nothing says when, or
+  when both were at one instant. Of two texts, the one that does not stay goes to the note's history, to a
+  document of the project or the meeting, or to a line of its own in the notepad; one this history has already
+  does not come back. A note or a meeting is in the trash when it was there on both, or when the user agrees;
+  the group says whether a project is archived.
 - **Called the same**: a project that is neither confidential nor archived, when only one here has that name,
   or a folder at the same place, becomes the group's, once all was read. The group's values stay; a context
   that differs becomes a document. What named it here (what is in it, the notes that cite it) is told again
@@ -4266,7 +4292,9 @@ Khairan works in the `Khairan` sub-folder of the folder the user picked, or in t
   more than a day old and says something that was deleted, locked or taken back since: it is in no file any more
   about a day later, as soon as Khairan is open.
   - Taken back: a sentence deleted, hidden or gone with the retention; a line, a context, a summary, a document, an
-    attachment or a passage deleted; what a summary said of a note since withdrawn.
+    attachment or a passage deleted; what a summary said of a note since withdrawn; what was drawn from something
+    withdrawn on another device, or quoted it (a project's `status`, a `summary`, `…/check`, `…/replaced`), once its
+    end, which [only follows](#stamps-and-merge) from it, is read here.
   - What was only said otherwise since (a text rewritten, a sentence corrected, a summary another one replaced) stays
     in these files until they are written again.
 - **Its own files.** Each is noted in the database before it is there. One that is there and not in the
@@ -4332,11 +4360,18 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
   other device had heard of may come later without a question, and a thing whose place no device has any more
   is at the root or where it was.
 - The history of a note goes with the note, on every device.
+- A folder put elsewhere on one device, while another one deletes the folder it was in, comes back without the notes it
+  had: they are in the trash, where nobody moved them from.
 - Of two summaries neither of which knew the other, the later one stays; the other is among the earlier versions of the
   device that wrote it, and only there. Two versions of one action or decision that only agents wrote before the link
   have one instant: which one stays is the same everywhere, but not always the newer.
 - What a summary or a check says of a note withdrawn here is shown when it arrives from a device that has not heard of
   that yet, until that device says it without the note.
+- A decision is shown as standing again when the meeting that replaced it was made confidential on another device, then
+  public, before the one that said so heard of the first.
+- Several devices that go on with one recording at once, none knowing of the others, give their sentences new numbers
+  when they meet: a correction made meanwhile may be shown on another sentence, or an earlier one of the same sentence
+  stay.
 - A page that was sent and never received counts as told: what was typed just before it in a note then locked
   is public again once another device unlocks that note.
 - A whole disk put back to an earlier state keeps the identity of its files: the older copy is recognized only

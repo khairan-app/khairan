@@ -56,7 +56,6 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("db/device_sync/sentences.rs", "about_to_purge", "the retentions apply in the trash"),
     ("db/device_sync/sentences.rs", "read", "the user's devices exchange the trash"),
     ("db/device_sync/sentences.rs", "rows", "the same"),
-    ("db/device_sync/sentences.rs", "seen", "the same"),
     ("db/device_sync/snapshot.rs", "is_live", "whether it is in the trash is what it says"),
     ("db/device_sync/snapshot.rs", "is_locked", "confidentiality: the trash never makes a meeting public"),
     ("db/device_sync/tracking.rs", "catch_up", "the user's devices exchange the trash"),
