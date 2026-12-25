@@ -8,12 +8,15 @@ import { go, main, nav, openMeeting, passOnboarding } from '../reel/helpers';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../docs/screenshots');
 
+/** « Khairan X is available » in the sidebar says nothing of the screen shown. */
+const NO_UPDATE = '.side .upd { display: none }';
+
 /** Une seule capture, dans un seul thème, sans déplacer la souris (aperçu au survol). */
 async function shotOne(page: Page, name: string, scheme: 'light' | 'dark') {
   await expect(page.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
   await page.emulateMedia({ colorScheme: scheme });
   await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(OUT, `${name}-${scheme === 'light' ? 'clair' : 'sombre'}.png`), animations: 'disabled' });
+  await page.screenshot({ path: path.join(OUT, `${name}-${scheme === 'light' ? 'clair' : 'sombre'}.png`), animations: 'disabled', style: NO_UPDATE });
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
@@ -23,7 +26,7 @@ async function shot(page: Page, name: string) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.waitForTimeout(250);
     await page.mouse.move(0, 899);
-    await page.screenshot({ path: path.join(OUT, `${name}-${suffix}.png`), animations: 'disabled' });
+    await page.screenshot({ path: path.join(OUT, `${name}-${suffix}.png`), animations: 'disabled', style: NO_UPDATE });
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }
@@ -36,7 +39,7 @@ async function scrollToSummary(detail: Locator) {
   });
 }
 
-test('captures', async ({ page, browser }) => {
+test('captures', async ({ page, browser, timezoneId }) => {
   // On remplace les captures produites ici (les images « avant-apres-* », faites à la main, sont conservées).
   fs.mkdirSync(OUT, { recursive: true });
   for (const f of fs.readdirSync(OUT)) if (/-(clair|sombre)\.png$/.test(f) && !f.startsWith('avant-apres-')) fs.rmSync(path.join(OUT, f));
@@ -48,7 +51,7 @@ test('captures', async ({ page, browser }) => {
   await passOnboarding(page);
 
   // Panneau de la barre de menu : appel Teams détecté, rien n'écoute.
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 520 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 520 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId });
   const tray = await ctx.newPage();
   await go(tray, '/tray');
   await expect(tray.getByText('Appel Teams détecté :')).toBeVisible();
@@ -214,7 +217,7 @@ test('captures', async ({ page, browser }) => {
   await shot(page, 'reglages-agent');
 
   // Panneau de la barre de menu avec un appel Slack détecté (faux backend : même interface, sans `?backend=http`).
-  const ctx2 = await browser.newContext({ viewport: { width: 360, height: 520 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+  const ctx2 = await browser.newContext({ viewport: { width: 360, height: 520 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId });
   const tray2 = await ctx2.newPage();
   await tray2.goto('/#/tray');
   await expect(tray2.getByText('Appel Teams détecté :')).toBeVisible();
@@ -226,7 +229,7 @@ test('captures', async ({ page, browser }) => {
 
   // Project page, Actions tab, after the agent checked them (fake backend: the made-up CYGNE
   // project with its checks and evidence; used on the website).
-  const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+  const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId });
   const proj = await ctx3.newPage();
   await proj.goto('/#/projects/1?tab=actions');
   const detail3 = proj.getByRole('region', { name: 'Détail du projet' });
@@ -249,7 +252,7 @@ test('captures', async ({ page, browser }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.waitForTimeout(300);
     await page.mouse.move(0, 899);
-    await page.screenshot({ path: path.join(OUT, 'en', `${name}-light.png`), animations: 'disabled' });
+    await page.screenshot({ path: path.join(OUT, 'en', `${name}-light.png`), animations: 'disabled', style: NO_UPDATE });
   };
   await go(page, '/today');
   await page.reload();
