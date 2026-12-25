@@ -203,6 +203,39 @@ fn the_same_folder_picked_again_is_used_at_once() {
     assert!(is_due());
 }
 
+/// What could not be saved is left alone for a while, but not once the user asks for it, even while the space is being read.
+#[test]
+fn what_is_asked_for_while_a_pass_is_under_way_is_done_after_it() {
+    for is_under_way in [false, true] {
+        let (drive, a, b) = (Drive::new(), Computer::still(), Computer::new());
+        b.shares(&drive);
+        a.core.device_sync_join(&b.code_of_the_space(), Some(drive.path().to_str().unwrap())).unwrap();
+        a.passes();
+        let (inner, sync) = (&a.core.inner, &a.core.inner.device_sync);
+        let refuses = "CREATE TRIGGER refused BEFORE INSERT ON memos BEGIN SELECT RAISE(ABORT, 'refused'); END";
+        inner.db.with(|c| c.execute_batch(refuses)).unwrap();
+        b.writes("Hublot");
+        until("it could not be saved", || {
+            a.passes();
+            a.space().state == DeviceSyncSpaceState::Error
+        });
+        // The pass goes no further while the database is in use.
+        let asks = |c: &rusqlite::Connection| {
+            if is_under_way {
+                a.online(|online| online.passes.at_once(Instant::now()));
+                sync.go_online(inner);
+                assert!(a.online(|online| online.passes.under_way().is_some()));
+            }
+            sync.now().at_once();
+            c.execute_batch("DROP TRIGGER refused")
+        };
+        inner.db.with(asks).unwrap();
+        until("no pass is under way", || a.online(|online| online.passes.under_way().is_none()));
+        a.passes();
+        assert_eq!((a.titles(), a.space().state), (vec!["Hublot".to_string()], DeviceSyncSpaceState::Active), "{is_under_way}");
+    }
+}
+
 /// What two devices wrote, read in one pass: the interface hears of the second though it follows at once.
 #[test]
 fn all_that_a_pass_brings_is_told_to_the_interface() {
