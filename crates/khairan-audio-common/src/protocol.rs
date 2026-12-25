@@ -12,7 +12,7 @@
 use crate::hotkeys::HotkeyBinding;
 use khairan_protocol::{
     AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, PERMISSION_KINDS, PermissionValue,
-    RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, WAKE_TEST_SECONDS, round,
+    RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, Voiceprint, WAKE_TEST_SECONDS, round,
 };
 use serde_json::{Map, Value, json};
 
@@ -214,6 +214,7 @@ pub enum Outgoing {
     Diarization {
         meeting_id: String,
         turns: Vec<Turn>,
+        voiceprints: Vec<Voiceprint>,
     },
     Calendar {
         events: Vec<CalendarEvent>,
@@ -240,12 +241,28 @@ pub enum Outgoing {
         request_id: String,
         duration: f64,
         turns: Vec<Turn>,
+        voiceprints: Vec<Voiceprint>,
     },
     Error {
         code: ErrorCode,
         message: String,
         recoverable: bool,
     },
+}
+
+/// `message` with its `voiceprints`, left out when there are none. The numbers are rounded to 6
+/// decimals, which keeps the line short and the unit length.
+fn with_voiceprints(mut message: Value, voiceprints: &[Voiceprint]) -> Value {
+    if !voiceprints.is_empty() {
+        message["voiceprints"] = voiceprints
+            .iter()
+            .map(|v| {
+                let vector: Vec<f64> = v.vector.iter().map(|&x| round(f64::from(x), 6)).collect();
+                json!({"speaker": v.speaker, "model": v.model, "seconds": round(v.seconds, 2), "vector": vector})
+            })
+            .collect();
+    }
+    message
 }
 
 impl Outgoing {
@@ -280,7 +297,9 @@ impl Outgoing {
             Outgoing::WakeTest { text } => json!({"type": "wake_test", "text": text}),
             Outgoing::Dictation { id, state } => json!({"type": "dictation", "id": id, "state": state}),
             Outgoing::DictationDone { id, text } => json!({"type": "dictation_done", "id": id, "text": text}),
-            Outgoing::Diarization { meeting_id, turns } => json!({"type": "diarization", "meeting_id": meeting_id, "turns": turns}),
+            Outgoing::Diarization { meeting_id, turns, voiceprints } => {
+                with_voiceprints(json!({"type": "diarization", "meeting_id": meeting_id, "turns": turns}), voiceprints)
+            }
             Outgoing::Calendar { events } => json!({"type": "calendar", "events": events}),
             Outgoing::Retranscription { meeting_id, items } => {
                 json!({"type": "retranscription", "meeting_id": meeting_id, "items": items})
@@ -295,9 +314,10 @@ impl Outgoing {
             Outgoing::FileSegment { request_id, t0, t1, text } => {
                 json!({"type": "file_segment", "request_id": request_id, "t0": round(*t0, 2), "t1": round(*t1, 2), "text": text})
             }
-            Outgoing::FileDone { request_id, duration, turns } => {
-                json!({"type": "file_done", "request_id": request_id, "duration": round(*duration, 2), "turns": turns})
-            }
+            Outgoing::FileDone { request_id, duration, turns, voiceprints } => with_voiceprints(
+                json!({"type": "file_done", "request_id": request_id, "duration": round(*duration, 2), "turns": turns}),
+                voiceprints,
+            ),
             Outgoing::Error { code, message, recoverable } => {
                 json!({"type": "error", "code": code, "message": message, "recoverable": recoverable})
             }
@@ -381,6 +401,7 @@ pub enum Command {
         meeting_id: String,
         audio_dir: String,
         file: String,
+        voiceprints: bool,
     },
     Retranscribe {
         meeting_id: String,
@@ -412,6 +433,8 @@ pub struct FileRequest {
     pub language: String,
     pub vocabulary: Vec<String>,
     pub diarize: bool,
+    /// With `diarize`, also send the speakers' voiceprints.
+    pub voiceprints: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -643,7 +666,8 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             if !AUDIO_FILES.contains(&file.as_str()) {
                 return Err(f.bad("file"));
             }
-            Ok(Command::Diarize { meeting_id, audio_dir, file })
+            let voiceprints = f.boolean("voiceprints")?.unwrap_or(false);
+            Ok(Command::Diarize { meeting_id, audio_dir, file, voiceprints })
         }
         "retranscribe" => {
             let meeting_id = f.string("meeting_id")?.filter(|s| !s.is_empty()).ok_or_else(|| f.bad("meeting_id"))?;
@@ -668,7 +692,8 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
                 f.string("language")?.map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).ok_or_else(|| f.bad("language"))?;
             let vocabulary = unique_trimmed(&f.strings("vocabulary")?.unwrap_or_default());
             let diarize = f.boolean("diarize")?.unwrap_or(false);
-            Ok(Command::TranscribeFile(FileRequest { request_id, file, audio_dir, language, vocabulary, diarize }))
+            let voiceprints = f.boolean("voiceprints")?.unwrap_or(false);
+            Ok(Command::TranscribeFile(FileRequest { request_id, file, audio_dir, language, vocabulary, diarize, voiceprints }))
         }
         "cancel_file" => {
             let request_id = f.string("request_id")?.filter(|s| !s.trim().is_empty()).ok_or_else(|| f.bad("request_id"))?;
@@ -885,5 +910,16 @@ mod tests {
         let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
         let linux: Vec<String> = WatchedApp::linux_catalog().iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids, linux, "the same app ids on every system");
+    }
+
+    /// Without voiceprints the message is the one sent before they existed; with them, the numbers
+    /// are written short.
+    #[test]
+    fn voiceprints_are_left_out_when_there_are_none() {
+        let line = Outgoing::Diarization { meeting_id: "m".into(), turns: vec![], voiceprints: vec![] }.to_line();
+        assert_eq!(line, "{\"meeting_id\":\"m\",\"turns\":[],\"type\":\"diarization\"}\n");
+        let voiceprints = vec![Voiceprint { speaker: "S1".into(), model: "a".into(), seconds: 1.234, vector: vec![0.6, 0.8] }];
+        let line = Outgoing::FileDone { request_id: "r".into(), duration: 2.0, turns: vec![], voiceprints }.to_line();
+        assert!(line.contains(r#""seconds":1.23"#) && line.contains(r#""vector":[0.6,0.8]"#), "{}", line.len());
     }
 }

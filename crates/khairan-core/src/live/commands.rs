@@ -122,7 +122,12 @@ impl Session {
                         return;
                     }
                 };
-                if self.send(SidecarCommand::Diarize { meeting_id: meeting_id.clone(), audio_dir: dir.display().to_string(), file }) {
+                if self.send(SidecarCommand::Diarize {
+                    meeting_id: meeting_id.clone(),
+                    audio_dir: dir.display().to_string(),
+                    file,
+                    voiceprints: false,
+                }) {
                     self.diarize_waiters.insert(meeting_id, reply);
                 } else {
                     let _ = reply.send(Err(anyhow!("sidecar absent")));

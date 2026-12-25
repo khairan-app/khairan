@@ -25,6 +25,8 @@ struct FileTranscriptionRequest: Equatable {
     var language: String
     var vocabulary: [String] = []
     var diarize: Bool = false
+    /// With `diarize`, also send the speakers' voiceprints.
+    var voiceprints: Bool = false
 
     /// Name of the decoded audio in `audioDir` (`DECODED_FILE` in khairan-protocol).
     static let decodedFile = "decoded.wav"

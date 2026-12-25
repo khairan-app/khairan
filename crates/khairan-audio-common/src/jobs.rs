@@ -147,7 +147,7 @@ fn wait_pending(pending: Option<Arc<StopSignal>>) {
 }
 
 /// `diarize`: speaker turns of a meeting's `them.wav`, once the capture that writes it stopped.
-pub fn diarize(pending: Option<Arc<StopSignal>>, meeting_id: String, dir: PathBuf, file: String) {
+pub fn diarize(pending: Option<Arc<StopSignal>>, meeting_id: String, dir: PathBuf, file: String, voiceprints: bool) {
     // Le fichier n'est complet qu'une fois la capture arrêtée.
     wait_pending(pending);
     let path = dir.join(&file);
@@ -173,7 +173,7 @@ pub fn diarize(pending: Option<Arc<StopSignal>>, meeting_id: String, dir: PathBu
     // Personne n'a parlé côté appel (fichier vide ou silencieux) : rien à attribuer.
     if samples.len() < 16_000 || crate::levels::dbfs(&samples) < -70.0 {
         log::info(&format!("diarisation : aucune voix dans {file}"));
-        log::send(&Outgoing::Diarization { meeting_id, turns: vec![] });
+        log::send(&Outgoing::Diarization { meeting_id, turns: vec![], voiceprints: vec![] });
         return;
     }
     let started = Instant::now();
@@ -187,7 +187,8 @@ pub fn diarize(pending: Option<Arc<StopSignal>>, meeting_id: String, dir: PathBu
                 speakers.len(),
                 started.elapsed().as_secs_f64()
             ));
-            log::send(&Outgoing::Diarization { meeting_id, turns });
+            let voiceprints = crate::voiceprint::when_asked(voiceprints, || models::voiceprints(&samples, &turns, &|| false));
+            log::send(&Outgoing::Diarization { meeting_id, turns, voiceprints });
         }
         Err(e) => {
             let msg = format!("{e:#}");

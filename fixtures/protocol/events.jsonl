@@ -19,6 +19,7 @@
 {"type":"dictation_done","id":"d-1","text":"Relire le devis Hublot demain matin."}
 {"type":"dictation_done","id":"d-2","text":""}
 {"type":"diarization","meeting_id":"2026-11-26-daily","turns":[{"t0":0,"t1":12.5,"speaker":"S1"},{"t0":12.5,"t1":30.25,"speaker":"S2"}]}
+{"type":"diarization","meeting_id":"2026-11-28-point","turns":[{"t0":0,"t1":41.25,"speaker":"S1"},{"t0":42,"t1":50.5,"speaker":"S2"}],"voiceprints":[{"speaker":"S1","model":"exemple-voix-1","seconds":41.2,"vector":[0.6,0.8]},{"speaker":"S2","model":"exemple-voix-1","seconds":8.5,"vector":[1,0]}]}
 {"type":"calendar","events":[{"id":"evt-1","title":"Point d'équipe","start":"2026-11-27T09:30:00+01:00","end":"2026-11-27T10:00:00+01:00","all_day":false,"location":"Salle Hublot","url":"https://visio.exemple.org/point","notes":"Ordre du jour : livraison du module de cartes.","calendar":"Travail","attendees":[{"name":"Alex Martin","email":"alex.martin@exemple.org","status":"accepted","organizer":true,"me":false},{"email":"moi@exemple.org","status":"pending","organizer":false,"me":true}],"series":"serie-point-hebdo"},{"id":"evt-2","title":"Congé","start":"2026-11-30T00:00:00+01:00","end":"2026-12-01T00:00:00+01:00","all_day":true,"attendees":[]}]}
 {"type":"retranscription","meeting_id":"2026-11-26-daily","items":[{"id":12,"text":"On livre le module vendredi."},{"id":13,"text":""}]}
 {"type":"file_progress","request_id":"import-7f3a","stage":"decode","done":0,"total":612.5}
@@ -27,6 +28,7 @@
 {"type":"file_segment","request_id":"import-7f3a","t0":1.25,"t1":4.5,"text":"On commence par le point sur Hublot."}
 {"type":"file_done","request_id":"import-7f3a","duration":612.5,"turns":[{"t0":1,"t1":4.75,"speaker":"S1"},{"t0":5,"t1":9.5,"speaker":"S2"}]}
 {"type":"file_done","request_id":"import-8b21","duration":31,"turns":[]}
+{"type":"file_done","request_id":"import-c04d","duration":62,"turns":[{"t0":1,"t1":60.5,"speaker":"S1"}],"voiceprints":[{"speaker":"S1","model":"exemple-voix-1","seconds":59.5,"vector":[0.8,0.6]}]}
 {"type":"error","code":"mic_denied","message":"Accès au micro refusé.","recoverable":false}
 {"type":"error","code":"system_audio_denied","message":"Accès à l'audio du système refusé.","recoverable":false}
 {"type":"error","code":"tap_failed","message":"Capture de l'app impossible.","recoverable":true}

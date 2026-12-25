@@ -120,9 +120,9 @@ pub fn run(request: crate::protocol::FileRequest, cancel: Cancel, models: &crate
         log::warn(&format!("decoded audio not deleted ({e}): {}", decoded.display()));
     }
     match result {
-        Ok((duration, turns)) => {
+        Ok((duration, turns, voiceprints)) => {
             log::info(&format!("file transcribed: {duration:.0} s of audio in {:.1} s", started.elapsed().as_secs_f64()));
-            log::send(&Outgoing::FileDone { request_id: id, duration, turns });
+            log::send(&Outgoing::FileDone { request_id: id, duration, turns, voiceprints });
         }
         Err(e) => {
             log::warn(&format!("transcribe_file: {}", e.message()));
@@ -137,7 +137,7 @@ fn run_steps(
     cancel: &Cancel,
     models: &crate::models::SpeechModels,
     decoded: &std::path::Path,
-) -> Result<(f64, Vec<khairan_protocol::Turn>), FileError> {
+) -> Result<(f64, Vec<khairan_protocol::Turn>, Vec<khairan_protocol::Voiceprint>), FileError> {
     use crate::log;
     use crate::models;
     use crate::protocol::Outgoing;
@@ -208,26 +208,31 @@ fn run_steps(
     send_progress("transcribe", duration, duration);
     if sentences == 0 {
         // No speech: nothing to diarize, and the core creates no meeting.
-        return Ok((duration, vec![]));
+        return Ok((duration, vec![], vec![]));
     }
 
     // 3. Speakers.
     if !request.diarize {
-        return Ok((duration, vec![]));
+        return Ok((duration, vec![], vec![]));
     }
     cancel.check()?;
     send_progress("diarize", 0.0, duration);
-    let turns = match crate::wav::load_mono_16k(decoded).and_then(|s| models::diarize(&s)) {
-        Ok(raw) => crate::post::turns(&raw, 0.3),
+    let (turns, voiceprints) = match crate::wav::load_mono_16k(decoded).and_then(|s| Ok((models::diarize(&s)?, s))) {
+        Ok((raw, samples)) => {
+            let turns = crate::post::turns(&raw, 0.3);
+            let voiceprints =
+                crate::voiceprint::when_asked(request.voiceprints, || models::voiceprints(&samples, &turns, &|| cancel.check().is_err()));
+            (turns, voiceprints)
+        }
         Err(e) => {
             // The sentences stay usable without speakers.
             log::warn(&format!("file diarization failed: {e:#}"));
-            vec![]
+            (vec![], vec![])
         }
     };
     cancel.check()?;
     send_progress("diarize", duration, duration);
-    Ok((duration, turns))
+    Ok((duration, turns, voiceprints))
 }
 
 #[cfg(test)]

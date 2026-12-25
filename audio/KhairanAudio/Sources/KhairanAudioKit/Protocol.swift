@@ -169,6 +169,40 @@ struct DiarizationTurn: Equatable, Encodable {
     var speaker: String
 }
 
+/// Voice of one speaker of a diarization, sent only when the command asked for it (`voiceprints`).
+///
+/// Personal data: never logged. Its descriptions and mirror leave the vector out, so that printing
+/// a message cannot show it.
+struct Voiceprint: Equatable, Encodable {
+    /// Label of the speaker in the turns of the same message.
+    var speaker: String
+    /// Model that made the vector: only vectors of the same model can be compared.
+    var model: String
+    /// Seconds of speech the vector comes from.
+    var seconds: Double
+    /// Unit length, so that two vectors are compared with a plain product.
+    var vector: [Float]
+
+    private enum CodingKeys: String, CodingKey {
+        case speaker, model, seconds, vector
+    }
+
+    /// The numbers are rounded to 6 decimals, which keeps the line short and the unit length.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(speaker, forKey: .speaker)
+        try c.encode(model, forKey: .model)
+        try c.encode(JSONNumber.round(seconds, decimals: 2), forKey: .seconds)
+        try c.encode(vector.map { JSONNumber.round(Double($0), decimals: 6) }, forKey: .vector)
+    }
+}
+
+extension Voiceprint: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "Voiceprint(\(speaker), \(vector.count) numbers)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: ["speaker": speaker]) }
+}
+
 // MARK: - Sidecar → cœur
 
 enum OutgoingMessage: Equatable {
@@ -188,7 +222,7 @@ enum OutgoingMessage: Equatable {
     case wakeTest(text: String)
     case dictation(id: String, state: DictationPhase)
     case dictationDone(id: String, text: String)
-    case diarization(meetingId: String, turns: [DiarizationTurn])
+    case diarization(meetingId: String, turns: [DiarizationTurn], voiceprints: [Voiceprint] = [])
     /// Événements du calendrier (réponse à `calendar_events`).
     case calendar(events: [CalendarEvent])
     /// Phrases retranscrites en fin de réunion (celles qui ne figurent pas gardent le direct).
@@ -199,7 +233,7 @@ enum OutgoingMessage: Equatable {
     /// A sentence of a `transcribe_file`, in seconds from the start of the file.
     case fileSegment(requestId: String, t0: Double, t1: Double, text: String)
     /// End of a `transcribe_file`: the file's length and its speaker turns.
-    case fileDone(requestId: String, duration: Double, turns: [DiarizationTurn])
+    case fileDone(requestId: String, duration: Double, turns: [DiarizationTurn], voiceprints: [Voiceprint] = [])
     case error(code: ErrorCode, message: String, recoverable: Bool)
 }
 
@@ -222,7 +256,7 @@ extension OutgoingMessage: Encodable {
         case meetingId = "meeting_id"
         case requestId = "request_id"
         case stage, done, total, duration
-        case turns, items
+        case turns, items, voiceprints
         case code, message, recoverable
     }
 
@@ -300,10 +334,11 @@ extension OutgoingMessage: Encodable {
             try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
 
-        case let .diarization(meetingId, turns):
+        case let .diarization(meetingId, turns, voiceprints):
             try c.encode("diarization", forKey: .type)
             try c.encode(meetingId, forKey: .meetingId)
             try c.encode(turns, forKey: .turns)
+            if !voiceprints.isEmpty { try c.encode(voiceprints, forKey: .voiceprints) }
 
         case let .calendar(events):
             try c.encode("calendar", forKey: .type)
@@ -328,11 +363,12 @@ extension OutgoingMessage: Encodable {
             try c.encode(JSONNumber.round(t1, decimals: 2), forKey: .t1)
             try c.encode(text, forKey: .text)
 
-        case let .fileDone(requestId, duration, turns):
+        case let .fileDone(requestId, duration, turns, voiceprints):
             try c.encode("file_done", forKey: .type)
             try c.encode(requestId, forKey: .requestId)
             try c.encode(JSONNumber.round(duration, decimals: 2), forKey: .duration)
             try c.encode(turns, forKey: .turns)
+            if !voiceprints.isEmpty { try c.encode(voiceprints, forKey: .voiceprints) }
 
         case let .error(code, message, recoverable):
             try c.encode("error", forKey: .type)
@@ -449,7 +485,7 @@ enum Command: Equatable {
     /// Cancel dictation `id` without emitting `dictation_done`.
     case dictateCancel(id: String)
     /// `file` : fichier de `audioDir` à analyser (`them.wav` par défaut, `me.wav` en présentiel).
-    case diarize(meetingId: String, audioDir: String, file: String = "them.wav")
+    case diarize(meetingId: String, audioDir: String, file: String = "them.wav", voiceprints: Bool = false)
     /// Retranscription de fin de réunion, langue imposée (`fr`…).
     case retranscribe(meetingId: String, audioDir: String, language: String, vocabulary: [String], items: [RetranscribeItem])
     /// Transcribes an existing audio or video file (`docs/contracts.md` §2, "Recording import").
@@ -648,7 +684,7 @@ enum CommandParser {
                 guard ["them.wav", "me.wav"].contains(file) else {
                     return .failure(.invalidField(command: cmd, field: "file"))
                 }
-                return .success(.diarize(meetingId: id, audioDir: dir, file: file))
+                return .success(.diarize(meetingId: id, audioDir: dir, file: file, voiceprints: p.voiceprints ?? false))
 
             case "retranscribe":
                 let p = try decoder.decode(RetranscribePayload.self, from: data)
@@ -683,7 +719,8 @@ enum CommandParser {
                 }
                 return .success(.transcribeFile(FileTranscriptionRequest(
                     requestId: id, file: file, audioDir: dir, language: lang,
-                    vocabulary: uniqueTrimmed(p.vocabulary ?? []), diarize: p.diarize ?? false)))
+                    vocabulary: uniqueTrimmed(p.vocabulary ?? []), diarize: p.diarize ?? false,
+                    voiceprints: p.voiceprints ?? false)))
 
             case "cancel_file":
                 let p = try decoder.decode(CancelFilePayload.self, from: data)
@@ -899,12 +936,13 @@ enum CommandParser {
         let language: String?
         let vocabulary: [String]?
         let diarize: Bool?
+        let voiceprints: Bool?
 
         enum CodingKeys: String, CodingKey {
             case requestId = "request_id"
             case file
             case audioDir = "audio_dir"
-            case language, vocabulary, diarize
+            case language, vocabulary, diarize, voiceprints
         }
     }
 
@@ -920,11 +958,12 @@ enum CommandParser {
         let meetingId: String?
         let audioDir: String?
         let file: String?
+        let voiceprints: Bool?
 
         enum CodingKeys: String, CodingKey {
             case meetingId = "meeting_id"
             case audioDir = "audio_dir"
-            case file
+            case file, voiceprints
         }
     }
 }

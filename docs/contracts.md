@@ -547,6 +547,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"error","code":"tap_failed","message":"…","recoverable":true}
 ```
 
+- `diarization.voiceprints` and `file_done.voiceprints`: see [Voiceprints](#voiceprints).
 - `calendar`: `location`, `url`, `notes` (the event's description) and `calendar` (the name of
   the calendar it comes from) are optional, `null` when unknown; `attendees` may be empty.
   `series` (optional) is the id of the recurring series an occurrence belongs to, the
@@ -663,6 +664,7 @@ as it happens, with a line break before and after it:
  "items":[{"id":42,"file":"them.wav","t0":12.0,"t1":18.5}]}
 {"cmd":"transcribe_file","request_id":"import-7f3a","file":"/…/atelier nova.m4a","audio_dir":"/…/Caches/Khairan/import-7f3a",
  "language":"fr","vocabulary":["Hublot"],"diarize":true}
+{"cmd":"diarize","meeting_id":"…","audio_dir":"…","voiceprints":true}   // also a voiceprint per speaker
 {"cmd":"cancel_file","request_id":"import-7f3a"}
 {"cmd":"calendar_events","from":"2026-11-27T08:00:00+01:00","to":"2026-12-04T08:00:00+01:00"}   // "calendar" permission (optional)
 {"cmd":"permissions"}
@@ -781,6 +783,31 @@ as it happens, with a line break before and after it:
   a click on the button of an ordinary notification opens its route. The decision is pure
   (`live/call_end.rs`), tested on a controlled clock. #1291.
 
+#### Voiceprints
+
+A voiceprint is a list of numbers that tells one voice from others (#1029). `diarize` and
+`transcribe_file` take an optional `"voiceprints": true` (left out when false; for
+`transcribe_file` it only counts with `diarize`), and `diarization` and `file_done` then carry one
+per speaker. **The core does not ask for any yet.**
+
+```json
+{"type":"diarization","meeting_id":"…","turns":[{"t0":0.0,"t1":41.25,"speaker":"S1"}],
+ "voiceprints":[{"speaker":"S1","model":"wespeaker-resnet34-community-1","seconds":41.2,"vector":[0.0132,-0.0871]}]}
+```
+
+- `speaker`: the label of the turns of the same message. `model`: the model that made the vector;
+  only vectors of the same model can be compared. `seconds`: the speech the vector comes from.
+  `vector`: unit length, so that two voiceprints are compared with a plain product.
+- `voiceprints` is left out when it was not asked for, or when it is empty. A speaker without a
+  usable vector (zero, not finite, no speech of their own) has none; at most 100 speakers.
+- An addition: an older sidecar ignores the option and sends none, an older core ignores the field.
+- macOS: `model` is `wespeaker-resnet34-community-1`, the vectors the diarization computes anyway
+  (`speakerDatabase`), no extra pass. Linux and Windows: `3dspeaker-eres2net-base-sv-zh-cn-16k`,
+  the embedding model run once per speaker after the diarizer is freed, on that speaker's own speech
+  (where no other turn overlaps), their longest stretches first, 60 s at most.
+- A voiceprint is personal data: a sidecar never logs it, not even in part or in an error (the log
+  says how many there are), and never writes it to disk.
+
 #### Recording import (`transcribe_file`)
 
 An existing audio or video file becomes sentences and speaker turns, for `import_recording` (§5)
@@ -811,7 +838,8 @@ delaying the capture (§5).
 - `file_segment`: one sentence, `t0` / `t1` in seconds from the start of the file, `text` cleaned
   as a retranscription is (doubtful text dropped, vocabulary and spelled letters applied).
 - `file_done`: the end, with `duration` (seconds of decoded audio) and the diarization `turns`
-  (empty without `diarize`, when nobody spoke, or when diarization failed: the sentences are kept).
+  (empty without `diarize`, when nobody spoke, or when diarization failed: the sentences are kept),
+  and their [voiceprints](#voiceprints) when asked.
   A recording without speech ends with `file_done` and no `file_segment`.
 - Errors (recoverable, then nothing more for that request): `file_unsupported` (format or codec
   the sidecar cannot decode), `file_damaged` (unreadable, cut or corrupt), `file_protected` (DRM),
@@ -3543,6 +3571,11 @@ kinds). Unknown fields and event types are ignored. Then, per event:
   `Eux-3`), and the label at most 60 characters; anything else gives `Eux`.
 - `retranscription`: each item's `text` is a sentence ([Transcripts](#transcripts)).
 - `wake_test`: `text` is a sentence.
+- `diarization` and `file_done`: of `voiceprints` ([§2](#voiceprints)), one is kept when `vector`
+  holds 1 to 1,024 finite numbers, `seconds` is finite and positive, and `speaker` and `model` are
+  1 to 60 characters without control characters; at most 100 per message. One that does not decode
+  or is out of these bounds is dropped, without a log line; the turns and the other voiceprints are
+  kept.
 - `dictation`: `state` is `recording` or `transcribing`, otherwise the event is dropped; `id` on a single line, at most 64 characters.
 - `dictation_done`: `id` on a single line, at most 64 characters; `text` has control characters removed, whitespace normalized, and is bounded to 1 MiB (1,048,576 bytes, `clean_dictation`).
 - `call` and `teams_call`: `title` is a [call-window title](#call-window-titles); `app` on a single

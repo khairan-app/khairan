@@ -29,6 +29,32 @@ pub struct Turn {
     pub speaker: String,
 }
 
+/// Voice of one speaker of a diarization, sent only when the command asked for it (`voiceprints`).
+///
+/// Personal data: `{:?}` leaves the vector out, so that no log line or panic can hold it.
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+pub struct Voiceprint {
+    /// Label of the speaker in the turns of the same message.
+    pub speaker: String,
+    /// Model that made the vector: only vectors of the same model can be compared.
+    pub model: String,
+    /// Seconds of speech the vector comes from.
+    pub seconds: f64,
+    /// Unit length, so that two vectors are compared with a plain product.
+    pub vector: Vec<f32>,
+}
+
+impl std::fmt::Debug for Voiceprint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Voiceprint")
+            .field("speaker", &self.speaker)
+            .field("model", &self.model)
+            .field("seconds", &self.seconds)
+            .field("vector", &format_args!("[{} numbers]", self.vector.len()))
+            .finish()
+    }
+}
+
 /// Segment to transcribe again: recording (one of [`crate::AUDIO_FILES`]) and bounds in seconds.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct RetranscribeItem {

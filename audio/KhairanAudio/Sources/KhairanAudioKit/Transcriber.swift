@@ -37,6 +37,16 @@ protocol FinalRecognizer: AnyObject {
 protocol SpeakerDiarizer: AnyObject {
     /// Throws `SpeakerDiarizerError.noSpeech` when nobody speaks in the file.
     func diarize(fileURL: URL) async throws -> [RawSpeakerTurn]
+    /// The same turns, with the engine's voice vector of each speaker (by `speakerId`). Asked only
+    /// when the command wants voiceprints.
+    func diarizeWithVoices(fileURL: URL) async throws -> (turns: [RawSpeakerTurn], voices: [String: [Float]])
+}
+
+extension SpeakerDiarizer {
+    /// An engine that gives no voice vectors.
+    func diarizeWithVoices(fileURL: URL) async throws -> (turns: [RawSpeakerTurn], voices: [String: [Float]]) {
+        (try await diarize(fileURL: fileURL), [:])
+    }
 }
 
 /// Outcomes a `SpeakerDiarizer` reports in its own terms, whatever the engine behind it.

@@ -34,6 +34,7 @@ pub(crate) mod transcript;
 pub(crate) mod translation;
 pub(crate) mod url;
 pub(crate) mod version;
+pub(crate) mod voiceprint;
 pub(crate) mod zip;
 
 use std::fmt;

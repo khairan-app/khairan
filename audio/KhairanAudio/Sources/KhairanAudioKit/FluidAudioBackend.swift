@@ -232,6 +232,11 @@ final class FluidDiarizer: SpeakerDiarizer {
     }
 
     func diarize(fileURL: URL) async throws -> [RawSpeakerTurn] {
+        try await diarizeWithVoices(fileURL: fileURL).turns
+    }
+
+    /// The vectors come with the diarization (`speakerDatabase`): no extra pass.
+    func diarizeWithVoices(fileURL: URL) async throws -> (turns: [RawSpeakerTurn], voices: [String: [Float]]) {
         let result: DiarizationResult
         do {
             result = try await manager.process(fileURL)
@@ -239,11 +244,12 @@ final class FluidDiarizer: SpeakerDiarizer {
             // Reported in the protocol's own terms: callers never depend on FluidAudio's errors.
             throw SpeakerDiarizerError.noSpeech
         }
-        return result.segments.map {
+        let turns = result.segments.map {
             RawSpeakerTurn(speakerId: $0.speakerId,
                            start: Double($0.startTimeSeconds),
                            end: Double($0.endTimeSeconds))
         }
+        return (turns, result.speakerDatabase ?? [:])
     }
 }
 

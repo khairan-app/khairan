@@ -382,9 +382,9 @@ impl Controller {
             Command::DictateStart { id, language, vocabulary } => self.dictate_start(id, language, vocabulary),
             Command::DictateStop { id } => self.dictate_stop(&id),
             Command::DictateCancel { id } => self.dictate_cancel(&id),
-            Command::Diarize { meeting_id, audio_dir, file } => {
+            Command::Diarize { meeting_id, audio_dir, file, voiceprints } => {
                 let pending = self.pending_stop.clone();
-                std::thread::spawn(move || jobs::diarize(pending, meeting_id, PathBuf::from(audio_dir), file));
+                std::thread::spawn(move || jobs::diarize(pending, meeting_id, PathBuf::from(audio_dir), file, voiceprints));
             }
             Command::Retranscribe { meeting_id, audio_dir, language, vocabulary, items } => {
                 let pending = self.pending_stop.clone();

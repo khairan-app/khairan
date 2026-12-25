@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use khairan_protocol::{
     AudioDevice, CalendarAttendee, CalendarEvent, ErrorCode, HotkeyBinding, RetranscribeItem, RetranscribedItem, SidecarCommand,
-    SidecarEvent, Turn, WatchApp,
+    SidecarEvent, Turn, Voiceprint, WatchApp,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -79,6 +79,10 @@ const ALL_COMMANDS: [&str; 23] = [
     "shutdown",
 ];
 
+fn voiceprint(speaker: &str, seconds: f64, vector: [f32; 2]) -> Voiceprint {
+    Voiceprint { speaker: speaker.into(), model: "exemple-voix-1".into(), seconds, vector: vector.into() }
+}
+
 /// Every command, in the shapes the core sends (optional fields both present and absent).
 /// The Swift test expects the same list, in the same order.
 fn commands() -> Vec<SidecarCommand> {
@@ -139,11 +143,18 @@ fn commands() -> Vec<SidecarCommand> {
         SidecarCommand::DictateStart { id: s("d-2"), language: String::new(), vocabulary: vec![] },
         SidecarCommand::DictateStop { id: s("d-1") },
         SidecarCommand::DictateCancel { id: s("d-2") },
-        SidecarCommand::Diarize { meeting_id: s("2026-11-26-daily"), audio_dir: s("/tmp/steno/2026-11-26-daily"), file: None },
+        SidecarCommand::Diarize { meeting_id: s("2026-11-26-daily"), audio_dir: s("/tmp/steno/2026-11-26-daily"), file: None, voiceprints: false },
         SidecarCommand::Diarize {
             meeting_id: s("2026-11-27-atelier"),
             audio_dir: s("/tmp/steno/2026-11-27-atelier"),
             file: Some(s("me.wav")),
+            voiceprints: false,
+        },
+        SidecarCommand::Diarize {
+            meeting_id: s("2026-11-28-point"),
+            audio_dir: s("/tmp/steno/2026-11-28-point"),
+            file: None,
+            voiceprints: true,
         },
         SidecarCommand::Retranscribe {
             meeting_id: s("2026-11-26-daily"),
@@ -162,6 +173,16 @@ fn commands() -> Vec<SidecarCommand> {
             language: s("fr"),
             vocabulary: vec![s("Hublot")],
             diarize: true,
+            voiceprints: false,
+        },
+        SidecarCommand::TranscribeFile {
+            request_id: s("import-c04d"),
+            file: s("/tmp/enregistrements/revue.mp3"),
+            audio_dir: s("/tmp/steno/import-c04d"),
+            language: s("fr"),
+            vocabulary: vec![],
+            diarize: true,
+            voiceprints: true,
         },
         // Built from its JSON: the core always sends `vocabulary` and `diarize`, an older one may not.
         serde_json::from_str(
@@ -294,6 +315,12 @@ fn expected_events() -> Vec<SidecarEvent> {
         SidecarEvent::Diarization {
             meeting_id: s("2026-11-26-daily"),
             turns: vec![Turn { t0: 0.0, t1: 12.5, speaker: s("S1") }, Turn { t0: 12.5, t1: 30.25, speaker: s("S2") }],
+            voiceprints: vec![],
+        },
+        SidecarEvent::Diarization {
+            meeting_id: s("2026-11-28-point"),
+            turns: vec![Turn { t0: 0.0, t1: 41.25, speaker: s("S1") }, Turn { t0: 42.0, t1: 50.5, speaker: s("S2") }],
+            voiceprints: vec![voiceprint("S1", 41.2, [0.6, 0.8]), voiceprint("S2", 8.5, [1.0, 0.0])],
         },
         SidecarEvent::Calendar {
             events: vec![
@@ -350,8 +377,15 @@ fn expected_events() -> Vec<SidecarEvent> {
             request_id: s("import-7f3a"),
             duration: 612.5,
             turns: vec![Turn { t0: 1.0, t1: 4.75, speaker: s("S1") }, Turn { t0: 5.0, t1: 9.5, speaker: s("S2") }],
+            voiceprints: vec![],
         },
-        SidecarEvent::FileDone { request_id: s("import-8b21"), duration: 31.0, turns: vec![] },
+        SidecarEvent::FileDone { request_id: s("import-8b21"), duration: 31.0, turns: vec![], voiceprints: vec![] },
+        SidecarEvent::FileDone {
+            request_id: s("import-c04d"),
+            duration: 62.0,
+            turns: vec![Turn { t0: 1.0, t1: 60.5, speaker: s("S1") }],
+            voiceprints: vec![voiceprint("S1", 59.5, [0.8, 0.6])],
+        },
         error("mic_denied", "Accès au micro refusé.", false),
         error("system_audio_denied", "Accès à l'audio du système refusé.", false),
         error("tap_failed", "Capture de l'app impossible.", true),

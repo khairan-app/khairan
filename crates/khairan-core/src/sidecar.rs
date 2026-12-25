@@ -67,6 +67,12 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
             message: single_line(&message, MAX_ERROR_MESSAGE_CHARS),
             recoverable,
         },
+        SidecarEvent::Diarization { meeting_id, turns, voiceprints } => {
+            SidecarEvent::Diarization { meeting_id, turns, voiceprints: inbound::voiceprint::checked(voiceprints) }
+        }
+        SidecarEvent::FileDone { request_id, duration, turns, voiceprints } => {
+            SidecarEvent::FileDone { request_id, duration, turns, voiceprints: inbound::voiceprint::checked(voiceprints) }
+        }
         SidecarEvent::Calendar { events } => SidecarEvent::Calendar { events: crate::planning::checked_events(events) },
         SidecarEvent::Hotkey { id, state } if state == "pressed" || state == "released" => {
             SidecarEvent::Hotkey { id: single_line(&id, MAX_HOTKEY_ID_CHARS), state }
@@ -589,5 +595,26 @@ mod tests {
         assert_eq!(live_speaker_label(&format!("S{at}")), Some(format!("Eux-{at}")));
         assert_eq!(live_speaker_label(&format!("S{at}")).unwrap().chars().count(), MAX_SPEAKER_LABEL_CHARS);
         assert_eq!(live_speaker_label(&format!("S{at}7")), None);
+    }
+
+    /// What the sidecar sends is bounded where it is read (`inbound::voiceprint`).
+    #[tokio::test]
+    async fn voiceprints_out_of_bounds_are_dropped_and_the_turns_kept() {
+        let turns = r#""turns":[{"t0":0,"t1":1,"speaker":"S1"}]"#;
+        let voiceprints = r#""voiceprints":[{"speaker":"S1","model":"a","seconds":0,"vector":[1]},{"speaker":"S2","model":"a","seconds":2,"vector":[1]}]"#;
+        let input = format!(
+            "{{\"type\":\"diarization\",\"meeting_id\":\"m\",{turns},{voiceprints}}}\n{{\"type\":\"file_done\",\"request_id\":\"r\",{turns},{voiceprints}}}\n"
+        );
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        read_events(input.as_bytes(), &tx).await;
+        for _ in 0..2 {
+            let (SidecarEvent::Diarization { turns, voiceprints, .. } | SidecarEvent::FileDone { turns, voiceprints, .. }) =
+                rx.recv().await.unwrap()
+            else {
+                panic!("neither a diarization nor file_done")
+            };
+            assert_eq!(turns.len(), 1);
+            assert_eq!(voiceprints.iter().map(|v| v.speaker.as_str()).collect::<Vec<_>>(), ["S2"]);
+        }
     }
 }
