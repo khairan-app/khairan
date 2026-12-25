@@ -39,7 +39,12 @@ import WatchKit
     checks = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [model] _ in
       MainActor.assumeIsolated {
         let device = WKInterfaceDevice.current()
-        guard model.wrist.run?.own == true || model.wrist.note else { return }
+        let waiting = model.wrist.store.waiting
+        guard model.wrist.run?.own == true || model.wrist.note else {
+          // What stopped on its way leaves again.
+          if waiting.seconds > 0 || waiting.notes > 0 { model.pass() }
+          return
+        }
         if device.batteryLevel >= 0 { model.wrist.battery(Int(device.batteryLevel * 100), charging: device.batteryState == .charging) }
         model.wrist.space()
         model.pass()

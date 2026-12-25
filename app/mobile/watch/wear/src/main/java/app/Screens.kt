@@ -3,6 +3,7 @@ package app.khairan.wrist
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -208,6 +209,13 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
         if (opened != "record") hands.left = true
         seenIt()
     }
+    // What stopped on its way leaves again while the screen is looked at; off it, `SendJob` does it.
+    LaunchedEffect(seen.waiting.run { seconds > 0 || notes > 0 }, dim == null) {
+        while (dim == null && app.seen.value.waiting.run { seconds > 0 || notes > 0 }) {
+            delay(20_000)
+            app.pass()
+        }
+    }
     // It ended without the user: they are told why.
     LaunchedEffect(seen.news) {
         val over = when (seen.news) {
@@ -228,17 +236,21 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
             }
         }
         if (dim != null && run != null) return@MaterialTheme Dim(app, seen, run)
-        val during = run != null && !hands.left
+        // What did not work is said above it.
+        val during = run != null && !hands.left && hands.stack.last() !is Place.Said
+        val leaves = {
+            when {
+                during -> hands.left = true
+                hands.stack.last() == Place.Note && seen.note -> hands.finishNote()
+                hands.stack.last() is Place.Touch -> hands.forgetStart { hands.back() }
+                else -> hands.back()
+            }
+        }
+        // Some watches have a button for it.
+        BackHandler(during || hands.stack.size > 1, leaves)
         AppScaffold(timeText = { if (!during) Clock() }) {
             SwipeToDismissBox(
-                onDismissed = {
-                    when {
-                        during -> hands.left = true
-                        hands.stack.last() == Place.Note && seen.note -> hands.finishNote()
-                        hands.stack.last() is Place.Touch -> hands.forgetStart { hands.back() }
-                        else -> hands.back()
-                    }
-                },
+                onDismissed = leaves,
                 userSwipeEnabled = during || hands.stack.size > 1,
                 backgroundKey = if (during) hands.stack.last() else hands.stack.getOrElse(hands.stack.size - 2) { Place.Home },
                 contentKey = if (during) "during" else hands.stack.last(),
@@ -395,8 +407,10 @@ private fun Before(hands: Hands, place: Place.Before, seen: Seen) {
                     Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
                 ) {
                     Drawing(Icons.microphone, Look.accent, 18.dp)
-                    Line(words["mic"], Modifier.weight(1f), align = TextAlign.Start, lines = 1)
-                    Line(words[if (own) "watch" else "with_mic_phone_short"], color = Look.soft)
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                        Line(words["mic"], color = Look.soft, size = 13, align = TextAlign.Start)
+                        Line(words[if (own) "watch" else "with_mic_phone_short"], align = TextAlign.Start, lines = 1)
+                    }
                     // Far from the phone there is nothing to choose: it only says which one.
                     if (chooses) Drawing(Icons.more, Look.soft, 14.dp)
                 }

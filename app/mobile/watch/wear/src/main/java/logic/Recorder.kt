@@ -73,8 +73,8 @@ class Recorder(
     private fun close() {
         val ending = frames ?: return
         frames = null
-        // A disk that is full may refuse the last frames: what is written stays.
-        val written = runCatching { write(ending.finish()) }
+        // A disk that is full may refuse the last frames: what is written stays. A microphone that did not open leaves nothing.
+        val written = runCatching { if (samples > 0) write(ending.finish()) }
         finish()
         val all = samples
         before += samples

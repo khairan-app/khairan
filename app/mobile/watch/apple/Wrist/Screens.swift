@@ -8,7 +8,7 @@ struct WatchView: View {
 
   var body: some View {
     Group {
-      if let run = model.run, !model.left {
+      if let run = model.run, !model.left, !model.told {
         if dim { Dim(model: model, run: run) } else { During(model: model, run: run) }
       } else {
         pages

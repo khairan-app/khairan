@@ -93,6 +93,9 @@ enum Tap { case light, strong }
     }
   }
 
+  /// What did not work, above the recording.
+  var told: Bool { if case .said = path.last { true } else { false } }
+
   func readLow() { low = false }
 
   // MARK: where

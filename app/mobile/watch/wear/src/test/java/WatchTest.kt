@@ -85,7 +85,8 @@ class WatchTest {
             return List(waiting / FRAME) { adts(8) + ByteArray(8) }.also { waiting %= FRAME }
         }
 
-        override fun finish() = if (waiting > 0) listOf(adts(8) + ByteArray(8)) else listOf()
+        /** Like the system's own, one comes even when nothing was heard. */
+        override fun finish() = listOf(adts(8) + ByteArray(8))
     }
 
     private fun wrist() = Wrist(folder.root, ear, desk, "2.0.0", { room }, { true }, { OffsetDateTime.parse("2026-12-25T14:05:00+01:00") }) { Silent() }
@@ -158,6 +159,7 @@ class WatchTest {
         ear.answer = "call"
         assertFalse(wrist.resume(checkNotNull(wrist.run)))
         assertEquals("call", wrist.run?.paused)
+        assertEquals("nothing was heard", 1 to 1, wrist.store.recordings.first().head.run { stretches.size to pieces })
         ear.answer = "open"
         assertTrue(wrist.resume(checkNotNull(wrist.run)))
         ear.seconds(1)

@@ -6,7 +6,7 @@
   import Network
 
   /// In `folder`, by hand: `sound.wav`, `speed`, `event` (`call`, `app`, `microphone`, `denied`, read once), `away`, `lose` (how many
-  /// of the next pieces never arrive), `damage`.
+  /// of the next pieces never arrive), `damage`, `slow` (seconds a piece takes).
   final class MadeUpEar: Ear, @unchecked Sendable {
     private let folder: URL
     private let queue = DispatchQueue(label: "khairan.made-up")
@@ -78,6 +78,8 @@
     }
 
     func send(_ file: URL, _ text: Data) async throws {
+      let slow = (try? String(contentsOf: folder.appending(path: "slow"), encoding: .utf8)).flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+      if let slow { try await Task.sleep(for: .seconds(slow)) }
       if once("lose") { return }
       var bytes = try Data(contentsOf: file)
       if once("damage") { bytes[bytes.count / 2] &+= 1 }

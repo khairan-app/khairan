@@ -64,7 +64,8 @@ private final class Silent: FrameMaker {
     return (0..<waiting / frameSamples).map { _ in adts(8) + Data(count: 8) }
   }
 
-  func finish() -> [Data] { waiting > 0 ? [adts(8) + Data(count: 8)] : [] }
+  /// Like the system's own, one comes even when nothing was heard.
+  func finish() -> [Data] { [adts(8) + Data(count: 8)] }
 }
 
 /// What a test sees of a watch.
@@ -145,6 +146,7 @@ private func until(_ what: () -> Bool) async throws {
   scene.ear.answer = "call"
   #expect(await wrist.resume(try #require(wrist.run)) == false)
   #expect(wrist.run?.paused == "call")
+  #expect(wrist.store.recordings.first?.head.stretches.count == 1 && wrist.store.recordings.first?.head.pieces == 1, "nothing was heard")
   scene.ear.answer = "open"
   #expect(await wrist.resume(try #require(wrist.run)))
   scene.ear.seconds(1)

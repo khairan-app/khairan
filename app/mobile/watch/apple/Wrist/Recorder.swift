@@ -106,8 +106,8 @@ final class Recorder: @unchecked Sendable {
   private func close() throws {
     guard let ending = frames else { return }
     frames = nil
-    // A disk that is full may refuse the last frames: what is written stays.
-    let written = Result { try write(ending.finish()) }
+    // A disk that is full may refuse the last frames: what is written stays. A microphone that did not open leaves nothing.
+    let written = Result { if samples > 0 { try write(ending.finish()) } }
     try finish()
     let (all, total) = (samples, seconds)
     before += samples

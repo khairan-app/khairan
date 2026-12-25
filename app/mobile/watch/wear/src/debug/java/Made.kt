@@ -18,7 +18,7 @@ import kotlin.concurrent.fixedRateTimer
 private val emulator = Build.HARDWARE in listOf("ranchu", "goldfish")
 
 /** By hand, with `run-as`: `sound.wav`, `speed`, `event` (`call`, `app`, `microphone`, `denied`, read once), `away`, `lose` (how many
- * of the next pieces never arrive), `damage`. */
+ * of the next pieces never arrive), `damage`, `slow` (seconds a piece takes). */
 private fun folder(context: Context) = File(context.dataDir, "made-up").apply { mkdirs() }
 
 object Ears {
@@ -93,6 +93,7 @@ private class MadeUpLink(private val folder: File) : Link {
     }
 
     override fun send(file: File, text: String) {
+        File(folder, "slow").takeIf { it.exists() }?.let { Thread.sleep((it.readText().trim().toDouble() * 1000).toLong()) }
         if (once("lose")) return
         val bytes = file.readBytes()
         if (once("damage")) bytes[bytes.size / 2] = (bytes[bytes.size / 2] + 1).toByte()
