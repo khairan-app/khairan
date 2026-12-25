@@ -7,8 +7,10 @@ import { isAndroid } from './system.svelte';
 
 export type Camera = { state: 'on' | 'denied' | 'none'; close: () => void };
 
-/** Side of the picture read: enough for a code that fills half of it. */
-const SIDE = 512;
+/** Side of the picture read: a code of 4 cm seen from 20 cm, where a camera focuses, then has 5 points for each of its
+ * squares. Half of it is not enough. */
+const SIDE = 1024;
+const PICTURE = { width: { ideal: 1920 }, height: { ideal: 1080 } };
 const EVERY_MS = 200;
 
 /** Tells `seen` each text read, again and again while the code stays in view. */
@@ -37,10 +39,39 @@ async function onAnIPhone(seen: (text: string) => void): Promise<Camera> {
   };
 }
 
+/**
+ * A camera behind the phone that can focus. The first one the system gives is often the widest, which many phones build
+ * without any focus: a code held near stays blurred.
+ */
+export async function cameraBehind(devices: Pick<MediaDevices, 'getUserMedia' | 'enumerateDevices'>): Promise<MediaStream> {
+  const open = (which: MediaTrackConstraints) => devices.getUserMedia({ video: { ...which, ...PICTURE }, audio: false });
+  const given = await open({ facingMode: 'environment' });
+  if (focuses(given)) return given;
+  // Named once the camera is allowed: « camera2 0, facing back » is the main one, the others follow.
+  const first = given.getVideoTracks()[0]?.getSettings().deviceId;
+  const behind = (await devices.enumerateDevices())
+    .filter((d) => d.kind === 'videoinput' && d.deviceId && /back/i.test(d.label))
+    .sort((a, b) => a.label.localeCompare(b.label, 'en'));
+  if (!behind.some((d) => d.deviceId !== first)) return given;
+  // One camera is open at a time.
+  stop(given);
+  for (const known of [true, false]) {
+    for (const { deviceId } of behind) {
+      if (known && deviceId === first) continue;
+      const stream = await open({ deviceId: { exact: deviceId } }).catch(() => null);
+      if (stream && (!known || focuses(stream))) return stream;
+      if (stream) stop(stream);
+    }
+  }
+  return open({ facingMode: 'environment' });
+}
+const focuses = (stream: MediaStream) => (stream.getVideoTracks()[0]?.getCapabilities?.() as { focusMode?: string[] } | undefined)?.focusMode?.includes('continuous') ?? false;
+const stop = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop());
+
 async function onAndroid(video: HTMLVideoElement, seen: (text: string) => void): Promise<Camera> {
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    stream = await cameraBehind(navigator.mediaDevices);
   } catch (e) {
     return { state: e instanceof DOMException && e.name === 'NotAllowedError' ? 'denied' : 'none', close: () => {} };
   }
@@ -65,7 +96,7 @@ async function onAndroid(video: HTMLVideoElement, seen: (text: string) => void):
     close() {
       open = false;
       clearTimeout(timer);
-      for (const track of stream.getTracks()) track.stop();
+      stop(stream);
       video.srcObject = null;
     },
   };
