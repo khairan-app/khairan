@@ -107,7 +107,7 @@
   .space { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
   .space > :global(.icon) { color: var(--text-2); }
   .name { font-weight: 600; }
-  .dir { font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+  .dir { font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
   .line { font-size: var(--fs-ui); line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
   .line.warn { color: var(--warn-text); }
   .line.err { color: var(--err-text); }
