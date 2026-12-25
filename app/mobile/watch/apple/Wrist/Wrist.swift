@@ -56,6 +56,7 @@ final class Wrist: @unchecked Sendable {
   private var recorder: Recorder?
   private var warned = false
   private var told: State
+  private var face: Face?
 
   /// What is shown changed.
   var changed: @Sendable () -> Void = {}
@@ -82,7 +83,23 @@ final class Wrist: @unchecked Sendable {
 
   // MARK: what is there
 
-  var state: State { lock.withLock { told } }
+  /// With what the system handed over since the phone last spoke. It has no title, and says nothing of a confidential recording.
+  var state: State {
+    lock.withLock {
+      guard let face, face.rev > told.rev, face.live != nil || told.live?.secret != true else { return told }
+      var state = told
+      state.live = face.live.map {
+        Live(title: "", secret: false, paused: $0.paused, interrupted: nil, recorded: $0.recorded, since: $0.since, aside: false)
+      }
+      return state
+    }
+  }
+
+  /// The meeting a watch face announces.
+  func announced(_ now: Int) -> Face.Next? {
+    if let face = lock.withLock({ self.face.flatMap { $0.rev > told.rev ? $0 : nil } }) { return face.next.flatMap { $0.end > now ? $0 : nil } }
+    return state.announced(now).map { Face.Next(start: $0.start, end: $0.end, title: $0.title) }
+  }
 
   private var own: Kept? { store.recordings.last { !$0.head.over } }
 
@@ -330,6 +347,14 @@ final class Wrist: @unchecked Sendable {
 
   func told(_ said: Data) {
     if let state = try? JSONDecoder().decode(State.self, from: said) { told(state) }
+  }
+
+  /// What the system hands over, from the phone. Nothing in it: nothing to show, or nothing wanted here.
+  func handed(_ said: Data?) {
+    let new = said.map { try? JSONDecoder().decode(Face.self, from: $0) } ?? Face(rev: state.rev + 1)
+    guard let new else { return }
+    lock.withLock { face = new }
+    changed()
   }
 
   /// Says and sends all that can be, now.

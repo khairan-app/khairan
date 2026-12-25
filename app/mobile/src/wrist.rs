@@ -91,6 +91,25 @@ pub(crate) fn state(seen: &ForWrist, choice: Choice, s: &LiveState, lang: &str, 
     })
 }
 
+/// The little an Apple Watch's face shows while its app is off the screen. It is the only thing left with the system to be handed over
+/// later, so nothing else is ever in it: whether the phone records and since when, and the next meeting. Of what is confidential, not even
+/// that it is there. Empty as soon as there is nothing to show, or when the user takes the meetings off their wrist.
+pub(crate) fn face(state: &Value, now: i64) -> Value {
+    const A_DAY: i64 = 24 * 3600;
+    let Some(meetings) = state["meetings"].as_array() else { return json!({}) };
+    let live = &state["live"];
+    let live = (live["secret"] == false).then(|| json!({ "paused": live["paused"], "recorded": live["recorded"], "since": live["since"] }));
+    let coming = |m: &&Value| {
+        let secret = m["key"].as_str().is_none_or(|k| k.starts_with("secret:"));
+        !secret && m["end"].as_i64() > Some(now) && m["start"].as_i64() < Some(now + A_DAY)
+    };
+    let next = meetings.iter().find(coming).map(|m| json!({ "start": m["start"], "end": m["end"], "title": m["title"] }));
+    if live.is_none() && next.is_none() {
+        return json!({});
+    }
+    json!({ "rev": state["rev"], "live": live, "next": next })
+}
+
 /// Whether a watch that was told `old` has to be told `new`. A clock that runs, and how far the meetings go, say nothing new.
 fn differs(old: &Value, new: &Value) -> bool {
     let without = |v: &Value| {
@@ -276,7 +295,7 @@ pub(crate) fn join(sound: &khairan_core::wrist::Sound, to: &Path) -> anyhow::Res
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{Act, CHOICE, Choice, Course, Open, STATE, answer, differs, file, folder, join, piece, state, write};
+    use super::{Act, CHOICE, Choice, Course, Open, STATE, answer, differs, face, file, folder, join, piece, state, write};
     use khairan_audio_phone::Work;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
@@ -614,8 +633,9 @@ pub(crate) mod phone {
             loop {
                 let now = wrist.clone();
                 if tauri::async_runtime::spawn_blocking(move || now.tell()).await.unwrap_or(false) {
-                    let told = of(&wrist.told).to_string();
-                    if let Err(e) = wrist.app.phone().tell_wrist(&told).await {
+                    let told = of(&wrist.told).clone();
+                    let face = face(&told, jiff::Timestamp::now().as_second());
+                    if let Err(e) = wrist.app.phone().tell_wrist(&told.to_string(), &face.to_string()).await {
                         tracing::warn!("the watch is told later: {e}");
                     }
                 }
@@ -860,6 +880,38 @@ mod tests {
         let secret = shown(&recording("listening", 60.2, true), now);
         assert!(differs(&first, &secret) && !secret.to_string().contains("ublot"), "{secret}");
         assert_eq!(secret["live"]["secret"], true);
+    }
+
+    #[test]
+    fn what_the_system_keeps_for_a_watch_is_only_what_its_face_shows() {
+        let now = 1_798_203_900;
+        let meeting = |key: &str, title: &str, start: i64| json!({ "key": key, "start": now + start, "end": now + start + 1800, "title": title, "place": "Salle Pléiade", "call": null });
+        let mut state = shown(&recording("listening", 60.2, false), now);
+        state["rev"] = json!(7);
+        state["actions"] = json!([{ "id": 1, "text": "Prévenir le support", "due": null }]);
+        state["meetings"] = json!([
+            meeting("a", "Finie", -3600),
+            meeting("secret:b", "Réunion confidentielle", 600),
+            meeting("c", "Atelier Brindille", 3600)
+        ]);
+        assert_eq!(
+            face(&state, now),
+            json!({ "rev": 7, "live": { "paused": false, "recorded": 60, "since": now - 60 },
+                "next": { "start": now + 3600, "end": now + 5400, "title": "Atelier Brindille" } })
+        );
+        // It became confidential: nothing says that there is one.
+        let next = face(&state, now)["next"].clone();
+        state["live"]["secret"] = json!(true);
+        assert_eq!(face(&state, now), json!({ "rev": 7, "live": null, "next": next }));
+        state["meetings"] = json!([meeting("secret:b", "Réunion confidentielle", 600), meeting("d", "Demain", 25 * 3600)]);
+        assert_eq!(face(&state, now), json!({}));
+        // It ended, and nothing else comes.
+        let over = shown(&LiveState::default(), now);
+        assert_eq!(face(&over, now), json!({}));
+        // The user took the meetings off their wrist, even in the middle of one.
+        let mut off = shown(&recording("listening", 60.2, false), now);
+        off["meetings"] = Value::Null;
+        assert_eq!(face(&off, now), json!({}));
     }
 
     #[test]

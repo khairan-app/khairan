@@ -41,7 +41,7 @@ final class PhoneLink: NSObject, Link, WCSessionDelegate, @unchecked Sendable {
   func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
     // Of an app that was stopped: they are sent again, from the start.
     for transfer in session.outstandingFileTransfers { transfer.cancel() }
-    said(session.receivedApplicationContext)
+    handed(session.receivedApplicationContext)
     comes()
   }
 
@@ -65,11 +65,9 @@ final class PhoneLink: NSObject, Link, WCSessionDelegate, @unchecked Sendable {
 
   func session(_ session: WCSession, didReceiveMessageData data: Data) { wrist?.told(data) }
 
-  func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) { said(context) }
+  func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) { handed(context) }
 
-  private func said(_ context: [String: Any]) {
-    if let state = context["state"] as? String { wrist?.told(Data(state.utf8)) }
-  }
+  private func handed(_ context: [String: Any]) { wrist?.handed((context["face"] as? String).map { Data($0.utf8) }) }
 
   private func comes() { Task { @MainActor in back() } }
 }

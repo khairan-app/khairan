@@ -319,7 +319,8 @@ class PhonePlugin: Plugin {
   }
 
   @objc public func tellWrist(_ invoke: Invoke) throws {
-    wrist.tell(try invoke.parseArgs(WristArgs.self).text)
+    let args = try invoke.parseArgs(WristToldArgs.self)
+    wrist.tell(args.text, args.face)
     invoke.resolve()
   }
 

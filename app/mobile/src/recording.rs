@@ -192,6 +192,36 @@ mod tests {
         assert_eq!(sent, 3, "a new way to send: is it seen here?");
     }
 
+    /// On Apple's side, one thing is left with the system to be handed over later: `face` of `wrist.rs`, whose own test says what may be
+    /// in it. The rest is said, or sent, to a device that is there.
+    #[test]
+    fn only_what_a_watch_face_shows_is_left_with_the_system() {
+        let app = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let (mut left, mut read) = (vec![], 0);
+        for built in
+            ["plugin/ios/Sources", "watch/apple/App", "watch/apple/Wrist", "gen/apple/Watch", "gen/apple/Island", "gen/apple/Intents"]
+        {
+            let built = app.join(built);
+            for file in if built.exists() { files(&built) } else { vec![] } {
+                let Ok(text) = std::fs::read_to_string(&file) else { continue };
+                for line in text.lines().map(str::trim).filter(|l| !l.starts_with(['/', '*'])) {
+                    for never in ["transferUserInfo", "transferCurrentComplicationUserInfo", "NSUbiquitous", "CloudKit", "URLSession"] {
+                        assert!(!line.contains(never) || file.ends_with("FileFetch.swift"), "{}: {line}", file.display());
+                    }
+                    if line.contains("pdateApplicationContext(") {
+                        left.push(line.to_string());
+                    }
+                    if line.contains(".transferFile(") {
+                        read += 1;
+                        assert!(text.contains("guard near else { throw Away() }"), "{}", file.display());
+                    }
+                }
+            }
+        }
+        assert_eq!(left, [r#"try? session.updateApplicationContext(face == "{}" ? [:] : ["face": face])"#]);
+        assert_eq!(read, 1, "a new way to send a file: is the phone beside?");
+    }
+
     fn files(dir: &Path) -> Vec<PathBuf> {
         let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
         entries.flat_map(|p| if p.is_dir() { files(&p) } else { vec![p] }).collect()

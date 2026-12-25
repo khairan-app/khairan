@@ -42,6 +42,24 @@ struct Report: Codable, Equatable, Sendable {
   var actions: [ToDo]
 }
 
+/// The little that the system hands over while this app is off the screen: what a watch face shows, and nothing confidential
+/// (`face()` in `wrist.rs`). Not on Wear OS, where nothing is left with the system.
+struct Face: Codable, Equatable, Sendable {
+  struct Live: Codable, Equatable, Sendable {
+    var paused: Bool
+    var recorded: Int
+    var since: Int
+  }
+  struct Next: Codable, Equatable, Sendable {
+    var start: Int
+    var end: Int
+    var title: String
+  }
+  var rev: Int
+  var live: Live?
+  var next: Next?
+}
+
 struct State: Codable, Equatable, Sendable {
   var rev = 0
   /// Empty: the phone never said.

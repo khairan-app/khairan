@@ -263,6 +263,32 @@ private func until(_ what: () -> Bool) async throws {
   #expect(wrist.state.rev == 9)
 }
 
+@Test func whatTheSystemHandsOverIsShownUntilThePhoneSpeaks() throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  let now = Int(at)
+  let next = Coming(key: "event:a", start: now + 600, end: now + 2_400, title: "Atelier Brindille")
+  wrist.told(State(rev: 5, live: live(), meetings: [next]))
+  let face = { (rev: Int) in Data(#"{"rev":\#(rev),"live":{"paused":true,"recorded":90,"since":0},"next":{"start":\#(now + 60),"end":\#(now + 90),"title":"Point Cygne"}}"#.utf8) }
+  wrist.handed(face(5))
+  #expect(wrist.run?.title == "Point Hublot" && wrist.announced(now)?.title == "Atelier Brindille", "the phone said more")
+  wrist.handed(face(6))
+  #expect(wrist.run == Run(own: false, title: "", secret: false, paused: "user", aside: false) && wrist.seconds == 90)
+  #expect(wrist.announced(now)?.title == "Point Cygne" && wrist.announced(now + 100) == nil)
+  // Emptied: it is over, and nothing comes.
+  wrist.handed(nil)
+  #expect(wrist.run == nil && wrist.announced(now) == nil)
+  // From a later app.
+  wrist.handed(Data("[]".utf8))
+  #expect(wrist.run == nil)
+  // The phone speaks again. Of a confidential recording, nothing was handed over: it goes on.
+  var secret = live()
+  secret.secret = true
+  wrist.told(State(rev: 8, live: secret))
+  wrist.handed(nil)
+  #expect(wrist.run?.secret == true)
+}
+
 @Test func theWordsAreThereInBothLanguagesAndSayTheTime() throws {
   let json = try Data(contentsOf: URL(filePath: #filePath).appending(path: "../../../words/words.json").standardized)
   let (words, english) = (Words(json, "fr"), Words(json, "en"))

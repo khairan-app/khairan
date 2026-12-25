@@ -4400,7 +4400,9 @@ Two small apps of their own, in development: SwiftUI on an Apple Watch (`app/mob
 (`app/mobile/watch/wear`). A watch has no core, no database, no account and no network: it shows what the phone chose for it,
 says what was touched, and records with its own microphone. It only ever talks to the phone it is paired with, and only while
 that phone is beside it: nothing goes through a server. One thing is left with the system to be handed over later, on Apple's side only,
-where it goes from one device to the other: the last `state`, so that a watch face is right before the app is opened.
+where it goes from one device to the other (`updateApplicationContext`), so that a watch face is right before the app is opened: `rev`, `live`
+(`paused`, `recorded`, `since`) and `next` (`start`, `end`, `title`). Nothing of a confidential meeting is in it, not even that there is one.
+It is emptied when the recording ends and nothing else comes in the day, and when the user takes the meetings off their wrist.
 
 ### What is said
 

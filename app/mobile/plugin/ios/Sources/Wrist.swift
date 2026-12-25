@@ -5,8 +5,9 @@ import Foundation
 import Tauri
 import WatchConnectivity
 
-struct WristArgs: Decodable {
+struct WristToldArgs: Decodable {
   let text: String
+  let face: String
 }
 
 struct WristAnswerArgs: Decodable {
@@ -67,12 +68,13 @@ final class Wrist: NSObject, WCSessionDelegate {
     queue.async { self.answers.removeValue(forKey: which)?(Data((text ?? "").utf8)) }
   }
 
-  /// What the watch shows changed. With its app off the screen, the system keeps the last one for it, on the two devices.
-  func tell(_ state: String) {
+  /// What the watch shows changed. With its app off the screen, nothing is left with the system to be handed over later but `face`:
+  /// what `face()` in `wrist.rs` lets through. Nothing in it, nothing is left.
+  func tell(_ state: String, _ face: String) {
     let session = WCSession.default
     guard WCSession.isSupported(), session.activationState == .activated, session.isWatchAppInstalled else { return }
     if session.isReachable { session.sendMessageData(Data(state.utf8), replyHandler: nil) }
-    try? session.updateApplicationContext(["state": state])
+    try? session.updateApplicationContext(face == "{}" ? [:] : ["face": face])
   }
 
   func now() -> WatchAnswer {

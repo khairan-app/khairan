@@ -450,8 +450,8 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// Gives the watch what it shows, now if it is beside the phone. Nothing is said to a watch that is not.
-    pub async fn tell_wrist(&self, state: &str) -> Result<(), Unavailable> {
-        self.tell("tellWrist", serde_json::json!({ "text": state })).await
+    pub async fn tell_wrist(&self, state: &str, face: &str) -> Result<(), Unavailable> {
+        self.tell("tellWrist", serde_json::json!({ "text": state, "face": face })).await
     }
 
     /// The watch of the user, if one is paired with this phone.
