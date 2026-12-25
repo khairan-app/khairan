@@ -28,9 +28,9 @@ fn give(state: &mut ObjectState, path: &str, v: Value, s: Stamp) {
     state.set_here(Kind::Note, [(path.to_string(), Digest::of(&v))], s, false);
 }
 
-/// The text lost at [`BODY`].
-fn lost_body(side: Side, why: Why) -> Vec<Lost> {
-    vec![Lost { path: BODY.into(), side, why, deleted: false }]
+/// The text lost at [`BODY`], given at `s`.
+fn lost_body(side: Side, why: Why, s: Stamp) -> Vec<Lost> {
+    vec![Lost { path: BODY.into(), side, why, s: Some(s) }]
 }
 
 fn object(d: Option<Tombstone>, f: impl IntoIterator<Item = (&'static str, FieldValue)>) -> Object {
@@ -183,7 +183,7 @@ fn two_texts_neither_of_which_knew_the_other_are_a_conflict_once() {
     give(&mut mine, BODY, json!("written on 1"), at(10, 1));
     let theirs = object(None, [(BODY, text(at(12, 2), "written on 2", &[at(12, 2)]))]);
     let done = mine.absorb(&theirs);
-    assert_eq!(done.lost, lost_body(Side::Mine, Why::Conflict));
+    assert_eq!(done.lost, lost_body(Side::Mine, Why::Conflict, at(10, 1)));
     assert_eq!(done.taken, [BODY]);
     // Settled: neither the same text nor the one that did not stay makes it again.
     assert_eq!(mine.absorb(&theirs).lost, []);
@@ -196,7 +196,7 @@ fn two_texts_neither_of_which_knew_the_other_are_a_conflict_once() {
 
     // Theirs loses: it is a conflict all the same, for a device whose file is all that is left.
     let late = object(None, [(BODY, value(at(11, 3), json!("written on 3")))]);
-    assert_eq!(mine.absorb(&late).lost, lost_body(Side::Theirs, Why::Conflict));
+    assert_eq!(mine.absorb(&late).lost, lost_body(Side::Theirs, Why::Conflict, at(11, 3)));
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn a_text_written_from_the_other_replaces_it() {
 fn two_texts_from_before_the_link_are_versions_of_one_note() {
     let text = |clock, v: &str| object(None, [(BODY, value(at(clock, 0), json!(v)))]);
     let mut mine = absorbing(&[&text(10, "copied, then edited here")]);
-    assert_eq!(mine.absorb(&text(12, "edited there")).lost, lost_body(Side::Mine, Why::Before));
+    assert_eq!(mine.absorb(&text(12, "edited there")).lost, lost_body(Side::Mine, Why::Before, at(10, 0)));
     assert_eq!(mine.absorb(&text(12, "edited there")).lost, []);
     let mut mine = absorbing(&[&text(10, "same second")]);
     assert_eq!(mine.absorb(&text(10, "same second, other text")).lost[0].why, Why::Before);
@@ -225,8 +225,8 @@ fn two_texts_from_before_the_link_are_versions_of_one_note() {
     let mut mine = absorbing(&[&text(10, "copied")]);
     give(&mut mine, BODY, json!("typed since"), at(20, 1));
     assert_eq!(mine.clone().absorb(&text(10, "copied")).lost, []);
-    assert_eq!(mine.clone().absorb(&text(5, "older copy")).lost, lost_body(Side::Theirs, Why::Before));
-    assert_eq!(mine.clone().absorb(&text(15, "edited there before")).lost, lost_body(Side::Theirs, Why::Conflict));
+    assert_eq!(mine.clone().absorb(&text(5, "older copy")).lost, lost_body(Side::Theirs, Why::Before, at(5, 0)));
+    assert_eq!(mine.clone().absorb(&text(15, "edited there before")).lost, lost_body(Side::Theirs, Why::Conflict, at(15, 0)));
 }
 
 /// The deletion of an object, as it is told.
@@ -278,7 +278,8 @@ fn what_went_with_the_object_does_not_take_the_place_of_what_brings_it_back() {
     assert_eq!(back.wants(&header(&deleted_one)), None);
     let was = header(&back);
     let done = back.absorb(&written(later, "by who deleted it"));
-    assert!(!done.changed && done.taken.is_empty() && done.lost.iter().all(|lost| lost.deleted), "{done:?}");
+    assert_eq!((done.changed, done.taken), (false, vec![]));
+    assert!(done.lost.iter().all(|lost| back.went(BODY, lost.s)), "{:?}", done.lost);
     assert_eq!(header(&back), was);
 
     // It takes the one that brings the object back, though it is earlier.
@@ -286,10 +287,8 @@ fn what_went_with_the_object_does_not_take_the_place_of_what_brings_it_back() {
     let want = other.wants(&header(&back)).unwrap();
     assert_eq!((want.all, want.p), (false, vec![BODY.to_string()]));
     let done = other.absorb(&object(back.d.clone(), [(BODY, text(unseen, "never seen", &[first, unseen]))]));
-    assert_eq!(
-        (done.taken, done.lost),
-        (vec![BODY.to_string()], vec![Lost { deleted: true, ..lost_body(Side::Mine, Why::Conflict).remove(0) }])
-    );
+    assert_eq!((done.taken, done.lost), (vec![BODY.to_string()], lost_body(Side::Mine, Why::Conflict, later)));
+    assert!(other.went(BODY, Some(later)) && !other.went(BODY, Some(unseen)) && !other.went(BODY, None));
     assert_eq!((other.is_dead(), header(&other)), (false, was));
 
     // So does one where the other text waits for the end of a meeting.
@@ -371,7 +370,7 @@ fn a_lost_text_is_told_apart_by_its_path_and_a_blank_one_is_no_loss() {
     let mut mine = ObjectState::default();
     mine.set_here(Kind::Meeting, [("lines/a".to_string(), Digest::of(&json!("call back")))], at(5, 1), false);
     let done = mine.absorb(&line(at(6, 2), json!("call back on Monday")));
-    assert_eq!(done.lost, [Lost { path: "lines/a".into(), side: Side::Mine, why: Why::Conflict, deleted: false }]);
+    assert_eq!(done.lost, [Lost { path: "lines/a".into(), side: Side::Mine, why: Why::Conflict, s: Some(at(5, 1)) }]);
     // A line removed there while it was never touched here leaves nothing to keep, and neither does
     // the removal of a line rewritten since.
     let mut mine = ObjectState::default();
@@ -1071,6 +1070,34 @@ fn what_is_said_of_an_action_that_waits_is_asked_for() {
     assert_eq!(mine.wants(&theirs.header(Kind::Meeting, "u", |_| true)).unwrap().p, ["actions/a/status"]);
     mine.put_off(&meeting_object([("actions/a/status", value(at(9, 2), json!("done")))]), false);
     assert_eq!(mine.wants(&theirs.header(Kind::Meeting, "u", |_| true)), None);
+
+    // What had been said of it before it was left out comes with it, once.
+    let mut mine = ObjectState::default();
+    now_holds(&mut mine, &[("actions/a", json!("x")), ("actions/a/status", json!("done"))], at(5, 1));
+    let mut theirs = mine.clone();
+    now_holds(&mut mine, &[], at(6, 1));
+    give_meeting(&mut theirs, &[("actions/a", json!("y"))], at(8, 2), false);
+    let header = theirs.header(Kind::Meeting, "u", |_| true);
+    assert_eq!(mine.wants(&header).unwrap().p, ["actions/a", "actions/a/status"]);
+    let back = [("actions/a", value(at(8, 2), json!("y"))), ("actions/a/status", value(at(5, 1), json!("done")))];
+    mine.put_off(&meeting_object(back), false);
+    assert_eq!(mine.wants(&header), None);
+}
+
+/// It says nothing here, but was heard of: whoever deletes the meeting then had seen it.
+#[test]
+fn what_was_heard_of_an_action_that_is_over_goes_with_the_meeting() {
+    let mut there = ObjectState::default();
+    now_holds(&mut there, &[("actions/a", json!("x"))], at(5, 1));
+    let mut mine = there.clone();
+    now_holds(&mut mine, &[], at(6, 1));
+    give_meeting(&mut there, &[("actions/a/status", json!("done"))], at(9, 2), false);
+    // The latest of what was said counts, whichever is heard first.
+    for (s, v) in [(at(7, 3), json!("open")), (at(9, 2), json!("done")), (at(8, 3), Value::Null)] {
+        assert_eq!(mine.absorb(&meeting_object([("actions/a/status", value(s, v))])), Absorbed::default());
+    }
+    mine.bury(at(10, 1));
+    assert!(there.absorb(&grave(&mine)).changed && there.is_dead());
 }
 
 /// Three devices whose summaries leave actions out while the others correct, remove or tick them, and that ask each other

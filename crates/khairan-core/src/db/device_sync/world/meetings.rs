@@ -368,6 +368,7 @@ impl World {
         self.private.iter_mut().filter(|(word, _)| imported.contains(word)).for_each(|(_, on)| ignore(on.insert(at)));
         self.say(format!("{at}: {said}"));
         self.took_place(gone, deleted);
+        self.look_at_what_is_left_out(at);
         self.written.extend(wrote.into_iter().map(|word| (word, at)));
         self.written.retain(|word, _| !heard.contains(word));
         self.look_at_locks(at, &(before + 1..=self.made).map(word).collect::<Vec<_>>());

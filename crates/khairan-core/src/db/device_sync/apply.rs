@@ -191,8 +191,8 @@ pub(super) struct LostTranscript {
     pub sentences: Vec<Sentence>,
     /// Something was said or typed in it here under a lock.
     private: bool,
-    /// Whoever deleted the meeting for good had seen it.
-    deleted: bool,
+    /// See [`Lost::s`].
+    s: Option<Stamp>,
 }
 
 /// The content of an attachment, and what it says under each name it is attached by.
@@ -452,7 +452,7 @@ impl Work<'_> {
             if let Some(mut since) = since {
                 met.first = since == Since::Before;
                 // Unless it gives way, planned only: what was read of it for this device alone is as old as it was then.
-                if (since != Since::Always || !met.told) && met.known.bring_out() {
+                if since != Since::Always && met.known.bring_out() {
                     met.first = true;
                     since = mark.map_or(Since::Written(0), Mark::since);
                 }
@@ -632,7 +632,7 @@ impl Work<'_> {
         mine.extend(held);
         let mut done = met.known.state.absorb(o);
         let replaced = only_here.into_iter().filter(|path| done.taken.contains(path));
-        done.lost.extend(replaced.map(|path| Lost { path, side: Side::Mine, why: Why::Conflict, deleted: false }));
+        done.lost.extend(replaced.map(|path| Lost { path, side: Side::Mine, why: Why::Conflict, s: None }));
         met.news |= done.changed;
         if done.took_back {
             self.counters.took_back();
@@ -648,7 +648,7 @@ impl Work<'_> {
                     met.transcripts.push(LostTranscript {
                         sentences: whose(lost.side).get(TRANSCRIPT).map(transcript::from_value).unwrap_or_default(),
                         private: lost.side == Side::Mine && private.contains(TRANSCRIPT),
-                        deleted: lost.deleted,
+                        s: lost.s,
                     });
                 } else {
                     met.lost.extend(Other::of(lost, whose(lost.side), &private));
@@ -760,10 +760,12 @@ impl Work<'_> {
         if busy {
             return known.save(self.t, self.counters, news);
         }
+        // One that whoever deleted the object for good had seen went with it, whatever brings the object back.
+        lost.retain(|other| !other.went_with(&known));
         // A text that did not stay is kept in the object, but a note's.
         let kept_in_it = matches!(known.kind, Kind::Project | Kind::Meeting) && lost.iter().any(|other| other.private);
         values.stays_locked = known.state.has_private() || kept_in_it || transcripts.iter().any(|lost| lost.private);
-        if known.here && known.state.is_dead() && transcripts.iter().any(|lost| !lost.deleted) {
+        if known.here && known.state.is_dead() && transcripts.iter().any(|lost| !known.state.went(TRANSCRIPT, lost.s)) {
             // Whoever deleted the meeting had never seen what was said in one of them: it comes back.
             news |= known.state.say_again(known.kind, TRANSCRIPT, self.counters.stamp());
         }

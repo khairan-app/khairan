@@ -496,7 +496,7 @@ impl Db {
             }
             Ok((ProjectImportOutcome { project_id, project_created, meetings }, flagged))
         })?;
-        self.read_what_was_imported(outcome.project_created.then_some(outcome.project_id), &created(&outcome.meetings));
+        self.read_what_was_imported(Some(outcome.project_id), &created(&outcome.meetings));
         Ok((outcome, flagged))
     }
 }

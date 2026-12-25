@@ -6,11 +6,12 @@ use super::capture::Captured;
 use super::deletions::Held;
 use super::meeting_apply_tests::full;
 use super::meeting_testing::*;
+use super::objects;
 use super::testing::*;
 use crate::db::memos::MemoChange;
 use crate::db::{Db, ExtractFilter, FromTrash, Withdrawn};
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
-use crate::device_sync::state::Kind;
+use crate::device_sync::state::{Kind, SECRET};
 use crate::device_sync::wire::Want;
 use crate::model::{CheckStatus, JobKind, ReplacedDecision};
 use serde_json::json;
@@ -999,6 +1000,47 @@ fn a_passage_the_lock_deleted_does_not_bring_back_the_meeting_deleted_since() {
             }
         }
     }
+}
+
+/// The other way round: it had stayed for that passage, and goes with it once the lock, its project's, is heard of.
+#[test]
+fn a_meeting_that_stayed_for_a_passage_goes_once_a_lock_older_than_its_deletion_takes_it() {
+    let (a, b) = pair();
+    let (p, [id, other]) = checked_project(&a);
+    sync(&a, &b);
+    let (there, named) = (b.meeting_of(&a, &id), a.name(&id));
+    later();
+    ignore(b.create_extract(&there, &[sentence(&b, &there, 2)], Some("Hublot")).unwrap());
+    capture(&b);
+    later();
+    lock_project(&a, p, true);
+    capture(&a);
+    later();
+    erase_meeting(&a, &id);
+    b.read_only(&a, |want| want.u == named);
+    assert_eq!((count(&b, "meetings"), extracts(&b, &there)), (2, 1));
+    b.read(&a);
+    all_told(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!((count(d, "meetings"), count(d, "sync_objects WHERE dying=1")), (1, 0));
+    }
+    assert!(is_confidential(&b, &b.meeting_of(&a, &other)));
+}
+
+/// Nobody locked the meeting: that only follows from the lock of its project, and is as old.
+#[test]
+fn the_lock_a_meeting_gets_from_its_project_is_as_old_as_that_one() {
+    let (a, b) = pair();
+    let (p, [id, _]) = checked_project(&a);
+    sync(&a, &b);
+    lock_project(&a, p, true);
+    b.read_only(&a, |want| want.k == Kind::Project);
+    capture(&b);
+    let there = b.meeting_of(&a, &id);
+    let locked = |kind, id: &str| b.with(|c| Ok(objects::by_local(c, kind, id).unwrap().unwrap().state.f[SECRET].s)).unwrap();
+    let (project, meeting) = (locked(Kind::Project, &b.same(&a, Kind::Project, p).to_string()), locked(Kind::Meeting, &there));
+    assert!(is_confidential(&b, &there));
+    assert_eq!((meeting.only_follows(), meeting.origin()), (true, project));
 }
 
 /// A meeting deleted for good came back for a passage kept elsewhere, and for nothing else: what becomes of that passage

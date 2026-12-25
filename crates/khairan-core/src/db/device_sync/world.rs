@@ -7,6 +7,7 @@ mod meetings;
 pub(crate) use self::meetings::{Meetings, words_of_value};
 use super::ids;
 use super::objects::{self, Known};
+use super::sentences::Row;
 use super::snapshot;
 use super::testing::*;
 use crate::db::Db;
@@ -121,8 +122,8 @@ struct Line<'a> {
     other: Direct<'a>,
     cuts: Option<Dice>,
     said: String,
-    /// What names the sentences whose changes it told.
-    prints: BTreeSet<String>,
+    /// What names the sentences whose changes it told, each with its meeting.
+    prints: BTreeSet<(String, String)>,
     /// The names of what it told of.
     names: BTreeSet<String>,
 }
@@ -151,7 +152,9 @@ impl Remote for Line<'_> {
             }
         };
         self.said += &serde_json::to_string(&objects)?;
-        self.prints.extend(objects.iter().flat_map(|o| o.f.keys()).filter_map(|path| Some(path.strip_prefix(FIXES)?.to_string())));
+        let prints =
+            |o: &Object| o.f.keys().filter_map(|path| Some((o.u.clone(), path.strip_prefix(FIXES)?.to_string()))).collect::<Vec<_>>();
+        self.prints.extend(objects.iter().flat_map(prints));
         Ok(objects)
     }
 
@@ -187,6 +190,8 @@ pub(crate) struct World {
     named: BTreeSet<String>,
     /// What was public once on each computer.
     was_public: BTreeSet<(usize, Kind, String)>,
+    /// The paths of the sources of the actions and the decisions that some computer had, and left out.
+    pub left_out: BTreeSet<String>,
     log: Vec<String>,
     minutes: i64,
 }
@@ -207,6 +212,7 @@ impl World {
             private: BTreeMap::new(),
             named: BTreeSet::new(),
             was_public: BTreeSet::new(),
+            left_out: BTreeSet::new(),
             log: Vec::new(),
             minutes: 0,
         }
@@ -290,8 +296,12 @@ impl World {
         if self.troubled {
             refuse_some(reader, None);
         }
-        // Not even what names a sentence, when it was under a lock from the start.
-        let named = sentences_of(other).into_iter().filter(|(_, r)| line.prints.contains(&r.of.to_string()));
+        // Not even what names a sentence, when it was under a lock from the start. The same moment of another meeting, one a
+        // copy of the database holds too, names its own.
+        let is_told = |id: &String, r: &Row| {
+            name_of(other, Kind::Meeting, id).is_some_and(|meeting| line.prints.contains(&(meeting, r.of.to_string())))
+        };
+        let named = sentences_of(other).into_iter().filter(|(id, r)| is_told(id, r));
         let named: BTreeSet<String> = named.flat_map(|(_, r)| words_of(&r.sentence.text).collect::<Vec<_>>()).collect();
         let is_named = |word: &String| self.private.contains_key(word) && named.contains(word);
         let told = hidden_words(other, false).into_iter().filter(|word| line.said.contains(word) || is_named(word));
@@ -334,6 +344,7 @@ impl World {
 
     /// The user of the computer `at` says what is to become of what others deleted, if they are asked.
     pub(crate) fn answer(&mut self, at: usize) {
+        self.look_at_what_is_left_out(at);
         let d = &self.devices[at];
         if d.sync_held().unwrap().is_none() {
             return;
@@ -501,6 +512,14 @@ impl World {
 
     fn look_at_what_is_public(&mut self, at: usize) {
         self.was_public.extend(objects_of(&self.dbs[at], false).map(|(kind, id)| (at, kind, id)));
+    }
+
+    /// Takes in what a new summary, or what it reads of the others, has just made the computer `at` leave out.
+    fn look_at_what_is_left_out(&mut self, at: usize) {
+        let left_out = "SELECT 'meeting ' || owner || ' ' || kind || 's/' || uid || '/from' FROM sync_items \
+                        WHERE (kind = 'action' AND local_id NOT IN (SELECT id FROM actions UNION ALL SELECT id FROM removed_actions)) \
+                        OR (kind = 'decision' AND local_id NOT IN (SELECT id FROM decisions))";
+        self.left_out.extend(column(&self.dbs[at], left_out));
     }
 
     /// Those of `words`, just written on the computer `at`, that are under a lock are private; what the user has just made

@@ -341,8 +341,8 @@ pub(crate) struct Lost {
     /// Whose it was.
     pub side: Side,
     pub why: Why,
-    /// Whoever deleted the object for good had seen it.
-    pub deleted: bool,
+    /// When it was given; `None`: no other device was ever told of it.
+    pub s: Option<Stamp>,
 }
 
 /// Whose value stays.
@@ -437,6 +437,12 @@ impl ObjectState {
     /// kept apart does not count: nobody else hears of it.
     pub(crate) fn is_dead(&self) -> bool {
         self.d.as_ref().is_some_and(|d| self.f.iter().all(|(path, f)| f.x || d.takes(path, &f.mark())))
+    }
+
+    /// Whether whoever deleted the object for good had seen the text given at `path` at `s` ([`Lost::s`]): it went with it,
+    /// whatever brings the object back.
+    pub(crate) fn went(&self, path: &str, s: Option<Stamp>) -> bool {
+        self.d.as_ref().zip(s).is_some_and(|(d, s)| d.covers(path, s))
     }
 
     /// Whether a device that does not have it has nothing to wait for: it was deleted, and all that its author had not
@@ -811,8 +817,7 @@ impl ObjectState {
             let side = if takes_over(self.d.as_ref(), path, new.s, mine.s, is_later) { Side::Theirs } else { Side::Mine };
             if text {
                 let (stays, goes, whose) = if side == Side::Theirs { (&new, &*mine, Side::Mine) } else { (&*mine, &new, Side::Theirs) };
-                let deleted = self.d.as_ref().is_some_and(|d| d.covers(path, goes.s));
-                done.lost.extend(why_lost(stays, goes).map(|why| Lost { path: path.clone(), side: whose, why, deleted }));
+                done.lost.extend(why_lost(stays, goes).map(|why| Lost { path: path.clone(), side: whose, why, s: Some(goes.s) }));
                 // Whichever stays, both are known from now on: the same conflict is settled once.
                 let mut known = mine.known();
                 known.join(&new.known());
@@ -924,9 +929,9 @@ impl ObjectState {
         };
         // Of an action or a decision that is nowhere here, and does not come, nothing else is asked; of one that comes back,
         // all that is said of it.
-        let comes = |path: &str| match theirs.f.get(path) {
-            Some(mark) if newer(path, mark) => !mark.is_the_end(),
-            _ => self.holds(path) || self.q.iter().any(|o| o.f.get(path).is_some_and(|f| !f.v.is_null())),
+        let comes = |path: &str| {
+            let waits = || self.q.iter().any(|o| o.f.get(path).is_some_and(|f| !f.v.is_null()));
+            theirs.f.get(path).is_some_and(|mark| newer(path, mark)) || self.holds(path) || waits()
         };
         let asks = |path: &str, mark: &Mark| match theirs.k.said_of(path) {
             None => newer(path, mark),

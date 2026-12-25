@@ -71,8 +71,8 @@ impl Snapshot {
 
     /// It was imported at `imported` from a file written at `exported`.
     pub(super) fn came_from_a_file(&mut self, exported: &str, imported: &str) {
-        // By another computer's clock.
-        self.file = millis(exported).zip(millis(imported)).map(|(exported, imported)| (exported.min(imported), imported));
+        // The first by another computer's clock: when that one was ahead, nothing is of between the two.
+        self.file = millis(exported).zip(millis(imported));
     }
 
     /// What `withheld` selects does not leave this device.

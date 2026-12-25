@@ -13,12 +13,12 @@ fn open(dir: &TempDir, name: &str) -> Db {
 }
 
 /// The backup of the night.
-fn back_up(d: &Device, dir: &TempDir) {
+pub(super) fn back_up(d: &Device, dir: &TempDir) {
     d.backup_to(&dir.path().join("older.db")).unwrap();
 }
 
 /// The backup takes the place of the database.
-fn put_back(d: Device, dir: &TempDir) -> Device {
+pub(super) fn put_back(d: Device, dir: &TempDir) -> Device {
     drop(d);
     Device::on(open(dir, "older.db"))
 }
@@ -369,6 +369,96 @@ fn what_is_added_to_an_older_copy_leaves_what_the_others_changed_in_the_rest() {
         assert_eq!(lines(d, id), ["Rappeler Camille"]);
     }
     assert_eq!(a.all(), b.all());
+}
+
+/// Before the summary was told, a note its agent had read was thrown away elsewhere: only what is left of it was told. The
+/// backup says it whole, and as old.
+#[test]
+fn what_is_left_of_a_summary_replaces_the_whole_one_of_a_backup() {
+    for case in 0..8 {
+        let [is_new, reads_first, keeps] = [1, 2, 4].map(|bit| case & bit != 0);
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, there, _) = a_note_on_two(&dir);
+        let id = meeting(&b, "Point", &["Bonjour."]);
+        if !is_new {
+            summarize(&b, &id, "# Premier point", &[], &[]);
+            sync(&a, &b);
+            later();
+        }
+        summarize(&b, &id, "# Point\n\nLe point.\n", &[], &[]);
+        let markdown = format!("# Point\n\nLe point.\n\n## {}\n\nVu dans une note.\n", crate::correlate::SECTION);
+        let scope = crate::core::RunScope { notes_rev: Some(b.notes_rev().unwrap()), ..Default::default() };
+        ignore(b.save_correlation(&id, &scope, &markdown, ("claude", None), &[]).unwrap());
+        back_up(&b, &dir);
+        ignore(a.trash_memo(there).unwrap());
+        b.read(&a);
+        a.read(&b);
+        let b = put_back(b, &dir);
+        if reads_first {
+            b.read(&a);
+        }
+        sync(&a, &b);
+        // The user is asked about the note first.
+        b.sync_answer(!keeps, "fr", &mut |_| {}).unwrap();
+        sync(&a, &b);
+        assert_eq!((open_titles(&a).len(), open_titles(&b).len()), if keeps { (1, 1) } else { (0, 0) });
+        let told = [&a, &b].map(|d| d.all().remove(&format!("meeting {} summary", b.name(&id))).unwrap()["markdown"].clone());
+        assert_eq!(told, ["# Point\n\nLe point."; 2], "{is_new} {reads_first} {keeps}");
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// What was there before the sync was turned on is read little by little, not as the database opens: there may be a lot.
+#[test]
+fn an_older_copy_reads_at_once_only_what_was_written_since_the_sync_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir, "1.db");
+    let before = note(&db, "Budget", "Un");
+    let a = Device::of(db, 1, false);
+    note(&a, "Plan", "Une ligne");
+    back_up(&a, &dir);
+    let a = put_back(a, &dir);
+    assert_eq!(mode(&a), Mode::Restored);
+    assert_eq!(dirty(&a).iter().filter(|marked| marked.starts_with("note ")).collect::<Vec<_>>(), [&format!("note {before}")]);
+}
+
+/// The backup was taken while the computer read the group for the first time: what it had is not told from it yet.
+#[test]
+fn a_project_called_as_one_of_the_group_is_that_one_on_an_older_copy_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (Device::first(1), Device::of(open(&dir, "2.db"), 2, true));
+    for d in [&a, &b] {
+        project(d, "Cygne", "Le site du port");
+    }
+    back_up(&b, &dir);
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    assert_eq!((count(&a, "projects"), count(&b, "projects")), (1, 1));
+    assert_eq!(a.all(), b.all());
+}
+
+/// The backup was taken while the user went on with a meeting that the others have.
+#[test]
+fn nobody_hears_of_what_was_being_said_during_a_backup_before_the_meeting_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, ..) = a_note_on_two(&dir);
+    let id = meeting(&b, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    listen_again(&b, &id);
+    say(&b, &id, "Zoé arrive.");
+    back_up(&b, &dir);
+    let (b, c) = (put_back(b, &dir), Device::joining(3));
+    let said = |d: &Db| column(d, "SELECT text FROM segments ORDER BY seq");
+    a.read(&b);
+    c.read(&b);
+    assert_eq!((said(&a), said(&c)), (vec!["Bonjour.".into()], vec![]));
+    b.end_meeting(&id, END).unwrap();
+    b.set_meeting_status(&id, "done").unwrap();
+    sync(&a, &b);
+    sync(&b, &c);
+    for d in [&a, &b, &c] {
+        assert_eq!(said(d), ["Bonjour.", "Zoé arrive."]);
+    }
 }
 
 /// The backup was taken while the user listened to a meeting: it is finished on the copy, and says nothing of it before.
