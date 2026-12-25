@@ -44,6 +44,24 @@ test('a note left at once is saved all the same, and an empty one leaves nothing
   await expect(lineOf(page, 'Rappeler Karim')).toBeVisible();
 });
 
+test('a list of tasks started from a widget is kept once something is written in it, not before', async ({ page }) => {
+  const count = async () => (await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 200 } })).memos.length;
+  await openPhone(page, { plays: { open: 'list' } });
+  await expect(shown(page).locator('.cm-content')).toBeFocused();
+  await saved(page);
+  const before = await count();
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await saved(page);
+  expect(await count()).toBe(before);
+  await openPhone(page, { plays: { open: 'list' } });
+  await expect(shown(page).locator('.cm-content')).toBeFocused();
+  await page.keyboard.type('Badges');
+  await saved(page);
+  expect(await count()).toBe(before + 1);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 1 } });
+  expect((await call<Memo>(page, 'get_memo', { id: memos[0].id })).body).toBe('- [ ] Badges');
+});
+
 test('Android’s back button closes the keyboard, and the tabs come back', async ({ page }) => {
   await openPhone(page, { os: 'android' });
   await tab(page, 'notes').tap();

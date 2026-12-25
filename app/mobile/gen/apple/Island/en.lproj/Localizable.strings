@@ -1,0 +1,14 @@
+/* The gallery of widgets, and what is said before the app has written anything: in the language of the phone. */
+"next.name" = "Next meeting";
+"next.about" = "Its title, its time and its place.";
+"note.name" = "New note";
+"note.about" = "Write a note, make a checklist or take a photo.";
+"note.write" = "Write something";
+"note.list" = "Checklist";
+"note.photo" = "Take a photo";
+"todo.name" = "To do";
+"todo.about" = "Your open actions. Tick them without opening Khairan.";
+"record.name" = "Record a meeting";
+"record.about" = "Choose the meeting in Khairan. Nothing starts without you.";
+"never" = "Open Khairan once";
+"locked" = "Unlock your iPhone";

@@ -40,6 +40,7 @@ pub(crate) fn run() {
             commands::save_attached_file,
             commands::keep_screen_on,
             commands::feel,
+            commands::as_touched,
             commands::local_network,
             commands::microphone,
             commands::notifications,
@@ -76,7 +77,11 @@ pub(crate) fn run() {
         })
         .build(tauri::generate_context!());
     match app {
-        Ok(app) => app.run(|_, _| {}),
+        Ok(app) => app.run(|_app, event| match event {
+            #[cfg(target_os = "ios")]
+            tauri::RunEvent::Opened { urls } => crate::outside::phone::open_urls(_app, &urls),
+            _ => {}
+        }),
         Err(e) => tracing::error!("the app could not start: {e}"),
     }
 }
@@ -114,6 +119,8 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     if cfg!(target_os = "ios") {
         core.device_sync_waits_for_an_answer(LOCAL_NETWORK_QUESTION);
     }
+    // What was ticked on a widget meanwhile is written before anything else, and before any exchange with a computer.
+    crate::widgets::phone::follow(app, &core);
     let background = core.clone();
     tauri::async_runtime::spawn(async move { background.start_background() });
     forward_events(app.clone(), &core);

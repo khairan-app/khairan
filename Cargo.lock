@@ -3008,6 +3008,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "jiff 1.0.3",
+ "jni",
  "khairan-audio-phone",
  "khairan-core",
  "khairan-phone",

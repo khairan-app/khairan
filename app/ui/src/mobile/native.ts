@@ -126,10 +126,34 @@ const playedAsks = new Set<string>();
 /** The meetings whose report was asked for from this phone, and is not there yet. */
 export const askedReports = (): Promise<string[]> => (isTauri ? call('asked_reports') : Promise.resolve([...playedAsks]));
 
-/** A notification that was touched. `meeting`: the id of a meeting or, for a reminder, of an event of the calendar. */
-export type Opened = { meeting: string; reminder: boolean };
-/** The last one touched, given once. */
-export const takeOpened = () => (isTauri ? call<Opened | null>('take_opened') : Promise.resolve(null));
+/** What a notification or a widget that was touched opens. `id`: a meeting or an event of the calendar, by its id or by the key
+ * the core gave the widget (`khairan_core::outside`), or a note. */
+export type Opened = {
+  open: 'meeting' | 'before' | 'recording' | 'new' | 'list' | 'photo' | 'note' | 'notes' | 'actions' | 'today' | 'calendar';
+  id: string | null;
+};
+let playedTouch = isTauri ? null : (new URLSearchParams(location.search).get('open') as Opened['open'] | null);
+/** The last one touched, given once. In a browser: `?open=list`. */
+export function takeOpened(): Promise<Opened | null> {
+  if (isTauri) return call<Opened | null>('take_opened');
+  const open = playedTouch;
+  playedTouch = null;
+  return Promise.resolve(open ? { open, id: null } : null);
+}
+/** Does `what` as if the user had just touched the page: the camera and the keyboard come for a touch only, also when that was on a
+ * widget. */
+export async function asTouched(what: () => void): Promise<void> {
+  if (!isTauri) return what();
+  const heard = new AbortController();
+  const once = () => {
+    heard.abort();
+    what();
+  };
+  // What counts as a touch: on iPhone a word of the app to the page, on Android a key only.
+  window.addEventListener('astouched', once, heard);
+  window.addEventListener('keydown', (e) => e.key === 'F12' && once(), heard);
+  await call('as_touched');
+}
 export const onOpened = (then: () => void) => heard('phone://opened', then);
 
 /** Seconds of sound this phone has room for, when it says. In a browser: `?room=600`. */

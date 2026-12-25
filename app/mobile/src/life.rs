@@ -70,6 +70,8 @@ pub(crate) fn follow(app: &AppHandle, core: &Core) {
         tauri::async_runtime::spawn(async move {
             let Ok(core) = app.state::<Started>().core().await else { return };
             if awake {
+                let of = core.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || crate::widgets::phone::back(&app, &of)).await;
                 core.device_sync_wake();
                 return;
             }

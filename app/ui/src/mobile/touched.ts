@@ -1,9 +1,10 @@
-// What a notification opens once touched, on the phone or on a wrist. It starts nothing: « Avant » is shown before a
-// meeting, and only its button records.
+// What a notification or a widget opens once touched, on the phone or on a wrist. It starts nothing: « Avant » is shown
+// before a meeting, and only its button records.
+import { tick } from 'svelte';
 import { api } from '../lib/api';
-import { onOpened, takeOpened } from './native';
-import { push } from './nav.svelte';
-import { refreshCalendar } from './phoneCalendar.svelte';
+import { asTouched, onOpened, takeOpened, type Opened } from './native';
+import { closeLayers, nav, push, switchTab, topEntry, type Tab } from './nav.svelte';
+import { refreshCalendar, showCalendar } from './phoneCalendar.svelte';
 import { rec } from './recording.svelte';
 import { sheets } from './sheets.svelte';
 
@@ -11,25 +12,76 @@ async function show(): Promise<void> {
   const touched = await takeOpened();
   if (!touched) return;
   const live = (await api.liveState()).meeting;
-  if (live && (touched.reminder || live.id === touched.meeting)) {
+  if (live && (touched.open === 'recording' || touched.open === 'before' || (touched.open === 'meeting' && live.id === bare(touched.id)))) {
+    if (rec.open) return;
+    closeLayers();
     rec.open = true;
     return;
   }
-  if (!touched.reminder) return push({ kind: 'meeting', id: touched.meeting });
-  let named = await find(touched.meeting);
-  if (!named) {
-    // The touch started the app, which has not read the calendar yet.
-    await refreshCalendar();
-    named = await find(touched.meeting);
-  }
-  sheets.record = named ?? {};
+  // What is open above the page is about something else. The page itself stays under the new one, with what is typed in it.
+  closeLayers();
+  await tick();
+  await open(touched);
 }
 
-/** What a reminder names: a planned meeting, or a line of the calendar, which may have been planned since. */
-async function find(id: string) {
-  const { planned, events } = await api.upcoming(1);
-  const event = events.find((e) => e.id === id);
-  const meeting = planned.find((m) => m.id === (event?.meeting_id ?? id));
+async function open({ open, id }: Opened): Promise<void> {
+  switch (open) {
+    case 'before':
+      sheets.record = (id && (await known(id))) || {};
+      return;
+    case 'meeting': {
+      const named = id && /^(event|secret):/.test(id) ? await known(id) : null;
+      const meeting = named ? named.meeting?.id : id && !/^(event|secret):/.test(id) ? bare(id) : undefined;
+      return meeting ? push({ kind: 'meeting', id: meeting }) : list('today');
+    }
+    case 'note':
+      return id && /^\d+$/.test(id) ? push({ kind: 'note', id: Number(id) }) : list('notes');
+    case 'new': {
+      // Touched twice: the new note is still empty.
+      const top = topEntry()?.page;
+      if (top?.kind === 'note' && top.id === null) return asTouched(() => document.querySelector<HTMLElement>('.cm-content')?.focus());
+      return push({ kind: 'note', id: null, start: 'write' });
+    }
+    case 'list':
+    case 'photo':
+      return push({ kind: 'note', id: null, start: open });
+    case 'notes':
+    case 'actions':
+      return list(open);
+    case 'calendar':
+      await list('today');
+      await refreshCalendar();
+      return showCalendar();
+    default:
+      // The recording is over since.
+      return list('today');
+  }
+}
+
+/** The list of a tab, above the pages it had open. */
+async function list(tab: Tab): Promise<void> {
+  if (nav.tab !== tab) await switchTab(tab);
+  await switchTab(tab);
+}
+
+const bare = (id: string | null) => id?.replace(/^meeting:/, '');
+
+/** The touch may have started the app, which has not read the calendar yet. */
+async function known(id: string) {
+  const now = await find(id);
+  if (now) return now;
+  await refreshCalendar();
+  return find(id);
+}
+
+/** A planned meeting, or a line of the calendar, which may have been planned since. A confidential one is only named by its hour. */
+async function find(key: string) {
+  const { planned, events } = await api.upcoming(8);
+  const at = /^secret:(\d+)$/.exec(key)?.[1];
+  const then = (iso: string) => Date.parse(iso) === Number(at) * 1000;
+  const id = bare(key)?.replace(/^event:/, '');
+  const event = events.find((e) => (at ? then(e.start) : e.id === id));
+  const meeting = (at ? planned.find((m) => m.confidential && then(m.started_at)) : undefined) ?? planned.find((m) => m.id === (event?.meeting_id ?? id));
   return meeting ? { meeting } : event ? { event } : null;
 }
 

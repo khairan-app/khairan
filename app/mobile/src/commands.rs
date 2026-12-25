@@ -8,9 +8,6 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-/// Days of the calendar read at once: what « À venir » shows.
-const CALENDAR_DAYS: u32 = 14;
-
 /// The commands of the core (`docs/contracts.md` §5) a phone may call: what its screens need, and
 /// nothing that needs an agent, a sidecar, a program, an update or a folder of a computer.
 pub const ALLOWED: &[&str] = &[
@@ -145,7 +142,13 @@ pub async fn call(core: &Core, cmd: &str, args: Value) -> Result<Value, CallErro
 
 #[tauri::command]
 pub async fn core_call<R: Runtime>(app: AppHandle<R>, cmd: String, args: Option<Value>) -> Result<Value, CallError> {
-    call(&core(&app).await?, &cmd, args.unwrap_or_else(|| Value::Object(Default::default()))).await
+    let done = call(&core(&app).await?, &cmd, args.unwrap_or_else(|| Value::Object(Default::default()))).await;
+    // The core has an event for all the rest.
+    #[cfg(mobile)]
+    if cmd.ends_with("_action") || cmd == "set_action_status" {
+        crate::widgets::phone::look_again(&app);
+    }
+    done
 }
 
 /// The system's language, which only the page knows (`navigator.language`).
@@ -240,6 +243,12 @@ pub async fn keep_screen_on<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(
 }
 
 /// The recording started, was paused or stopped, a moment was marked: felt without looking.
+/// A widget was touched, which the page has not felt: some things of the system only open for a touch.
+#[tauri::command]
+pub async fn as_touched<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
+    app.phone().as_touched().await.map_err(|e| e.to_string().into())
+}
+
 #[tauri::command]
 pub async fn feel<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
     app.phone().feel().await.map_err(|e| e.to_string().into())
@@ -311,11 +320,10 @@ pub async fn open_app_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), Call
 #[tauri::command]
 pub async fn read_calendar<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<String, CallError> {
     let core = core(&app).await?;
-    let calendar = app.phone().calendar(ask, CALENDAR_DAYS).await.map_err(|e| e.to_string())?;
-    core.set_phone_calendar(&calendar.state, calendar.events).map_err(|e| format!("{e:#}"))?;
     #[cfg(mobile)]
-    crate::reminders::phone::look_again(&app);
-    Ok(calendar.state)
+    return crate::widgets::phone::read_calendar(&app, &core, ask).await.map_err(|e| format!("{e:#}").into());
+    #[cfg(not(mobile))]
+    Err(format!("{}: no calendar ({ask})", core.settings().lang()).into())
 }
 
 #[cfg(test)]

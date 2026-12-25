@@ -94,6 +94,8 @@ class PhonePlugin: Plugin {
   private var life: Life?
   private var outside: Outside?
   private let notices = Notices()
+  private let widgets = Widgets()
+  private var leftToOpen: (any NSObjectProtocol)?
   private var camera: CodeCamera?
   private weak var page: WKWebView?
   private var textSize: (any NSObjectProtocol)?
@@ -270,8 +272,59 @@ class PhonePlugin: Plugin {
   @objc public func watchOpened(_ invoke: Invoke) throws {
     let channel = try invoke.parseArgs(ChannelArgs.self).channel
     DispatchQueue.main.async {
-      self.notices.watch { meeting, reminder in channel.send(["meeting": meeting, "reminder": reminder] as JsonObject) }
+      self.notices.watch { open, meeting in channel.send(["open": open, "id": meeting] as JsonObject) }
+      let look = {
+        guard let left = LeftToOpen.take() else { return }
+        var what: JsonObject = ["open": left.open]
+        if let id = left.id { what["id"] = id }
+        channel.send(what)
+      }
+      if let old = self.leftToOpen { NotificationCenter.default.removeObserver(old) }
+      self.leftToOpen = NotificationCenter.default.addObserver(forName: LeftToOpen.left, object: nil, queue: .main) { _ in look() }
+      look()
       invoke.resolve()
+    }
+  }
+
+  @objc public func widgetsFolder(_ invoke: Invoke) {
+    do { invoke.resolve(FolderAnswer(path: try widgets.folder())) } catch { invoke.reject(error.localizedDescription) }
+  }
+
+  @objc public func drawWidgets(_ invoke: Invoke) throws {
+    widgets.draw(try invoke.parseArgs(PartsArgs.self).parts)
+    invoke.resolve()
+  }
+
+  @objc public func watchWidgets(_ invoke: Invoke) throws {
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    DispatchQueue.main.async {
+      self.widgets.watch { news in channel.send(["news": news] as JsonObject) }
+      invoke.resolve()
+    }
+  }
+
+  @objc public func looked(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.widgets.looked()
+      invoke.resolve()
+    }
+  }
+
+  /// What the page waits to do is done as if the user had just touched it: iOS opens the camera and the keyboard for a touch
+  /// only, and this one was on a widget. A script of the app counts as a touch for the camera. The keyboard comes too in a page
+  /// that has the focus and was just shown.
+  @objc public func asTouched(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      guard let page = self.page else { return invoke.resolve() }
+      page.becomeFirstResponder()
+      page.isHidden = true
+      DispatchQueue.main.async {
+        page.isHidden = false
+        DispatchQueue.main.async {
+          page.evaluateJavaScript("window.dispatchEvent(new Event('astouched'))", completionHandler: nil)
+          invoke.resolve()
+        }
+      }
     }
   }
 

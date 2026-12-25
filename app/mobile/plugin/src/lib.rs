@@ -137,6 +137,25 @@ pub struct Outside {
     pub gone: String,
 }
 
+/// What a notification or a widget opens once touched. It starts nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opened {
+    /// `meeting`, `before` (« Avant », for that meeting or the one of this hour), `recording`, `new`, `list`, `photo`, `note`,
+    /// `notes`, `actions`, `today` or `calendar`.
+    pub open: String,
+    /// The meeting or the note, or what stands for it on a widget (`khairan_core::outside::Coming::key`).
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// What the widgets show may no longer be true.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outdated {
+    Ticks,
+    Calendar,
+}
+
 /// A notification to come, that the system shows by itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reminder {
@@ -397,14 +416,43 @@ impl<R: Runtime> Phone<R> {
         self.tell("remind", serde_json::json!({ "all": all })).await
     }
 
-    /// Tells `then` the meeting of a notification that was touched, also the one that opened the app. `true`: a reminder.
-    pub async fn watch_opened(&self, then: impl Fn(String, bool) + Send + Sync + 'static) -> Result<(), Unavailable> {
+    /// Tells `then` what a notification or a widget that was touched opens, also the one that opened the app.
+    pub async fn watch_opened(&self, then: impl Fn(Opened) + Send + Sync + 'static) -> Result<(), Unavailable> {
+        self.tell("watchOpened", serde_json::json!({ "channel": channel(then) })).await
+    }
+
+    /// Tells the page to do what waits for a touch (`asTouched` in `native.ts`).
+    pub async fn as_touched(&self) -> Result<(), Unavailable> {
+        self.tell("asTouched", serde_json::json!({})).await
+    }
+
+    /// The folder the widgets read: encrypted until the phone is first unlocked, and in no backup.
+    pub async fn widgets_folder(&self) -> Result<std::path::PathBuf, Unavailable> {
         #[derive(Deserialize)]
-        struct Opened {
-            meeting: String,
-            reminder: bool,
+        struct Folder {
+            path: std::path::PathBuf,
         }
-        self.tell("watchOpened", serde_json::json!({ "channel": channel(move |o: Opened| then(o.meeting, o.reminder)) })).await
+        self.ask::<Folder>("widgetsFolder", serde_json::json!({})).await.map(|f| f.path)
+    }
+
+    /// The widgets that show these parts of the file read it again.
+    pub async fn draw_widgets(&self, parts: impl Serialize) -> Result<(), Unavailable> {
+        self.tell("drawWidgets", serde_json::json!({ "parts": parts })).await
+    }
+
+    /// Tells `then` that something was ticked on a widget, or that the calendar may have changed: another app wrote in it, or
+    /// the system woke this one for a while, until [`Phone::looked`].
+    pub async fn watch_widgets(&self, then: impl Fn(Outdated) + Send + Sync + 'static) -> Result<(), Unavailable> {
+        #[derive(Deserialize)]
+        struct News {
+            news: Outdated,
+        }
+        self.tell("watchWidgets", serde_json::json!({ "channel": channel(move |n: News| then(n.news)) })).await
+    }
+
+    /// The calendar was read, and the widgets drawn if they had to be.
+    pub async fn looked(&self) -> Result<(), Unavailable> {
+        self.tell("looked", serde_json::json!({})).await
     }
 
     pub async fn room(&self) -> Result<Room, Unavailable> {

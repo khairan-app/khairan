@@ -7,11 +7,6 @@ import WidgetKit
 
 typealias Shown = RecordingAttributes.ContentState
 
-@main
-struct Island: WidgetBundle {
-  var body: some Widget { RecordingIsland() }
-}
-
 extension Color {
   static let live = Color(red: 1, green: 0.51, blue: 0.51)
   static let wait = Color(red: 1, green: 0.72, blue: 0.3)

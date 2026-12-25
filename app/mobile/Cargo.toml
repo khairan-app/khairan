@@ -50,6 +50,11 @@ khairan-protocol = { workspace = true }
 sherpa-onnx-sys = "2.0.4"
 tracing-subscriber.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Android calls the app's own library when the calendar changes and the app is closed. MIT OR Apache-2.0, in the tree already for
+# Tauri.
+jni = "0.21"
+
 [dev-dependencies]
 async-trait = { workspace = true }
 jiff = { workspace = true }

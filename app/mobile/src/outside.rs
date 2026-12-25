@@ -1,12 +1,13 @@
 //! What a recording shows outside the app: the island and the lock screen of an iPhone, the ongoing notification of
 //! Android, the notifications a wrist gets. Decided here, for all of them: the native side only draws what it is given,
-//! and what is confidential is left out before it gets there.
+//! and the core gives no name that is confidential (`khairan_core::outside`).
 
 use khairan_core::context::{RecordedHere, TextState};
 use khairan_core::events::LiveState;
 use khairan_core::i18n::tr;
 use khairan_core::model::Meeting;
-use khairan_phone::{Outside, Stage};
+use khairan_core::outside::meeting_title as title;
+use khairan_phone::{Opened, Outside, Stage};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -38,17 +39,6 @@ pub(crate) enum Order {
 pub(crate) trait Knows {
     fn meeting(&self, id: &str) -> Option<Meeting>;
     fn recorded_here(&self, id: &str) -> Option<RecordedHere>;
-}
-
-/// The title as it may be read by anybody who sees the phone.
-pub(crate) fn title(m: &Meeting, lang: &str) -> String {
-    if m.confidential {
-        return tr(lang, "Réunion confidentielle", "Confidential meeting");
-    }
-    match m.title.as_deref().map(str::trim) {
-        Some(title) if !title.is_empty() => title.chars().take(120).collect(),
-        _ => tr(lang, "Réunion", "Meeting"),
-    }
 }
 
 #[derive(Debug, Default)]
@@ -240,9 +230,20 @@ fn words(stage: Stage, title: String, line: String, lang: &str) -> Outside {
     }
 }
 
+/// The scheme of the addresses the widgets of an iPhone open, `khairan://open?open=note&id=12`. The app declares it nowhere: only
+/// its own widgets can use it.
+#[cfg(any(target_os = "ios", test))]
+const SCHEME: &str = "khairan";
+
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn opened_by(url: &tauri::Url) -> Option<Opened> {
+    let of = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
+    (url.scheme() == SCHEME).then(|| of("open")).flatten().map(|open| Opened { open, id: of("id") })
+}
+
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{Follower, Knows, Order};
+    use super::{Follower, Knows, Opened, Order};
     use khairan_core::context::RecordedHere;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
@@ -265,34 +266,35 @@ pub(crate) mod phone {
         }
     }
 
-    /// The meeting of a notification that was touched.
-    #[derive(Debug, Clone, serde::Serialize)]
-    pub(crate) struct Opened {
-        meeting: String,
-        /// Not started yet: « Avant » is shown.
-        reminder: bool,
-    }
-
-    /// Sent to the page when a notification is touched. It may not be there yet: [`take_opened`].
+    /// Sent to the page when a notification or a widget is touched. It may not be there yet: [`take_opened`].
     const OPENED: &str = "phone://opened";
 
     #[derive(Default)]
     pub(crate) struct Touched(Mutex<Option<Opened>>);
 
-    /// The last notification touched, once.
+    /// The last one touched, once.
     #[tauri::command]
     pub(crate) async fn take_opened(app: AppHandle) -> Option<Opened> {
         app.state::<Touched>().0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
+    fn opens(app: &AppHandle, what: Opened) {
+        *app.state::<Touched>().0.lock().unwrap_or_else(PoisonError::into_inner) = Some(what);
+        let _ = app.emit(OPENED, ());
+    }
+
+    /// A widget of an iPhone was touched.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn open_urls(app: &AppHandle, urls: &[tauri::Url]) {
+        if let Some(what) = urls.iter().find_map(super::opened_by) {
+            opens(app, what);
+        }
+    }
+
     async fn watch_opened(app: &AppHandle) {
         let to = app.clone();
-        let opened = move |meeting: String, reminder: bool| {
-            *to.state::<Touched>().0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Opened { meeting, reminder });
-            let _ = to.emit(OPENED, ());
-        };
-        if let Err(e) = app.phone().watch_opened(opened).await {
-            tracing::error!("a notification touched opens nothing: {e}");
+        if let Err(e) = app.phone().watch_opened(move |what| opens(&to, what)).await {
+            tracing::error!("a notification or a widget touched opens nothing: {e}");
         }
     }
 
@@ -405,6 +407,17 @@ mod tests {
             [Order::Show(o)] => o,
             _ => panic!("{orders:?}"),
         }
+    }
+
+    #[test]
+    fn a_widget_says_what_it_opens_and_no_other_address_does() {
+        let of = |url: &str| opened_by(&url.parse().unwrap());
+        assert_eq!(
+            of("khairan://open?open=before&id=event:a%26b%20c"),
+            Some(Opened { open: "before".into(), id: Some("event:a&b c".into()) })
+        );
+        assert_eq!(of("khairan://open?open=notes"), Some(Opened { open: "notes".into(), id: None }));
+        assert_eq!((of("khairan://open"), of("https://example.org/?open=notes")), (None, None));
     }
 
     #[test]

@@ -1,18 +1,34 @@
-// A reminder that was touched opens « Avant » with its meeting chosen, also when the touch started the app.
+// What is touched outside the app leads where it says, whatever the app was showing, also when the touch started it.
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { UpcomingEvent } from '../../lib/types';
+import type { Meeting, UpcomingEvent } from '../../lib/types';
+import type { Opened } from '../native';
 
 const event = { id: 'e1', title: 'Atelier Brindille', start: '2026-12-24T22:20:00+01:00', meeting_id: null } as unknown as UpcomingEvent;
-const phone = vi.hoisted(() => ({ read: 0, events: [] as unknown[] }));
+const planned = { id: 'm1', title: 'Revue du stock', started_at: '2026-12-25T09:00:00+01:00', confidential: false } as unknown as Meeting;
+const secret = { ...planned, id: 'm2', started_at: '2026-12-25T11:00:00+01:00', confidential: true } as Meeting;
+const phone = vi.hoisted(() => ({
+  read: 0,
+  asked: 0,
+  events: [] as unknown[],
+  planned: [] as unknown[],
+  live: null as unknown,
+  touched: null as unknown,
+  look: () => {},
+  rec: { open: false },
+}));
 vi.mock('../../lib/api', () => ({
   api: {
-    liveState: () => Promise.resolve({ meeting: null }),
-    upcoming: () => Promise.resolve({ planned: [], events: phone.events }),
+    liveState: () => Promise.resolve({ meeting: phone.live }),
+    upcoming: () => Promise.resolve({ planned: phone.planned, events: phone.events }),
   },
 }));
 vi.mock('../native', () => ({
-  onOpened: () => () => {},
-  takeOpened: () => Promise.resolve({ meeting: 'e1', reminder: true }),
+  onOpened: (look: () => void) => ((phone.look = look), () => {}),
+  takeOpened: () => {
+    const it = phone.touched;
+    phone.touched = null;
+    return Promise.resolve(it);
+  },
 }));
 vi.mock('../phoneCalendar.svelte', () => ({
   refreshCalendar: () => {
@@ -20,27 +36,93 @@ vi.mock('../phoneCalendar.svelte', () => ({
     phone.events = [event];
     return Promise.resolve();
   },
+  showCalendar: () => Promise.resolve(void phone.asked++),
 }));
-vi.mock('../recording.svelte', () => ({ rec: { open: false } }));
+vi.mock('../recording.svelte', () => ({ rec: phone.rec }));
 
+import { nav, openLayer, push, resetNavigation, type Page } from '../nav.svelte';
 import { sheets } from '../sheets.svelte';
 import { followTouched } from '../touched';
 
 beforeEach(() => {
+  resetNavigation();
   sheets.record = null;
-  phone.read = 0;
+  Object.assign(phone, { read: 0, asked: 0, events: [event], planned: [planned, secret], live: null, touched: null });
+  phone.rec.open = false;
+  followTouched();
+});
+
+const pages = () => nav.piles[nav.tab].map((e) => e.page);
+async function touch(open: Opened['open'], id: string | null = null) {
+  phone.touched = { open, id } satisfies Opened;
+  phone.look();
+  await new Promise((done) => setTimeout(done));
+}
+
+it('opens « Avant » with its meeting chosen', async () => {
+  for (const [id, chosen] of [
+    ['e1', { event }],
+    ['event:e1', { event }],
+    ['m1', { meeting: planned }],
+    ['meeting:m1', { meeting: planned }],
+    [`secret:${Date.parse(secret.started_at) / 1000}`, { meeting: secret }],
+    [`secret:${Date.parse(event.start) / 1000}`, { event }],
+    [null, {}],
+  ] as const) {
+    await touch('before', id);
+    expect(sheets.record, String(id)).toEqual(chosen);
+  }
+  expect(phone.read, 'the calendar is known already').toBe(0);
 });
 
 it('reads the calendar first when the app has just started and does not know the meeting', async () => {
   phone.events = [];
-  followTouched();
-  await vi.waitFor(() => expect(sheets.record).toEqual({ event }));
+  await touch('before', 'event:e1');
+  expect(sheets.record).toEqual({ event });
   expect(phone.read).toBe(1);
 });
 
-it('does not read it again when the meeting is known', async () => {
-  phone.events = [event];
-  followTouched();
-  await vi.waitFor(() => expect(sheets.record).toEqual({ event }));
-  expect(phone.read).toBe(0);
+it('shows the recording that goes on instead of « Avant »', async () => {
+  phone.live = { id: 'm9' };
+  await touch('before', 'meeting:m1');
+  expect([phone.rec.open, sheets.record]).toEqual([true, null]);
+  phone.rec.open = false;
+  await touch('recording');
+  expect(phone.rec.open).toBe(true);
+  phone.rec.open = false;
+  await touch('meeting', 'm1');
+  expect([phone.rec.open, pages()]).toEqual([false, [{ kind: 'meeting', id: 'm1' }]]);
+});
+
+it('closes what is above the page, and keeps the page with what is typed in it', async () => {
+  const typed: Page = { kind: 'note', id: 7 };
+  push(typed);
+  const closed = [vi.fn(), vi.fn()];
+  const off = closed.map((close) => openLayer(close));
+  await touch('list');
+  expect(closed.map((c) => c.mock.calls.length)).toEqual([1, 1]);
+  expect(pages()).toEqual([typed, { kind: 'note', id: null, start: 'list' }]);
+  for (const o of off) o();
+});
+
+it('leads to each place', async () => {
+  await touch('new');
+  await touch('new');
+  expect(pages(), 'touched twice').toEqual([{ kind: 'note', id: null, start: 'write' }]);
+  await touch('photo');
+  expect(pages().at(-1)).toEqual({ kind: 'note', id: null, start: 'photo' });
+  await touch('note', '12');
+  expect(pages().at(-1)).toEqual({ kind: 'note', id: 12 });
+  for (const tab of ['notes', 'actions'] as const) {
+    await touch(tab);
+    expect([nav.tab, pages()]).toEqual([tab, []]);
+  }
+  await touch('meeting', 'event:e1');
+  expect([nav.tab, pages()], 'not a meeting of Khairan yet').toEqual(['today', []]);
+  await touch('meeting', 'event:gone');
+  expect(nav.tab).toBe('today');
+  await touch('recording');
+  expect([nav.tab, phone.rec.open], 'stopped since').toEqual(['today', false]);
+  await touch('calendar');
+  expect([nav.tab, phone.asked]).toEqual(['today', 1]);
 });

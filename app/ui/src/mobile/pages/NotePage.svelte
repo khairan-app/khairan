@@ -8,6 +8,7 @@
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
   import type { AttachmentHost } from '../../lib/editor/attachments';
   import type { ExtractEmbedHost } from '../../lib/editor/extractEmbeds';
+  import { setBlock } from '../../lib/editor/format';
   import { noteHost } from '../../lib/editor/noteHost';
   import { findNoteMatches } from '../../lib/editor/noteTools';
   import { citationNotice, RESOLVE_BATCH } from '../../lib/editor/references';
@@ -32,6 +33,7 @@
   import { fileChange, Places, withFiles, type Place } from '../filePlace';
   import { fit } from '../fit';
   import { showFile } from '../files';
+  import { asTouched } from '../native';
   import { become, guardLeave, pop, push, type Entry, type Page } from '../nav.svelte';
   import { isSecretProject, secretPage } from '../secret.svelte';
   import { registerOpenNote, sheets } from '../sheets.svelte';
@@ -71,6 +73,8 @@
 
   const editorNow = () => editor ?? kept;
   const bodyText = () => leftBody ?? editorNow()?.getValue() ?? initialBody;
+  /** The first box of a list asked for by a widget is not something written yet. */
+  const written = (body: string) => (first.start === 'list' && !title.trim() && body.trim() === '- [ ]' ? '' : body);
   const loaded = $derived(first.id === null || memo !== null);
 
   // Where a new note goes: the folder of the list it was asked from, or its project.
@@ -95,7 +99,7 @@
 
   const saver = new MemoAutosave(
     {
-      read: () => ({ title, body: bodyText() }),
+      read: () => ({ title, body: written(bodyText()) }),
       size: () => editorNow()?.length() ?? initialBody.length,
       create: (text) => api.createMemo({ ...text, ...(folder ? { folderId: folder.id } : { projectId: project }), confidential: false, writeId: ownWrite() }),
       async update(id, patch, baseRevision) {
@@ -497,7 +501,12 @@
     void load().then(async () => {
       await tick();
       if (destroyed) return;
-      if (first.id === null) editor?.focus();
+      if (first.id === null) {
+        if (first.start === 'list' && view) setBlock('task')(view);
+        // The camera and the keyboard come for a touch only: the one that opened this note was on a widget.
+        if (first.start) void asTouched(() => (first.start === 'photo' ? cameraInput?.click() : editor?.focus())).catch(toastError);
+        else editor?.focus();
+      }
       else if (first.find && memo) {
         const words = first.find.trim();
         for (const q of [words, words.split(/\s+/)[0]]) {

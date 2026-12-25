@@ -24,16 +24,16 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
   /// Minutes before a meeting.
   private static let before = 5
   private var center: UNUserNotificationCenter { .current() }
-  /// Told the meeting of a notification that was touched, and whether it was a reminder.
-  private var opened: ((String, Bool) -> Void)?
-  private var early: (String, Bool)?
+  /// Told what a notification that was touched opens, and for which meeting.
+  private var opened: ((String, String) -> Void)?
+  private var early: (String, String)?
 
   override init() {
     super.init()
     center.delegate = self
   }
 
-  func watch(_ opened: @escaping (String, Bool) -> Void) {
+  func watch(_ opened: @escaping (String, String) -> Void) {
     self.opened = opened
     if let early { opened(early.0, early.1) }
     early = nil
@@ -100,7 +100,8 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     let reminder = info["reminder"] as? Bool ?? false
     DispatchQueue.main.async {
       if let meeting = info["meeting"] as? String {
-        if let opened = self.opened { opened(meeting, reminder) } else { self.early = (meeting, reminder) }
+        let open = reminder ? "before" : "meeting"
+        if let opened = self.opened { opened(open, meeting) } else { self.early = (open, meeting) }
       }
       done()
     }

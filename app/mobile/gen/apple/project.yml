@@ -45,8 +45,9 @@ targets:
         buildPhase: resources
         type: folder
       - path: LaunchScreen.storyboard
-      # The buttons of the island, which the system runs in the app.
+      # The buttons of the island and of the widgets, which the system runs in the app.
       - path: Intents
+      - path: ../../plugin/ios/Sources/WidgetFolder.swift
     info:
       path: khairan-mobile_iOS/Info.plist
       properties:
@@ -63,16 +64,19 @@ targets:
         NSMicrophoneUsageDescription: Khairan records a meeting when you ask it to, and its sound stays on this phone. The microphone is also for the video you add to a note.
         # Asked by no part of the app, which only uses the phone's own engine; iOS would stop it if a version came to ask.
         NSSpeechRecognitionUsageDescription: Khairan writes the text of your meetings on this phone. Nothing is sent to Apple or to anyone else.
-        # A meeting goes on with the screen locked, or another app shown.
-        UIBackgroundModes: [audio]
+        # A meeting goes on with the screen locked, or another app shown. `fetch`: a look at the calendar now and then, for the widgets.
+        UIBackgroundModes: [audio, fetch]
         # The island and the lock screen.
         NSSupportsLiveActivities: true
-        # The rest of a long text, once the phone is put away.
-        BGTaskSchedulerPermittedIdentifiers: [app.khairan.mobile.text]
+        # The rest of a long text, once the phone is put away. The calendar, for the widgets.
+        BGTaskSchedulerPermittedIdentifiers: [app.khairan.mobile.text, app.khairan.mobile.calendar]
         CFBundleShortVersionString: 1.0.0
         CFBundleVersion: "1.0.0"
     entitlements:
       path: khairan-mobile_iOS/khairan-mobile_iOS.entitlements
+      properties:
+        # The folder the widgets read (`WidgetFolder.swift`).
+        com.apple.security.application-groups: [group.app.khairan.mobile]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -122,7 +126,7 @@ targets:
           fi
         name: Ship the speech library
         basedOnDependencyAnalysis: false
-  # Draws the recording on the island and on the lock screen. Nothing else: it holds no data.
+  # Draws the recording on the island and on the lock screen, and the widgets. It reads one small file, never the data.
   KhairanIsland:
     type: app-extension
     platform: iOS
@@ -130,14 +134,20 @@ targets:
       - path: Island
       - path: Intents
       - path: ../../plugin/ios/Sources/RecordingAttributes.swift
+      - path: ../../plugin/ios/Sources/WidgetFolder.swift
     info:
       path: KhairanIsland/Info.plist
       properties:
         CFBundleDisplayName: Khairan
+        CFBundleLocalizations: [fr, en]
         CFBundleShortVersionString: 1.0.0
         CFBundleVersion: "1.0.0"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: KhairanIsland/KhairanIsland.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.khairan.mobile]
     settings:
       base:
         PRODUCT_NAME: KhairanIsland

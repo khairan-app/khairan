@@ -1,0 +1,14 @@
+/* The gallery of widgets, and what is said before the app has written anything: in the language of the phone. */
+"next.name" = "Prochaine réunion";
+"next.about" = "Son titre, son heure et son lieu.";
+"note.name" = "Nouvelle note";
+"note.about" = "Écrivez une note, une liste de cases, ou prenez une photo.";
+"note.write" = "Écrire quelque chose";
+"note.list" = "Liste de cases";
+"note.photo" = "Prendre une photo";
+"todo.name" = "À faire";
+"todo.about" = "Vos actions ouvertes, à cocher sans ouvrir Khairan.";
+"record.name" = "Enregistrer une réunion";
+"record.about" = "Choisissez la réunion dans Khairan. Rien ne démarre sans vous.";
+"never" = "Ouvrez Khairan une fois";
+"locked" = "Déverrouillez l’iPhone";

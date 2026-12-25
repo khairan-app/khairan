@@ -7,7 +7,7 @@ export const TABS = ['today', 'notes', 'meetings', 'actions'] as const;
 export type Tab = (typeof TABS)[number];
 
 export type Page =
-  | { kind: 'note'; id: number | null; project?: number | null; folder?: number | null; find?: string }
+  | { kind: 'note'; id: number | null; project?: number | null; folder?: number | null; find?: string; start?: 'write' | 'list' | 'photo' }
   | { kind: 'history'; id: number }
   | { kind: 'meeting'; id: string; segment?: number }
   | { kind: 'example' }
@@ -87,6 +87,10 @@ export function openLayer(close: () => void): () => void {
   };
 }
 export const layerOpen = () => layers.length > 0;
+/** All of them, the last opened first. */
+export function closeLayers(): void {
+  for (const layer of [...layers].reverse()) layer.close();
+}
 
 let asking = false;
 /** Takes the page shown away, if it lets go; `true` once it has gone. */
