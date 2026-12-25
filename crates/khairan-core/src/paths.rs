@@ -33,9 +33,10 @@ pub fn use_app_folders(data: PathBuf, cache: PathBuf) -> bool {
     APP_FOLDERS.set(AppFolders { data, cache }).is_ok()
 }
 
-/// The folder asked for by the environment (tests, development), else the one the app gave.
-fn given_folder(env: Option<PathBuf>, app: Option<&PathBuf>) -> Option<PathBuf> {
-    env.or_else(|| app.cloned())
+/// The folder the app gave, else the one asked for by the environment (tests, development). In that order: cargo sets
+/// `KHAIRAN_HOME` for all it starts (`.cargo/config.toml`), the tests of the app that gives its folders included.
+fn given_folder(app: Option<&PathBuf>, env: Option<PathBuf>) -> Option<PathBuf> {
+    app.cloned().or(env)
 }
 
 /// Resolves the app folder under `parent`: `Khairan` by default, falling back to an existing
@@ -53,7 +54,7 @@ fn resolve_app_dir(parent: Option<PathBuf>) -> PathBuf {
 pub(crate) fn home() -> PathBuf {
     // Unit tests keep to their own folders, whatever the environment (see `user_dir`).
     if !cfg!(test)
-        && let Some(h) = given_folder(env_home(), APP_FOLDERS.get().map(|f| &f.data))
+        && let Some(h) = given_folder(APP_FOLDERS.get().map(|f| &f.data), env_home())
     {
         return h;
     }
@@ -169,11 +170,11 @@ pub fn env_var_os(suffix: &str) -> Option<OsString> {
 /// (the system's cache folder there is `%LOCALAPPDATA%` itself, which already holds the data
 /// folder).
 pub(crate) fn cache_dir() -> PathBuf {
-    if !cfg!(test) && (cfg!(windows) || env_home().is_some()) {
-        return home().join("cache");
-    }
     if let Some(folders) = APP_FOLDERS.get() {
         return folders.cache.clone();
+    }
+    if !cfg!(test) && (cfg!(windows) || env_home().is_some()) {
+        return home().join("cache");
     }
     user_dir("cache", dirs::cache_dir())
 }
@@ -822,10 +823,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_folder_of_the_environment_comes_before_the_one_the_app_gave() {
+    fn the_folder_the_app_gave_comes_before_the_one_of_the_environment() {
         let (env, app) = (PathBuf::from("/tmp/env"), PathBuf::from("/data/app"));
-        assert_eq!(given_folder(Some(env.clone()), Some(&app)), Some(env));
-        assert_eq!(given_folder(None, Some(&app)), Some(app));
+        assert_eq!(given_folder(Some(&app), Some(env.clone())), Some(app));
+        assert_eq!(given_folder(None, Some(env.clone())), Some(env));
         assert_eq!(given_folder(None, None), None);
     }
 

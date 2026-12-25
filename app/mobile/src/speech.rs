@@ -620,7 +620,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (comes, phone) = Played::new(PLENTY, TextState::Ready);
         let speech = Speech::new(phone, &[Asset::Parakeet, Asset::Embedding], dir.path());
-        assert_eq!(speech.state().await.total, 527_593_762);
+        assert_eq!(speech.state().await.total, 527_734_710);
         speech.fetch();
         comes.send(Ok("good")).unwrap();
         comes.send(Err(anyhow::anyhow!("no route"))).unwrap();

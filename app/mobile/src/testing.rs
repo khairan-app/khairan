@@ -12,7 +12,7 @@ pub(crate) fn folder() -> &'static Path {
     FOLDER.get_or_init(|| {
         let folder = tempfile::Builder::new().prefix("khairan-mobile-tests-").tempdir().unwrap().keep();
         assert!(khairan_core::paths::use_app_folders(folder.join("data"), folder.join("work")), "a core was made before");
-        assert_eq!(khairan_core::paths::db_path(), folder.join("data/khairan.db"), "KHAIRAN_HOME is set");
+        assert_eq!(khairan_core::paths::db_path(), folder.join("data/khairan.db"));
         folder
     })
 }
