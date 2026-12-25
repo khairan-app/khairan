@@ -935,7 +935,7 @@ pub(crate) fn try_rewrite_addresses<E>(body: &str, mut f: impl FnMut(&Address) -
 /// order of their addresses.
 fn scan_nested<T>(body: &str, parse: fn(&str) -> Option<T>) -> Vec<Reference<T>> {
     let mut out: Vec<Reference<T>> = Vec::new();
-    text_lines(body, |text, start| {
+    text_lines(body, |text, start, _| {
         let line = Line::new(text, start, parse);
         let mut within = vec![(0, text.len())];
         while let Some((from, to)) = within.pop() {
