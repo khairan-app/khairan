@@ -1,0 +1,63 @@
+Je vais pairer avec Paul sur la reprise des données clients.
+La revue de code de la MR 482 est en cours, il reste deux commentaires.
+Ok, tu me tiens au courant.
+La revue de code de la MR 482 est en cours, il reste deux commentaires.
+Bonjour à tous, on commence la daily ?
+Bonjour, oui allons-y.
+Je n'ai pas de point bloquant aujourd'hui.
+Pour le sprint prochain on a encore trois stories à estimer.
+D'accord, merci.
+J'ai ajouté des logs autour de la saga de création de compte.
+J'ai mis à jour la documentation de l'API des stations.
+La revue de code de la MR 482 est en cours, il reste deux commentaires.
+Je vais pairer avec Paul sur la reprise des données clients.
+Ok, tu me tiens au courant.
+La démo de jeudi est confirmée avec le métier.
+Il faudrait qu'on parle de la dette technique sur le module de tarification.
+On a un ticket support sur les factures de location en PDF, je l'ai pris.
+J'ai mis à jour la documentation de l'API des stations.
+Les tests end-to-end sont au vert depuis ce matin.
+Pour le sprint prochain on a encore trois stories à estimer.
+Hier j'ai avancé sur le APP-1234, le verrou de créneau côté ms-booking.
+Le problème c'est que le verrou n'est pas relâché quand la saga échoue.
+Je vais pairer avec Paul sur la reprise des données clients.
+La revue de code de la MR 482 est en cours, il reste deux commentaires.
+On a un ticket support sur les factures de location en PDF, je l'ai pris.
+Je vais pairer avec Paul sur la reprise des données clients.
+La démo de jeudi est confirmée avec le métier.
+J'ai mis à jour la documentation de l'API des stations.
+Sur le front j'ai fini la page de récapitulatif de la location.
+La revue de code de la MR 482 est en cours, il reste deux commentaires.
+On en reparle en fin de semaine.
+Il faudrait qu'on parle de la dette technique sur le module de tarification.
+Je vais pairer avec Paul sur la reprise des données clients.
+Ça me paraît bien.
+Le déploiement en préproduction est prévu cet après-midi.
+On a un souci de quota sur l'environnement de recette, je regarde avec l'infra.
+Sur le front j'ai fini la page de récapitulatif de la location.
+On a un souci de quota sur l'environnement de recette, je regarde avec l'infra.
+La revue de code de la MR 482 est en cours, il reste deux commentaires.
+Pour le sprint prochain on a encore trois stories à estimer.
+D'accord, merci.
+Il faudrait qu'on parle de la dette technique sur le module de tarification.
+Je n'ai pas de point bloquant aujourd'hui.
+On a un souci de quota sur l'environnement de recette, je regarde avec l'infra.
+Ça me paraît bien.
+Ok, tu me tiens au courant.
+Je n'ai pas de point bloquant aujourd'hui.
+Le monitor de latence sur ms-booking a sonné deux fois cette semaine.
+J'ai mis à jour la documentation de l'API des stations.
+On en reparle en fin de semaine.
+Le scénario de migration de la table des créneaux est passé en recette hier soir.
+Sur le tableau, au stylo, on a listé les abonnements famille.
+Ça me paraît bien.
+Le déploiement en préproduction est prévu cet après-midi.
+Pour le sprint prochain on a encore trois stories à estimer.
+Je regarde ça après la réunion.
+La démo de jeudi est confirmée avec le métier.
+Le déploiement en préproduction est prévu cet après-midi.
+La démo de jeudi est confirmée avec le métier.
+On a un ticket support sur les factures de location en PDF, je l'ai pris.
+On en reparle en fin de semaine.
+La revue de code de la MR 482 est en cours, il reste deux commentaires.
+Sur le front j'ai fini la page de récapitulatif de la location.
