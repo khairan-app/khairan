@@ -2,6 +2,10 @@
 //! a wrist. All of it is chosen here, before it leaves the core: anybody who looks at the phone may read it, so nothing
 //! confidential is in it, not even its name. The native sides only draw what they are given.
 
+mod wrist;
+
+pub use wrist::{ForWrist, LastReport};
+
 use crate::core::Core;
 use crate::i18n::tr;
 use crate::inbound::text::single_line;

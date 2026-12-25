@@ -78,7 +78,7 @@ impl Head {
         Some(khairan_protocol::iso8601(&self.clock(self.seconds)?))
     }
 
-    fn sound(&self, kept: &Kept, dir: &Path) -> Sound {
+    pub(super) fn sound(&self, kept: &Kept, dir: &Path) -> Sound {
         let ends = self.stretches.iter().skip(1).map(|s| s.piece).chain([self.pieces]);
         let stretches = self.stretches.iter().zip(ends).map(|(s, end)| SoundStretch {
             day: s.day.clone(),

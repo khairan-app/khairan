@@ -101,6 +101,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("db/segments.rs", "segments_from", "{table} is live_segments, or segments for any_segments (audio cuts)"),
     ("db/shares.rs", "share_row", "the same file imported again brings the meeting back, never a copy"),
     ("db/tags.rs", "add_tags_to", "counts on an owner its caller checked"),
+    ("db/wrist.rs", "sound_of_a_watch_is_here", "a mark is written once, in the trash too"),
 ];
 
 /// Code whose queries are checked: everything that links the core.

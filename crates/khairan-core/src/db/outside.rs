@@ -3,7 +3,7 @@
 use super::Db;
 use crate::outside::ToDo;
 use anyhow::Result;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// An action `a` of a meeting that is confidential neither by itself nor by its project.
@@ -62,6 +62,37 @@ impl Db {
                  WHERE x.event_id IS NOT NULL AND unixepoch(m.started_at) >= ?1",
             )?
             .query_map([since.as_second()], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
+        })
+    }
+
+    /// The last meeting since `since` (seconds since 1970) that has a report and may be seen outside the app, with the name of its
+    /// project.
+    pub(crate) fn last_public_report(&self, since: i64) -> Result<Option<(String, Option<String>)>> {
+        self.with(|c| {
+            c.prepare_cached(
+                "SELECT m.id, p.name FROM live_reports r JOIN live_meetings m ON m.id = r.meeting_id \
+                 LEFT JOIN projects p ON p.id = m.project_id \
+                 WHERE m.confidential = 0 AND COALESCE(p.confidential, 0) = 0 AND unixepoch(m.started_at) >= ?1 \
+                 ORDER BY unixepoch(m.started_at) DESC, m.id DESC LIMIT 1",
+            )?
+            .query_row([since], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+        })
+    }
+
+    /// The first open actions of a meeting, unless it is confidential.
+    pub(crate) fn public_actions_of(&self, meeting_id: &str) -> Result<Vec<ToDo>> {
+        const MOST: i64 = 8;
+        self.with(|c| {
+            c.prepare_cached(&format!(
+                "SELECT a.id, COALESCE(a.text, ''), a.due FROM live_actions a \
+                 WHERE a.meeting_id = ?1 AND a.status = 'open' AND {PUBLIC_ACTION} ORDER BY a.id LIMIT ?2"
+            ))?
+            .query_map(params![meeting_id, MOST], |r| {
+                let (text, due): (String, Option<String>) = (r.get(1)?, r.get(2)?);
+                Ok(ToDo::new(r.get(0)?, &text, due.as_deref()))
+            })?
             .collect()
         })
     }

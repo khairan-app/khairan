@@ -6,9 +6,11 @@
 //! without opening the data. The meeting itself is made by the core once the app runs (`Core::take_in_wrist`).
 
 mod meetings;
+mod notes;
 
 pub use crate::inbound::wrist::{Head, Piece, Refused, SoundKind, Stretch, Why};
 pub use meetings::{Join, OnWatch, Sound, SoundStretch};
+pub use notes::SaidNote;
 
 use crate::inbound::wrist as inbound;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -199,6 +201,14 @@ impl Inbox {
         let names = std::fs::read_dir(&self.folder).into_iter().flatten().flatten().filter_map(|f| f.file_name().into_string().ok());
         let mut ids: Vec<String> = names.filter(|n| inbound::valid_id(n)).collect();
         ids.sort();
+        ids
+    }
+
+    /// The recordings under way whose meeting is confidential: the watch says no more of them than that.
+    #[must_use]
+    pub fn secrets(&self) -> Vec<String> {
+        let mut ids = self.ids();
+        ids.retain(|id| matches!(self.kept(id).known, Known { secret: true, over: false, .. }));
         ids
     }
 

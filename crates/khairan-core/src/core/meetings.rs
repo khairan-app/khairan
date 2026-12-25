@@ -557,6 +557,18 @@ impl Core {
         self.inner.add_live_note(&id, "", "user", NOTE_MARK)
     }
 
+    /// Marks the second `at_s` of a recording, after it: the user marked it on their watch, which was away. `aside`: an aside was on.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a meeting that is gone.
+    pub fn mark_moment_at(&self, meeting_id: &str, at_s: f64, aside: bool) -> Result<Note> {
+        let note = crate::db::NewNote { meeting_id, text: "", source: "user", kind: NOTE_MARK, at_s: Some(at_s), private: aside, ts: None };
+        let note = self.inner.db.insert_note(&note)?;
+        self.inner.emit(CoreEvent::Notes { meeting_id: meeting_id.into() });
+        Ok(note)
+    }
+
     /// Changes the text of a note. A line of text left empty is kept until deleted (the notepad
     /// deletes it); a marked moment may have no text.
     pub fn update_note(&self, id: i64, text: &str) -> Result<()> {

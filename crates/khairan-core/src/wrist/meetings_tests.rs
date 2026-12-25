@@ -34,7 +34,8 @@ fn waiting(inbox: &Inbox) -> Told {
 }
 
 fn of(core: &Core) -> Vec<Meeting> {
-    core.db().list_meetings(&MeetingFilter::default()).unwrap().into_iter().map(|m| m.meeting).collect()
+    let all = core.db().list_meetings(&MeetingFilter::default()).unwrap();
+    all.into_iter().map(|m| m.meeting).collect()
 }
 
 fn text_waits(core: &Core, id: &str) -> (bool, bool) {
@@ -76,7 +77,8 @@ fn a_meeting_waits_for_its_last_piece_and_is_then_a_recording_like_any_other() {
     assert_eq!((stretches.len(), stretches[0].skip, stretches[0].samples, stretches[0].pieces.len()), (1, 2112, Some(2_880_000), 3));
     assert_eq!(asides, &[(90.0, Some(110.0))]);
     assert!(crate::paths::cache_dir().join(&m.id).join("me.wav").is_file());
-    let notes: Vec<_> = core.db().notes(&m.id).unwrap().into_iter().map(|n| (n.kind, n.at_s, n.ts, n.private)).collect();
+    let notes = core.db().notes(&m.id).unwrap();
+    let notes: Vec<_> = notes.into_iter().map(|n| (n.kind, n.at_s, n.ts, n.private)).collect();
     assert_eq!(
         notes,
         [
@@ -110,7 +112,8 @@ fn a_pause_is_the_place_where_two_stretches_meet() {
     assert_eq!(s.iter().map(|s| (s.pieces.len(), s.skip, s.samples)).collect::<Vec<_>>(), [(2, 2112, Some(1_600_000)), (1, 1600, None)]);
     let m = of(&core).remove(0);
     assert_eq!(m.ended_at.as_deref(), Some("2026-12-25T15:00:30+01:00"));
-    let times: Vec<_> = core.db().notes(&m.id).unwrap().into_iter().map(|n| n.ts).collect();
+    let notes = core.db().notes(&m.id).unwrap();
+    let times: Vec<_> = notes.into_iter().map(|n| n.ts).collect();
     assert_eq!(times, ["2026-12-25T14:01:39+01:00", "2026-12-25T15:00:01+01:00"]);
     assert_eq!(text_waits(&core, &m.id), (true, true), "the user is told that the watch was stopped there");
 }
@@ -270,4 +273,36 @@ fn a_sound_that_cannot_be_put_together_is_kept_for_the_next_time() {
     assert!(inbox.dir(ID).join("0.aac").is_file() && inbox.dir(ID).join(HEAD).is_file());
     assert_eq!(text_waits(&core, &of(&core)[0].id), (false, false));
     assert_eq!(take(&core, &inbox).1.len(), 1);
+}
+
+#[test]
+fn a_note_said_to_the_watch_becomes_a_note_once_its_text_is_written() {
+    let (core, (_dir, inbox)) = (phone(), inbox());
+    let mut said = head(1, 1, true);
+    said["kind"] = "note".into();
+    say(&inbox, &said);
+    let join = |_: &Sound, to: &Path| Ok(std::fs::write(to.join("me.wav"), b"RIFF")?);
+    assert_eq!(core.notes_of_the_watch(&inbox, &join).unwrap(), (vec![], 1));
+    send(&inbox, 0);
+    assert_eq!(take(&core, &inbox).0, []);
+    let (notes, _) = core.notes_of_the_watch(&inbox, &join).unwrap();
+    assert!(of(&core).is_empty() && notes[0].file.is_file());
+    let id = core.write_note_of_the_watch(&inbox, ID, " Prendre des cartes. ").unwrap();
+    assert_eq!(core.memo(id).unwrap().body, "Prendre des cartes.");
+    assert!(!notes[0].file.exists());
+    // Sent again: the watch did not hear the answer.
+    assert!(send(&inbox, 0).all && say(&inbox, &said).all);
+    assert_eq!(core.notes_of_the_watch(&inbox, &join).unwrap(), (vec![], 0));
+    assert!(core.write_note_of_the_watch(&inbox, ID, "Encore").is_err());
+}
+
+#[test]
+fn a_watch_is_told_which_of_its_recordings_became_confidential() {
+    let (core, (_dir, inbox)) = (phone(), inbox());
+    say(&inbox, &head(1, 0, false));
+    take(&core, &inbox);
+    assert!(inbox.secrets().is_empty());
+    core.set_confidential(&of(&core)[0].id, true).unwrap();
+    take(&core, &inbox);
+    assert_eq!(inbox.secrets(), [ID]);
 }
