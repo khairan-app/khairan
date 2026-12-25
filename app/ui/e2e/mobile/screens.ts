@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { call, CODE, longPress, recorder, setWaiting, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
-export type Screen = { name: string; phone?: Phone; go: (page: Page) => Promise<void> };
+export type Screen = { name: string; phone?: Phone; /** Never seen on Android. */ iphone?: true; go: (page: Page) => Promise<void> };
 
 const note = async (page: Page) => {
   await tab(page, 'notes').tap();
@@ -122,8 +122,8 @@ export const SCREENS: Screen[] = [
     } },
   { name: 'transcription-missing', phone: { plays: { speech: 'missing' } }, go: sound },
   { name: 'transcription-fetching', phone: { plays: { speech: 'fetching' } }, go: sound },
-  { name: 'transcription-voiceless', phone: { plays: { speech: 'failed', writes: '1' } }, go: sound },
-  { name: 'stopped-voiceless', phone: { plays: { speech: 'failed', writes: '1' } }, go: async (p) => {
+  { name: 'transcription-voiceless', iphone: true, phone: { plays: { speech: 'failed', writes: '1' } }, go: sound },
+  { name: 'stopped-voiceless', iphone: true, phone: { plays: { speech: 'failed', writes: '1' } }, go: async (p) => {
       await stopped(p, { text: 'written', no_voices: true });
       await shown(p).locator('[data-transcript]').tap();
       await sheet(p).locator('.voices').waitFor();

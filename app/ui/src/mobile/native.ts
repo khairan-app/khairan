@@ -175,7 +175,7 @@ export function feel(): void {
   else document.documentElement.dataset.felt = String(Number(document.documentElement.dataset.felt ?? 0) + 1);
 }
 
-/** What writes the text of the meetings (`app/mobile/src/speech.rs`). `total`: bytes, all files together. */
+/** What writes the text of the meetings (`app/mobile/src/speech.rs`). `total`: bytes still to come when it started, all files together. */
 export type SpeechState = {
   state: 'unsupported' | 'missing' | 'fetching' | 'waiting' | 'installing' | 'failed' | 'ready';
   done: number;
@@ -187,14 +187,15 @@ export type SpeechState = {
 };
 
 // In a browser: `?speech=missing`, and so on. Only the state asked for by the page changes it.
-const played: SpeechState = { state: 'ready', done: 0, total: 529_000_000, any_network: false, why: null, writes: false };
+const played: SpeechState = { state: 'ready', done: 0, total: 528_237_616, any_network: false, why: null, writes: false };
 const playing = new Set<(s: SpeechState) => void>();
 function play(change: Partial<SpeechState> = {}): Promise<SpeechState> {
   if (!playedOnce) {
     playedOnce = true;
     const query = new URLSearchParams(location.search);
     const asked = query.get('speech') as SpeechState['state'] | null;
-    if (asked) Object.assign(played, { state: asked, done: asked === 'missing' || asked === 'failed' ? 0 : 214_000_000, why: asked === 'failed' ? (query.get('why') ?? 'network') : null, writes: query.has('writes') });
+    const writes = query.has('writes');
+    if (asked) Object.assign(played, { state: asked, done: asked === 'missing' || asked === 'failed' ? 0 : writes ? 17_000_000 : 214_000_000, ...(writes && { total: 39_593_762 }), why: asked === 'failed' ? (query.get('why') ?? 'network') : null, writes });
   }
   Object.assign(played, change);
   playing.forEach((then) => then({ ...played }));

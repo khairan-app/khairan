@@ -155,7 +155,7 @@ impl Speech {
 
     /// Only what tells the voices apart is missing, and its download failed: the text no longer waits for it.
     pub(crate) fn without_voices(&self) -> bool {
-        self.choice().voices_failed && !self.needs.iter().all(|a| self.ground.present(*a))
+        self.choice().voices_failed && !self.missing().is_empty()
     }
 
     async fn system(&self) -> TextState {
@@ -172,8 +172,13 @@ impl Speech {
         });
     }
 
+    fn missing(&self) -> Vec<Asset> {
+        self.needs.iter().copied().filter(|a| !self.ground.present(*a)).collect()
+    }
+
+    /// The size of what is still to come.
     fn total(&self) -> u64 {
-        self.needs.iter().map(|a| sizes(*a).0).sum()
+        self.missing().iter().map(|a| sizes(*a).0).sum()
     }
 
     fn busy(&self) -> bool {
@@ -188,10 +193,9 @@ impl Speech {
             _ => {}
         }
         let system = self.system().await;
-        let there = self.needs.iter().all(|a| self.ground.present(*a));
         let state = match system {
             TextState::Unsupported => Stands::Unsupported,
-            TextState::Ready if there => Stands::Ready,
+            TextState::Ready if self.missing().is_empty() => Stands::Ready,
             TextState::Ready | TextState::Missing => Stands::Missing,
         };
         self.at(state, 0, self.total(), None)
@@ -210,8 +214,7 @@ impl Speech {
             match ended {
                 Ok(()) => {
                     speech.choose(|c| (c.wanted, c.voices_failed) = (false, false));
-                    let total = speech.total();
-                    speech.tell(speech.at(Stands::Ready, total, total, None));
+                    speech.tell(speech.at(Stands::Ready, 0, 0, None));
                 }
                 Err(Failure(why)) => {
                     // On an iPhone the system writes: nothing else is needed for the words.
@@ -262,7 +265,7 @@ impl Speech {
     }
 
     async fn run(self: &Arc<Self>) -> Result<(), Failure> {
-        let missing: Vec<Asset> = self.needs.iter().copied().filter(|a| !self.ground.present(*a)).collect();
+        let (missing, total) = (self.missing(), self.total());
         let needed: u64 = missing.iter().map(|a| sizes(*a)).map(|(file, there)| file + there).sum();
         if !missing.is_empty() && self.ground.room().await.is_some_and(|room| room < needed + SPARE) {
             return Err(Failure(Why::Space));
@@ -271,8 +274,7 @@ impl Speech {
             self.ground.fetch_system().await.map_err(|e| failed("the language does not come", &e, Why::Network))?;
             self.system().await;
         }
-        let total = self.total();
-        let mut before = total - missing.iter().map(|a| sizes(*a).0).sum::<u64>();
+        let mut before = 0;
         for asset in missing {
             let (speech, size) = (self.clone(), sizes(asset).0);
             let progress = move |now: Fetching| {
@@ -587,7 +589,7 @@ mod tests {
         speech.use_any_network(true).await;
         comes.send(Ok("good")).unwrap();
         assert!(until(&speech, Stands::Ready).await.any_network);
-        assert_eq!(speech.state().await.state, Stands::Ready);
+        assert_eq!((speech.state().await.state, speech.state().await.total), (Stands::Ready, 0));
         let did = phone.did();
         assert_eq!(did[..4], ["language", "fetch Silero", "fetch Silero", "forget Silero"]);
         assert_eq!(did[did.len() - 2..], ["fetch Embedding anywhere", "forget Embedding"]);
@@ -611,6 +613,23 @@ mod tests {
         assert_eq!(until(&speech, Stands::Failed).await.why, Some(Why::Network));
         speech.cancel().await;
         assert_eq!((speech.state().await.state, speech.choice().wanted), (Stands::Missing, false));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_size_told_is_that_of_what_is_still_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (comes, phone) = Played::new(PLENTY, TextState::Ready);
+        let speech = Speech::new(phone, &[Asset::Parakeet, Asset::Embedding], dir.path());
+        assert_eq!(speech.state().await.total, 527_593_762);
+        speech.fetch();
+        comes.send(Ok("good")).unwrap();
+        comes.send(Err(anyhow::anyhow!("no route"))).unwrap();
+        assert_eq!(until(&speech, Stands::Failed).await.total, 39_593_762);
+        speech.fetch();
+        let again = until(&speech, Stands::Waiting).await;
+        assert_eq!((again.done, again.total), (0, 39_593_762));
+        speech.cancel().await;
+        assert_eq!(speech.state().await.total, 39_593_762);
     }
 
     /// Told where the text is needed, until the file is there: whatever is tried again meanwhile, and after a restart.

@@ -4324,7 +4324,7 @@ names. The others ask the system for something:
 | `microphone`, `notifications` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"` |
 | `recording_room` | none | `number \| null`: seconds of sound there is room for |
 | `feel` | none | nothing: a light vibration |
-| `speech_state` | none | `{ state, done, total, any_network, why, writes }`: what writes the text. `state`: `unsupported` (this phone records no meeting), `missing`, `fetching`, `waiting` (for a network it may use), `installing`, `failed` (`why`: `network`, `space` or `damaged`), `ready`; `done` and `total` in bytes; `writes`: an iPhone whose voices' file did not come writes the text all the same, without telling the voices apart. The event `phone://speech` follows it |
+| `speech_state` | none | `{ state, done, total, any_network, why, writes }`: what writes the text. `state`: `unsupported` (this phone records no meeting), `missing`, `fetching`, `waiting` (for a network it may use), `installing`, `failed` (`why`: `network`, `space` or `damaged`), `ready`; `done` and `total` in bytes, of what was still missing when the download started; `writes`: an iPhone whose voices' file did not come writes the text all the same, without telling the voices apart. The event `phone://speech` follows it |
 | `speech_fetch`, `speech_cancel` | none | nothing: the download, by the system, which goes on with the app closed and from where it was cut; each file is checked by its sum before it is used |
 | `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »; refused for a confidential meeting. Only remembered for now: no computer is told yet |

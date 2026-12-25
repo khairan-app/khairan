@@ -16,7 +16,7 @@ const WAYS: Record<string, Phone> = {
 
 for (const [way, phone] of Object.entries(WAYS)) {
   test.describe(way, () => {
-    for (const screen of SCREENS) {
+    for (const screen of SCREENS.filter((s) => !(s.iphone && phone.os === 'android'))) {
       test(screen.name, async ({ page }) => {
         const errors: string[] = [];
         page.on('pageerror', (e) => errors.push(e.message));
