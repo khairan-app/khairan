@@ -401,6 +401,12 @@ impl ObjectState {
         self.d.as_ref().zip(s).is_some_and(|(d, s)| d.covers(path, s))
     }
 
+    /// The same for a text given at `s` before the link, that this device never told. The copies of a database may each hold
+    /// another one there, and nothing says which is the later: only that very one was seen.
+    pub(crate) fn went_untold(&self, path: &str, s: Stamp) -> bool {
+        self.d.as_ref().is_some_and(|d| d.seen.ends_with(path, s))
+    }
+
     /// Whether a device that does not have it has nothing to wait for: it was deleted, and all that its author had not
     /// seen, if anything, is a lock. Whoever gave that one keeps the object to itself.
     pub(crate) fn is_not_to_come(&self) -> bool {

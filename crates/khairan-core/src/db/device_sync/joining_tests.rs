@@ -1,7 +1,9 @@
 //! A computer that reads the group for the first time, or was put back to an older copy.
 
 use super::deletions::Held;
-use super::meeting_testing::{END, action, decision, decisions, later, line, lines, listen_again, meeting, say, summarize, transcript};
+use super::meeting_testing::{
+    END, action, decision, decisions, later, line, line_at, lines, listen_again, meeting, say, summarize, transcript,
+};
 use super::objects::Mode;
 use super::testing::*;
 use crate::db::memos::MemoChange;
@@ -45,6 +47,12 @@ fn written_on(db: &Db, id: i64, day: u32) {
 /// The note `id` was made long enough ago for its history to keep its next text.
 fn made_long_ago(db: &Db, id: i64) {
     run(db, "UPDATE memos SET created_at='2026-11-01T09:00:00+01:00' WHERE id=?1", &[&id]);
+}
+
+/// The earlier texts of the note `id`, the last one first.
+fn earlier(db: &Db, id: i64) -> Vec<String> {
+    let versions = db.memo_versions(id).unwrap();
+    versions.iter().map(|v| db.memo_version(id, v.id).unwrap().body).collect()
 }
 
 fn trash(db: &Db, id: i64) {
@@ -430,6 +438,59 @@ fn what_is_said_during_the_link_keeps_a_meeting_the_other_copy_deletes() {
     assert_eq!(a.all(), b.all());
 }
 
+/// A note, a project and a meeting are deleted for good by a computer that never read what a copy of the database says in them,
+/// and come back for what was done elsewhere meanwhile, before that copy is linked. None of its texts is lost, though they are as
+/// old as those that were deleted, or older.
+#[test]
+fn what_only_a_copy_says_is_kept_when_what_was_deleted_came_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = Db::open(&dir.path().join("1.db")).unwrap();
+    let (n, p, m) = (note(&first, "Budget", "Une ligne"), project(&first, "Cygne", "Le site"), meeting(&first, "Point", &["Bonjour."]));
+    let typed = line(&first, &m, "Une ligne");
+    first.set_meeting_context(&m, "Le contexte", None).unwrap();
+    made_long_ago(&first, n);
+    first.backup_to(&dir.path().join("3.db")).unwrap();
+    let copy = Db::open(&dir.path().join("3.db")).unwrap();
+    for (db, text, day) in [(&first, "Trois pages", 3), (&copy, "Deux pages", 2)] {
+        write(db, n, text);
+        written_on(db, n, day);
+    }
+    copy.update_project(p, "Cygne", Some("Le site de la copie"), None, None).unwrap();
+    run(&copy, "UPDATE projects SET updated_at=?1", &[&column(&first, "SELECT updated_at FROM projects")[0]]);
+    copy.update_note(typed, "Une ligne de la copie").unwrap();
+    copy.set_meeting_context(&m, "Le contexte de la copie", None).unwrap();
+
+    let (a, b) = (Device::of(first, 1, false), Device::joining(2));
+    sync(&a, &b);
+    erase(&b, b.same(&a, Kind::Note, n));
+    ignore(b.delete_project(b.same(&a, Kind::Project, p), false).unwrap());
+    let there = b.meeting_of(&a, &m);
+    ignore(b.trash_meeting(&there).unwrap());
+    ignore(b.delete_trashed_meetings(FromTrash::One(&there)).unwrap());
+    a.update_project(p, "Cygnes", None, None, None).unwrap();
+    ignore(a.set_memo_tags(n, &["Urgent".into()]).unwrap());
+    line_at(&a, &m, "Une autre ligne", "2026-12-01T08:32:00Z");
+    sync(&a, &b);
+    assert_eq!((titles(&b).len(), count(&b, "projects"), count(&b, "live_meetings")), (1, 1, 1));
+
+    let c = Device::of(copy, 3, true);
+    for _ in 0..2 {
+        sync(&a, &c);
+        sync(&a, &b);
+    }
+    for d in [&a, &b, &c] {
+        let id = d.meeting_of(&a, &m);
+        assert_eq!(lines(d, &id), ["Une ligne", "Une ligne de la copie", "Une autre ligne"]);
+        assert_eq!(d.meeting_context(&id).unwrap().text, "Le contexte");
+        assert_eq!(column(d, "SELECT text FROM context_files"), ["Le contexte de la copie"]);
+        assert_eq!(column(d, "SELECT context FROM projects"), ["Le site"]);
+        assert_eq!(column(d, "SELECT text FROM project_files"), ["Le site de la copie"]);
+        assert_eq!(column(d, "SELECT body FROM memo_bodies"), ["Trois pages"]);
+    }
+    assert_eq!(earlier(&c, n), ["Deux pages", "Une ligne"]);
+    assert_eq!((a.all(), b.all()), (b.all(), c.all()));
+}
+
 #[test]
 fn a_database_put_back_to_an_older_copy_is_read_again_and_deletes_nothing_by_itself() {
     let dir = tempfile::tempdir().unwrap();
@@ -606,8 +667,7 @@ fn two_texts_neither_of_which_comes_from_the_other_are_both_kept() {
     sync(&a, &b);
     for d in [&a, &b] {
         assert_eq!((count(d, "memos"), text_of(d, n).1.as_str()), (1, "Deux pages"));
-        let earlier: Vec<String> = d.memo_versions(n).unwrap().iter().map(|v| d.memo_version(n, v.id).unwrap().body).collect();
-        assert!(earlier.iter().any(|text| text == "Trois pages"), "{earlier:?}");
+        assert!(earlier(d, n).iter().any(|text| text == "Trois pages"), "{:?}", earlier(d, n));
     }
 }
 

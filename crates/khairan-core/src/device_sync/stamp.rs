@@ -299,6 +299,14 @@ impl SeenValues {
         self.0.get(path).is_some_and(|seen| seen.covers(s))
     }
 
+    /// Whether what was seen last at `path`, of what the device of `s` gave, is the very value given at `s`.
+    pub(crate) fn ends_with(&self, path: &str, s: Stamp) -> bool {
+        self.0.get(path).is_some_and(|seen| match seen {
+            SeenValue::Value(at) => *at == s,
+            SeenValue::Text(seen) => seen.clock(s.device) == Some(s.clock),
+        })
+    }
+
     /// Adds what was seen at `path`. Whether that was more.
     pub(crate) fn add(&mut self, path: &str, value: &SeenValue) -> bool {
         match self.0.get_mut(path) {
