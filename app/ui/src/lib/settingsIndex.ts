@@ -167,7 +167,9 @@ const IMPORT: Entry[] = [
 ];
 
 const NOTES_SYNC: Entry[] = [
-  { id: 'synced-folders', name: tk('Dossiers synchronisés'), desc: [tk('Projets et dossiers de notes gardés en accord avec un dossier sur le disque : chaque note y est un fichier Markdown. Khairan ne lance jamais git et n’y écrit jamais une note confidentielle.')], words: tk('synchronisation obsidian coffre délier git'), at: '.list' },
+  { id: 'sync-direct', name: tk('En direct entre vos appareils'), desc: [tk('Par le Wi-Fi, ou par Tailscale quand vous êtes ailleurs. Chiffré d’un appareil à l’autre.')], words: tk('synchronisation synchroniser relier appareil ordinateur téléphone code'), at: '#sync-direct' },
+  { id: 'sync-space', name: tk('Par votre espace en ligne'), desc: [tk('iCloud, Google Drive, OneDrive, Dropbox ou Nextcloud. Fichiers chiffrés. Marche aussi quand l’ordinateur est éteint.')], words: tk('synchronisation synchroniser relier appareil ordinateur cloud nuage'), at: '#sync-space' },
+  { id: 'synced-folders', name: tk('Par un dossier ou un dépôt git'), desc: [tk('Projets et dossiers de notes gardés en accord avec un dossier sur le disque : chaque note y est un fichier Markdown. Khairan ne lance jamais git et n’y écrit jamais une note confidentielle.')], words: tk('dossiers synchronisés synchronisation obsidian coffre délier git'), at: '#sync-folder' },
 ];
 
 const HELP: Entry[] = [
