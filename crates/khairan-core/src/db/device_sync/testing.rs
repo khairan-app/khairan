@@ -569,3 +569,52 @@ pub(super) fn takes_back(d: &Device, act: &dyn Fn()) -> bool {
     assert!(!d.space_says_too_much(d.seq()).unwrap());
     d.space_says_too_much(end).unwrap()
 }
+
+/// Whether the statements `write` mark the object `id` as written. Nothing of them stays.
+fn marks(db: &Db, kind: Kind, id: &str, write: &str) -> bool {
+    let marked = db.with(|c| {
+        c.execute_batch(&format!("BEGIN; PRAGMA defer_foreign_keys=ON; DELETE FROM sync_dirty; {write};"))?;
+        let one = "SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE kind=?1 AND id=?2)";
+        let marked = c.query_row(one, [kind.as_str(), id], |r| r.get(0));
+        c.execute_batch("ROLLBACK")?;
+        marked
+    });
+    assert!(marked.is_ok(), "{write}: {marked:?}");
+    marked.unwrap()
+}
+
+/// The tables with a column `owner`, the one that says which object a row is of.
+pub(super) fn tables_of(db: &Db, owner: &str) -> BTreeSet<String> {
+    let all = "SELECT t.name FROM sqlite_schema t JOIN pragma_table_info(t.name) c WHERE t.type='table' AND c.name=";
+    column(db, &format!("{all}'{owner}'")).into_iter().collect()
+}
+
+/// Of the tables `told`, each with the columns that stay on this computer: the other columns whose change does not mark the
+/// object `id`, and those that stay whose change does. `owner`: the column that says of which object a row is.
+pub(super) fn columns_marked_wrong(db: &Db, kind: Kind, id: &str, owner: &str, told: &[(&str, &[&str])]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (table, stay) in told {
+        for name in column(db, &format!("SELECT name FROM pragma_table_info('{table}') WHERE name NOT IN ('id', '{owner}')")) {
+            let other = format!("CASE typeof({name}) WHEN 'text' THEN {name} || 'x' ELSE coalesce({name}, 0) + 1 END");
+            if marks(db, kind, id, &format!("UPDATE {table} SET {name} = {other}")) == stay.contains(&name.as_str()) {
+                wrong.push(format!("{table}.{name}"));
+            }
+        }
+    }
+    wrong
+}
+
+/// Which of the `tables` get or lose a row of the object `id` without marking it.
+pub(super) fn rows_not_marked(db: &Db, kind: Kind, id: &str, tables: &[&str]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for table in tables {
+        let copy = format!("CREATE TEMP TABLE was AS SELECT * FROM {table}; DELETE FROM {table}");
+        if !marks(db, kind, id, &copy) {
+            wrong.push(format!("{table}: a row deleted"));
+        }
+        if !marks(db, kind, id, &format!("{copy}; DELETE FROM sync_dirty; INSERT INTO {table} SELECT * FROM was")) {
+            wrong.push(format!("{table}: a new row"));
+        }
+    }
+    wrong
+}

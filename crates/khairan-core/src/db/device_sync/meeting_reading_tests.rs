@@ -640,50 +640,22 @@ fn everything_there_is_of_a_meeting_marks_it_or_is_known_to_stay() {
     ] {
         run(&db, sql, &[]);
     }
-    let all = |sql: &str| column(&db, sql);
-    let mut tables =
-        all("SELECT t.name FROM sqlite_schema t JOIN pragma_table_info(t.name) c WHERE t.type='table' AND c.name='meeting_id'");
-    tables.push("meetings".into());
-    let said: BTreeSet<&str> = TOLD.iter().map(|(table, _)| *table).chain(NOT_TOLD).collect();
-    assert_eq!(tables.iter().map(String::as_str).collect::<BTreeSet<_>>(), said);
-    let naming = all(&format!(
-        "SELECT DISTINCT t.name FROM sqlite_schema t JOIN pragma_foreign_key_list(t.name) f \
-         WHERE t.type='table' AND t.name NOT IN ('{0}') AND f.\"table\" IN ('{0}') AND f.\"table\" <> 'meetings' ORDER BY 1",
-        tables.join("','")
-    ));
+    let mut tables = tables_of(&db, "meeting_id");
+    tables.insert("meetings".into());
+    assert_eq!(tables, TOLD.iter().map(|(table, _)| *table).chain(NOT_TOLD).map(String::from).collect());
+    let naming = column(
+        &db,
+        &format!(
+            "SELECT DISTINCT t.name FROM sqlite_schema t JOIN pragma_foreign_key_list(t.name) f \
+             WHERE t.type='table' AND t.name NOT IN ('{0}') AND f.\"table\" IN ('{0}') AND f.\"table\" <> 'meetings' ORDER BY 1",
+            tables.iter().map(String::as_str).collect::<Vec<_>>().join("','")
+        ),
+    );
     assert_eq!(naming, [&NAMING[..], &NAMING_HERE].concat());
-
-    // Whether `write` marks the meeting. Nothing of it stays.
-    let marks = |write: &str| -> bool {
-        let marked = db.with(|c| {
-            c.execute_batch(&format!("BEGIN; PRAGMA defer_foreign_keys=ON; DELETE FROM sync_dirty; {write};"))?;
-            let marked = c.query_row("SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE kind='meeting' AND id=?1)", [&id], |r| r.get(0));
-            c.execute_batch("ROLLBACK")?;
-            marked
-        });
-        assert!(marked.is_ok(), "{write}: {marked:?}");
-        marked.unwrap()
-    };
-    let mut wrong = Vec::new();
-    for (table, stay) in TOLD {
-        for column in all(&format!("SELECT name FROM pragma_table_info('{table}') WHERE name NOT IN ('id', 'meeting_id')")) {
-            let other = format!("CASE typeof({column}) WHEN 'text' THEN {column} || 'x' ELSE coalesce({column}, 0) + 1 END");
-            if marks(&format!("UPDATE {table} SET {column} = {other}")) == stay.contains(&column.as_str()) {
-                wrong.push(format!("{table}.{column}"));
-            }
-        }
-    }
-    // One that is made is told with what names it, or with the import that is written in it.
-    let made = TOLD.map(|(table, _)| table).into_iter().filter(|table| !["meetings", "meeting_shares"].contains(table));
-    for table in made.chain(NAMING) {
-        let copy = format!("CREATE TEMP TABLE was AS SELECT * FROM {table}; DELETE FROM {table}");
-        if !marks(&copy) {
-            wrong.push(format!("{table}: a row deleted"));
-        }
-        if !marks(&format!("{copy}; DELETE FROM sync_dirty; INSERT INTO {table} SELECT * FROM was")) {
-            wrong.push(format!("{table}: a new row"));
-        }
-    }
+    // A meeting that is made is told with what names it, or with the import that is written in it.
+    let made: Vec<&str> = TOLD.iter().map(|(table, _)| *table).filter(|table| !["meetings", "meeting_shares"].contains(table)).collect();
+    let mut wrong = columns_marked_wrong(&db, Kind::Meeting, &id, "meeting_id", &TOLD);
+    wrong.extend(rows_not_marked(&db, Kind::Meeting, &id, &[&made[..], &NAMING].concat()));
     assert_eq!(wrong, Vec::<String>::new());
 }
 
