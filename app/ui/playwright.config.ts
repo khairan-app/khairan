@@ -54,12 +54,17 @@ process.env.KHAIRAN_E2E_TOKEN ??= crypto.randomBytes(24).toString('hex');
 const TOKEN = process.env.KHAIRAN_E2E_TOKEN;
 const withToken = { extraHTTPHeaders: { 'X-Steno-Token': TOKEN } };
 
+/** Time zone of the browser and of the `khairan serve` instances. */
+const TIME_ZONE = 'Europe/Paris';
+
 function stenoServer(key: keyof typeof PORTS, fixture: string, speed: number) {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     KHAIRAN_HOME: freshHome(key),
     // Same language as the browser (`locale: 'fr-FR'`), whatever the computer's.
     LANGUAGE: 'fr',
+    // And its time zone: near midnight, « today » would be another day for the page than for the core.
+    TZ: TIME_ZONE,
     PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH ?? ''}`,
     KHAIRAN_SIDECAR: `${STENO} replay ${fixture} --speed ${speed}`,
     KHAIRAN_SERVE_TOKEN: TOKEN,
@@ -113,7 +118,7 @@ const desktop = {
   userAgent: devices['Desktop Chrome'].userAgent.replace(/\(Windows NT [^)]*\)/, '(Macintosh; Intel Mac OS X 10_15_7)'),
   viewport: { width: 1440, height: 900 },
   locale: 'fr-FR',
-  timezoneId: 'Europe/Paris',
+  timezoneId: TIME_ZONE,
   launchOptions: { args: ['--lang=fr-FR'], ...(executablePath ? { executablePath } : {}) },
 };
 

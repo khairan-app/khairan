@@ -215,7 +215,8 @@ test('arrows and a click on an item whose title takes several lines', async ({ p
   const id = await mock(page, (m, text) => m.createMemo('Flèches', text), `avant\n${chipLine}\nfin`);
   await page.goto(`/#/notes/${id}`);
   const chip = editor(page).locator('.cm-ref');
-  await expect(chip).toBeVisible();
+  // Its status arrives after the note and draws the item again: not while the caret crosses it.
+  await expect(chip.locator('.cm-ref-status')).toBeVisible();
   /** The number of the line the caret is on, from 1. */
   const caretLine = () =>
     editor(page).evaluate((content) => {
