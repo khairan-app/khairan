@@ -11,6 +11,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import TierRow from './TierRow.svelte';
   import FieldError from './FieldError.svelte';
+  import Advanced from './Advanced.svelte';
   import LocalModelsSection from './LocalModelsSection.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
 
@@ -188,17 +189,6 @@
 
 <LocalModelsSection bind:settings />
 
-<SettingsRow label={t('Limites')} bodyClass="grid3">
-    <label><span class="small muted">{t('Tâches IA en parallèle')}</span><input class="input" type="number" min="1" max="4" bind:value={settings.agent.max_parallel} /><FieldError path="agent.max_parallel" /></label>
-    <div class="cell">
-      <label class="small muted" for="live-budget">{t('Appels d’outils par demande')}</label>
-      {#if toolBudgetUnenforced(settings.agent)}<span id="live-budget-hint" class="faint small">{t('Appliqué avec Claude Code seulement')}</span>{/if}
-      <input id="live-budget" class="input" type="number" min="1" max="50" bind:value={settings.agent.live_tool_budget} aria-describedby={toolBudgetUnenforced(settings.agent) ? 'live-budget-hint' : undefined} />
-      <FieldError path="agent.live_tool_budget" />
-    </div>
-    <label><span class="small muted">{t('Contexte envoyé (secondes)')}</span><input class="input" type="number" min="10" max="900" step="10" bind:value={settings.agent.live_context_seconds} /><FieldError path="agent.live_context_seconds" /></label>
-</SettingsRow>
-
 <SettingsRow label={t('Agent de secours si le quota est épuisé')} hint={t('Quand le quota de votre agent est épuisé, le compte rendu, la vérification avec le code et les outils, l’état du projet et la vérification des actions partent vers cet agent au lieu d’attendre. Jamais pour une réunion ou un projet confidentiel ; même politique en lecture seule.')} for="quota-backup">
     <select id="quota-backup" aria-describedby="quota-backup-desc" class="input" value={settings.agent.quota_backup ?? ''} onchange={(e) => (settings.agent.quota_backup = e.currentTarget.value)}>
       <option value="">{t('Aucun : attendre le retour du quota')}</option>
@@ -276,6 +266,19 @@
     <label class="check toggle"><span>{t('Autoriser l’utilisation d’une clé API')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.agent.allow_api_key} /></label>
     <p class="faint small">{t('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans l’agent. Une clé API peut entraîner une facturation.')}</p>
 </SettingsRow>
+
+<Advanced paths={['agent.max_parallel', 'agent.live_tool_budget', 'agent.live_context_seconds']}>
+<SettingsRow label={t('Limites')} bodyClass="grid3">
+    <label><span class="small muted">{t('Tâches IA en parallèle')}</span><input class="input" type="number" min="1" max="4" bind:value={settings.agent.max_parallel} /><FieldError path="agent.max_parallel" /></label>
+    <div class="cell">
+      <label class="small muted" for="live-budget">{t('Appels d’outils par demande')}</label>
+      {#if toolBudgetUnenforced(settings.agent)}<span id="live-budget-hint" class="faint small">{t('Appliqué avec Claude Code seulement')}</span>{/if}
+      <input id="live-budget" class="input" type="number" min="1" max="50" bind:value={settings.agent.live_tool_budget} aria-describedby={toolBudgetUnenforced(settings.agent) ? 'live-budget-hint' : undefined} />
+      <FieldError path="agent.live_tool_budget" />
+    </div>
+    <label><span class="small muted">{t('Contexte envoyé (secondes)')}</span><input class="input" type="number" min="10" max="900" step="10" bind:value={settings.agent.live_context_seconds} /><FieldError path="agent.live_context_seconds" /></label>
+</SettingsRow>
+</Advanced>
 
 <style>
   .group-title { margin: 28px 0 8px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }

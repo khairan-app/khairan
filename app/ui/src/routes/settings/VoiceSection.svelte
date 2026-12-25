@@ -10,6 +10,7 @@
   import TagInput from '../../lib/components/TagInput.svelte';
   import WakeTest from './WakeTest.svelte';
   import FieldError from './FieldError.svelte';
+  import Advanced from './Advanced.svelte';
   import { useAutosave } from './autosave.svelte';
   import { staleVariants } from '../../lib/wake';
   import { stopPhrase } from '../../lib/listening';
@@ -129,6 +130,38 @@
     {/if}
 </SettingsRow>
 
+<SettingsRow label={t('Retour sonore')} hint={t('Quand une commande est détectée. Jamais dans l’audio de l’appel.')}>
+    <div class="seg-ctl" role="radiogroup" aria-label={t('Retour sonore')} use:roving>
+      {#each [['none', t('Aucun')], ['system', t('Son système')], ['headset', t('Casque uniquement')]] as [v, l]}
+        <button role="radio" aria-checked={settings.voice.feedback === v} onclick={() => (settings.voice.feedback = v as Settings['voice']['feedback'])}>{l}</button>
+      {/each}
+    </div>
+    {#if settings.voice.feedback !== 'none'}
+      <div class="playon">
+        <label class="small muted" for="feedback-device">{t('Jouer sur')}</label>
+        <select
+          id="feedback-device"
+          class="input"
+          value={settings.voice.feedback_device ?? ''}
+          onchange={(e) => (settings.voice.feedback_device = e.currentTarget.value || null)}
+          disabled={!outputs.length}
+        >
+          <option value="">{defaultOutputLabel(outputs)}</option>
+          {#each outputs as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+          {#if outputGone}<option value={settings.voice.feedback_device}>{t('Sortie choisie — débranchée, sortie par défaut utilisée')}</option>{/if}
+        </select>
+      </div>
+      {#if !outputs.length && outputsLoaded}<p class="tiny faint">{t('Liste disponible dans l’app de bureau.')}</p>{/if}
+      {#if settings.voice.feedback === 'headset' && !settings.voice.feedback_device}<p class="tiny faint">{t('Joué seulement si la sortie par défaut est un casque.')}</p>{/if}
+      {#if outputGone}<p class="tiny gonec">{t('Sortie choisie débranchée : le signal est joué sur la sortie par défaut.')}</p>{/if}
+    {/if}
+</SettingsRow>
+
+<SettingsRow label={t('Aparté')}>
+    <p class="muted small">{t('Coupez votre micro dans l’app de visio (Teams, Slack, Zoom…) et maintenez')} <kbd>{settings.audio.shortcuts.aside}</kbd> {t('en parlant : pas besoin de mot d’appel, et vos phrases restent privées. Raccourci modifiable dans « Audio & transcription ».')}</p>
+</SettingsRow>
+
+<Advanced paths={['voice.variants', 'voice.verbs']} problem={!!stale.length}>
 <SettingsRow label={t('Variantes acceptées')} hint={t('Erreurs de transcription courantes du mot d’appel. Les mots courants en réunion sont refusés.')}>
     <TagInput bind:values={settings.voice.variants} label={t('Variantes')} placeholder={t('Ajouter une variante…')} onadd={onAddVariant} />
     {#if rejectedNow}
@@ -165,37 +198,7 @@
       </div>
     {/each}
 </SettingsRow>
-
-<SettingsRow label={t('Retour sonore')} hint={t('Quand une commande est détectée. Jamais dans l’audio de l’appel.')}>
-    <div class="seg-ctl" role="radiogroup" aria-label={t('Retour sonore')} use:roving>
-      {#each [['none', t('Aucun')], ['system', t('Son système')], ['headset', t('Casque uniquement')]] as [v, l]}
-        <button role="radio" aria-checked={settings.voice.feedback === v} onclick={() => (settings.voice.feedback = v as Settings['voice']['feedback'])}>{l}</button>
-      {/each}
-    </div>
-    {#if settings.voice.feedback !== 'none'}
-      <div class="playon">
-        <label class="small muted" for="feedback-device">{t('Jouer sur')}</label>
-        <select
-          id="feedback-device"
-          class="input"
-          value={settings.voice.feedback_device ?? ''}
-          onchange={(e) => (settings.voice.feedback_device = e.currentTarget.value || null)}
-          disabled={!outputs.length}
-        >
-          <option value="">{defaultOutputLabel(outputs)}</option>
-          {#each outputs as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
-          {#if outputGone}<option value={settings.voice.feedback_device}>{t('Sortie choisie — débranchée, sortie par défaut utilisée')}</option>{/if}
-        </select>
-      </div>
-      {#if !outputs.length && outputsLoaded}<p class="tiny faint">{t('Liste disponible dans l’app de bureau.')}</p>{/if}
-      {#if settings.voice.feedback === 'headset' && !settings.voice.feedback_device}<p class="tiny faint">{t('Joué seulement si la sortie par défaut est un casque.')}</p>{/if}
-      {#if outputGone}<p class="tiny gonec">{t('Sortie choisie débranchée : le signal est joué sur la sortie par défaut.')}</p>{/if}
-    {/if}
-</SettingsRow>
-
-<SettingsRow label={t('Aparté')}>
-    <p class="muted small">{t('Coupez votre micro dans l’app de visio (Teams, Slack, Zoom…) et maintenez')} <kbd>{settings.audio.shortcuts.aside}</kbd> {t('en parlant : pas besoin de mot d’appel, et vos phrases restent privées. Raccourci modifiable dans « Audio & transcription ».')}</p>
-</SettingsRow>
+</Advanced>
 
 {#if testing}
   <WakeTest bind:settings onclose={() => (testing = false)} />

@@ -177,6 +177,12 @@ export class Autosave {
     if (this.typing && this.typing.el !== el && label?.control !== this.typing.el) this.typing = null;
   }
 
+  /** Whether a value under `path` is refused, or still only on screen after a save that failed. */
+  notSaved(path: string): boolean {
+    if (Object.keys(this.refused).some((p) => p === path || p.startsWith(`${path}.`))) return true;
+    return !!this.failed && !equal(getPath(this.draft, path), getPath(this.core, path));
+  }
+
   /** Nothing to send or in flight: the screen can be left without waiting. */
   get idle(): boolean {
     return !this.running && !this.unsaved;

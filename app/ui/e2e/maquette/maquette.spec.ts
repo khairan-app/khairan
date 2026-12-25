@@ -760,6 +760,7 @@ test.describe('réglages', () => {
 
   test('voice: changing the wake word flags the old one’s variants and removes them in one click (#480)', async ({ page }) => {
     await open(page, '/settings?section=voice');
+    await page.locator('[data-advanced] summary').click();
     const variants = page.getByRole('group', { name: 'Variantes', exact: true });
     await expect(variants.getByRole('button', { name: 'Retirer khairane', exact: true })).toBeVisible();
     const remove = page.getByRole('button', { name: 'Retirer les variantes de « Khairan »' });
@@ -841,8 +842,9 @@ test.describe('réglages', () => {
     await expect(apps.getByRole('button', { name: /^Supprimer/ })).toHaveCount(0);
 
     // Ajouter une app : identifiant de bundle vérifié, identifiant généré.
-    await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-    const form = apps.getByRole('form', { name: 'Ajouter une app' });
+    await page.locator('[data-advanced] summary').click();
+    await page.getByRole('button', { name: 'Ajouter une app' }).click();
+    const form = page.getByRole('form', { name: 'Ajouter une app' });
     await form.getByLabel('Nom').fill('Google Chat');
     await form.getByLabel('Identifiant de bundle').fill('pas un bundle');
     await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
@@ -1598,10 +1600,12 @@ test.describe('Linux', () => {
     await apps.getByRole('button', { name: 'Identifiants de Microsoft Teams' }).focus();
     await expect(apps.getByRole('tooltip')).toContainText('teams-for-linux');
     await expect(apps.getByText('FaceTime')).toHaveCount(0);
-    await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-    await apps.getByLabel('Nom').fill('Jitsi');
-    await apps.getByLabel('Programme ou identifiant Flatpak').fill('jitsi-meet, org.jitsi.jitsi-meet');
-    await apps.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await page.locator('[data-advanced] summary').click();
+    await page.getByRole('button', { name: 'Ajouter une app' }).click();
+    const form = page.getByRole('form', { name: 'Ajouter une app' });
+    await form.getByLabel('Nom').fill('Jitsi');
+    await form.getByLabel('Programme ou identifiant Flatpak').fill('jitsi-meet, org.jitsi.jitsi-meet');
+    await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
     await apps.getByRole('button', { name: 'Identifiants de Jitsi' }).focus();
     await expect(apps.getByRole('tooltip')).toContainText('org.jitsi.jitsi-meet');
     await expect(page.getByText('/usr/bin/khairan-app --toggle')).toBeVisible();
@@ -1665,10 +1669,12 @@ test.describe('Windows', () => {
     await apps.getByRole('button', { name: 'Identifiants de Microsoft Teams' }).focus();
     await expect(apps.getByRole('tooltip')).toContainText('ms-teams');
     await expect(apps.getByText('FaceTime')).toHaveCount(0);
-    await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-    await apps.getByLabel('Nom').fill('Jitsi');
-    await apps.getByLabel('Programme', { exact: true }).fill('jitsi-meet.exe');
-    await apps.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await page.locator('[data-advanced] summary').click();
+    await page.getByRole('button', { name: 'Ajouter une app' }).click();
+    const form = page.getByRole('form', { name: 'Ajouter une app' });
+    await form.getByLabel('Nom').fill('Jitsi');
+    await form.getByLabel('Programme', { exact: true }).fill('jitsi-meet.exe');
+    await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
     await apps.getByRole('button', { name: 'Identifiants de Jitsi' }).focus();
     await expect(apps.getByRole('tooltip')).toHaveText('jitsi-meet.exe');
     // The end-of-meeting model only takes French, English, Spanish and German, as on Linux.

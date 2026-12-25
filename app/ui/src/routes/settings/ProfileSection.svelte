@@ -9,6 +9,7 @@
   import { COLOR_THEMES, DEFAULT_THEME, shownAppIcon } from '../../lib/themes';
   import { APP_ICONS, THEME_ICON } from '../../lib/appIcons';
   import FieldError from './FieldError.svelte';
+  import Advanced from './Advanced.svelte';
   let { settings = $bindable() }: { settings: Settings } = $props();
 
   // The theme cards show the version the Appearance setting picks (Auto: the system's).
@@ -94,11 +95,13 @@
     <label class="check toggle"><span>{t('Touche « / » pour chercher')}</span><input class="switch" type="checkbox" role="switch" checked={settings.profile.slash_search ?? true} onchange={(e) => (settings.profile.slash_search = e.currentTarget.checked)} /></label>
 </SettingsRow>
 
+<Advanced paths={['profile.jira_key_pattern']} problem={!!patternError}>
 <SettingsRow label={t('Motif des clés Jira')} hint={t('Expression régulière.')} for="p-jira">
     <input id="p-jira" aria-describedby="p-jira-desc" class="input w mono" bind:value={settings.profile.jira_key_pattern} aria-invalid={!!patternError} />
     {#if patternError}<p class="small err">{patternError}</p>{/if}
     <FieldError path="profile.jira_key_pattern" />
 </SettingsRow>
+</Advanced>
 
 <style>
   .choices { display: flex; flex-wrap: wrap; gap: 4px; max-width: 520px; }

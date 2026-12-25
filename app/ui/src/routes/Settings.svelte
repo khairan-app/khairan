@@ -21,6 +21,10 @@
   import ImportSection from './settings/ImportSection.svelte';
   import NotesSyncSection from './settings/NotesSyncSection.svelte';
   import HelpSection from './settings/HelpSection.svelte';
+  import SearchField from './settings/SearchField.svelte';
+  import SearchResults from './settings/SearchResults.svelte';
+  import { SettingsSearch } from './settings/search.svelte';
+  import { reveal } from './settings/reveal';
   import { version } from '../../package.json';
   const SITE = 'https://khairan.app';
   import { t } from '../lib/i18n.svelte';
@@ -51,17 +55,36 @@
     api.setUnsavedChanges(true).catch(() => {});
     return () => void api.setUnsavedChanges(false).catch(() => {});
   });
+  const search = new SettingsSearch();
+  let content: HTMLElement | undefined = $state();
+  // A setting chosen in the search or in ⌘K (#1320): reached once its section is on screen.
+  $effect(() => {
+    const id = router.route.query.setting;
+    if (!id || !autosave.draft) return;
+    untrack(() => {
+      search.query = '';
+      setQuery({ setting: null });
+      void reveal(() => content, id);
+    });
+  });
   // Changing section leaves the field being typed in.
   let shownSection = '';
   $effect(() => {
     const id = section.id;
-    if (shownSection && shownSection !== id) untrack(() => autosave.left());
+    if (shownSection && shownSection !== id)
+      untrack(() => {
+        autosave.left();
+        search.query = '';
+      });
     shownSection = id;
   });
   onMount(() => setLeaveGuard((next) => next.parts[0] === 'settings' || autosave.idle || leave()));
 
   const SECTION_OF: Record<string, string> = { agent: 'agent', voice: 'voice', audio: 'audio', correlation: 'correlation', privacy: 'privacy', profile: 'profile', report: 'reports', updates: 'updates' };
-  const goToRefused = () => setQuery({ section: SECTION_OF[refusedPath.split('.')[0]] });
+  function goToRefused() {
+    search.query = '';
+    setQuery({ section: SECTION_OF[refusedPath.split('.')[0]] });
+  }
 
   /** Leaving the screen: what is pending is saved first; what cannot be is asked about, once. */
   async function leave(): Promise<boolean> {
@@ -141,6 +164,7 @@
   <header class="shead row">
     <span class="sic"><Icon name={section.icon} size={18} /></span>
     <h1 class="grow">{t(('title' in section && section.title) || section.label)}</h1>
+    <SearchField {search} />
     <select class="input secsel" value={section.id} onchange={(e) => setQuery({ section: e.currentTarget.value })} aria-label={t('Section des réglages')}>
       {#each SETTINGS_SECTIONS as s (s.id)}<option value={s.id}>{t(s.label)}</option>{/each}
     </select>
@@ -163,6 +187,9 @@
 
   <div class="sbody scroll" {@attach fields}>
     <div class="inner">
+      {#if search.on}<SearchResults {search} />{/if}
+      <!-- Only out of sight during a search: « Échap » brings it back as it was. -->
+      <div data-section-content bind:this={content} hidden={search.on}>
       {#if autosave.draft}
         {#if section.id === 'agent'}<AgentSection bind:settings={autosave.draft} />
         {:else if section.id === 'repos'}<ReposSection />
@@ -196,6 +223,7 @@
           {#each [0, 1, 2] as k (k)}<div class="sk-row"><span class="skeleton" style="width: 30%"></span><span class="skeleton" style="width: {60 - k * 12}%"></span></div>{/each}
         </div>
       {/if}
+      </div>
       <p class="credit">
         Khairan {version} ·
         <a href={SITE} onclick={(e) => { e.preventDefault(); openExternal(SITE); }} title={t('Site de Khairan')}>khairan.app</a>
@@ -216,6 +244,12 @@
   .notice { gap: 12px; padding: 8px 40px; border-bottom: 1px solid var(--line); background: var(--accent-soft); color: var(--text-2); flex: none; }
   .udot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .sbody { flex: 1; min-height: 0; }
+  /* The setting just found, marked for a moment (`reveal.ts`). */
+  .sbody :global([data-found]) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .sbody :global([data-found]) { animation: found 2s var(--ease); }
+  }
+  @keyframes found { 0%, 70% { outline-color: var(--focus); } 100% { outline-color: transparent; } }
   .inner { max-width: 880px; padding: 4px 40px 64px; }
   .perm-sec { display: flex; flex-direction: column; gap: 14px; margin-top: 20px; }
   .credit { margin-top: 40px; text-align: center; font-size: 11.5px; color: var(--text-3); letter-spacing: 0.01em; }

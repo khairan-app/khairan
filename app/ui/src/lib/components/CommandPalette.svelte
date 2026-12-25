@@ -18,6 +18,7 @@
   import { pickable, projects } from '../projects.svelte';
   import { pickStenoFile } from '../stenoFiles.svelte';
   import { stopNow } from '../stop.svelte';
+  import { searchSettings, settingName, settingPlace } from '../settingsIndex';
   import Icon from './Icon.svelte';
   import { i18n, t, tn } from '../i18n.svelte';
   import { modKey } from '../platform';
@@ -260,6 +261,17 @@
     ]);
   });
 
+  // The settings themselves, as the search of Settings finds them (#1320). Only while typing.
+  const settingItems = $derived(
+    searchSettings(query).map((s): Item => ({
+      id: `set:${s.id}`,
+      title: settingName(s),
+      subtitle: t('Réglage · {section}', { section: settingPlace(s) }),
+      icon: 'settings',
+      run: () => go(`/settings?section=${s.section}&setting=${s.id}`),
+    })),
+  );
+
   /** Replis proposés pour toute requête : la chercher partout, ou la poser à Khairan. */
   const fallback = $derived.by((): Item[] => {
     const q = query.trim();
@@ -283,7 +295,7 @@
     return listening ? [ask, search] : [search, ask];
   });
 
-  const groups = $derived(buildGroups({ query, recent: recentItems, meetings: meetingItems, notes: noteItems, actions: [...actions, ...projectItems], fallback }));
+  const groups = $derived(buildGroups({ query, recent: recentItems, meetings: meetingItems, notes: noteItems, actions: [...actions, ...projectItems], settings: settingItems, fallback }));
   const flat = $derived(flatten(groups));
   const activeItem = $derived(flat[Math.min(active, flat.length - 1)]);
   const optId = (it: Item) => `cmdk-${it.id.replace(/[^\w-]/g, '_')}`;
@@ -345,7 +357,10 @@
   bind:this={el}
   aria-label={t('Palette de commandes')}
   oncancel={(e) => { e.preventDefault(); close(); }}
-  onclose={() => (open = false)}
+  onclose={() => {
+    // The event comes after the closing: a palette already opened again stays open.
+    if (!el?.open) open = false;
+  }}
   {onclick}
 >
   {#if open}
