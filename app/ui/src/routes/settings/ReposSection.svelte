@@ -57,7 +57,7 @@
 
 <p class="intro muted">{t('Dossiers que l’agent peut')} <strong>{t('lire')}</strong> {t('(jamais modifier) pendant les demandes en direct et la vérification avec le code et les outils.')}</p>
 
-<div class="list" bind:this={list}>
+<div class="list" bind:this={list} data-reading={loaded ? undefined : ''}>
   {#each repos as r (r.id)}
     <div class="repo card">
       <div class="row">

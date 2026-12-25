@@ -202,8 +202,9 @@ test('réglages : apps de visio enregistrées par le cœur', async ({ page }) =>
   await expect(page.getByLabel('Surveiller Navigateur (Google Meet…)')).not.toBeChecked();
   await expect(apps.getByText(/capte tout le son du navigateur/)).toBeVisible();
   await page.getByLabel('Surveiller Zoom').uncheck();
-  await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-  const form = apps.getByRole('form', { name: 'Ajouter une app' });
+  await page.locator('[data-advanced] summary').click();
+  await page.getByRole('button', { name: 'Ajouter une app' }).click();
+  const form = page.getByRole('form', { name: 'Ajouter une app' });
   await form.getByLabel('Nom').fill('Google Chat');
   await form.getByLabel('Identifiant de bundle').fill('com.google.chat');
   await expect(form.getByText('google-chat', { exact: true })).toBeVisible();

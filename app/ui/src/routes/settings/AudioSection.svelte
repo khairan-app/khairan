@@ -5,6 +5,8 @@
   import TagInput from '../../lib/components/TagInput.svelte';
   import CallApps from './CallApps.svelte';
   import InputDevice from './InputDevice.svelte';
+  import Advanced from './Advanced.svelte';
+  import AddCallApp from './AddCallApp.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
   import { isLinux, isMac, isWindows } from '../../lib/platform';
   import ShortcutRecorder from '../../lib/components/ShortcutRecorder.svelte';
@@ -28,12 +30,6 @@
 <CallApps bind:settings={settings} />
 
 <h2 class="group-title">{t('Transcription vocale')}</h2>
-<SettingsRow label={t('Fin de phrase')} hint={t('Silence qui termine une phrase.')} for="silence">
-    <div class="row">
-      <input id="silence" aria-describedby="silence-desc" type="range" min="400" max="2500" step="100" bind:value={settings.audio.silence_ms} />
-      <span class="val small tnum">{settings.audio.silence_ms} ms</span>
-    </div>
-</SettingsRow>
 <SettingsRow label={t('Retranscription finale')} hint={t('À la fin de la réunion, un modèle plus précis réécrit la transcription dans la langue choisie (évite le mélange français / anglais). Premier usage : téléchargement d’environ 1 Go.')} for="final-tr">
     <select id="final-tr" aria-describedby="final-tr-desc" class="input" value={settings.audio.final_transcription ?? 'auto'} onchange={(e) => (settings.audio.final_transcription = e.currentTarget.value)}>
       {#each FINAL_LANGUAGES as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
@@ -51,11 +47,21 @@
 {/if}
 <SettingsRow label={t('Raccourcis globaux')} hint={isLinux ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.') : isWindows ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.') : t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (⌃⌥S), ou deux fois sur le même modificateur (⌥ ⌥). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.')}>
     {#each SHORTCUTS as sc (sc.id)}
-      <div class="sc"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => taken(sc.id, text)} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
+      <div class="sc" data-setting="shortcut-{sc.id}"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => taken(sc.id, text)} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
       <FieldError path="audio.shortcuts.{sc.id}" />
     {/each}
     <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
 </SettingsRow>
+
+<Advanced paths={['audio.silence_ms', 'audio.call_apps']}>
+<SettingsRow label={t('Fin de phrase')} hint={t('Silence qui termine une phrase.')} for="silence">
+    <div class="row">
+      <input id="silence" aria-describedby="silence-desc" type="range" min="400" max="2500" step="100" bind:value={settings.audio.silence_ms} />
+      <span class="val small tnum">{settings.audio.silence_ms} ms</span>
+    </div>
+</SettingsRow>
+  <AddCallApp bind:settings={settings} />
+</Advanced>
 
 <style>
   .group-title { margin: 28px 0 -12px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
