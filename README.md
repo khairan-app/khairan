@@ -18,7 +18,7 @@
 Khairan keeps your notes, transcribes your meetings and writes sourced summaries of them; everything
 stays on your Mac or Linux computer (Debian, Ubuntu). It uses the AI agent you already have (Claude
 Code, Codex, Gemini CLI, OpenCode…), with your own subscription, or a local model that works
-offline. Audio and transcription never leave your computer, and **Khairan never publishes
+offline. Audio never leaves your computer, where it is transcribed, and **Khairan never publishes
 anything**: it reads, you publish.
 
 *One-minute tour:*
@@ -35,6 +35,7 @@ https://github.com/user-attachments/assets/9541ed06-d9bd-410f-96b4-951504dd28b7
 |---|---|
 | Audio capture and transcription | On your computer, always. |
 | Meetings, summaries, search, backups | On your computer (SQLite). No Khairan server, no account, no telemetry. |
+| Sync between your own devices | Off until you turn it on: directly from one to the other, or through your own online storage, encrypted. Never audio nor anything confidential. |
 | Summary, spoken questions, links with your code and tools | The AI agent you choose: your agent CLI (Claude Code, Codex, Gemini CLI…), which sends text to its vendor under its terms, or the **local AI**, which sends nothing. Only text, never audio. |
 | Confidential meetings and asides | Khairan never sends them to an AI that leaves your computer (agents that can read your disk: see [Privacy](#privacy)). |
 
@@ -52,6 +53,7 @@ offers a message to paste into the call chat. Details in [Privacy](#privacy) and
 - [**Questions**](docs/guide/summaries-and-agents.md#questions): by voice or about your history, answered from your code and tools.
 - [**Projects**](docs/guide/projects-and-sharing.md): meetings, pending actions and decisions in one place.
 - [**Exports and sharing**](docs/guide/projects-and-sharing.md#exports): Word, PDF, Markdown, subtitles and `.khairan` files.
+- [**Sync between your devices**](docs/guide/sync.md): over Wi-Fi, Tailscale, your online storage or a folder of Markdown files.
 - [**Privacy**](docs/guide/privacy.md): confidential meetings, asides, backups, deleting everything.
 - [**Shortcuts, command line and team settings**](docs/guide/usage.md): and Khairan in your agent.
 
@@ -124,9 +126,10 @@ machine yet. What the port takes, with measurements of the speech models on Wind
 
 ## Privacy
 
-Audio never leaves your computer, and only text is sent, only to the AI agent you chose.
-Confidential meetings, asides, backups and deletion: [Privacy, in full](docs/guide/privacy.md). Details and
-vulnerability reporting: [`SECURITY.md`](SECURITY.md).
+Audio never leaves your computer, and only text is sent, only to the AI agent you chose, and to your
+own other devices if you link some. Confidential meetings, asides, backups and deletion:
+[Privacy, in full](docs/guide/privacy.md). Details and vulnerability reporting:
+[`SECURITY.md`](SECURITY.md).
 
 ### Telling participants
 
@@ -140,6 +143,7 @@ Depending on your country and workplace, the people you transcribe may have to b
 - [Notes and Today](docs/guide/notes.md)
 - [Projects and sharing](docs/guide/projects-and-sharing.md)
 - [Summaries and AI agents](docs/guide/summaries-and-agents.md)
+- [Sync your devices](docs/guide/sync.md)
 - [Installation](docs/guide/installation.md)
 - [Usage and team settings](docs/guide/usage.md)
 - [Privacy and telling participants](docs/guide/privacy.md)

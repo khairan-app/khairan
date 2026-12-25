@@ -3930,8 +3930,8 @@ The user's own computers (later their phone) exchange their projects, note folde
 meetings once the user linked them (`docs/decisions.md`, D-023). This section fixes **what** they exchange; it
 does not depend on what carries it. Code: `device_sync/` (stamps, merge, messages, no database) and
 `db/device_sync/` (the only place that reads the ordinary tables for the other devices and writes what they
-send) in `crates/khairan-core/src/`. Nothing here runs until the sync is turned on (`device_sync_set_direct`,
-`device_sync_set_space`, `device_sync_join`), which nothing in the interface does yet.
+send) in `crates/khairan-core/src/`. Nothing here runs until the user turns the sync on, in Settings →
+« Synchronisation » (`device_sync_set_direct`, `device_sync_set_space`, `device_sync_join`).
 
 ### What never leaves
 
