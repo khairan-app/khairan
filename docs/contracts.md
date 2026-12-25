@@ -4376,9 +4376,14 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
   public, before the one that said so heard of the first.
 - Of two sentences said at once by the same side of a call, from one same instant to another, only what is changed in
   the first is told; and a sentence without a moment of its own that takes another number when two transcripts meet
-  leaves behind what another device changes in it meanwhile.
+  leaves behind what another device changes in it meanwhile. When one of two such sentences is hidden on one device while
+  another imports their file again under other numbers, the other one may take its place.
 - A sentence deleted from a confidential meeting that two copies of one database have comes back when the other copy
   was resumed meanwhile and both are made public: nothing says that it was deleted, nor that there was one.
+- A passage that quotes nothing any more on one of two copies of a database, and was called something else there before
+  the link, takes the name it has on the copy that still has its sentence: nothing told of it here.
+- A project imported from a file and called something else while the computer reads the group for the first time may take
+  the name in the file again, when another device imported that file too.
 - A page that was sent and never received counts as told: what was typed just before it in a note then locked
   is public again once another device unlocks that note.
 - A whole disk put back to an earlier state keeps the identity of its files: the older copy is recognized only
