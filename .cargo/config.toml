@@ -3,3 +3,10 @@
 # ignores the key. CI builds with `--locked` and is not affected.
 [registry]
 global-min-publish-age = "7 days"
+
+# What cargo starts (`cargo run`, `cargo test`, `tauri dev`) keeps its data in the repository, as `make dev` and
+# `make serve` do, never in the data folder of the app installed on this computer: a build of a branch would
+# convert its database. `KHAIRAN_HOME` set before stays as it is. A program started by its path
+# (`target/debug/khairan`) does not get it.
+[env]
+KHAIRAN_HOME = { value = ".dev-home", relative = true }

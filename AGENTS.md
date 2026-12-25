@@ -205,7 +205,10 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (`paths::user_dir`), removed when the thread ends, even after a failure: no unit test reaches
   the user's real ones, and a folder is never shared between threads (a test's spawned threads
   and tokio workers each get their own). Integration tests and the CLI do not go through it:
-  set `KHAIRAN_HOME` on the child process.
+  set `KHAIRAN_HOME` on the child process. For the rest (the unit tests of the other crates,
+  `cargo run`, `tauri dev`), cargo sets it to the repository's `.dev-home` (`.cargo/config.toml`).
+  A program started by its path (`target/debug/khairan`, a test binary) gets nothing: always set
+  `KHAIRAN_HOME`, even to run `doctor`, or it converts the database of the installed app.
 - Playwright `getByText('…')` matches substrings, case-insensitively: right after a click it can
   match the button just clicked and pass before the screen changes. Use `{ exact: true }`, or a
   role locator for what the action should produce (its `name` is a substring match too unless

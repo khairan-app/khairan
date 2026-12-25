@@ -922,6 +922,15 @@ fn native_theme(theme: &str) -> Option<tauri::Theme> {
 
 #[cfg(test)]
 mod tests {
+    /// A `Core` opens the folders of whoever runs it. For cargo that is the repository's `.dev-home`
+    /// (`.cargo/config.toml`), never the data folder of the app installed on this computer.
+    #[test]
+    fn tests_keep_away_from_the_data_folder_of_the_installed_app() {
+        let home = std::env::var_os("KHAIRAN_HOME").filter(|home| !home.is_empty());
+        let home = home.expect("run by cargo, or with KHAIRAN_HOME set to a test folder");
+        assert_eq!(khairan_core::paths::logs_dir(), std::path::Path::new(&home).join("logs"));
+    }
+
     #[test]
     fn if_running_is_seen_anywhere_after_the_program_name() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
