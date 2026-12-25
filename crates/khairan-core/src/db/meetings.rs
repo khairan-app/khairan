@@ -468,7 +468,12 @@ impl Db {
     /// Planned times keep the offset of the zone they were planned in, so they are compared and
     /// sorted as instants (`unixepoch`, which applies the offset), never as text.
     pub(crate) fn planned_meetings(&self) -> Result<Vec<Meeting>> {
-        let since = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_hours(24))?.as_second();
+        self.planned_meetings_from(jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_hours(24))?)
+    }
+
+    /// The meetings planned from `since` on, in order of time.
+    pub(crate) fn planned_meetings_from(&self, since: jiff::Timestamp) -> Result<Vec<Meeting>> {
+        let since = since.as_second();
         self.with(|c| {
             let mut st = c.prepare(&format!(
                 "SELECT {MEETING_COLS} FROM live_meetings WHERE status='planned' AND unixepoch(started_at) >= ?1 \

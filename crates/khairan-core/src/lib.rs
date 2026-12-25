@@ -34,6 +34,7 @@ pub mod memo_import;
 pub(crate) mod memo_sync;
 pub mod model;
 pub mod old_app;
+pub mod outside;
 pub mod paths;
 pub mod permissions;
 pub mod planning;

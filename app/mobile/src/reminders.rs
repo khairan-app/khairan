@@ -1,12 +1,13 @@
 //! The notification a few minutes before a meeting around the phone, when the user wants one. Touched, it opens
 //! « Avant »: it starts nothing.
 
-use crate::outside::title;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use khairan_core::i18n::tr;
 use khairan_core::model::Meeting;
+use khairan_core::outside::{event_title, meeting_title};
 use khairan_core::planning::Upcoming;
+use khairan_core::settings::PrivacySettings;
 use khairan_phone::Reminder;
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +22,7 @@ pub(crate) struct Choice {
 }
 
 /// `{n}` in a title: the minutes left, known when it shows. A call is left out: a computer listens to it.
-pub(crate) fn reminders(all: &Upcoming, now: Timestamp, lang: &str, tz: &TimeZone) -> Vec<Reminder> {
+pub(crate) fn reminders(all: &Upcoming, now: Timestamp, privacy: &PrivacySettings, lang: &str, tz: &TimeZone) -> Vec<Reminder> {
     let made = |id: &str, name: &str, start: &str, place: Option<&str>| {
         let at: Timestamp = start.parse().ok().filter(|at| *at > now)?;
         let hour = at.to_zoned_datetime(tz.clone()).strftime(if lang == "en" { "%-I:%M %p" } else { "%H:%M" }).to_string();
@@ -37,11 +38,11 @@ pub(crate) fn reminders(all: &Upcoming, now: Timestamp, lang: &str, tz: &TimeZon
         let e = all.events.iter().find(|e| e.meeting_id.as_deref() == Some(&m.id))?;
         e.event.location.as_deref().filter(|_| !m.confidential)
     };
-    let planned = all.planned.iter().filter(around).filter_map(|m| made(&m.id, &title(m, lang), &m.started_at, place(m)));
+    let planned = all.planned.iter().filter(around).filter_map(|m| made(&m.id, &meeting_title(m, lang), &m.started_at, place(m)));
     let read = all.events.iter().filter(|e| e.meeting_id.is_none() && !e.event.all_day && e.event.url.is_none());
     let events = read.filter_map(|e| {
-        let name = if e.event.title.is_empty() { tr(lang, "Réunion", "Meeting") } else { e.event.title.clone() };
-        made(&e.event.id, &name, &e.event.start, e.event.location.as_deref())
+        let place = e.event.location.as_deref().filter(|_| !privacy.title_excluded(&e.event.title));
+        made(&e.event.id, &event_title(&e.event, privacy, lang), &e.event.start, place)
     });
     let mut all: Vec<Reminder> = planned.chain(events).collect();
     all.sort_by_key(|r| r.at);
@@ -95,7 +96,10 @@ pub(crate) mod phone {
             loop {
                 let all = if choice().on {
                     match core.upcoming(2).await {
-                        Ok(all) => reminders(&all, jiff::Timestamp::now(), core.settings().lang(), &jiff::tz::TimeZone::system()),
+                        Ok(all) => {
+                            let s = core.settings();
+                            reminders(&all, jiff::Timestamp::now(), &s.privacy, s.lang(), &jiff::tz::TimeZone::system())
+                        }
                         Err(e) => {
                             tracing::warn!("the meetings to come are not known: {e:#}");
                             vec![]
@@ -176,20 +180,23 @@ mod tests {
             event("a", "Atelier Brindille", "2026-11-26T14:30:00+01:00", Some("Salle Pléiade"), None),
             event("v", "Visio", "2026-11-26T14:40:00+01:00", None, Some("https://example.com/visio")),
             secret,
+            event("e", "Révision des salaires", "2026-11-26T14:45:00+01:00", Some("Bureau de Noé"), None),
         ];
+        let privacy = PrivacySettings { excluded_titles: vec!["salaires".into()], ..PrivacySettings::default() };
         let all = Upcoming { planned, with_notes: vec![], events, calendar: "granted".into() };
         let now = "2026-11-26T14:00:00+01:00".parse().unwrap();
         let tz = TimeZone::fixed(jiff::tz::offset(1));
-        let told: Vec<(String, String)> = reminders(&all, now, "fr", &tz).into_iter().map(|r| (r.title, r.body)).collect();
+        let told: Vec<(String, String)> = reminders(&all, now, &privacy, "fr", &tz).into_iter().map(|r| (r.title, r.body)).collect();
         let line = |t: &str, b: &str| (t.to_string(), b.to_string());
         assert_eq!(
             told,
             [
                 line("Atelier Brindille dans {n} min", "14:30, Salle Pléiade"),
+                line("Réunion confidentielle dans {n} min", "14:45"),
                 line("Réunion confidentielle dans {n} min", "15:00"),
                 line("Point Hublot dans {n} min", "16:00"),
             ]
         );
-        assert_eq!(reminders(&all, now, "en", &tz)[0].body, "2:30 PM, Salle Pléiade");
+        assert_eq!(reminders(&all, now, &privacy, "en", &tz)[0].body, "2:30 PM, Salle Pléiade");
     }
 }

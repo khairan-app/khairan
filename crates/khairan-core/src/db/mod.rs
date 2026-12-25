@@ -27,6 +27,7 @@ pub(crate) use plain_line::plain_line;
 pub(crate) mod memos;
 mod merges;
 pub(crate) mod note_templates;
+mod outside;
 mod people;
 mod privacy;
 mod projects;

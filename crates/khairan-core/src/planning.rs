@@ -215,7 +215,8 @@ pub(crate) const CALENDAR_TIMEOUT: Duration = Duration::from_secs(10);
 /// Événements du calendrier entre deux instants (via le sidecar).
 pub(crate) async fn calendar_events(inner: &Inner, from: Option<String>, to: Option<String>) -> Result<Vec<CalendarEvent>> {
     if inner.device == crate::core::DeviceKind::Phone {
-        return Ok(phone_events(inner, from.as_deref(), to.as_deref()));
+        let at = |s: Option<String>| s.and_then(|s| s.parse::<jiff::Timestamp>().ok());
+        return Ok(phone_events(inner, at(from), at(to)));
     }
     let (tx, rx) = oneshot::channel();
     if !inner.send_live(LiveCmd::Calendar { from, to, reply: tx }) {
@@ -227,10 +228,9 @@ pub(crate) async fn calendar_events(inner: &Inner, from: Option<String>, to: Opt
     events.context("calendrier interrompu")?
 }
 
-/// A phone's events between `from` and `to` (RFC 3339), as the app last gave them.
-fn phone_events(inner: &Inner, from: Option<&str>, to: Option<&str>) -> Vec<CalendarEvent> {
+/// A phone's events between `from` and `to`, as the app last gave them.
+pub(crate) fn phone_events(inner: &Inner, from: Option<jiff::Timestamp>, to: Option<jiff::Timestamp>) -> Vec<CalendarEvent> {
     let at = |s: &str| s.parse::<jiff::Timestamp>().ok();
-    let (from, to) = (from.and_then(at), to.and_then(at));
     let known = inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());
     known
         .iter()

@@ -1,9 +1,9 @@
 //! The reports asked for from this phone, « Générer dès que possible »: a linked computer writes them with its own AI,
 //! once it has the text. They are remembered here until they are written, and only they are announced.
 
-use crate::outside::title;
 use khairan_core::i18n::tr;
 use khairan_core::model::Meeting;
+use khairan_core::outside::meeting_title;
 use serde::{Deserialize, Serialize};
 
 /// In the app's folder.
@@ -49,7 +49,7 @@ impl Asked {
                 1 => tr(lang, "Le compte rendu est prêt : 1 action", "The summary is ready: 1 action"),
                 n => tr(lang, "Le compte rendu est prêt : {n} actions", "The summary is ready: {n} actions").replace("{n}", &n.to_string()),
             };
-            ready.push(Ready { meeting: id.clone(), title: title(&k.meeting, lang), body });
+            ready.push(Ready { meeting: id.clone(), title: meeting_title(&k.meeting, lang), body });
             false
         });
         ready
