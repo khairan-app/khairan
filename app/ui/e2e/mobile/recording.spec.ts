@@ -89,6 +89,18 @@ test('a microphone refused, a phone that is full: nothing starts, and the sheet 
   await expect(sheet(page).locator('[data-start]')).toBeDisabled();
 });
 
+test('a text not written yet says that it waits for the end of the meeting being recorded', async ({ page }) => {
+  await openPhone(page);
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Enregistrée sur ce téléphone');
+  await recorder(page, { here: { id, status: 'ended', text: 'waiting', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  await expect(shown(page)).toContainText('Le texte sera écrit dès que ce téléphone peut le faire.');
+  await call(page, 'start_meeting', { title: 'Atelier Brindille' });
+  await expect(shown(page)).toContainText('Le texte sera écrit à la fin de l’enregistrement en cours.');
+});
+
 test('a report is asked for once the text is written, and comes to the page', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
   const id = await startsRecording(page);

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::events::{Interruption, Writing};
+use crate::local_summary::ListeningStarted;
 use crate::settings::Settings;
 use tokio_util::sync::CancellationToken;
 
@@ -89,13 +90,17 @@ impl Session {
 
     /// Asks for the text a stopped meeting still lacks.
     pub(super) fn transcribe_rest(&mut self, meeting_id: String, reply: oneshot::Sender<Result<()>>) {
-        match self.rest_command(&meeting_id) {
-            Ok(cmd) => {
-                if self.meeting.is_none() && self.send(cmd) {
-                    self.rest_waiters.insert(meeting_id, reply);
-                } else {
-                    let _ = reply.send(Err(anyhow!("session en direct indisponible")));
-                }
+        if self.meeting.is_some() {
+            let _ = reply.send(Err(ListeningStarted.into()));
+            return;
+        }
+        let asked = self.rest_command(&meeting_id).and_then(|cmd| {
+            anyhow::ensure!(self.send(cmd), "session en direct indisponible");
+            Ok(())
+        });
+        match asked {
+            Ok(()) => {
+                self.rest_waiters.insert(meeting_id, reply);
             }
             Err(e) => {
                 let _ = reply.send(Err(e));
@@ -171,15 +176,27 @@ impl Session {
         }
     }
 
-    /// No text of a stopped meeting is being written any more: `why`, or a meeting that starts takes its place.
-    pub(super) fn no_more_rest(&mut self, why: Option<&str>) {
+    /// No text of a stopped meeting is being written any more, and `why`.
+    pub(super) fn no_more_rest(&mut self, why: &str) {
         if self.rest_waiters.is_empty() {
             return;
         }
         for (_, waiter) in self.rest_waiters.drain() {
-            if let Some(why) = why {
-                let _ = waiter.send(Err(anyhow!(why.to_string())));
-            }
+            let _ = waiter.send(Err(anyhow!(why.to_string())));
+        }
+        self.inner.set_live_state(|s| s.writing = None);
+    }
+
+    /// A meeting starts: the recorder drops what it was doing for another one, whose job goes back in the queue.
+    pub(super) fn rest_waits(&mut self) {
+        if !self.records_itself() || (self.rest_waiters.is_empty() && self.diarize_waiters.is_empty()) {
+            return;
+        }
+        for (_, waiter) in self.rest_waiters.drain() {
+            let _ = waiter.send(Err(ListeningStarted.into()));
+        }
+        for (_, waiter) in self.diarize_waiters.drain() {
+            let _ = waiter.send(Err(ListeningStarted.into()));
         }
         self.inner.set_live_state(|s| s.writing = None);
     }

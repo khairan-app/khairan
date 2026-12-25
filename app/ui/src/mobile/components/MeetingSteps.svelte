@@ -101,7 +101,7 @@
           <b>{t('Transcription en attente')}</b>
           <p>{speech.coming ? t('Le modèle arrive. Le son est gardé, et le texte sera écrit dès qu’il est prêt.') : t('Il manque le modèle qui écrit le texte. Le son est gardé d’ici là.')}</p>
           <span class="does"><button type="button" class="bt sm tap" onclick={() => push({ kind: 'settings', part: 'transcription' })}><Ico name="download" size={18} stroke={1.8} />{speech.coming ? t('Voir le téléchargement') : t('Télécharger le modèle')}</button></span>
-        {:else}<b>{t('Transcription en attente')}</b><p>{t('Le son est gardé. Le texte sera écrit dès que ce téléphone peut le faire.')}</p>{/if}
+        {:else}<b>{t('Transcription en attente')}</b><p>{rec.meeting ? t('Le son est gardé. Le texte sera écrit à la fin de l’enregistrement en cours.') : t('Le son est gardé. Le texte sera écrit dès que ce téléphone peut le faire.')}</p>{/if}
       </div>
     </li>
   {/if}

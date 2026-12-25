@@ -6,6 +6,7 @@ use crate::agents::{AgentError, RunResult, SessionMode, ToolAccess};
 use crate::core::{AgentCall, Inner, RunOrigin, RunScope, SourcesChanged};
 use crate::db::{AbandonedJob, Drainer, RecoveredJobs};
 use crate::events::CoreEvent;
+use crate::local_summary::ListeningStarted;
 use crate::model::{Intent, Job, JobKind, Request, RequestScope, Tier};
 use anyhow::{Context, Result};
 use std::sync::Arc;
@@ -132,8 +133,7 @@ pub(crate) fn spawn_runner(inner: Arc<Inner>, recovered: bool) {
                     recover_drained_jobs(&inner);
                 }
                 let settings = inner.settings();
-                // A phone waits for what writes the text: its model may be downloading.
-                if inner.recorder.is_none() || inner.writes_text.load(Ordering::SeqCst) {
+                if may_start(&inner) {
                     for lane in &lanes {
                         lane.spawn_ready(&inner, &settings);
                     }
@@ -146,6 +146,13 @@ pub(crate) fn spawn_runner(inner: Arc<Inner>, recovered: bool) {
             }
         }
     });
+}
+
+/// Whether jobs may start now. A phone waits for what writes the text (its model may be downloading), and for the end of
+/// the meeting it records.
+fn may_start(inner: &Inner) -> bool {
+    inner.recorder.is_none()
+        || (inner.writes_text.load(Ordering::SeqCst) && inner.live_state.lock().unwrap_or_else(|e| e.into_inner()).meeting.is_none())
 }
 
 /// One running job of a lane, counted in its `running` counter until the guard is
@@ -467,9 +474,14 @@ pub(crate) async fn execute(inner: &Arc<Inner>, job: Job) {
     tracing::info!("tâche {id} ({kind}) démarrée");
     // A job handed to another agent (its quota) runs with it.
     let res = crate::quota::with_job_agent(&job, run(inner, &job)).await;
-    // A meeting started being listened to between two steps of a local summary: tried again later.
-    if res.as_ref().is_err_and(crate::local_summary::ListeningStarted::find) {
-        defer_local_summary(inner, &job);
+    // A meeting started being listened to between two steps of a local summary, or while a phone was writing the text of
+    // another one: tried again later.
+    if res.as_ref().is_err_and(ListeningStarted::find) {
+        if kind == JobKind::Diarize {
+            put_back_text(inner, &job);
+        } else {
+            defer_local_summary(inner, &job);
+        }
         release_audio(inner, &job);
         return;
     }
@@ -564,10 +576,22 @@ fn defer_local_summary(inner: &Inner, job: &Job) {
     }
 }
 
+/// Puts the text of a meeting back in the queue of a phone that records another one ([`may_start`]).
+fn put_back_text(inner: &Inner, job: &Job) {
+    match inner.db.put_back_job(job) {
+        Ok(true) => tracing::info!(job = job.id, "text put back in the queue: a meeting is being recorded"),
+        // Its meeting was deleted, or taken up again.
+        Ok(false) => {}
+        Err(e) => tracing::error!(job = job.id, "cannot put the text back in the queue: {e:#}"),
+    }
+    // The meeting page says that it waits.
+    inner.emit(CoreEvent::MeetingsChanged);
+}
+
 async fn run(inner: &Arc<Inner>, job: &Job) -> Result<()> {
     #[cfg(test)]
     if job.payload.get("test_listening").is_some() {
-        return Err(crate::local_summary::ListeningStarted.into());
+        return Err(ListeningStarted.into());
     }
     match job.kind {
         JobKind::Request => run_request(inner, job).await,
@@ -1211,6 +1235,9 @@ async fn write_up(inner: &Arc<Inner>, mid: &str, superseded: &CancellationToken)
         if superseded.is_cancelled() {
             break;
         }
+        if ListeningStarted::find(&e) {
+            return Err(e);
+        }
         let Some(wait) = waits.next() else { return Err(e) };
         tracing::warn!("the text of meeting {mid} stopped, and starts again in {} s: {e:#}", wait.as_secs());
         tokio::select! {
@@ -1223,12 +1250,22 @@ async fn write_up(inner: &Arc<Inner>, mid: &str, superseded: &CancellationToken)
     }
     let speakers = crate::events::Writing { meeting_id: mid.into(), speakers: true, done_s: 0.0, total_s: 0.0 };
     inner.set_live_state(|s| s.writing = Some(speakers));
+    let over = tell_apart(inner, mid, superseded).await;
+    inner.set_live_state(|s| s.writing = None);
+    over
+}
+
+/// The end of [`write_up`]: who speaks in a meeting whose text is written.
+async fn tell_apart(inner: &Arc<Inner>, mid: &str, superseded: &CancellationToken) -> Result<()> {
     let told = tokio::select! {
         biased;
         () = superseded.cancelled() => Ok(()),
         told = crate::live::diarize(inner, mid, superseded) => told,
     };
     if let Err(e) = told {
+        if ListeningStarted::find(&e) {
+            return Err(e);
+        }
         tracing::warn!("the speakers of meeting {mid} are not told apart: {e:#}");
         inner.db.voices_not_told(mid)?;
     }
@@ -1240,7 +1277,6 @@ async fn write_up(inner: &Arc<Inner>, mid: &str, superseded: &CancellationToken)
             keep_audio(inner, mid).await;
         }
     }
-    inner.set_live_state(|s| s.writing = None);
     Ok(())
 }
 

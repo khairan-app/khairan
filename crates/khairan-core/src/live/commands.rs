@@ -121,6 +121,11 @@ impl Session {
                 let _ = reply.send(self.hand_over_dictation(&id));
             }
             LiveCmd::Diarize { meeting_id, reply } => {
+                // The recorder inside the app does one thing at a time. A computer's sidecar does both.
+                if self.records_itself() && self.meeting.is_some() {
+                    let _ = reply.send(Err(crate::local_summary::ListeningStarted.into()));
+                    return;
+                }
                 let dir = crate::paths::cache_dir().join(&meeting_id);
                 let file = match self.inner.db.get_meeting(&meeting_id) {
                     Ok(m) => m.filter(Meeting::in_person).map(|_| "me.wav".to_string()),

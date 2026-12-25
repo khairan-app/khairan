@@ -382,6 +382,7 @@ const mobile: Record<string, string> = {
   'Le texte est écrit. Les voix sont distinguées sur ce téléphone.': 'The text is written. The voices are told apart on this phone.',
   'Transcription en attente': 'Transcription waiting',
   'Le son est gardé. Le texte sera écrit dès que ce téléphone peut le faire.': 'The sound is kept. The text will be written as soon as this phone can.',
+  'Le son est gardé. Le texte sera écrit à la fin de l’enregistrement en cours.': 'The sound is kept. The text will be written once the current recording ends.',
   'Reliez ce téléphone à votre ordinateur pour en demander un.': 'Link this phone to your computer to ask for one.',
   'L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.': 'The app stopped at {time} of the recording. Everything before is kept.',
   'Il n’y avait plus de place sur ce téléphone : l’enregistrement s’est arrêté à {time}. Tout ce qui précède est gardé.':

@@ -321,6 +321,18 @@ impl Db {
         })
     }
 
+    /// Puts a claimed job back in the queue as it was: what it waits for is no failure, and no attempt is counted.
+    /// `false` when this run of it is over (see [`Db::finish_job`]).
+    pub(crate) fn put_back_job(&self, job: &Job) -> Result<bool> {
+        self.with(|c| {
+            let n = c.execute(
+                "UPDATE jobs SET status='pending', attempts=0, claim=NULL WHERE id=?1 AND claim=?2 AND status='running'",
+                params![job.id, job.claim],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
     /// Hands the meeting's `kind` job waiting for its agent's quota to `agent`, which runs it now.
     /// `false` when no such job waits.
     pub(crate) fn hand_job_to(&self, kind: JobKind, meeting_id: &str, agent: &str) -> Result<bool> {

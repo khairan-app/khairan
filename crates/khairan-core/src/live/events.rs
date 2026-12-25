@@ -105,7 +105,7 @@ impl Session {
                 let legacy = matches!(code.as_str(), "asr_failed" | "model_missing" | "bad_command" | "mic_denied" | "device_changed");
                 let lower = message.to_lowercase();
                 if code == "rest_failed" {
-                    self.no_more_rest(Some(&msg));
+                    self.no_more_rest(&msg);
                     return;
                 }
                 if code == "retranscribe_failed" || (legacy && lower.contains("retranscription")) {
@@ -234,7 +234,7 @@ impl Session {
         for (_, w) in self.retranscribe_waiters.drain() {
             let _ = w.send(Err(anyhow!("le sidecar audio s'est arrêté")));
         }
-        self.no_more_rest(Some("le sidecar audio s'est arrêté"));
+        self.no_more_rest("le sidecar audio s'est arrêté");
         self.on_dictation_sidecar_exit();
         self.fail_calendar_requests("le sidecar audio s'est arrêté");
         self.inner.set_live_state(|s| s.sidecar = "error".into());

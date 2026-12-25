@@ -169,8 +169,7 @@ impl Session {
         if self.sidecar.is_none() {
             return Ok(());
         }
-        // Whatever text was being written stops at `start`: it is asked for again after this meeting.
-        self.no_more_rest(None);
+        self.rest_waits();
         let s = self.inner.settings();
         let Some(m) = &self.meeting else { return Ok(()) };
         let mut vocab = vec![s.voice.wake_word.clone()];

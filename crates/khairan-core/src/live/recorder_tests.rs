@@ -137,6 +137,22 @@ impl Played {
         assert!(self.core.live_state().writing.is_none());
     }
 
+    /// Records another meeting while `id` is being written, or about to be: it waits for the end, and nothing failed.
+    async fn records_another(&mut self, id: &str) -> Meeting {
+        let (m, _) = self.start().await;
+        hear(&m.id, 5);
+        self.ready();
+        until(|| (self.here(id).text == TextState::Waiting).then_some(())).await;
+        assert!(self.core.live_state().writing.is_none());
+        self.core.inner.jobs_notify.notify_one();
+        let asked = tokio::time::timeout(Duration::from_millis(200), self.asked()).await;
+        assert!(asked.is_err(), "{asked:?}");
+        let tries: i64 = self.core.db().with(|c| c.query_row("SELECT sum(attempts) FROM jobs", [], |r| r.get(0))).unwrap();
+        assert_eq!((self.here(id).text, tries), (TextState::Waiting, 0));
+        self.stop().await;
+        m
+    }
+
     fn here(&self, id: &str) -> RecordedHere {
         self.core.meeting_context(id).unwrap().recorded_here.unwrap()
     }
@@ -283,6 +299,48 @@ async fn a_failure_to_write_the_text_keeps_the_sound_and_tries_again() {
         assert_ne!(phone.here(&m.id).text, TextState::Failed);
         assert!(phone.core.retry_transcription(&m.id).is_err(), "it did not fail");
     }
+}
+
+#[tokio::test]
+async fn a_text_not_begun_waits_for_the_end_of_the_next_meeting() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (first, _) = phone.start().await;
+    hear(&first.id, 30);
+    phone.stop().await;
+    let second = phone.records_another(&first.id).await;
+    assert_eq!(phone.writes(&first.id).await, 0.0);
+    assert_eq!(phone.writes(&second.id).await, 0.0);
+}
+
+#[tokio::test]
+async fn a_text_being_written_waits_for_the_end_of_the_next_meeting() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (first, _) = phone.start().await;
+    hear(&first.id, 30);
+    phone.stop().await;
+    phone.ready();
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    phone.rest(&first.id, 1.0, 3.0, "On garde le plan Hublot.");
+    phone.heard().await;
+    let second = phone.records_another(&first.id).await;
+    assert_eq!(phone.writes(&first.id).await, 3.0, "from the last sentence kept");
+    assert_eq!(phone.writes(&second.id).await, 0.0);
+}
+
+#[tokio::test]
+async fn voices_being_told_apart_wait_for_the_end_of_the_next_meeting() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (first, _) = phone.start().await;
+    hear(&first.id, 30);
+    phone.stop().await;
+    phone.ready();
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    phone.says(SidecarEvent::RestDone { meeting_id: first.id.clone() });
+    assert!(matches!(phone.asked().await, SidecarCommand::Diarize { .. }));
+    let second = phone.records_another(&first.id).await;
+    phone.writes(&first.id).await;
+    phone.writes(&second.id).await;
+    assert!(!phone.here(&first.id).no_voices);
 }
 
 #[tokio::test]
