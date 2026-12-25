@@ -171,6 +171,7 @@ class WidgetReceiver : BroadcastReceiver() {
                 return Widgets.draw(context, listOf("actions"))
             }
             // The clock, the time zone or the language of the phone changed, it started again, the app was updated, or a moment has come.
+            Ended.tell(context)
             Widgets.draw(context, listOf("look"))
             CalendarJob.wait(context)
             CalendarJob.goOn(context)

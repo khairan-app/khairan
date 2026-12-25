@@ -28,6 +28,7 @@ class OutsideArgs {
     lateinit var pause: String
     lateinit var resume: String
     lateinit var stop: String
+    var ended: EndedArgs? = null
 }
 
 private const val CHANNEL = "recordings"
@@ -83,11 +84,14 @@ class RecordingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val button = intent?.action
-        if (button != null) {
-            Outside.asked?.invoke(button)
-            // A notification left by an app that is gone.
-            if (running == null) stopSelf()
-            return START_NOT_STICKY
+        if (button != null) Outside.asked?.invoke(button)
+        if (intent == null || button != null) {
+            // The app is gone. Android brings back this, and nothing else, or a button it left was touched.
+            if (running == null) {
+                Ended.tell(this)
+                stopSelf()
+            }
+            return comesBack()
         }
         running = this
         val what = Outside.now
@@ -96,12 +100,17 @@ class RecordingService : Service() {
             startForeground(ONE, Notification.Builder(this, channel()).setSmallIcon(R.drawable.khairan_microphone).build(), type("writing"))
             over()
         } else {
+            what.ended?.let { Notices.takeBack(this, it.meeting) }
             show(what)
         }
-        return START_NOT_STICKY
+        return comesBack()
     }
 
+    /** Ended while it records, to say so: only the user records again. */
+    private fun comesBack() = if (running != null && Outside.now?.ended != null) START_STICKY else START_NOT_STICKY
+
     fun show(what: OutsideArgs) {
+        Ended.keep(this, what.ended)
         val wanted = type(what.stage)
         val notification = draw(what)
         if (kind != wanted) {
@@ -114,6 +123,7 @@ class RecordingService : Service() {
     }
 
     fun over() {
+        Ended.keep(this, null)
         running = null
         kind = 0
         awake.release()

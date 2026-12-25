@@ -3,9 +3,11 @@ package app.khairan.mobile
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
 import app.khairan.phone.Page
 import app.khairan.phone.RecordingService
 
@@ -16,6 +18,7 @@ import app.khairan.phone.RecordingService
  */
 class MainActivity : TauriActivity() {
   private var page: WebView? = null
+  private var pageless = false
   private var comesBack = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +33,33 @@ class MainActivity : TauriActivity() {
     Page.made(this, webView)
   }
 
+  /**
+   * Android ended the page alone, for its memory or because it failed, and ends the whole app unless told otherwise
+   * (`.cargo/config.toml`). What is recorded goes on without a page: the next one is made once this screen is seen, and not over
+   * and over if it fails each time.
+   */
+  fun pageGone() {
+    dropPage()
+    val now = SystemClock.elapsedRealtime()
+    pageless = !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || now - remade < AGAIN_MS
+    if (pageless) return
+    remade = now
+    recreate()
+  }
+
+  private fun dropPage() {
+    page?.run {
+      (parent as? ViewGroup)?.removeView(this)
+      destroy()
+    }
+    page = null
+  }
+
+  override fun onStart() {
+    super.onStart()
+    if (pageless) recreate()
+  }
+
   override fun isChangingConfigurations() = comesBack || super.isChangingConfigurations()
 
   override fun onDestroy() {
@@ -38,10 +68,7 @@ class MainActivity : TauriActivity() {
       awaited = id
     }
     super.onDestroy()
-    if (comesBack) page?.run {
-      (parent as? ViewGroup)?.removeView(this)
-      destroy()
-    }
+    if (comesBack) dropPage()
   }
 
   /** Kept until the plugin is there to read it: a notification touched may bring back a screen whose process was gone. */
@@ -59,5 +86,11 @@ class MainActivity : TauriActivity() {
   private companion object {
     /** The id of the screen that comes back. */
     var awaited: Int? = null
+
+    /** When a page was last made again, since the phone started. */
+    var remade = -AGAIN_MS
+
+    /** A page that lasts less than this is not made again at once. */
+    const val AGAIN_MS = 10_000L
   }
 }

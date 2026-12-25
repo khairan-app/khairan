@@ -125,6 +125,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
         Sharing.forget(activity)
+        Ended.tell(activity.applicationContext)
     }
 
     /** The user's own name for the phone, and an id of this phone and this app that no backup takes. */
@@ -255,6 +256,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     fun openMicrophone(invoke: Invoke) {
         val args = invoke.parseArgs(MicrophoneArgs::class.java)
         aside(invoke) {
+            Ended.hears(activity.applicationContext, args.path)
             val answer = microphone.open(args.path) { how -> args.channel.send(JSObject().put("lost", how.name)) }
             invoke.resolve(JSObject().put("state", answer.state).put("message", answer.message))
         }

@@ -7,7 +7,7 @@ use khairan_core::events::LiveState;
 use khairan_core::i18n::tr;
 use khairan_core::model::Meeting;
 use khairan_core::outside::meeting_title as title;
-use khairan_phone::{Opened, Outside, Stage};
+use khairan_phone::{Ended, Opened, Outside, Stage};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -218,7 +218,13 @@ impl Follower {
                 (Stage::Recording, title(m, lang), line)
             }
         };
-        Outside { recorded: s.recorded_s.unwrap_or(0.0), bars: self.bars.iter().copied().collect(), ..words(stage, title, line, lang) }
+        let ended = (stage != Stage::Closing).then(|| Box::new(ended(m, lang)));
+        Outside {
+            recorded: s.recorded_s.unwrap_or(0.0),
+            bars: self.bars.iter().copied().collect(),
+            ended,
+            ..words(stage, title, line, lang)
+        }
     }
 
     /// The text of a meeting that is over.
@@ -273,6 +279,20 @@ fn words(stage: Stage, title: String, line: String, lang: &str) -> Outside {
         resume: tr(lang, "Reprendre", "Resume"),
         stop: tr(lang, "Arrêter", "Stop"),
         gone: tr(lang, "Ouvrez Khairan pour voir où en est la réunion", "Open Khairan to see where the meeting stands"),
+        ended: None,
+    }
+}
+
+/// The page of the meeting offers to resume it: nothing does by itself.
+fn ended(m: &Meeting, lang: &str) -> Ended {
+    Ended {
+        title: tr(lang, "Enregistrement arrêté à {time}", "Recording stopped at {time}"),
+        body: tr(
+            lang,
+            "Khairan s’est arrêté, ce qui précède est gardé. Reprenez sur le téléphone.",
+            "Khairan stopped, what came before is kept. Resume on the phone.",
+        ),
+        meeting: m.id.clone(),
     }
 }
 
@@ -581,6 +601,20 @@ mod tests {
         f.live(&cut, &p, "fr", t);
         let over = LiveState { meeting: None, state: "idle".into(), interrupted: None, ..live(&p, "idle", 0.0) };
         assert_eq!(f.live(&over, &p, "fr", t)[0], gone, "stopped without being resumed");
+    }
+
+    /// Nothing of the app is left to say it then.
+    #[test]
+    fn a_recording_carries_what_is_told_if_the_app_is_ended() {
+        let (p, mut f, t) = (played(false), Follower::default(), Instant::now());
+        let recording = f.live(&live(&p, "listening", 1.0), &p, "fr", t);
+        let ended = shown(&recording).ended.clone().unwrap();
+        assert_eq!(ended.title, "Enregistrement arrêté à {time}");
+        assert_eq!(ended.body, "Khairan s’est arrêté, ce qui précède est gardé. Reprenez sur le téléphone.");
+        assert_eq!(ended.meeting, p.meeting.id);
+        assert_eq!(shown(&f.live(&live(&p, "paused", 1.0), &p, "fr", t)).ended, Some(ended), "paused, it ends too");
+        assert_eq!(shown(&f.live(&live(&p, "processing", 1.0), &p, "fr", t)).ended, None, "stopped by the user");
+        assert_eq!(shown(&f.live(&LiveState::default(), &p, "fr", t)).ended, None, "the text goes on when the app opens");
     }
 
     /// From the second it is made so, wherever it shows, to the end of its text.

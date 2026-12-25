@@ -4568,7 +4568,12 @@ one device to the other: there is no server of Khairan's, and no account.
   real level and « Marquer », « Pause » or « Reprendre », « Arrêter », which go through the same commands as the page. Nothing
   else starts, resumes or stops a recording.
 - A confidential meeting is « Réunion confidentielle » there, from the second it is made so.
-- Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text.
+- Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text. A page the
+  system ends alone ends nothing else: it is made again once the app is seen.
+- Android ends the app while it records (its memory, its battery, an update, the phone going off): « Enregistrement arrêté à
+  10:42 » is told as soon as anything of Khairan runs again, seconds later as a rule. The words are kept beforehand
+  (`Outside.ended`), and a touch opens the meeting, which offers to resume. The service only comes back to say it: it never
+  opens the microphone.
 - Notifications: a recording paused or stopped by something else than the user, a report asked for from this phone, the
   reminders. None shows what was said, nor an answer.
 

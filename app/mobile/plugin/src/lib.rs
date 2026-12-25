@@ -135,6 +135,18 @@ pub struct Outside {
     pub stop: String,
     /// Said instead of the clock when the app no longer answers.
     pub gone: String,
+    /// While something is recorded.
+    pub ended: Option<Box<Ended>>,
+}
+
+/// What Android tells if it ends the app while it records: nothing of the app is left to choose the words then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Ended {
+    /// `{time}` is the hour of the last sound recorded.
+    pub title: String,
+    pub body: String,
+    /// What a touch opens.
+    pub meeting: String,
 }
 
 /// What a notification or a widget opens once touched. It starts nothing.

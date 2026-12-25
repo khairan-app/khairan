@@ -45,8 +45,8 @@ internal const val OPEN = "khairan.open"
 internal const val ABOUT = "khairan.about"
 
 internal object Notices {
-    /** `leaves`: for how long it may stay, in milliseconds. */
-    fun tell(context: Context, title: String, body: String, meeting: String, before: String? = null, leaves: Long = 0) {
+    /** `leaves`: for how long it may stay, in milliseconds. `at`: when it happened, if it is told late. */
+    fun tell(context: Context, title: String, body: String, meeting: String, before: String? = null, leaves: Long = 0, at: Long? = null) {
         val system = context.getSystemService(NotificationManager::class.java)
         system.createNotificationChannel(NotificationChannel("notices", context.getString(R.string.khairan_notices), NotificationManager.IMPORTANCE_HIGH))
         val touched = openApp(context, { putExtra(OPEN, if (before != null) "before" else "meeting").putExtra(ABOUT, (before ?: meeting).ifEmpty { null }) }, meeting.hashCode())
@@ -59,8 +59,8 @@ internal object Notices {
             .setAutoCancel(true)
             .setTimeoutAfter(leaves)
             .setContentIntent(touched)
-            .build()
-        system.notify(meeting, 2, notification)
+        if (at != null) notification.setWhen(at).setShowWhen(true)
+        system.notify(meeting, 2, notification.build())
     }
 
     fun takeBack(context: Context, meeting: String) = context.getSystemService(NotificationManager::class.java).cancel(meeting, 2)
