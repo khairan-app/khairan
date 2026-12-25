@@ -594,6 +594,68 @@ fn an_object_given_again_is_no_more_recent_than_it_was() {
     assert!(!mine.is_dead());
 }
 
+/// Neither what is kept apart here, nor what was drawn from the rest or typed under a lock, says that it is back.
+#[test]
+fn an_object_comes_back_for_a_value_that_is_told_and_that_somebody_gave() {
+    let mut mine = ObjectState::default();
+    give_meeting(&mut mine, &[(CHAPTERS, json!([1])), ("title", json!("Point")), (WHEN, json!("2026-01-05T10:00:00Z"))], at(5, 1), false);
+    give_meeting(&mut mine, &[(CONTEXT, json!("Relire"))], at(5, 1), true);
+    mine.f.get_mut(WHEN).unwrap().x = true;
+    let mut gone = mine.clone();
+    gone.bury(at(9, 2));
+    mine.absorb(&Object { k: Kind::Meeting, ..grave(&gone) });
+    assert!(mine.is_dead());
+    mine.give_again(Kind::Meeting, |over| Stamp { clock: over + STEP, ..at(0, 1) });
+    let given = mine.f.iter().filter(|(_, f)| f.s != at(5, 1)).map(|(path, f)| (path.as_str(), f.s)).collect::<Vec<_>>();
+    assert_eq!((given, mine.is_dead()), (vec![("title", at(6, 1))], false));
+}
+
+/// Just after what was known of that value, here and by whoever deleted the object, not after all it knew: what was changed
+/// meanwhile elsewhere is later.
+#[test]
+fn what_brings_an_object_back_undoes_nothing_done_since() {
+    let given = |mine: (u64, u64), d: Tombstone| {
+        let mut state = ObjectState::default();
+        give(&mut state, SECRET, json!(true), at(mine.0, mine.1));
+        give(&mut state, "title", json!("Point"), at(3, 1));
+        state.absorb(&object(Some(d), []));
+        assert!(state.is_dead());
+        state.give_again(Kind::Note, |over| Stamp { clock: over + STEP, ..at(0, 1) });
+        assert!(!state.is_dead());
+        state.f[SECRET].s
+    };
+    let mut seen = SeenValues::default();
+    seen.add(SECRET, &SeenValue::Value(at(20, 2)));
+    seen.add("title", &SeenValue::Value(at(40, 2)));
+    let d = Tombstone { by: Seen::of([at(50, 2)]), seen };
+    assert_eq!(given((10, 1), d.clone()), at(21, 1));
+    // One it had given itself, that its deletion does not name.
+    let title_alone = SeenValues::from_iter([("title".to_string(), SeenValue::Value(at(40, 2)))]);
+    assert_eq!(given((30, 2), Tombstone { seen: title_alone, ..d }), at(31, 1));
+}
+
+/// Words of something withdrawn may be in what the agent wrote from it, and in what replaced a decision. Once such a value is
+/// over for nothing else, whoever has files that say it is to write them again.
+#[test]
+fn what_quotes_something_withdrawn_is_said_too_much_once_it_is_over() {
+    let took_back = |k: Kind, path: &'static str, was: Value, now: Value, s: Stamp| {
+        let values = [("actions/a", json!({"text": "Relire"})), ("decisions/d", json!({"text": "Livrer mardi"})), (path, was)];
+        let mut mine = absorbing(&[&Object { k, ..object(None, values.map(|(path, v)| (path, value(at(5, 2), v)))) }]);
+        mine.absorb(&Object { k, ..object(None, [(path, value(s, now))]) }).took_back
+    };
+    let [words, over] = [json!("words"), Value::Null];
+    let quotes =
+        [(Kind::Project, STATUS), (Kind::Meeting, SUMMARY), (Kind::Meeting, "actions/a/check"), (Kind::Meeting, "decisions/d/replaced")];
+    for (k, path) in quotes {
+        assert!(took_back(k, path, words.clone(), over.clone(), at(8, 2).follow()), "{path}");
+        assert!(!took_back(k, path, over.clone(), words.clone(), at(8, 2).follow()), "{path}: nothing was said");
+        assert!(!took_back(k, path, words.clone(), json!("other words"), at(8, 2)), "{path}: replaced");
+    }
+    for (k, path) in [(Kind::Note, PLACE), (Kind::Meeting, PROJECT), (Kind::Meeting, "actions/a"), (Kind::Meeting, "actions/a/status")] {
+        assert!(!took_back(k, path, words.clone(), over.clone(), at(8, 2).follow()), "{path}");
+    }
+}
+
 /// What the tables hold: the note's values, by path.
 fn reading(values: &[(&str, Value)]) -> Reading {
     let digests = values.iter().map(|(p, v)| ((*p).to_string(), Digest::of(v)));
@@ -630,6 +692,30 @@ fn what_the_tables_hold_is_a_change_when_it_is_neither_the_value_nor_what_stands
 
     // The write changed something nobody asked for: a change of this device's.
     assert!(mine.settle(&reading(&[("title", json!("Brindille")), (BODY, json!("text")), (SECRET, json!(true))]), |_| None));
+}
+
+/// What something else took of a value is no change of its user's: what is left is as old as it was, on every device. Of a
+/// confidential object, there is nothing new to tell.
+#[test]
+fn what_is_left_of_a_value_only_follows_from_it() {
+    let [whole, left, title] = ["Le résumé, et ce que dit la note", "Le résumé", "Point"].map(|text| json!(text));
+    let now = |locked: bool| {
+        let read = reading(&[(SUMMARY, left.clone()), ("title", title.clone())]);
+        Reading { whole: [(SUMMARY.to_string(), Digest::of(&whole))].into(), locked, ..read }
+    };
+    let mut before = ObjectState::default();
+    give_meeting(&mut before, &[(SUMMARY, whole.clone()), ("title", title.clone())], at(5, 1), false);
+    for locked in [false, true] {
+        let mut mine = before.clone();
+        assert_eq!([mine.follow(Kind::Meeting, &now(locked)), mine.follow(Kind::Meeting, &now(locked))], [!locked, false]);
+        assert_eq!((mine.f[SUMMARY].s, &mine.f[SUMMARY].h), (at(5, 1).follow(), &Digest::of(&left)));
+        assert_eq!(mine.f["title"], before.f["title"]);
+    }
+    // One written since, that had nothing of it.
+    let mut since = before.clone();
+    give_meeting(&mut since, &[(SUMMARY, left.clone())], at(6, 1), false);
+    assert!(!since.follow(Kind::Meeting, &now(false)));
+    assert_eq!(since.f[SUMMARY].s, at(6, 1));
 }
 
 #[test]
@@ -1102,6 +1188,12 @@ fn what_a_summary_writes_again_is_told_from_what_the_user_made_of_it() {
         assert_eq!(rewritten.iter().next().map(String::as_str), (!by_hand).then_some(now[0].0));
         assert!(mine.rewritten(Kind::Meeting, &reading(&was)).is_empty());
     }
+    // Left out, then said again, by a summary or by the user.
+    let mut mine = ObjectState::default();
+    now_holds(&mut mine, &item(said.clone()), at(5, 1));
+    now_holds(&mut mine, &[], at(6, 1));
+    assert_eq!(mine.rewritten(Kind::Meeting, &reading(&item(said))).len(), 1);
+    assert!(mine.rewritten(Kind::Meeting, &reading(&item(corrected.clone()))).is_empty());
     // Left out, or removed by the user, or put back by them.
     let mut mine = ObjectState::default();
     now_holds(&mut mine, &item(corrected.clone()), at(5, 1));
@@ -1109,7 +1201,7 @@ fn what_a_summary_writes_again_is_told_from_what_the_user_made_of_it() {
     let removed = [("removed/a", corrected.clone())];
     assert!(mine.rewritten(Kind::Meeting, &reading(&removed)).is_empty());
     now_holds(&mut mine, &removed, at(6, 1));
-    assert!(mine.rewritten(Kind::Meeting, &reading(&item(corrected))).is_empty());
+    assert!(mine.rewritten(Kind::Meeting, &reading(&item(json!({"text": "Relire le devis"})))).is_empty());
     // A note has a title too, and nobody but the user writes it.
     let mut note = ObjectState::default();
     give(&mut note, "title", json!("Budget"), at(5, 1));

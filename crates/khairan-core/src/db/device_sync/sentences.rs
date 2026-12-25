@@ -218,14 +218,9 @@ fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool)
     for &i in hidden.iter().rev().chain(shown.iter().rev()).filter(|&&i| free[i]) {
         alike.entry(rows[i].sentence.identity()).or_default().push(i);
     }
-    // One said when an aside was is that aside.
-    let timed = hidden.iter().filter(|&&i| rows[i].sentence.start.is_some());
-    let asides: HashMap<_, usize> = timed.map(|&i| (rows[i].sentence.identity(), i)).collect();
     for (s, place) in all.iter().zip(&mut places).filter(|(_, place)| **place == Place::New) {
         if let Some(i) = alike.get_mut(&s.identity()).and_then(Vec::pop) {
             (free[i], *place) = (false, Place::Own(i));
-        } else if let Some(&i) = asides.get(&s.identity()) {
-            *place = Place::Own(i);
         }
     }
     for (s, place) in all.iter().zip(&mut places).filter(|(_, place)| **place == Place::New) {

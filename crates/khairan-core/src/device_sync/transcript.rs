@@ -382,6 +382,9 @@ mod tests {
         // Renumbered by an earlier union: found again whatever its number.
         let renumbered = vec![untimed(4, "Oui."), untimed(5, "Oui.")];
         assert_eq!(union(renumbered.clone(), vec![untimed(1, "Oui."), untimed(2, "Oui.")]), renumbered);
+        // The one of the same number is the one known, the other is added where it was.
+        let both = [untimed(1, "Oui."), untimed(2, "Oui.")];
+        assert_eq!(union(vec![both[1].clone()], both.to_vec()), both);
     }
 
     #[test]

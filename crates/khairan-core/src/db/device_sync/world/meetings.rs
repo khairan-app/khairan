@@ -213,6 +213,8 @@ pub(crate) struct Meetings {
     purged: BTreeSet<String>,
     /// The words of the sentences and of the lines that were deleted.
     pub(super) taken_out: BTreeSet<String>,
+    /// The sentences that were deleted and that nobody corrected since, as they were first heard, and on which computer.
+    cut: BTreeMap<String, usize>,
 }
 
 impl Meetings {
@@ -249,11 +251,23 @@ impl Meetings {
         self.let_go.insert(self.named(what, thing));
     }
 
+    /// What the sentence heard as `heard` was first heard as.
+    fn first_heard(&self, heard: &str) -> String {
+        self.first.get(heard).map_or(heard, String::as_str).to_string()
+    }
+
+    /// The deleted sentences that are to be seen again on the computer where they were deleted.
+    pub(crate) fn came_back(&self, dbs: &[Db]) -> Vec<String> {
+        let shown = |db: &Db| column(db, "SELECT coalesce(original_text, text) FROM segments WHERE private = 0 AND is_echo = 0");
+        let shown: Vec<BTreeSet<String>> = dbs.iter().map(|db| shown(db).iter().map(|text| self.first_heard(text)).collect()).collect();
+        self.cut.iter().filter(|(first, at)| shown[**at].contains(*first)).map(|(first, at)| format!("{first} on {at}")).collect()
+    }
+
     /// The sentence `was` is heard as `now`: one of the two stays.
     fn heard(&mut self, was: &str, now: &str) {
         self.gave("hearing", was, was);
         self.gave("hearing", was, now);
-        let first = self.first.get(was).cloned().unwrap_or_else(|| was.into());
+        let first = self.first_heard(was);
         self.first.insert(now.into(), first);
     }
 
@@ -273,6 +287,7 @@ impl Meetings {
         };
         let lost = self.given.iter().filter(|(thing, words)| is_lost(thing, words)).map(|(thing, _)| thing.clone());
         self.let_go.extend(lost.collect::<Vec<_>>());
+        self.cut.clear();
     }
 
     /// The things of which no word is `there`, and one should be.
@@ -335,12 +350,16 @@ impl World {
             gone: BTreeSet::new(),
             deleted: Vec::new(),
             imported: Vec::new(),
+            cut: None,
         };
         what(&mut act);
-        let Act { said, wrote, heard, gone, deleted, imported, .. } = act;
+        let Act { said, wrote, heard, gone, deleted, imported, cut, .. } = act;
         if said.is_empty() {
             return;
         }
+        kept.cut.extend(cut.map(|sentence| (sentence, at)));
+        // The file says it again; and a meeting that comes back does with all it had.
+        kept.cut.retain(|sentence, _| deleted.is_empty() && !imported.contains(sentence));
         // It is there because of its user.
         self.private.iter_mut().filter(|(word, _)| imported.contains(word)).for_each(|(_, on)| ignore(on.insert(at)));
         self.say(format!("{at}: {said}"));
@@ -372,6 +391,8 @@ struct Act<'a> {
     deleted: Vec<(Kind, String)>,
     /// The words of the file that was imported.
     imported: Vec<String>,
+    /// The sentence that was deleted, as it was first heard.
+    cut: Option<String>,
 }
 
 impl Act<'_> {
@@ -589,6 +610,8 @@ impl Act<'_> {
             0 => {
                 self.kept.taken_out.extend([text.clone(), first.clone()]);
                 self.gone.extend([text, first.clone()]);
+                // One deleted before the link comes back from whoever still has it.
+                self.cut = Some(self.kept.first_heard(&first)).filter(|_| self.is_followed(id));
                 self.does(format_args!("deletes the sentence {first}"), id);
                 ignore(d.delete_segment(s).unwrap());
             }
@@ -611,6 +634,7 @@ impl Act<'_> {
             _ => {
                 let word = self.word();
                 self.gives(id, "correction", &first, &text, &word);
+                self.kept.cut.remove(&self.kept.first_heard(&first));
                 self.does(format_args!("{word} is the sentence {text} ({first})"), id);
                 ignore(d.edit_segment_text(s, Some(&word)).unwrap());
             }

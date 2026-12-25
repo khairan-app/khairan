@@ -12,40 +12,78 @@ use crate::device_sync::state::LINES;
 use crate::inbound::device_sync::{MAX_LINE_CHARS, MAX_WORD_CHARS};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-/// Adds to `s` the lines of the notepad of the meeting `id`, which the group names `uid`. A private one
-/// never leaves, nor one that cites something confidential. But in a confidential meeting all are read:
-/// nothing of it leaves, and what is typed there keeps it so ([`crate::device_sync::state::ObjectState::has_private`]).
+/// A line as its table holds it.
+struct Line {
+    row: i64,
+    ts: String,
+    text: String,
+    source: Option<String>,
+    at: Option<f64>,
+    is_mark: bool,
+}
+
+impl Line {
+    /// Nothing is written in it.
+    fn is_blank(&self) -> bool {
+        !self.is_mark && self.text.trim().is_empty()
+    }
+
+    /// What the group is told of it.
+    fn told(self, t: &Connection) -> rusqlite::Result<Value> {
+        Ok(object([
+            ("ts", instant(&self.ts)),
+            ("at", milliseconds(self.at).map_or(Value::Null, Value::from)),
+            ("kind", Value::from(if self.is_mark { "mark" } else { "text" })),
+            ("source", line(self.source, MAX_WORD_CHARS)),
+            ("text", Value::String(cut(links::to_portable(t, &self.text)?, MAX_LINE_CHARS))),
+        ]))
+    }
+}
+
+/// The lines of the notepad of the meeting `id`, but the private ones: these never leave.
+fn lines_of(t: &Connection, id: &str) -> rusqlite::Result<Vec<Line>> {
+    t.prepare_cached(
+        "SELECT id, coalesce(ts, ''), coalesce(text, ''), source, at_s, kind = 'mark' FROM notes \
+         WHERE meeting_id=?1 AND private = 0 ORDER BY id",
+    )?
+    .query_map([id], |r| Ok(Line { row: r.get(0)?, ts: r.get(1)?, text: r.get(2)?, source: r.get(3)?, at: r.get(4)?, is_mark: r.get(5)? }))?
+    .collect()
+}
+
+/// Adds to `s` the lines of the notepad of the meeting `id`, which the group names `uid`. One that cites something
+/// confidential does not leave either. But in a confidential meeting all are read: nothing of it leaves, and what
+/// is typed there keeps it so ([`crate::device_sync::state::ObjectState::has_private`]).
 pub(super) fn read(t: &Connection, id: &str, uid: &str, s: &mut Snapshot) -> rusqlite::Result<()> {
-    type Line = (i64, String, String, Option<String>, Option<f64>, bool);
-    let lines: Vec<Line> = t
-        .prepare_cached(
-            "SELECT id, coalesce(ts, ''), coalesce(text, ''), source, at_s, kind = 'mark' FROM notes \
-             WHERE meeting_id=?1 AND private = 0 ORDER BY id",
-        )?
-        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (row, ts, text, source, at, is_mark) in lines {
-        if !s.locked && cites_confidential(t, &text)? {
+    for line in lines_of(t, id)? {
+        if !s.locked && cites_confidential(t, &line.text)? {
             // Without a name, it was never told: another device's of the same second is another line.
-            s.apart.extend(ids::known_part(t, Part::Line, row)?.map(|(uid, _)| format!("{LINES}{uid}")));
+            s.apart.extend(ids::known_part(t, Part::Line, line.row)?.map(|(uid, _)| format!("{LINES}{uid}")));
             continue;
         }
-        let when = instant(&ts);
-        let path = format!("{LINES}{}", ids::part_uid(t, Part::Line, row, uid, &[when.as_str().unwrap_or_default()])?);
-        if is_mark || !text.trim().is_empty() {
-            let value = object([
-                ("ts", when),
-                ("at", milliseconds(at).map_or(Value::Null, Value::from)),
-                ("kind", Value::from(if is_mark { "mark" } else { "text" })),
-                ("source", line(source, MAX_WORD_CHARS)),
-                ("text", Value::String(cut(links::to_portable(t, &text)?, MAX_LINE_CHARS))),
-            ]);
-            s.set_at(path, value, &ts);
+        let when = instant(&line.ts);
+        let path = format!("{LINES}{}", ids::part_uid(t, Part::Line, line.row, uid, &[when.as_str().unwrap_or_default()])?);
+        if !line.is_blank() {
+            let ts = line.ts.clone();
+            s.set_at(path, line.told(t)?, &ts);
         }
     }
     Ok(())
+}
+
+/// The lines of the notepad of the meeting `id` that have a name in the group and stay here for what they cite, as they would
+/// be told.
+pub(super) fn held_back(t: &Connection, id: &str) -> rusqlite::Result<BTreeMap<String, Value>> {
+    let mut held = BTreeMap::new();
+    for line in lines_of(t, id)? {
+        if cites_confidential(t, &line.text)?
+            && let Some((uid, _)) = ids::known_part(t, Part::Line, line.row)?
+        {
+            held.insert(format!("{LINES}{uid}"), line.told(t)?);
+        }
+    }
+    Ok(held)
 }
 
 /// Whether the meeting `id` has a line that never left this computer.

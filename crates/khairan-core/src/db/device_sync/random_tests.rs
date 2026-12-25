@@ -66,6 +66,7 @@ pub(crate) fn check_the_end(w: &mut World, story: Story) {
     w.check_locks();
     w.check("they differ", &differences(w, story));
     w.check("lost", &lost(w, story));
+    w.check("back", &w.meetings.iter().flat_map(|m| m.came_back(&w.dbs)).collect::<Vec<_>>());
 }
 
 /// One of the first `among` computers reads another one, or its user does something.

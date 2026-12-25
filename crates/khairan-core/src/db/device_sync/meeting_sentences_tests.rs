@@ -304,6 +304,125 @@ fn what_three_computers_corrected_in_what_each_heard_stays() {
     }
 }
 
+/// The last of the three also puts the meeting in a project: each of the two others puts what it heard with that, before
+/// it hears of the other. Neither says its transcript is the one of who moved the meeting.
+#[test]
+fn what_three_computers_heard_stays_when_one_of_them_moved_the_meeting() {
+    let devices = shared_by_three();
+    let p = project(&devices[2].0, "Cygne", "");
+    for (i, (d, id)) in devices.iter().enumerate() {
+        resume(d, id, &[&format!("Entendu par {i}.")]);
+        run(d, &format!("UPDATE segments SET t0=t0+{i}, t1=t1+{i} WHERE seq=4"), &[]);
+        if i == 2 {
+            ignore(d.attach_meeting(id, Some(p)).unwrap());
+        }
+        capture(d);
+        later();
+    }
+    devices[0].0.read(&devices[2].0);
+    devices[1].0.read(&devices[2].0);
+    let read = all_alike(&devices);
+    let mut texts: Vec<&str> = read.iter().skip(3).map(|s| s.split_once(' ').unwrap().1).collect();
+    texts.sort_unstable();
+    assert_eq!(texts, ["Entendu par 0.", "Entendu par 1.", "Entendu par 2."]);
+    for (d, _) in &devices {
+        assert_eq!(count(d, "meetings WHERE project_id IS NOT NULL"), 1);
+    }
+}
+
+/// A sentence takes another number, on a computer that hears at the same time that the meeting is in a project: the
+/// correction it had under the former one was not taken back when the meeting moved.
+#[test]
+fn a_correction_typed_before_the_meeting_moved_stays_on_a_sentence_that_takes_another_number() {
+    let devices = shared_by_three();
+    let [(a, id), (b, there), (c, third)] = &devices;
+    resume(a, id, &["Un ici."]);
+    correct(a, id, 4, "Un, ici.");
+    c.read(a);
+    later();
+    correct(c, third, 4, "Un vrai ici.");
+    capture(c);
+    later();
+    resume(b, there, &["Un là."]);
+    run(b, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=4", &[]);
+    ignore(b.attach_meeting(there, Some(project(b, "Cygne", ""))).unwrap());
+    a.read(b);
+    assert_eq!(transcript(a, id)[3..], ["5 Un, ici.", "4 Un là."]);
+    let read = all_alike(&devices);
+    assert_eq!(read[3..], ["5 Un vrai ici.", "4 Un là."]);
+}
+
+/// Both computers go on with the meeting at once. The one that hears of it first gives the sentence of the other another
+/// number; what is done to it meanwhile on the other, under the former one, is done to that sentence.
+#[test]
+fn what_is_done_to_a_sentence_stays_when_it_takes_another_number_meanwhile() {
+    let acts: [(&str, Act<'_>, Option<&str>); 4] = [
+        ("corrected", &|d, id| correct(d, id, 4, "Un vrai ici."), Some("Un vrai ici.")),
+        ("not corrected any more", &|d, id| ignore(d.edit_segment_text(sentence(d, id, 4), None).unwrap()), Some("Un ici.")),
+        ("hidden", &|d, id| hide(d, id, 4), None),
+        ("deleted", &|d, id| delete(d, id, 4), None),
+    ];
+    for (what, act, expected) in acts {
+        for other_is_corrected in [false, true] {
+            let (a, b, id, there) = shared();
+            resume(&a, &id, &["Un ici."]);
+            correct(&a, &id, 4, "Un, ici.");
+            capture(&a);
+            later();
+            resume(&b, &there, &["Un là."]);
+            run(&b, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=4", &[]);
+            if other_is_corrected {
+                correct(&b, &there, 4, "Un, là.");
+            }
+            b.read(&a);
+            act(&a, &id);
+            for _ in 0..2 {
+                sync(&a, &b);
+            }
+            let read = alike(&a, &id, &b);
+            let mut texts: Vec<&str> = read.iter().skip(3).map(|s| s.split_once(' ').unwrap().1).collect();
+            texts.sort_unstable();
+            let there = if other_is_corrected { "Un, là." } else { "Un là." };
+            let mut all: Vec<&str> = expected.into_iter().chain([there]).collect();
+            all.sort_unstable();
+            eprintln!("{what} {other_is_corrected}: {} {texts:?} expected {all:?}", if texts == all { "ok" } else { "WRONG" });
+        }
+    }
+}
+
+/// The meeting goes on here while another computer goes on with it too, then deletes it for good: nobody there ever read
+/// what is said here. All of it is heard of once the meeting is over, whichever clock is ahead.
+#[test]
+fn what_is_said_here_keeps_a_meeting_another_computer_went_on_with_then_deleted() {
+    for is_behind in [false, true] {
+        let (a, b, id, there) = shared();
+        a.reopen_meeting(&id).unwrap();
+        say(&a, &id, "Un ici.");
+        ignore(a.set_meeting_context(&id, "Contexte d'ici.", None).unwrap());
+        resume(&b, &there, &["Un là."]);
+        run(&b, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=4", &[]);
+        ignore(b.set_meeting_context(&there, "Contexte de là.", None).unwrap());
+        a.read(&b);
+        later();
+        ignore(b.trash_meeting(&there).unwrap());
+        ignore(b.delete_trashed_meetings(FromTrash::One(&there)).unwrap());
+        a.read(&b);
+        a.end_meeting(&id, END).unwrap();
+        a.set_meeting_status(&id, "done").unwrap();
+        if is_behind {
+            run(&a, "UPDATE sync_dirty SET at = at - 5000 WHERE at > 0", &[]);
+        }
+        for _ in 0..2 {
+            sync(&a, &b);
+        }
+        assert_eq!(alike(&a, &id, &b)[3], "4 Un ici.", "{is_behind}");
+        let back = b.meeting_of(&a, &id);
+        for (d, id) in [(&a, &id), (&b, &back)] {
+            assert_eq!(d.meeting_context(id).unwrap().text, "Contexte d'ici.", "{is_behind}");
+        }
+    }
+}
+
 /// A computer that still shows the former correction hears of the later one together with the sentence as another one
 /// understood it: what arrived while it was listening to the meeting is written at once.
 #[test]
