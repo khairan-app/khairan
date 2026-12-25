@@ -1,0 +1,17 @@
+// swift-tools-version:6.2
+// Only to test on a Mac, without a phone, what needs none of it: `swift test`. The app and its widgets are built by the Xcode
+// project.
+
+import PackageDescription
+
+let package = Package(
+  name: "KhairanPhoneTests",
+  defaultLocalization: "fr",
+  platforms: [.macOS(.v15)],
+  targets: [
+    .target(name: "Glance", path: "gen/apple/Island", exclude: ["Assets.xcassets", "fr.lproj", "en.lproj"], sources: ["Glance.swift"]),
+    .testTarget(name: "GlanceTests", dependencies: ["Glance"], path: "gen/apple/IslandTests"),
+    .target(name: "Phone", path: "plugin/ios/Sources", sources: ["FileFetch.swift"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .testTarget(name: "PhoneTests", dependencies: ["Phone"], path: "plugin/ios/Tests"),
+  ]
+)
