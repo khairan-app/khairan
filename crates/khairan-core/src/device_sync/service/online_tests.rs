@@ -646,7 +646,8 @@ fn what_is_new_is_for_those_that_do_not_have_it() {
         other.core.device_sync_join(&a.code(), None).unwrap();
         until("it read this one", || other.is_in_step_with(&a));
     }
-    let [b, c] = [&b, &c].map(|other| DeviceId::parse(&other.id()).unwrap());
+    // Each is off from here on: one that came while this one counts would have what is new.
+    let [b, c] = [b, c].map(|other| DeviceId::parse(&other.id()).unwrap());
     let (inner, db) = (&a.core.inner, &a.core.inner.db);
     let sync = &inner.device_sync;
     until("the two are over", || sync.now().visits.is_empty());
